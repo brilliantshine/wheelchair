@@ -240,7 +240,8 @@ test('start saves, retries and enforces the lead and scope', async () => {
     const dir = makeTempSync('round-command-'), hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' });
     await hub.state.init();
     const thread = beforeRound2();
-    thread.follow_through = [{ id: 'decision', kind: 'card', lead: 'lead', state: 'confirmed', proof: 'proof', card_id: 'source', round: { source: 'direct', card: 'source', title: 'Second round', work: 'plan' } }];
+    thread.follow_through = [{ id: 'decision', kind: 'card', lead: 'lead', input_id: 'input', state: 'confirmed', proof: 'proof', card_id: 'source', round: { source: 'direct', card: 'source', title: 'Second round', work: 'plan' } }];
+    thread._round_choice = { input: 'input' };
     await hub.save(thread);
     let calls = 0;
     hub.call = async (machine, route, method, body) => {
@@ -270,7 +271,8 @@ test('round HTTP retries join a single machine operation and reject another mach
   const routes = require('../app/routes.js');
   const hub = new Hub({ stateDir: path.join(makeTempSync('round-http-'), 'state'), codeVersion: '' }); await hub.state.init();
   const thread = beforeRound2(); thread.machine = 'hub';
-  thread.follow_through = [{ id: 'decision', kind: 'card', lead: 'lead', state: 'confirmed', proof: 'proof', card_id: 'source', round: { source: 'direct', card: 'source', title: 'Second round', work: 'plan' } }];
+  thread.follow_through = [{ id: 'decision', kind: 'card', lead: 'lead', input_id: 'input', state: 'confirmed', proof: 'proof', card_id: 'source', round: { source: 'direct', card: 'source', title: 'Second round', work: 'plan' } }];
+  thread._round_choice = { input: 'input' };
   await hub.save(thread);
   hub.client.authenticatedMachine = async req => req.headers['x-secret'];
   let calls = 0, release, started;
@@ -402,7 +404,7 @@ test('a further request replaces the saved round and stops its undecided start',
   assert.equal(card(saved, old).replaced, true);
   assert.equal(saved.follow_through.find(r => r.id === decision.id).outcome, 'stopped');
   assert.equal(card(saved, 'deferred').saved, 'open', 'the list the replaced round named is free again');
-  await assert.rejects(w.command(decision), /replaced or removed/);
+  await assert.rejects(w.command(decision), /already stopped/);
   assert.equal(w.starts.length, 0);
 });
 
@@ -431,7 +433,7 @@ test('Remove drops the saved round, frees its list and stops its decision, with 
     assert.equal(card(saved, id).answered, true); assert.equal(card(saved, 'deferred').saved, 'open');
     assert.equal(saved.sessions[0].queue.some(entry => entry.follow?.round), false);
     assert.equal(saved.sessions[0].queue.some(entry => entry.text === `[card ${id}] removed: next round`), lead);
-    if (given) await assert.rejects(w.command(decision), /replaced or removed/);
+    if (given) await assert.rejects(w.command(decision), /already stopped/);
     await assert.rejects(w.press(id, 'removed'), /already answered/);
   }
 });
@@ -528,16 +530,12 @@ test('without a lead the typed request stays on the merged card', async t => {
   saved = await w.read();
   assert.equal(card(saved, 'merged').next_text, undefined); assert.equal(card(saved, 'merged').answered_by, 'assistant');
   assert.match((await w.queue()).at(-1).text, /^\[wc:assistant\] \[card merged\] next round: Add search$/);
-  const other = await world(t);
-  await other.edit(thread => { start.saveNext(thread, { title: 'Next', work: 'fix', summary: 'Work' }); });
-  await assert.rejects(other.press('merged', 'next-round', 'Add search'), /already saved/);
 });
 
 test('Start this next plans exactly the saved items and uses the list', async t => {
   const w = await world(t);
   await w.press('deferred', 'start-saved');
   assert.equal(card(await w.read(), 'deferred').saved, 'starting');
-  await assert.rejects(w.press('deferred', 'move-saved'), e => e.status === 409 && /already starting/.test(e.message));
   const decision = await w.deliver(entry => entry.follow?.round);
   assert.deepEqual(decision.round, { source: 'saved', card: 'deferred', title: 'Saved for later: Export to a file', work: 'plan', summary: 'Export to a file\nSort by date', list: 'deferred' });
   await assert.rejects(start.start(w.hub, w.id, LEAD, { record: decision.id, proof: decision.proof, title: decision.round.title, work: 'fix', list: 'deferred' }), /different round scope/);
@@ -559,85 +557,162 @@ test('a pull request merged at another commit than the Done still lets a round s
   assert.equal((await w.read()).round.n, 2);
 });
 
-test('only one round choice can be on its way', async t => {
-  const second = thread => thread.cards.push({ ...structuredClone(thread.cards.find(c => c.id === 'deferred')), id: 'list-2' });
-  for (const [first, ...others] of [
-    [['deferred', 'start-saved'], ['merged', 'next-round', 'Add search'], ['list-2', 'start-saved']],
-    [['merged', 'next-round', 'Add search'], ['deferred', 'start-saved']],
-  ]) {
-    const w = await world(t, { change: second });
-    const question = await w.ask({ when: 'now' });
-    await w.press(...first);
-    const refused = async () => {
-      for (const press of [...others, [question.id, 'picked', 'Keep it']]) await assert.rejects(w.press(...press), /already on its way/);
-      const state = start.publicState(w.hub, await w.read());
-      assert.deepEqual([state.allowed, state.busy], [false, true]);
-      assert.equal(card(await w.read(), 'list-2').saved, 'open');
-    };
-    await refused();
-    const decision = await w.deliver(entry => entry.follow?.round);
-    await refused();
-    await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: decision.id, proof: decision.proof, outcome: 'stopped' });
-    assert.equal(start.publicState(w.hub, await w.read()).allowed, true);
-    assert.equal(card(await w.read(), 'deferred').saved, 'open');
+const named = (thread, id) => thread.follow_through.find(r => r.id === id);
+const stopWith = (w, decision) => w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: decision.id, proof: decision.proof, outcome: 'stopped' });
+
+test('the newest choice wins, whichever way each one was made, and the replaced one starts nothing', async t => {
+  const list2 = thread => thread.cards.push({ ...structuredClone(thread.cards.find(c => c.id === 'deferred')), id: 'list-2' });
+  const ways = {
+    merged: async w => { await w.press('merged', 'next-round', 'Add search'); return w.deliver(entry => entry.follow?.round?.source === 'merged'); },
+    list: async w => { await w.press('deferred', 'start-saved'); return w.deliver(entry => entry.follow?.round?.card === 'deferred'); },
+    'list-2': async w => { await w.press('list-2', 'start-saved'); return w.deliver(entry => entry.follow?.round?.card === 'list-2'); },
+    button: async w => { const q = await w.ask({ when: 'now' }, 'button'); await w.press(q.id, 'picked', 'Keep it'); return w.deliver(entry => entry.follow?.card_id === q.id); },
+    typed: async w => {
+      const q = await w.ask({ when: 'now' }, 'typed'); await w.press(q.id, 'answered', 'yes, here');
+      const answer = await w.deliver(entry => entry.follow?.card_id === q.id);
+      await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: answer.id, proof: answer.proof, outcome: 'working', consent: 'round' });
+      return answer;
+    },
+  };
+  const run = (w, decision) => start.start(w.hub, w.id, LEAD, { record: decision.id, proof: decision.proof, title: decision.round?.title || 'Search', work: 'plan', list: decision.round?.list });
+  for (const [first, second] of [['merged', 'list'], ['list', 'merged'], ['list', 'list-2'], ['button', 'merged'], ['typed', 'list'], ['list', 'typed'], ['merged', 'button']]) {
+    const label = `${first} then ${second}`, w = await world(t, { change: list2 });
+    const old = await ways[first](w);
+    assert.equal(start.publicState(w.hub, await w.read()).allowed, true, label);
+    const newest = await ways[second](w);
+    assert.equal(named(await w.read(), old.id).outcome, 'superseded', label);
+    await assert.rejects(run(w, old), e => e.status === 409 && /replaced by a newer one/.test(e.message), label);
+    assert.equal(w.starts.length, 0, label);
+    await run(w, newest);
+    assert.equal((await w.read()).round.decision, newest.id, label);
+    assert.equal(card(await w.read(), 'deferred').saved, second === 'list' ? 'started' : 'open', label);
   }
 });
 
-test('a saved round waits while another round choice is on its way', async t => {
+test('a choice replaced before the lead got it tells the lead so', async t => {
+  const w = await world(t);
+  await w.press('merged', 'next-round', 'Add search');
+  await w.press('deferred', 'start-saved');
+  const old = await w.deliver(entry => entry.follow?.round?.source === 'merged');
+  assert.match(require('../app/follow-through-consent.js').roundInstructions(await w.read(), old), /newer choice replaced this one/);
+  await assert.rejects(start.start(w.hub, w.id, LEAD, { record: old.id, proof: old.proof, title: 'Search', work: 'fix' }), /replaced by a newer one/);
+});
+
+test('a list on its way can be chosen again, moved or left until its round begins', async t => {
+  for (const action of ['start-saved', 'move-saved', 'leave-saved']) {
+    const w = await world(t);
+    await w.press('deferred', 'start-saved');
+    const old = await w.deliver(entry => entry.follow?.round);
+    await w.press('deferred', action);
+    assert.equal(card(await w.read(), 'deferred').saved, { 'start-saved': 'starting', 'move-saved': 'moved', 'leave-saved': 'left' }[action]);
+    await assert.rejects(w.command(old), /replaced by a newer one/);
+    if (action === 'start-saved') {
+      const again = await w.deliver(entry => entry.follow?.round);
+      await w.edit(saved => { saved._round_start = { id: again.id, list: 'deferred' }; });
+      await assert.rejects(w.press('deferred', 'leave-saved'), e => e.status === 409 && /already starting/.test(e.message));
+    }
+  }
+});
+
+// Attempt 3, gap 1.
+test('a lead that dies with a choice it never proved it got leaves every button working', async t => {
+  const follow = require('../app/follow-through.js');
+  for (const readable of [true, false]) {
+    const w = await world(t);
+    const question = await w.ask({ when: 'now' });
+    await w.press('deferred', 'start-saved');
+    let old;
+    await w.edit(saved => {
+      const lead = saved.sessions[0], entry = lead.queue.find(item => item.follow?.round);
+      entry.submit_id = 'crashed';
+      old = follow.reserve(saved, lead, entry);
+      follow.publish(saved, lead, entry, old, entry.text);
+      follow.delivered(w.hub, saved, lead, entry, {});
+      lead.queue = saved.queues[lead.name] = [];
+      Object.assign(lead, { live: false, status: 'ended' });
+      saved.sessions.push({ ...structuredClone(lead), name: `${LEAD}-2`, live: true, status: 'ready', turn_ended: true });
+      saved.active_lead = `${LEAD}-2`;
+      if (readable) old.looked = true;
+      follow.transfer(saved, `${LEAD}-2`);
+      follow.boundary(w.hub, saved, saved.sessions.at(-1));
+      old = structuredClone(old);
+    });
+    assert.deepEqual([old.state, old.ended_at], ['pending', undefined], 'nothing ever ends this request');
+    assert.equal(start.publicState(w.hub, await w.read()).allowed, true);
+    await w.press('deferred', 'start-saved');
+    await w.press('merged', 'next-round', 'Add search');
+    await w.press(question.id, 'picked', 'Keep it');
+    const saved = await w.read();
+    assert.equal(named(saved, old.id).outcome, 'superseded');
+    assert.equal(card(saved, 'deferred').saved, 'open');
+    assert.equal(saved._round_choice.input, saved.sessions.at(-1).queue.at(-1).id);
+  }
+});
+
+// Attempt 3, gap 2.
+test('a saved round that was stopped or passed over starts by itself after the next merge', async t => {
+  const follow = require('../app/follow-through.js');
+  for (const why of ['stopped by the lead', 'stopped by the user', 'passed over']) {
+    const w = await world(t);
+    await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
+    await start.activate(w.hub, w.id);
+    const next = await w.deliver(entry => entry.follow?.round);
+    if (why === 'stopped by the lead') await stopWith(w, next);
+    if (why === 'stopped by the user') await w.edit(saved => follow.interrupt(saved, saved.sessions[0], 'stopped'));
+    if (why !== 'passed over') {
+      const stands = start.nextState(w.hub, await w.read());
+      assert.deepEqual([stands.state, stands.reason, stands.held], ['waiting', 'it was stopped; it starts after the next merge', true], why);
+      await start.activate(w.hub, w.id);
+      assert.equal((await w.decisions()).length, 0, 'not again for this merge');
+    }
+    await w.press('merged', 'next-round', 'Add search');
+    let saved = await w.read();
+    assert.deepEqual([start.nextState(w.hub, saved).state, start.nextState(w.hub, saved).reason], ['waiting', 'another round was chosen first; it starts after the next merge'], why);
+    await start.activate(w.hub, w.id);
+    const [choice, ...more] = await w.decisions();
+    assert.equal(more.length, 0); assert.equal(choice.follow.round.source, 'merged');
+    const typed = await w.deliver(entry => entry.follow?.round);
+    await start.start(w.hub, w.id, LEAD, { record: typed.id, proof: typed.proof, title: 'Search', work: 'fix' });
+    saved = await w.read();
+    assert.equal(saved.round.title, 'Search'); assert.equal(saved.pinned.next_round.id, saved.next_round.card);
+    assert.deepEqual([start.nextState(w.hub, saved).state, start.nextState(w.hub, saved).reason], ['waiting', null], why);
+    await start.activate(w.hub, w.id);
+    assert.equal((await w.decisions()).length, 0, 'round 2 has not merged');
+    // Round 2 ships and merges.
+    await w.edit(thread => {
+      const done = { ...structuredClone(thread.cards.find(c => c.kind === 'done')), id: 'done-2', pr_url: 'https://github.com/example/repo/pull/2', at: new Date().toISOString() };
+      thread.cards.push(done);
+    });
+    await start.activate(w.hub, w.id);
+    const again = await w.deliver(entry => entry.follow?.round?.source === 'next_round');
+    await w.command(again);
+    saved = await w.read();
+    assert.deepEqual([saved.round.n, saved.round.title, saved.next_round], [3, 'Next', undefined], why);
+  }
+});
+
+test('a round saved while a choice is with the lead waits and says why', async t => {
   const w = await world(t);
   const question = await w.ask({});
   await w.press('merged', 'next-round', 'Add search');
   await w.press(question.id, 'picked', 'Keep it');
   await start.activate(w.hub, w.id);
-  const rounds = async () => (await w.decisions()).map(entry => entry.follow.round.source);
-  assert.deepEqual(await rounds(), ['merged']);
-  const { state, reason, removable } = start.nextState(w.hub, await w.read());
-  assert.deepEqual([state, reason, removable], ['blocked', 'a new round is already on its way', true]);
-  const typed = await w.deliver(entry => entry.follow?.round);
-  await start.activate(w.hub, w.id);
-  assert.deepEqual(await rounds(), []);
-  await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: typed.id, proof: typed.proof, outcome: 'stopped' });
-  await start.activate(w.hub, w.id);
-  assert.deepEqual(await rounds(), ['next_round']);
+  assert.deepEqual((await w.decisions()).map(entry => entry.follow.round.source), ['merged']);
+  const { state, reason, removable, held } = start.nextState(w.hub, await w.read());
+  assert.deepEqual([state, reason, removable, held], ['waiting', 'another round was chosen first; it starts after the next merge', true, true]);
 });
 
-test('a choice nothing will carry on holds nothing back, and the next accepted one replaces it', async t => {
+test('a choice whose turn was stopped or used up no longer says its list is starting', async t => {
   const follow = require('../app/follow-through.js');
-  const interrupt = reason => (hub, thread) => follow.interrupt(thread, thread.sessions[0], reason);
-  // The turn ends without an outcome; so does its one automatic continuation.
-  const spent = (hub, thread) => { const record = thread.follow_through.find(r => r.round); follow.boundary(hub, thread, thread.sessions[0]); record.budget = 0; follow.boundary(hub, thread, thread.sessions[0]); };
-  const replaced = (hub, thread) => {
-    interrupt('limit')(hub, thread);
-    Object.assign(thread.sessions[0], { live: false, status: 'ended' });
-    thread.sessions.push({ ...structuredClone(thread.sessions[0]), name: `${LEAD}-2`, live: true, status: 'ready', queue: [] });
-    follow.transfer(thread, `${LEAD}-2`);
-  };
-  for (const [label, drop] of [['stopped', interrupt('stopped')], ['limit', interrupt('limit')], ['spent', spent], ['replaced', replaced]]) {
+  const spent = (hub, thread) => { const record = thread.follow_through.find(r => r.round); record.budget = 0; follow.boundary(hub, thread, thread.sessions[0]); };
+  for (const drop of [(hub, thread) => follow.interrupt(thread, thread.sessions[0], 'stopped'), (hub, thread) => follow.interrupt(thread, thread.sessions[0], 'limit'), spent]) {
     const w = await world(t);
     await w.press('deferred', 'start-saved');
-    const old = await w.deliver(entry => entry.follow?.round);
-    assert.equal(start.publicState(w.hub, await w.read()).busy, true, label);
+    await w.deliver(entry => entry.follow?.round);
+    assert.equal(card(await w.read(), 'deferred').saved, 'starting');
     await w.edit(saved => drop(w.hub, saved));
-    let saved = await w.read();
-    assert.equal(start.publicState(w.hub, saved).allowed, true, label);
-    assert.equal(card(saved, 'deferred').saved, 'open', label);
-    await w.press('merged', 'next-round', 'Add search');
-    saved = await w.read();
-    assert.equal(saved.follow_through.find(r => r.id === old.id).outcome, 'superseded', label);
-    assert.equal(start.publicState(w.hub, saved).busy, true, label);
-    await assert.rejects(w.press('deferred', 'start-saved'), /already on its way/);
-    if (label !== 'replaced') await assert.rejects(w.command(old), /already superseded/);
+    assert.equal(card(await w.read(), 'deferred').saved, 'open');
   }
-});
-
-test('a turn that ended still holds its choice until its one continuation is used', async t => {
-  const follow = require('../app/follow-through.js');
-  const w = await world(t);
-  await w.press('deferred', 'start-saved');
-  await w.deliver(entry => entry.follow?.round);
-  await w.edit(saved => follow.boundary(w.hub, saved, saved.sessions[0]));
-  assert.equal(start.publicState(w.hub, await w.read()).busy, true);
-  assert.equal(card(await w.read(), 'deferred').saved, 'starting');
 });
 
 test('a stopped choice the lead picks up again still starts, unless another was accepted', async t => {
@@ -655,42 +730,39 @@ test('a stopped choice the lead picks up again still starts, unless another was 
   await assert.rejects(start.start(other.hub, other.id, LEAD, { record: typed.id, proof: typed.proof, title: 'Search', work: 'fix' }), /already stopped/);
 });
 
-test('a typed answer follows the one-choice rule too', async t => {
-  const w = await world(t);
-  const question = await w.ask({ when: 'now' });
-  await w.press(question.id, 'answered', 'yes, keep it here');
-  const typed = await w.deliver(entry => entry.follow?.card_id === question.id);
-  await w.press('deferred', 'start-saved');
-  const accept = () => w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: typed.id, proof: typed.proof, outcome: 'working', consent: 'round' });
-  await assert.rejects(accept(), e => e.status === 409 && /already on its way/.test(e.message));
-  assert.equal((await w.read()).follow_through.find(r => r.id === typed.id).consent, undefined);
-  const list = await w.deliver(entry => entry.follow?.round);
-  await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: list.id, proof: list.proof, outcome: 'stopped' });
-  await accept();
-  assert.equal(start.publicState(w.hub, await w.read()).busy, true);
+// Attempt 3, gap 3.
+test('an answer to a round 1 question that arrives in round 2 changes nothing', async t => {
+  for (const when of ['now', 'after-merge']) {
+    const w = await world(t);
+    await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
+    const question = await w.ask({ when });
+    const unanswered = await w.ask({ when }, 'unanswered');
+    await w.press(question.id, 'answered', 'yes, keep it here');
+    const typed = await w.deliver(entry => entry.follow?.card_id === question.id);
+    await w.press('merged', 'next-round', 'Add search');
+    const choice = await w.deliver(entry => entry.follow?.round);
+    await start.start(w.hub, w.id, LEAD, { record: choice.id, proof: choice.proof, title: 'Billing', work: 'fix' });
+    const before = await w.read();
+    const accept = consent => w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: typed.id, proof: typed.proof, outcome: consent === 'round' ? 'working' : 'stopped', consent });
+    await assert.rejects(accept('round'), e => e.status === 409 && /about round 1, which has ended/.test(e.message), when);
+    await assert.rejects(w.press(unanswered.id, 'picked', 'Keep it'), when);
+    const after = await w.read();
+    assert.deepEqual(after.next_round, before.next_round); assert.equal(after._round_choice, undefined);
+    assert.equal(named(after, typed.id).consent, undefined);
+    await accept('none');
+    assert.equal(named(await w.read(), typed.id).outcome, 'stopped', 'the lead can still close it');
+  }
 });
 
-test('starting a round closes every other choice about the round before it', async t => {
-  const follow = require('../app/follow-through.js');
+test('a choice from round 1 the lead still holds starts nothing in round 2', async t => {
   const w = await world(t);
-  await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
-  await start.activate(w.hub, w.id);
-  const next = await w.deliver(entry => entry.follow?.round);
-  const question = await w.ask({ when: 'now' });
-  await w.edit(saved => follow.interrupt(saved, saved.sessions[0], 'stopped'));
-  const { state, reason } = start.nextState(w.hub, await w.read());
-  assert.deepEqual([state, reason], ['blocked', 'it was stopped; remove it or ask again']);
-  await w.press(question.id, 'picked', 'Keep it');
-  const answer = await w.deliver(entry => entry.follow?.card_id === question.id);
-  // Two at once can no longer be accepted; a record from before that rule is closed by the start.
-  await w.edit(saved => { Object.assign(saved.follow_through.find(r => r.id === next.id), { state: 'confirmed', budget: 1 }); });
-  await start.start(w.hub, w.id, LEAD, { record: answer.id, proof: answer.proof, title: 'Search', work: 'plan' });
-  const saved = await w.read();
-  assert.equal(saved.round.title, 'Search');
-  assert.equal(saved.follow_through.find(r => r.id === next.id).outcome, 'superseded');
-  assert.equal(start.nextState(w.hub, saved).state, 'blocked');
-  await w.press(saved.next_round.card, 'removed');
-  assert.equal((await w.read()).next_round, undefined);
+  await w.press('deferred', 'start-saved');
+  const old = await w.deliver(entry => entry.follow?.round);
+  await w.press('merged', 'next-round', 'Add search');
+  const choice = await w.deliver(entry => entry.follow?.round);
+  await start.start(w.hub, w.id, LEAD, { record: choice.id, proof: choice.proof, title: 'Search', work: 'fix' });
+  await assert.rejects(w.command(old), /has ended, so it starts nothing/);
+  assert.equal((await w.read()).round.n, 2);
 });
 
 test('a typed request the lead asks about first can still be answered with a round', async t => {
@@ -738,7 +810,6 @@ test('a stopped decision gives the list back; a blocked or second round does not
   await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: decision.id, proof: decision.proof, outcome: 'stopped' });
   assert.equal(card(await w.read(), 'deferred').saved, 'open');
   await w.edit(thread => { start.saveNext(thread, { title: 'Next', work: 'fix', summary: 'Work' }); });
-  await assert.rejects(w.press('deferred', 'start-saved'), e => e.status === 422 && /already saved/.test(e.message));
   await w.press((await w.read()).next_round.card, 'removed');
   await w.edit(thread => { thread.sessions[0].live = false; });
   await assert.rejects(w.press('deferred', 'start-saved'), /restart the lead to begin/);
@@ -751,10 +822,10 @@ test('a question that names the list holds it only while its decision is open', 
   assert.equal(card(await w.read(), 'deferred').saved, 'open');
   await w.press(question.id, 'picked', 'Keep it');
   assert.equal(card(await w.read(), 'deferred').saved, 'starting');
-  await w.edit(thread => start.syncLists(thread));
+  await w.edit(thread => start.syncChoices(thread));
   assert.equal(card(await w.read(), 'deferred').saved, 'starting', 'still queued for the lead');
   const answer = await w.deliver(entry => entry.follow?.card_id === question.id);
-  await w.edit(thread => start.syncLists(thread));
+  await w.edit(thread => start.syncChoices(thread));
   assert.equal(card(await w.read(), 'deferred').saved, 'starting', 'open with the lead');
   await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: answer.id, proof: answer.proof, outcome: 'stopped' });
   assert.equal(card(await w.read(), 'deferred').saved, 'open');
