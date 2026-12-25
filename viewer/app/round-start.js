@@ -257,9 +257,10 @@ const findRecord = (thread, id) => (thread.follow_through || []).find(record => 
 
 // ---- Which round choice counts ---------------------------------------------------------------------
 //
-// The newest one, until a round begins. `thread._round_choice = {input, list?, next?}` is the only place
-// that says so: `input` is the message that carries the choice to the lead, `next` the saved round's card
-// when the app made the choice itself. A new choice takes the slot, and a round that starts empties it.
+// The newest one, until a round begins. `thread._round_choice = {input, at, list?, next?}` is the only
+// place that says so: `input` is the message that carries the choice to the lead, `at` when it was made
+// (an answer in words is often accepted later than that), `next` the saved round's card when the app
+// made the choice itself. A new choice takes the slot, and a round that starts empties it.
 // Whether the lead is still acting on a choice is never asked, so none can block another.
 
 const choiceRecord = thread => thread._round_choice && (thread.follow_through || []).find(record => record.input_id === thread._round_choice.input);
@@ -267,11 +268,11 @@ const choiceRecord = thread => thread._round_choice && (thread.follow_through ||
 const over = record => Boolean(record && (record.state === 'settled' || record.ended_at && !record.budget));
 
 // Takes the slot in the save that accepts the choice.
-function choose(thread, input, { list, next } = {}) {
+function choose(thread, { id: input, at }, { list, next } = {}) {
   const old = choiceRecord(thread);
   if (old && old.input_id !== input && old.state !== 'settled') require('./follow-through.js').settle(old, 'superseded');
   if (!next) hold(thread, 'passed');
-  thread._round_choice = { input, ...(list ? { list } : {}), ...(next ? { next } : {}) };
+  thread._round_choice = { input, at, ...(list ? { list } : {}), ...(next ? { next } : {}) };
   syncChoices(thread);
 }
 
@@ -285,6 +286,12 @@ function assertOpen(thread, card) {
 
 const chosen = (thread, record) => Boolean(thread._round_choice) && thread._round_choice.input === record.input_id;
 
+// Before an answer in words is accepted: nothing the user chose after sending it has taken its place.
+function assertNewest(thread, { when }, at) {
+  const now = when === 'now' ? !thread._round_choice?.next && thread._round_choice : thread.next_round;
+  if (now && now.at > at) throw appError(409, 'a newer choice replaced that answer, so it changes nothing');
+}
+
 // Before a decision starts a round for the first time.
 function assertChosen(thread, record) {
   if (record.state === 'settled' && record.outcome !== 'superseded') throw appError(409, `that request is already ${record.outcome}; it cannot start a round`);
@@ -296,7 +303,7 @@ function assertChosen(thread, record) {
 // The saved next round goes back to waiting, for the merge after this round's.
 function hold(thread, why) {
   if (!thread.next_round) return;
-  withdraw(thread, 'superseded');
+  withdraw(thread, why === 'stopped' ? 'stopped' : 'superseded');
   delete thread.next_round.waiting;
   thread.next_round.held = { round: rounds.number(thread), why };
 }
@@ -306,7 +313,8 @@ const held = thread => thread.next_round?.held?.round === rounds.number(thread);
 // save that makes, stops or uses a choice; `started`, `moved` and `left` are final.
 function syncChoices(thread) {
   const record = choiceRecord(thread);
-  if (thread.next_round?.record && findRecord(thread, thread.next_round.record)?.state === 'settled') hold(thread, 'stopped');
+  const next = thread.next_round?.record && findRecord(thread, thread.next_round.record);
+  if (next && !pending(thread) && (next.state === 'settled' || next.interrupted === 'stopped')) hold(thread, 'stopped');
   if (record?.state === 'settled') delete thread._round_choice;
   const starting = over(record) ? null : thread._round_choice?.list;
   for (const card of thread.cards || []) {
@@ -343,6 +351,8 @@ function listFollowUp(thread, card) {
 
 // The three presses on a saved list. The caller holds the thread lock, so only one takes effect.
 async function pressList(hub, thread, card, action, { prefix = '', attribute = () => {} } = {}) {
+  // A repeat after a lost reply returns the thread the first one made.
+  if (action === 'move-saved' && card.saved === 'moved') return { queued: false, thread: card.moved_to };
   syncChoices(thread);
   if (!listFree(thread, card.id)) throw appError(409, `this list is already ${LIST_WORDS[card.saved]}`);
   const drop = () => {
@@ -371,7 +381,7 @@ async function pressList(hub, thread, card, action, { prefix = '', attribute = (
   const items = card.bullets.map(bullet => bullet.text);
   const round = { source: 'saved', card: card.id, title: short(`Saved for later: ${firstLine(items[0])}`, 80), work: 'plan', summary: items.join('\n'), list: card.id };
   await hub.enqueue(thread, require('./lead-recipient.js').currentLiveLead(thread).name, `${prefix}[card ${card.id}] start saved`, 'card', false,
-    { followThrough: { card_id: card.id, choice: 'round', round }, onEnqueued: message => { choose(thread, message.id, { list: card.id }); attribute(); } });
+    { followThrough: { card_id: card.id, choice: 'round', round }, onEnqueued: message => { choose(thread, message, { list: card.id }); attribute(); } });
   return { queued: true, text: 'start saved' };
 }
 
@@ -392,7 +402,7 @@ async function pressNext(hub, thread, card, value, { prefix = '', attribute = ()
   }
   await hub.enqueue(thread, require('./lead-recipient.js').currentLiveLead(thread).name, `${prefix}[card ${card.id}] next round: ${text}`, 'card', false,
     { followThrough: { card_id: card.id, choice: 'round', round: { source: 'merged', card: card.id, summary: text } },
-      onEnqueued: message => { choose(thread, message.id); delete card.next_text; resolveCard(card, 'user', 'Keep going here'); attribute(); } });
+      onEnqueued: message => { choose(thread, message); delete card.next_text; resolveCard(card, 'user', 'Keep going here'); attribute(); } });
   return { queued: true, text: `next round: ${text}` };
 }
 
@@ -422,14 +432,14 @@ function dropNext(thread) {
 }
 
 // Saves an accepted after-merge choice as the one next round. The caller saves the thread.
-function saveNext(thread, { title, work, summary, list }) {
+function saveNext(thread, { title, work, summary, list }, at = new Date().toISOString()) {
   assertOpen(thread);
   if (list && !['open', 'next', 'starting'].includes(savedList(thread, list)?.saved)) throw appError(422, 'that saved list is no longer open');
   const old = thread.next_round && thread.cards.find(c => c.id === thread.next_round.card);
   dropNext(thread);
   if (old) old.replaced = true;
   const card = addCard(thread, { kind: 'next_round', title, work, summary, ...(list ? { list } : {}) }, { system: true });
-  thread.next_round = { card: card.id, title, work, summary, ...(list ? { list } : {}) };
+  thread.next_round = { card: card.id, at, title, work, summary, ...(list ? { list } : {}) };
   thread.pinned.next_round = card;
   // It never replaces a choice the user made.
   if (thread._round_choice) hold(thread, 'passed');
@@ -456,7 +466,14 @@ async function noteRefusal(hub, thread, card, reason, { save = true } = {}) {
   if (save) await hub.save(thread);
 }
 
-const due = thread => Boolean(thread?.next_round && !thread.next_round.record && !held(thread) && !thread.archived);
+// Its decision went to a lead that is gone, and no queue will carry it on. The app made that decision,
+// so it makes it again for the lead that is there now; the old one no longer counts.
+function orphaned(thread) {
+  const record = findRecord(thread, thread.next_round.record), sessions = thread.sessions || [];
+  return Boolean(record && record.state !== 'settled' && !sessions.some(s => s.name === record.lead && s.live)
+    && !sessions.some(s => s.queue?.some(entry => entry.follow_id === record.id)));
+}
+const due = thread => Boolean(thread?.next_round && (!thread.next_round.record || orphaned(thread)) && !held(thread) && !thread.archived);
 
 // The one check that starts a saved next round: once everything allows it, the live lead gets the
 // decision as if the user had pressed then. GitHub and the machine are asked without the lock.
@@ -475,7 +492,7 @@ async function activate(hub, threadId) {
     const token = require('./follow-through-publication.js').newToken();
     await hub.enqueue(thread, require('./lead-recipient.js').currentLiveLead(thread).name, `[card ${card}] next round: ${title}`, 'card', false,
       { followThrough: { card_id: card, choice: 'round', round: { source: 'next_round', card, title, work, summary, ...(list ? { list } : {}) } },
-        onEnqueued: message => { message.follow_id = token; next.record = token; delete next.waiting; choose(thread, message.id, { list, next: card }); } });
+        onEnqueued: message => { message.follow_id = token; next.record = token; delete next.waiting; choose(thread, message, { list, next: card }); } });
   });
 }
 
@@ -490,14 +507,14 @@ function nextState(hub, thread) {
   const next = thread.next_round;
   if (!next) return null;
   const say = (state, reason = null) => ({ card: next.card, title: next.title, work: next.work, ...(next.list ? { list: next.list } : {}), state, reason, removable: !pending(thread) });
-  const later = why => ({ ...say('waiting', `${why === 'stopped' ? 'it was stopped' : 'another round was chosen first'}; it starts after the next merge`), held: true });
   if (pending(thread) && thread._round_start.next === next.card) return say('starting');
   const record = next.record && findRecord(thread, next.record);
-  if (held(thread) || over(record)) return later(held(thread) ? next.held.why : 'stopped');
-  if (record && !next.waiting) return say('starting');
-  if (!next.record && !require('./completion-merges.js').landed(thread)) return say('waiting');
+  if (held(thread)) return say('waiting', `${next.held.why === 'stopped' ? 'it was stopped' : 'another round was chosen first'}; it starts after the next merge`);
+  const fresh = !next.record || orphaned(thread);
+  if (!fresh && record && !next.waiting) return over(record) ? say('blocked', 'the lead stopped before starting it') : say('starting');
+  if (fresh && !require('./completion-merges.js').landed(thread)) return say('waiting');
   if (!require('./lead-recipient.js').currentLiveLead(thread)) return say('restart', 'restart the lead to begin');
   const reason = next.waiting || refusal(hub, thread);
   return reason ? say('blocked', reason) : say('waiting');
 }
-module.exports = { assertOffer, assertOpen, assertChosen, choose, chosen, wake, pressList, pressNext, saveNext, removeNext, activate, nextState, syncChoices, savedList, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
+module.exports = { assertOffer, assertOpen, assertChosen, assertNewest, choose, chosen, wake, pressList, pressNext, saveNext, removeNext, due, activate, nextState, syncChoices, savedList, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
