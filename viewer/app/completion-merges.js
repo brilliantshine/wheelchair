@@ -77,6 +77,11 @@ function isMerged(thread, s = canonical(thread)) {
   if (historicalCard(thread, s)) return true;
   return s.prs.length === 1 && thread.merge_noticed_url === s.prs[0].pr_url && attributable(thread, s, Date.parse(thread.merge_noticed_at) || 0);
 }
+// Every pull request merged, at the completion's commit or another one: what starting a round needs.
+function landed(thread, s = canonical(thread)) {
+  const e = evidence(thread, s);
+  return isMerged(thread, s) || Boolean(s?.usable && e && sameSnapshot(e.snapshot, s) && e.allRawMerged);
+}
 function scopedObservations(thread, s, observations = []) {
   const prior = evidence(thread, s);
   const saved = sameSnapshot(prior?.snapshot, s) ? prior.observations || [] : [];
@@ -101,4 +106,4 @@ function record(thread, s, observations) {
   if (queued && (result.merged || result.anyMismatch)) thread._completion_pending = pending(thread).filter(p => !sameSnapshot(p, s));
   return result;
 }
-module.exports = { privateFields, snapshot, canonical, watchers, pending, sameSnapshot, match, scopedObservations, record, historicalCard, evidence, isMerged };
+module.exports = { privateFields, snapshot, canonical, watchers, pending, sameSnapshot, match, scopedObservations, record, historicalCard, evidence, isMerged, landed };
