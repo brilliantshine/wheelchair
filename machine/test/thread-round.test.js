@@ -421,3 +421,12 @@ test('a lead that recorded another project, or a checkout of another repository,
   assert.equal(f.run('branch', '--show-current'), from); assert.equal(f.run('rev-parse', 'HEAD'), head);
   assert.equal(pending(f.service, id), false);
 });
+
+test('a native lead limited to one fixed plan is refused, a thread-wide one is not', async () => {
+  const f = fixture(); Object.assign(f.service.sessions.lead, { transport: 'native', native_plan: 'fixed' });
+  f.service.options.nativePilotDocuments = 'fixed';
+  assert.deepEqual(await f.start(), { outcome: 'refused', reason: "the lead's documents are limited to one fixed plan" });
+  assert.equal(f.run('branch', '--show-current'), from);
+  f.service.options.nativePilotDocuments = '@thread';
+  assert.equal((await f.start()).outcome, 'finished');
+});
