@@ -52,18 +52,6 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
     const serve = async (page, getLead) => { await page.route('**/api/agents', route => route.fulfill({ json: { leads: [getLead()], machines: [] } })); };
     const open = async (page, getLead, tail = '') => { await serve(page, getLead); await openPage(page, context, `/app/agents?lead=a${tail}`); await page.getByRole('button', { name: /Show \d+ finished/ }).click(); };
 
-    test('the same review pass of two rounds of work stays in two stacks', async ({ page }) => {
-      const old = { work_round: 1 };
-      const children = [reviewer(1, 0, old), reviewer(1, 1, old), node('rev-new-0', 'reviewer', 8, { round: 1 }), node('rev-new-1', 'reviewer', 9, { round: 1 })];
-      await open(page, () => lead(children, { review: { 1: { found: 2 } }, earlier: { 1: { 1: { found: 0, clean: true } } } }));
-      const decks = page.locator('.agents-deck');
-      await expect(decks).toHaveCount(2);
-      await expect(decks.nth(0).locator('.agents-box-title')).toHaveText('Round 1 · Plan review · 1 round, last round clean');
-      await expect(decks.nth(1).locator('.agents-box-title')).toHaveText('Plan review · 1 round');
-      await decks.nth(0).click();
-      await expect(page.locator('.deck-round-text')).toHaveText('2 reviewers · no objections');
-    });
-
     test('shows confirmation for a disabled project lead with a waiting queue', async ({ page }) => {
       let confirmed = false;
       await page.route('**/api/agents', (route) => route.fulfill({
@@ -538,3 +526,18 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
     });
   });
 }
+
+test('the same review pass of two rounds of work stays in two stacks', async ({ page }) => {
+  const old = { work_round: 1 };
+  const children = [reviewer(1, 0, old), reviewer(1, 1, old), node('rev-new-0', 'reviewer', 8, { round: 1 }), node('rev-new-1', 'reviewer', 9, { round: 1 })];
+  const leads = [lead(children, { review: { 1: { found: 2 } }, earlier: { 1: { 1: { found: 0, clean: true } } } })];
+  await page.route('**/api/agents', route => route.fulfill({ json: { leads, machines: [] } }));
+  await openPage(page, context, '/app/agents?lead=a');
+  await page.getByRole('button', { name: /Show \d+ finished/ }).click();
+  const decks = page.locator('.agents-deck');
+  await expect(decks).toHaveCount(2);
+  await expect(decks.nth(0).locator('.agents-box-title')).toHaveText('Round 1 · Plan review · 1 round, last round clean');
+  await expect(decks.nth(1).locator('.agents-box-title')).toHaveText('Plan review · 1 round');
+  await decks.nth(0).click();
+  await expect(page.locator('.deck-round-text')).toHaveText('2 reviewers · no objections');
+});
