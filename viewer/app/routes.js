@@ -652,11 +652,8 @@ async function handleSettings(hub, request, response, url, bits, body) {
     const project = normalizeProjectPath(body?.project), branch = body?.branch;
     if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
     if (branch !== null) {
-      if (typeof branch !== 'string' || !branch || branch.startsWith('-')) throw appError(400, "That isn't a valid branch name.");
-      const hidden = require('../../machine/lib/branches.js').hiddenPrefix(branch);
-      if (hidden) throw appError(400, `Names starting with ${hidden} are used by threads. Pick another.`);
-      const { spawnSync } = require('node:child_process');
-      if (spawnSync('git', ['check-ref-format', '--branch', branch], { stdio: 'ignore' }).status !== 0) throw appError(400, "That isn't a valid branch name.");
+      const problem = require('../../machine/lib/branches.js').nameProblem(branch);
+      if (problem) throw appError(400, problem.message);
     }
     const value = await settings.update(hub, current => {
       if (branch === null) delete current.project_base_branch[project];
