@@ -4,8 +4,9 @@
     python3 docs/plans/starting-branch/reports/T10-remap.py <from commit> <to commit>
 
 Run from the repository root. Lines are matched with difflib. A reference whose cited lines
-were changed or deleted is left as written and printed for a person to settle. The guide files
-are rewritten in place, so run it once per <from>: a second run would move lines twice.
+were changed or deleted is left as written and printed, with its old first and last line, for a
+person to settle. The guide files are rewritten in place, so run it once per <from>: a second
+run would move lines twice.
 """
 import difflib
 import pathlib
@@ -52,7 +53,8 @@ def main(source, target):
             found = [maps[path].get(n) for n in wanted]
             # A range stays a range only if all of it survived together.
             if not found or None in found or found[-1] - found[0] != len(found) - 1:
-                unsettled.append((doc, match.group(0), 'cited lines were changed or deleted'))
+                said = ' | '.join(old[n - 1].strip()[:100] for n in sorted({start, int(end or start)}) if 0 < n <= len(old))
+                unsettled.append((doc, match.group(0), f'cited lines were changed or deleted; they said: {said}'))
                 return match.group(0)
             after = f'`{path}:{found[0]}' + (f'-{found[-1]}' if end else '') + '`'
             if after == match.group(0):
