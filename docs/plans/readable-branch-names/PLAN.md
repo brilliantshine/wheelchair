@@ -278,6 +278,19 @@ S5 covers member branches; S6 adds machine starts, request senders and the packa
 | mechanics | minor | Done after a lost rename reply | check-once-built | Row 3 |
 | mechanics | minor | Native multi-repo lead restart after a rename | check-once-built | Row 4 |
 
+### Round 3 — 2026-12-24
+
+**Lanes:** intent lens; mechanics lens; cross-family: requested.
+
+**Input:** `1b2a7746df112a617c755d6af2ca413f746ab168`. **State:** reserved.
+
+**Changed since Round 2** (`git diff 30825454a 1b2a7746d -- docs/plans/readable-branch-names/PLAN.md`): S3 adds the automatic switch and live restart
+trigger, the exact open-switch checks and wider `later` reasons; S4 has one reply rule based on
+where the members end up and a 6-second total limit; Validation 2, 3, 6; Check Once Built 3 and 4.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
