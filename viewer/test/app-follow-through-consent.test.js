@@ -905,3 +905,22 @@ test('round press binds the frozen option and scope', () => run([record('round-s
   assert.deepEqual(offer.outcome.scope_digest, consent.scopeDigest(offer.round));
   assert.equal(offer.outcome.option, 'go');
 }));
+
+test('each offered choice binds only its own scope and changed scope is refused', () => run([record('source')], async f => {
+  const thread = structuredClone(await f.read());
+  const card = { id: 'choice', round: { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' }, options: [{ id: 'go', label: 'Keep going here' }, { id: 'open', label: 'Open a new thread' }, { id: 'leave', label: 'Leave it' }], consent: { record: 'source', actions: { go: 'round', open: 'follow-up', leave: 'none' } } };
+  const save = await consent.prepareConsentCard(f.hub, thread, thread.sessions[1], card); save(card);
+  const offer = thread.follow_through[0].offers.choice;
+  offer.scope = { option: 'open', op: 'open', stub: { title: 'Elsewhere' } };
+  for (const [label, action, scope] of [['Keep going here', 'round', offer.round], ['Open a new thread', 'follow-up', offer.scope], ['Leave it', 'none', null]]) {
+    consent.pressConsent(thread, card, { action: 'picked', value: label })({ id: 'notice', at: 'now' });
+    assert.equal(offer.outcome.action, action);
+    assert.equal(offer.outcome.scope_digest, scope ? consent.scopeDigest(scope) : undefined);
+  }
+  consent.pressConsent(thread, card, { action: 'picked', value: 'Keep going here' })({ id: 'notice', at: 'now' });
+  const decision = record('decision', { kind: 'card', card_id: 'choice', input_id: 'notice' });
+  consent.assertWorkflowConsent(thread, decision, 'round');
+  await f.hub.save(thread);
+  const changed = structuredClone(await f.read()); changed.follow_through[0].offers.choice.round.title = 'Changed'; await f.hub.save(changed);
+  assert.throws(() => consent.assertWorkflowConsent(changed, decision, 'round'), /exact scope/);
+}));
