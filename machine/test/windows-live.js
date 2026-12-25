@@ -250,25 +250,34 @@ async function waitExit(app, timeout = 1200000) {
 async function cleanup(success) {
   deadline = null;
   let safeToRemove = true, found;
+  if (env) {
+    try { await win('stop'); } catch (e) { console.error(`stop: ${e.message}`); safeToRemove = false; }
+  }
   if (copyWindows) {
     try {
       found = await discover();
       if (found.editor && !found.ambiguous && env) {
-        if (await scenarios.cancelSave({ prompt, drive }, found.editor)) {
-          const saved = await drive('save');
-          if (!saved) throw new Error('cleanup: driver did not answer save after cancelling prompt');
+        const identity = found.editor;
+        if (await scenarios.cancelSave({ prompt, drive }, identity)) {
+          const active = await drive('ping');
+          if (!active || active.pid !== identity.pid || active.scene !== 'Assets/Live.unity') throw new Error('cleanup cannot save this scene');
+          if (!(await drive('save'))) throw new Error('cleanup save timed out');
         }
-        await win('editor', '--close');
-        const deadline = Date.now() + 90000;
-        while (Date.now() < deadline) { found = await discover(); if (!found.editor && !found.ambiguous && !found.batch.length) break; await delay(1000); }
+        await scenarios.closeEditor({ win, discover, prompt, clock }, { log: console.log, remaining: () => 90000 }, identity);
       }
+    } catch (e) { console.error(`cleanup: ${e.message}`); }
+    try {
       found = await discover();
-      if (found.ambiguous || found.editor || found.batch.length) { safeToRemove = false; console.error(`remaining Unity processes for this run: ${JSON.stringify(found)}; copy: ${copyWindows}`); }
+      if (found.ambiguous || found.editor || found.batch.length) safeToRemove = false;
       else console.log('remaining Unity processes for this run: none');
-    } catch (e) { safeToRemove = false; console.error(`remaining Unity processes for this run: unknown (${e.message}); copy: ${copyWindows}`); }
+      if (!safeToRemove) console.error(`remaining Unity processes for this run: ${JSON.stringify(found)}; copy: ${copyWindows}`);
+    } catch (e) {
+      safeToRemove = false;
+      console.error(`remaining Unity processes for this run: ${JSON.stringify(found || 'unknown')} (${e.message}); copy: ${copyWindows}`);
+    }
   } else console.log('remaining Unity processes for this run: none (no copy created)');
   if (env && safeToRemove && success) {
-    try { await win('stop'); await poll(async () => !(await api('/v1/archive', { thread_id: thread })).pending, 120000, 'archive'); }
+    try { await poll(async () => !(await api('/v1/archive', { thread_id: thread })).pending, 120000, 'archive'); }
     catch (e) { console.error(`cleanup: ${e.message}`); safeToRemove = false; }
   }
   spawnSync('systemctl', ['--user', 'stop', `${unit}.service`], { timeout: 15000 });
