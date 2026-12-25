@@ -575,7 +575,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude | worker-22 | Spec Validation rows for its items | done |
 | R1 | Check a switch before touching the pull request, and four smaller switch fixes (remediation 1) | `viewer/app/base-switch.js`, `machine/lib/base-switch.js`, `machine/API.md`, their two test files | Standard, Claude | worker-23 | REMEDIATION-1.md | done |
 | R2 | One owner for the project setting in the picker; Projects settings order (remediation 1) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/{branch-picker.js,projects.html}`, `viewer/test/{app-settings.test.js,app-new-thread.spec.js,app-repo-law.spec.js}` | Standard, Claude | worker-24 | REMEDIATION-1.md | done |
-| R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | — | REMEDIATION-2.md | pending |
+| R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | worker-25 | REMEDIATION-2.md | in_progress |
 
 ## Log
 
@@ -657,3 +657,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R1, check: a branch on GitHub built on a commit the switch sent also counts as sent; a merged pull request is refused before anything is saved.
 - 2026-12-25 — Choice: sub-lead, R1: the unreadable-branch message no longer says a push failed, since it can come before one.
 - 2026-12-25 — Verification attempt 2 on c70594390: FAIL from the GPT verifier; the Claude verifier was BLOCKED by its sandbox (no history, no browser) and found nothing in the rest. Four gaps go to R3 (REMEDIATION-2.md), two rare paths to Accepted Risks.
+- 2026-12-25 — R3 started: worker-25, Standard, Claude.
