@@ -1,6 +1,6 @@
 ---
 slug: starting-branch
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-25
 ---
 
@@ -11,9 +11,7 @@ the north star this plan serves.
 
 ## Open Questions
 
-### Q3: After a switch, does the pull request show one combined commit or the separate commits?
-- **Context:** S7 replays the thread's change. One combined commit conflicts at most once and keeps fixes made inside merges. Separate commits keep the history but can conflict at each one and lose those fixes.
-- **Recommendation:** one combined commit; the originals stay in a local backup.
+None.
 
 ## Watch List
 
@@ -45,6 +43,9 @@ the north star this plan serves.
 | 15 | A switch has a local phase, then `--finish` changes the pull request and pushes once checks pass | Keeps the rule that nothing is pushed before its checks | defaulted |
 | 16 | A dependent follow-up takes its parent's base branch, not the parent's own working branch; a package part takes the package's base | Stubs are cut from a base today (`openStub` passes none); later parts build on merged earlier ones | defaulted |
 | 17 | Old worker branches (`wc-<id>-w<n>`) and `wc-tools/` branches are hidden too | They are also made by wheelchair | defaulted |
+| 18 | After a switch the pull request shows the thread's work as one combined commit; the originals stay in a local backup | Conflicts at most once and nothing is lost | user |
+| 19 | MAP.md's Not checked list is resolved by Evidence and the planning assignment's source reading, not by the map: creation and restart paths, settings pattern, follow-up and package creation, branch routes, version mismatch, assistant and project-lead starts, tests. GitHub's handling of a deleted base (closing or retargeting the pull request) is not relied on: S5 covers both | The mapper left the map partial | defaulted |
+| 20 | Confirmed Archive of a thread with a pending switch aborts the switch first | Archive then sees an ordinary checkout on the thread's branch | defaulted |
 
 ## Evidence
 
@@ -225,7 +226,8 @@ so and aborts.
 
 **Repeats and restarts.** Repeating the same command joins the running one. After a crash, the same
 command resumes by reading what already happened: branch tip, remote tip, pull request base. The restart
-context names a pending switch. Archiving during one keeps the backup ref and the thread's branch.
+context names a pending switch. Archiving during one runs the abort first, so cleanup finds the
+thread's branch checked out as usual; the backup ref stays.
 
 **Multi-repo.** Each member switches on its own. Merged members keep their base.
 
