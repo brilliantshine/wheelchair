@@ -661,7 +661,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     const cardOrCompareRefused = ((route === 'cards' && body.kind !== 'disposition') || route.startsWith('comparisons/')
       || (route === 'session' && ['recovery-read', 'recovery-settle'].includes(body.action))
       || (route === 'git' && ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'].includes(body.operation))
-      || ['board', 'package', 'private-tool', 'tools/run', 'screen', 'win'].includes(route))
+      || ['board', 'round', 'package', 'private-tool', 'tools/run', 'screen', 'win'].includes(route))
       && [400, 403, 404, 409, 422].includes(response.status);
     if (!response.ok && !refused && !galleryRefused && !attachmentRefused && !specialRefused && !cardOrCompareRefused) {
       await response.body?.cancel();
