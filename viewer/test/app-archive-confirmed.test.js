@@ -694,8 +694,8 @@ test('a link in any ancestor of a retained plan file never serves bytes from out
       listed: await documents.list(thread, f.hub),
     };
   };
-  assert.deepEqual(await read(await corrCheckout('real')), { plan: 'retained plan', artifact: 'retained artifact', listed: ['MAP.md', 'IDEA.md', 'PLAN.md'] });
-  assert.deepEqual(await read(await corrCheckout('artifacts')), { plan: 'retained plan', artifact: 'saved ref artifact', listed: ['MAP.md', 'IDEA.md', 'PLAN.md'] });
+  assert.deepEqual(await read(await corrCheckout('real')), { plan: 'retained plan', artifact: 'retained artifact', listed: ['IDEA.md', 'MAP.md', 'PLAN.md'] });
+  assert.deepEqual(await read(await corrCheckout('artifacts')), { plan: 'retained plan', artifact: 'saved ref artifact', listed: ['IDEA.md', 'MAP.md', 'PLAN.md'] });
   for (const kind of ['slug', 'plans', 'docs', 'checkout']) {
     const got = await read(await corrCheckout(kind));
     assert.deepEqual(got, { plan: 'saved ref plan', artifact: 'saved ref artifact', listed: ['MAP.md', 'PLAN.md'] }, kind);
