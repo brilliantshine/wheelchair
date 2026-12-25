@@ -86,10 +86,11 @@ function seedLibrary() {
     console.log(`Library seed saved: ${target}`);
   } else console.log(`Library seed already exists: ${target}`);
 }
-function useLibrary() {
+async function useLibrary() {
   const source = process.env.WHEELCHAIR_UNITY_LIBRARY;
   if (source && fs.existsSync(path.join(source, 'wheelchair-live-version.txt')) && fs.readFileSync(path.join(source, 'wheelchair-live-version.txt'), 'utf8').trim() === version) {
-    fs.cpSync(source, path.join(copy, 'Library'), { recursive: true });
+    // Async, so idle connections to the service close cleanly during a long copy.
+    await fs.promises.cp(source, path.join(copy, 'Library'), { recursive: true });
     fs.rmSync(path.join(copy, 'Library', 'wheelchair-live'), { recursive: true, force: true });
     console.log(`Library seed used: ${source}`);
   } else console.log('Library seed unavailable or version mismatch; starting cold');
@@ -383,7 +384,7 @@ async function main() {
   if (selected[0] !== 'classic') {
     const sync = await activeWin('sync');
     expect(!sync.conflicts.length && !sync.unresolved.length, 'fixture sync is clean', sync);
-    if (selected[0] !== 'slow-startup') useLibrary();
+    if (selected[0] !== 'slow-startup') await useLibrary();
     const parentGit = (...args) => client('git', args);
     const workerGit = (...args) => client('git', args, timeoutMs, secondToken);
     const head = () => command('git', ['-C', worker.worktree, 'rev-parse', 'HEAD']);
@@ -437,7 +438,7 @@ async function main() {
   let code = 1;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
   deadline = Date.now() + timeoutMs;
-  try { code = await main(); if (code === 0) console.log(`ok - ${selected[0]}`); } catch (e) { console.error(`not ok - ${selected[0]}: ${e.stack || e}`); }
+  try { code = await main(); if (code === 0) console.log(`ok - ${selected[0]}`); } catch (e) { console.error(`not ok - ${selected[0]}: ${e.stack || e} ${e.cause || ''}`); }
   try { await cleanup(); } catch (e) { console.error(`not ok - cleanup: ${e.stack || e}`); code = 1; }
   process.exit(code);
 })();
