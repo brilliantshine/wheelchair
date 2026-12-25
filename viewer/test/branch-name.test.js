@@ -252,3 +252,36 @@ test('a title without ASCII letters or digits ends naming without a machine call
     const saved = await hub.state.thread(id); assert.equal(saved.branch_unnamed, undefined); assert.equal(saved.branch_wanted, undefined); assert.equal(calls, 0); assert.equal(saved.title, 'Later');
   } finally { await hub.close(); }
 });
+
+test('browser list, thread and chat responses omit internal branch naming fields', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { setup, close, thread, api } = require('./helpers/app.js');
+  const context = await setup();
+  try {
+    const made = await thread(context, { project: '/tmp/project', cli: 'codex', title: 'Branch privacy' });
+    assert.ok(made.id);
+    const fields = ['branch_unnamed', 'branch_wanted', 'branch_unsure'];
+    for (const key of fields) assert.equal(Object.hasOwn(made, key), false, `create: ${key}`);
+    const file = path.join(context.state, 'threads', `${made.id}.json`);
+    const stored = JSON.parse(await fs.readFile(file, 'utf8'));
+    Object.assign(stored, { branch_unnamed: true, branch_wanted: `wc/title/${made.id}`, branch_unsure: true });
+    await fs.writeFile(file, JSON.stringify(stored));
+    const loaded = JSON.parse(await fs.readFile(file, 'utf8'));
+    for (const key of fields) assert.ok(Object.hasOwn(loaded, key), `fixture: ${key}`);
+    const results = [
+      ['list', (await api(context, '/threads?view=list')).body.threads.find(item => item.id === made.id)],
+      ['thread', (await api(context, '/threads')).body.threads.find(item => item.id === made.id)],
+      ['chat', (await api(context, `/threads/${made.id}/chat`)).body.thread],
+      ['compact chat', (await api(context, `/threads/${made.id}/chat?compact=1`)).body.thread],
+    ];
+    for (const [label, row] of results) {
+      assert.ok(row, `${label} contains thread`);
+      assert.equal(row.id, made.id);
+      assert.equal(row.branch, stored.branch);
+      for (const key of fields) assert.equal(Object.hasOwn(row, key), false, `${label}: ${key}`);
+    }
+    const after = JSON.parse(await fs.readFile(file, 'utf8'));
+    for (const key of fields) assert.equal(after[key], stored[key], `stored: ${key}`);
+  } finally { await close(context); }
+});

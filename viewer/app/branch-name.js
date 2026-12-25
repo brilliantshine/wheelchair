@@ -67,6 +67,8 @@ function clearForExport(thread) {
 }
 
 function publicThread(thread) {
+  if (!thread || typeof thread !== 'object' || Array.isArray(thread)
+      || (!Object.hasOwn(thread, 'branch_unnamed') && !Object.hasOwn(thread, 'branch_wanted') && !Object.hasOwn(thread, 'branch_unsure'))) return thread;
   const { branch_unnamed, branch_wanted, branch_unsure, ...visible } = thread;
   return visible;
 }
