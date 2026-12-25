@@ -366,6 +366,13 @@ test('thread branch rename handles multi-repo retries (12, 13, 14, 15)', async (
     for (const member of Object.values(f.machine.sessions[lead.name].repos)) {
       assert.equal(git(member.worktree, 'branch', '--show-current'), to);
       assert.equal(member.branch, to);
+      git(member.worktree, 'branch', '-m', to, from);
+      member.branch = from;
+    }
+    assert.deepEqual((await rename()).body, { result: 'named', branch: to });
+    for (const member of Object.values(f.machine.sessions[lead.name].repos)) {
+      assert.equal(git(member.worktree, 'branch', '--show-current'), to);
+      assert.equal(member.branch, to);
     }
   } finally { await f.close(); }
 });
