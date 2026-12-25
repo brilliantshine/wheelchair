@@ -546,7 +546,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: Machine foundations: list, create and fetch branches; cut checkouts from the chosen base and report it; `--base` on pull requests (S1, S3, S4, S5, S6 machine half) | `machine/lib/branches.js`, `machine/service.js`, `machine/lib/multi-repo.js`, `machine/API.md`, `machine/AGENTS.md`, `machine/test/{char-service-branches,multi-repo-workspace,planning-sub-lead,service-live-restart,projects-setup}.test.js` | Standard (gpt-6.1-terra) | worker | Spec Validation rows for its items | in_progress |
+| T1 | tricky: Machine: list, create and fetch branches (S3, S4, S5 fetch by name) | `machine/lib/branches.js`, its routes in `machine/service.js`, `machine/API.md`, `machine/AGENTS.md`, `machine/test/projects-setup.test.js` | Standard (gpt-6.1-terra), effort high |  | Spec Validation rows for its items | pending |
+| T11 | tricky: Machine: cut checkouts from the chosen base and report it; `--base` on pull requests; fetch checks (S1, S5, S6) | `machine/service.js`, `machine/lib/multi-repo.js`, `machine/API.md`, `machine/test/{char-service-branches,multi-repo-workspace,planning-sub-lead,service-live-restart}.test.js` | Standard |  | Spec Validation rows for its items | pending |
 | T2 | tricky: Hub foundations: resolve and save each thread's base, project setting, branch routes, failed start and retry (S1, S2, S3, S4, S5 hub half) | `viewer/app/{threads,sessions,settings,routes,multi-repo,rounds,packages,follow-up-children,live-restart}.js`, `viewer/app/API.md` and their existing tests | Standard (gpt-6.1-terra) | worker-2 | Spec Validation rows for its items | in_progress |
 | T3 | Base in assistant and project-lead commands, handoff files, session list and restart context (S1, S6) | `viewer/app/{assistant-actions,project-lead-actions,handoff,handoff-import,handoff-ops}.js`, the session-list and restart-context functions, and their tests | Standard (gpt-6.1-terra) |  | Spec Validation rows for its items | pending |
 | T4 | New rounds start from the thread's base or a named one (S1, S5 rounds, C4) | `machine/lib/thread-round.js`, `machine/lib/native/tools.js`, `viewer/app/{round-start,follow-through-consent}.js`, `viewer/app/wc.js`, round card pages text, and their tests | Standard (gpt-6.1-terra) |  | Spec Validation rows for its items | pending |
@@ -560,3 +561,5 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 ## Log
 
 - 2026-12-25 — Build started by the sub-lead from 04924de49. Order: T1, T2 and T8 together; then T3, T4, T5 and T6; then T7 and T9; then T10. C1 goes to T9, C2 and C3 to T7, C4 to T4.
+- 2026-12-25 — T1's first worker (worker) stopped with nothing built: the brief was too big for one session. Split into T1 (branches.js and routes) and T11 (starts, pull requests), both staged; T1 restarts one effort step up (high).
+- 2026-12-25 — Order: T11 after T1; T3 to T6 after T11 and T2.
