@@ -454,3 +454,11 @@ test('a live worker running a follow-up turn after a blocked result stays workin
   const afterTurnEnd = buildAgents([record], {}, [], { hub })[0];
   assert.equal(node(afterTurnEnd.session, 'worker-5').state, 'finished');
 });
+
+test('review progress counts only passes in the current work round', () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.cards.splice(thread.cards.length - 1, 0,
+    { id: 'old-review', kind: 'progress', stage: 'review', pass: 8, phase: 'clean', found: 0 });
+  thread.cards.push({ id: 'new-review', kind: 'progress', stage: 'review', pass: 1, phase: 'fixing', found: 2 });
+  assert.deepEqual(buildAgents([thread])[0].rounds.review, { 1: { found: 2 } });
+});
