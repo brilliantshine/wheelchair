@@ -323,3 +323,19 @@ test('new thread group placement is saved before the lead starts', async () => {
     assert.equal((await hub.allThreads()).length, before);
   });
 });
+
+
+test('base resolver gives a thread pick precedence over the project setting', async () => {
+  const { resolveThreadBases } = require('../app/threads.js');
+  const hub = { state: { settings: async () => ({ project_base_branch: { '/srv/proj': 'develop' } }) }, save: async () => {} };
+  const selected = { project: '/srv/proj', base_choice: { primary: 'main' } };
+  await resolveThreadBases(hub, selected);
+  assert.equal(selected.base_branch, 'main');
+  assert.equal(selected.default_branch, 'main');
+  const implicit = { project: '/srv/proj' };
+  await resolveThreadBases(hub, implicit);
+  assert.equal(implicit.base_branch, 'develop');
+  const unset = { project: '/srv/other' };
+  await resolveThreadBases(hub, unset);
+  assert.equal(unset.base_branch, undefined);
+});
