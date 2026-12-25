@@ -282,6 +282,7 @@ async function main() {
   // This folder must survive the process when an editor or an uncertain scan remains.
   const liveRoot = path.resolve(process.env.WHEELCHAIR_LIVE_ROOT || path.join(process.env.HOME, '.local/state/wheelchair-windows-live'));
   const forbidden = path.resolve(process.env.HOME, '.local/state/wheelchair');
+  if (liveRoot === forbidden || liveRoot.startsWith(`${forbidden}${path.sep}`)) throw new Error('WHEELCHAIR_LIVE_ROOT must be outside wheelchair state');
   fs.mkdirSync(liveRoot, { recursive: true });
   const actualRoot = fs.realpathSync(liveRoot), actualForbidden = fs.existsSync(forbidden) ? fs.realpathSync(forbidden) : forbidden;
   if (actualRoot === actualForbidden || actualRoot.startsWith(`${actualForbidden}${path.sep}`)) throw new Error('WHEELCHAIR_LIVE_ROOT must be outside wheelchair state');
