@@ -394,3 +394,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24: plan review clean at round 3. Diagram added and approved for the approval card.
 - 2026-12-24: build started. Decomposed into T1 to T13. Order: T1, T2, T11; then T3 to T6 on the fixture; T7; T8 with T9; T10; T12; T13. C1 and C3 go to T12, C2 to T2 (machine half) and T12, C4 to T8.
 - 2026-12-24: T2 first attempt (worker-2) came back blocked with no changes and no named error. Brief rewritten and split: the native lead part is now T14, after T2. Effort raised one level, medium to high. worker-4 was started at xhigh by mistake and stopped before it changed anything; worker-5 replaced it.
+- 2026-12-24: Lead settled for T1: `forSlug` and `at` return a round record (current round has `ended_at` null), null when unknown or invalid; `at` is only for follow-ups saved without `parent_round`.
