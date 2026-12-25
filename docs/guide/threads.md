@@ -39,7 +39,7 @@ Yes. Choose **Create a branch…** at the bottom of the branch list, give it a n
 
 The form says why when it cannot: the name is not valid or is one wheelchair uses for threads, the branch already exists (with **Use it**), the source branch is gone, this machine's GitHub account cannot push, one of GitHub's rules refuses it, or GitHub cannot be reached, in which case nothing was created.
 
-Source: `viewer/pages/branch-picker.js:101-140`, `viewer/pages/branch-picker.js:246-306`, `machine/lib/branches.js:13-17`, `machine/lib/branches.js:45-70`
+Source: `viewer/pages/branch-picker.js:102-141`, `viewer/pages/branch-picker.js:247-307`, `machine/lib/branches.js:13-17`, `machine/lib/branches.js:45-70`
 
 ### What if the branch is gone, or GitHub cannot be reached?
 
@@ -49,7 +49,7 @@ Source: `viewer/pages/branch-picker.js:101-140`, `viewer/pages/branch-picker.js:
 
 **In a running thread.** It keeps its checkout and work. The lead asks whether to create the branch again or move the thread to another one.
 
-Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions.js:1352-1367`, `viewer/app/threads.js:157-165`, `viewer/app/threads.js:180-207`, `viewer/pages/branch-picker.js:318-338`, `viewer/pages/branch-picker.js:162-166`, `protocol/app/lead.md:118`
+Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions.js:1352-1367`, `viewer/app/threads.js:157-165`, `viewer/app/threads.js:180-207`, `viewer/pages/branch-picker.js:312-332`, `viewer/pages/branch-picker.js:163-167`, `protocol/app/lead.md:118`
 
 ### How do I see which branch a thread is on?
 
@@ -82,7 +82,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 After a merge, start [a new round from another branch](#can-a-new-round-start-from-another-branch) instead.
 
-Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:155-195`, `machine/lib/base-switch.js:246-273`, `machine/lib/base-switch.js:297-321`, `machine/lib/base-switch.js:364-381`, `machine/service.js:7367`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:211-223`, `viewer/app/base-switch.js:389-407`
+Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:156-196`, `machine/lib/base-switch.js:247-274`, `machine/lib/base-switch.js:298-322`, `machine/lib/base-switch.js:392-396`, `machine/service.js:7367`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:219-231`, `viewer/app/base-switch.js:408-426`
 
 ### Can a new round start from another branch?
 
@@ -160,7 +160,7 @@ To restore backed-up files at your computer, use the shown ref in place of `<ref
 
 Never run `git checkout <ref> -- .`: it would overwrite unrelated tracked files on your branch.
 
-Source: `viewer/pages/thread.js:1988`, `viewer/pages/thread.js:1995`, `viewer/pages/thread.js:2009`, `viewer/pages/thread.js:2025`, `viewer/pages/thread.js:2112`, `viewer/pages/thread.js:2113`, `viewer/pages/thread.js:2114`, `viewer/pages/thread.js:2116`, `viewer/pages/thread.js:2117`, `viewer/pages/thread.js:2123`, `viewer/pages/thread.js:2124`, `viewer/pages/thread.js:2128`, `viewer/pages/thread.js:2137`, `viewer/pages/thread.js:2143`, `viewer/pages/thread.js:2144`, `viewer/pages/thread.js:2146`, `viewer/pages/thread.js:2151`, `viewer/app/routes.js:1389`, `viewer/app/routes.js:1413`, `machine/lib/try.js:374`, `machine/lib/try.js:380`, `machine/lib/try.js:390`, `machine/lib/try.js:408`, `machine/lib/try.js:410`, `machine/lib/try.js:432`, `machine/lib/try.js:454`, `machine/lib/try.js:482`, `machine/lib/try.js:488`, `machine/lib/try.js:561`, `machine/lib/try.js:571`, `machine/lib/try.js:575`, `machine/lib/try.js:550`, `machine/lib/try.js:572`, `machine/lib/try.js:630`, `machine/lib/try.js:633`, `machine/lib/try.js:653`, `machine/lib/try.js:257`
+Source: `viewer/pages/thread.js:1988`, `viewer/pages/thread.js:1995`, `viewer/pages/thread.js:2009`, `viewer/pages/thread.js:2025`, `viewer/pages/thread.js:2112`, `viewer/pages/thread.js:2113`, `viewer/pages/thread.js:2114`, `viewer/pages/thread.js:2116`, `viewer/pages/thread.js:2117`, `viewer/pages/thread.js:2123`, `viewer/pages/thread.js:2124`, `viewer/pages/thread.js:2128`, `viewer/pages/thread.js:2137`, `viewer/pages/thread.js:2143`, `viewer/pages/thread.js:2144`, `viewer/pages/thread.js:2146`, `viewer/pages/thread.js:2151`, `viewer/app/routes.js:1400`, `viewer/app/routes.js:1424`, `machine/lib/try.js:374`, `machine/lib/try.js:380`, `machine/lib/try.js:390`, `machine/lib/try.js:408`, `machine/lib/try.js:410`, `machine/lib/try.js:432`, `machine/lib/try.js:454`, `machine/lib/try.js:482`, `machine/lib/try.js:488`, `machine/lib/try.js:561`, `machine/lib/try.js:571`, `machine/lib/try.js:575`, `machine/lib/try.js:550`, `machine/lib/try.js:572`, `machine/lib/try.js:630`, `machine/lib/try.js:633`, `machine/lib/try.js:653`, `machine/lib/try.js:257`
 
 ### What does Send now do?
 
@@ -282,7 +282,7 @@ Search by project name, thread or package title, or displayed status. Natural te
 
 Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. Within each project, started threads and packages appear above unopened stubs. With the default sort, the main list and thread sidebar move threads with a pulsing Working dot to the top of their project and bring those projects higher in the list. Search omits the extra priority for working threads, and Archived view sorts by the selected option alone. Threads stay grouped by project in every mode, and your browser remembers your choice.
 
-Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:88-100`, `viewer/app/routes.js:1283`, `viewer/pages/threads.js:232-244`, `viewer/pages/threads.js:286-310`, `viewer/pages/threads.html:23`, `viewer/pages/threads.html:27`, `viewer/pages/thread.html:55`, `viewer/pages/thread.html:59`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:103`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:143`, `viewer/pages/threads.js:154`, `viewer/pages/threads.js:158`, `viewer/pages/threads.js:236`, `viewer/pages/threads.js:240-248`, `viewer/pages/threads.js:289`, `viewer/pages/threads.js:327-335`, `viewer/pages/threads.js:333`, `viewer/pages/threads.js:341`, `viewer/pages/threads.js:342`, `viewer/pages/threads.js:345`, `viewer/pages/threads.js:351`, `viewer/pages/threads.js:359`, `viewer/pages/threads.js:368`, `viewer/pages/threads.js:369`, `viewer/pages/threads.js:370`, `viewer/pages/threads.js:373`, `viewer/app/routes.js:1304`, `viewer/pages/app.css:399`
+Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:88-100`, `viewer/app/routes.js:1294`, `viewer/pages/threads.js:232-244`, `viewer/pages/threads.js:286-310`, `viewer/pages/threads.html:23`, `viewer/pages/threads.html:27`, `viewer/pages/thread.html:55`, `viewer/pages/thread.html:59`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:103`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:143`, `viewer/pages/threads.js:154`, `viewer/pages/threads.js:158`, `viewer/pages/threads.js:236`, `viewer/pages/threads.js:240-248`, `viewer/pages/threads.js:289`, `viewer/pages/threads.js:327-335`, `viewer/pages/threads.js:333`, `viewer/pages/threads.js:341`, `viewer/pages/threads.js:342`, `viewer/pages/threads.js:345`, `viewer/pages/threads.js:351`, `viewer/pages/threads.js:359`, `viewer/pages/threads.js:368`, `viewer/pages/threads.js:369`, `viewer/pages/threads.js:370`, `viewer/pages/threads.js:373`, `viewer/app/routes.js:1315`, `viewer/pages/app.css:399`
 
 ### Does the thread list remember collapsed packages?
 
@@ -334,7 +334,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:2775`, `viewer/app/threads.js:953`, `viewer/app/threads.js:955`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1840`, `viewer/pages/thread.js:2420`, `viewer/pages/thread.js:1483`, `viewer/pages/thread.js:3463`
+Source: `viewer/pages/thread.js:2775`, `viewer/app/threads.js:953`, `viewer/app/threads.js:955`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1851`, `viewer/pages/thread.js:2420`, `viewer/pages/thread.js:1483`, `viewer/pages/thread.js:3463`
 
 ### Can I keep going in the same thread after a merge?
 
