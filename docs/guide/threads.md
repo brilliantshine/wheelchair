@@ -75,7 +75,7 @@ If a native Antigravity agent tries a blocked built-in tool (such as `run_comman
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:106-108`, `viewer/pages/thread.js:7426-7446`, `viewer/pages/thread.js:7463-7475`, `viewer/app/agents.js:280-281`, `viewer/app/quiet.js:7-16`, `viewer/app/agents.js:293-298`, `viewer/app/agents.js:301-305`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:128-168`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3924-4100`
+Source: `viewer/pages/thread.html:106-108`, `viewer/pages/thread.js:7428-7448`, `viewer/pages/thread.js:7465-7477`, `viewer/app/agents.js:280-281`, `viewer/app/quiet.js:7-16`, `viewer/app/agents.js:293-298`, `viewer/app/agents.js:301-305`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:128-168`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3924-4100`
 
 ## How do I try a thread in my own copy?
 
@@ -111,7 +111,7 @@ Source: `viewer/pages/thread.js:1312-1318`, `viewer/app/follow-through-publicati
 
 The queue status can say the lead is starting or working, or that delivery is delayed. When **Retry delivery** is available, select it to ask Wheelchair to recheck and retry the current delivery. The status refreshes afterward, including if the delivery already resolved. Permission prompts, account limits, review holds and intentionally buffered messages can still hold a queue; check their explanations before acting. Typing pauses queued chat; after Typing ends, a draft or an unknown composer state keeps it waiting until the ready composer is empty. Queued messages remain available for **Take back** when eligible. A message retained as **may already be sent** after terminal takeover has no **Send now**, **Retry delivery** or **Take back** action.
 
-Source: `viewer/pages/thread.js:6589-6597`, `viewer/pages/thread.js:7374-7407`, `viewer/pages/thread.js:3553-3619`, `viewer/pages/thread.js:3332-3345`, `machine/lib/lead-input.js:413-417`
+Source: `viewer/pages/thread.js:6591-6599`, `viewer/pages/thread.js:7376-7409`, `viewer/pages/thread.js:3553-3619`, `viewer/pages/thread.js:3332-3345`, `machine/lib/lead-input.js:413-417`
 
 ### Can I take back a queued message?
 
@@ -121,7 +121,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:3332-3345`, `viewer/app/sessions.js:3183-3215`, `viewer/app/sessions.js:3125-3136`, `viewer/pages/thread.js:3529`, `viewer/pages/thread.js:3532-3534`, `viewer/pages/thread.js:3539`, `viewer/pages/thread.js:3541`, `viewer/pages/thread.js:6889-6901`, `viewer/pages/thread.js:7088-7102`, `viewer/pages/assistant-popup.js:1356`, `viewer/pages/assistant-popup.js:1358`, `viewer/pages/thread.js:3612`, `viewer/pages/assistant-popup.js:1445`, `viewer/pages/thread.js:3336`, `viewer/pages/assistant-popup.js:941`
+Source: `viewer/pages/thread.js:3332-3345`, `viewer/app/sessions.js:3183-3215`, `viewer/app/sessions.js:3125-3136`, `viewer/pages/thread.js:3529`, `viewer/pages/thread.js:3532-3534`, `viewer/pages/thread.js:3539`, `viewer/pages/thread.js:3541`, `viewer/pages/thread.js:6891-6903`, `viewer/pages/thread.js:7090-7104`, `viewer/pages/assistant-popup.js:1356`, `viewer/pages/assistant-popup.js:1358`, `viewer/pages/thread.js:3612`, `viewer/pages/assistant-popup.js:1445`, `viewer/pages/thread.js:3336`, `viewer/pages/assistant-popup.js:941`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -229,7 +229,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:173`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:544`, `viewer/pages/thread.js:7305`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:544`, `viewer/pages/thread.js:7307`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -277,7 +277,7 @@ Yes. On the merged card, press **Keep going here** and describe the work. You ca
 
 Each round has its own branch and plan. The thread's header, its pinned bar and the thread list name the current round. Chat keeps earlier rounds, and Files groups their documents separately. A new round can include a fix or planning; planning still has its usual approvals. Package parts use follow-up threads instead. Archive tells you about a saved list or next round; neither starts while archived.
 
-Source: `protocol/app/lead.md:72-108`, `protocol/app/cards-lead.md:291-302`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread.js:1772`, `viewer/pages/thread.js:6381`, `viewer/pages/threads.js:133`
+Source: `protocol/app/lead.md:72-108`, `protocol/app/cards-lead.md:291-302`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread.js:1772`, `viewer/pages/thread.js:6383`, `viewer/pages/threads.js:133`
 
 ### What if the lead ends a turn before finishing my request?
 
@@ -313,7 +313,7 @@ Source: `connectors/codex/machine.js:580`, `machine/lib/structured-turns.js:194`
 
 The thread shows **The new lead could not finish starting** and holds queued work. When a native Antigravity lead's setup turn ends because of a refused tool, the card names that refusal. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:551-569`, `viewer/app/succession.js:1043-1058`, `viewer/pages/thread.js:5649`
+Source: `viewer/app/succession.js:551-569`, `viewer/app/succession.js:1043-1058`, `viewer/pages/thread.js:5651`
 
 ### Can I take control of a native agent?
 
