@@ -39,6 +39,7 @@ class WinBridge {
     this.running = new Map();
     this.copyLocks = new Map();
     this.retiring = new Set();
+    this.retireTasks = new Map();
     this.retireTimeoutMs = options.retireTimeoutMs ?? 10000;
     this.toolSessions = new Set();
     this.stopped = new Set();
@@ -399,9 +400,14 @@ class WinBridge {
   async retire(session, { kind, destroy }) {
     if (!this.detected.wsl || session.repos || !session.worktree) return { kept: false, value: await destroy() };
     const ctx = await this.context(session);
+    if (this.retiring.has(ctx.key)) {
+      await this.retireTasks.get(ctx.key);
+      return this.retire(session, { kind, destroy });
+    }
     if (!this.exists(ctx) && !this.readying.has(ctx.key)) return { kept: false, value: await destroy() };
-    if (this.retiring.has(ctx.key)) return { kept: true, reason: `Windows copy ${ctx.copy.linux} is already being retired; retry cleanup.` };
     this.retiring.add(ctx.key);
+    let finish;
+    this.retireTasks.set(ctx.key, new Promise(resolve => { finish = resolve; }));
     try {
       if (this.readying.has(ctx.key)) await this.readying.get(ctx.key);
       return await this.withCopyLock(ctx.key, async () => {
@@ -453,7 +459,7 @@ class WinBridge {
         else if (!latest.last_failed) await this.remove(ctx, true);
         return { kept: false, value };
       });
-    } finally { this.retiring.delete(ctx.key); }
+    } finally { this.retiring.delete(ctx.key); this.retireTasks.delete(ctx.key); finish(); }
   }
 
   async killSession(name) {
