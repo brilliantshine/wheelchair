@@ -1316,7 +1316,7 @@ test('round divider shows the previous shipment and pull request', async ({ page
 });
 
 for (const [label, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
-  test(`the round divider and its earlier round span the chat on ${label}`, async ({ page }, info) => {
+  test(`the round divider and its earlier round span the chat on ${label}`, { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize(viewport); await signIn(page, ctx);
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => onto(t, finishedRound()));
@@ -1331,7 +1331,6 @@ for (const [label, viewport] of [['phone', { width: 390, height: 844 }], ['deskt
       const line = await divider.evaluate((el, name) => { const css = getComputedStyle(el, name); return [css.content, parseFloat(css.width), css.height, css.backgroundColor]; }, side);
       expect(line[0]).toBe('""'); expect(line[1]).toBeGreaterThan(20); expect(line[2]).toBe('1px'); expect(line[3]).not.toBe('rgba(0, 0, 0, 0)');
     }
-    await page.screenshot({ path: info.outputPath('round-divider.png') });
   });
 }
 
