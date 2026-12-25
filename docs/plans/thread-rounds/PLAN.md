@@ -292,6 +292,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | A saved next round that names a saved list cannot start once another accepted choice has used that list | Needs two choices naming the same list; the list's card says it was started, though the next round's card may only say the lead stopped; Remove clears it | verification-4 |
 | An answer typed in a question's box while a round is starting still reaches the lead and closes the question | Needs an answer in the moments a start is pending; refusing it could lose the user's words, and the app refuses it as a round choice | verification-5 |
 | A saved next round never starts if its thread then becomes a package, and its card does not say why | Needs a next round saved before Start building and then a conversion to a package in the same thread; the card stays visible and Remove clears it | verification-11 |
+| A lead restarted right after a round start whose reply was lost keeps the old branch name in the machine's session record, so it cannot write plan files | Needs the machine's reply to be lost and the lead to be restarted before the app asks again, which it does about once a minute; no work is lost, and restarting the lead once more gives it the new branch | verification-16 |
 
 ## Check Once Built
 
@@ -425,6 +426,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T40 | Remediation 13: the three gaps from verification attempt 13 | viewer/app rounds.js, round-start.js, follow-through-consent.js, cards.js; their tests | sub-lead | sub-lead | every Spec command | done |
 | T41 | Remediation 14: the two gaps from verification attempt 14 | viewer/app rounds.js, planning.js, views.js, remote-plan.js; viewer/test/app-slug.test.js; protocol/app/lead.md; README.md | sub-lead | sub-lead | every Spec command | done |
 | T42 | Remediation 15: the two gaps from verification attempt 15 | machine/service.js, machine/API.md, machine/test/plan-files.test.js; viewer/app remote-plan.js, planning.js; viewer/test app-planning-remote-single, app-slug, branch-name; protocol/app/lead.md | sub-lead | sub-lead | every Spec command | done |
+| T43 | Remediation 16: the gap from verification attempt 16 | docs/guide/pull-requests.md; viewer/pages/settings.js | sub-lead | sub-lead | protocol rules and Settings tests | done |
 
 ## Log
 
@@ -594,3 +596,5 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: Verification attempt 15: both verifiers reported gaps, two after merging, both fixed in T42 (REMEDIATION-15.md). Both were left by Remediation 14's fixes. A third report, the round's place in the header, led to no change: it is T9's recorded choice.
 - 2026-12-25 — T42 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
 - 2026-12-25 — Choice: T42, machine/service.js: `discover` also returns every new plan directory (`slugs`), so the hub alone decides which is the current round's. This replaces the earlier "no machine change" for plan discovery. An older machine still answers with `slug` only, and then a restored plan beside the new one leaves the round without a plan, as before.
+- 2026-12-25: Verification attempt 16: the Claude verifier reported PASS and the GPT verifier two gaps. One is fixed in T43 (REMEDIATION-16.md); the other, marked `Rare path:`, is in Accepted Risks.
+- 2026-12-25 — T43 accepted (written by the sub-lead): the protocol rules and Settings tests pass, 147 in Node and 166 in the browser.
