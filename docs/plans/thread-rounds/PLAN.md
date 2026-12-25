@@ -50,6 +50,7 @@ Append-only.
 | D18 | The locked deferred card is itself the saved list, shown inside the merged card or on its own | One identity for claims and buttons, and it cannot be stranded by closing the merged card | review-round-1 |
 | D19 | No separate "needs you" rule for round choices pressed by the assistant or a project lead | They relay the user's instruction on every other choice; the extra rule only covered some paths | review-round-1 |
 | D20 | Start this next always means planning; a small fix takes a new question | Nothing is edited without a yes for that edit | review-round-1 |
+| D21 | The newest round choice wins. Round buttons and typed answers keep working until a round really begins, and a new choice replaces one that has not begun. Supersedes T28's rule of one round choice at a time | Collin picked it (card 3f2a3c24-9a54-1491-c7be-df3cdf9fd206) after the old rule failed three checks: it had to guess whether a lead was still acting on a choice | user |
 
 ## Spec
 
@@ -175,6 +176,7 @@ The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>
 - The record delivered to the lead includes how to start the round, so a long-running lead does not depend on its launch instructions.
 - Evidence: `thread.round.decision` shows the start; a linked Done (`fix`) or question, offer or approval (`plan`) in this round completes it. The request stays open in between, so a replacement lead continues the work.
 - A merged Check's **Fix it now** leads to the choice question, leaning to a round.
+- **The newest choice wins (D21).** Round buttons and typed answers keep working until a round really begins (`_round_start` is saved). A new choice replaces an earlier one that has not begun. A start that uses the replaced choice is refused, and the refusal says it was replaced. When a round starts, unfinished round choices and unanswered round questions from the round before stop counting: a late answer to one is refused and changes nothing, including the saved next round. `thread._round_choice` in `round-start.js` is the one place that says which choice counts.
 
 ### S5b. Saving the next round before the merge
 
@@ -183,16 +185,17 @@ The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>
 - **Starting it.** `round-start.js` has one check, `activate(thread)`: a next round is saved, **Allowed** holds, and nothing in S3's refusal list applies. It runs when a next round is saved, when a lead becomes ready, at hub startup, and on every merge sweep: a thread with a saved next round or a pending start stays on the sweep's work list (`thread-work.js`) whatever its completion state. When it passes, the hub creates one decision record for the `next_round` card, choice `round`, as if pressed then, and delivers it to the live lead. From there it has the ordinary life of a decision, including a restart. It is created once per saved round, and only when a lead is live.
 - The `next_round` card always says where it stands: waiting for the merge, "Restart the lead to begin", starting, or why the last try was refused. The merged card shows "Next round: <title> is starting" in place of **Keep going here** only once the record is delivered, and the same status text before that.
 - One saved next round per thread. A further request adds to it through a fresh question that shows the combined scope and replaces the card once accepted. Remove and replacing the scope work until the start is pending; an answer that arrives later is told the round has started and changes nothing. Remove drops the saved round. Removing or replacing it stops its decision record in the same save, and a start for a `next_round` card that is no longer the saved one is refused.
+- **It gives way (D21).** A saved next round that was stopped or passed over goes back to waiting for the next merge: it does not start on the merge it was stopped or passed over at. It never replaces a choice the user made. It waits, and its card says why. While it waits like that, the merged card offers **Keep going here** again.
 - If the pull request is closed without merging, the saved round stays and the lead asks what to do with it.
 
 ### S5c. A two-part plan's saved list
 
 - Outside packages, a two-part Done with Deferred rows posts no follow-up thread. Its locked `deferred` card becomes the saved list: in the same save it gains `saved: 'open'`. That card's id identifies the list, its bullets are frozen, and a later Done in the same round changes nothing.
 - The list shows inside the open merged card, as the mockup has it, and as its own pinned card, "Saved for later: N things", whenever no merged card is open. Its buttons work in either place until it is started, moved or left. Several lists each show separately with their round's name.
-- **Start this next** (`start-saved`) is an affirmative `round` choice, `work: plan`, for exactly those items. It shows only while **Allowed** holds and no next round is saved or starting; otherwise the card says the list can be started after that. The new round's lead reads the notes from the earlier plan's Deferred rows. A choice question or typed request that covers the list names its card in `list` (or passes it to `round start` for a typed request), with the same effect. A list named by a saved next round reads "In the next round", has no buttons, and returns to `open` if that round is removed. The list reads "Starting" while its decision is open, becomes `started` in the round's finishing save, and returns to `open` if the decision is stopped.
+- **Start this next** (`start-saved`) is an affirmative `round` choice, `work: plan`, for exactly those items. It shows only while **Allowed** holds and no saved next round is about to start; otherwise the card says the list can be started after that. The new round's lead reads the notes from the earlier plan's Deferred rows. A choice question or typed request that covers the list names its card in `list` (or passes it to `round start` for a typed request), with the same effect. A list named by a saved next round reads "In the next round", has no buttons, and returns to `open` if that round is removed. The list reads "Starting" while its decision is open and keeps its buttons until the round begins (D21), becomes `started` in the round's finishing save, and returns to `open` if the decision is stopped.
 - **Move to a new thread** (`move-saved`): the hub creates the follow-up thread itself, with today's two-part summary, and marks the list `moved` with that thread's id in one recoverable operation keyed by the list. A repeat returns the same thread. The new thread waits on the round the list came from (S8), not the current one.
 - **Leave it** (`leave-saved`) marks it `left`. It stays readable in the plan and chat.
-- Each press claims the card under the thread lock, so only one can take effect.
+- Each press claims the card under the thread lock, one at a time. The newest choice counts (D21); `moved` and `left` are final.
 - Until Done, the deferred card and gap labels say "Saved for later" instead of naming a follow-up thread. Package members keep today's wording and follow-up thread. Two-part threads that already exist are untouched.
 
 **Archive** names an open saved list or saved next round in its confirmation and says it will not start while archived.
@@ -406,6 +409,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T27 | Pages: Files by round and earlier rounds' documents | the Files functions of viewer/pages/thread.js, doc.js, app-doc.spec.js | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-41 | `app-doc.spec.js` | done |
 | T28 | Remediation 1: the eleven real gaps from verification attempt 1 (tricky) | machine/lib/thread-round.js; viewer/app hub.js, round-start.js, completion-merges.js, follow-through-consent.js, documents.js; viewer/pages/thread.js; cards-lead.md, docs/guide; their tests | sub-lead | sub-lead | every Spec command | done |
 | T29 | Remediation 2: the five real gaps from verification attempt 2 (tricky) | machine/lib/thread-round.js; viewer/app round-start.js, follow-through-consent.js, follow-through.js; their tests | sub-lead | sub-lead | every Spec command | done |
+| T30 | Remediation 3: the newest round choice wins (D21), which closes the three real gaps from verification attempt 3 (tricky) | viewer/app round-start.js, follow-through-consent.js, follow-through.js, chat.js, routes.js; viewer/pages/thread.js; lead.md, cards-lead.md, docs/guide; their tests | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -524,3 +528,9 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T29, round-start.js: when a round starts, every other unfinished choice to start one now is closed. A saved next round stays saved, for after the new round's merge.
 - 2026-12-25 — Choice: T29, thread-round.js: every try at a round start saves the old branch again first, so a retried start can leave more than one save commit there.
 - 2026-12-25: Verification attempt 3 failed with 5 gaps. Two are rare paths, now in Accepted Risks. The other three are the one-round-choice rule failing for the third time (a choice held by a crashed lead, a saved round whose stopped delivery is kept across a round start, an earlier round's answer accepted late). After two fix attempts this is a plan question: sent to the lead, no third fix.
+- 2026-12-25: Collin picked "The newest choice wins" (card 3f2a3c24-9a54-1491-c7be-df3cdf9fd206), now D21. It supersedes the T28 and T29 choices about one round choice at a time. S5, S5b and S5c are amended to match, as the lead authorized.
+- 2026-12-25 — T30 accepted (written by the sub-lead): every Spec command, the follow-through tests and 273 browser tests pass (REMEDIATION-3.md).
+- 2026-12-25 — Choice: T30, thread.js: a list that reads "Starting" keeps its three buttons until its round begins, so it can be chosen again, moved or left.
+- 2026-12-25 — Choice: T30, thread.js: while a saved next round is about to start, the merged card still shows its line in place of Keep going here, as the mockup has it. Remove brings the button back, and so does a stopped or passed-over saved round.
+- 2026-12-25 — Choice: T30, round-start.js: a replaced choice still waiting in the lead's queue is delivered, with a note that it was replaced, so the user's words are never dropped.
+- 2026-12-25 — Choice: T30, round-start.js: a stopped choice can still be used by the lead until another one replaces it; only a request the lead itself closed is refused as "already stopped".
