@@ -499,3 +499,35 @@ test('stopped verifier retries a save prompt once and retires after Unity exits'
     assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
   } finally { await e.close(); }
 });
+
+test('an external Unity editor blocks verifier cleanup without a quit request', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'external-verifier');
+    git(dir, 'worktree', 'add', '-b', 'external-verifier', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 901, parent: 1, created: '133000000000000002', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    session.role = 'verifier'; session.status = 'stopped';
+    assert.equal(await e.instance.removeVerifierCheckout(session), false);
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    assert.equal(e.instance.win.apps.apps.filter(app => app.events?.some(event => event.type === 'quit-request')).length, 0);
+    assert.match(require('../lib/win-sync').readState(e.state, ctx.key).retire.reason, /external/);
+  } finally { await e.close(); }
+});
+
+test('non-Unity verifier removal does not scan for Unity', async () => {
+  const e = await service(); try {
+    const dir = repo(e.root), checkout = path.join(e.root, 'plain-verifier');
+    git(dir, 'worktree', 'add', '-b', 'plain-verifier', checkout);
+    const worker = await start(e, 'worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.created_worktree = true;
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+    let scans = 0; const ps = e.instance.win.winEnv.ps.bind(e.instance.win.winEnv);
+    e.instance.win.winEnv.ps = async (...args) => { if (args[0].startsWith('# wc:unityscan ')) scans++; return ps(...args); };
+    session.role = 'verifier'; session.status = 'stopped';
+    assert.equal(await e.instance.removeVerifierCheckout(session), true);
+    assert.equal(scans, 0);
+  } finally { await e.close(); }
+});
