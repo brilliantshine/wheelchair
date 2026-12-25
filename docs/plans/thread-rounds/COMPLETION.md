@@ -13,7 +13,7 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 state and boundary | this run | `viewer/app/rounds.js:3-80` | `viewer/test/app-rounds.test.js` |
+| S1 state and boundary | this run | `viewer/app/rounds.js:3-85` | `viewer/test/app-rounds.test.js` |
 | S2 Done, merged, status, lists, agents | this run | `viewer/app/cards.js:138`, `viewer/app/completion-merges.js:15-25`, `viewer/app/status.js:10-75`, `viewer/app/views.js:56-60` | S1, S2, S8 command |
 | S2 approvals, planning, succession, delegation, follow | this run | `viewer/app/planning.js:35-200`, `viewer/app/succession.js:150-382`, `viewer/app/project-delegation.js:93` | S2 approvals command |
 | S2 Handoff | this run | `viewer/app/handoff.js:314-374` | S7, S9 command |
@@ -31,7 +31,7 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 | S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:258-399`, `viewer/pages/thread.js:6321` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
 | Archive wording | this run | `viewer/app/archive-confirmed.js:118` | `app-archive-confirmed.test.js` |
 | S6 recommendation | this run | `protocol/app/lead.md:70-108` | `protocol-rules.test.js` |
-| S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:734` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
+| S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:739` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
 | S8 follow-ups by round | this run | `viewer/app/threads.js:200,1631` | `app-round-start.test.js` (C4), `app-merged.test.js` |
 | S9 special threads | this run | `viewer/app/round-start.js:12-28`, `viewer/app/handoff.js:362-368`, `machine/lib/thread-round.js` (every member together) | `app-round-start.test.js`, `thread-round.test.js`, `app-handoff.test.js` |
 | S10 rules and guide | this run | `protocol/app/lead.md:70-108`, `protocol/app/cards.md:287-289`, `protocol/app/cards-lead.md:55-62,291-301`, `docs/guide/threads.md:276-280` | `protocol-rules.test.js`; every guide citation remapped by script and checked to be inside its file |
@@ -362,3 +362,32 @@ browser: the same five specs                       exit 0  278 passed, 5 skipped
 ```
 
 The third line is from a second run: in the first, the new test itself was wrong (212 passed, 1 failed). Only that test changed between them.
+
+### Remediation 9
+
+Attempt 9 checked `18f17f9f4`: both verifiers reported FAIL, with six gaps after merging. The list, the causes and the judgment of each are in `REMEDIATION-9.md`; each fix commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `check-receipt-merged` | Fixed; "Fix it now on a Check leads to a round when its pull request merged with newer commits" reads the receipt before and after the merge |
+| `replaced-while-starting` | Fixed; "the newest choice wins, whichever way each one was made, and the replaced one starts nothing" repeats the replaced answer while the newer one is starting |
+| `package-in-round-2` | Fixed; "2 package offers reject ineligible threads" includes a thread in round 2 |
+| `follow-up-parent-pr` | Fixed; the test that moves an earlier round's list also checks the pull request the new thread names, before and after round 2 has one |
+| `outside-pr-filter` | Fixed; "pull requests of an outside thread stay removed after it starts another round", for one repository, several, an imported thread and an existing pull request |
+| `saved-next-export-banner` | No change, recorded choice |
+
+With the old code put back, each of these tests fails.
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          exit 0  # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          exit 0  # pass 218  # fail 0
+app-round-start ... wc-cli                         exit 0  # pass 213  # fail 0
+thread-round, thread-branch, native-runner         exit 0  # pass 137  # fail 0
+app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
+app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
+browser: the same five specs                       exit 0  278 passed, 5 skipped (3.1m)
+```
