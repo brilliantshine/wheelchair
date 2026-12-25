@@ -5,7 +5,7 @@ const { special } = require('./assistant.js');
 const { matches } = require('../../machine/lib/thread-branch.js');
 const { savedBranch, branchField } = require('./branch-name.js');
 const LIMIT = 10 * 1024 * 1024;
-const KINDS = new Set(['message', 'press', 'offer', 'idea', 'question', 'reach', 'approval', 'progress', 'needs', 'done', 'check', 'artifact', 'diagram', 'image', 'stub', 'sudo', 'command', 'private_secret', 'title', 'resolve', 'retract', 'result', 'merged', 'round', 'next_round']);
+const KINDS = new Set(['message', 'press', 'offer', 'idea', 'question', 'reach', 'approval', 'progress', 'needs', 'done', 'check', 'artifact', 'diagram', 'image', 'stub', 'sudo', 'command', 'private_secret', 'title', 'resolve', 'retract', 'result', 'merged']);
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const keys = (value, required, optional = []) => object(value)
   && required.every((key) => Object.hasOwn(value, key))
@@ -89,6 +89,7 @@ function historyText(card) {
     case 'question': return lines(card.question, (card.options || []).map((option) => option.label), answer || 'withdrawn');
     case 'idea': return lines((card.bullets || []).map((bullet) => bullet.text));
     case 'approval': return lines((card.objections || []).map((item) => lines(item.finding, item.reason)), answer);
+    case 'round': return `Round ${card.n}${card.title ? `: ${card.title}` : ''}`;
     case 'done': return lines(card.title, card.can_do || [], card.left_as_is || [], card.pr_url);
     case 'check': return lines(card.update, (card.steps || []).map((step, i) => lines(`${i + 1}. [${step.where}] ${step.do} — see: ${step.see}`, step.command, step.agent === 'not-tried' ? `(not tried: ${step.note})` : step.agent === 'broken' ? `(didn't work: ${step.note})` : '')));
     case 'needs': return lines(card.title, card.body, card.items || []);
@@ -120,7 +121,8 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
     const at = card.created_at || card.at;
     if (card.replaced || !newer(at)) continue;
     const text = historyText(card);
-    if (text !== null) history.push({ at, who: card.system ? 'app' : 'lead', kind: card.kind, text });
+    // An older app refuses a kind it does not know, so a round's divider travels as a message from the app.
+    if (text !== null) history.push({ at, who: card.system ? 'app' : 'lead', kind: card.kind === 'round' ? 'message' : card.kind, text });
   }
   history.sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const { redactTokens } = require('./follow-through-publication.js');
