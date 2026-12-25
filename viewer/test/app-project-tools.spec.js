@@ -1406,8 +1406,19 @@ test('timing: same-name rows with different URLs go in one request, distinct ids
 
 test('timing: two keys due in one debounce window go out in one request, not before it ends', async ({ page }) => {
   await page.clock.install();
+  // Page-clock time of each Windows status request, recorded in the page so a too-early send shows even if Node sees it late.
+  await page.addInitScript(() => {
+    window.__statusSentAt = [];
+    const orig = window.fetch;
+    window.fetch = function (input, ...rest) {
+      const url = typeof input === 'string' ? input : input?.url || String(input);
+      if (url.includes('/project-tools/windows-status')) window.__statusSentAt.push(Date.now());
+      return orig.call(this, input, ...rest);
+    };
+  });
   const calls = await open(page, { read: winRead({ windows: [] }, { loc2: { type: 'http', url: 'http://localhost:9002/mcp' } }), winStatus: (n, body) => reply(body, 'reachable') });
   await page.clock.pauseAt('2100-01-01');   // freeze page time: only runFor moves the debounce
+  const t0 = await page.evaluate(() => Date.now());
   await sw(page, 'loc').check();
   await page.clock.runFor(100);
   await sw(page, 'loc2').check();
@@ -1419,6 +1430,9 @@ test('timing: two keys due in one debounce window go out in one request, not bef
   await expect(line(page, 'loc2')).toContainText('Reachable on Windows');
   expect(calls.status).toHaveLength(1);
   expect(calls.status[0].tools.map((t) => t.url).sort()).toEqual(['http://localhost:8080/mcp', 'http://localhost:9002/mcp']);
+  const sentAt = await page.evaluate(() => window.__statusSentAt);
+  expect(sentAt).toHaveLength(1);
+  expect(sentAt[0] - t0).toBeGreaterThanOrEqual(600);
 });
 
 test('timing: a network abort says Couldn\'t check', async ({ page }) => {
