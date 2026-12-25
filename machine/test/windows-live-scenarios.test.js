@@ -23,6 +23,7 @@ function fake(options = {}) {
       open = true; calls++; return { state: calls === 1 ? 'starting' : 'open', owned: true, pid: 42 };
     },
     secondSession: async () => ({ name: 'worker' }),
+    restart: async () => { assert.ok(open); },
     lead: 'lead',
     stopSession: async name => { assert.equal(name, 'lead'); },
     otherWin: (...args) => deps.win(...args),
@@ -84,4 +85,10 @@ test('second session reuses the same process across lead stop', async () => {
   const f = fake();
   assert.equal(await run('shared', f.deps), 0);
   assert.equal(f.calls(), 4);
+});
+
+test('restart preserves ownership and process creation time', async () => {
+  const f = fake();
+  assert.equal(await run('restart', f.deps), 0);
+  assert.equal(f.calls(), 3);
 });

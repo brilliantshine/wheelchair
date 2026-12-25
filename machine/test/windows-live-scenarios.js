@@ -139,12 +139,21 @@ async function shared(deps, ctx) {
   await reuse(deps, ctx, identity, deps.otherWin);
   await closeEditor({ ...deps, win: deps.otherWin }, ctx, identity);
 }
+async function restart(deps, ctx) {
+  const identity = await openEditor(deps, ctx);
+  ctx.log('restarting isolated unit');
+  await deps.restart();
+  await oneEditor(deps, identity.pid, identity.created);
+  await reuse(deps, ctx, identity, deps.win);
+  await closeEditor(deps, ctx, identity);
+}
 async function run(name, deps) {
   const ctx = context(deps);
   try {
     if (name === 'slow-startup') await slowStartup(deps, ctx);
     else if (name === 'clean-quit') await cleanQuit(deps, ctx);
     else if (name === 'shared') await shared(deps, ctx);
+    else if (name === 'restart') await restart(deps, ctx);
     else throw new NotCovered('not built yet');
     return 0;
   } catch (error) {

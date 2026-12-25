@@ -304,9 +304,18 @@ async function main() {
   const port = await new Promise(resolve => { const server = http.createServer(); server.listen(0, '127.0.0.1', () => { const n = server.address().port; server.close(() => resolve(n)); }); });
   env = { ...process.env, WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${port}`, WHEELCHAIR_SESSION_TOKEN: token }; delete env.WHEELCHAIR_MACHINE_URL;
   console.log(`service code: ${servicePath}`);
-  child = spawn('systemd-run', ['--user', '--wait', '--pipe', `--unit=${unit}`, `--setenv=PATH=${bin}:${process.env.PATH}`, process.execPath, servicePath, '--stateDir', state, '--host', '127.0.0.1', '--port', String(port), '--secretFile', secretFile], { stdio: ['ignore', 'pipe', 'pipe'] });
-  child.stdout.on('data', b => process.stdout.write(b)); child.stderr.on('data', b => process.stderr.write(b));
-  await poll(async () => { try { return (await fetch(`${env.WHEELCHAIR_MACHINE_ORIGIN}/health`)).status < 500; } catch { return false; } }, 30000, 'service startup');
+  async function startService() {
+    child = spawn('systemd-run', ['--user', '--wait', '--pipe', `--unit=${unit}`, `--setenv=PATH=${bin}:${process.env.PATH}`, process.execPath, servicePath, '--stateDir', state, '--host', '127.0.0.1', '--port', String(port), '--secretFile', secretFile], { stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.on('data', b => process.stdout.write(b)); child.stderr.on('data', b => process.stderr.write(b));
+    await poll(async () => { try { return (await fetch(`${env.WHEELCHAIR_MACHINE_ORIGIN}/health`)).status < 500; } catch { return false; } }, 30000, 'service startup');
+  }
+  async function restart() {
+    const exited = new Promise(resolve => child.once('close', resolve));
+    command('systemctl', ['--user', 'stop', `${unit}.service`]);
+    await exited;
+    await startService();
+  }
+  await startService();
   const secondToken = crypto.randomUUID();
   async function secondSession(extra = { worktree: repo }) {
     const other = await api('/v1/sessions', { role: 'worker', cli: 'claude', thread_id: thread, token: secondToken, ...extra });
@@ -350,7 +359,7 @@ async function main() {
     const sync = await win('sync');
     expect(!sync.conflicts.length && !sync.unresolved.length, 'fixture sync is clean', sync);
     if (selected[0] !== 'slow-startup') useLibrary();
-    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, timeoutMs: Math.max(1, deadline - Date.now()) });
+    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, restart, timeoutMs: Math.max(1, deadline - Date.now()) });
   }
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');
   expect(fs.readFileSync(path.join(copy, 'linux.txt'), 'utf8') === 'linux edit\n' && fs.readFileSync(path.join(repo, 'windows.txt'), 'utf8') === 'windows edit\n', 'sync round trip');
@@ -396,7 +405,7 @@ async function main() {
     process.exit(code);
   }
   if (!process.env.WHEELCHAIR_UNITY && selected[0] !== 'classic') { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
-  if (!['classic', 'slow-startup', 'clean-quit', 'shared'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
+  if (!['classic', 'slow-startup', 'clean-quit', 'shared', 'restart'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   let code = 1;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
   deadline = Date.now() + timeoutMs;
