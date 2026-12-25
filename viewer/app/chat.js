@@ -650,6 +650,8 @@ function assembleChatFromDeps(hub, deps, sample) {
   const comparisonRows = comparisons.rows(thread, cards);
   const keptInChat = chatCardSelector(cards, thread);
   const publicCards = cards.filter((card) => keptInChat(card) && !(card.kind === 'result' && (privateResultIds.has(card.id) || card._comparison_private_report))).map((card) => {
+    // Files groups pictures by round, and its page may not hold the round's divider.
+    if (thread.round && ['artifact', 'diagram'].includes(card.kind)) card = { ...card, round_number: rounds.forCard(thread, card) };
     if (groupedCardIds.has(card.id)) return comparisons.publicCard(card);
     if (card.kind === 'deferred' && card.saved) return { ...card, ...rounds.nameOf(thread, card) };
     if (card.kind === 'round') return { ...card, previous: rounds.shipped(thread, card.n - 1) };
