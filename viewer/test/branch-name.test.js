@@ -161,7 +161,7 @@ test('a child start retries a lost rename and dispatches on the named branch', a
   const { startMachine, REPO_HEAD } = require('./helpers/app-machine.js');
   const { Hub } = require('../app/hub.js');
   const machine = await startMachine(); const dir = await makeTemp('branch-start-');
-  const hub = new Hub({ stateDir: dir, codeVersion: REPO_HEAD, updateCheckInterval: 0 });
+  let hub = new Hub({ stateDir: dir, codeVersion: REPO_HEAD, updateCheckInterval: 0 });
   try {
     await hub.state.init();
     await fs.writeFile(hub.state.machinesPath, JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }));
@@ -175,6 +175,13 @@ test('a child start retries a lost rename and dispatches on the named branch', a
     };
     const input = { calling_session: lead.name, action: 'start', role: 'verifier', cli: 'codex', attempt_id: 'verify-branch' };
     await assert.rejects(hub.sessionRequest(input), error => error.status === 409 && error.message.includes("Couldn't confirm"));
+    await hub.close();
+    hub = new Hub({ stateDir: dir, codeVersion: REPO_HEAD, updateCheckInterval: 0 }); await hub.state.init();
+    const nextCall = hub.call.bind(hub);
+    hub.call = async (name, endpoint, ...args) => {
+      if (endpoint === '/v1/thread-branch') { assert.equal(args[1].to, target); return { result: 'named', branch: target }; }
+      return nextCall(name, endpoint, ...args);
+    };
     const started = await hub.sessionRequest(input);
     assert.equal(machine.sessions.get(started.session.name).verify_ref, target);
     assert.equal((await hub.state.thread(id)).branch, target);
@@ -284,4 +291,70 @@ test('browser list, thread and chat responses omit internal branch naming fields
     const after = JSON.parse(await fs.readFile(file, 'utf8'));
     for (const key of fields) assert.equal(after[key], stored[key], `stored: ${key}`);
   } finally { await close(context); }
+});
+
+test('a waiting child is retained on uncertainty and starts with the settled ref', async () => {
+  const fs = require('node:fs/promises');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { startMachine, REPO_HEAD } = require('./helpers/app-machine.js');
+  const { Hub } = require('../app/hub.js');
+  const { startSession } = require('../app/sessions.js');
+  const machine = await startMachine(), dir = await makeTemp('branch-waiting-');
+  const hub = new Hub({ stateDir: dir, codeVersion: REPO_HEAD, updateCheckInterval: 0 });
+  try {
+    await hub.state.init();
+    await fs.writeFile(hub.state.machinesPath, JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }));
+    const made = await hub.createThread({ project: '/tmp/project', cli: 'codex' });
+    const id = made.id, target = `wc/title/${id}`, oldBranch = `wc/${id}`;
+    const row = await hub.thread(id);
+    row.branch_wanted = target;
+    row.sessions.push({ name: `wc-${id}-verifier-wait`, role: 'verifier', started_by: made.sessions[0].name, token: 'token', queue: [], live: true, status: 'waiting', ready: false, created_at: new Date().toISOString(), pending_start: { role: 'verifier', cli: 'codex', started_by: made.sessions[0].name, verify_ref: oldBranch } });
+    await hub.save(row);
+    const original = hub.call.bind(hub); let calls = 0;
+    hub.call = async (name, endpoint, ...args) => {
+      if (endpoint === '/v1/thread-branch') { if (!calls++) throw new Error('offline'); return { result: 'named', branch: target }; }
+      return original(name, endpoint, ...args);
+    };
+    const dispatch = () => hub.withThread(id, async () => {
+      const current = await hub.thread(id), waiting = current.sessions.find(s => s.name.endsWith('-verifier-wait'));
+      return startSession(hub, current, { ...waiting.pending_start, _waiting: waiting });
+    });
+    await assert.rejects(dispatch(), error => error.status === 409 && error.message.includes("Couldn't confirm"));
+    const held = (await hub.state.thread(id)).sessions.find(s => s.name.endsWith('-verifier-wait'));
+    assert.equal(held.status, 'waiting'); assert.equal(held.pending_start.verify_ref, oldBranch);
+    const started = await dispatch();
+    assert.equal(machine.sessions.get(started.name).verify_ref, target);
+    assert.equal((await hub.state.thread(id)).branch, target);
+  } finally { await hub.close(); await machine.stop(); }
+});
+
+test('multi-repo Done checks each pull request on the settled branch', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { Hub } = require('../app/hub.js'), { emptyThread } = require('../app/threads.js');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const dir = await makeTemp('branch-multi-done-'), bin = path.join(dir, 'bin'), calls = path.join(dir, 'calls');
+  await fs.mkdir(bin);
+  const id = 'abcdef123456', target = `wc/title/${id}`, a = 'a'.repeat(40), b = 'b'.repeat(40);
+  const repos = [{ alias: 'one', path: '/one', default_branch: 'main', worktree: '/w/one', origin_slug: 'o/one' }, { alias: 'two', path: '/two', default_branch: 'main', worktree: '/w/two', origin_slug: 'o/two' }];
+  const prs = [{ repo: 'one', pr_url: 'https://github.com/o/one/pull/1', head: a }, { repo: 'two', pr_url: 'https://github.com/o/two/pull/2', head: b }];
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\necho call >> '${calls}'\ncase "$3" in */1) head=${a};; *) head=${b};; esac\nprintf '{"state":"OPEN","headRefName":"${target}","baseRefName":"main","headRefOid":"%s","mergeStateStatus":"CLEAN","statusCheckRollup":[]}' "$head"\n`, { mode: 0o755 });
+  const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
+  const hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' }); await hub.state.init();
+  const row = { ...emptyThread({ project: 'multi:g', machine: 'hub' }), id, branch: `wc/${id}`, branch_unnamed: true, branch_wanted: target, worktree: '/w', multi_repo: { id: 'g', primary: 'two', repos }, sessions: [{ name: 'lead', role: 'lead', live: true, queue: [] }] };
+  await hub.save(row); let count = 0;
+  hub.call = async (_machine, endpoint, _method, body) => {
+    if (endpoint === '/v1/thread-branch') {
+      assert.deepEqual(body.multi_repo, { id: 'g', primary: 'two', repos: [{ alias: 'one', path: '/one' }, { alias: 'two', path: '/two' }] });
+      if (!count++) throw new Error('offline'); return { result: 'named', branch: target };
+    }
+    assert.equal(endpoint, '/v1/threads/changed-repos'); return { changed: ['one', 'two'] };
+  };
+  const payload = { thread_id: id, session: 'lead', kind: 'done', title: 'Done', can_do: ['works'], left_as_is: [], prs };
+  try {
+    await assert.rejects(hub.acceptCard(payload), error => error.status === 409 && error.message.includes("Couldn't confirm"));
+    await assert.rejects(fs.stat(calls));
+    await hub.acceptCard(payload);
+    assert.equal((await fs.readFile(calls, 'utf8')).trim().split('\n').length, 2);
+    const saved = await hub.state.thread(id); assert.equal(saved.branch, target); assert.deepEqual(saved.cards.find(card => card.kind === 'done').prs, prs);
+  } finally { process.env.PATH = oldPath; await hub.close(); }
 });
