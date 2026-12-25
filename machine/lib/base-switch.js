@@ -1,0 +1,431 @@
+'use strict';
+
+// The Git half of switching a running thread to another base (Spec S7). The hub owns the pending
+// switch; this journals each step before it happens, so a repeated request resumes it.
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const branches = require('./branches');
+const { matches } = require('./thread-branch');
+
+const THREAD = /^[0-9a-f]{12}$/;
+const SHA = /^[0-9a-f]{40,64}$/;
+const ACTIONS = ['start', 'continue', 'push', 'abort', 'clear', 'status'];
+// A journal in one of these steps is only an answer kept for a repeated request.
+const DONE = ['aborted', 'contained', 'cleared'];
+// Phase 1 is complete from here on.
+const MOVED = ['moved', 'pushing', 'pushed'];
+
+function journalFile(service, id) { return path.join(service.stateDir, 'base-switches', `${id}.json`); }
+function read(service, id) {
+  try { return JSON.parse(fs.readFileSync(journalFile(service, id), 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return { members: {} }; throw error; }
+}
+function open(service, id) {
+  return THREAD.test(id) ? Object.values(read(service, id).members).filter(rec => !DONE.includes(rec.step)) : [];
+}
+function pending(service, id) { return open(service, id).length > 0; }
+function preparing(service, id) { return open(service, id).some(rec => !MOVED.includes(rec.step)); }
+
+// A round start and a switch start never run side by side: each looks for the other under this lock.
+function exclusive(service, id, work) { return service.withThreadLock(`\0base-switch:${id}`, work); }
+function guardRound(service, input, work) {
+  const id = String(input?.thread_id);
+  return exclusive(service, id, () => {
+    if (pending(service, id)) throw Object.assign(new Error('a base switch is pending'), { status: 409 });
+    return work();
+  });
+}
+
+function invalid() { throw Object.assign(new Error('invalid base switch request'), { status: 400 }); }
+function refused(code, reason, extra = {}) { return { outcome: 'refused', code, reason, ...extra }; }
+
+async function run(service, input, { commandAsync, gitIdentityArgs, fault } = {}) {
+  const name = value => typeof value === 'string' && value && !value.startsWith('-') && !value.includes('\0');
+  if (!input || !THREAD.test(input.thread_id) || !ACTIONS.includes(input.action)
+      || typeof input.operation !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(input.operation)
+      || (input.alias !== undefined && !name(input.alias)) || !name(input.project)
+      || !name(input.from_base) || !name(input.to_base)
+      || (input.action === 'push' && !SHA.test(input.commit))) invalid();
+  // A repeated request joins the running one.
+  const key = JSON.stringify([input.thread_id, input.alias, input.action, input.operation, input.from_base, input.to_base, input.commit, input.offline_ok]);
+  service.baseSwitchRunning ||= new Map();
+  const running = service.baseSwitchRunning.get(key);
+  if (running) return running;
+  const context = switcher(service, input, { commandAsync, gitIdentityArgs, fault });
+  const work = () => service.withThreadLock(input.thread_id, context.act);
+  const started = input.action === 'start' ? exclusive(service, input.thread_id, work) : work();
+  service.baseSwitchRunning.set(key, started);
+  try { return await started; }
+  finally { service.baseSwitchRunning.delete(key); }
+}
+
+function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
+  const id = input.thread_id;
+  const sessions = () => Object.values(service.sessions).filter(s => s.thread_id === id);
+  const isLive = s => s.status === 'starting' || service.isAgentLive(s, service.liveTmux()) !== false;
+  const lead = sessions().filter(s => s.role === 'lead' && s.worktree && !s.project_lead && !s.assistant)
+    .sort((a, b) => isLive(b) - isLive(a) || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  const key = lead?.repos ? input.alias : 'primary';
+  const member = !lead ? null : lead.repos
+    ? (Object.hasOwn(lead.repos, input.alias || '') ? lead.repos[input.alias] : null)
+    : (input.alias === undefined && path.isAbsolute(input.project) ? { path: input.project, worktree: lead.worktree, branch: lead.branch } : null);
+  const env = extra => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', ...extra });
+  const tryGit = (dir, args, extra) => commandAsync('git', ['-C', dir, ...args], { env: env(extra), timeout: 120000 });
+  const git = async (dir, args, extra) => {
+    const result = await tryGit(dir, args, extra);
+    if (!result.ok) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
+    return result.stdout.trim();
+  };
+
+  let journal, rec;
+  // Every step is saved before it happens.
+  const save = step => {
+    rec.step = step;
+    journal.members[key] = rec;
+    const file = journalFile(service, id);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const temp = path.join(path.dirname(file), randomUUID());
+    fs.writeFileSync(temp, JSON.stringify(journal), { mode: 0o600 });
+    fs.renameSync(temp, file);
+    fault?.(step);
+  };
+
+  const here = (...args) => git(rec.worktree, args);
+  const rev = async ref => {
+    const result = await tryGit(rec.worktree, ['rev-parse', '-q', '--verify', `${ref}^{commit}`]);
+    return result.ok ? result.stdout.trim() : null;
+  };
+  const tree = commit => here('rev-parse', `${commit}^{tree}`);
+  const onBranch = async () => {
+    const result = await tryGit(rec.worktree, ['symbolic-ref', '-q', '--short', 'HEAD']);
+    return result.ok ? result.stdout.trim() : null;
+  };
+  const inProgress = async () => {
+    for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
+      if (fs.existsSync(path.resolve(rec.worktree, await here('rev-parse', '--git-path', marker)))) return true;
+    }
+    return false;
+  };
+  const dirty = async () => Boolean(await here('status', '--porcelain', '--untracked-files=all'));
+  const identity = () => gitIdentityArgs(rec.worktree);
+  const dates = () => ({ GIT_AUTHOR_DATE: rec.date, GIT_COMMITTER_DATE: rec.date });
+  const backup = leaf => `refs/wheelchair/base-switch/${id}/${input.operation}/${leaf}`;
+
+  // The tree of everything in the checkout, staged or not, without touching its index.
+  async function snapshot() {
+    const file = path.join(path.dirname(journalFile(service, id)), `${randomUUID()}.index`);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const scratch = args => git(rec.worktree, args, { GIT_INDEX_FILE: file });
+    try {
+      await scratch(['read-tree', 'HEAD']);
+      await scratch(['add', '-A']);
+      return await scratch(['write-tree']);
+    } finally { fs.rmSync(file, { force: true }); }
+  }
+
+  async function updateRecords(base) {
+    for (const session of sessions()) {
+      if (session.project_lead || session.assistant || session.project_lead_helper) continue;
+      if (lead.repos) {
+        const members = [session.repos?.[key], ...(session.multi_repo?.repos || []).filter(repo => repo.alias === key)].filter(Boolean);
+        for (const repo of members) {
+          repo.default_branch = base;
+          if (repo.base_branch) repo.base_branch = base;
+        }
+        if (session.repos && session.multi_repo?.primary === key) session.default_branch = base;
+      } else if (session.default_branch) {
+        session.default_branch = base;
+        if (session.base_branch) session.base_branch = base;
+      }
+    }
+    await service.persistSessions();
+  }
+
+  // Why the thread cannot take a new mutating step now.
+  async function busy() {
+    if (service.gitBusy(id) || !(await service.pushesDrained(id)).clear) return refused('git_busy', 'a git operation is still running');
+    return null;
+  }
+
+  const conflicts = () => ({ outcome: 'conflicts', files: rec.files, remote_tip: rec.remote_tip });
+  const moved = () => ({ outcome: 'moved', before: rec.before, tip: rec.tip, remote_tip: rec.remote_tip, commits: rec.commits,
+    ...(rec.nothing ? { nothing_to_replay: true } : {}) });
+
+  async function prepare() {
+    if (branches.hiddenPrefix(input.to_base)) return refused('hidden', `Names starting with ${branches.hiddenPrefix(input.to_base)} are used by threads. Pick another.`);
+    if (input.to_base === input.from_base) return refused('same_base', `the thread's base is already ${input.to_base}`);
+    if (require('./thread-round').pending(service, id)) return refused('round_pending', 'a new round is starting');
+    if (service.archiveFenced(id) || service.closingThreads.has(id) || service.archivingThreads.has(id) || service.archivedThreads.has(id))
+      return refused('archiving', 'thread is archiving');
+    const others = sessions().filter(s => s !== lead && !s.aside && !s.name?.startsWith('wc-login-') && isLive(s));
+    if (others.length || [...service.startingNames.keys()].some(n => n.startsWith(`wc-${id}-`)))
+      return refused('live_session', 'another session of this thread is still running');
+    const held = await busy();
+    if (held) return held;
+    // Before the branch check: a rebase leaves HEAD detached.
+    if (await inProgress()) return refused('operation_in_progress', 'a merge, cherry-pick, revert or rebase is in progress');
+    const branch = await onBranch();
+    if (!branch || branch !== member.branch || !matches(branch, id)) return refused('workspace', "the checkout is not on the thread's branch");
+    if (await dirty()) return refused('uncommitted', 'the checkout has uncommitted changes');
+    if (!(await tryGit(rec.worktree, ['check-ref-format', '--branch', input.to_base])).ok) return refused('base_missing', branches.missingMessage(input.to_base, input.alias));
+
+    const found = await service.inRepoQueue(path.resolve(member.path), async () => {
+      const target = await branches.fetchBase(member.path, input.to_base);
+      if (!target.ok) return { refusal: refused(target.code, target.code === 'base_missing' ? branches.missingMessage(input.to_base, input.alias) : target.message) };
+      const old = await branches.fetchBase(member.path, input.from_base);
+      // A deleted old base is read from its last fetched copy.
+      const oldTip = old.ok ? old.commit : old.code === 'base_missing' ? await rev(`refs/remotes/origin/${input.from_base}`) : null;
+      if (!oldTip) return { refusal: refused(old.code, old.code === 'base_missing' ? branches.missingMessage(input.from_base, input.alias) : old.message) };
+      try { return { target: target.commit, old: oldTip, remote: (await service.fetchHandoffBranch(member.path, branch)).remote_tip }; }
+      catch { return { refusal: refused('unreachable', "Couldn't reach GitHub.") }; }
+    });
+    if (found.refusal) return found.refusal;
+    const before = await rev('HEAD');
+    if (found.remote && !(await tryGit(rec.worktree, ['merge-base', '--is-ancestor', found.remote, before])).ok)
+      return refused('remote_ahead', "the thread's branch on GitHub has commits this checkout lacks; merge them in first");
+    const common = await here('merge-base', before, found.old);
+    const commits = (await here('log', '--reverse', '--no-merges', '--format=%H%x09%s', `${found.old}..${before}`)).split('\n').filter(Boolean)
+      .map(line => ({ sha: line.slice(0, line.indexOf('\t')), subject: line.slice(line.indexOf('\t') + 1) }));
+    Object.assign(rec, { branch, before, remote_tip: found.remote, base: found.target, common, commits,
+      message: [`Move this thread's changes onto ${input.to_base}`, '', ...commits.map(c => `- ${c.subject}`)].join('\n'),
+      nothing: await tree(common) === await tree(before), date: `${Math.floor(Date.now() / 1000)} +0000`, files: [], sent: [] });
+    return null;
+  }
+
+  // Phase 1 from wherever it was saved.
+  async function forward() {
+    if (rec.step === 'backup') {
+      await here('update-ref', backup('before'), rec.before);
+      save('replay');
+    }
+    if (rec.step === 'replay') {
+      // The branch has not moved, so whatever an interrupted try left while detached is ours to redo.
+      if (await onBranch()) {
+        if (await rev('HEAD') !== rec.before || await dirty()) return refused('uncommitted', 'the checkout changed during the switch; abort it');
+      } else {
+        await tryGit(rec.worktree, ['cherry-pick', '--quit']);
+        await here('reset', '-q', '--hard', 'HEAD');
+      }
+      const pick = rec.nothing ? null
+        : await git(rec.worktree, [...identity(), 'commit-tree', await tree(rec.before), '-p', rec.common, '-m', rec.message], dates());
+      const detached = await tryGit(rec.worktree, ['checkout', '-q', '--no-overwrite-ignore', '--detach', rec.base]);
+      if (!detached.ok) return abandon(detached.stderr.trim());
+      if (pick) {
+        const picked = await tryGit(rec.worktree, [...identity(), 'cherry-pick', '--keep-redundant-commits', pick], dates());
+        if (!picked.ok) {
+          rec.files = (await here('diff', '--name-only', '-z', '--diff-filter=U')).split('\0').filter(Boolean);
+          if (!rec.files.length) return abandon(picked.stderr.trim());
+          rec.conflict_tree = await snapshot();
+          save('conflicts');
+          return conflicts();
+        }
+        if (await tree('HEAD') === await tree(rec.base)) return restore('contained');
+      }
+      rec.tip = await rev('HEAD');
+      save('move');
+    }
+    if (rec.step === 'conflicts') return conflicts();
+    if (rec.step === 'move') {
+      if (await onBranch() !== rec.branch || await rev('HEAD') !== rec.tip) {
+        if (![rec.before, rec.tip].includes(await rev(`refs/heads/${rec.branch}`))) return refused('workspace', "the thread's branch changed during the switch");
+        await here('reset', '-q', '--hard', rec.tip);
+        await here('update-ref', `refs/heads/${rec.branch}`, rec.tip);
+        await here('symbolic-ref', 'HEAD', `refs/heads/${rec.branch}`);
+      }
+      save('record');
+    }
+    if (rec.step === 'record') {
+      await updateRecords(input.to_base);
+      save('moved');
+    }
+    return moved();
+  }
+
+  // Keeps what the checkout holds now at `after`, then puts the old branch and base back.
+  async function restore(end) {
+    if (rec.step !== 'restoring') {
+      const head = await rev('HEAD');
+      const after = await snapshot();
+      const kept = after === await tree(head) ? head
+        : await git(rec.worktree, [...identity(), 'commit-tree', after, '-p', head, '-m', 'Uncommitted edits kept when the base switch was undone']);
+      // What the switch itself left there, so anything else is new work.
+      let heads = [rec.before], trees = [await tree(rec.before)];
+      if (rec.step === 'conflicts') { heads = [rec.base]; trees = [rec.conflict_tree, await tree(rec.base)]; }
+      else if (['move', 'record', ...MOVED].includes(rec.step)) { heads = [rec.tip]; trees = [await tree(rec.tip)]; }
+      // An interrupted replay left only its own work while detached.
+      else if (rec.step === 'replay' && !await onBranch()) { heads = [head]; trees = [after]; }
+      await here('update-ref', backup('after'), kept);
+      rec.answer = { new_work: !heads.includes(head) || !trees.includes(after), ref: backup('after') };
+      rec.end = end;
+      save('restoring');
+    }
+    await tryGit(rec.worktree, ['cherry-pick', '--quit']);
+    await tryGit(rec.worktree, ['merge', '--quit']);
+    // Everything here is in `after`.
+    await here('reset', '-q', '--hard', 'HEAD');
+    await here('clean', '-q', '-f', '-d');
+    await here('checkout', '-q', '-f', '-B', rec.branch, rec.before);
+    await updateRecords(input.from_base);
+    const answer = { outcome: rec.end, ...rec.answer };
+    save(rec.end);
+    return answer;
+  }
+  // The replay could not run at all: nothing was shown to the lead, so the switch is dropped.
+  async function abandon(reason) {
+    await restore('aborted');
+    return refused('replay_failed', reason || 'the change could not be replayed');
+  }
+
+  async function finished() {
+    if (rec.step === 'restoring') return restore(rec.end);
+    if (rec.step === 'contained') return { outcome: 'contained', ...rec.answer };
+    if (rec.step === 'aborted') return { outcome: 'aborted', ...rec.answer };
+    if (rec.step === 'cleared') return { outcome: 'cleared' };
+    return null;
+  }
+  async function resume() {
+    const answer = await finished();
+    if (answer) return answer;
+    if (!MOVED.includes(rec.step) && rec.step !== 'conflicts') {
+      const held = await busy();
+      if (held) return held;
+    }
+    return forward();
+  }
+
+  async function proceed() {
+    if (rec.step !== 'conflicts') return resume();
+    const held = await busy();
+    if (held) return held;
+    if (await onBranch() || !(await tryGit(rec.worktree, ['merge-base', '--is-ancestor', rec.base, 'HEAD'])).ok)
+      return refused('workspace', 'the checkout moved away from the switch; abort it');
+    await here('add', '-A');
+    const resolved = await here('write-tree');
+    const check = await tryGit(rec.worktree, ['--literal-pathspecs', 'diff', '--check', rec.base, resolved, '--', ...rec.files]);
+    const marked = [...new Set(check.stdout.split('\n').map(line => /^(.+):\d+: leftover conflict marker$/.exec(line)?.[1]).filter(Boolean))];
+    if (marked.length) return refused('conflict_markers', `conflict markers are left in ${marked.join(', ')}`, { files: marked });
+    if (resolved === await tree(rec.base)) return restore('contained');
+    rec.tip = await git(rec.worktree, [...identity(), 'commit-tree', resolved, '-p', rec.base, '-m', rec.message], dates());
+    save('move');
+    return forward();
+  }
+
+  // What the thread's branch holds on GitHub: `sha` null when it is not there, or a failure.
+  async function remoteBranch() {
+    const ref = `refs/heads/${rec.branch}`;
+    const listed = await tryGit(rec.worktree, ['ls-remote', 'origin', ref]);
+    if (!listed.ok) return { ok: false, reason: listed.stderr.trim() || "Couldn't reach GitHub." };
+    const line = listed.stdout.split('\n').map(row => row.split(/\s+/)).find(parts => parts[1] === ref);
+    return { ok: true, sha: line?.[0] || null };
+  }
+
+  async function push() {
+    if (!MOVED.includes(rec.step)) return refused('not_moved', 'phase 1 of the switch is not complete');
+    const first = await remoteBranch();
+    if (!first.ok) return { outcome: 'not_pushed', remote: 'unreadable', reason: first.reason };
+    // Only a commit this switch sent counts: the old tip is on GitHub already.
+    if (rec.sent.includes(input.commit) && first.sha === input.commit) {
+      if (rec.step !== 'pushed') save('pushed');
+      return { outcome: 'pushed' };
+    }
+    const held = await busy();
+    if (held) return held;
+    if (await onBranch() !== rec.branch || await rev('HEAD') !== input.commit) return refused('not_tip', "that commit is not the tip of the thread's branch");
+    if (await inProgress() || await dirty()) return refused('uncommitted', 'the checkout has uncommitted changes');
+    if (!rec.sent.includes(input.commit)) rec.sent.push(input.commit);
+    save('pushing');
+    const ref = `refs/heads/${rec.branch}`;
+    const pushed = await tryGit(rec.worktree, ['push', `--force-with-lease=${ref}:${rec.remote_tip || ''}`, 'origin', `${input.commit}:${ref}`]);
+    if (!pushed.ok) {
+      const now = await remoteBranch();
+      if (now.sha !== input.commit) {
+        const reason = pushed.stderr.trim() || 'git push failed';
+        if (!now.ok) return { outcome: 'not_pushed', remote: 'unreadable', reason };
+        return { outcome: 'not_pushed', remote: now.sha === rec.remote_tip ? 'old' : 'other', reason };
+      }
+    }
+    save('pushed');
+    return { outcome: 'pushed' };
+  }
+
+  // Whether GitHub's copy is, or was built on, something this switch pushed.
+  async function onGitHub(sha) {
+    if (!sha || sha === rec.remote_tip) return false;
+    if (rec.sent.includes(sha)) return true;
+    const fetched = await tryGit(rec.worktree, ['fetch', 'origin', `refs/heads/${rec.branch}`]);
+    if (!fetched.ok) return false;
+    const under = async old => (await tryGit(rec.worktree, ['merge-base', '--is-ancestor', old, sha])).ok;
+    if (rec.remote_tip && await under(rec.remote_tip)) return false;
+    for (const sent of rec.sent) if (await under(sent)) return true;
+    return false;
+  }
+
+  async function abort() {
+    const answer = await finished();
+    if (answer) return answer.outcome === 'cleared'
+      ? refused('pushed', 'the switch is already finished')
+      : { ...answer, outcome: 'aborted' };
+    const onlyFinish = () => refused('pushed', 'GitHub has the moved branch; only finishing is possible');
+    if (rec.step === 'pushed') return onlyFinish();
+    // offline_ok says finishing never began; a saved push says it did.
+    if (!(input.offline_ok === true && !rec.sent.length)) {
+      const remote = await remoteBranch();
+      if (!remote.ok) return refused('unreachable', "Couldn't reach GitHub.");
+      if (await onGitHub(remote.sha)) return onlyFinish();
+    }
+    const held = await busy();
+    if (held) return held;
+    if (MOVED.includes(rec.step) && await onBranch() !== rec.branch) return refused('workspace', "the checkout is not on the thread's branch");
+    return restore('aborted');
+  }
+
+  async function status() {
+    if (!rec) return { outcome: 'status', step: null, pending: false };
+    const saved = { outcome: 'status', step: rec.step, pending: !DONE.includes(rec.step), from_base: rec.from, to_base: rec.to,
+      before: rec.before || null, tip: rec.tip || null, remote_tip: rec.remote_tip || null, files: rec.files || [] };
+    if (!fs.existsSync(rec.worktree)) return saved;
+    return { ...saved, head: await rev('HEAD'), branch: await onBranch(), branch_tip: rec.branch ? await rev(`refs/heads/${rec.branch}`) : null, clean: !await dirty() };
+  }
+
+  async function act() {
+    journal = read(service, id);
+    const slot = member ? key : input.alias || 'primary';
+    const saved = journal.members[slot] || null;
+    rec = saved?.operation === input.operation ? saved : null;
+    if (input.action === 'status') return status();
+    if (rec && (rec.from !== input.from_base || rec.to !== input.to_base)) throw Object.assign(new Error('base switch operation changed'), { status: 409 });
+    if (!rec && saved && !DONE.includes(saved.step)) return refused('pending', 'another base switch of this repository is unfinished');
+    if (input.action === 'clear') {
+      if (!rec || DONE.includes(rec.step)) return { outcome: 'cleared' };
+      if (!MOVED.includes(rec.step)) return refused('not_moved', 'phase 1 of the switch is not complete');
+      save('cleared');
+      return { outcome: 'cleared' };
+    }
+    if (!member) return refused('workspace', 'workspace is incomplete');
+    if (input.action === 'start') {
+      if (rec) return resume();
+      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree };
+      const refusal = await prepare();
+      if (refusal) return refusal;
+      save('backup');
+      return forward();
+    }
+    if (!rec) {
+      if (input.action !== 'abort') return refused('not_pending', 'no base switch is pending');
+      // Nothing was recorded, so nothing moved. Keeping the answer stops a late start.
+      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, answer: { new_work: false, ref: null } };
+      save('aborted');
+      return { outcome: 'aborted', ...rec.answer };
+    }
+    if (input.action === 'continue') return proceed();
+    if (input.action === 'push') {
+      if (DONE.includes(rec.step)) return rec.step === 'cleared' ? { outcome: 'pushed' } : refused('not_pending', 'no base switch is pending');
+      return push();
+    }
+    return abort();
+  }
+  return { act };
+}
+
+module.exports = { run, pending, preparing, guardRound };
