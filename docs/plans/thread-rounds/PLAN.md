@@ -283,6 +283,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | A crash inside git's own file update can leave half-switched files that a retry commits to the old branch | Rare and untidy, but nothing is lost | planning |
+| If a finished round's old branch was deleted and its commit is gone from another machine, its files show as absent, not unavailable | Needs a deleted branch and a cleaned-up commit; the files stay in the default branch | build |
 
 ## Check Once Built
 
@@ -378,7 +379,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T2 | Round branch names and plan assignment release | machine/lib/thread-branch.js, machine/lib/native/documents.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-5 | thread-branch tests | done |
 | T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-16 | S1, S2, S8 command | in_progress |
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-9 | S2 approvals command | in_progress |
-| T5 | Round-scoped handoff, documents and remote plans | handoff*, peers, documents, remote-plan and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-14 | S7, S9 command | in_progress |
+| T5 | Round-scoped handoff, documents and remote plans | handoff*, peers, documents, remote-plan and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-14 | S7, S9 command | done |
 | T6 | Round-scoped card admission | viewer/app/cards.js, pr-gate, signin-requests, private-secrets, delivery-checks and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-12 | `app-hub.test.js app-done-gate.test.js` | in_progress |
 | T7 | Round start in the hub: checks, pending start, finishing save, recovery and command (tricky) | round-start.js, routes, hub, sessions, wc.js, thread-work and their tests | Standard | | `app-round-start.test.js wc-cli.test.js` | pending |
 | T8 | Choice consent, merged-card request, saved next round and saved lists (C4) (tricky) | follow-through*, round-start.js, threads.js, cards.js, routes and their tests | Standard | | S5 command | pending |
@@ -433,3 +434,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T15, documents.js: `currentAssignment` returns `{project, slug}`, so the release uses the same project even if enrollment changes.
 - 2026-12-25 — Choice: T15, thread-round.js: a merged head that is not known locally is fetched; if still missing, only the saved commit is reported, with `unknown_head`.
 - 2026-12-25: T14 now covers only machine/lib/native/; T20 owns service.js, so the two run side by side. T20 continues T15's work at its effort.
+- 2026-12-25 — T5 accepted (band: scout; no scout available, read by the sub-lead): 327 document, handoff, import, remote plan, round, card, status and merge tests pass on the merged branch.
+- 2026-12-25 — Choice: T5, handoff-ops.js: an import records the round it landed in; the sub-lead made `rounds.imported` compare it (absent means round 1).
+- 2026-12-25 — Choice: T5, documents.js: a finished round's file list is cached by its frozen commit, and an outage is never cached. (Its report said "none" for choices; I listed 2.)
+- 2026-12-25: For T19: views.js `recordSlug` must be guarded by round and branch and refuse an earlier round's slug. For T8: follow-through-consent.js `prUrls` must use `rounds.imported`.
