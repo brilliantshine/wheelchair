@@ -40,7 +40,7 @@ function commit(dir, files) {
   return git(dir, 'rev-parse', 'HEAD');
 }
 
-async function fixture(t) {
+async function fixture(t, { naming = false } = {}) {
   const root = makeTempSync('planning-remote-multi-'), state = path.join(root, 'machine-state'), hubState = path.join(root, 'hub-state'), bin = path.join(root, 'bin');
   const live = path.join(root, 'live');
   fs.mkdirSync(live, { recursive: true }); fs.mkdirSync(hubState, { recursive: true });
@@ -86,6 +86,7 @@ esac
   const repos = f.multi.repos.map((repo) => ({ ...repo, worktree: repo.alias === 'a' ? f.primary : f.second, default_branch: 'main' }));
   await hub.save({
     id: THREAD, local_run_id: 'run-1', project: 'multi:m', machine: 'far', multi_repo: { ...f.multi, repos }, worktree: lead.body.worktree, primary_worktree: f.primary,
+    ...(naming ? { branch: lead.body.branch, branch_unnamed: true } : {}),
     stub: false, verification: null, context: '', sessions: [{ name: LEAD, role: 'lead', cli: 'claude', status: 'idle', live: true, ready: true, queue: [], token: 'lead-token', created_at: new Date().toISOString() }],
     cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   });
@@ -152,4 +153,43 @@ test('a committed approved plan is not planning, whatever the working tree says'
   const started = await f.start('attempt-2', committed);
   assert.equal(started.status, 409, JSON.stringify(started.body));
   assert.match(JSON.stringify(started.body), /approved/);
+});
+
+async function until(check, message) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const value = await check();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.fail(message);
+}
+
+test('a lost multi-repo rename reply settles before an automatic lead switch starts', async t => {
+  const f = await fixture(t, { naming: true });
+  t.after(() => f.hub.close());
+  f.machine.sessions[LEAD].status = 'ready';
+  f.machine.sessions[LEAD].ready_at = new Date().toISOString();
+  const original = `wc/${THREAD}`, named = `wc/switch-after-rename/${THREAD}`;
+  const events = [], replies = [];
+  const call = f.hub.call.bind(f.hub);
+  f.hub.call = async (machine, route, method, body, ...rest) => {
+    if (route === '/v1/thread-branch') {
+      events.push({ route, body });
+      const reply = await call(machine, route, method, body, ...rest);
+      replies.push(reply);
+      if (replies.length === 1) throw new Error('reply lost');
+      return reply;
+    }
+    if (route === '/v1/sessions' && method === 'POST') events.push({ route, body: structuredClone(body) });
+    return call(machine, route, method, body, ...rest);
+  };
+  assert.equal((await f.hub.thread(THREAD)).branch, original);
+  assert.equal((await f.hub.thread(THREAD))._succession, undefined);
+  await f.hub.acceptCard({ thread_id: THREAD, session: LEAD, kind: 'title', title: 'Switch after rename' });
+  await until(() => replies.length, 'rename reply missing');
+  await until(async () => (await f.hub.thread(THREAD)).branch_unsure, 'lost reply not saved');
+  assert.deepEqual(replies[0], { result: 'named', branch: named }, JSON.stringify(replies[0]));
+  assert.equal((await f.hub.thread(THREAD)).branch, original);
+  for (const checkout of [f.primary, f.second]) assert.equal(git(checkout, 'branch', '--show-current'), named);
 });
