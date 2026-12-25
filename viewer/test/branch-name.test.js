@@ -488,3 +488,34 @@ for (const action of ['child', 'export']) test(`real ${action} waits for the rea
     } else assert.equal(result.body.branch, named.branch);
   } finally { release?.(); await h.close(); }
 });
+
+async function integrationNamedThread(h, title) {
+  const { startBoundCodexThread, waitFor } = require('./helpers/hub-machine');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { threadId, leadName } = await startBoundCodexThread(h);
+  const read = async () => JSON.parse(await fs.readFile(path.join(h.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+  assert.equal((await read()).branch, `wc/${threadId}`);
+  const posted = await h.api('/machine/cards', { method: 'POST', secret: h.secret, body: { thread_id: threadId, session: leadName, kind: 'title', title } });
+  assert.equal(posted.status, 202, JSON.stringify(posted.body));
+  const target = require('../../machine/lib/thread-branch').named(title, threadId);
+  await waitFor(async () => (await read()).branch === target, { timeoutMs: 5000, label: 'real rename' });
+  return { threadId, leadName, target, read };
+}
+
+test('remote plan discovery follows a real renamed branch', { timeout: 30000 }, async () => {
+  const { createHarness } = require('./helpers/hub-machine');
+  const h = await createHarness();
+  try {
+    const { threadId, target } = await integrationNamedThread(h, 'Remote plan');
+    const { git } = await integrationPlan(h, threadId);
+    assert.throws(() => git('rev-parse', '--verify', `wc/${threadId}`));
+    assert.ok(git('show', `${target}:docs/plans/fixture/PLAN.md`).includes('status: approved'));
+    await h.runWithStoppedHub(async hub => {
+      const result = await require('../app/remote-plan').call(hub, await hub.thread(threadId), 'discover');
+      assert.deepEqual(result, { slug: 'fixture' });
+    });
+    const request = h.proxy.calls.find(call => call.path === '/v1/plan-files' && call.body.action === 'discover');
+    assert.equal(request.body.branch, target);
+  } finally { await h.close(); }
+});
