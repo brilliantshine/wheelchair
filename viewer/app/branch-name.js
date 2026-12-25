@@ -12,4 +12,6 @@ function branchField(thread) {
   return branch !== threadBranch.idOnly(thread.id) && threadBranch.matches(branch, thread.id) ? { branch } : {};
 }
 
-module.exports = { savedBranch, branchField };
+function markFresh(thread) { thread.branch_unnamed = true; }
+
+module.exports = { savedBranch, branchField, markFresh };
