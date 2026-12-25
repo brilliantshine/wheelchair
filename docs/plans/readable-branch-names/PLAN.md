@@ -326,11 +326,11 @@ None.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | The one owner of the branch format (S1) | `machine/lib/thread-branch.js`, `machine/test/thread-branch.test.js` | light | worker-3 (gpt-6-luna) | 1 | done |
-| T2 | Machine creation and the rename route (S2, S4, S6 machine starts); tricky | `machine/service.js`, `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard | worker-7 (gpt-6.1-terra, xhigh) | 2, 3 | in_progress |
+| T2 | Machine creation and the rename route (S2, S4, S6 machine starts); tricky | `machine/service.js`, `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard | worker-7 (gpt-6.1-terra, xhigh) | 2, 3 | done |
 | T3 | A live native lead keeps its access (S5); tricky | `machine/lib/native/{documents,selection,shell}.js`, native tests | standard | worker-10 (gpt-6.1-terra) | 4 | done |
 | T4 | Handoff uses the saved branch (S6 hub) | `viewer/app/handoff*.js`, `hub.js` status request, their tests | standard | worker-8 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | worker-2 (gpt-6.1-terra) | 8 | done |
-| T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | | 5, 9 | pending |
+| T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | worker-12 (gpt-6.1-terra, xhigh) | 5, 9 | in_progress |
 | T7 | Deciding and settling the name in the hub: logic, title card, starts, lead restart, done (S3, S2 hub); tricky | `viewer/app/branch-name.js`, `{sessions,threads,cards,hub}.js` call sites, `viewer/test/branch-name.test.js` | standard | worker-11 (gpt-6.1-terra, xhigh) | 6 | in_progress |
 | T8 | Real hub and real machine around a rename, after T3, T6, T11; Check Once Built 1-5 | existing real-machine viewer tests | standard | | Check Once Built 1-5 | pending |
 | T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | | 8, 10 | pending |
@@ -359,3 +359,8 @@ None.
 - 2026-12-24 — Choice: T10, threads.js: a 4 MB reply limit for the merged list, and one failing part does not stop the others.
 - 2026-12-24 — Choice: T10, cards.js: a two-part follow-up is recognised by the saved branch or the ID-only one.
 - 2026-12-24 — T7 split: the lead switch, live restart and export call sites are T11.
+- 2026-12-24 — T2 accepted (band: self, tricky, read by the sub-lead): 170 service and 20 multi-repo tests pass. One gap found while reading, a late reply that says later without looking at the checkouts, is part 0 of T6.
+- 2026-12-24 — Choice: T2, branch-rename.js: the remote check runs in its own process group, which is killed at the limit.
+- 2026-12-24 — Choice: T2, branch-rename.js: Git's refusal messages decide between keep and later; an unexpected inspection error is later.
+- 2026-12-24 — Choice: T2, service.js: time spent on authorization and reading the body counts against the 6 seconds.
+- 2026-12-24 — Choice: T2, tests: one shared fixture for the unsafe states and one for the multi-repo retries.
