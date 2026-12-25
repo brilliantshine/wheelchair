@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Run after T11-apply.py, from the repository root. Stage 5 (machine/API.md) and one test fix:
-# an imported checkout only accepts a 12-hex thread id.
+# Run after T11-apply.py, from the repository root. Stage 5 (machine/API.md), the stage 0 queue key,
+# and one test fix: an imported checkout only accepts a 12-hex thread id.
 import pathlib
 
 
@@ -10,6 +10,9 @@ def sub(f, old, new):
     assert s.count(old) == 1, (f, old, s.count(old))
     p.write_text(s.replace(old, new))
 
+
+sub('machine/service.js', "this.inRepoQueue(input.project, () => branches.create(input.project, input))",
+    "this.inRepoQueue(path.resolve(input.project), () => branches.create(input.project, input))")
 
 T = 'machine/test/char-service-branches.test.js'
 sub(T, "refs/heads/wc/two');", "refs/heads/wc/123456789abc');")
