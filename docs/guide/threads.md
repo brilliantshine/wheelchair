@@ -20,6 +20,10 @@ Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:17-96`, `viewer/pag
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
+A new thread’s branch gets a short readable name from its first title, followed by the thread ID. Retitling does not rename the branch. Existing threads and branches already on GitHub keep their names.
+
+Source: `viewer/app/branch-name.js:17`
+
 Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1657`, `viewer/pages/new.html:21`, `viewer/pages/new.html:23`, `viewer/pages/new.html:46`, `protocol/app/repo-law.md:3`
 
 
