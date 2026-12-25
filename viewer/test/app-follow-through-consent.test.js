@@ -954,3 +954,15 @@ test('typed answers bind either scope and old follow-up-only offers still classi
     assert.equal(consent.consentOf(thread, answer).digest, consent.scopeDigest(choice === 'round' ? round : follow));
   }
 }));
+
+test('direct round press survives save and authorizes only a round', () => run([], async f => {
+  const entry = {}; const round = { source: 'next_round', card: 'c', title: 'Next', work: 'fix', summary: 'Repair' };
+  followThrough.prepare(entry, { round }); round.title = 'Changed';
+  assert.equal(entry.follow.round.title, 'Next');
+  const thread = structuredClone(await f.read());
+  const answer = record('answer', { kind: 'card', round: entry.follow.round }); thread.follow_through.push(answer);
+  await f.hub.save(thread);
+  const saved = (await f.read()).follow_through.find(r => r.id === 'answer');
+  assert.deepEqual(consent.consentOf(await f.read(), saved), { card: 'c', action: 'round', via: 'press' });
+  assert.throws(() => consent.assertWorkflowConsent(thread, saved, 'fix'), /allows round/);
+}));

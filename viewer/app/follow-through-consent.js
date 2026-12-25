@@ -47,6 +47,7 @@ function claim(thread, session, id, proof) {
 // Authority comes from the notification tied to the exact card's accepted outcome.
 function consentOf(thread, record) {
   if (record.kind !== 'card') return null;
+  if (record.round) return { card: record.round.card, action: 'round', via: 'press' };
   const review = findCard(thread, record.card_id);
   if (review?.review_stub && review._review_answer?.notification === record.input_id && review._review_answer.option === review.review_stub.option) {
     return record.consent?.card === record.card_id ? record.consent : { card: record.card_id, action: null, via: 'box' };

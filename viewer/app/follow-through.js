@@ -55,8 +55,8 @@ function add(thread, record) {
 
 // Mark a queue entry that is not typed chat (a consent press, a card-box answer, a first
 // message) as one to track. Pass through enqueue's `onEnqueued`.
-function prepare(entry, { kind = 'card', card_id, choice, text, check_done } = {}) {
-  entry.follow = { kind, ...(card_id ? { card_id } : {}), ...(choice !== undefined ? { choice } : {}), ...(text !== undefined ? { text } : {}), ...(check_done ? { check_done } : {}) };
+function prepare(entry, { kind = 'card', card_id, choice, text, check_done, round } = {}) {
+  entry.follow = { kind, ...(card_id ? { card_id } : {}), ...(choice !== undefined ? { choice } : {}), ...(text !== undefined ? { text } : {}), ...(check_done ? { check_done } : {}), ...(round ? { round: structuredClone(round) } : {}) };
   entry.follow_id ||= newToken();
   return entry;
 }
@@ -94,7 +94,7 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
     record = add(thread, {
       id: entry.follow_id, kind: meta.kind || 'chat', text: meta.text ?? entry.text,
       ...(meta.card_id ? { card_id: meta.card_id } : {}), ...(meta.choice !== undefined ? { choice: meta.choice } : {}),
-      ...(meta.check_done ? { check_done: meta.check_done } : {}),
+      ...(meta.check_done ? { check_done: meta.check_done } : {}), ...(meta.round ? { round: structuredClone(meta.round) } : {}),
       ...(meta.answers ? { answers: meta.answers } : {}), ...(meta.offer_candidates ? { offer_candidates: meta.offer_candidates } : {}),
       input_id: entry.id, at: entry.at, state: 'pending', budget: 1, waits: [], receipts: [],
     });
