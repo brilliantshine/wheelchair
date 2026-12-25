@@ -113,6 +113,18 @@ async function threadDetail(hub, policy, snapshot) {
   return { context: cleanedContext, attachments, queued };
 }
 
+// A command's `base` strings as the thread's `base_choice`; `parseBases` refuses bad ones.
+async function baseChoice(hub, project, base) {
+  if (base === undefined) return {};
+  const multi = require('./multi-repo.js');
+  let group = null;
+  if (multi.isMultiRepoKey(project)) {
+    group = await require('./settings.js').getMultiRepoProject(hub, multi.multiRepoId(project));
+    if (!group) throw appError(404, 'project not found');
+  }
+  return { base_choice: require('./threads.js').parseBases(group?.repos, base) };
+}
+
 async function run(hub, input, policy) {
   const assistant = policy.source;
   const attribution = policy.attribution || 'assistant';
@@ -179,6 +191,7 @@ async function run(hub, input, policy) {
   if (action === 'start') {
     if (policy.start) input = { ...input, ...policy.start };
     if (typeof input.message !== 'string' || !input.message.trim() || !input.machine || !input.project) throw appError(400, 'project, machine and message are required');
+    const choice = await baseChoice(hub, input.project, input.base);
     try {
       const thread = await hub.createThread({
         project: input.project,
@@ -187,6 +200,7 @@ async function run(hub, input, policy) {
         _assistant_title: input.title ?? input.message,
         _initial_lane: 'up_next',
         ...(input.verification !== undefined ? { verification: input.verification } : {}),
+        ...choice,
         ...(input.group !== undefined ? { group: input.group } : {}),
       });
       return { ok: true, thread: thread.id, url: `/wheelchair/app/thread?id=${thread.id}` };
@@ -292,4 +306,4 @@ async function changeSetting(hub, input) {
   const [method, path, body = p => p] = routeTable[target];
   return { ok: true, result: (await routes.invokeSettings(hub, method, path(payload), body(payload))).body };
 }
-module.exports = { dispatch, run, threadRow, threadDetail, pairBudgetStart, pairLimitState, enforcePairLimit, recordPeerMessage };
+module.exports = { baseChoice, dispatch, run, threadRow, threadDetail, pairBudgetStart, pairLimitState, enforcePairLimit, recordPeerMessage };

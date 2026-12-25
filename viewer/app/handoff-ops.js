@@ -15,7 +15,7 @@ async function revokes(hub) {
 function revokeLock(hub, fn) { return hub.state.queued(revokePath(hub), fn); }
 async function writeRevokes(hub, entries) { await atomicWrite(revokePath(hub), `${JSON.stringify(entries, null, 2)}\n`); }
 function operation(kind, parent, file) {
-  return { kind, export_slug: file?.thread?.slug || null, gallery: file?.gallery || null, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null } : null, package_fields: file?.version >= 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
+  return { kind, export_slug: file?.thread?.slug || null, gallery: file?.gallery || null, repository: file?.repository || null, carried: file ? { stage: file.stage, exported_at: file.exported_at, history: file.history, pr_url: file.pr_url || null, verification: file.thread?.verification || null, ...(file.thread?.base_branch ? { base_branch: file.thread.base_branch } : {}) } : null, package_fields: file?.version >= 4 ? { package: file.package || null, package_of: file.package_of || null } : null, parent, claim_sha: null, last_error: null, claim_landed: false, applied: false, started_at: new Date().toISOString() };
 }
 function request(hub, thread, action, fields = {}) {
   return hub.client.handoff(thread.machine, { action, thread_id: thread.id, project: thread.project, ...fields });
@@ -152,6 +152,10 @@ async function recoverLegacy(hub, thread, op) {
 }
 async function applyOperation(hub, thread, op, { archived = false } = {}) {
   if (op.carried) { thread.imported = { at: op.started_at, ...op.carried, round: require('./rounds.js').number(thread) }; thread.verification = op.carried.verification || null; }
+  if (op.carried?.base_branch) {
+    require('./rounds.js').keepBases(thread);
+    thread.base_branch = thread.default_branch = op.carried.base_branch;
+  }
   if (op.package_fields) {
     for (const key of ['package', 'package_of', 'package_item', 'package_of_info']) delete thread[key];
     if (op.package_fields.package) thread.package = { ...op.package_fields.package, repository: op.repository };

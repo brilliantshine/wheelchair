@@ -4791,7 +4791,7 @@ async function sessionRequest(hub, payload, options = {}) {
       try { verification_recovery = require('./comparison-recovery.js').list(thread, caller); }
       catch { /* A stale or ambiguous build owner cannot read recovery status. */ }
     }
-    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}), ...(verification_recovery?.length ? { verification_recovery } : {}) };
+    return { ...require('./threads.js').baseBranchField(thread), post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}), ...(verification_recovery?.length ? { verification_recovery } : {}) };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
   if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');

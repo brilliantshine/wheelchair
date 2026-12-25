@@ -289,6 +289,7 @@ test('Create starts a real imported lead with import context', async (t) => {
   assert.ok(lead); assert.match(lead.queue[0].text, /^\[wc:context import\]/);
   const start = c.machine.calls.find((call) => call.path === '/v1/sessions' && call.method === 'POST');
   assert.deepEqual(start.body.from_remote_branch, { sha });
+  assert.equal(Object.hasOwn(start.body, 'base_branch'), false);
 });
 
 test('same-head archived thread opens unchanged and null relation explains missing checkout', async () => {
@@ -602,4 +603,41 @@ test('import records its landing round and legacy imports mean round one', async
     assert.equal((await importHandoff(f.hub, bytes(), 'hub', '/project')).outcome, 'advanced');
     assert.equal((await f.hub.thread(file.thread.id)).imported.round, round);
   }
+});
+
+const basedBytes = () => Buffer.from(JSON.stringify({ ...file, version: 6, thread: { ...file.thread, base_branch: 'dev' } }));
+
+test('import keeps the chosen base as the effective base, on create and advance', async () => {
+  const created = await operationFixture();
+  assert.equal((await importHandoff(created.hub, basedBytes(), 'hub', '/project')).outcome, 'created');
+  const made = await created.hub.thread(file.thread.id);
+  assert.equal(made.base_branch, 'dev'); assert.equal(made.default_branch, 'dev');
+  for (const [upload, recorded, expected] of [[basedBytes(), 'main', 'dev'], [bytes(), 'release', 'release']]) {
+    const f = await operationFixture({ inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', relation: 'ahead', worktree_exists: false } });
+    await f.hub.save({ id: file.thread.id, machine: 'hub', project: '/project', slug: 'title', default_branch: recorded, base_branch: recorded, rounds: [{ n: 1 }], round: { n: 2 }, sessions: [], queues: {}, cards: [], pinned: {} });
+    assert.equal((await importHandoff(f.hub, upload, 'hub', '/project')).outcome, 'advanced');
+    const thread = await f.hub.thread(file.thread.id);
+    assert.equal(thread.base_branch, expected); assert.equal(thread.default_branch, expected);
+    // The finished round keeps the base it had before the import moved the thread.
+    if (expected !== recorded) assert.deepEqual(thread.rounds[0].bases, { primary: recorded });
+  }
+});
+
+test("the imported lead's start sends the base from the file", async (t) => {
+  const { setup, close, api } = require('./helpers/app.js');
+  const { Hub } = require('../app/hub.js');
+  const c = await setup(); t.after(() => close(c));
+  await api(c, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+  const sha = 'b'.repeat(40);
+  Object.assign(c.machine.handoffReplies, {
+    inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', worktree_exists: false },
+    known: { known: false, local_branch: false, checked_out: [] },
+    'claim-commit': { sha }, 'claim-push': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, reopen: { result: 'ok' },
+  });
+  const response = await fetch(`${c.server.url}/api/threads/import?machine=hub&project=%2Ftmp%2Fproject`, { method: 'POST', headers: { 'x-graph-token': c.server.token, origin: new URL(c.server.url).origin }, body: basedBytes() });
+  assert.equal(response.status, 200); assert.equal((await response.json()).outcome, 'created');
+  const start = c.machine.calls.find((call) => call.path === '/v1/sessions' && call.method === 'POST');
+  assert.equal(start.body.base_branch, 'dev');
+  const thread = await new Hub({ stateDir: c.state }).thread(file.thread.id);
+  assert.equal(thread.base_branch, 'dev'); assert.equal(thread.default_branch, 'dev');
 });

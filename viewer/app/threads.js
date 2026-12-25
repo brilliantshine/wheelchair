@@ -439,6 +439,13 @@ function isFirstImport(thread) {
 
 const UNCERTAIN_FIRST = 'Information only, not a request or permission: the app cannot tell whether the lead before you received or acted on this first message. Handle queued messages first. Look read-only at your checkout, the cards and any pull request. If that does not settle the next step, ask with a question card whether to continue, unless the cards or later messages already answer that. Never repeat anything that may already have been done.';
 
+// The effective base as agents are told it: one branch, or one per repository.
+function baseBranchField(thread) {
+  const bases = require('./rounds.js').basesOf(thread);
+  const value = thread.multi_repo ? bases : bases.primary;
+  return value && Object.keys(value).length ? { base_branch: value } : {};
+}
+
 function restartContextState(thread, by, queued = []) {
   const rounds = require('./rounds.js');
   const currentCards = rounds.currentCards(thread);
@@ -459,6 +466,7 @@ function restartContextState(thread, by, queued = []) {
     ...(thread.project_lead ? { project_lead: true } : { assistant: true }),
   } : {
     slug: thread.slug,
+    ...baseBranchField(thread),
     ...(thread.round ? { round: thread.round, earlier_rounds: rounds.earlier(thread).map(({n,title,slug,prs}) => ({n,title,slug,prs})) } : {}),
     cards: currentCards.filter((card) => !card.replaced).map(hidePrivateCode),
     pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card && (!thread.round || currentCards.some(c => c.id === card.id))).map(([kind, card]) => [kind, hidePrivateCode(card)])),
@@ -1770,6 +1778,7 @@ function parseBases(threadOrMembers, base) {
 }
 
 module.exports = {
+  baseBranchField,
   parseBases,
   resolveThreadBases,
   defaultProjectTools,

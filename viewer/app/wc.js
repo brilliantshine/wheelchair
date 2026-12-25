@@ -287,6 +287,15 @@ function assistantRequest(operation, tail, projectLead = false) {
     if (projectLead && parsed.verification !== undefined) body.verification = parsed.verification;
     if (projectLead && parsed.group !== undefined) body.group = parsed.group;
   }
+  if (['start', 'save-idea'].includes(operation)) {
+    const base = [];
+    for (let index = 0; index < tail.length; index += 1) {
+      if (tail[index] !== '--base') continue;
+      if (tail[index + 1] === undefined || tail[index + 1].startsWith('--')) throw new Error('--base requires a value');
+      base.push(tail[index += 1]);
+    }
+    if (base.length) body.base = base;
+  }
   if (operation === 'board-group') {
     const [op, group] = parsed._;
     if (!['create', 'rename', 'delete'].includes(op) || (op !== 'create' && !group) || (op !== 'delete' && !parsed.name)) throw new Error('board-group requires create --name, rename <group> --name, or delete <group>');
@@ -497,7 +506,7 @@ async function main(argv) {
   if (group === 'session' && !full && ['start', 'list'].includes(operation)) {
     const response = JSON.parse(result.output);
     const output = operation === 'list'
-      ? { sessions: response.sessions.map(compact), review_families: response.review_families, verification: response.verification, pr_ci_wait: response.pr_ci_wait, comparison_mode: response.comparison_mode }
+      ? { sessions: response.sessions.map(compact), review_families: response.review_families, verification: response.verification, pr_ci_wait: response.pr_ci_wait, comparison_mode: response.comparison_mode, base_branch: response.base_branch }
       : { session: compact(response.session), ...(Object.hasOwn(response, 'note') ? { note: response.note } : {}) };
     process.stdout.write(`${JSON.stringify(output)}\n`);
   } else process.stdout.write(`${result.output}\n`);

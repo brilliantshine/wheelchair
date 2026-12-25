@@ -482,7 +482,7 @@ async function runAction(hub, input, source, deps = {}) {
       group = boards.resolveGroup(await boards.getBoard(hub, scope), input.group)?.id;
       if (!group) throw appError(404, 'group not found');
     }
-    const thread = await hub.createThread({ ...scope, stub: true, _skip_auto_group: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}), ...(input.verification !== undefined ? { verification: input.verification } : {}) });
+    const thread = await hub.createThread({ ...scope, stub: true, _skip_auto_group: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}), ...(input.verification !== undefined ? { verification: input.verification } : {}), ...(await require('./assistant-actions.js').baseChoice(hub, scope.project, input.base)) });
     const url = `/wheelchair/app/thread?id=${thread.id}`;
     try { await boards.moveItems(hub, { ...scope, moves: [{ thread: thread.id, lane, ...(input.group !== undefined ? { group } : {}) }] }); }
     catch (err) { return { ok: false, error: err.message, thread: thread.id, url }; }
