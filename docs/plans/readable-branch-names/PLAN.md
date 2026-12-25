@@ -327,7 +327,7 @@ None.
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | The one owner of the branch format (S1) | `machine/lib/thread-branch.js`, `machine/test/thread-branch.test.js` | light | worker-3 (gpt-6-luna) | 1 | done |
 | T2 | Machine creation and the rename route (S2, S4, S6 machine starts); tricky | `machine/service.js`, `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard | worker-7 (gpt-6.1-terra, xhigh) | 2, 3 | in_progress |
-| T3 | A live native lead keeps its access (S5); tricky | `machine/lib/native/{documents,selection,shell}.js`, native tests | standard | worker-10 (gpt-6.1-terra) | 4 | in_progress |
+| T3 | A live native lead keeps its access (S5); tricky | `machine/lib/native/{documents,selection,shell}.js`, native tests | standard | worker-10 (gpt-6.1-terra) | 4 | done |
 | T4 | Handoff uses the saved branch (S6 hub) | `viewer/app/handoff*.js`, `hub.js` status request, their tests | standard | worker-8 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | worker-2 (gpt-6.1-terra) | 8 | done |
 | T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | | 5, 9 | pending |
@@ -352,3 +352,5 @@ None.
 - 2026-12-24 — Choice: T4, handoff-import.js: a file whose branch differs from the branch saved for that thread is refused before anything is inspected.
 - 2026-12-24 — Choice: T4, handoff-ops.js: each new operation saves its branch and uses it through every replay; older operations fall back to ID-only.
 - 2026-12-24 — Choice: T4, handoff-ops.js: the check before a claim also sends the optional branch in its status request.
+- 2026-12-24 — T3 accepted (band: scout, tricky, read by the sub-lead): 132 native tests pass; ID-only digests equal the old formula.
+- 2026-12-24 — Choice: T3, native-runner.test.js: older fixtures with placeholder thread IDs now use a valid 12-hex ID, since the gates check it. Worker reported none; I listed 1.
