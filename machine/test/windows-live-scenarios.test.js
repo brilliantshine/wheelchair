@@ -9,6 +9,7 @@ const { run, cancelSave } = require('./windows-live-scenarios');
 function fake(options = {}) {
   const repo = makeTempSync('unity-live-');
   fs.mkdirSync(path.join(repo, 'Assets'));
+  const closeTimes = [];
   let modal = false, closes = 0, time = 0, calls = 0, open = false, dirty = false, name = '', saved = '', seeded = false;
   const identity = { pid: 42, created: '123' };
   const deps = {
@@ -21,6 +22,7 @@ function fake(options = {}) {
       }
       if (args[0] === 'sync') { fs.writeFileSync(path.join(repo, 'Assets', 'Live.unity'), saved); return { to_windows: [], to_linux: [], conflicts: [], unresolved: [], skipped: [] }; }
       if (args[1] === '--close') {
+        closeTimes.push(time);
         if (++closes <= options.blocked) return { state: 'blocked', reason: 'Unity refused the quit request; close the editor or resolve its window and retry.' };
         modal = dirty;
         open = dirty; return { reason: 'Quit requested; finish any save prompt and wait for the editor to exit.', state: 'open', owned: true, pid: 42 }; }
@@ -75,7 +77,7 @@ function fake(options = {}) {
     seedLibrary: () => { seeded = true; },
   };
   fs.mkdirSync(deps.copy);
-  return { deps, seeded: () => seeded, calls: () => calls };
+  return { deps, closeTimes, seeded: () => seeded, calls: () => calls };
 }
 test('slow startup uses one editor and seeds after exit', async () => {
   const f = fake(); assert.equal(await run('slow-startup', f.deps), 0); assert.equal(f.calls(), 2); assert.equal(f.seeded(), true);
@@ -115,7 +117,7 @@ test('driver loads after the main window', async () => {
 test('blocked quit is retried after three seconds', async () => {
   const f = fake({ blocked: 1 });
   assert.equal(await run('slow-startup', f.deps), 0);
-  assert.equal(f.deps.clock.now(), 8000);
+  assert.deepEqual(f.closeTimes, [5000, 8000]);
 });
 
 test('second session reuses the same process across lead stop', async () => {
