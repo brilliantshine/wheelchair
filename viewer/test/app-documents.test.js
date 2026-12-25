@@ -287,3 +287,14 @@ test('chat lists earlier round documents and tolerates unavailable repositories'
   assert.equal(chat.status, 200);
   assert.equal(chat.body.earlier_rounds[0].unavailable, true);
 });
+
+test('chat exposes round labels without private round records', async () => {
+  const c = await shared.setup(); const t = await thread(c);
+  const fixtures = require('./helpers/finished-round.js');
+  for (const [fixture, expected] of [[fixtures.beforeRound2(), { round_number: 1 }], [fixtures.finishedRound(), { round: { n: 2, title: 'Second round' }, round_number: 2 }]]) {
+    await update(c, t.id, { cards: fixture.cards, round: fixture.round, rounds: fixture.rounds, _round_start: { receipt: 'secret-receipt' }, slug: null });
+    const result = (await api(c, `/threads/${t.id}/chat`)).body.thread;
+    assert.deepEqual(result.round, expected.round); assert.equal(result.round_number, expected.round_number);
+    assert.equal('rounds' in result, false); assert.equal('_round_start' in result, false);
+  }
+});

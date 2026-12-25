@@ -1279,6 +1279,11 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.project_lead_generation;
       delete thread.sourceGeneration;
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
+      const roundLabels = require('./rounds.js').labels(thread);
+      delete thread.rounds;
+      delete thread.round;
+      delete thread._round_start;
+      Object.assign(thread, roundLabels);
       delete thread._planStatus;
       delete thread._assistant_notices;
       for (const field of privateCompletionFields) delete thread[field];

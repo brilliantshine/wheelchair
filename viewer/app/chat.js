@@ -677,6 +677,10 @@ function assembleChatFromDeps(hub, deps, sample) {
     const held = followThrough.publicEntries(transfers.rows(thread, session.name), thread);
     if (held.length) session.queue = [...held, ...(session.queue || [])].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
   }
+  delete publicThread.rounds;
+  delete publicThread.round;
+  delete publicThread._round_start;
+  Object.assign(publicThread, require('./rounds.js').labels(thread));
   delete publicThread._typing_transferred;
   delete publicThread.plan_discovery_pending;
   if (deps.compact) {
