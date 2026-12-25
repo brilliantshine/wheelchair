@@ -95,8 +95,20 @@ test('stop and merge remove copies and archive waits for final reconciliation', 
     const verifierDir = path.join(e.root, 'verifier'); git(main, 'worktree', 'add', '-b', 'verify', verifierDir);
     const verifier = await start(e, 'verifier', verifierDir); e.instance.sessions[verifier.name].created_worktree = true;
     const vi = await win(e, 'verifier-token', 'sync'); assert.equal(vi.status, 200, JSON.stringify(vi.body)); const vc = (await win(e, 'verifier-token', 'info')).body.copy_linux;
-    let release; const gate = new Promise(r => { release = r; }); const kill = e.instance.win.apps.killSession.bind(e.instance.win.apps); e.instance.win.apps.killSession = async n => { if (n === verifier.name) await gate; return kill(n); };
-    await e.instance.stop(verifier.name); assert.ok(fs.existsSync(vc)); release(); await e.instance.win.stopTasks.get(verifier.name).task; assert.equal(fs.existsSync(vc), false);
+    let releaseKill, killStarted;
+    const killGate = new Promise(resolve => { releaseKill = resolve; });
+    const started = new Promise(resolve => { killStarted = resolve; });
+    const kill = e.instance.win.killSession.bind(e.instance.win);
+    e.instance.win.killSession = async name => { killStarted(); await killGate; return kill(name); };
+    const stopping = e.instance.stop(verifier.name);
+    await started;
+    assert.equal(fs.existsSync(vc), true);
+    assert.equal(fs.existsSync(verifierDir), true);
+    releaseKill();
+    await stopping;
+    await e.instance.win.stopTasks.get(verifier.name)?.task;
+    e.instance.win.killSession = kill;
+    assert.equal(fs.existsSync(vc), false);
     const workerDir = path.join(e.root, 'worker'); git(main, 'worktree', 'add', '-b', 'worker', workerDir);
     const sub = await start(e, 'sub-lead', main); const worker = await start(e, 'worker', workerDir); e.instance.sessions[worker.name].created_worktree = true;
     assert.equal((await win(e, 'worker-token', 'sync')).status, 200); const copy = (await win(e, 'worker-token', 'info')).body.copy_linux;
@@ -430,4 +442,273 @@ test('external editor and batch job are copy scoped and scan errors stay local',
     assert.equal((await win(e, 'lead-token', 'windows')).status, 200);
     assert.equal((await win(e, 'lead-token', 'stop')).status, 200);
   } finally { await e.close(); }
+});
+
+test('archive retirement keeps an open Unity checkout and archives files saved on exit', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'retirement-worker');
+    git(dir, 'worktree', 'add', '-b', 'retirement-worker', checkout);
+    const session = e.instance.sessions[worker.name];
+    session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    const opened = await win(e, 'worker-token', 'editor');
+    assert.equal(opened.body.state, 'starting', JSON.stringify(opened));
+    const ctx = await e.instance.win.context(session);
+    const app = e.instance.win.apps.apps.find(item => item.copyKey === ctx.key && item.kind === 'editor');
+    const row = { pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' };
+    write(unityFile, JSON.stringify({ processes: [row] }));
+    const first = await e.instance.teardownWorktrees([session]);
+    assert.equal(first.kept.length, 1); assert.match(first.kept[0].reason, /save prompt/);
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    const second = await e.instance.teardownWorktrees([session]);
+    assert.equal(second.kept.length, 1);
+    assert.equal(app.events.filter(event => event.type === 'quit-request').length, 1);
+    write(path.join(ctx.copy.linux, 'saved-on-exit.txt'), 'saved\n');
+    write(unityFile, JSON.stringify({ processes: [] }));
+    const third = await e.instance.teardownWorktrees([session]);
+    assert.equal(third.removed.length, 1, JSON.stringify(third));
+    assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
+    assert.equal(git(dir, 'show', 'retirement-worker:saved-on-exit.txt'), 'saved');
+  } finally { await e.close(); }
+});
+
+test('retirement refuses new launches while active and releases the refusal when kept', async () => {
+  const f = await editorSetup(); const { e, worker } = f;
+  try {
+    await win(e, 'worker-token', 'sync');
+    const session = e.instance.sessions[worker.name];
+    let release, entered;
+    const enteredGate = new Promise(resolve => { entered = resolve; });
+    const hold = new Promise(resolve => { release = resolve; });
+    const operation = e.instance.win.retire(session, { kind: 'other', destroy: async () => { entered(); await hold; return { gone: false, reason: 'test retention' }; } });
+    await enteredGate;
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 409);
+    let launched = false;
+    const preparing = e.instance.win.beforeLaunch(session).then(() => { launched = true; });
+    await Promise.resolve(); assert.equal(launched, false);
+    let secondRan = false;
+    const second = e.instance.win.retire(session, { kind: 'other', destroy: async () => { secondRan = true; return { gone: false, reason: 'second retention' }; } });
+    assert.equal(secondRan, false);
+    release(); assert.equal((await operation).kept, true);
+    assert.equal((await second).kept, true); assert.equal(secondRan, true);
+    await preparing; assert.equal(launched, true);
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+  } finally { await e.close(); }
+});
+
+test('stopped verifier retries a save prompt once and retires after Unity exits', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'retirement-verifier');
+    git(dir, 'worktree', 'add', '-b', 'retirement-verifier', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    const app = e.instance.win.apps.apps.find(item => item.copyKey === ctx.key && item.kind === 'editor');
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    session.role = 'verifier'; session.status = 'stopped';
+    assert.equal(await e.instance.removeVerifierCheckout(session), false);
+    await e.instance.win.sweep(); await e.instance.win.sweep();
+    assert.equal(app.events.filter(event => event.type === 'quit-request').length, 1);
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    write(unityFile, JSON.stringify({ processes: [] }));
+    await e.instance.win.sweep();
+    assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
+  } finally { await e.close(); }
+});
+
+test('an external Unity editor blocks verifier cleanup without a quit request', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'external-verifier');
+    git(dir, 'worktree', 'add', '-b', 'external-verifier', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 901, parent: 1, created: '133000000000000002', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    session.role = 'verifier'; session.status = 'stopped';
+    assert.equal(await e.instance.removeVerifierCheckout(session), false);
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    assert.equal(e.instance.win.apps.apps.filter(app => app.events?.some(event => event.type === 'quit-request')).length, 0);
+    assert.match(require('../lib/win-sync').readState(e.state, ctx.key).retire.reason, /external/);
+  } finally { await e.close(); }
+});
+
+test('non-Unity verifier removal does not scan for Unity', async () => {
+  const e = await service(); try {
+    const dir = repo(e.root), checkout = path.join(e.root, 'plain-verifier');
+    git(dir, 'worktree', 'add', '-b', 'plain-verifier', checkout);
+    const worker = await start(e, 'worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.created_worktree = true;
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+    let scans = 0; const ps = e.instance.win.winEnv.ps.bind(e.instance.win.winEnv);
+    e.instance.win.winEnv.ps = async (...args) => { if (args[0].startsWith('# wc:unityscan ')) scans++; return ps(...args); };
+    session.role = 'verifier'; session.status = 'stopped';
+    assert.equal(await e.instance.removeVerifierCheckout(session), true);
+    assert.equal(scans, 0);
+  } finally { await e.close(); }
+});
+
+test('planning cleanup retains its record until a stopped editor exits', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'planning-checkout');
+    git(dir, 'worktree', 'add', '--detach', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    const planning = require('../lib/planning');
+    await planning.writeRecord(e.state, { name: session.name, thread_id: session.thread_id, root: checkout, members: [{ repo: dir, worktree: checkout }] });
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    session.role = 'sub-lead'; session.purpose = 'planning'; session.status = 'stopped';
+    assert.equal(await e.instance.removePlanningCheckout(session.name), false);
+    assert.ok(await planning.readRecord(e.state, session.name)); assert.ok(fs.existsSync(ctx.copy.linux));
+    await e.instance.win.sweep();
+    assert.ok(fs.existsSync(checkout));
+    write(unityFile, JSON.stringify({ processes: [] }));
+    await e.instance.win.sweep();
+    assert.equal(await planning.readRecord(e.state, session.name), null);
+    assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
+  } finally { await e.close(); }
+});
+
+test('worker removal waits for the editor and retries after exit', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'merge-worker');
+    git(dir, 'worktree', 'add', '-b', 'merge-worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    session.status = 'stopped';
+    const caller = { role: 'sub-lead', thread_id: session.thread_id };
+    await assert.rejects(e.instance.removeWorkerWorktree(caller, session.name, dir), /save prompt/);
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    write(unityFile, JSON.stringify({ processes: [] }));
+    assert.equal((await e.instance.removeWorkerWorktree(caller, session.name, dir)).ok, true);
+    assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
+  } finally { await e.close(); }
+});
+
+test('legacy archive reports a save prompt and archives the final Windows save on retry', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'legacy-archive-worker');
+    git(dir, 'worktree', 'add', '-b', 'legacy-archive-worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    let first;
+    for (let i = 0; i < 5; i++) {
+      first = await e.instance.archive(session.thread_id);
+      await Promise.all([...e.instance.win.stopTasks.values()].map(item => item.task));
+      if (!first.pending) break;
+    }
+    assert.equal(first.pending, undefined, JSON.stringify(first));
+    assert.match(first.kept.find(item => item.worktree === checkout)?.reason || '', /save prompt/);
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    write(path.join(ctx.copy.linux, 'legacy-saved.txt'), 'saved\n');
+    write(unityFile, JSON.stringify({ processes: [] }));
+    const next = await e.instance.archive(session.thread_id);
+    assert.ok(next.removed.includes(checkout), JSON.stringify(next));
+    assert.equal(fs.existsSync(ctx.copy.linux), false);
+    assert.equal(git(dir, 'show', 'legacy-archive-worker:legacy-saved.txt'), 'saved');
+  } finally { await e.close(); }
+});
+
+test('confirmed archive reports a Unity save prompt and includes the final save on retry', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'confirmed-archive-worker');
+    git(dir, 'worktree', 'add', '-b', 'confirmed-archive-worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    const confirm = step => api(e, '/v1/archive-confirmed', { thread_id: session.thread_id, operation_id: 'op-1', incarnation: 'inc-1', step }, 'correct-secret', true);
+    let stopped;
+    for (let i = 0; i < 5; i++) {
+      stopped = await confirm('stop');
+      await Promise.all([...e.instance.win.stopTasks.values()].map(item => item.task));
+      if (stopped.body.stopped) break;
+    }
+    assert.equal(stopped.body.stopped, true, JSON.stringify(stopped));
+    const kept = await confirm('preserve');
+    assert.ok(kept.body.attention.some(item => item.code === 'unity_open' && /save prompt/.test(item.message)), JSON.stringify(kept.body));
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    write(path.join(ctx.copy.linux, 'confirmed-saved.txt'), 'saved\n');
+    write(unityFile, JSON.stringify({ processes: [] }));
+    const done = await confirm('preserve');
+    assert.equal(done.body.complete, true, JSON.stringify(done.body));
+    assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
+    assert.equal(git(dir, 'show', 'confirmed-archive-worker:confirmed-saved.txt'), 'saved');
+  } finally { await e.close(); }
+});
+
+
+test('comparison verifier retry retires only the copy while evidence is held', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'comparison-verifier');
+    git(dir, 'worktree', 'add', '-b', 'comparison-verifier', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    session.role = 'verifier'; session.status = 'stopped'; session.comparison_build = { mode: 'comparison' };
+    await e.instance.win.retire(session, { kind: 'verifier', destroy: async () => ({ gone: true }) });
+    assert.ok(require('../lib/win-sync').readState(e.state, ctx.key).retire);
+    write(unityFile, JSON.stringify({ processes: [] }));
+    await e.instance.win.sweep();
+    assert.ok(fs.existsSync(checkout)); assert.equal(fs.existsSync(ctx.copy.linux), false);
+    assert.notEqual(session.worktree_removed, true);
+  } finally { await e.close(); }
+});
+
+test('legacy archive reports a retained editor on a checkout it did not create', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const session = e.instance.sessions[worker.name]; session.created_worktree = false;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    let result;
+    for (let i = 0; i < 5; i++) {
+      result = await e.instance.archive(session.thread_id);
+      await Promise.all([...e.instance.win.stopTasks.values()].map(item => item.task));
+      if (!result.pending) break;
+    }
+    assert.equal(result.pending, undefined, JSON.stringify(result));
+    assert.match(result.kept.find(item => item.worktree === dir)?.reason || '', /save prompt/);
+    assert.ok(fs.existsSync(dir)); assert.ok(fs.existsSync(ctx.copy.linux));
+    assert.ok(e.instance.sessions[session.name]?.archived_pending);
+  } finally { await e.close(); }
+});
+
+test('worker checkout removal records success when copy deletion is refused or throws', async () => {
+  for (const throws of [false, true]) {
+    const e = await service(); try {
+      const dir = repo(e.root), checkout = path.join(e.root, 'remove-worker');
+      git(dir, 'worktree', 'add', '-b', 'remove-worker', checkout);
+      const worker = await start(e, 'worker', checkout);
+      const session = e.instance.sessions[worker.name]; session.created_worktree = true;
+      assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+      session.status = 'stopped';
+      const ctx = await e.instance.win.context(session);
+      e.instance.win.remove = async () => { if (throws) throw new Error('copy deletion failed'); return { reason: 'copy deletion refused' }; };
+      const result = await e.instance.removeWorkerWorktree({ role: 'sub-lead', thread_id: session.thread_id }, session.name, dir);
+      assert.equal(result.ok, true); assert.equal(session.worktree_removed, true);
+      assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), true);
+    } finally { await e.close(); }
+  }
 });

@@ -38,6 +38,9 @@ class WinBridge {
     this.readyErrors = new Map();
     this.running = new Map();
     this.copyLocks = new Map();
+    this.retiring = new Set();
+    this.retireTasks = new Map();
+    this.retireTimeoutMs = options.retireTimeoutMs ?? 10000;
     this.toolSessions = new Set();
     this.stopped = new Set();
     this.stopTasks = new Map();
@@ -208,8 +211,10 @@ class WinBridge {
 
   async editor(session, ctx, args, launchOptions = null) {
     const result = (state, reason, extra = {}) => ({ state, reason, copy: ctx.copy.windows, owned: false, ...extra });
+    if (this.retiring.has(ctx.key) && !args.status && !args.close) return result('blocked', 'This Windows copy is being retired; retry after cleanup.');
     return this.withCopyLock(ctx.key, async () => {
       try {
+        if (this.retiring.has(ctx.key) && !args.status && !args.close) return result('blocked', 'This Windows copy is being retired; retry after cleanup.');
         this.check(session);
         if (!fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'))) return result('blocked', 'This checkout is not a Unity project.');
         if (!args.status && !args.close) {
@@ -220,7 +225,7 @@ class WinBridge {
         const found = await unity.discover(this.winEnv, ctx.copy.windows);
         if (found.ambiguous) return result('blocked', 'Multiple Unity editors match this copy; close the extras and retry.');
         if (found.batch.length) return result('blocked', 'A Unity batch job is using this copy; wait for it to exit and retry.');
-        let app = this.apps.apps.find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
+        let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
         let state;
         if (app) {
           state = await this.apps.reconcileEditor(app, found);
@@ -292,6 +297,8 @@ class WinBridge {
   async prepareLaunch(session, { windowsTools, wrappedTools, token } = {}) {
     try {
       if (!this.detected.wsl || !TOOL_ROLES.has(session.role)) return;
+      const key = session.worktree && worktreeKey(session.worktree);
+      while (key && this.retiring.has(key)) await this.retireTasks.get(key);
       if (wrappedTools && !token) {
         try { token = await this.beginReady(session); } catch (err) { this.service.log(err); }
       }
@@ -374,20 +381,94 @@ class WinBridge {
 
   async remove(ctx, saveUnresolved) {
     if (this.nativeSharing(ctx)) {
-      this.service.log('keeping Windows copy while native ownership is unresolved');
-      return;
+      return { reason: 'Native ownership is unresolved.' };
     }
     if (this.apps.apps?.some(app => app.kind === 'editor' && app.running && app.copyKey === ctx.key)) {
-      this.service.log('keeping Windows copy while an editor is open');
-      return;
+      return { reason: 'An editor is still open.' };
     }
     const state = readState(this.stateDir, ctx.key);
     const worktree = fs.existsSync(ctx.worktree) ? ctx.worktree : state.git_dir;
     if (!worktree || !fs.existsSync(worktree)) {
-      this.service.log(`cannot delete Windows copy ${ctx.copy.linux}: repository is unavailable`);
-      return;
+      return { reason: 'The repository needed to delete the Windows copy is unavailable.' };
     }
     await deleteCopy({ ...ctx, worktree }, { saveUnresolved });
+    return null;
+  }
+
+  // The caller holds any thread and session locks before entering this gate.
+  async retire(session, { kind, destroy }) {
+    if (!this.detected.wsl || session.repos || !session.worktree) return { kept: false, value: await destroy() };
+    const stopping = this.stopTasks.get(session.name);
+    if (stopping) await stopping.termination;
+    const ctx = await this.context(session);
+    if (this.retiring.has(ctx.key)) {
+      await this.retireTasks.get(ctx.key);
+      return this.retire(session, { kind, destroy });
+    }
+    if (!this.exists(ctx) && !this.readying.has(ctx.key)) return { kept: false, value: await destroy() };
+    this.retiring.add(ctx.key);
+    let finish;
+    this.retireTasks.set(ctx.key, new Promise(resolve => { finish = resolve; }));
+    try {
+      if (this.readying.has(ctx.key)) await this.readying.get(ctx.key);
+      return await this.withCopyLock(ctx.key, async () => {
+        if (!this.exists(ctx)) return { kept: false, value: await destroy() };
+        const keep = (reason, action) => {
+          const message = `Windows copy ${ctx.copy.linux}: ${reason} ${action} Cleanup finishes on its next retry.`;
+          const state = readState(this.stateDir, ctx.key);
+          state.retire = { reason: message, at: new Date().toISOString(), session: session.name, kind };
+          writeState(this.stateDir, ctx.key, state);
+          return { kept: true, reason: message };
+        };
+        const state = readState(this.stateDir, ctx.key);
+        let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
+        const unityCopy = state.unity_used || app || fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'));
+        if (unityCopy) {
+          if (this.nativeSharing(ctx)) return keep('Native ownership is unresolved.', 'Wait for the native owner to stop or resolve its ownership.');
+          try {
+            const found = await unity.discover(this.winEnv, ctx.copy.windows);
+            if (found.ambiguous) return keep('Multiple Unity editors match this copy.', 'Close the editors by hand and retry.');
+            if (found.batch.length) return keep('A Unity batch job is using this copy.', 'Wait for the batch job to finish.');
+            let editorState = app && await this.apps.reconcileEditor(app, found);
+            if (editorState?.state === 'gone') app = null;
+            if (editorState?.state === 'intent') return keep('A Unity launch is unresolved.', 'Check Windows and retry.');
+            if (found.editor && !app) return keep('An external Unity editor is using this copy.', quitBlockedReason('blocked: opened outside Wheelchair; close it by hand'));
+            if (app) {
+              const quit = await this.apps.quitEditor(app, 'copy retirement', { state: editorState });
+              if (quit === 'requested') {
+                if (!await this.apps.waitForExit(app, { timeout: this.retireTimeoutMs })) return keep('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
+              } else if (quit === 'outstanding') {
+                if (!await this.apps.waitForExit(app, { timeout: 0 })) return keep('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
+              } else if (quit !== 'gone') return keep(quitBlockedReason(quit) || `Unity quit returned ${quit}.`, 'Check Windows and retry.');
+            }
+          } catch (err) { return keep(`Could not confirm Unity has exited: ${err.message}.`, 'Check Windows and retry.'); }
+        }
+        if (kind === 'other' || (kind === 'merge' && unityCopy)) {
+          if (this.needsFinal(ctx)) {
+            try { await this.syncLocked(ctx); } catch (err) { return keep(`Final Windows sync failed: ${err.message}.`, 'Resolve the sync failure and retry.'); }
+          }
+          if (unityCopy && readState(this.stateDir, ctx.key).last_failed) return keep('The last Windows sync failed.', 'Resolve the sync failure and retry.');
+        }
+        const value = await destroy();
+        if (value && value.gone === false) {
+          const reason = `Windows copy ${ctx.copy.linux}: ${value.reason || 'Checkout removal failed.'}`;
+          const latest = readState(this.stateDir, ctx.key);
+          delete latest.retire;
+          writeState(this.stateDir, ctx.key, latest);
+          return { kept: true, reason };
+        }
+        const latest = readState(this.stateDir, ctx.key);
+        delete latest.retire;
+        writeState(this.stateDir, ctx.key, latest);
+        try {
+          let failure;
+          if (kind === 'verifier' || kind === 'planning' || kind === 'merge') failure = await this.remove(ctx, false);
+          else if (!latest.last_failed) failure = await this.remove(ctx, true);
+          if (failure) this.service.log(`keeping Windows copy ${ctx.copy.linux}: ${failure.reason}`);
+        } catch (err) { this.service.log(err); }
+        return { kept: false, value };
+      });
+    } finally { this.retiring.delete(ctx.key); this.retireTasks.delete(ctx.key); finish(); }
   }
 
   async killSession(name) {
@@ -408,28 +489,17 @@ class WinBridge {
       const ctx = await this.context(session);
       if (this.readying.has(ctx.key)) await this.readying.get(ctx.key);
       if (!this.exists(ctx)) return;
-      if (session.role === 'verifier' || session.purpose === 'planning') await this.remove(ctx, false);
+      if (session.role === 'verifier' || session.purpose === 'planning') await this.retire(session, { kind: session.role === 'verifier' ? 'verifier' : 'planning', destroy: async () => ({ gone: true }) });
       else if ((session.role === 'lead' || session.role === 'sub-lead') && !this.liveSharing(ctx, session.name) && readState(this.stateDir, ctx.key).used_since_ok && fs.existsSync(ctx.worktree)) await this.sync(ctx);
     }).catch(err => this.service.log(err)).finally(() => this.stopTasks.delete(session.name));
-    this.stopTasks.set(session.name, { task, session });
+    this.stopTasks.set(session.name, { task, termination, session });
   }
 
   async onWorktreeRemoved(session, { kind }) {
-    if (session.repos) return;
-    if (!this.detected.wsl) return;
+    if (session.repos || !this.detected.wsl) return;
     const stopping = this.stopTasks.get(session.name);
     if (stopping) await stopping.task;
-    const ctx = await this.context(session);
-    if (this.readying.has(ctx.key)) await this.readying.get(ctx.key);
-    if (!this.exists(ctx)) return;
-    if (this.running.has(ctx.key)) await this.running.get(ctx.key).catch(() => {});
-    const state = readState(this.stateDir, ctx.key);
-    if (kind === 'verifier' || kind === 'merge') return this.remove(ctx, false);
-    if (state.last_failed) {
-      this.service.log(`keeping Windows copy ${ctx.copy.linux}: last reconcile failed`);
-      return;
-    }
-    await this.remove(ctx, true);
+    return this.retire(session, { kind, destroy: async () => ({ gone: true }) });
   }
 
   needsFinal(ctx) {
@@ -450,7 +520,7 @@ class WinBridge {
       if (running) {
         if (!stopping && (this.readying.has(ctx.key) || this.running.has(ctx.key))) this.archiveAttempted.add(ctx.key);
         pending.push(ctx.state.last_session);
-      } else if (!this.archiveAttempted.has(ctx.key) && this.needsFinal(ctx)) {
+      } else if (!ctx.state.retire && !ctx.state.unity_used && !this.apps.apps?.some(app => app.kind === 'editor' && app.running && app.copyKey === ctx.key) && !fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt')) && !this.archiveAttempted.has(ctx.key) && this.needsFinal(ctx)) {
         this.archiveAttempted.add(ctx.key);
         this.sync(ctx).catch(err => this.service.log(err));
         pending.push(ctx.state.last_session);
@@ -461,21 +531,24 @@ class WinBridge {
 
   // Copies whose last reconcile failed: the copy and its checkout are both kept.
   archiveFailed(threadId) {
-    return this.registry().filter(ctx => ctx.threadId === threadId && ctx.state.last_failed)
-      .map(ctx => ({ worktree: ctx.worktree, copy: ctx.copy.linux }));
+    return this.registry().filter(ctx => ctx.threadId === threadId && (ctx.state.last_failed || ctx.state.retire))
+      .map(ctx => ({ worktree: ctx.worktree, copy: ctx.copy.linux, ...(ctx.state.retire ? { reason: ctx.state.retire.reason, retire: true } : {}) }));
   }
 
-  async archiveFinish(threadId) {
+  async archiveFinish(threadId, kept = []) {
     const threadDirs = new Set();
     for (const ctx of this.registry().filter(item => item.threadId === threadId)) {
       threadDirs.add(path.dirname(ctx.copy.linux));
       if (this.running.has(ctx.key)) await this.running.get(ctx.key).catch(() => {});
       const state = readState(this.stateDir, ctx.key);
-      if (state.last_failed) {
-        this.service.log(`keeping Windows copy ${ctx.copy.linux}: last reconcile failed`);
+      if (state.last_failed || state.retire || kept.some(item => path.resolve(item.worktree) === path.resolve(ctx.worktree))) {
+        this.service.log(`keeping Windows copy ${ctx.copy.linux}: checkout or retirement retained`);
         continue;
       }
-      try { await this.remove(ctx, true); } catch (err) { this.service.log(err); }
+      try {
+        const session = { name: state.last_session, thread_id: ctx.threadId, worktree: ctx.worktree };
+        await this.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) });
+      } catch (err) { this.service.log(err); }
       this.archiveAttempted.delete(ctx.key);
     }
     // D14: archive removes the thread's copies folder; a kept copy keeps it (rmdir refuses a non-empty folder).
@@ -497,6 +570,10 @@ class WinBridge {
     const result = await this.apps.sweep(allLive);
     for (const key of result.copyKeys) this.markKey(key);
     for (const ctx of this.registry()) {
+      if (ctx.state.retire && ['verifier', 'planning'].includes(ctx.state.retire.kind)) {
+        await this.service.retryWindowsRetirement?.(ctx.state.retire).catch(err => this.service.log(err));
+        continue;
+      }
       if (ctx.state.thread_worktree && !this.liveSharing(ctx) && this.needsFinal(ctx) && !this.running.has(ctx.key)) {
         try { await this.sync(ctx); } catch (err) { this.service.log(err); }
       }
@@ -598,6 +675,7 @@ class WinBridge {
         if (op !== 'info') throw err;
         return { wsl: true, ok: false, ready: false, reason: err.message, copy_windows: null, copy_linux: null, sandboxed: sandboxed(session) };
       }
+      if (this.retiring.has(ctx.key) && (['run', 'start', 'sync'].includes(op) || (op === 'editor' && !args.status && !args.close))) throw error(409, 'This Windows copy is being retired; retry after cleanup.');
       if (this.exists(ctx)) {
         this.register(ctx, target);
         this.markKey(ctx.key);
@@ -614,6 +692,7 @@ class WinBridge {
       if (interactiveUnity) { const argv = [...args.argv]; argv[argv.findIndex(a => a.toLowerCase() === '-projectpath') + 1] = ctx.copy.windows; return await this.editor(session, ctx, {}, { program: args.program, argv, env: args.env }); }
       if (['sync', 'run', 'start'].includes(op)) {
         const prepared = await this.withCopyLock(ctx.key, async () => {
+          if (this.retiring.has(ctx.key)) throw error(409, 'This Windows copy is being retired; retry after cleanup.');
           await this.create(ctx, session);
           const sync = await this.syncLocked(ctx);
           this.check(session);

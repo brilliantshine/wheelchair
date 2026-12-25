@@ -581,3 +581,28 @@ test('archive waits for a status lock then performs final sync', async () => {
   await Promise.all([...bridge.copyLocks.values()]);
   assert.equal(fs.readFileSync(path.join(session.worktree, 'final-after-status'), 'utf8'), 'windows');
 });
+
+
+test('checkout refusal is not recorded as a retirement gate refusal', async () => {
+  const { bridge, session } = realFixture();
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const ctx = await bridge.context(session);
+  const state = readState(bridge.stateDir, ctx.key);
+  state.retire = { reason: 'earlier prompt', kind: 'verifier', session: session.name };
+  writeState(bridge.stateDir, ctx.key, state);
+  const result = await bridge.retire(session, { kind: 'verifier', destroy: async () => ({ gone: false, reason: 'checkout dirty' }) });
+  assert.equal(result.kept, true); assert.match(result.reason, /checkout dirty/);
+  assert.equal(readState(bridge.stateDir, ctx.key).retire, undefined);
+  assert.ok(fs.existsSync(ctx.copy.linux));
+});
+
+test('native ownership retains a plain copy without preventing checkout removal', async () => {
+  const { bridge, session } = realFixture();
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const ctx = await bridge.context(session);
+  bridge.nativeSharing = () => true;
+  let destroyed = false;
+  const result = await bridge.retire(session, { kind: 'merge', destroy: async () => { destroyed = true; return { gone: true }; } });
+  assert.equal(destroyed, true); assert.equal(result.kept, false);
+  assert.ok(fs.existsSync(ctx.copy.linux));
+});
