@@ -81,6 +81,8 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
         if (operation(m)) return outcome(fresh ? 'refused' : 'incomplete', 'git operation in progress');
       }
       if (fresh) {
+        const scope = service.options?.nativePilotDocuments;
+        if (lead.transport === 'native' && lead.native_plan && scope && scope !== '@thread') return outcome('refused', "the lead's documents are limited to one fixed plan");
         const common = dir => { const r = git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'); return r.ok ? fs.realpathSync(r.stdout.trim()) : null; };
         for (const m of members) if (!common(m.worktree) || common(m.worktree) !== common(m.path)) return outcome('refused', 'the checkout belongs to another project');
         try {
