@@ -20,7 +20,7 @@ Source: `protocol/app/reviewer.md:35-36`, `protocol/templates/PLAN.md:46-47`
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:316-330`, `protocol/app/lead.md:332-338`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:140-148`, `protocol/app/verifier.md:197-203`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:306-334`, `protocol/app/lead.md:94-96`, `viewer/app/auto-merge.js:33`
+Source: `protocol/app/lead.md:316-330`, `protocol/app/lead.md:332-338`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:140-148`, `protocol/app/verifier.md:197-203`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:306-334`, `protocol/app/lead.md:94-96`, `viewer/app/auto-merge.js:39`
 
 For a fix, the checker reads the cause note and checks that it names the cause and the fix removes it. For changes it checks for four shortcuts: duplicate rules, logic in the wrong owner, bug-dodging special cases, and retries or fallbacks that hide project failures. It also checks new rules against the Owners list. Quick applies the same cause check but looks for shortcuts and owners only in the diff; Skip has no checker. Approved labelled stopgaps are exempt.
 
@@ -54,13 +54,13 @@ Source: `protocol/app/sub-lead.md:504-539`
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step on the checked version. If the pull request has merged, choose whether to keep going here in a new round or open a new thread. Quick and skip verification normally omit the check.
 
-Source: `protocol/app/lead.md:94-96`, `protocol/app/lead.md:1190-1195`, `protocol/app/lead.md:1209-1215`, `protocol/app/cards-lead.md:268-271`, `protocol/app/cards-lead.md:274-282`, `viewer/pages/thread.js:5805-5812`
+Source: `protocol/app/lead.md:94-96`, `protocol/app/lead.md:1190-1195`, `protocol/app/lead.md:1209-1215`, `protocol/app/cards-lead.md:268-271`, `protocol/app/cards-lead.md:274-282`, `viewer/pages/thread.js:5917-5924`
 
 ### How do I skip post-verification?
 
 Click **Skip** on the running Post-verification card to stop the agent trying the steps. The lead can post Done without waiting for the check. In a package, a check for reopened work keeps that part open after Resolve or Skip until the replacement Done is accepted. If you drop the reopened work, the member lead can withdraw the newer unbound check. The card keeps its **Finished** or **Skipped** label and shows the withdrawal reason. Skipping omits the check card used for auto-merge, leaving the pull request for you to merge.
 
-Source: `viewer/pages/thread.js:5805-5818`, `protocol/app/lead.md:1199-1207`, `viewer/app/package-completion.js:57-78`, `viewer/app/card.js:478-497`, `viewer/app/auto-merge.js:30-34`
+Source: `viewer/pages/thread.js:5917-5930`, `protocol/app/lead.md:1199-1207`, `viewer/app/package-completion.js:57-78`, `viewer/app/card.js:478-497`, `viewer/app/auto-merge.js:36-40`
 
 ### How do I audit a project's test suite or set up test caching?
 

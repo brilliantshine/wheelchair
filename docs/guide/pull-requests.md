@@ -22,19 +22,19 @@ Source: `machine/service.js:309-322`, `machine/service.js:7428-7430`, `protocol/
 
 In Settings, turn **Merge pull requests when done** On; it defaults to Off. While it is On, **Delete the branch after merging** appears as a separate choice. It applies to pull requests checked after you turn it on, not earlier checks. A branch is the thread's separate line of changes. If selected, deletion is attempted only after the app merges and only when GitHub identifies the repository holding the branch; the thread keeps its local copy.
 
-Source: `viewer/app/settings.js:423`, `viewer/pages/settings.js:1472`, `viewer/pages/settings.js:1501`, `viewer/pages/settings.js:1502`, `viewer/pages/settings.js:1504`, `viewer/app/auto-merge.js:104`, `viewer/app/auto-merge.js:184`
+Source: `viewer/app/settings.js:423`, `viewer/pages/settings.js:1472`, `viewer/pages/settings.js:1501`, `viewer/pages/settings.js:1502`, `viewer/pages/settings.js:1504`, `viewer/app/auto-merge.js:112`, `viewer/app/auto-merge.js:192`
 
 ### When does the app try to merge?
 
 The app considers merging after a check card, the **Check it yourself** result, for the current done card. It quietly does nothing if the setting is off, the thread is an assistant or project-lead thread, verification is quick or skip, there is no check card or current done card, the check and done name different commits, the pull request is the thread's target pull request (someone else’s proposed change), that commit has already been tried, or a check step is broken. Quick and skip pull requests are left for you to merge. Skipping post-verification also omits the check card, so the app does not auto-merge and leaves merging to you. It also stops quietly if the current completion is already confirmed merged, or GitHub says the pull request is already merged or closed, or if the setting is switched off while it waits.
 
-Source: `viewer/app/auto-merge.js:25-37`, `viewer/app/cards.js:891`, `viewer/app/auto-merge.js:29-37`, `viewer/app/auto-merge.js:71-72`, `viewer/app/auto-merge.js:90`
+Source: `viewer/app/auto-merge.js:31-43`, `viewer/app/cards.js:892`, `viewer/app/auto-merge.js:35-43`, `viewer/app/auto-merge.js:79-80`, `viewer/app/auto-merge.js:98`
 
 ### When does the app tell me it cannot merge automatically?
 
 The app posts **Not merged automatically** if the thread was imported from another machine during the current round, a done card in the current round lacks a recorded passing check (excluding retracted, replaced and pre-import done cards), or no Check it yourself step could be tried by an agent. It also reports GitHub requirements or merge failures. A confirmed merge clears held needs tied to that completion. A later Check for that completion does not create another need. An attempt that finishes after its work has been confirmed merged still records its outcome. The notice says “The pull request is still open; you can merge it on GitHub” when the outcome is known.
 
-Source: `viewer/app/auto-merge.js:20-23`, `viewer/app/auto-merge.js:33`, `viewer/app/auto-merge.js:38-48`, `viewer/app/auto-merge.js:112`, `viewer/app/auto-merge.js:133-148`, `viewer/app/threads.js:1646-1655`
+Source: `viewer/app/auto-merge.js:26-29`, `viewer/app/auto-merge.js:39`, `viewer/app/auto-merge.js:45-55`, `viewer/app/auto-merge.js:120`, `viewer/app/auto-merge.js:141-156`, `viewer/app/threads.js:1653-1662`
 
 ### What does the app wait for on GitHub?
 
@@ -42,7 +42,7 @@ For a single pull request, the app checks GitHub for up to two minutes, polling 
 
 When ready, the app asks GitHub to make a merge commit that combines the changes, pinned to the exact commit on the done card. If the merge request times out after 60 seconds, check GitHub for the outcome.
 
-Source: `viewer/app/auto-merge.js:13`, `viewer/app/auto-merge.js:17`, `viewer/app/auto-merge.js:69`, `viewer/app/auto-merge.js:79`, `viewer/app/auto-merge.js:83`, `viewer/app/auto-merge.js:85`, `viewer/app/auto-merge.js:94`, `viewer/app/auto-merge.js:97`, `viewer/app/pr-gate.js:20`, `viewer/app/pr-gate.js:35`, `viewer/app/pr-gate.js:37`, `viewer/app/pr-gate.js:38`, `viewer/app/auto-merge.js:112`
+Source: `viewer/app/auto-merge.js:13`, `viewer/app/auto-merge.js:23`, `viewer/app/auto-merge.js:77`, `viewer/app/auto-merge.js:87`, `viewer/app/auto-merge.js:91`, `viewer/app/auto-merge.js:93`, `viewer/app/auto-merge.js:102`, `viewer/app/auto-merge.js:105`, `viewer/app/pr-gate.js:20`, `viewer/app/pr-gate.js:35`, `viewer/app/pr-gate.js:37`, `viewer/app/pr-gate.js:38`, `viewer/app/auto-merge.js:120`
 
 ### What happens when a project has several pull requests?
 
@@ -50,7 +50,7 @@ The app reads all pull requests once, without waiting for GitHub to finish its c
 
 Switching the setting off or changing the done card stops further merges; if some already merged, a notice lists the rest. If the app restarts mid-merge, it checks GitHub, records confirmed merges and reports the remaining pull requests rather than resuming them. See [multi-repo projects](multi-repo.md).
 
-Source: `viewer/app/auto-merge.js:131`, `viewer/app/auto-merge.js:156`, `viewer/app/auto-merge.js:163`, `viewer/app/auto-merge.js:166`, `viewer/app/auto-merge.js:169`, `viewer/app/auto-merge.js:173`, `viewer/app/auto-merge.js:184`, `viewer/app/auto-merge.js:191`, `viewer/app/auto-merge.js:197`, `viewer/app/auto-merge.js:199`, `viewer/app/auto-merge.js:202`, `viewer/app/hub.js:160`
+Source: `viewer/app/auto-merge.js:139`, `viewer/app/auto-merge.js:164`, `viewer/app/auto-merge.js:171`, `viewer/app/auto-merge.js:174`, `viewer/app/auto-merge.js:177`, `viewer/app/auto-merge.js:181`, `viewer/app/auto-merge.js:192`, `viewer/app/auto-merge.js:199`, `viewer/app/auto-merge.js:205`, `viewer/app/auto-merge.js:207`, `viewer/app/auto-merge.js:210`, `viewer/app/hub.js:160`
 
 ### What if I find a problem after done?
 
