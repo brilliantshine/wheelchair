@@ -33,9 +33,9 @@ function workspace(options, lead, session) {
 // One local assignment per thread, independent of the current lead instance.
 // Replacements must keep the exact project and workspace. The only initial
 // write is a new IDEA.md, never an edit to a plan already on the branch.
-function assignmentFile(service, session) {
-  const project = require('./selection').sessionProject(service, session);
-  check(require('./selection').enrolled(service.options, project), 'project outside assignment');
+function assignmentFile(service, session, roundProject) {
+  const project = roundProject || require('./selection').sessionProject(service, session);
+  check(roundProject || require('./selection').enrolled(service.options, project), 'project outside assignment');
   const key = require('./journal').digest([project, session.thread_id]);
   return path.join(service.stateDir, 'native-plans', key + '.json');
 }
@@ -51,6 +51,20 @@ async function assigned(service, session) {
   check(record?.checkout === checkout(session) && typeof record.slug === 'string'
     && /^[a-z0-9][a-z0-9-]*$/.test(record.slug), 'plan assignment changed');
   return record.slug;
+}
+
+// Round transitions inspect the machine's assignment even when document tools
+// are no longer enrolled. The checkout project is supplied by the machine.
+async function currentAssignment(service, session, fallbackProject) {
+  const project = require('./selection').sessionProject(service, session) || fallbackProject;
+  check(typeof project === 'string' && project, 'project outside assignment');
+  const file = assignmentFile(service, session, project);
+  let record;
+  try { record = JSON.parse(await fs.readFile(file, 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return { project, slug: null }; throw error; }
+  check(record?.checkout === checkout(session) && typeof record.slug === 'string'
+    && /^[a-z0-9][a-z0-9-]*$/.test(record.slug), 'plan assignment changed');
+  return { project, slug: record.slug };
 }
 
 async function assign(service, session, slug) {
@@ -81,21 +95,26 @@ async function released(service, session) {
   return slugs;
 }
 
-async function release(service, session, { slug, operation, n }) {
+async function release(service, session, { slug, operation, n, project, strict = false }) {
   check(typeof operation === 'string' && operation && Number.isSafeInteger(n) && n > 0, 'invalid release');
-  const file = assignmentFile(service, session);
+  const file = assignmentFile(service, session, project);
   const dest = file.slice(0, -5) + `.round-${n}.json`;
   let prior;
   try { prior = JSON.parse(await fs.readFile(dest, 'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (prior) {
-    check(prior.operation === operation && prior.slug === slug, 'plan release changed');
+  if (prior !== undefined) {
+    check(prior?.operation === operation && prior?.slug === slug && (!strict || prior?.checkout === checkout(session)), 'plan release changed');
+    if (strict) {
+      try { await fs.lstat(file); check(false, 'plan assignment changed'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
     return;
   }
   let record;
   try { record = JSON.parse(await fs.readFile(file, 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  check(record.checkout === checkout(session) && record.slug === slug, 'plan assignment changed');
+  catch (error) { if (error.code === 'ENOENT') { check(!strict || slug === null, 'plan assignment changed'); return; } throw error; }
+  check(record.checkout === checkout(session) && record.slug === slug && typeof slug === 'string'
+    && /^[a-z0-9][a-z0-9-]*$/.test(slug), 'plan assignment changed');
   const temp = path.join(path.dirname(file), randomUUID());
   await fs.writeFile(temp, JSON.stringify({ ...record, operation }), { flag: 'wx', mode: 0o600, flush: true });
   try { await fs.rename(temp, file); await fs.rename(file, dest); }
@@ -270,4 +289,4 @@ async function document(service, session, input, run, identity) {
   return result;
 }
 
-module.exports = { planSlug, launchPlan, allowed, binding, document, workspace, release, released };
+module.exports = { planSlug, launchPlan, allowed, binding, document, workspace, currentAssignment, release, released };
