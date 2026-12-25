@@ -630,6 +630,12 @@ test('the newest choice wins, whichever way each one was made, and the replaced 
     assert.equal(named(await w.read(), old.id).outcome, 'superseded', label);
     await assert.rejects(run(w, old), e => e.status === 409 && /replaced by a newer one/.test(e.message), label);
     assert.equal(w.starts.length, 0, label);
+    // The same answer while the newer one is switching branches.
+    w.answer = () => ({ outcome: 'incomplete', reason: 'still switching' });
+    await assert.rejects(run(w, newest), /still switching/, label);
+    await assert.rejects(run(w, old), e => e.status === 409 && /replaced by a newer one/.test(e.message), label);
+    assert.ok(w.starts.every(body => body.operation === newest.id), label);
+    w.answer = null;
     await run(w, newest);
     assert.equal((await w.read()).round.decision, newest.id, label);
     assert.equal(card(await w.read(), 'deferred').saved, second === 'list' ? 'started' : 'open', label);
@@ -1054,6 +1060,18 @@ test('Fix it now on a Check leads to a round when its pull request merged with n
   gate.readPrView.mock.mockImplementation(async () => ({ ...view }));
   await w.press('check', 'fix');
   const pressed = await w.deliver(entry => entry.follow?.check_done);
+  // What the press tells the lead, before the merge is noticed and after, at either commit.
+  const receipt = async evidence => {
+    const saved = structuredClone(await w.read()), completion = require('../app/completion-merges.js');
+    delete saved._completion_evidence; saved.cards = saved.cards.filter(c => c.kind !== 'merged');
+    if (evidence) completion.record(saved, completion.canonical(saved), [{ pr_url: 'https://github.com/example/repo/pull/1', state: 'MERGED', head: evidence }]);
+    return require('../app/follow-through.js').publish(saved, saved.sessions[0], { id: 'n', source: 'card', submit_id: 's' }, named(saved, pressed.id), 'press');
+  };
+  for (const [evidence, words] of [[null, /authorizes a current in-place fix\. If the PR is merged by now/], ['f'.repeat(40), /This Check's pull request is merged/], ['a'.repeat(40), /This Check's pull request is merged/]]) {
+    const text = await receipt(evidence);
+    assert.match(text, words); assert.match(text, /post the choice question \(Keep going here, Open a new thread, Leave it\) with this receipt, leaning to a round/);
+    assert.doesNotMatch(text, /Open a follow-up/);
+  }
   const ask = action => w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'question', fits: 'Next', question: 'Where?', why: 'Close', leaning: 'keep',
     options: [{ id: 'keep', label: 'Keep it', consequence: 'Same thread' }, { id: 'leave', label: 'Leave it', consequence: 'Nothing' }],
     consent: { record: pressed.id, proof: pressed.proof, actions: { keep: action, leave: 'none' } },
@@ -1173,6 +1191,12 @@ test('moving an earlier round\'s list makes one thread that is ready while round
   assert.equal(card(await w.read(), 'deferred').moved_to, made[0].id);
   await w.hub.pollWaiting();
   assert.equal((await w.hub.thread(made[0].id)).ready, true);
+  // It names round 1's pull request, before and after round 2 has its own.
+  const named = async () => (await w.hub.chat(made[0].id)).thread.parent_pr_url;
+  assert.equal(await named(), 'https://github.com/example/repo/pull/1');
+  await w.edit(saved => { saved.cards.push({ ...structuredClone(saved.cards.find(c => c.id === 'done')), id: 'done-2', pr_url: 'https://github.com/example/repo/pull/2', head: 'c'.repeat(40), at: '2027-01-01T00:00:00Z', created_at: '2027-01-01T00:00:00Z' }); });
+  assert.equal((await w.hub.chat(w.id)).thread.pr_url, 'https://github.com/example/repo/pull/2');
+  assert.equal(await named(), 'https://github.com/example/repo/pull/1');
 });
 
 test('chat, Archive and export name the saved round and list, and the raw record stays private', async t => {
