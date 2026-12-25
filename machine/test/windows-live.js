@@ -73,8 +73,15 @@ function seedLibrary() {
   const target = process.env.WHEELCHAIR_UNITY_LIBRARY;
   if (!target) return;
   if (!fs.existsSync(target)) {
-    fs.cpSync(path.join(copy, 'Library'), target, { recursive: true, errorOnExist: true });
-    fs.writeFileSync(path.join(target, 'wheelchair-live-version.txt'), `${version}\n`, { flag: 'wx' });
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const staging = fs.mkdtempSync(`${path.resolve(target)}.tmp-`);
+    try {
+      fs.cpSync(path.join(copy, 'Library'), staging, { recursive: true });
+      fs.writeFileSync(path.join(staging, 'wheelchair-live-version.txt'), `${version}\n`, { flag: 'wx' });
+      fs.renameSync(staging, target);
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true });
+    }
     console.log(`Library seed saved: ${target}`);
   } else console.log(`Library seed already exists: ${target}`);
 }
