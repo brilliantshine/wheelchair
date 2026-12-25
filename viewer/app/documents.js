@@ -8,7 +8,7 @@ const { promisify } = require('node:util');
 const { appError } = require('./state.js');
 const git = promisify(execFile);
 const rounds = require('./rounds.js');
-const FILES = ['MAP.md', 'IDEA.md', 'PLAN.md'];
+const FILES = ['IDEA.md', 'MAP.md', 'PLAN.md'];
 const cache = new Map();
 const frozenCache = new Map();
 const validSlug = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(slug) && slug !== '.' && slug !== '..';
