@@ -351,7 +351,7 @@ test('capped approval, Check Once Built handoff, and Skip build checks stay alig
 
 test('PLAN.md template aligns review round state, baseline diffing, and Check Once Built ownership', () => {
   const plan = fs.readFileSync(path.join(root, 'protocol/templates/PLAN.md'), 'utf8');
-  assert.match(plan, /At\s+most\s+eight\s+numbered\s+rounds\s+per\s+thread/);
+  assert.match(plan, /At\s+most\s+eight\s+numbered\s+review\s+rounds\s+per\s+round\s+of\s+work/);
   assert.match(plan, /\*\*Input:\*\*\s+`<spec-revision>`\.\s+\*\*State:\*\*\s+reserved\./);
   assert.match(plan, /\*\*Outcome:\*\*\s+clean/);
   assert.match(plan, /\*\*Outcome:\*\*\s+unclean/);
@@ -373,6 +373,9 @@ test('lead consent policy covers refusal, the card box, inspection and workflow 
   assert.ok(paragraphHas(read('cards-lead'), 'exact notification', 'affirmative consent-card choice', 'separate direct request'));
   assert.ok(paragraphHas(section, 'Before any effect', 'inspect', 'outcome: working', 'outcome: done'));
   assert.ok(paragraphHas(section, 'authorizes nothing', 'queued messages'));
+  assert.match(text, /Give each round of work at most \*\*eight\*\*/);
+  assert.match(text, /`MERGED`: offer the choice in \*\*Rounds of work\*\*/);
+  assert.match(read('cards-lead'), /`round` \| `\{option, when, title, work, summary, list\?\}`/);
 });
 
 

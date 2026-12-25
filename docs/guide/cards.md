@@ -10,7 +10,7 @@ Source: `viewer/pages/voice.js:619-639`, `viewer/pages/voice.js:1642-1650`, `vie
 
 ### What kinds of cards will I see?
 
-Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
+Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for later or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
 Source: `viewer/pages/thread.js:5710-5717`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:71`, `protocol/app/cards.md:77`, `protocol/app/cards.md:140`, `protocol/app/cards.md:159`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:276`, `protocol/app/cards-lead.md:284`, `protocol/app/cards-lead.md:350`, `protocol/app/cards-lead.md:362`
 

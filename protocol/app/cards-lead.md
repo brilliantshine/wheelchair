@@ -48,9 +48,9 @@ card to show the newest two, so order them oldest first.
 | `bullets` | array of `{id, text}` | yes | May be empty; ids and texts must each be unique within the card |
 | `locked` | boolean | no | Hides remove buttons when true |
 
-The heading is “Saved for the follow-up · N things” in two-part mode, with “These go into a new thread when this one is done.”; in proof-of-concept mode it is “Skipped for this proof of concept · N things”, with “These are accepted as risks; nothing will fix them later.” An empty list says “Nothing deferred yet”. Like idea, lists over three fold. A remove press arrives as `[card <id>] removed: <bullet text>` and does not mark the card answered.
+The heading is “Saved for later · N things” in two-part mode outside packages; package members say “Saved for the follow-up · N things” and name the follow-up thread. In proof-of-concept mode it is “Skipped for this proof of concept · N things”, with “These are accepted as risks; nothing will fix them later.” An empty list says “Nothing deferred yet”. Like idea, lists over three fold. A remove press arrives as `[card <id>] removed: <bullet text>` and does not mark the card answered.
 
-The hub refuses `removed` on kinds other than idea or deferred, or when the text does not match a bullet (400). A locked deferred card refuses it (422); replaced and withdrawn cards refuse presses as usual.
+The hub refuses `removed` on kinds other than idea, deferred or next_round, or when the text does not match a bullet (400). A locked deferred card refuses it (422); replaced and withdrawn cards refuse presses as usual.
 
 ### `question`
 
@@ -68,7 +68,8 @@ One decision for the user. Also used to confirm IDEA.md.
 | `passes_on` | string | no | The id of the question message this passes on |
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
-| `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
+| `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up`, `round` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
+| `round` | `{option, when, title, work, summary, list?}` | no | Binds the `round` option to its frozen scope: `when` is `now` or `after-merge`, `work` is `fix` or `plan`, and `list` is an optional saved-list card id. A fix covers the described fix; a plan covers planning and still needs normal approvals. Changing work needs a new question. |
 | `follow_up` | `{option, open \| repeat \| add}` | no | Required with a consent option mapped to `follow-up`: bind exactly one operation and its scope as described below. |
 | `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative choice or classified text-box answer. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
@@ -274,10 +275,24 @@ a current head, an unanswered card and a live lead. They answer the card and sen
 ### `merged`
 
 The app posts this card when a completion's pull requests are confirmed merged at their saved heads (or by URL for a headless completion). It carries `kind`,
-`title` and `pr_url`, along with the usual stored card fields. For multi-repo it carries `prs` and requires the full set to match. An attributable historical card satisfies this effect after matching evidence is confirmed; legacy fallback sources retain their own cards without changing the current completion. A merge for earlier work leaves newer progress pinned. Archive (with confirmation)
-and Keep it are handled by the app; nothing reaches the lead, and no session may post it.
+`title` and `pr_url`, along with the usual stored card fields. For multi-repo it carries `prs` and requires the full set to match. An attributable historical card satisfies this effect after matching evidence is confirmed; legacy fallback sources retain their own cards without changing the current completion. A merge for earlier work leaves newer progress pinned. Archive (with confirmation) and Keep it are handled by the app; no session may post it. **Keep going here** sends `[card <id>] next round: <text>` (`next-round`).
 Archive shows known warnings before confirmation, then moves the thread to Archive while
 the app settles remaining shutdown and preservation.
+
+### `round` and `next_round`
+
+The app posts `round` with `{n, title, work}` on starting and `next_round` with
+`{title, work, summary, list?}` when a next round is saved. A `next_round` Remove press
+(`removed`) arrives as `[card <id>] removed: next round`. It shows whether it waits for
+merge, needs a lead restart, is starting or was refused. Only one can be saved at a time.
+
+A locked two-part `deferred` card outside packages becomes a saved list with `saved`:
+`open`, `starting`, `started`, `moved` or `left`. Its frozen bullets are identified by the
+card id. `start-saved` approves a planning round for those items; `move-saved` creates a
+follow-up; `leave-saved` leaves the list readable. When named by a saved next round it
+reads “In the next round” without buttons; removal reopens it. A stopped decision reopens a
+starting list. Lists remain separately pinned when no merged card is open. Archive names
+an open list or saved next round and says it will not start while archived.
 
 ### `artifact`
 
@@ -591,7 +606,7 @@ synchronously and returns 503 when the app cannot confirm it.
 | `card` | string | no | `waiting`: the exact open card. `done`: the card, posted for this request, that shows it; after an `action`, one posted with this record's `decision` |
 | `agent` | string | no | `waiting`: the working agent's name, instead of `card` |
 | `action` | `plan` \| `fix` \| `follow-up` | no | With `working`, before the first change: records the target and its starting state |
-| `consent` | `plan` \| `fix` \| `follow-up` \| `none` | no | Only for a `[card <id>] answered:` reply to a consent card: the exact card’s offered action the words clearly accept, else `none` |
+| `consent` | `plan` \| `fix` \| `follow-up` \| `round` \| `none` | no | Only for a `[card <id>] answered:` reply to a consent card: the exact card’s offered action the words clearly accept, else `none` |
 | `head` | string | no | With `done` for a fix: the 40-character commit now at the pull request's head |
 
 **Cards that carry out a decision.** `question`, `offer`, `approval`, `stub` and `done` take an

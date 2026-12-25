@@ -10,9 +10,9 @@ Source: `viewer/app/multi-repo.js:21`, `viewer/app/multi-repo.js:28`, `viewer/ap
 
 ### How do I start work across repositories?
 
-Start a thread in a multi-repo project to work across its repositories. Create or choose one on the New thread screen, then start a thread in it. The thread works in a workspace with a checkout, or working copy, of each repository; plan files live in the primary repository. Every repository in the thread shares the same branch name.
+Start a thread in a multi-repo project to work across its repositories. Create or choose one on the New thread screen, then start a thread in it. The thread works in a workspace with a checkout, or working copy, of each repository; plan files live in the primary repository. Every repository in a round shares the same branch name; a new round moves all members together.
 
-Source: `viewer/pages/new.html:61`, `viewer/pages/new.js:59`, `viewer/pages/new.js:325`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.html:61`, `viewer/pages/new.js:59`, `viewer/pages/new.js:325`, `protocol/app/lead.md:72-73`
 
 ### How many pull requests does a thread make?
 
