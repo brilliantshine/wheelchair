@@ -192,6 +192,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   const limit = ownedLimit(thread, lead);
   if (!limit && !policy.usageTrigger({ ...reading, provider: lead.provider }, settings).trigger) return false;
 
+  if (!await require('./branch-name.js').settleForAutomatic(hub, thread)) return false;
   const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
   if (lead.transport === 'native') {
     if (lead.native_runtime?.version !== 1 || machineStatus?.native_restart_protocol !== 1) return false;

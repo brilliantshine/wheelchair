@@ -62,6 +62,11 @@ async function settle(hub, id) {
   return hub.withThread(id, async () => settleLocked(hub, await hub.thread(id)));
 }
 
+async function settleForAutomatic(hub, thread) {
+  await settleLocked(hub, thread);
+  return !thread.branch_unsure;
+}
+
 async function requireSettled(hub, thread) {
   await settleLocked(hub, thread);
   if (thread.branch_unsure) throw require('./state.js').appError(409, "Couldn't confirm this thread's branch yet; try again in a minute");
@@ -80,4 +85,4 @@ function publicThread(thread) {
   return visible;
 }
 
-module.exports = { savedBranch, branchField, markFresh, decide, waiting, settleLocked, settle, requireSettled, clearForExport, publicThread };
+module.exports = { savedBranch, branchField, markFresh, decide, waiting, settleLocked, settle, settleForAutomatic, requireSettled, clearForExport, publicThread };
