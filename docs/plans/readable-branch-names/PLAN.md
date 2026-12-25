@@ -243,6 +243,20 @@ Run from the repository root. Extend existing files except for the two new unit 
 | mechanics | minor | Card, child start and export against a real rename | check-once-built | Row 1 |
 | mechanics | minor | Remote plan, Try, import after a real rename | check-once-built | Row 2; missing `branch` in requests added to S6 |
 
+### Round 2 — 2026-12-24
+
+**Lanes:** intent lens; mechanics lens; cross-family: requested.
+
+**Input:** `30825454a7333578d6e0fa16ab0dac72ceef642a`. **State:** reserved.
+
+**Changed since Round 1** (`git diff 0e84457e1 30825454a -- docs/plans/readable-branch-names/PLAN.md`): S3 rewritten (first title decides,
+`branch_unsure`, new triggers and refusals); S4 rewritten (checks, synchronous rename, `partial`);
+S5 covers member branches; S6 adds machine starts, request senders and the package search; S7 adds
+`viewer/AGENTS.md`; Decisions 8, 13, 14; Validation 3, 4, 6; Check Once Built 1 and 2.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
