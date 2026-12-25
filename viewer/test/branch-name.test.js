@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/isolate-models.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { adoptLeadReceipt } = require('../app/sessions.js');
@@ -116,6 +117,10 @@ test('title reply returns while naming hangs and a later title cannot retarget i
     await Promise.all([...hub.deliveryJobs]);
     await hub.acceptCard({ thread_id: id, session: 'lead', kind: 'title', title: 'Second title' });
     const after = await hub.state.thread(id); assert.equal(after.title, 'Second title'); assert.equal(after.branch_wanted, `wc/first-title/${id}`);
+    hub.call = async () => ({ result: 'named', branch: `wc/first-title/${id}` });
+    await require('../app/branch-name.js').settle(hub, id);
+    await hub.acceptCard({ thread_id: id, session: 'lead', kind: 'title', title: 'Third title' });
+    const named = await hub.state.thread(id); assert.equal(named.title, 'Third title'); assert.equal(named.branch, `wc/first-title/${id}`); assert.equal(named.branch_wanted, undefined);
   } finally { if (release) release({ result: 'later' }); await hub.close(); }
 });
 
@@ -148,4 +153,45 @@ test('public projection removes all internal naming state', () => {
   const thread = { id: 'abcdef123456', branch: 'wc/abcdef123456', branch_unnamed: true, branch_wanted: 'wc/title/abcdef123456', branch_unsure: true };
   assert.deepEqual(publicThread(thread), { id: thread.id, branch: thread.branch });
   assert.equal(thread.branch_unsure, true);
+});
+
+test('a child start retries a lost rename and dispatches on the named branch', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { startMachine, REPO_HEAD } = require('./helpers/app-machine.js');
+  const { Hub } = require('../app/hub.js');
+  const machine = await startMachine(); const dir = await makeTemp('branch-start-');
+  const hub = new Hub({ stateDir: dir, codeVersion: REPO_HEAD, updateCheckInterval: 0 });
+  try {
+    await hub.state.init();
+    await fs.writeFile(hub.state.machinesPath, JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }));
+    const made = await hub.createThread({ project: '/tmp/project', cli: 'codex' });
+    const id = made.id, target = `wc/title/${id}`, lead = made.sessions[0];
+    const record = await hub.thread(id); record.branch_wanted = target; record.branch_unsure = true; await hub.save(record);
+    const originalCall = hub.call.bind(hub); let attempt = 0;
+    hub.call = async (name, endpoint, ...args) => {
+      if (endpoint === '/v1/thread-branch') { assert.equal(args[1].to, target); if (!attempt++) throw new Error('offline'); return { result: 'named', branch: target }; }
+      return originalCall(name, endpoint, ...args);
+    };
+    const input = { calling_session: lead.name, action: 'start', role: 'verifier', cli: 'codex', attempt_id: 'verify-branch' };
+    await assert.rejects(hub.sessionRequest(input), error => error.status === 409 && error.message.includes("Couldn't confirm"));
+    const started = await hub.sessionRequest(input);
+    assert.equal(machine.sessions.get(started.session.name).verify_ref, target);
+    assert.equal((await hub.state.thread(id)).branch, target);
+  } finally { await hub.close(); await machine.stop(); }
+});
+
+test('a new hub retries the persisted target after an uncertain outcome', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const dir = await makeTemp('branch-reopen-'), id = 'abcdef123456', target = `wc/title/${id}`;
+  const first = new Hub({ stateDir: dir, updateCheckInterval: 0 }); await first.state.init();
+  await first.save({ id, branch: `wc/${id}`, branch_unnamed: true, branch_wanted: target, branch_unsure: true, machine: 'hub', project: '/p', sessions: [], cards: [] });
+  await first.close();
+  const next = new Hub({ stateDir: dir, updateCheckInterval: 0 }); await next.state.init();
+  try {
+    next.call = async (_machine, _path, _method, body) => { assert.equal(body.to, target); return { result: 'named', branch: target }; };
+    await require('../app/branch-name.js').settle(next, id);
+    const saved = await next.state.thread(id); assert.equal(saved.branch, target); assert.equal(saved.branch_unsure, undefined);
+  } finally { await next.close(); }
 });
