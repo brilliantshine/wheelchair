@@ -642,3 +642,22 @@ test('publish normalizes trailing .html on manifest artifact names and accepts n
   assert.equal(t.cards.find(c => c.id === out.members[0]).artifact, 'mockup-home');
   assert.equal(t.gallery.replies[0].notes[out.members[0]], 'Updated layout');
 });
+
+test('finished round approval is refused without changing either gallery', async () => {
+  const approval = require('../app/gallery-approval.js');
+  const q = { id: 'q-old', kind: 'question', retracted_at: '2026-01-02T00:00:00Z', mockups: { members: [] } };
+  const t = { cards: [q, { id: 'boundary', kind: 'round' }], round: { n: 2, card: 'boundary' }, rounds: [{ n: 1, gallery_current: 'old' }], gallery: { versions: [], current: null } };
+  await assert.rejects(approval.transition(null, t, { op: 'agree', question_id: q.id, decision: 'yes' }, {}, null), /withdrawn/);
+  assert.equal(t.gallery.current, null);
+  assert.equal(t.rounds[0].gallery_current, 'old');
+});
+
+test('first publication in a new round has an initial baseline', () => {
+  const t = require('./helpers/finished-round.js').finishedRound();
+  t.slug = 'second';
+  const out = gallery.publish(t, { result: { id: 'new-result' }, checked: [{ newCard: { kind: 'artifact', format: 'mockup', plan: 'second', artifact: 'new', title: 'New', width: 800, height: 600 } }], meta: {} }, '2026-01-03T00:00:00Z');
+  const version = t.gallery.versions.find(v => v.id === out.version_id);
+  assert.equal(version.baseline, 'initial');
+  assert.equal(t.gallery.replies.at(-1).kind, 'initial');
+  assert.equal(t.rounds[0].gallery_current, 'gv-1');
+});
