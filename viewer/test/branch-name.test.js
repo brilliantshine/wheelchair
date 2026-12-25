@@ -229,3 +229,12 @@ test('a timed-out machine keeps its original target and uncertainty', async () =
   await settleLocked({ save: async () => { saves++; }, call: async () => new Promise(() => {}) }, thread, 10);
   assert.equal(saves, 1); assert.equal(thread.branch_unsure, true); assert.equal(thread.branch_wanted, 'wc/title/abcdef123456');
 });
+
+test('a retry saves the caller’s other changes before the machine call', async () => {
+  const { settleLocked } = require('../app/branch-name.js');
+  const thread = { id: 'abcdef123456', branch_unnamed: true, branch_wanted: 'wc/title/abcdef123456', branch_unsure: true, title: 'unsaved title' };
+  let disk = { title: 'old title' }, saves = 0;
+  const hub = { save: async t => { disk = structuredClone(t); saves++; }, call: async () => { assert.equal(disk.title, 'unsaved title'); throw new Error('offline'); } };
+  await settleLocked(hub, thread);
+  assert.equal(disk.title, 'unsaved title'); assert.equal(saves, 1);
+});
