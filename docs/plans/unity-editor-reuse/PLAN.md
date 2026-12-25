@@ -10,10 +10,13 @@ created: 2026-12-24
 
 ## Open Questions
 
+### Q3: Should editors for individual worker copies stay open after their work moves into the main thread?
+
+Worker copies can contain different branches. Later edits in an old copy can miss the merge. Decide when to ask them to quit.
+
 ## Watch List
 
-- Check how agents can identify a starting editor before it connects and how to handle a stalled launch.
-- Temporary planning and verification copies are removed on session stop. Limit retention to reusable copies.
+- Verify the final sync happens after save prompts settle, before checkout removal.
 
 ## Decision Log
 
@@ -23,6 +26,8 @@ created: 2026-12-24
 | 2 | Confirmed reuse for the same copy only | Different copies may contain different work. | user |
 | 3 | Keep Unity open after the launching session ends | Let another agent reuse the same copy. | user |
 | 4 | Ask Wheelchair-launched Unity to quit normally before retiring its copy | Pause for save prompts and preserve open copies. | user |
+| 5 | Track editors by project copy and verify process identity on restart | Session cleanup and the orphan sweep otherwise terminate tracked apps. | defaulted |
+| 6 | Serialize launches and check the Windows project path before waiting for MCP | Empty results during startup cannot prove absence. Temporary copies quit at retirement. | defaulted |
 
 ## Spec
 
