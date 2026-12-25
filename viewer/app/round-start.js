@@ -28,7 +28,7 @@ async function assertOffer(hub, thread, when) {
 }
 
 async function allowed(hub, thread) {
-  const refuse = (reason, unmerged = false) => ({ ok: false, reason, facts: null, ...(unmerged ? { unmerged } : {}) });
+  const refuse = (reason, unmerged = false, closed = false) => ({ ok: false, reason, facts: null, ...(unmerged ? { unmerged } : {}), ...(closed ? { closed } : {}) });
   const cannot = ineligible(thread);
   if (cannot) return refuse(cannot);
   const completion = require('./completion-merges.js').canonical(thread);
@@ -38,7 +38,7 @@ async function allowed(hub, thread) {
     let view;
     try { view = await require('./pr-gate.js').readPrView(pr.pr_url, 'state,headRefOid'); }
     catch { return refuse("couldn't reach GitHub to check the pull request; try again in a minute"); }
-    if (view.state !== 'MERGED') return refuse('every pull request must be merged', true);
+    if (view.state !== 'MERGED') return refuse('every pull request must be merged', true, view.state === 'CLOSED');
     if (!view.headRefOid) return refuse('the merged pull request has no head');
     prs.push({ ...(pr.repo ? { repo: pr.repo } : {}), pr_url: pr.pr_url, head: view.headRefOid });
     heads[pr.repo || 'primary'] = view.headRefOid;
@@ -109,8 +109,7 @@ async function begin(hub, thread, { id, title, work, list, next }) {
     await noteRefusal(hub, thread, next, reason);
     throw appError(422, reason);
   }
-  const taken = list && savedList(thread, list);
-  if (list && (!taken || !['open', 'next', 'starting'].includes(taken.saved))) throw appError(422, taken ? `that saved list was already ${taken.saved}` : 'no such saved list');
+  assertList(thread, list);
   const n = rounds.number(thread) + 1;
   thread._round_start = { id, n, from: savedBranch(thread), to: roundName(title, n, thread.id), title, work,
     slug: thread.slug || null, facts, ...(list ? { list } : {}), ...(next ? { next } : {}), at: new Date().toISOString() };
@@ -279,12 +278,20 @@ function choose(thread, { id: input, at }, { list, next } = {}) {
   syncChoices(thread);
 }
 
-// Before a choice is accepted, however it was made: the round has not begun, and the card it answers
-// is about the current one.
-function assertOpen(thread, card) {
+// The saved list a choice names, if any, was not used, moved or left.
+function assertList(thread, list) {
+  if (!list) return;
+  const saved = savedList(thread, list)?.saved;
+  if (!['open', 'next', 'starting'].includes(saved)) throw appError(422, saved ? `that saved list was already ${saved}` : 'no such saved list');
+}
+
+// Before a choice is accepted, however it was made: the round has not begun, the card it answers is
+// about the current one, and its saved list is still there.
+function assertOpen(thread, card, list) {
   if (pending(thread)) throw appError(409, 'the round has already started, so this changes nothing');
   const n = card && rounds.forCard(thread, card);
   if (n && n < rounds.number(thread)) throw appError(409, `that was about round ${n}, which has ended, so this changes nothing`);
+  assertList(thread, list);
 }
 
 const chosen = (thread, record) => Boolean(thread._round_choice) && thread._round_choice.input === record.input_id;
@@ -435,8 +442,7 @@ function dropNext(thread) {
 
 // Saves an accepted after-merge choice as the one next round. The caller saves the thread.
 function saveNext(thread, { title, work, summary, list }, at = new Date().toISOString()) {
-  assertOpen(thread);
-  if (list && !['open', 'next', 'starting'].includes(savedList(thread, list)?.saved)) throw appError(422, 'that saved list is no longer open');
+  assertOpen(thread, null, list);
   const old = thread.next_round && thread.cards.find(c => c.id === thread.next_round.card);
   dropNext(thread);
   if (old) old.replaced = true;
@@ -480,6 +486,16 @@ function orphaned(thread) {
 }
 const due = thread => Boolean(thread?.next_round && (!thread.next_round.record || orphaned(thread)) && !held(thread) && !thread.archived);
 
+// The round's pull request was closed without merging. The saved round stays; the lead is told once,
+// so it can ask the user what to do with it.
+async function noteClosed(hub, thread) {
+  const next = thread.next_round;
+  const lead = require('./lead-recipient.js').currentLiveLead(thread);
+  if (!lead) return;
+  await hub.enqueue(thread, lead.name, `[wc:from app] This round's pull request was closed without merging. The next round "${next.title}" stays saved and starts only after a merge. Ask the user what to do with it.`, 'app', false,
+    { onEnqueued: () => { next.closed = true; } });
+}
+
 // The one check that starts a saved next round: once everything allows it, the live lead gets the
 // decision as if the user had pressed then. GitHub and the machine are asked without the lock.
 async function activate(hub, threadId) {
@@ -491,6 +507,9 @@ async function activate(hub, threadId) {
     const thread = await hub.thread(threadId);
     if (!due(thread) || thread.next_round.card !== before.next_round.card) return;
     const next = thread.next_round;
+    if (answer.closed && !next.closed) return noteClosed(hub, thread);
+    // Open again, or merged after all. An answer that never reached GitHub says neither.
+    if (next.closed && !answer.closed && (answer.ok || answer.unmerged)) { delete next.closed; await hub.save(thread); }
     const reason = !answer.ok ? answer.reason : refusal(hub, thread);
     if (reason) return noteRefusal(hub, thread, next.card, answer.unmerged ? null : reason);
     const { card, title, work, summary, list } = next;
@@ -520,9 +539,9 @@ function nextState(hub, thread) {
     if (over(record)) return say('blocked', 'the lead stopped before starting it');
     if (require('./follow-through.js').withLead(record)) return say('starting');
   }
-  if (fresh && !require('./completion-merges.js').landed(thread)) return say('waiting');
+  if (fresh && !require('./completion-merges.js').landed(thread)) return say('waiting', next.closed ? 'the pull request was closed without merging' : null);
   if (!require('./lead-recipient.js').currentLiveLead(thread)) return say('restart', 'restart the lead to begin');
   const reason = next.waiting || refusal(hub, thread);
   return reason ? say('blocked', reason) : say('waiting', fresh ? null : 'the lead gets it next');
 }
-module.exports = { assertOffer, assertOpen, assertChosen, assertNewest, choose, chosen, wake, pressList, pressNext, saveNext, removeNext, due, activate, nextState, syncChoices, savedList, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
+module.exports = { assertOffer, assertOpen, assertList, assertChosen, assertNewest, choose, chosen, wake, pressList, pressNext, saveNext, removeNext, due, activate, nextState, syncChoices, savedList, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
