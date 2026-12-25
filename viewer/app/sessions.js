@@ -1039,6 +1039,7 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
 }
 
 async function startSession(hub, thread, input, { backgroundLead = false } = {}) {
+  if (input.role !== 'lead' && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
@@ -5396,12 +5397,14 @@ async function retryWaiting(hub) {
       const thread = await hub.thread(snapshot.id);
       if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
       for (const target of thread.sessions.filter(awaitingReceipt)) {
+        if (target.role !== 'lead' && require('./round-start.js').pending(thread)) continue;
         await resumeUnanswered(hub, thread, target).catch(() => {});
       }
     }).catch(() => {});
   }
   const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, restart_attempt: s.restart_attempt || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
+    if (item.role !== 'lead' && threads.some(t => t.id === item.thread && require('./round-start.js').pending(t))) continue;
     if (threads.some((t) => t.id === item.thread && t.sessions.some((s) => s.name === item.name && planning.is(s)))) {
       // Not awaited: slow placement must not hold up other waiting starts and queue retries.
       planning.launch(hub, item.thread, item.name).catch(() => {});

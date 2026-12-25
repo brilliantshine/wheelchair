@@ -1169,6 +1169,7 @@ async function press(hub, id, cardId, input, by) {
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
   if (!card) throw appError(404, 'card not found');
+  if (input.action === 'start-building' && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
   const attribution = by === 'assistant' ? (input?.attribution === 'project-lead' ? 'project-lead' : 'assistant') : null;
   const attribute = () => { if (attribution) card.answered_by = attribution; else delete card.answered_by; };
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
@@ -1193,6 +1194,7 @@ async function press(hub, id, cardId, input, by) {
     return { queued: Boolean(liveLead), text: 'skipped post-verification', _postVerifySkip: { cardId: card.id, deliverTo: liveLead?.name || null } };
   }
   if (card.kind === 'command') {
+    if (input.action === 'run' && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
     if (thread.archived) throw appError(409, 'thread is archived');
     if (by === 'assistant') throw appError(403, 'a command to run needs you');
     thread.user_at = new Date().toISOString();
