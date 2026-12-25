@@ -267,3 +267,23 @@ test('document routes serve frozen round slugs and preserve current links', asyn
   await update(c, t.id, { slug: 'first' });
   assert.deepEqual(await api(c, `/threads/${t.id}/doc?file=PLAN.md&slug=first`), await api(c, `/threads/${t.id}/doc?file=PLAN.md`));
 });
+
+test('chat lists earlier round documents and tolerates unavailable repositories', async () => {
+  const c = await shared.setup(); const t = await thread(c);
+  assert.equal(Object.hasOwn((await api(c, `/threads/${t.id}/chat`)).body, 'earlier_rounds'), false);
+  const dir = await makeTemp('round-chat-');
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
+  await fs.mkdir(path.join(dir, 'docs/plans/first'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/first/PLAN.md'), 'plan');
+  git('add', '.'); git('commit', '-qm', 'plan');
+  const round = require('./helpers/finished-round.js').finishedRound();
+  round.rounds[0].tips = { primary: git('rev-parse', 'HEAD') };
+  await update(c, t.id, { project: dir, rounds: round.rounds, round: round.round, slug: null });
+  assert.deepEqual((await api(c, `/threads/${t.id}/chat`)).body.earlier_rounds, [{ n: 1, title: 'First round', slug: 'first', documents: ['PLAN.md'] }]);
+  round.rounds[0].tips = { primary: 'a'.repeat(40) };
+  await update(c, t.id, { rounds: round.rounds });
+  const chat = await api(c, `/threads/${t.id}/chat`);
+  assert.equal(chat.status, 200);
+  assert.equal(chat.body.earlier_rounds[0].unavailable, true);
+});
