@@ -15,16 +15,10 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Which Godot tool does the entry add?
-- **Context:** Unity has one obvious server; Godot has many. Each session works in its own copy, so two editors are open at once.
-- **Options:** hi-godot/godot-ai (MIT, about 4.3k stars, pushed 2026-12-25, Godot 4.7+; one shared server for same-version editors, agents pick theirs by `session_id`, like Unity's instance selection; telemetry on by default with a documented opt-out); gdharness (MIT, free port per project, checks project and PID; Godot 4.7+, 3 months old, mostly one author); satelliteoflove/godot-mcp (MIT, Godot 4.5+, a port per open copy that wheelchair would assign). Coding-Solo/godot-mcp dropped: no commits since 2026-04, no screenshots listed.
-- **Official server:** none found from Godot (searched 2026-12-25; no MCP repo in the godotengine GitHub org).
-- **Recommendation:** hi-godot/godot-ai, telemetry off, after a live trial with two copies on Windows Godot 4.8; gdharness if the trial fails. Found after the first card for this question, which Collin answered with questions, not a choice.
-
-### Q2: What happens to unsaved work when a session's Godot has to close?
-- **Context:** gdharness's own `quit_editor` saves every open scene and then quits; it checks scenes, not every unsaved script or resource (MAP.md). Unity's path asks for a normal quit and pauses at the save prompt.
-- **Options:** pause at the save prompt as Unity does; save automatically then close.
-- **Recommendation:** pause, as Unity does.
+### Q3: How does wheelchair find Godot on a PC?
+- **Context:** Godot AI does not open editors, so wheelchair must open the session's Godot. Unity Hub has a fixed install path per version; Godot is a portable program that can sit anywhere (here: a folder in Downloads).
+- **Options:** search the usual places and allow a saved path to override; only a path the user saves per PC.
+- **Recommendation:** search, with an override.
 
 ## Watch List
 
@@ -37,12 +31,16 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | If gdharness is chosen: it launches the editor outside its process tree, so it outlives the server and session | Wheelchair must find that editor by project path and close it before final sync, merge and copy retirement | yes (draft) | |
-| W2 | The chosen server is unproven here | Live trial: two copies, two servers, Godot 4.8, server started from WSL | with Q1 | |
-| W3 | Built-in matcher needs exact args; a pinned `gdharness@x.y.z` stops matching when the pin moves | Matcher rule for a versioned package | no | |
-| W4 | Nothing sets `GDHARNESS_PROJECT`; `npx.cmd` is not wrapped by the ready-file proxy | Launch form (`cmd.exe /c` or node.exe) and where the variable is set | no | |
+| W1 | Godot AI only talks to an editor someone else opened | Wheelchair must open, reuse, identify by `--path` and close the session's editor | yes | Promoted to Q3 and D5 |
+| W2 | The chosen server was unproven here | Live trial | yes | Passed 2026-12-25, see Log |
+| W3 | Built-in matcher needs exact args | Matching a pinned package | no | Settled: `godot-ai` and `attach` are separate args beside `--from godot-ai==X`, so `args_include` works across pins |
+| W4 | How the server starts on Windows | Launch form and project variable | no | Settled: `uvx.exe`, same as Unity; no project variable, agents pick by `session_id` |
 | W5 | Map left Unity branches, `unity_open` UI text and per-CLI env passing untraced | Trace each one the Spec relies on | no | |
-| W6 | godot-ai was not in the map | Read its source: launch form, editor open/close, saving on quit, files written, shared server lifetime, telemetry switch | no | |
+| W6 | Godot AI's `editor_manage` `quit` calls `get_tree().quit()` with no save check in its handler | Keep agents off it: instruction only, or a way to block it | no | |
+| W7 | `session_activate` changes the active editor for every connected agent | Agents must pass `session_id` on every call | no | |
+| W8 | The very first run on this PC never connected until both editors were reopened; four later cold-start variants connected | What wheelchair or the agent does when an open editor does not appear in the session list | no | |
+| W9 | Opening the project adds an autoload to `project.godot` and creates `.uid` files | Setup steps: open once, commit the add-on and those changes, ignore `.godot/` | no | |
+| W10 | Telemetry is on by default in both the server and the editor add-on | `--disable-telemetry` on the server entry and `GODOT_AI_DISABLE_TELEMETRY=true` in the opened editor's environment | yes | |
 
 ## Decision Log
 
@@ -52,6 +50,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | D1 | Mode is thorough | Collin's choice | user |
 | D2 | No designer or mockups | The visible change is one more row in the existing Browse wheelchair tools list, in its existing style | defaulted |
+| D3 | Build on hi-godot/godot-ai, telemetry off | Collin's choice after the first card's questions; live trial passed | user |
+| D4 | An unsaved editor pauses the merge or cleanup at Godot's own save prompt; never force-quit, never auto-save | Same as Unity today. The trial confirmed a normal close request leaves a changed editor open with nothing lost | defaulted |
+| D5 | Wheelchair opens, reuses and closes the session's Godot | Godot AI has no way to open one, and Unity already works this way | defaulted |
 
 ## Spec
 
@@ -158,3 +159,13 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
+
+### Live trial, 2026-12-25
+
+Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `uvx.exe` started from WSL, telemetry off, two copies of a two-node game, two `attach` processes.
+
+- Passed: both editors listed with their own project path and PID; both games run at once; each agent got the screenshot, print output and planted error (file and line) of its own copy; closing one agent left the other working; server start with a warm cache took about 1 s.
+- Normal close (`CloseMainWindow`): a clean editor exited; one with an unsaved node stayed open and its scene file was unchanged.
+- Shared server: one detached Windows process on ports 8642 and 9500, outliving the agents that started it.
+- Unexplained: on the first run (server took 10.9 s to start) neither editor connected in about a minute and a half. Reopening both fixed it. Not reproduced with warm start, cold server, a wiped `.godot`, or wiped Godot settings and server folder.
+- Not tried: Mac, Linux, two different Godot AI versions at once, real wheelchair sessions.
