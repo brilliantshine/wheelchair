@@ -993,3 +993,9 @@ test('round decision refuses a saved question and a changed question scope', () 
   assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, list: 'other' }), /different round scope/);
   scope.title = 'Changed'; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /exact scope/);
 }));
+
+test('an import from a finished round is not used for current PR lookup', () => {
+  const { finishedRound, beforeRound2 } = require('./helpers/finished-round.js');
+  assert.equal(consent.prUrls(beforeRound2({ imported: true })).length, 1);
+  assert.deepEqual(consent.prUrls(finishedRound({ imported: true })), []);
+});
