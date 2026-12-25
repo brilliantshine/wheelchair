@@ -181,7 +181,7 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
   }
   const evidence = result?.submit_evidence;
   if (evidence?.id === entry.submit_id && evidence.kind === 'transcript') confirm(hub, thread, record, 'transcript');
-  if (ended === 'aborted') { interruptRecord(record, 'stopped'); require('./round-start.js').syncLists(thread); }
+  if (ended === 'aborted') { interruptRecord(record, 'stopped'); require('./round-start.js').syncChoices(thread); }
   else if (ended) { record.ended_at = record.delivered_at; wake(hub, thread); }
 }
 
@@ -292,16 +292,6 @@ function actionable(thread, record, lead) {
     && !record.claim && !waiting(thread, record);
 }
 
-// Whether anything will still carry this record out by itself: its message is queued, the lead's turn
-// with it has not ended, it waits on something, or its one continuation is still to come.
-function carries(thread, record) {
-  if (record.state === 'settled') return false;
-  if ((thread.sessions || []).some((session) => (session.queue || []).some((entry) => entry.follow_id === record.id))) return true;
-  if (!record.delivered_at) return false;
-  if (!record.ended_at || record.claim || waiting(thread, record)) return true;
-  return canRecover(thread, record) && !(record.state === 'pending' && record.looked);
-}
-
 // Give a replacement lead the unfinished records of leads that are gone, budgets unchanged.
 function transfer(thread, name) {
   for (const record of records(thread)) {
@@ -371,7 +361,7 @@ function interrupt(thread, session, reason) {
   for (const record of records(thread)) {
     if (record.lead === session.name && record.state !== 'settled' && record.delivered_at && !record.ended_at) interruptRecord(record, reason);
   }
-  require('./round-start.js').syncLists(thread);
+  require('./round-start.js').syncChoices(thread);
 }
 
 // The account-switch and limit-refill producers carry the interrupted turn on themselves.
@@ -394,7 +384,7 @@ function boundary(hub, thread, session) {
     }
     if (record.lead === session.name && record.delivered_at && !record.ended_at) record.ended_at = new Date().toISOString();
   }
-  require('./round-start.js').syncLists(thread);
+  require('./round-start.js').syncChoices(thread);
   // A correction sent while the replacement was starting goes ahead of a first message not yet sent.
   if (session.queue?.some((entry) => entry.follow?.carried)) {
     session.queue = firstLast(thread, session.queue);
@@ -602,7 +592,7 @@ function busy(thread) {
 }
 
 module.exports = { chatOfferReply, chatOfferInstruction,
-  CONTEXT, SOURCE, actionable, addWait, assertCurrentReceipt, boundary, busy, carries, check, claim, confirm, continuation, delivered,
+  CONTEXT, SOURCE, actionable, addWait, assertCurrentReceipt, boundary, busy, check, claim, confirm, continuation, delivered,
   dispose, drop, eligible, find, firstLast, firstRecord, firstState, interrupt, mayDispatch, needsCheck, prepare, publication, publish,
   records, reserve, restartContext, settle, settleOutgoing, strip, transfer, unsentFirst, verifyReceipt, waitActive, wake,
 };
