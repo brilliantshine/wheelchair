@@ -1,0 +1,58 @@
+'use strict';
+
+const number = thread => thread.round?.n || 1;
+const earlier = thread => thread.rounds || [];
+const boundaryIndex = thread => thread.round ? (thread.cards || []).findIndex(c => c.id === thread.round.card) : -1;
+const currentCards = thread => (thread.cards || []).slice(Math.max(0, boundaryIndex(thread)));
+const imported = thread => number(thread) === 1 ? (thread.imported ?? null) : null;
+
+function current(thread) {
+  const round = thread.round || {};
+  return { n: number(thread), title: round.title || thread.title, started_at: round.started_at || thread.created_at,
+    slug: thread.slug, branch: thread.branch, target_pr: thread.target_pr, last_status: thread.last_status,
+    local_run_id: thread.local_run_id, ended_at: null };
+}
+function forSlug(thread, slug) {
+  if (typeof slug !== 'string' || !slug.trim()) return null;
+  const now = current(thread);
+  if (now.slug === slug) return now;
+  return [...earlier(thread)].reverse().find(r => r.slug === slug) || null;
+}
+function at(thread, time) {
+  const stamp = typeof time === 'number' ? time : typeof time === 'string' && time ? Date.parse(time) : NaN;
+  if (!Number.isFinite(stamp)) return null;
+  const all = [...earlier(thread), current(thread)];
+  for (let i = all.length - 1; i > 0; i--) {
+    if (stamp >= Date.parse(all[i].started_at)) return all[i];
+  }
+  return all[0];
+}
+function currentSessions(thread) {
+  return (thread.sessions || []).filter(s => s.role !== 'lead' && (!thread.round || at(thread, s.created_at)?.n === number(thread)));
+}
+function cardsOf(thread, n) {
+  const cards = thread.cards || [];
+  return cards.filter(card => forCard(thread, card) === n);
+}
+// Card order, not timestamps, defines membership across round boundaries.
+function forCard(thread, card) {
+  const cards = thread.cards || [];
+  const index = cards.indexOf(card);
+  if (index < 0) return null;
+  let n = 1;
+  for (const round of [...earlier(thread), thread.round].filter(Boolean)) {
+    if (round.n === 1) continue;
+    const boundary = cards.findIndex(c => c.id === (round.first_card || round.card));
+    if (boundary >= 0 && index >= boundary) n = round.n;
+  }
+  return n;
+}
+function freeze(thread, { title, done_card, prs, tips, ended_at }) {
+  const now = current(thread);
+  return { n: now.n, title, started_at: now.started_at, ended_at,
+    first_card: thread.round?.card || thread.cards?.[0]?.id || null,
+    slug: now.slug, branch: now.branch, tips, done_card, prs,
+    ...(now.target_pr ? { target_pr: now.target_pr } : {}), last_status: now.last_status,
+    local_run_id: now.local_run_id, gallery_current: thread.gallery?.current || null };
+}
+module.exports = { number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, freeze };

@@ -1,0 +1,64 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const rounds = require('../app/rounds.js');
+const { finishedRound, beforeRound2 } = require('./helpers/finished-round.js');
+test('round boundaries follow card position and session creation', () => {
+  const t = finishedRound({ imported: true });
+  t.cards.push({ id: 'new', kind: 'idea', created_at: '2020-01-01' });
+  t.sessions.push({ name: 'new-worker', role: 'worker', created_at: '2026-01-02T00:00:01Z' });
+  assert.equal(rounds.number(t), 2);
+  assert.deepEqual(rounds.currentCards(t).map(c => c.id), ['round-2', 'new']);
+  assert.deepEqual(rounds.currentSessions(t).map(s => s.name), ['new-worker']);
+  assert.equal(rounds.imported(t), null);
+  assert.equal(rounds.forCard(t, t.cards[0]), 1);
+  assert.equal(rounds.forCard(t, t.cards.at(-1)), 2);
+  assert.equal(rounds.cardsOf(t, 1).length, t.cards.length - 2);
+  assert.equal(rounds.at(t, '1900-01-01').n, 1);
+  assert.equal(rounds.at(t, Date.parse(t.round.started_at)).n, 2);
+  assert.equal(rounds.at(t, 'bad'), null);
+  assert.equal(rounds.forSlug(t, 'first'), t.rounds[0]);
+  assert.equal(rounds.forSlug(t, 'missing'), null);
+});
+test('legacy and freeze preserve facts without mutation', () => {
+  const t = beforeRound2({ multiRepo: true, imported: true });
+  const original = structuredClone(t);
+  const entry = rounds.freeze(t, { title: 'Shipped', done_card: 'done', prs: [], tips: { primary: 'abc' }, ended_at: 'end' });
+  assert.deepEqual(t, original);
+  assert.equal(entry.first_card, 'offer');
+  assert.equal(entry.gallery_current, 'gv-1');
+  assert.equal(rounds.boundaryIndex(t), -1);
+  assert.equal(rounds.currentCards(t).length, t.cards.length);
+  assert.equal(rounds.currentSessions(t).length, 2);
+  assert.equal(rounds.imported(t), t.imported);
+});
+
+test('two boundaries preserve card membership', () => {
+  const t = finishedRound();
+  t.cards.push({ id: 'second', kind: 'idea' });
+  t.rounds.push(rounds.freeze(t, { title: 'Second', done_card: 'done-2', prs: [], tips: {}, ended_at: '2026-01-03T00:00:00Z' }));
+  t.cards.push({ id: 'round-3', kind: 'round' }, { id: 'third', kind: 'idea' });
+  t.round = { n: 3, card: 'round-3', started_at: '2026-01-03T00:00:00Z' };
+  assert.deepEqual(rounds.cardsOf(t, 2).map(c => c.id), ['round-2', 'second']);
+  assert.equal(rounds.forCard(t, t.cards.at(-1)), 3);
+  assert.equal(rounds.forCard(t, t.cards[0]), 1);
+});
+test('fixture represents valid posted cards and a merged completion', () => {
+  const { validate, fields } = require('../app/card.js');
+  const { isMerged } = require('../app/completion-merges.js');
+  const { resolveThreadStatus } = require('../app/status.js');
+  const { matches } = require('../../machine/lib/thread-branch.js');
+  for (const options of [{}, { multiRepo: true }, { imported: true }]) {
+    const t = beforeRound2(options);
+    for (const card of t.cards.filter(c => fields[c.kind])) {
+      const input = Object.fromEntries(Object.keys(fields[card.kind]).filter(k => card[k] !== undefined).map(k => [k, k === 'mockups' ? card.mockups.request : card[k]]));
+      assert.deepEqual(validate(card.kind, input).ok, true, `${card.kind}: ${JSON.stringify(validate(card.kind, input))}`);
+    }
+    assert.equal(isMerged(t), true);
+    assert.equal(resolveThreadStatus(t).label, 'Merged');
+    assert.ok(matches(t.branch, t.id));
+    assert.ok(matches(finishedRound(options).branch, t.id));
+  }
+  assert.equal(rounds.imported({}), null);
+  assert.notEqual(finishedRound().cards, finishedRound().cards);
+});
