@@ -1,16 +1,22 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const { digest, validId } = require('./journal');
+const EMPTY_DIGEST = createHash('sha256').update('').digest('hex');
 
 class Runtime {
-  constructor(journal, adapter, write, context = null) {
+  constructor(journal, adapter, write, context = null, options = {}) {
     this.context = context;
     this.journal = journal;
     this.adapter = adapter;
     this.write = write;
+    this.comparisonVerifier = Boolean(options?.comparisonVerifier);
     this.work = 'starting';
     this.turn = this.inflight = this.conversation = null;
     this.follow = null;
+    this.initializing = false;
+    this.refusalStreak = 0;
+    this.turnHasOutput = false;
     this.permissions = new Set();
     this.answered = new Set();
     this.turns = new Map();
@@ -76,6 +82,7 @@ class Runtime {
     if (op === 'submit') {
       this.work = 'starting_turn';
       this.follow = follow ? { id, mode: follow } : null;
+      this.initializing = Boolean(input.initialize);
     }
     if (op === 'answer') {
       this.permissions.delete(permission);
@@ -91,6 +98,7 @@ class Runtime {
 
   observe(event) {
     const { type, turn, submit } = event;
+    let acceptance;
     if (turn != null && !validId(turn)) throw Error('invalid event turn');
     if (type === 'ready') {
       if (this.work !== 'starting' || !validId(event.conversation)) throw Error('unexpected initialization');
@@ -100,6 +108,8 @@ class Runtime {
       const previous = this.journal.receipts.get(submit);
       if (!previous || previous.outcome !== 'uncertain') return;
       if (!['accepted', 'refused', 'uncertain'].includes(event.outcome)) throw Error('invalid receipt');
+      if (event.outcome === 'accepted' && previous.op === 'steer' && turn && turn === this.turn && previous.turn === this.turn)
+        acceptance = { accepted: 'steer', turn };
       event = { ...event, hash: previous.hash, op: previous.op, ...(previous.follow ? { follow: previous.follow } : {}) };
       if (event.outcome === 'accepted' && previous.op === 'submit' && (!turn ||
           (this.turn && this.turn !== turn))) throw Error('turn identity disagreement');
@@ -107,6 +117,7 @@ class Runtime {
           && this.turn === turn && this.work === 'blocked') this.work = 'active';
       if (previous.op === 'submit' && event.outcome === 'refused' && this.work === 'starting_turn') this.work = 'idle';
       if (this.follow?.id === submit && event.outcome === 'refused') this.follow = null;
+      if (previous.op === 'submit' && event.outcome === 'refused') this.initializing = false;
       if (this.inflight === submit && event.outcome !== 'uncertain') this.inflight = null;
     } else if (type === 'started') {
       if (!validId(turn)) throw Error('invalid turn');
@@ -114,12 +125,14 @@ class Runtime {
       if (this.turn) throw Error('overlapping turns');
       this.turn = turn;
       this.work = 'active';
+      this.turnHasOutput = false;
     } else if (type === 'command_started' || type === 'command_finished') {
       if (!turn || turn !== this.turn || !/^[a-f0-9]{64}$/.test(event.item)) return;
       if (type === 'command_started') this.commands.add(event.item);
       else this.commands.delete(event.item);
     } else if (type === 'message') {
       if (!turn || !validId(event.item) || !/^[0-9a-f]{64}$/.test(event.digest)) throw Error('invalid message coordinate');
+      if (turn === this.turn && event.digest !== EMPTY_DIGEST) this.turnHasOutput = true;
     } else if (type === 'permission') {
       if (!turn || turn !== this.turn || !validId(event.permission)) throw Error('unbound permission');
       if (this.permissions.has(event.permission) || this.answered.has(event.permission)) return;
@@ -132,8 +145,47 @@ class Runtime {
     } else if (type === 'settled') {
       if (!turn || this.turns.get(turn)?.type === 'settled') return;
       if (turn !== this.turn && this.work !== 'starting_turn') return;
+      const wasCancelling = this.work === 'cancelling';
+      const wasFollow = Boolean(this.follow);
+      const wasInitializing = this.initializing;
+      const hadOutput = this.turnHasOutput;
+      const unconfirmedContext = Boolean(this.context?.pending && this.context.pending.turn === turn && !this.context.pending.confirmed);
       if (this.follow) event = { ...event, followId: this.follow.id };
+      if (event.refusal) {
+        const tool = typeof event.refusal.tool === 'string' && event.refusal.tool ? event.refusal.tool : 'a tool';
+        const declined = Boolean(event.refusal.declined);
+        if (wasCancelling) {
+          const { refusal: _drop, ...rest } = event;
+          event = { ...rest, status: 'interrupted' };
+          this.refusalStreak = 0;
+        } else if (unconfirmedContext) {
+          event = { ...event, refusal: { tool, declined, outcome: 'context' } };
+        } else if (event.status === 'completed') {
+          if (wasFollow || wasInitializing || this.comparisonVerifier) {
+            event = { ...event, status: 'failed', refusal: { tool, declined, outcome: 'not_retried', ...(this.comparisonVerifier ? { comparisonVerifier: true } : {}) } };
+          } else {
+            this.refusalStreak += 1;
+            if (this.refusalStreak <= 2) {
+              event = { ...event, refusal: { tool, declined, outcome: 'recoverable', attempt: this.refusalStreak } };
+            } else {
+              event = { ...event, status: 'failed', refusal: { tool, declined, outcome: 'limit_reached', attempt: this.refusalStreak } };
+            }
+          }
+        } else {
+          const { refusal: _drop, ...rest } = event;
+          event = rest;
+          this.refusalStreak = 0;
+        }
+      } else {
+        this.refusalStreak = 0;
+      }
+      if (event.status === 'completed' && !hadOutput && !event.refusal && !event.report
+          && !event.missingReport && !event.missingContext && !wasCancelling && !unconfirmedContext) {
+        event = { ...event, emptyOutput: true };
+      }
       this.follow = null;
+      this.initializing = false;
+      this.turnHasOutput = false;
       this.checkController?.abort();
       this.checkController = null;
       this.turn = null;
@@ -145,6 +197,7 @@ class Runtime {
     if (this.context) event = this.context.observe(event);
     const saved = this.journal.append(type, event);
     if (type === 'started' || type === 'settled') this.turns.set(turn, saved);
+    return acceptance;
   }
 }
 

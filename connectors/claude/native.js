@@ -7,7 +7,7 @@ module.exports = function native(config) {
   const pending = new Map();
   let interrupt, failure, accepted = false;
   return {
-    versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
+    versionString: run.versionString, reportsText: true, capabilities: ['submit', 'steer', 'interrupt'],
     argv: ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
       '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
       ...(run.server ? ['--mcp-config', JSON.stringify({ mcpServers: { wheelchair: run.server } }),
@@ -25,7 +25,7 @@ module.exports = function native(config) {
       pending.set(uuid, id);
       return { type: 'user', message: { role: 'user', content: text }, uuid, session_id: run.conversation, parent_tool_use_id: null };
     },
-    receive(event, send, emit) {
+    receive(event, send, emit, agentTool) {
       const { type, response } = event;
       if (event.session_id && event.session_id !== run.conversation) throw Error('unexpected Claude session');
       if (type === 'control_response') {
@@ -46,6 +46,13 @@ module.exports = function native(config) {
         run.receipt(emit, pending.get(event.uuid), 'accepted', run.turn, event.uuid);
         pending.delete(event.uuid);
         accepted = true;
+      }
+      if (type === 'assistant' && run.turn) {
+        const text = (event.message?.content || []).filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('');
+        if (text) agentTool?.text?.(run.turn, text);
+        // These blocks summarize text the lead wrote; the original words are not sent.
+        const condensed = (event.narration_block_indexes || []).map(i => event.message?.content?.[i]?.thinking).filter(part => typeof part === 'string').join('');
+        if (condensed) agentTool?.text?.(run.turn, condensed, true);
       }
       if (type === 'assistant' && (pending.size || run.turn)) {
         if (event.error === 'authentication_failed') failure = { authenticationFailed: true };

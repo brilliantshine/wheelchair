@@ -399,7 +399,7 @@ test('stamped chat polls share parsed items and invalidate them when parser cont
     assert.equal(parses, 1);
     assert.equal(routes[1], '/v1/sessions/lead/transcript?known=g%3A4&tail=1');
     const entry = hub.transcripts.get('m/lead');
-    assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
+    assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'provedAt', 'thread'].sort());
     assert.equal(Object.hasOwn(entry, 'text'), false);
     thread.parent_title = 'Second';
     assert.equal((await chat.chat(hub, 't')).items[0].text, 'Started from Second');
@@ -626,7 +626,7 @@ test('ended transcript TTL revalidates on expiry, context change, prune, and fai
   const hub = { now: () => time, call: async (_, route) => { calls++; if (fail) throw new Error('offline'); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
   const thread = { id: 't', machine: 'm' }; const session = { name: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01' };
   const first = await sessionChatItems(hub, thread, session); const entry = hub.transcripts.get('m/lead');
-  assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
+  assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'provedAt', 'thread'].sort());
   time = 29999; assert.strictEqual(await sessionChatItems(hub, thread, session), first); assert.equal(calls, 1);
   time = 30000; await sessionChatItems(hub, thread, session); assert.equal(calls, 2);
   thread.parent_title = 'changed'; await sessionChatItems(hub, thread, session); assert.equal(calls, 3);
@@ -634,6 +634,24 @@ test('ended transcript TTL revalidates on expiry, context change, prune, and fai
   fail = false; await sessionChatItems(hub, thread, session); assert.equal(calls, 5);
   time += 30000; fail = true; await sessionChatItems(hub, thread, session); assert.equal(calls, 6);
   fail = false; await sessionChatItems(hub, thread, session); assert.equal(calls, 7);
+});
+
+test('a transcript entry advances provedAt only on a machine-confirmed read, while a fallback moves lastRead', async () => {
+  const { sessionChatItems } = require('../app/chat.js'); let time = 1000, fail = false;
+  const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'hello' } }]);
+  const hub = { now: () => time, call: async (_, route) => { if (fail) throw new Error('offline'); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
+  const thread = { id: 't', machine: 'm' }; const session = { name: 'lead', cli: 'claude', live: true };
+  const first = await sessionChatItems(hub, thread, session); const entry = hub.transcripts.get('m/lead');
+  assert.equal(entry.provedAt, 1000);
+  time = 2000;
+  assert.strictEqual(await sessionChatItems(hub, thread, session), first);
+  assert.equal(entry.provedAt, 2000, 'an unchanged reply proves the stored entry again');
+  assert.equal(entry.lastRead, 2000);
+  time = 3000; fail = true;
+  assert.strictEqual(await sessionChatItems(hub, thread, session), first);
+  assert.strictEqual(hub.transcripts.get('m/lead'), entry);
+  assert.equal(entry.lastRead, 3000, 'the fallback still touches the entry');
+  assert.equal(entry.provedAt, 2000, 'a failed read does not advance provedAt');
 });
 
 test('chat exposes text-free take-back records and defaults to an empty list', async () => {
@@ -2077,6 +2095,61 @@ test('compact revision index rejects stale request publication', () => {
   assert.equal(index.revision('t', null, [...row('new'), { key: 'b', item: { text: 'append' } }], index.begin()), current);
 });
 
+test('chat cache rechecks pending discovery after alias changes and a saved slug', async t => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const cache = new ChatResponseCache();
+  let thread = deepFreeze({
+    id: 'discovery', machine: 'workstation', slug: null,
+    sessions: [], cards: [], queues: {}, pinned: {},
+  });
+  // An old record can contain the field. The projection must ignore it for target PRs.
+  const target = deepFreeze({ ...thread, id: 'target', target_pr: { url: 'https://example.test/pull/1' }, plan_discovery_pending: true });
+  const registry = { workstation: {}, another: {} };
+  let localMachine = 'another';
+  const hub = {
+    threadSnapshot: async id => id === target.id ? target : thread,
+    state: {
+      settings: async () => null,
+      machines: async () => registry,
+      resolveMachine: async (machines, name) => machines[name === 'hub' ? localMachine : name],
+    },
+    client: { call: async () => ({}) },
+  };
+  const read = (id, ifNoneMatch) => conditionalChat(hub, id, { cache, ifNoneMatch });
+  const parse = response => JSON.parse(response.bodyBytes).thread;
+
+  const remote = await read(thread.id);
+  assert.equal(remote.status, 200);
+  assert.equal(parse(remote).plan_discovery_pending, true);
+  const hit = await read(thread.id, remote.etag);
+  assert.equal(hit.status, 304);
+  assert.equal(hit.cacheHit, true);
+  t.diagnostic(`Pending conditional read returned ${hit.status} with cacheHit=${hit.cacheHit}`);
+  assert.equal(Object.hasOwn(parse(await read(target.id)), 'plan_discovery_pending'), false);
+
+  localMachine = 'workstation';
+  const local = await read(thread.id, remote.etag);
+  assert.equal(local.status, 200);
+  assert.equal(Object.hasOwn(parse(local), 'plan_discovery_pending'), false);
+  assert.equal((await read(thread.id, local.etag)).cacheHit, true);
+
+  localMachine = 'another';
+  const pending = await read(thread.id, local.etag);
+  assert.equal(pending.status, 200);
+  assert.equal(pending.etag, remote.etag);
+  assert.equal(parse(pending).plan_discovery_pending, true);
+  assert.equal((await read(thread.id, pending.etag)).cacheHit, true);
+
+  thread = deepFreeze({ ...thread, slug: 'example' });
+  const fresh = await read(thread.id, pending.etag);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.cacheHit, false);
+  assert.notEqual(fresh.etag, pending.etag);
+  assert.equal(parse(fresh).slug, 'example');
+  assert.equal(Object.hasOwn(parse(fresh), 'plan_discovery_pending'), false);
+  t.diagnostic(`Saved snapshot returned ${fresh.status} with cacheHit=${fresh.cacheHit}, a fresh ETag, and slug ${parse(fresh).slug}`);
+});
+
 test('chat cache bounds variants and invalidates all variants for a thread', () => {
   const { ChatResponseCache } = require('../app/chat-cache.js');
   const cache = new ChatResponseCache({ maxEntries: 2 });
@@ -3026,4 +3099,17 @@ test('deterministic provider tails redact a marked memory result folded after it
     assert.doesNotMatch(JSON.stringify(rows), /private arguments|private memory evidence/, cli);
     assert.ok(rows.some(item => item.type === 'assistant' && item.text === 'Visible answer'), cli);
   }
+});
+
+test('round history retains old Done and divider while the new idea pin remains', () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  const idea = { id: 'new-idea', kind: 'idea', at: '2026-01-02T00:00:01.000Z' };
+  thread.cards.find(c => c.id === 'done').replaced = true;
+  thread.cards.push(idea); thread.pinned = { idea }; thread.queues = {}; thread.sent = []; thread.asides = []; thread.taken_back = [];
+  const deps = { thread, sessionParsed: [], items: [], settings: { tool_steps: 'show' }, notices: null, parent: null, isSpecial: false, planStatus: null, board: undefined, documents: [] };
+  const { result } = require('../app/chat.js').assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false });
+  assert.ok(result.pinned.some(c => c.id === idea.id));
+  const compact = require('../app/compact.js').projectChat(result, { mode: 'latest', pending: [], pendingAt: [] });
+  assert.ok(compact.page.rows.some(row => row.card_id === 'done'));
+  assert.ok(compact.page.rows.some(row => row.card_id === 'round-2'));
 });

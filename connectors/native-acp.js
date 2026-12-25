@@ -2,8 +2,8 @@
 
 // A session/update has no prompt ID. Never issue overlapping requests or
 // treat a chunk, a tool request, or a cancellation write as completion.
-module.exports = function acp(config, cli, versionString) {
-  const run = require('./native-stream')(config, versionString);
+module.exports = function acp(config, cli, minVersion) {
+  const run = require('./native-stream')(config, minVersion);
   if (config.effort) throw Error('ACP effort not verified');
   const unverified = (message = 'unverified ACP model') =>
     Object.assign(Error(message), { code: 'NATIVE_MODEL_UNVERIFIED' });
@@ -20,7 +20,13 @@ module.exports = function acp(config, cli, versionString) {
         || (['wheelchair_session_list', 'wheelchair_session_history'].includes(args.ToolName) && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
     return args.ToolName;
   }
-  let next = 0, request, sid, active, cancellation, text = '';
+  const refusalRecovery = Boolean(require('./index').manifest(cli)?.nativeRefusalRecovery);
+  function refusalLabel(tool, scopedName) {
+    if (scopedName) return scopedName;
+    const raw = typeof tool?.name === 'string' ? tool.name.trim() : '';
+    return /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(raw) ? raw : 'a tool';
+  }
+  let next = 0, request, sid, active, cancellation, refusal = null, text = '';
   const rpc = (method, params) => ({ jsonrpc: '2.0', method, params, id: ++next });
   function init(send, method, params) {
     request = rpc(method, params);
@@ -28,7 +34,7 @@ module.exports = function acp(config, cli, versionString) {
   }
   function ready(emit) { emit({ type: 'ready', conversation: sid }); }
   return {
-    versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [config.executable || cli, 'acp'],
+    versionString: run.versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [config.executable || cli, 'acp'],
     start(send) {
       init(send, 'initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'wheelchair', version: '1' } });
     },
@@ -41,6 +47,7 @@ module.exports = function acp(config, cli, versionString) {
         const entry = approvals.get(permission);
         if (!entry || !turn || turn !== run.turn) throw Error('stale permission');
         approvals.delete(permission);
+        if (refusalRecovery && decision !== 'allow') refusal = { tool: refusalLabel(null, entry.name), declined: true };
         const outcome = decision === 'allow' ? { outcome: 'selected', optionId: entry.optionId } : { outcome: 'cancelled' };
         entry.submit = id;
         return { jsonrpc: '2.0', id: entry.id, result: { outcome } };
@@ -50,6 +57,7 @@ module.exports = function acp(config, cli, versionString) {
         return { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: sid } };
       }
       if (active) throw Error('session busy');
+      refusal = null;
       const packet = rpc('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text }] });
       active = { submit: id, id: packet.id };
       return packet;
@@ -77,6 +85,17 @@ module.exports = function acp(config, cli, versionString) {
             approvals.set(permission, entry);
             emit({ type: 'permission', turn: run.turn, permission });
             return;
+          }
+          if (method === 'session/request_permission' && refusalRecovery && active && params?.sessionId === sid) {
+            if (text) {
+              if (!run.turn) {
+                run.begin(emit);
+                run.receipt(emit, active.submit);
+              }
+              run.message(emit, text, true);
+              text = '';
+            }
+            refusal = { tool: refusalLabel(tool), declined: false };
           }
           send({ jsonrpc: '2.0', id, ...(method === 'session/request_permission'
             ? { result: { outcome: { outcome: 'cancelled' } } }
@@ -106,6 +125,7 @@ module.exports = function acp(config, cli, versionString) {
           text = '';
         }
         if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
+          if (refusal && update.content.text.trim()) refusal = null;
           text += update.content.text;
           if (text.length > 1048576) throw Error('oversized ACP response');
         }
@@ -151,7 +171,9 @@ module.exports = function acp(config, cli, versionString) {
       }
       if (!active || id !== active.id) return;
       const { submit } = active;
+      const promptRefusal = refusalRecovery ? refusal : null;
       active = null;
+      refusal = null;
       for (const entry of calls.values()) if (entry.submit) run.receipt(emit, entry.submit);
       approvals.clear();
       calls.clear();
@@ -165,9 +187,12 @@ module.exports = function acp(config, cli, versionString) {
         run.receipt(emit, submit);
       }
       const cancelled = result?.stopReason === 'cancelled';
-      if (cancellation && cancelled) run.receipt(emit, cancellation);
+      const requestedCancel = Boolean(cancellation && cancelled);
+      if (requestedCancel) run.receipt(emit, cancellation);
       run.message(emit, text);
-      run.end(emit, cancelled ? 'interrupted' : result?.stopReason === 'end_turn' ? 'completed' : 'failed');
+      const refusalEnded = Boolean(!error && promptRefusal && (result?.stopReason === 'end_turn' || (cancelled && !cancellation)));
+      const status = requestedCancel ? 'interrupted' : (!error && result?.stopReason === 'end_turn') || refusalEnded ? 'completed' : 'failed';
+      run.end(emit, status, refusalEnded ? { refusal: promptRefusal } : undefined);
       cancellation = null;
       text = '';
     },

@@ -22,6 +22,10 @@ function reserve(hub, thread, key) {
       || require('./live-restart').isSendNowBlocked(thread, target)) throw appError(409, 'This turn is no longer available to stop');
   if (target._native_stop?.key === key) return target._native_stop;
   require('./follow-through').interrupt(thread, target, 'stopped');
+  if (Array.isArray(target.queue) && target.queue.some(entry => ['native_refusal', 'native_empty_turn'].includes(entry.source) && !entry.submit_id && !entry._lead_input)) {
+    target.queue = target.queue.filter(entry => !(['native_refusal', 'native_empty_turn'].includes(entry.source) && !entry.submit_id && !entry._lead_input));
+    if (thread.queues) thread.queues[target.name] = target.queue;
+  }
   return target._native_stop = { id: randomUUID(), key, turn: target.active_completion_hold.turn_id };
 }
 

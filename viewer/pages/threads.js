@@ -130,7 +130,7 @@
     if (t.archived) top.appendChild(el('span', 'badge', 'archived'));
     li.appendChild(top);
     li.appendChild(el('div', 'sub', [
-      handoffText(t), stage, needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
+      handoffText(t), stage, t.round ? 'Round ' + t.round.n + (t.round.title ? ': ' + t.round.title : '') : '', needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
     ].filter(Boolean).join(' · ')));
     return li;
   }

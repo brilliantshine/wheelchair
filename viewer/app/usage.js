@@ -867,7 +867,7 @@ async function machineAccounts(hub, { fresh = false, onlyMachine = null } = {}) 
         const checked = connectors.list().filter(m => m.capabilities.versionCheck);
         const cliProblems = Object.fromEntries(checked.filter(m => cliProblem(m.cli)).map(m => [m.cli, cliProblem(m.cli)]));
         const cliWarnings = Object.fromEntries(checked.filter(m => m.usage?.showWarning && status[m.cli]?.warning).map(m => [m.cli, status[m.cli].warning]));
-        const harnesses = Object.fromEntries(Object.entries(PROVIDERS).map(([p, info]) => [p, { installed: Boolean(status[info.cli]?.installed), version: status[info.cli]?.version || null, recipe: status.recipes ? Boolean(status.recipes[p]) : null }]));
+        const harnesses = Object.fromEntries(Object.entries(PROVIDERS).map(([p, info]) => [p, { installed: Boolean(status[info.cli]?.installed), version: status[info.cli]?.version || null, recipe: status.recipes ? Boolean(status.recipes[p]) : null, managed: typeof status[info.cli]?.managed === 'boolean' ? status[info.cli].managed : null }]));
         return [name, { reachable: true, accounts, logins, problems, cliProblems, cliWarnings, harnesses, loginObservations, toolObservations, accountInventory, status }];
       } catch { return [name, { reachable: false, accounts: {}, problems: {}, cliProblems: {}, loginObservations: {}, toolObservations: {}, accountInventory: { complete: false, slots: [] } }]; }
     }));

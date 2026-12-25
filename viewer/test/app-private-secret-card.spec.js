@@ -85,7 +85,7 @@ test.describe('private_secret card and credential guarding', () => {
     });
   });
 
-  test('2 mobile thread renders blocked, expired, waiting request cards and handles copy/decline/talk without broker URLs', async ({ page }, testInfo) => {
+  test('2 mobile thread renders blocked, expired, waiting request cards and handles copy/decline/talk without broker URLs', { tag: '@firefox' }, async ({ page }, testInfo) => {
     const made = await ctx.make({ cli: 'claude' });
     const cards = [
       makePrivateCard('card-blocked', 'refused', {
@@ -215,7 +215,7 @@ test.describe('private_secret card and credential guarding', () => {
     expect(sentPresses.map((p) => p.body)).toEqual([{ action: 'decline' }, { action: 'talk' }]);
   });
 
-  test('3 supplied status card, existing post-exposure warning, and pre-send composer prevention are distinct', async ({ page }, testInfo) => {
+  test('3 supplied status card, existing post-exposure warning, and pre-send composer prevention are distinct', { tag: '@firefox' }, async ({ page }, testInfo) => {
     const made = await ctx.make({ cli: 'claude' });
     const t0 = Date.now();
     const tHuman = new Date(t0 - 2000).toISOString();

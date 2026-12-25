@@ -1,4 +1,5 @@
 'use strict';
+const { branchField } = require('./branch-name.js');
 
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
@@ -94,6 +95,52 @@ function sendConditionalChat(response, chatResponse) {
   return response.end(chatResponse.bodyBytes);
 }
 
+async function checkThread(hub, id, snapshot, { skipGuard = false } = {}) {
+  if (!skipGuard) await guard(hub, id);
+  await require('./follow-up-children.js').assertPublished(hub, snapshot);
+}
+
+async function reportBody(request) {
+  const chunks = []; let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size <= 256 * 1024) chunks.push(chunk);
+  }
+  if (size > 256 * 1024) throw appError(400, 'request body too large');
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw appError(400, 'body is not JSON'); }
+}
+
+function reportShape(body) {
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  const keys = (value, allowed) => Object.keys(value).every(k => allowed.includes(k));
+  if (!object(body) || !['base', 'note', 'chat'].includes(body.part)) return false;
+  if (body.part === 'note') return keys(body, ['part', 'note', 'retry']) && typeof body.note === 'string' && body.note.length <= 4000 && (body.retry === undefined || body.retry === true);
+  if (body.part === 'chat') return keys(body, ['part', 'thread']) && (body.thread === undefined || typeof body.thread === 'string');
+  return keys(body, ['part', 'thread', 'browser_errors', 'browser_errors_dropped', 'client']) && (body.thread === undefined || typeof body.thread === 'string') && Array.isArray(body.browser_errors) && body.browser_errors.length <= 30 && body.browser_errors.every(e => object(e) && keys(e, ['at', 'page', 'message', 'stack']) && ['at', 'page', 'message', 'stack'].every(k => typeof e[k] === 'string')) && Number.isSafeInteger(body.browser_errors_dropped) && body.browser_errors_dropped >= 0 && object(body.client) && keys(body.client, ['user_agent', 'width', 'height']) && typeof body.client.user_agent === 'string' && Number.isFinite(body.client.width) && Number.isFinite(body.client.height);
+}
+
+async function reportRoute(hub, request, response) {
+  let body;
+  try { body = await reportBody(request); }
+  catch { return send(response, 400, { error: 'invalid report request' }); }
+  if (!reportShape(body)) return send(response, 400, { error: 'invalid report request' });
+  if (body.part === 'chat' && !body.thread) return send(response, 422, { error: 'thread required' });
+  const thread = body.thread ? await hub.threadSnapshot(body.thread) : null;
+  if (thread) await checkThread(hub, body.thread, thread);
+  if (thread && (thread.assistant || thread.project_lead)) return send(response, 422, { error: 'thread cannot be reported' });
+  try {
+    const options = { hubTokens: await hub.reportTokens() };
+    const origin = request.headers.origin;
+    const report = require('./problem-report.js');
+    if (body.part === 'base') return send(response, 200, await report.baseReport(hub, { thread, browserErrors: body.browser_errors, browserErrorsDropped: body.browser_errors_dropped, client: body.client, origin }, options));
+    if (body.part === 'note') return send(response, 200, await report.noteReport(hub, { note: body.note, retry: body.retry, origin }, options));
+    return send(response, 200, await report.chatReport(hub, { thread, origin }, options));
+  } catch (error) {
+    return send(response, error.status === 502 ? 502 : 500, { error: error.status === 502 ? 'Could not read chat' : 'Could not prepare report' });
+  }
+}
+
 async function handle(hub, request, response, url, machineAuthenticated) {
   const suffix = url.pathname.slice('/wheelchair/api/'.length);
   const bits = suffix.split('/').filter(Boolean);
@@ -107,9 +154,9 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     const liveAttempt = specialRestart && restartBody && (Object.hasOwn(restartBody, 'expected_lead') || Object.hasOwn(restartBody, 'attempt_id'));
     const retiredRead = request.method === 'GET' && bits[2] !== 'memory' && snapshot.project_lead
       && ((snapshot.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, snapshot)).generation || await projectLead.deleted(hub, snapshot.project));
-    if (!retiredRead && !liveAttempt) await guard(hub, bits[1]);
-    await require('./follow-up-children.js').assertPublished(hub, snapshot);
+    await checkThread(hub, bits[1], snapshot, { skipGuard: retiredRead || liveAttempt });
   }
+  if (request.method === 'POST' && bits.length === 1 && bits[0] === 'reports') return reportRoute(hub, request, response);
   if (request.method === 'POST' && bits[0] === 'threads' && bits[1] && bits[2] === 'uploads' && bits.length === 3) return upload(hub, request, response, url, bits[1]);
   if (request.method === 'POST' && bits.length === 2 && bits[0] === 'threads' && bits[1] === 'import') {
     const limit = 10 * 1024 * 1024;
@@ -876,6 +923,11 @@ async function handleSettings(hub, request, response, url, bits, body) {
         if (!update || typeof update !== 'object' || Object.getPrototypeOf(update) !== Object.prototype || Object.keys(update).some(key => !['enabled', 'channel'].includes(key)) || (Object.hasOwn(update, 'enabled') && typeof update.enabled !== 'boolean') || (Object.hasOwn(update, 'channel') && !['main', 'release'].includes(update.channel))) throw appError(400, 'invalid auto_update');
         Object.assign(value.auto_update, update);
       }
+      if (body.agent_updates !== undefined) {
+        const update = body.agent_updates;
+        if (!update || typeof update !== 'object' || Object.getPrototypeOf(update) !== Object.prototype || Object.keys(update).some(key => key !== 'enabled') || (Object.hasOwn(update, 'enabled') && typeof update.enabled !== 'boolean')) throw appError(400, 'invalid agent_updates');
+        Object.assign(value.agent_updates, update);
+      }
       beforeAssistant = value.assistant;
       beforeProjectLeads = value.project_leads;
       if (body.lead_names !== undefined) {
@@ -979,7 +1031,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
       try { await require('./assistant.js').change(hub, value.assistant === 'on'); }
       catch (error) { if (!error.assistantStart) throw error; assistantError = error.message; }
     }
-    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), command_expiry_minutes: value.command_expiry_minutes, auto_update: value.auto_update, assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
+    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), command_expiry_minutes: value.command_expiry_minutes, auto_update: value.auto_update, agent_updates: value.agent_updates, assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
   }
   if (bits[1] === 'saved-dirs' && bits.length === 2 && request.method === 'POST') {
     const result = await addSavedDir(hub, body);
@@ -1122,6 +1174,18 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       return send(response, error.status, result);
     }
   }
+  if (bits[1] === 'round' && request.method === 'POST') {
+    try {
+      if (body.action !== 'start') throw appError(400, 'unsupported round action');
+      let thread;
+      try { thread = await threadsModule.threadBySession(hub, body.calling_session); }
+      catch (error) { if (error.status === 404) throw appError(403, 'only a thread lead may do that'); throw error; }
+      const machine = await hub.client.authenticatedMachine(request);
+      if (!machine || machine !== thread.machine) throw appError(403, 'thread machine authority required');
+      return send(response, 200, await require('./round-start.js').start(hub, thread.id, body.calling_session,
+        { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list }));
+    } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+  }
   if (bits[1] === 'board' && request.method === 'POST') {
     try {
       if (!['groups', 'place'].includes(body.action)) throw appError(400, 'unsupported board action');
@@ -1166,7 +1230,10 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 async function listThreads(hub, lean = true, options = {}) {
     const { POLLING_FACTS } = require('./polling.js');
     const publication = await require('./follow-up-children.js').snapshot(hub);
-    const rawVisible = (await visible(hub, lean ? await hub.pollingThreads() : await hub.allThreads())).filter(t => require('./follow-up-children.js').visible(publication, t));
+    const scanned = lean ? await hub.pollingThreads() : await hub.allThreads();
+    // The raw rows, before visibility filtering, so a caller in this request can reuse them instead of rescanning.
+    if (typeof options.onPollingThreads === 'function') options.onPollingThreads(scanned);
+    const rawVisible = (await visible(hub, scanned)).filter(t => require('./follow-up-children.js').visible(publication, t));
     const rawById = new Map(rawVisible.map((thread) => [thread.id, thread]));
     const allVisible = rawVisible.filter((thread) => !threadsModule.isUnlinkedPackageStub(thread, rawById));
     const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
@@ -1190,11 +1257,13 @@ async function listThreads(hub, lean = true, options = {}) {
       if (!current.provider && current.cli && current.sessions?.length) current = await hub.migrateListSnapshot(current);
       const slug = await discoverSlug(current, hub);
       if (slug) {
-        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree };
+        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree, round: current.round, branch: current.branch };
         const result = await require('./views.js').recordSlug(hub, candidate, slug, { returnRecord: true, lean });
         current = result.persisted ? result.record : { ...current, slug };
       }
-      const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current, { list: true }) : null;
+      const planStatus = !current.slug ? null
+        : options.currentStatus ? await options.currentStatus(current)
+        : await require('./views.js').currentStatus(hub, current, { list: true });
       return { ...thread, ...current, _planStatus: planStatus };
     }));
     const refreshed = all.filter(Boolean);
@@ -1222,6 +1291,14 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.project_lead_generation;
       delete thread.sourceGeneration;
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
+      const roundLabels = require('./rounds.js').labels(thread);
+      delete thread.rounds;
+      delete thread.round;
+      delete thread._round_start;
+      delete thread._round_choice;
+      delete thread._round_newest;
+      delete thread.next_round;
+      Object.assign(thread, roundLabels);
       delete thread._planStatus;
       delete thread._assistant_notices;
       for (const field of privateCompletionFields) delete thread[field];
@@ -1323,7 +1400,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         throw error;
       }))?.title ?? null : null,
     });
-    const base = { thread_id: id, project: thread.project };
+    const base = { thread_id: id, project: thread.project, ...branchField(thread) };
     const call = async (input) => {
       try { return await hub.client.tryCheckout(thread.machine, input); }
       catch (error) {
@@ -1455,6 +1532,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     }
     return send(response, 200, result);
   }
+  if (request.method === 'GET' && bits[2] === 'doc-link' && bits.length === 3) {
+    const paths = url.searchParams.getAll('path');
+    return send(response, 200, await require('./documents.js').resolveLink(hub, id, paths.length === 1 ? paths[0] : null));
+  }
   if (request.method === 'GET' && bits[2] === 'docs.zip' && bits.length === 3) {
     const thread = await hub.thread(id), documents = require('./documents.js'), remote = require('./remote-plan.js');
     if (!documents.validSlug(thread.slug)) throw appError(404, 'document not found');
@@ -1463,7 +1544,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (isRemote) {
       try { files = (await remote.call(hub, thread, 'list', { slug: thread.slug })).files; if (!Array.isArray(files)) throw new Error('invalid list'); }
       catch { throw appError(502, `Couldn't reach ${thread.machine}`); }
-      files = files.filter((file) => documents.FILES.includes(file));
+      files = documents.FILES.filter((file) => files.includes(file));
     } else files = await documents.list(thread, hub);
     const entries = [];
     for (const file of files) {
@@ -1481,11 +1562,19 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const file = url.searchParams.get('file');
     const thread = await hub.thread(id);
     const documents = require('./documents.js');
-    if (!documents.validSlug(thread.slug) || !documents.FILES.includes(file)) throw appError(404, 'document not found');
-    const remote = require('./remote-plan.js');
-    const content = await remote.isRemote(hub, thread) ? await remote.read(hub, thread, file) : thread.archived ? await hub.archivedDocument(id, file) : await documents.readLive(thread, file);
+    const slug = url.searchParams.get('slug');
+    let content;
+    if (slug && slug !== thread.slug) {
+      const round = documents.validSlug(slug) && require('./rounds.js').forSlug(thread, slug);
+      if (!round?.ended_at || !documents.FILES.includes(file)) throw appError(404, 'document not found');
+      content = await documents.readRound(hub, thread, slug, file);
+    } else {
+      if (!documents.validSlug(thread.slug) || !documents.FILES.includes(file)) throw appError(404, 'document not found');
+      const remote = require('./remote-plan.js');
+      content = await remote.isRemote(hub, thread) ? await remote.read(hub, thread, file) : thread.archived ? await hub.archivedDocument(id, file) : await documents.readLive(thread, file);
+    }
     if (url.searchParams.get('download') === '1') {
-      response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="${thread.slug}-${file}"`, 'cache-control': 'no-store' });
+      response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="${slug || thread.slug}-${file}"`, 'cache-control': 'no-store' });
       return response.end(content);
     }
     return send(response, 200, { content: content.toString('utf8') });

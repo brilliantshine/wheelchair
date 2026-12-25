@@ -3,6 +3,7 @@
 // Draft persistence in localStorage across navigation for New thread, Thread, and the
 // assistant pop-up composers.
 const { test, expect } = require('@playwright/test');
+const { api } = require('./helpers/app');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
 let ctx;
@@ -11,9 +12,7 @@ test.beforeEach(async ({ page }) => {
   await ctx.reset();
   ctx.machine.projects = { found: [{ name: 'alpha', path: '/home/fake/code/alpha' }] };
   await signIn(page, ctx);
-  await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', {
-    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ default_project_folder: '~/code' }),
-  }));
+  await api(ctx, '/settings/preferences', { method: 'PUT', body: { default_project_folder: '~/code' } });
 });
 test.afterAll(async () => { await ctx?.close(); });
 

@@ -608,6 +608,8 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
     assert.equal(options.redirect, 'error');
     if (calls.at(-1).body.kind === 'disposition')
       return Response.json({ ok: true, spooled: calls.at(-1).body.id === 'queued' });
+    if (calls.at(-1).body.name === 'wc-wrong-owner')
+      return Response.json({ error: 'only the current live recovery owner may read' }, { status: 403 });
     if (calls.at(-1).body.text === 'lost response') throw Error('offline');
     return Response.json({ id: 'posted', sessions: [{ name: 'helper', token: 'private', waiting_reason: 'obsolete' }, { name: 'builder', ...wait }],
       session: { name: 'builder', ...wait, token: 'private', pending_start: { brief: 'private' } } });
@@ -647,6 +649,40 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
     assert.deepEqual(result.session, { name: 'builder', ...wait });
     assert.match(result.delivery, /End your turn/);
   }
+  const { available } = require('../lib/native/tools');
+  for (const mode of ['lead', 'planning-lead-docs', 'sub-lead', 'build-integrator-docs', 'messaging', 'project-lead']) {
+    const names = available(mode).map(tool => tool.name);
+    assert.ok(names.includes('wheelchair_recovery_read'), mode);
+    assert.ok(names.includes('wheelchair_recovery_settle'), mode);
+    assert.ok(!names.includes('wheelchair_shell'), mode);
+  }
+  for (const mode of ['planning', 'planning-reader', 'read', 'assistant', 'verifier', 'worker', 'worker-write', 'build-worker', 'sandbox-worker']) {
+    assert.ok(!available(mode).some(tool => tool.name.startsWith('wheelchair_recovery_')), mode);
+  }
+  const owner = create({ agentTools: 'sub-lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'synthetic-token',
+  } }, journal, controller.signal);
+  const recovery = { name: 'wc-ended', item: 'item-1', revision: 'revision-1', disposition: 'escalation',
+    decision: 'card-1', reason: 'Task needs a decision' };
+  const beforeRecovery = calls.length;
+  await assert.rejects(owner('turn', 'invalid-owner', 'wheelchair_recovery_read',
+    { name: 'wc-ended', calling_session: 'wc-other' }), /invalid/);
+  await assert.rejects(owner('turn', 'no-card', 'wheelchair_recovery_settle',
+    { ...recovery, decision: '' }), /invalid/);
+  await assert.rejects(owner('turn', 'extra-context', 'wheelchair_recovery_settle',
+    { ...recovery, context: 'not a handoff' }), /invalid/);
+  assert.equal(calls.length, beforeRecovery);
+  await owner('turn', 'recovery-read', 'wheelchair_recovery_read', { name: 'wc-ended' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session',
+    body: { action: 'recovery-read', name: 'wc-ended' } });
+  const settleRecovery = () => owner('turn', 'recovery-settle', 'wheelchair_recovery_settle', recovery);
+  await settleRecovery();
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session',
+    body: { action: 'recovery-settle', ...recovery } });
+  await settleRecovery();
+  assert.equal(calls.length, beforeRecovery + 2);
+  assert.deepEqual(JSON.parse(await owner('turn', 'wrong-owner', 'wheelchair_recovery_read', { name: 'wc-wrong-owner' })),
+    { ok: false, status: 'refused', reason: 'only the current live recovery owner may read' });
   await run('turn', 'peers', 'wheelchair_leads', {});
   assert.deepEqual(calls.at(-1).body, { action: 'leads', all_projects: false });
   await run('turn', 'peers', 'wheelchair_leads', { all_projects: true });
@@ -1992,13 +2028,21 @@ test('native helpers see committed sources only in the enrolled lead repositorie
     assert.ok(streamProfile(helper));
     assert.equal(streamProfile({ ...helper, documentBinding: null }), false);
     assert.equal(streamProfile({ ...helper, role: 'worker' }), false);
-    assert.deepEqual(available(agentTools).map(t => t.name), [
-      ...available(role + '-docs').map(t => t.name), 'wheelchair_snapshot']);
+    const roleTools = [
+      'wheelchair_read_attachment', ...(role === 'mapper' ? ['wheelchair_lesson'] : []),
+      'wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_session_list',
+      'wheelchair_result', 'wheelchair_message'];
+    const authorTools = [...roleTools, 'wheelchair_read_document', 'wheelchair_document',
+      ...(role === 'designer' ? ['wheelchair_mockups'] : [])];
+    assert.deepEqual(available(role).map(t => t.name), roleTools);
+    assert.deepEqual(available(role + '-docs').map(t => t.name), authorTools);
+    assert.deepEqual(available(agentTools).map(t => t.name), [...authorTools, 'wheelchair_snapshot']);
     const call = create(helper, { identity: 'fixture' }, new AbortController().signal);
     await assert.rejects(call('turn', 'write', 'wheelchair_document', { file: 'docs/plans/other/'
       + (role === 'mapper' ? 'MAP.md' : 'artifacts/mockup-test.html'), base: 'a'.repeat(40),
       content: 'test', message: 'test' }), /invalid document arguments/);
     await assert.rejects(call('turn', 'start', 'wheelchair_session_start', {}), /tool unavailable/);
+    await assert.rejects(call('turn', 'recovery', 'wheelchair_recovery_read', { name: 'wc-ended' }), /tool unavailable/);
   }
   for (const override of [{ role: 'verifier' }, { roleFile: null }, { sandbox: 'workspace-write' },
     { buildBinding: 'unexpected' }, { sourceSnapshot: null }]) assert.equal(assigned({ ...config, ...override }), false);
@@ -2297,14 +2341,14 @@ test('a migrated lead and replacement builder recover only their own committed l
   const cwd = path.join(stateDir, 'project');
   fs.mkdirSync(cwd);
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' });
-  git('init', '-q', '-b', 'wc/example');
+  git('init', '-q', '-b', 'wc/abcdef123456');
   const plan = path.join(cwd, 'docs/plans/schedule');
   fs.mkdirSync(plan, { recursive: true });
   fs.writeFileSync(path.join(plan, 'IDEA.md'), 'Original idea');
   fs.writeFileSync(path.join(plan, 'PLAN.md'), '---\nslug: schedule\nstatus: verifying\n---\n');
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'Existing plan');
-  const lead = { name: 'lead', role: 'lead', thread_id: 'example', worktree: cwd, branch: 'wc/example',
+  const lead = { name: 'lead', role: 'lead', thread_id: 'abcdef123456', worktree: cwd, branch: 'wc/abcdef123456',
     native_project: cwd, transport: 'native', session_instance: 'one', native_plan: '@thread' };
   const child = { ...lead, name: 'child', role: 'sub-lead', session_instance: 'two',
     started_by: 'lead', started_by_instance: 'one' };
@@ -2317,7 +2361,7 @@ test('a migrated lead and replacement builder recover only their own committed l
   await assert.rejects(launchPlan(service, child), /create the plan/);
   git('checkout', '-qb', 'other');
   await assert.rejects(launchPlan(service, child, 'schedule'), /checkout changed/);
-  git('checkout', '-q', 'wc/example');
+  git('checkout', '-q', 'wc/abcdef123456');
   assert.equal(await launchPlan(service, child, 'schedule'), 'schedule');
   assert.equal(await launchPlan(service, lead, 'other'), 'schedule');
   assert.equal(await launchPlan(service, child), 'schedule');
@@ -2345,15 +2389,15 @@ test('legacy unconfirmed launches need matching instance and durable refusal evi
 test('coordinator shells require local enrollment, Bypass, correct role, owner and checkout', async () => {
   const cwd = makeTempSync('trusted-shell-');
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd });
-  git('init', '-q', '-b', 'wc/example');
+  git('init', '-q', '-b', 'wc/abcdef123456');
   git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
   const shell = require('../lib/native/shell');
   const { configured } = require('../lib/native/selection');
   const policy = { protocol: 1, projects: [cwd], coordinator_shell_projects: [cwd], children: true, builds: true };
   const options = configured(policy, {});
   assert.throws(() => configured({ ...policy, coordinator_shell_projects: ['/other'] }, {}));
-  const lead = { name: identity.name, thread_id: 'example', transport: 'native', role: 'lead', status: 'ready',
-    cli: 'agy', worktree: cwd, native_project: cwd, branch: 'wc/example', permission_mode: 'bypass', session_instance: identity.instance };
+  const lead = { name: identity.name, thread_id: 'abcdef123456', transport: 'native', role: 'lead', status: 'ready',
+    cli: 'agy', worktree: cwd, native_project: cwd, branch: 'wc/abcdef123456', permission_mode: 'bypass', session_instance: identity.instance };
   const owner = { restartProject: cwd, launch: identity };
   const service = { sessions: { [lead.name]: lead }, options, archiveFenced: () => false,
     nativeOwners: { owners: new Map([[lead.name, owner]]), matches: (s, t) => s === owner && t === lead } };
@@ -2366,7 +2410,7 @@ test('coordinator shells require local enrollment, Bypass, correct role, owner a
     comparison_build: { mode: 'comparison' }, native_plan: 'test' }), true);
   const replacement = { ...lead, role: 'sub-lead', comparison_instance: 'three', native_plan: 'test',
     comparison_build: { mode: 'comparison', run_id: 'run' },
-    comparison_capture_grant: { thread_id: 'example', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
+    comparison_capture_grant: { thread_id: 'abcdef123456', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
   assert.equal(shell.eligible(options, replacement), false);
   replacement.comparison_capture_sources = [{ name: 'wc-old', session_instance: 'old' }];
   assert.equal(shell.eligible(options, replacement), true);
@@ -2421,12 +2465,12 @@ test('dead package coordinator can reuse its own stopped lead checkout without l
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
   git('init', '-q', '-b', 'main', project);
   git('-C', project, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
-  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/example', worktree);
+  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/abcdef123456', worktree);
   const { select, stoppedLeadRestart } = require('../lib/native/selection');
   const adapter = require('../../connectors').machine('codex');
-  const input = { thread_id: 'example', role: 'lead', cli: 'codex', package_coordinator: true,
-    worktree, branch: 'wc/example', project_dir: project, required_native_protocol: 1 };
-  const old = { role: 'lead', thread_id: 'example', worktree, branch: input.branch, status: 'stopped' };
+  const input = { thread_id: 'abcdef123456', role: 'lead', cli: 'codex', package_coordinator: true,
+    worktree, branch: 'wc/abcdef123456', project_dir: project, required_native_protocol: 1 };
+  const old = { role: 'lead', thread_id: 'abcdef123456', worktree, branch: input.branch, status: 'stopped' };
   const service = { options: { nativePilotProject: [project, root] }, sessions: { old } };
   const launch = async change => {
     const body = { ...input, ...change };
@@ -2578,11 +2622,12 @@ test('stopThread signals a runner whose temp socket directory was deleted', { sk
 
 test('stopped native runner finalizes session status on pump and allows stoppedLeadRestart', async t => {
   const { root, config } = prepare('normal');
+  config.thread = 'abcdef123456';
   const project = path.join(root, 'project'), worktree = path.join(root, 'thread');
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
   git('init', '-q', '-b', 'main', project);
   git('-C', project, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
-  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/example', worktree);
+  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/abcdef123456', worktree);
   config.cwd = worktree;
   const service = new MachineService({ stateDir: root, nativePilotProject: [project] });
   const owners = service.nativeOwners;
@@ -2593,12 +2638,12 @@ test('stopped native runner finalizes session status on pump and allows stoppedL
     name: config.name, role: 'lead', cli: 'codex', thread_id: config.thread,
     session_instance: config.instance, pane_generation: config.generation,
     transport: 'native', native_project: project, status: 'ready', account: handle.account,
-    worktree, branch: 'wc/example',
+    worktree, branch: 'wc/abcdef123456',
   };
   const { stoppedLeadRestart } = require('../lib/native/selection');
   const restartInput = {
     thread_id: config.thread, role: 'lead', cli: 'codex', project_dir: project,
-    worktree, branch: 'wc/example', required_native_protocol: 1,
+    worktree, branch: 'wc/abcdef123456', required_native_protocol: 1,
   };
   assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), false);
   await until(() => owners.stop(config));
@@ -3031,4 +3076,908 @@ test('native wc.js parity tools cover git, board, package, private_tool, project
   assert.equal(service.liveNativeNames().has(config.name), true);
   await until(() => service.nativeOwners.stop(handle.launch));
   assert.equal(service.isAgentLive(session), false);
+});
+
+test('agy ACP runner classifies refusal streaks, reset, deny, interrupt, context gate, non-retried turns and replay', async t => {
+  const lead = require('../lib/native/lead');
+  const root = makeTempSync('native-agy-refusal-');
+  const bin = path.join(root, 'agy');
+  fs.writeFileSync(bin, `#!${process.execPath}
+const send = packet => console.log(JSON.stringify(packet));
+const pending = new Map();
+let reqId = 100;
+let activePrompt = null;
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 'agy-room' } });
+  if (msg.method === 'session/cancel' && activePrompt) {
+    const p = activePrompt;
+    activePrompt = null;
+    send({ id: p.id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  if (msg.id != null && pending.has(msg.id)) {
+    const entry = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (entry.finishAfterAnswer) {
+      activePrompt = null;
+      send({ id: entry.promptId, result: { stopReason: 'end_turn' } });
+    }
+    return;
+  }
+  if (msg.method !== 'session/prompt') return;
+  const text = msg.params.prompt[0].text;
+  activePrompt = { id: msg.id, text };
+  send({ method: 'session/update', params: { sessionId: 'agy-room', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'working' } } } });
+  if (text.includes('MODE:refuse') || text.includes('Read private handoff')) {
+    const pid = ++reqId;
+    pending.set(pid, { promptId: msg.id, finishAfterAnswer: true });
+    send({ id: pid, method: 'session/request_permission', params: { sessionId: 'agy-room', toolCall: { name: 'run_command', args: { command: 'echo secret' } }, options: [{ kind: 'allow_once', optionId: 'allow' }, { kind: 'reject_once', optionId: 'deny' }] } });
+    return;
+  }
+  if (text.includes('MODE:interrupt')) {
+    const pid = ++reqId;
+    pending.set(pid, { promptId: msg.id, finishAfterAnswer: false });
+    send({ id: pid, method: 'session/request_permission', params: { sessionId: 'agy-room', toolCall: { name: 'run_command' }, options: [{ kind: 'allow_once', optionId: 'allow' }] } });
+    return;
+  }
+  if (text.includes('MODE:deny')) {
+    const args = { Arguments: { to: 'wc-a', text: 'hi', asks: false }, ServerName: 'wheelchair', ToolName: 'wheelchair_message' };
+    const toolCall = { toolCallId: 'call-' + msg.id, name: 'call_mcp_tool', args, rawInput: args };
+    send({ method: 'session/update', params: { sessionId: 'agy-room', update: { ...toolCall, sessionUpdate: 'tool_call' } } });
+    const pid = ++reqId;
+    pending.set(pid, { promptId: msg.id, finishAfterAnswer: true });
+    send({ id: pid, method: 'session/request_permission', params: { sessionId: 'agy-room', toolCall, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+    return;
+  }
+  activePrompt = null;
+  send({ id: msg.id, result: { stopReason: 'end_turn' } });
+});
+`, { mode: 0o700 });
+
+  async function spawnAgy(name, extra = {}) {
+    const ownersDir = path.join(root, 'owners-' + name);
+    fs.mkdirSync(ownersDir, { recursive: true });
+    const cfg = {
+      version: 1, name, instance: 'inst-' + name, generation: 1,
+      thread: 'thr-agy', role: extra.role || 'lead', cli: 'agy', executable: bin,
+      account: 'default-gemini', versionString: '1.6.2', sandbox: 'read-only',
+      cwd: root, env: { PATH: process.env.PATH }, permissionMode: extra.permissionMode || 'bypass',
+      agentTools: extra.agentTools || 'messaging', ...extra,
+    };
+    const handle = launch(ownersDir, cfg);
+    t.after(async () => {
+      try { await call(handle, { op: 'stop' }); } catch {}
+    });
+    await until(async () => call(handle, { op: 'inspect' }).then(s => s.work === 'idle').catch(() => false));
+    const owners = { command: (l, c) => call(handle, c), saved: () => ({ process: 'running' }) };
+    return { handle, owners };
+  }
+
+  // 1. Two recoverable refusals, non-retried turns don't touch streak, third fails, clean turn resets, deny + interrupt + reconnect/replay
+  {
+    const { handle, owners } = await spawnAgy('wc-agy-streak', { agentTools: 'messaging', permissionMode: 'auto' });
+    async function runPrompt(id, text, extra = {}) {
+      await call(handle, { op: 'submit', id, text, ...extra });
+      await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+      const rec = await lead.receipt(owners, handle, id);
+      const turn = await call(handle, { op: 'turn', turn: rec.turn_id });
+      return { rec, turn, comp: lead.completion(handle, turn) };
+    }
+    const r1 = await runPrompt('p1', 'MODE:refuse');
+    assert.equal(r1.turn.status, 'completed');
+    assert.deepEqual(r1.turn.refusal, { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1 });
+    assert.equal(r1.comp.type, 'turn-ended');
+    assert.equal(r1.comp.native_refusal.outcome, 'recoverable');
+    assert.equal(r1.comp.native_refusal.attempt, 1);
+    assert.ok(r1.comp.native_refusal.tools.includes('wheelchair_message'));
+    assert.equal(r1.rec.completion.native_refusal.attempt, 1);
+
+    const r2 = await runPrompt('p2', 'MODE:refuse');
+    assert.equal(r2.turn.status, 'completed');
+    assert.equal(r2.turn.refusal.attempt, 2);
+
+    const rf = await runPrompt('pf', 'MODE:refuse', { follow: 'read-only' });
+    assert.equal(rf.turn.status, 'failed');
+    assert.equal(rf.turn.refusal.outcome, 'not_retried');
+    assert.match(rf.comp.error, /Antigravity ended the turn after refusing run_command\. This kind of turn is not retried automatically/);
+    assert.equal(rf.rec.completion.error, rf.comp.error);
+
+    const ri = await runPrompt('pi', 'MODE:refuse', { initialize: true });
+    assert.equal(ri.turn.status, 'failed');
+    assert.equal(ri.turn.refusal.outcome, 'not_retried');
+    assert.match(ri.comp.error, /not retried automatically/);
+
+    const r3 = await runPrompt('p3', 'MODE:refuse');
+    assert.equal(r3.turn.status, 'failed');
+    assert.deepEqual(r3.turn.refusal, { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 });
+    assert.equal(r3.comp.type, 'turn-failed');
+    assert.match(r3.comp.error, /Antigravity ended the turn after refusing run_command\. The automatic retry limit was reached/);
+    assert.equal(r3.rec.completion.error, r3.comp.error);
+
+    const clean = await runPrompt('p4', 'MODE:clean');
+    assert.equal(clean.turn.status, 'completed');
+    assert.equal(clean.turn.refusal, undefined);
+
+    await call(handle, { op: 'submit', id: 'p5', text: 'MODE:deny' });
+    const blocked = await until(async () => {
+      const state = await call(handle, { op: 'inspect' });
+      return state.work === 'blocked' && state;
+    });
+    await call(handle, { op: 'answer', id: 'ans-deny', turn: blocked.turn, permission: blocked.permissions[0], decision: 'deny' });
+    await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+    const r5rec = await lead.receipt(owners, handle, 'p5');
+    assert.equal(r5rec.completion.type, 'turn-ended');
+    assert.deepEqual(r5rec.completion.native_refusal, {
+      tool: 'wheelchair_message', declined: true, outcome: 'recoverable', attempt: 1, tools: handle.agyTools,
+    });
+
+    await call(handle, { op: 'submit', id: 'p6', text: 'MODE:interrupt' });
+    const active = await until(async () => {
+      const state = await call(handle, { op: 'inspect' });
+      return state.work === 'active' && state.turn && state;
+    });
+    await delay(40);
+    await call(handle, { op: 'interrupt', id: 'stop-1', turn: active.turn });
+    await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+    const r6rec = await lead.receipt(owners, handle, 'p6');
+    assert.equal(r6rec.completion.type, 'turn-ended');
+    assert.equal(r6rec.completion.interrupted, true);
+    assert.equal(r6rec.completion.native_refusal, undefined);
+
+    const r7 = await runPrompt('p7', 'MODE:refuse');
+    assert.equal(r7.turn.refusal.attempt, 1);
+
+    const reconnected = reconnect(path.join(root, 'owners-wc-agy-streak'), handle.launch);
+    const replayed = await call(reconnected, { op: 'replay', after: 0 });
+    const settledRows = replayed.events.filter(e => e.type === 'settled');
+    assert.equal(settledRows.find(e => e.turn === r3.turn.turn).refusal.outcome, 'limit_reached');
+    assert.equal(settledRows.find(e => e.turn === r7.turn.turn).refusal.attempt, 1);
+  }
+
+  // 2. Fresh launch starts at 0, saveReport skips missingReport during recovery, comparison verifier fails at once
+  {
+    const { handle, owners } = await spawnAgy('wc-agy-reviewer', { role: 'reviewer', agentTools: 'reviewer' });
+    await call(handle, { op: 'submit', id: 'rev1', text: 'MODE:refuse' });
+    await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+    const rec = await lead.receipt(owners, handle, 'rev1');
+    assert.equal(rec.completion.type, 'turn-ended');
+    assert.equal(rec.completion.native_refusal.outcome, 'recoverable');
+    assert.equal(rec.completion.native_refusal.attempt, 1);
+    assert.equal(rec.completion.error, undefined);
+
+    const cmp = await spawnAgy('wc-agy-verifier', { role: 'verifier', agentTools: 'verifier', buildBinding: 'bind-1' });
+    await call(cmp.handle, { op: 'submit', id: 'ver1', text: 'MODE:refuse' });
+    await until(async () => (await call(cmp.handle, { op: 'inspect' })).work === 'settled');
+    const vrec = await lead.receipt(cmp.owners, cmp.handle, 'ver1');
+    assert.equal(vrec.completion.type, 'turn-failed');
+    assert.equal(vrec.completion.native_refusal.outcome, 'not_retried');
+    assert.equal(vrec.completion.native_refusal.comparison_verifier, true);
+    assert.match(vrec.completion.error, /not retried automatically/);
+  }
+
+  // 3. Unconfirmed private handoff + refusal keeps handoff gate closed and names the refusal
+  {
+    const { handle, owners } = await spawnAgy('wc-agy-ctx', { agentTools: 'messaging' });
+    const large = 'MODE:refuse ' + 'x'.repeat(20000);
+    await call(handle, { op: 'submit', id: 'ctx1', text: large, context: true, initialize: true });
+    await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+    const rec = await lead.receipt(owners, handle, 'ctx1');
+    assert.equal(rec.completion.type, 'turn-failed');
+    assert.equal(rec.completion.native_context_failed, true);
+    assert.equal(rec.completion.native_refusal.outcome, 'context');
+    assert.match(rec.completion.error, /after refusing run_command before confirming the handoff/);
+    await assert.rejects(call(handle, { op: 'submit', id: 'ctx2', text: 'MODE:clean' }), /context acknowledgement pending/);
+  }
+});
+
+test('agy first-prompt steering names only admitted profile tools for immediate and delayed starts while Kimi is unchanged', async t => {
+  const root = makeTempSync('native-agy-steer-');
+  const fakeAcp = path.join(root, 'fake-acp');
+  fs.writeFileSync(fakeAcp, `#!${process.execPath}
+const fs = require('node:fs');
+const send = packet => console.log(JSON.stringify(packet));
+let client;
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') {
+    if (msg.params.mcpServers?.[0]) {
+      const [mod, cfg] = msg.params.mcpServers[0].args;
+      client = require(mod).connect(cfg);
+    }
+    return send({ id: msg.id, result: { sessionId: 's1' } });
+  }
+  if (msg.method !== 'session/prompt') return;
+  try {
+    let body = msg.params.prompt[0].text;
+    const m = body.match(/private handoff ([a-f0-9-]+)/);
+    if (m && client) {
+      body = '';
+      for (let page = 0; ; page++) {
+        const r = await client.execute('wheelchair_read_context', { id: m[1], page });
+        const part = JSON.parse(r.content[0].text);
+        body += part.text;
+        if (part.final) break;
+      }
+      await client.execute('wheelchair_ack_context', { id: m[1], marker: body.trim().split(' ').at(-1) });
+    }
+    fs.writeFileSync(process.env.PROMPT_LOG, body);
+    send({ method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  } catch (err) {
+    fs.writeFileSync(process.env.PROMPT_LOG + '.err', String(err?.stack || err));
+  }
+});
+`, { mode: 0o700 });
+
+  const lead = require('../lib/native/lead');
+  async function capturePrompt(cli, version, { role, agentTools, coordinatorShell = false, idleStart = false, planning = false }) {
+    const dir = makeTempSync('native-steer-case-');
+    const logFile = path.join(dir, 'prompt.txt');
+    const service = new MachineService({
+      stateDir: dir,
+      nativePilotProject: dir,
+      nativePilotBuilds: coordinatorShell,
+      nativeShellProjects: coordinatorShell ? [dir] : [],
+      nativePilotProviders: [cli],
+    });
+    const adapter = { ...require('../../connectors').machine(cli), resolveCli: () => fakeAcp };
+    service.cliStatus = () => ({ version });
+    service.launchEnv = () => [['WHEELCHAIR_MACHINE_ORIGIN', 'http://127.0.0.1:1'], ['PROMPT_LOG', logFile]];
+    const session = {
+      name: 'wc-steer-' + role, role, cli, account: 'acct', thread_id: 'abcdef123456', token: 'tok',
+      worktree: dir, branch: 'wc/abcdef123456', permission_mode: 'bypass',
+      session_instance: 'i-' + role, pane_generation: 1,
+      ...(planning ? { input_commit: 'a'.repeat(40) } : {}),
+      ...(idleStart ? { idle_start: true, restart_attempt: 'r1' } : {}),
+    };
+    const input = {
+      role, brief: 'do task', project_dir: dir,
+      ...(planning ? { attempt_id: 'plan-1' } : {}),
+      ...(idleStart ? { idle_start: true } : {}),
+    };
+    const promptPath = path.join(dir, 'prompts', session.name + '.md');
+    fs.mkdirSync(path.dirname(promptPath), { recursive: true });
+    fs.writeFileSync(promptPath, 'Role instructions.');
+    t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
+    await lead.start(service, session, input, adapter, promptPath, 'Role instructions.', agentTools);
+    if (idleStart) {
+      const handle = service.nativeOwners.owners.get(session.name);
+      await service.succession(session.name, { action: 'activate', attempt_id: 'r1', thread_id: session.thread_id });
+      const status = await lead.status(service.nativeOwners, handle);
+      await lead.submit(service.nativeOwners, handle, { ...status, id: 'init-1', text: 'do task', intent: 'ordinary', kind: 'initialize' });
+    }
+    await until(async () => fs.existsSync(logFile));
+    return fs.readFileSync(logFile, 'utf8');
+  }
+
+  const planningPrompt = await capturePrompt('agy', '1.6.2', { role: 'sub-lead', agentTools: 'planning', planning: true });
+  assert.match(planningPrompt, /Antigravity built-in shell/);
+  assert.match(planningPrompt, /wheelchair_snapshot/);
+  assert.match(planningPrompt, /wheelchair_planning_result/);
+  assert.doesNotMatch(planningPrompt, /wheelchair_shell/);
+  assert.doesNotMatch(planningPrompt, /wheelchair_edit/);
+
+  const leadNoShell = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: false });
+  assert.match(leadNoShell, /Antigravity built-in shell/);
+  assert.doesNotMatch(leadNoShell, /wheelchair_shell/);
+
+  const leadShell = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true });
+  assert.match(leadShell, /wheelchair_shell and wheelchair_shell_wait/);
+
+  const delayedLead = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true, idleStart: true });
+  assert.match(delayedLead, /Antigravity built-in shell/);
+  assert.match(delayedLead, /wheelchair_shell and wheelchair_shell_wait/);
+
+  const { available } = require('../lib/native/tools');
+  const sandboxWorker = lead.agyToolSteering(available('sandbox-worker').map(tool => tool.name));
+  assert.match(sandboxWorker, /wheelchair_edit/);
+  assert.match(sandboxWorker, /wheelchair_check/);
+  assert.match(sandboxWorker, /wheelchair_build_result/);
+  assert.doesNotMatch(sandboxWorker, /wheelchair_shell/);
+
+  const sandboxVerifier = lead.agyToolSteering(available('sandbox-verifier').map(tool => tool.name));
+  assert.match(sandboxVerifier, /wheelchair_check/);
+  assert.doesNotMatch(sandboxVerifier, /wheelchair_edit|wheelchair_shell/);
+
+  const kimiPrompt = await capturePrompt('kimi', '2.10.1', { role: 'lead', agentTools: 'lead', coordinatorShell: false });
+  assert.match(kimiPrompt, /Kimi Code built-in shell/);
+  assert.doesNotMatch(kimiPrompt, /Antigravity/);
+});
+
+test('protocol marks zero-output completed turns with emptyOutput and completion surfaces native_empty_output, native_missing_report, and Kimi refusal label', () => {
+  const { Runtime } = require('../lib/native/protocol');
+  const { Journal } = require('../lib/native/journal');
+  const lead = require('../lib/native/lead');
+  const dir = makeTempSync('native-empty-proto-');
+  const launch = { version: 1, name: 'wc-empty-1', instance: 'inst-e', generation: 1 };
+  const journal = new Journal(dir, launch);
+  const adapter = { capabilities: ['submit'], versionString: '1.0', encode: c => c };
+  const runtime = new Runtime(journal, adapter, () => {});
+  runtime.observe({ type: 'ready', conversation: 'conv-e' });
+
+  // 1. Completed turn with no message emits emptyOutput: true
+  runtime.command({ op: 'submit', id: 's-empty', text: 'hi' });
+  runtime.observe({ type: 'started', turn: 't-empty' });
+  runtime.observe({ type: 'receipt', submit: 's-empty', turn: 't-empty', outcome: 'accepted' });
+  runtime.observe({ type: 'settled', turn: 't-empty', status: 'completed' });
+  const emptyRow = runtime.command({ op: 'turn', turn: 't-empty' });
+  assert.equal(emptyRow.emptyOutput, true);
+  const handle = { launch, thread: 'th-e', account: 'acct', cli: 'kimi' };
+  const emptyComp = lead.completion(handle, emptyRow);
+  assert.equal(emptyComp.type, 'turn-ended');
+  assert.equal(emptyComp.native_empty_output, true);
+
+  // 2. Completed turn with non-empty message does not emit emptyOutput
+  runtime.command({ op: 'submit', id: 's-ok', text: 'hi2' });
+  runtime.observe({ type: 'started', turn: 't-ok' });
+  runtime.observe({ type: 'receipt', submit: 's-ok', turn: 't-ok', outcome: 'accepted' });
+  runtime.observe({ type: 'message', turn: 't-ok', item: 'm-1', digest: require('node:crypto').createHash('sha256').update('hello').digest('hex') });
+  runtime.observe({ type: 'settled', turn: 't-ok', status: 'completed' });
+  const okRow = runtime.command({ op: 'turn', turn: 't-ok' });
+  assert.equal(okRow.emptyOutput, undefined);
+  assert.equal(lead.completion(handle, okRow).native_empty_output, undefined);
+
+  // 3. missingReport surfaces native_missing_report and Kimi refusal uses Kimi Code display name
+  const missComp = lead.completion(handle, { seq: 99, turn: 't-miss', status: 'failed', missingReport: true, at: new Date().toISOString() });
+  assert.equal(missComp.type, 'turn-failed');
+  assert.equal(missComp.native_missing_report, true);
+  assert.match(missComp.error, /No verified final answer/);
+  const kimiRefusal = lead.completion(handle, {
+    seq: 100, turn: 't-ref', status: 'failed', at: new Date().toISOString(),
+    refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
+  });
+  assert.match(kimiRefusal.error, /^Kimi Code ended the turn after refusing run_command/);
+});
+
+test('standalone lead-started non-Codex verifier receives sandbox-verifier and wheelchair_check when sandbox is configured', async t => {
+  if (process.platform !== 'linux') return;
+  const bwrap = fs.existsSync('/home/collin/.local/lib/wheelchair/bubblewrap-0.12.0/bwrap')
+    ? '/home/collin/.local/lib/wheelchair/bubblewrap-0.12.0/bwrap'
+    : fs.existsSync('/usr/bin/bwrap') ? '/usr/bin/bwrap' : null;
+  if (!bwrap) return;
+  const root = makeTempSync('native-standalone-ver-');
+  const repo = path.join(root, 'repo');
+  const wt = path.join(root, 'wt');
+  const stateDir = path.join(root, 'state');
+  fs.mkdirSync(repo, { recursive: true });
+  fs.mkdirSync(stateDir, { recursive: true });
+  const git = (cwd, ...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git(repo, 'init', '-b', 'main');
+  git(repo, 'config', 'user.email', 'test@example.com');
+  git(repo, 'config', 'user.name', 'Test');
+  fs.writeFileSync(path.join(repo, 'hello.txt'), 'world\n');
+  git(repo, 'add', 'hello.txt');
+  git(repo, 'commit', '-m', 'init');
+  const head = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'worktree', 'add', '--detach', wt, head);
+
+  const fakeAcp = path.join(root, 'fake-acp');
+  const promptLog = path.join(root, 'prompt.txt');
+  fs.writeFileSync(fakeAcp, `#!${process.execPath}
+const fs = require('node:fs');
+const send = packet => console.log(JSON.stringify(packet));
+let client;
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') {
+    const [mod, cfg] = msg.params.mcpServers[0].args;
+    client = require(mod).connect(cfg);
+    return send({ id: msg.id, result: { sessionId: 's-sv' } });
+  }
+  if (msg.method !== 'session/prompt') return;
+  fs.writeFileSync(${JSON.stringify(promptLog)}, msg.params.prompt[0].text);
+  send({ method: 'session/update', params: { sessionId: 's-sv', update: { sessionUpdate: 'tool_call', toolCallId: 'tc1' } } });
+  const check = await client.execute('wheelchair_check', { command: 'cat hello.txt' });
+  const out = JSON.parse(check.content[0].text);
+  send({ method: 'session/update', params: { sessionId: 's-sv', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'VERDICT: PASS ' + out.output.trim() } } } });
+  send({ id: msg.id, result: { stopReason: 'end_turn' } });
+});
+`, { mode: 0o700 });
+
+  const lead = require('../lib/native/lead');
+  const service = new MachineService({
+    stateDir,
+    nativePilotProject: repo,
+    nativePilotChildren: true,
+    nativePilotBuilds: true,
+    nativePilotProviders: ['agy'],
+    nativePilotSandbox: bwrap,
+  });
+  const adapter = { ...require('../../connectors').machine('agy'), resolveCli: () => fakeAcp };
+  service.cliStatus = () => ({ version: '1.6.2' });
+  service.launchEnv = () => [['WHEELCHAIR_MACHINE_ORIGIN', 'http://127.0.0.1:1']];
+  const session = {
+    name: 'wc-sv-verifier', role: 'verifier', cli: 'agy', account: 'default-gemini', thread_id: 'sv', token: 'tok',
+    worktree: wt, created_worktree: true, branch: 'wc/sv', permission_mode: 'bypass',
+    session_instance: 'i-sv', pane_generation: 1,
+  };
+  const promptPath = path.join(stateDir, 'prompts', session.name + '.md');
+  fs.mkdirSync(path.dirname(promptPath), { recursive: true });
+  fs.writeFileSync(promptPath, 'Verify the worktree.');
+  t.after(() => until(() => service.nativeOwners.stopThread('sv')));
+  await lead.start(service, session, { role: 'verifier', brief: 'check hello.txt', project_dir: repo }, adapter, promptPath, 'Verify the worktree.', 'verifier');
+  const handle = service.nativeOwners.owners.get(session.name);
+  assert.ok(handle.agyTools.includes('wheelchair_check'));
+  await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+  const rec = await lead.receipt(service.nativeOwners, handle, 'role-i-sv');
+  assert.equal(rec.completion.type, 'turn-ended');
+  assert.equal(rec.completion['last-assistant-message'], 'VERDICT: PASS world');
+  assert.match(fs.readFileSync(promptLog, 'utf8'), /wheelchair_check/);
+});
+
+
+test('steer acceptance is returned once after journaling and never after settlement', t => {
+  const journal = new Journal(makeTempSync('native-steer-receipt-'), identity);
+  t.after(() => journal.close());
+  const runtime = new Runtime(journal, { capabilities: ['steer'], encode: x => x }, () => {});
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  runtime.observe({ type: 'started', turn: 'turn-one' });
+  runtime.command({ op: 'steer', id: 'first', turn: 'turn-one', text: 'hello' });
+  const event = { type: 'receipt', submit: 'first', turn: 'turn-one', outcome: 'accepted' };
+  assert.deepEqual(runtime.observe(event), { accepted: 'steer', turn: 'turn-one' });
+  assert.equal(journal.receipts.get('first').outcome, 'accepted');
+  assert.equal(runtime.observe(event), undefined);
+  runtime.command({ op: 'steer', id: 'late', turn: 'turn-one', text: 'later' });
+  runtime.observe({ type: 'settled', turn: 'turn-one', status: 'completed' });
+  assert.equal(runtime.observe({ ...event, submit: 'late' }), undefined);
+  assert.equal(journal.receipts.get('late').outcome, 'accepted');
+});
+
+test('reply-due follows disposition text, call start order, turn boundaries and the nudge limit', async t => {
+  const journal = new Journal(makeTempSync('native-reply-due-'), identity);
+  t.after(() => journal.close());
+  let release;
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    if (body.action === 'history') await new Promise(resolve => { release = resolve; });
+    return Response.json(body.kind === 'disposition' ? { ok: true } : { sessions: [], events: [] });
+  });
+  const create = require('../lib/native/tools').create;
+  const run = create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal, null, null, true);
+  const record = { id: 'request', proof: 'private-proof', outcome: 'answered', reply: 'the answer' };
+  let id = 0;
+  const disposition = turn => run(turn, 'd' + ++id, 'wheelchair_disposition', record);
+  const list = turn => run(turn, 'l' + ++id, 'wheelchair_session_list', {});
+  const has = value => (value.match(/\[wc:reply-due\]/g) || []).length;
+  const inFlight = run('t1', 'history', 'wheelchair_session_history', {});
+  await disposition('t1');
+  release();
+  assert.equal(has(await inFlight), 0);
+  for (let n = 0; n < 3; n++) assert.equal(has(await list('t1')), 1);
+  assert.equal(has(await list('t1')), 0);
+  run.text('t2', 'Already wrote the\n  answer here.');
+  await disposition('t2');
+  assert.equal(has(await list('t2')), 0);
+  await disposition('t3');
+  run.text('t3', 'Here is the answer.');
+  assert.equal(has(await list('t3')), 0);
+  await disposition('t4');
+  run.settled('t4');
+  assert.equal(has(await list('t5')), 0);
+  run.steered('t6');
+  for (let n = 0; n < 3; n++) assert.equal(has(await list('t6')), 1);
+  assert.equal(has(await list('t6')), 0);
+  run.steered('t7');
+  run.text('t7', 'Answer');
+  assert.equal(has(await list('t7')), 0);
+  for (const [turn, blank] of [['t8', '\n\n'], ['t9', '   ']]) {
+    run.steered(turn);
+    run.text(turn, blank);
+    assert.equal(has(await list(turn)), 1);
+  }
+  const inactive = create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal, null, null, false);
+  inactive.steered('off');
+  await inactive('off', 'off-d', 'wheelchair_disposition', record);
+  assert.equal(has(await inactive('off', 'off-l', 'wheelchair_session_list', {})), 0);
+});
+
+test('text-reporting adapter signals one reminder for an accepted steer and none for a late receipt', async t => {
+  const journal = new Journal(makeTempSync('native-reply-steer-'), identity);
+  t.after(() => journal.close());
+  t.mock.method(global, 'fetch', async () => Response.json({ sessions: [] }));
+  const tool = require('../lib/native/tools').create({ agentTools: 'lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok',
+  } }, journal, new AbortController().signal, null, null, true);
+  const adapter = { reportsText: true, capabilities: ['steer'], encode: value => value,
+    receive(frame, send, emit, agentTool) {
+      if (frame.text !== undefined) agentTool.text(frame.turn, frame.text);
+      else emit(frame);
+    } };
+  const runtime = new Runtime(journal, adapter, () => {});
+  const observe = event => {
+    const result = runtime.observe(event);
+    if (result?.accepted === 'steer') tool.steered(result.turn);
+    if (event.type === 'settled') tool.settled(event.turn);
+    return result;
+  };
+  const receive = frame => adapter.receive(frame, () => {}, observe, tool);
+  receive({ type: 'ready', conversation: 'fixture' });
+  receive({ type: 'started', turn: 'turn' });
+  runtime.command({ op: 'steer', id: 'steer', turn: 'turn', text: 'hello' });
+  const accepted = { type: 'receipt', submit: 'steer', turn: 'turn', outcome: 'accepted' };
+  receive(accepted);
+  receive(accepted);
+  const list = id => tool('turn', id, 'wheelchair_session_list', {});
+  assert.equal((await list('one')).match(/\[wc:reply-due\]/g).length, 1);
+  assert.equal((await list('two')).match(/\[wc:reply-due\]/g).length, 1);
+  receive({ turn: 'turn', text: 'Here is the answer' });
+  assert.doesNotMatch(await list('three'), /\[wc:reply-due\]/);
+  runtime.command({ op: 'steer', id: 'late', turn: 'turn', text: 'later' });
+  receive({ type: 'settled', turn: 'turn', status: 'completed' });
+  receive({ ...accepted, submit: 'late' });
+  assert.doesNotMatch(await tool('next', 'four', 'wheelchair_session_list', {}), /\[wc:reply-due\]/);
+});
+
+test('reply-due bounds text by bytes and preserves structured tool results', () => {
+  const due = require('../lib/native/reply-due').create(true);
+  due.text('turn', 'old answer' + 'é'.repeat(40000));
+  const start = due.start('turn');
+  due.answered('turn', start.state, 'old answer');
+  due.steered('turn');
+  const reminders = due.start('turn').reminders;
+  assert.equal(reminders.length, 2);
+  const original = { content: [{ type: 'image', data: 'fixture' }] };
+  const value = due.append(original, reminders);
+  assert.equal(value.content.length, 3);
+  assert.equal(original.content.length, 1);
+  assert.equal(value.content[1].type, 'text');
+  due.settled('turn');
+  due.answered('turn', start.state, 'late answer');
+  assert.equal(due.start('turn').reminders.length, 0);
+});
+
+test('a condensed reply answers the steer before it and not a later one', () => {
+  const due = require('../lib/native/reply-due').create(true);
+  due.steered('turn');
+  due.text('turn', 'Shortened answer', true);
+  const current = due.start('turn');
+  assert.equal(current.reminders.length, 0);
+  due.answered('turn', current.state, 'The words as first written');
+  assert.equal(due.start('turn').reminders.length, 0);
+  due.steered('turn');
+  assert.equal(due.start('turn').reminders.length, 1);
+  due.answered('turn', current.state, 'Only recorded');
+  assert.equal(due.start('turn').reminders.length, 2);
+});
+
+test('parallel large dynamic tool replies queue across stdin backpressure instead of faulting the runner', async t => {
+  const http = require('node:http');
+  const root = makeTempSync('native-stdin-backpressure-');
+  const crypto = require('node:crypto');
+  const payloads = { '/fixture/img-1.png': Buffer.alloc(220 * 1024, 0x41), '/fixture/img-2.png': Buffer.alloc(260 * 1024, 0x42) };
+  const log = path.join(root, 'sends');
+  const release = path.join(root, 'release');
+  const received = path.join(root, 'received');
+  const preload = path.join(root, 'preload.js');
+  // Queued replies never reach stdin.write, and the forked runner has an empty environment.
+  fs.writeFileSync(preload, `
+const cp = require('node:child_process');
+const spawn = cp.spawn;
+let stdin;
+cp.spawn = (...args) => { const child = spawn(...args); stdin = child.stdin; return child; };
+const connectors = require(${JSON.stringify(path.resolve(__dirname, '../../connectors'))});
+const machine = connectors.machine;
+connectors.machine = cli => {
+  const original = machine(cli);
+  if (cli !== 'codex') return original;
+  return { ...original, native: Object.assign((...args) => {
+    const adapter = original.native(...args);
+    const receive = adapter.receive;
+    adapter.receive = (frame, send, ...rest) => receive(frame, packet => {
+      let threw = true;
+      try { const result = send(packet); threw = false; return result; }
+      finally { if (packet.id === 101 || packet.id === 102) require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify({ id: packet.id, drain: stdin.writableNeedDrain, threw }) + '\\n'); }
+    }, ...rest);
+    return adapter;
+  }, original.native) };
+};`);
+  const cp = require('node:child_process');
+  const fork = cp.fork;
+  const runnerPath = require.resolve('../lib/native/runner');
+  const ownersPath = require.resolve('../lib/native/owners');
+  const oldRunner = require.cache[runnerPath], oldOwners = require.cache[ownersPath];
+  let NativeOwners;
+  try {
+    cp.fork = (file, args, options) => fork(file, args, { ...options, execArgv: ['--require', preload] });
+    delete require.cache[runnerPath];
+    delete require.cache[ownersPath];
+    ({ NativeOwners } = require('../lib/native/owners'));
+  } finally {
+    cp.fork = fork;
+    if (oldRunner) require.cache[runnerPath] = oldRunner; else delete require.cache[runnerPath];
+    if (oldOwners) require.cache[ownersPath] = oldOwners; else delete require.cache[ownersPath];
+  }
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      const { path: imagePath } = JSON.parse(body);
+      res.end(JSON.stringify({ kind: 'image', mime_type: 'image/png', data: payloads[imagePath].toString('base64') }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  fs.writeFileSync(path.join(root, 'codex'), `#!${process.execPath}
+const send = event => console.log(JSON.stringify(event));
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const replies = {};
+let got = 0, turns = 0;
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const frame = JSON.parse(line);
+  if (frame.method === 'initialize') return send({ id: frame.id, result: {} });
+  if (frame.method === 'thread/start') return send({ id: frame.id, result: { thread: { id: 'thread-1' }, model: 'test-model' } });
+  if (frame.method === 'turn/start') {
+    turns++;
+    if (turns > 1) {
+      send({ id: frame.id, result: { turn: { id: 'turn-2' } } });
+      send({ method: 'turn/started', params: { threadId: 'thread-1', turn: { id: 'turn-2' } } });
+      return send({ method: 'turn/completed', params: { threadId: 'thread-1', turn: { id: 'turn-2', status: 'completed' } } });
+    }
+    process.stdin.pause();
+    const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); process.stdin.resume(); } }, 10);
+    send({ id: frame.id, result: { turn: { id: 'turn-1' } } });
+    send({ method: 'turn/started', params: { threadId: 'thread-1', turn: { id: 'turn-1' } } });
+    for (const n of [1, 2]) {
+      send({ id: 100 + n, method: 'item/tool/call', params: {
+        threadId: 'thread-1', turnId: 'turn-1', callId: 'call-' + n,
+        tool: 'wheelchair_read_attachment', arguments: { path: '/fixture/img-' + n + '.png' },
+      } });
+    }
+    return;
+  }
+  if ((frame.id === 101 || frame.id === 102) && frame.result) {
+    const bytes = Buffer.from(frame.result.contentItems[1].imageUrl.split(',')[1], 'base64');
+    replies[frame.id] = { length: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+    fs.writeFileSync(${JSON.stringify(received)}, JSON.stringify(replies));
+    if (++got === 2) {
+      send({ method: 'turn/completed', params: { threadId: 'thread-1', turn: { id: 'turn-1', status: 'completed' } } });
+    }
+  }
+});`, { mode: 0o755 });
+  const config = {
+    ...identity, thread: 'example', cwd: root, cli: 'codex',
+    env: { PATH: root, WHEELCHAIR_MACHINE_ORIGIN: origin, WHEELCHAIR_SESSION_TOKEN: 'tok' },
+    model: 'test-model', versionString: '0.178.0', sandbox: 'read-only', agentTools: 'lead',
+  };
+  const service = new (require('../service').MachineService)({ stateDir: root });
+  const owners = new NativeOwners(service);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const status = await owners.start(config);
+  assert.equal(status.work, 'idle');
+  await owners.command(config, { op: 'submit', id: 'two-images', text: 'read both images' });
+  const sends = await until(() => {
+    if (!fs.existsSync(log)) return false;
+    const lines = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+    return lines.length >= 2 && lines;
+  });
+  assert.deepEqual(sends.map(x => x.id).sort(), [101, 102]);
+  assert.ok(sends.every(x => x.drain === true && x.threw === false));
+  assert.equal(fs.existsSync(received), false);
+  fs.writeFileSync(release, 'go');
+  const settled = await until(async () => {
+    const turn = await owners.command(config, { op: 'turn', turn: 'turn-1' });
+    return turn?.type === 'settled' && turn;
+  });
+  assert.equal(settled.status, 'completed');
+  const actual = JSON.parse(fs.readFileSync(received, 'utf8'));
+  for (const n of [1, 2]) {
+    const bytes = payloads['/fixture/img-' + n + '.png'];
+    assert.deepEqual(actual[100 + n], { length: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') });
+  }
+  await owners.command(config, { op: 'submit', id: 'second', text: 'continue' });
+  const second = await until(async () => {
+    const turn = await owners.command(config, { op: 'turn', turn: 'turn-2' });
+    return turn?.type === 'settled' && turn;
+  });
+  assert.equal(second.status, 'completed');
+  const saved = owners.saved(owners.owner(config));
+  assert.equal(saved.events.filter(e => e.type === 'launched').length, 1);
+  assert.equal(saved.events.some(e => e.type === 'fault'), false);
+});
+
+test('native lead retains document, shell and restart access across a branch rename', async () => {
+  const root = makeTempSync('native-named-branch-');
+  const id = 'abcdef123456', initial = `wc/${id}`, named = `wc/readable/${id}`;
+  const cp = require('node:child_process');
+  const git = (cwd, ...args) => cp.execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const docs = require('../lib/native/documents');
+  const selection = require('../lib/native/selection');
+  const shell = require('../lib/native/shell');
+  const digest = require('../lib/native/journal').digest;
+  const run = async (cmd, args, opts) => {
+    try { return { ok: true, stdout: cp.execFileSync(cmd, args, { ...opts, encoding: 'utf8' }) }; }
+    catch { return { ok: false, stdout: '' }; }
+  };
+  const author = () => ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.org'];
+  for (const multi of [false, true]) {
+    const dir = path.join(root, multi ? 'multi' : 'single');
+    fs.mkdirSync(dir);
+    const project = path.join(dir, 'source'), worktree = path.join(dir, 'work');
+    git(dir, 'init', '-q', '-b', 'main', project);
+    git(project, ...author(), 'commit', '-qm', 'initial', '--allow-empty');
+    if (multi) fs.mkdirSync(worktree);
+    const cwd = multi ? path.join(worktree, 'main') : worktree;
+    git(project, 'worktree', 'add', '-q', '-b', initial, cwd);
+    const members = [{ alias: 'main', path: project }];
+    const group = { id: 'group', primary: 'main', repos: members };
+    const session = { name: 'lead', role: 'lead', thread_id: id, session_instance: 'one', status: 'ready',
+      cli: 'agy', transport: 'native', permission_mode: 'bypass', native_project: project,
+      native_plan: '@thread', worktree, branch: initial,
+      ...(multi ? { multi_repo: group, primary_worktree: cwd, repos: { main: { path: project, worktree: cwd, branch: initial } } } : {}) };
+    const options = { nativePilotProject: [project], nativePilotProviders: ['agy'], nativePilotDocuments: '@thread', nativePilotChildren: true,
+      nativePilotPlanning: true, nativePilotBuilds: true, nativePilotMembers: members, nativeShellProjects: [project] };
+    const owner = { thread: id, role: 'lead', launch: { name: 'lead' }, restartProject: project };
+    const owners = { owners: new Map([['lead', owner]]), matches: (o, s) => o === owner && s === session };
+    const service = { stateDir: dir, options, sessions: { lead: session }, nativeOwners: owners, archiveFenced: () => false };
+    owner.documentBinding = docs.binding(session);
+    const oldBinding = digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
+      session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
+    assert.equal(owner.documentBinding, oldBinding);
+    const input = { ...session, project_dir: project };
+    if (multi) {
+      owner.restartWorkspace = selection.workspace(input);
+      assert.equal(owner.restartWorkspace, digest([group.id, group.primary, members.map(r => [r.alias, r.path]), worktree, initial]));
+    }
+    const write = async (file, content) => docs.document(service, session, { file, content,
+      base: git(cwd, 'rev-parse', 'HEAD'), message: 'Save document' }, run, author);
+    await write('docs/plans/test/IDEA.md', 'Before rename');
+    if (!multi) {
+      assert.equal((await shell.authorize(service, session)).cwd, cwd);
+      assert.equal(cp.execFileSync('sh', ['-c', 'printf before'], { cwd, encoding: 'utf8' }), 'before');
+    }
+    if (!multi) {
+      const assignment = path.join(dir, 'native-plans', digest([project, id]) + '.json');
+      const saved = JSON.parse(fs.readFileSync(assignment, 'utf8'));
+      assert.equal(saved.checkout, digest([worktree, initial, session.primary_worktree, session.multi_repo]));
+      await write('docs/plans/test/PLAN.md', 'slug: test\n');
+    }
+    git(cwd, 'branch', '-m', named);
+    session.branch = input.branch = named;
+    if (multi) session.repos.main.branch = named;
+    assert.equal(docs.binding(session), oldBinding);
+    await write('docs/plans/test/PLAN.md', multi ? 'After rename' : 'slug: test\nAfter rename');
+    if (!multi) {
+      const legacy = { ...session, status: 'stopped', transport: 'legacy' };
+      const resumeService = { ...service, stateDir: path.join(dir, 'resume'), sessions: { lead: session, legacy } };
+      assert.equal(await docs.launchPlan(resumeService, session, 'test'), 'test');
+      const saved = JSON.parse(fs.readFileSync(path.join(resumeService.stateDir, 'native-plans', digest([project, id]) + '.json'), 'utf8'));
+      assert.equal(saved.checkout, digest([worktree, initial, session.primary_worktree, session.multi_repo]));
+    }
+    if (multi) {
+      assert.equal(selection.workspace(input), owner.restartWorkspace);
+      assert.doesNotThrow(() => selection.checkRestart(service, input));
+    } else {
+      assert.equal((await shell.authorize(service, session)).cwd, cwd);
+      assert.equal(cp.execFileSync('sh', ['-c', 'printf after'], { cwd, encoding: 'utf8' }), 'after');
+      session.status = 'stopped';
+      assert.equal(await selection.stoppedLeadRestart(service, input, input), true);
+      const wrong = { ...input, branch: 'wc/readable/123456abcdef' };
+      git(cwd, 'branch', '-m', wrong.branch);
+      session.branch = wrong.branch;
+      assert.equal(await selection.stoppedLeadRestart(service, wrong, wrong), false);
+      git(cwd, 'branch', '-m', named);
+      session.branch = named;
+      session.status = 'ready';
+      git(cwd, 'checkout', '-qb', 'other');
+      await assert.rejects(write('docs/plans/test/PLAN.md', 'Wrong checkout'), /checkout changed/);
+      await assert.rejects(shell.authorize(service, session), /unavailable/);
+      session.branch = 'wc/readable/123456abcdef';
+      assert.equal(shell.eligible(options, session), false);
+    }
+  }
+});
+
+test('released plan permits a new round document', async () => {
+  const root = makeTempSync('native-named-branch-');
+  const id = 'abcdef123456', initial = `wc/${id}`, named = `wc/readable/${id}`;
+  const cp = require('node:child_process');
+  const git = (cwd, ...args) => cp.execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const docs = require('../lib/native/documents');
+  const selection = require('../lib/native/selection');
+  const shell = require('../lib/native/shell');
+  const digest = require('../lib/native/journal').digest;
+  const run = async (cmd, args, opts) => {
+    try { return { ok: true, stdout: cp.execFileSync(cmd, args, { ...opts, encoding: 'utf8' }) }; }
+    catch { return { ok: false, stdout: '' }; }
+  };
+  const author = () => ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.org'];
+  for (const multi of [false, true]) {
+    const dir = path.join(root, multi ? 'multi' : 'single');
+    fs.mkdirSync(dir);
+    const project = path.join(dir, 'source'), worktree = path.join(dir, 'work');
+    git(dir, 'init', '-q', '-b', 'main', project);
+    git(project, ...author(), 'commit', '-qm', 'initial', '--allow-empty');
+    if (multi) fs.mkdirSync(worktree);
+    const cwd = multi ? path.join(worktree, 'main') : worktree;
+    git(project, 'worktree', 'add', '-q', '-b', initial, cwd);
+    const members = [{ alias: 'main', path: project }];
+    const group = { id: 'group', primary: 'main', repos: members };
+    const session = { name: 'lead', role: 'lead', thread_id: id, session_instance: 'one', status: 'ready',
+      cli: 'agy', transport: 'native', permission_mode: 'bypass', native_project: project,
+      native_plan: '@thread', worktree, branch: initial,
+      ...(multi ? { multi_repo: group, primary_worktree: cwd, repos: { main: { path: project, worktree: cwd, branch: initial } } } : {}) };
+    const options = { nativePilotProject: [project], nativePilotProviders: ['agy'], nativePilotDocuments: '@thread', nativePilotChildren: true,
+      nativePilotPlanning: true, nativePilotBuilds: true, nativePilotMembers: members, nativeShellProjects: [project] };
+    const owner = { thread: id, role: 'lead', launch: { name: 'lead' }, restartProject: project };
+    const owners = { owners: new Map([['lead', owner]]), matches: (o, s) => o === owner && s === session };
+    const service = { stateDir: dir, options, sessions: { lead: session }, nativeOwners: owners, archiveFenced: () => false };
+    owner.documentBinding = docs.binding(session);
+    const oldBinding = digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
+      session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
+    assert.equal(owner.documentBinding, oldBinding);
+    const input = { ...session, project_dir: project };
+    if (multi) {
+      owner.restartWorkspace = selection.workspace(input);
+      assert.equal(owner.restartWorkspace, digest([group.id, group.primary, members.map(r => [r.alias, r.path]), worktree, initial]));
+    }
+    const write = async (file, content) => docs.document(service, session, { file, content,
+      base: git(cwd, 'rev-parse', 'HEAD'), message: 'Save document' }, run, author);
+    if (!multi) {
+      session.native_plan = 'one';
+      owner.documentBinding = docs.binding(session);
+      await write('docs/plans/one/IDEA.md', 'Round one');
+      await docs.release(service, session, { slug: 'one', operation: 'op', n: 1 });
+      await assert.rejects(write('docs/plans/one/IDEA.md', 'Old'), /finished round/);
+      await write('docs/plans/two/IDEA.md', 'Round two');
+      await write('docs/plans/two/PLAN.md', 'Plan two');
+      const helper = { ...session, name: 'helper', role: 'mapper', started_by: 'lead', started_by_instance: session.session_instance };
+      assert.equal(await docs.launchPlan(service, helper), 'two');
+      return;
+    }
+  }
+});
+
+test('thread document scope follows the lead, not helpers or fixed plans', async t => {
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }));
+  const args = { file: 'docs/plans/two/IDEA.md', base: '1'.repeat(40), content: 'idea', message: 'Add idea' };
+  for (const [role, thread, accepted] of [['lead', true, true], ['lead', false, false], ['mapper', true, false]]) {
+    const journal = new Journal(makeTempSync('document-thread-'), identity);
+    t.after(() => journal.close());
+    const run = require('../lib/native/tools').create({ agentTools: role + '-docs', role, documentPlan: 'one', documentThread: thread, env: {
+      WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'test',
+    } }, journal, new AbortController().signal);
+    if (accepted) await run('turn', 'one', 'wheelchair_document', args);
+    else await assert.rejects(run('turn', 'one', 'wheelchair_document', args));
+  }
+  assert.equal(fetch.mock.calls.length, 1);
+});
+
+
+test('lead round tool posts its exact start request', async t => {
+  const tools = require('../lib/native/tools');
+  for (const mode of ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs']) {
+    assert.ok(tools.available(mode).some(tool => tool.name === 'wheelchair_round'));
+    assert.ok(!tools.available(mode, undefined, true).some(tool => tool.name === 'wheelchair_round'));
+  }
+  assert.ok(!tools.available('mapper-docs').some(tool => tool.name === 'wheelchair_round'));
+  const disposition = tools.available('lead').find(tool => tool.name === 'wheelchair_disposition');
+  assert.ok(disposition.inputSchema.properties.consent.enum.includes('round'));
+  const journal = new Journal(makeTempSync('round-tool-'), identity);
+  t.after(() => journal.close());
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }));
+  const run = tools.create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'test' } }, journal, new AbortController().signal);
+  const args = { record: 'record', proof: 'proof', title: 'Next', work: 'plan', list: 'list' };
+  await run('turn', 'call', 'wheelchair_round', args);
+  assert.equal(fetch.mock.calls[0].arguments[0], 'http://localhost/v1/agent/round');
+  assert.deepEqual(JSON.parse(fetch.mock.calls[0].arguments[1].body), { action: 'start', ...args });
+  // A refusal names its reason, and the same command goes out again afterwards.
+  const reason = 'a git operation is still running; the start is saved, run the same command again';
+  fetch.mock.mockImplementation(async () => Response.json({ error: reason, refused: true }, { status: 409 }));
+  assert.deepEqual(JSON.parse(await run('turn', 'refused', 'wheelchair_round', args)), { ok: false, status: 'refused', reason });
+  fetch.mock.mockImplementation(async () => Response.json({ round: 2 }));
+  assert.deepEqual(JSON.parse(await run('turn', 'again', 'wheelchair_round', args)), { round: 2 });
+  assert.equal(fetch.mock.calls.length, 3);
+});
+
+test('lead document instructions describe the round slug lifetime', () => {
+  const spec = require('../lib/native/tools').available('lead-docs').find(t => t.name === 'wheelchair_document');
+  assert.match(spec.description, /until this round of work ends; a new round needs a new slug/);
+  assert.match(fs.readFileSync(require.resolve('../lib/native/lead'), 'utf8'), /until this round of work ends; a new round needs a new slug/);
 });

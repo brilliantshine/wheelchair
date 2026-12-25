@@ -422,12 +422,13 @@ assert 'codex install migrates the legacy pin into split storage' grep -Fxq 'gpt
 
 names=(spine plan adopt plan-review implement verify graph diagram-sensitivity)
 files=(spine planning adopt plan-review implementation verification graphs sensitivity)
-for i in "${!names[@]}"; do
-  name=${names[$i]} protocol=${files[$i]}
-  for origin in current other quoted spaced spaced_quoted mid_line relative short_relative tilde foreign different; do
-    case_name="wrapper_${i}_${origin}"
-    new_case "$case_name"
-    mkdir -p "${claude[$case_name]}/skills/$name" "${codex[$case_name]}/prompts"
+for origin in current other quoted spaced spaced_quoted mid_line relative short_relative tilde foreign different; do
+  case_name="wrapper_${origin}"
+  new_case "$case_name"
+  mkdir -p "${codex[$case_name]}/prompts"
+  for i in "${!names[@]}"; do
+    name=${names[$i]} protocol=${files[$i]}
+    mkdir -p "${claude[$case_name]}/skills/$name"
     case $origin in
       current) text="Read $repo/protocol/$protocol.md and follow it exactly for: \$ARGUMENTS" ;;
       other) text="Read /elsewhere/protocol/$protocol.md" ;;
@@ -443,13 +444,15 @@ for i in "${!names[@]}"; do
     esac
     printf '%s\n' "$text" > "${claude[$case_name]}/skills/$name/SKILL.md"
     printf '%s\n' "$text" > "${codex[$case_name]}/prompts/$name.md"
-    run_case "$case_name"
-    if [[ $origin == current || $origin == other || $origin == quoted || $origin == spaced || $origin == spaced_quoted ]]; then
-      assert "$name $origin wrappers removed" no_retired_wrappers "${claude[$case_name]}" "${codex[$case_name]}"
-    else
-      assert "$name $origin wrappers kept" bash -c '[[ -f $1 && -f $2 ]]' _ "${claude[$case_name]}/skills/$name/SKILL.md" "${codex[$case_name]}/prompts/$name.md"
-    fi
   done
+  run_case "$case_name"
+  if [[ $origin == current || $origin == other || $origin == quoted || $origin == spaced || $origin == spaced_quoted ]]; then
+    assert "all $origin wrappers removed" no_retired_wrappers "${claude[$case_name]}" "${codex[$case_name]}"
+  else
+    for name in "${names[@]}"; do
+      assert "$name $origin wrappers kept" bash -c '[[ -f $1 && -f $2 ]]' _ "${claude[$case_name]}/skills/$name/SKILL.md" "${codex[$case_name]}/prompts/$name.md"
+    done
+  fi
 done
 new_case wrapper_links
 mkdir -p "${claude[wrapper_links]}/skills" "${codex[wrapper_links]}/prompts"
@@ -881,4 +884,4 @@ fi
 printf 'RESULT %d passed, %d failed\n' "$passes" "$failures"
 (( failures == 0 ))
 
-bash "$repo/install/test/bootstrap-test.sh"
+bash "$repo/test-support/run-suite.sh" "$repo/install/test/bootstrap-test.sh"

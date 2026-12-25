@@ -4,29 +4,36 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Threads
 
+- [How do I talk to a thread instead of typing?](threads.md#how-do-i-talk-to-a-thread-instead-of-typing)
+- [Can replies be read aloud?](threads.md#can-replies-be-read-aloud)
 - [What is a thread?](threads.md#what-is-a-thread)
-- [Can I take control of a native agent?](threads.md#can-i-take-control-of-a-native-agent)
+- [Can I take control of a native agent?](threads.md#can-i-take-control-of-a-native-agent) Includes when busy leads can answer.
 - [Where do built screen comparisons appear?](threads.md#where-do-built-screen-comparisons-appear)
 - [How do I read older messages in a long thread?](threads.md#how-do-i-read-older-messages-in-a-long-thread) Includes browser Find scope.
 - [How do I search a thread's history?](threads.md#how-do-i-search-a-threads-history) Covers mobile and desktop openers, search scope and opening results.
-- [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing)
+- [What happens when I type a long message?](threads.md#what-happens-when-i-type-a-long-message) Covers how far the message box grows.
+- [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing) Includes automatic Antigravity refused-tool recovery and failure reporting.
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
-- [What does Send now do?](threads.md#what-does-send-now-do) Covers active-turn delivery, Typing pauses, and retained uncertain messages.
+- [What does Send now do?](threads.md#what-does-send-now-do) Covers when busy leads answer, how to stop a lead instead, Typing pauses, and retained uncertain messages.
 - [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers delivery status, Typing pauses, safe resumption and Retry delivery.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, terminal takeover, attachment draft recovery during a restart, and settlement-gated Take back.
 - [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-screen card, the queue-stalled watchdog, the Codex model picker and waiting for lead delivery evidence.
+- [What happens to messages when a helper stops?](threads.md#what-happens-to-messages-when-a-helper-stops) Covers send refusals, private queue recovery, the status in Agents and when the thread asks you to act.
 - [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers own-paste Enter delivery, automatic Enter-only recovery, Antigravity feedback survey auto-skip, terminal takeover holds, alert dismissal, stopped agents, and transcript recovery across all four providers.
+- [How do I report a problem?](threads.md#how-do-i-report-a-problem) Includes filtering, preview and saving.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [Can I keep talking while the plan is being drafted?](threads.md#can-i-keep-talking-while-the-plan-is-being-drafted) Covers corrections, restarts, and why building still waits for you.
-- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Find Group in the thread header’s ⋯ menu, open Files on a phone, and open mockups from Files.
+- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Find Group and Stop in the thread header’s ⋯ menu, open Files on a phone, and open mockups from Files.
 - [How do I show priority groups, see where working threads and stubs appear, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
+- [How do I open a plan document from chat?](threads.md#how-do-i-open-a-plan-document-from-chat)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Covers delivery holds after restart and how to confirm Archive, read cleanup status, and find preserved work.
+- [Can I keep going in the same thread after a merge?](threads.md#can-i-keep-going-in-the-same-thread-after-a-merge) Covers rounds, saved work and earlier documents.
 - [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request) Covers the one follow-up chance and when chat requests need card approval.
 - [How does Wheelchair finish and recover Codex turns?](threads.md#how-does-wheelchair-finish-and-recover-codex-turns) Covers Stop notifications, ordinary usage-limit recovery, and waiting messages.
 
@@ -40,16 +47,18 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Review and verification
 
-- [How is a plan reviewed?](review-and-verification.md#how-is-a-plan-reviewed) Includes the eight-round limit, change-scoped re-reviews, and moving to build at the cap.
+- [How is a plan reviewed?](review-and-verification.md#how-is-a-plan-reviewed) Includes the eight-review-round limit per round of work, change-scoped re-reviews, and moving to build at the cap.
 - [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean) Includes assigned and integrated build checks under Skip.
 - [Does a docs or prompt fix run the full test suite again?](review-and-verification.md#does-a-docs-or-prompt-fix-run-the-full-test-suite-again) Covers reusing a passing run and the checks before pushing.
 - [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
 - [What happens if a verifier report is missing?](review-and-verification.md#what-happens-if-a-verifier-report-is-missing)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
 - [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification) Includes skipping or withdrawing reopened post-verification.
+- [How do I audit a project's test suite or set up test caching?](review-and-verification.md#how-do-i-audit-a-projects-test-suite-or-set-up-test-caching) Covers the static audit scanner, repo-law test hygiene, and reusable `wheelchair-tests.json` caching.
 
 ## Cards and decisions
 
+- [What happens when spoken replies reach a card?](cards.md#what-happens-when-spoken-replies-reach-a-card)
 - [What kinds of cards will I see?](cards.md#what-kinds-of-cards-will-i-see)
 - [How do I answer a question?](cards.md#how-do-i-answer-a-question)
 - [How do I get back to a decision?](cards.md#how-do-i-get-back-to-a-decision)
@@ -58,9 +67,12 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What are sudo reach and permit cards?](cards.md#what-are-sudo-reach-and-permit-cards)
 - [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line) Includes keeping newer progress visible after an earlier merge.
 - [Can I see which build tasks are done?](cards.md#can-i-see-which-build-tasks-are-done) Includes how to read In progress.
+- [Can I see what verification found?](cards.md#can-i-see-what-verification-found)
 - [What do done check and merged cards tell me?](cards.md#what-do-done-check-and-merged-cards-tell-me)
 
 ## Agents and models
+
+- [How do I use a new model?](agents-and-models.md#how-do-i-use-a-new-model) Covers program updates and provider model choices.
 
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes assistant and project lead popups and delivery-settlement waits.
@@ -78,6 +90,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Personal assistant and project lead
 
+- [How do I talk to the assistant or project lead in the pop-up?](assistant-and-project-lead.md#how-do-i-talk-to-the-assistant-or-project-lead-in-the-pop-up)
 - [How do I turn them on?](assistant-and-project-lead.md#how-do-i-turn-them-on)
 - [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead) Includes the mobile and desktop launcher.
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
@@ -86,11 +99,11 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [When does the assistant consult a project lead?](assistant-and-project-lead.md#when-does-the-assistant-consult-a-project-lead)
 - [What happens when a card press from the assistant is queued?](assistant-and-project-lead.md#what-happens-when-a-card-press-from-the-assistant-is-queued)
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new) Covers the selected conversation’s unread dot.
-- [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
+- [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do) Includes the quick thread read for busy threads.
 - [How do I see which threads a project lead follows, and what is Resume chat?](assistant-and-project-lead.md#how-do-i-see-which-threads-a-project-lead-follows-and-what-is-resume-chat)
 - [How do I schedule work for a project lead?](assistant-and-project-lead.md#how-do-i-schedule-work-for-a-project-lead) Includes editing, cancellation, missed and unconfirmed runs.
 - [How do I hand a thread to the project lead, and how do I stop it?](assistant-and-project-lead.md#how-do-i-hand-a-thread-to-the-project-lead-and-how-do-i-stop-it)
-- [What will and won't a project lead do on a handed-off thread?](assistant-and-project-lead.md#what-will-and-wont-a-project-lead-do-on-a-handed-off-thread)
+- [What will and won't a project lead do on a handed-off thread?](assistant-and-project-lead.md#what-will-and-wont-a-project-lead-do-on-a-handed-off-thread) Includes escalation cards it posts in project chat.
 - [Can a project lead start its own research helpers?](assistant-and-project-lead.md#can-a-project-lead-start-its-own-research-helpers)
 - [What does a project lead remember, and how can I correct it?](assistant-and-project-lead.md#what-does-a-project-lead-remember-and-how-can-i-correct-it)
 - [Can I send files to a project lead or ask it to pass them on?](assistant-and-project-lead.md#can-i-send-files-to-a-project-lead-or-ask-it-to-pass-them-on)
@@ -146,7 +159,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically) Includes how held needs are resolved.
 - [What does the app wait for on GitHub?](pull-requests.md#what-does-the-app-wait-for-on-github)
 - [What happens when a project has several pull requests?](pull-requests.md#what-happens-when-a-project-has-several-pull-requests)
-- [What if I find a problem after done?](pull-requests.md#what-if-i-find-a-problem-after-done) Covers how to approve an in-place fix or a follow-up.
+- [What if I find a problem after done?](pull-requests.md#what-if-i-find-a-problem-after-done) Covers in-place fixes, another round and follow-ups.
 
 ## Handoffs
 
@@ -165,7 +178,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I bring an aside back to the thread?](asides-diagrams-mockups.md#how-do-i-bring-an-aside-back-to-the-thread)
 - [When will I see a diagram?](asides-diagrams-mockups.md#when-will-i-see-a-diagram)
 - [How do I compare a built screen with its mockup?](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup)
-- [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
+- [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures) Covers the image popup for attached and sent images, and full-size diagrams.
 - [Can I see a screen before it is built?](asides-diagrams-mockups.md#can-i-see-a-screen-before-it-is-built)
 - [How do I get back to the mockups?](asides-diagrams-mockups.md#how-do-i-get-back-to-the-mockups) Covers the Mockups popup: Open full size, zoom and pan, spot comments, Files downloads.
 - [How do I see what a mockup update changed?](asides-diagrams-mockups.md#how-do-i-see-what-a-mockup-update-changed) Covers designer replies, the full current set, version history and mockup approval.
@@ -189,9 +202,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I use a Mac?](machines.md#can-i-use-a-mac)
 - [Can I use Windows?](machines.md#can-i-use-windows)
 - [Can agents use Windows apps and project tools?](machines.md#can-agents-use-windows-apps-and-project-tools)
+- [What happens to a reusable Unity editor?](machines.md#what-happens-to-a-reusable-unity-editor)
 - [Can agents use Docker Desktop on Windows?](machines.md#can-agents-use-docker-desktop-on-windows)
 
 ## Settings and appearance
+
+- [How do agent program updates work?](settings.md#how-do-agent-program-updates-work) Covers the switch and update statuses.
+- [What do the Voice settings do?](settings.md#what-do-the-voice-settings-do)
 
 - [How long does a Run a command card wait before expiring?](settings.md#how-long-does-a-run-a-command-card-wait-before-expiring)
 - [Can I choose the default verification level?](settings.md#can-i-choose-the-default-verification-level)

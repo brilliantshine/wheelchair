@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, close, setup } = require('./helpers/app.js');
+const { api, sharedSetup, setup: setupIsolated, close: closeIsolated } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 const { makeDir } = require('./helpers/server.js');
 const { Hub } = require('../app/hub.js');
 const { emptyThread } = require('../app/threads.js');
@@ -394,8 +395,8 @@ test('6. start/stop refused during a plain and a delegated follow-update turn', 
 });
 
 test('7. list/stop of a researcher; stop of a non-researcher refused', async (t) => {
-  const c = await setup();
-  t.after(() => close(c));
+  const c = await setupIsolated({ machine: { identityRoles: ['researcher'] } });
+  t.after(() => closeIsolated(c));
   const plId = await createProjectLead(c);
   const { hub } = await makeHubFromSetup(c);
   t.after(() => hub.close());
@@ -601,8 +602,8 @@ test('10. ordinary thread researcher delivery unchanged', async (t) => {
 });
 
 test('11. stopping the project lead stops its researchers', async (t) => {
-  const c = await setup();
-  t.after(() => close(c));
+  const c = await setupIsolated({ machine: { identityRoles: ['researcher'] } });
+  t.after(() => closeIsolated(c));
   const plId = await createProjectLead(c);
   const { hub } = await makeHubFromSetup(c);
   t.after(() => hub.close());

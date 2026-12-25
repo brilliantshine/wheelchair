@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const { publicThread } = require('./branch-name.js');
 const {
   assembleChatFromDeps,
   gatherDependencies,
@@ -40,6 +41,7 @@ function serializeChatJson(body) {
   const hidden = (value) => value?.source === 'consultation' || internalEntry(value);
   const owners = new WeakMap();
   return JSON.stringify(body, function (key, value) {
+    if (value && typeof value === 'object') value = publicThread(value);
     const owner = (value && typeof value === 'object' && value.follow_publication) ? value : owners.get(this);
     if (value && typeof value === 'object' && owner) owners.set(value, owner);
     if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || hidden(value)) return undefined;
@@ -274,6 +276,10 @@ function createChatCache(options) {
 // unarchived thread carries that warning.
 const machineStateOf = (hub, thread) => (thread.archived ? undefined : hub.machineReachability?.(thread.machine));
 
+function planDiscoveryPending(hub, thread) {
+  return !thread.slug && !thread.target_pr && require('./remote-plan.js').isRemote(hub, thread);
+}
+
 function canReadDelegation(hub, isSpecial) {
   return !isSpecial && typeof hub?.threadSnapshot === 'function' && typeof hub?.allThreads === 'function';
 }
@@ -308,11 +314,13 @@ function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } 
   };
 }
 
-async function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex) {
+// `options.pollingThreads`: polling rows the caller already scanned in this request; the delegation lookup uses
+// them instead of scanning every thread again.
+async function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex, options = {}) {
   const now = typeof hub.now === 'function' ? hub.now() : Date.now();
   if (deps.expiresAt !== null && deps.expiresAt !== undefined && now >= deps.expiresAt) return false;
   if (thread.assistant && (!noticeIndex?.isReady() || noticeIndex.version !== deps.noticeVersion)) return false;
-  if (canReadDelegation(hub, deps.isSpecial) && (await require('./project-delegation.js').cacheKeyForTarget(hub, id)) !== deps.delegationKey) return false;
+  if (canReadDelegation(hub, deps.isSpecial) && (await require('./project-delegation.js').cacheKeyForTarget(hub, id, { threads: options.pollingThreads })) !== deps.delegationKey) return false;
   if (Boolean(hub.runningHandoffOps?.has(id)) !== deps.runningHandoffOp) return false;
   if ((hub.uploadsInFlight?.get(id) || 0) !== deps.uploadsInFlight) return false;
   if (JSON.stringify(hub.handoffStatus?.get(id) ?? null) !== deps.handoffStatusJson) return false;
@@ -353,7 +361,7 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   const parent = thread.parent
     ? await (hub.readSnapshot ? hub.readSnapshot(thread.parent, { locked: false }) : hub.threadSnapshot(thread.parent)).catch(() => null)
     : null;
-  if (parentPrKey(parent) !== entry.deps.parentPrKey) {
+  if (parentPrKey(parent, thread) !== entry.deps.parentPrKey) {
     return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent } };
   }
   const settingsStore = require('./settings.js');
@@ -419,6 +427,11 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   return { valid: true, thread };
 }
 
+/** The cache key for one chat representation: thread id, normalized compact query (if any) and encoding. */
+function chatCacheKey(id, compact, encoding) {
+  return id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
+}
+
 /**
  * Compute a conditional chat response (`304` or `200` with strong ETag and exact JSON bytes).
  * Falls back to a non-304 `200` response whenever cache or notice index is unavailable/unseeded.
@@ -436,7 +449,7 @@ async function conditionalChat(hub, id, {
 } = {}) {
   const remotePlan = require('./remote-plan.js');
   const searching = compact?.mode === 'search';
-  const cacheKey = id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
+  const cacheKey = chatCacheKey(id, compact, encoding);
   const representation = encoding === 'gzip' ? { encoding } : {};
   const sequence = compact && cache ? cache.revisions.begin() : 0;
   let startToken = cache && !searching ? cache.beginRead(cacheKey) : null;
@@ -452,7 +465,10 @@ async function conditionalChat(hub, id, {
         dueWorkRan = true;
         const stillValidAfterDueWork = cache.isTokenCurrent(cacheKey, startToken)
           && cache.entries.get(cacheKey) === cached
-          && await isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
+          && await isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex)
+          && await planDiscoveryPending(hub, check.thread) === cached.deps.planDiscoveryPending
+          && cache.isTokenCurrent(cacheKey, startToken)
+          && cache.entries.get(cacheKey) === cached;
         if (stillValidAfterDueWork) {
           if (etagMatches(ifNoneMatch, cached.etag)) {
             return { status: 304, etag: cached.etag, cacheHit: true, ...representation, ...(includeThread ? { thread: check.thread } : {}) };
@@ -502,6 +518,8 @@ async function conditionalChat(hub, id, {
       delete result.thread.project_lead_generation;
     }
     delete result.thread.sourceGeneration;
+    const discoveryPending = !searching && await planDiscoveryPending(hub, thread);
+    if (discoveryPending) result.thread.plan_discovery_pending = true;
     const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence }) : result;
     if (compact?.mode === 'latest' && thread.assistant) responseResult.notice_revision = noticeIndex?.revision?.() ?? null;
     if (searching) {
@@ -525,7 +543,7 @@ async function conditionalChat(hub, id, {
       needsSlugCheck: Boolean(!deps.isSpecial && !deps.thread.target_pr && !deps.thread.slug && primaryRepo(deps.thread).worktree),
       isAssistant: Boolean(deps.thread.assistant),
       noticeVersion: deps.noticeVersion,
-      parentPrKey: parentPrKey(deps.parent),
+      parentPrKey: parentPrKey(deps.parent, deps.thread),
       settingsSlice: settingsSliceKey(deps.settings, deps.thread),
       restartCanQueue: sample.restartCanQueue,
       isSpecial: deps.isSpecial,
@@ -535,6 +553,7 @@ async function conditionalChat(hub, id, {
       packageParts: JSON.stringify(deps.packageParts),
       documentsJson: JSON.stringify(deps.documents),
       machineState: sample.machineState,
+      planDiscoveryPending: discoveryPending,
       deliveryJson: JSON.stringify(sample.delivery),
       runningHandoffOp: sample.runningHandoffOp,
       uploadsInFlight: sample.uploadsInFlight,
@@ -550,8 +569,12 @@ async function conditionalChat(hub, id, {
     let freshAfterDueWork = false;
     if (cache && allTranscriptsProved && sampleConsistent && Object.isFrozen(deps.thread) && deps.slugPersisted && (!thread.assistant || deps.noticesFromIndex)) {
       const latestThread = await (hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.threadSnapshot(id)).catch(() => null);
-      if (latestThread === deps.thread && cache.isTokenCurrent(cacheKey, startToken)) {
-        if (await isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex)) {
+      // Machine aliases can change without a thread write. Check the classification for both
+      // stored responses and freshly built responses that might satisfy If-None-Match.
+      if (latestThread === deps.thread && cache.isTokenCurrent(cacheKey, startToken)
+        && await planDiscoveryPending(hub, thread) === discoveryPending) {
+        const dynamicCurrent = await isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex);
+        if (dynamicCurrent && cache.isTokenCurrent(cacheKey, startToken)) {
           published = cache.setIfUnchanged(cacheKey, startToken, {
             etag,
             bodyBytes,
@@ -559,7 +582,7 @@ async function conditionalChat(hub, id, {
             deps: proofDeps,
           });
           freshAfterDueWork = true;
-        } else {
+        } else if (cache.isTokenCurrent(cacheKey, startToken)) {
           // Local transcript fallback (no hub.transcripts entry) cannot be cached across requests,
           // but can still satisfy If-None-Match on the freshly rebuilt response if nothing changed after assembly.
           const nowAfter = typeof hub.now === 'function' ? hub.now() : Date.now();
@@ -574,7 +597,7 @@ async function conditionalChat(hub, id, {
             const storeEntry = hub.transcripts?.get(`${deps.thread.machine}/${session.name}`);
             return !storeEntry || storeEntry.parsed === deps.sessionParsed[i];
           });
-          if (notExpired && noticeCurrent && delegationCurrent && metaCurrent && transcriptsConsistent) {
+          if (notExpired && noticeCurrent && delegationCurrent && metaCurrent && transcriptsConsistent && cache.isTokenCurrent(cacheKey, startToken)) {
             freshAfterDueWork = true;
           }
         }
@@ -601,6 +624,7 @@ async function conditionalChat(hub, id, {
 module.exports = {
   ChatResponseCache,
   captureDynamicSample,
+  chatCacheKey,
   computeEtag,
   conditionalChat,
   createChatCache,
@@ -608,4 +632,5 @@ module.exports = {
   etagMatches,
   serializeChatJson,
   serializeChatResponse,
+  isDynamicProofCurrent,
 };

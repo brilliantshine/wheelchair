@@ -140,3 +140,13 @@ test('folder tool value usability boundaries', () => {
   assert.equal(usableReason('aA09._~+/=-'),null);
   for (const value of ['abcdefghé','abcdefgh ','abcdefgh\n','abcdefgh\0',null]) assert.equal(usableReason(value),"value has characters folder tools can't use (letters, digits and . _ ~ + / = - only)");
 });
+
+test('listKeyValues includes unlisted stores and rejects invalid stores', async () => {
+  const { listKeyValues } = require('../lib/project-keys');
+  const dir = await makeTemp('key-list-');
+  assert.deepEqual(await listKeyValues(dir), []);
+  await writeKeyStore(dir, '/invented/project', { set: { A: 'invented-key', B: '' } });
+  assert.deepEqual(await listKeyValues(dir), ['invented-key']);
+  await fs.writeFile(path.join(dir, 'project-keys', 'broken.json'), '{}');
+  await assert.rejects(listKeyValues(dir), /can't be read/);
+});

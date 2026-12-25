@@ -5,7 +5,7 @@ const { debuglog } = require('util');
 const { redactCapture } = require('./key-redact');
 const live = new Set();
 function toolEnv(baseEnv, projectDir) { const env = { ...baseEnv, WHEELCHAIR_PROJECT_DIR: projectDir }; delete env.WHEELCHAIR_SESSION_TOKEN; return env; }
-function killGroup(pid) { try { process.kill(-pid, 'SIGTERM'); } catch {} const reaper = spawn(process.execPath, ['-e', "setTimeout(() => { try { process.kill(-Number(process.argv[1]), 'SIGKILL'); } catch {} }, 5000)", String(pid)], { detached: true, stdio: 'ignore' }); reaper.on('error', () => {}); reaper.unref(); }
+function killGroup(pid) { const grace = Number(process.env.WHEELCHAIR_TOOL_KILL_GRACE_MS) || 5000; try { process.kill(-pid, 'SIGTERM'); } catch {} const reaper = spawn(process.execPath, ['-e', `setTimeout(() => { try { process.kill(-Number(process.argv[1]), 'SIGKILL'); } catch {} }, ${grace})`, String(pid)], { detached: true, stdio: 'ignore' }); reaper.on('error', () => {}); reaper.unref(); }
 function killAll() { for (const pid of live) killGroup(pid); }
 let installed = false;
 function installExitHandlers() { if (installed) return; installed = true; process.on('exit', killAll); for (const sig of ['SIGINT','SIGTERM','SIGHUP']) process.on(sig, () => { killAll(); process.removeAllListeners(sig); process.kill(process.pid, sig); }); }
@@ -35,7 +35,7 @@ function runKeyedScript({ dir, tool, input, env, keys, sandboxCli, projectDir, s
     const abort = () => { aborted = true; cutOpen(); if (child.pid) killGroup(child.pid); };
     abortSignal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => { timedOut = true; cutOpen(); if (child.pid) killGroup(child.pid); }, tool.timeout_seconds * 1000);
-    child.on('exit', () => { pipeTimer = setTimeout(() => { cutOpen(); if (child.pid) killGroup(child.pid); child.stdout.destroy(); child.stderr.destroy(); }, 2000); });
+    child.on('exit', () => { pipeTimer = setTimeout(() => { cutOpen(); if (child.pid) killGroup(child.pid); child.stdout.destroy(); child.stderr.destroy(); }, Number(process.env.WHEELCHAIR_TOOL_PIPE_GRACE_MS) || 2000); });
     child.on('close', (code, signal) => {
       clearTimeout(timer); clearTimeout(pipeTimer); abortSignal?.removeEventListener('abort', abort); if (child.pid) live.delete(child.pid);
       stdout = redactCapture(stdout, keys, { cutEnd: overflow || stdoutCut });
@@ -60,7 +60,7 @@ function runKeylessScript({ dir, tool, input, env, sandboxCli, projectDir, signa
     const abort = () => { aborted = true; if (child.pid) killGroup(child.pid); };
     abortSignal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => { timedOut = true; if (child.pid) killGroup(child.pid); }, tool.timeout_seconds * 1000);
-    child.on('exit', () => { pipeTimer = setTimeout(() => { if (child.pid) killGroup(child.pid); child.stdout.destroy(); child.stderr.destroy(); }, 2000); });
+    child.on('exit', () => { pipeTimer = setTimeout(() => { if (child.pid) killGroup(child.pid); child.stdout.destroy(); child.stderr.destroy(); }, Number(process.env.WHEELCHAIR_TOOL_PIPE_GRACE_MS) || 2000); });
     child.on('close', (code, signal) => { clearTimeout(timer); clearTimeout(pipeTimer); abortSignal?.removeEventListener('abort', abort); if (child.pid) live.delete(child.pid); const truncated = stdout.length > 1048576; const text = stdout.subarray(0, 1048576).toString('utf8') + (truncated ? '\n[output cut at 1 MiB]' : ''); resolve({ ok: !launchError && !timedOut && !aborted && code === 0, text, code, signal, timedOut, truncated, stderr: launchError || stderr.toString('utf8') }); });
   });
 }

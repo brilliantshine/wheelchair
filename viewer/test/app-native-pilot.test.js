@@ -13,7 +13,7 @@ async function until(read, description) {
   while (Date.now() < deadline) {
     const result = await read();
     if (result) return result;
-    await delay(50);
+    await delay(10);
   }
   assert.fail(description);
 }
@@ -111,7 +111,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       if (!fs.existsSync(log + '-release')) return;
       clearInterval(timer);
       send({ method: 'turn/completed', params: { threadId, turn: { id: params.turnId, status: 'interrupted' } } });
-    }, 25);
+    }, 10);
   }
   if (method === 'thread/resume') {
     n = 40;
@@ -183,7 +183,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
               tool: 'wheelchair_document', arguments: { base, message: 'Save ' + role,
                 file: 'docs/plans/test/' + (role === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html'),
                 content: role === 'mapper' ? '# Map' : '<html><body>Start</body></html>' } } });
-          }, 50);
+          }, 10);
           return;
         }
         if (text.includes(role + ' checked fixture')) {
@@ -209,7 +209,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             threadId, turnId: turn.id, callId: 'commit', tool: 'wheelchair_git_commit',
             arguments: { paths: ['fixture.txt'], message: 'Worker fixture' },
           } });
-        }, 50);
+        }, 10);
         return;
       }
       if (text.includes('Worker checked fixture')) return report('builder-result', 'build', 'blocked', 'Builder received fixture report');
@@ -392,7 +392,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const result = tmux(args, options);
     const target = args[args.indexOf('-t') + 1]?.replace(/^=/, '').split(':')[0];
     if (args[0] === 'capture-pane' && codexPanes.has(target)) {
-      result.stdout = result.stdout.replace('auto mode on', 'permissions: read-only').replace('❯', '›')
+      result.stdout = result.stdout.replace(/bypass permissions on|auto mode on/, 'permissions: read-only').replace('❯', '›')
         .replace(/› *\n$/, '› Ask Codex to do anything\n');
     }
     if (result.ok && args[0] === 'load-buffer') buffers.set(args[args.indexOf('-b') + 1], options.input);
@@ -643,4 +643,344 @@ test('native resumption carries the saved legacy plan rather than an agent-suppl
   delete old.transport;
   old.branch = 'wc/other';
   assert.equal(body().resume_plan, undefined);
+});
+
+test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions', async () => {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const nativeControl = require('../app/native-control');
+  const succession = require('../app/succession');
+
+  async function makeHub(threadData, handlers = {}) {
+    const hub = new Hub({ stateDir: await makeDir('app-agy-refusal-') });
+    await hub.state.init();
+    const submits = [];
+    const receipts = new Map();
+    hub.call = async (machine, route, method, body) => {
+      if (handlers.call) {
+        const out = await handlers.call(machine, route, method, body, { submits, receipts });
+        if (out !== undefined) return out;
+      }
+      const mStatus = /^\/v1\/lead-input\/([^/]+)$/.exec(route);
+      if (method === 'GET' && mStatus) {
+        const name = decodeURIComponent(mStatus[1]);
+        const t = await hub.thread(threadData.id);
+        const s = t.sessions.find(x => x.name === name);
+        return { protocol: 1, enrolled: true, enrollment_id: s.session_instance, session_instance: s.session_instance, pane_generation: s.pane_generation, account: s.account, turn_id: s.turn_ended ? null : 'active-turn', idle_boundary: s.turn_ended ? 'idle-1' : null, native_work: s.turn_ended ? 'settled' : 'active' };
+      }
+      const mSubmit = /^\/v1\/lead-input\/([^/]+)\/submit$/.exec(route);
+      if (method === 'POST' && mSubmit) {
+        const name = decodeURIComponent(mSubmit[1]);
+        if (receipts.has(body.id)) return receipts.get(body.id);
+        submits.push({ name, id: body.id, text: body.text, kind: body.kind });
+        const turnId = 'turn-' + body.id;
+        const reply = { id: body.id, disposition: 'accepted', turn_id: turnId, turn_state: 'active', session_instance: body.session_instance, pane_generation: body.pane_generation, account: body.account };
+        receipts.set(body.id, reply);
+        return reply;
+      }
+      const mRec = /^\/v1\/lead-input\/([^/]+)\/receipts\/([^/]+)$/.exec(route);
+      if (method === 'GET' && mRec) {
+        const id = decodeURIComponent(mRec[2]);
+        return receipts.get(id) || { id, disposition: 'absent' };
+      }
+      return { ok: true };
+    };
+    await hub.save(threadData);
+    return { hub, submits, receipts };
+  }
+
+  function agySession(name, role, extra = {}) {
+    return {
+      name, role, cli: 'agy', provider: 'gemini', account: 'default-gemini',
+      transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'interrupt', 'answer'], versionString: '1.6.2' },
+      live: true, ready: true, status: 'ready', turn_ended: false, queue: [],
+      session_instance: 'inst-' + name, pane_generation: 1,
+      _lead_input_enrollment: { session: name, session_instance: 'inst-' + name, pane_generation: 1, state: 'committed', id: 'inst-' + name, protocol: 1, account: 'default-gemini' },
+      ...extra,
+    };
+  }
+
+  const baseThread = (id, sessList) => ({
+    id, machine: 'hub', project: '/tmp/p', cli: 'agy', provider: 'gemini', title: 'Refusal',
+    cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [],
+    active_lead: sessList[0].name, sessions: sessList,
+  });
+
+  // 1. Callback recoverable refusal dispatches one hidden profile-derived follow-up; replay after delivered_ids rollover dedupes
+  {
+    const lead = agySession('wc-t1-lead', 'lead', { turn_visibility: 'public' });
+    const helper = agySession('wc-t1-sub', 'sub-lead', { started_by: lead.name, owes_reply: true });
+    const { hub, submits } = await makeHub(baseThread('t1', [lead, helper]));
+    const ev = {
+      thread_id: 't1', session: helper.name, type: 'turn-ended', delivery_id: 'del-1',
+      session_instance: helper.session_instance, pane_generation: 1, account: 'default-gemini',
+      native_outcome: 'completed', receipt_turn_id: 'turn-orig-1',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_snapshot', 'wheelchair_planning_result', 'wheelchair_read_context'] },
+    };
+    await hub.withThread('t1', () => sessions.event(hub, ev));
+    assert.equal(submits.length, 1);
+    assert.equal(submits[0].name, helper.name);
+    assert.match(submits[0].text, /^\[wc:from app\] run_command is not available/);
+    assert.match(submits[0].text, /wheelchair_snapshot, wheelchair_planning_result/);
+    assert.doesNotMatch(submits[0].text, /wheelchair_shell|wheelchair_read_context/);
+    assert.match(submits[0].text, /stop and report through your role's normal path/);
+
+    // Public session & queue hide private refusal fields
+    const saved = await hub.thread('t1');
+    const pub = sessions.publicSession(saved.sessions.find(s => s.name === helper.name));
+    assert.equal(pub._native_refusal_handled, undefined);
+
+    // Replay with new delivery_id (simulating delivered_ids rollover) does NOT send a second follow-up
+    await hub.withThread('t1', async () => {
+      const t = await hub.thread('t1');
+      t.delivered_ids = [];
+      t.sessions.find(s => s.name === helper.name).turn_ended = true;
+      await hub.save(t);
+    });
+    await hub.withThread('t1', () => sessions.event(hub, { ...ev, delivery_id: 'del-rollover' }));
+    assert.equal(submits.length, 1);
+  }
+
+  // 2. Fast-receipt completion returns recoverable refusal and schedules one follow-up
+  {
+    const lead = agySession('wc-t2-lead', 'lead', { turn_ended: true, turn_visibility: 'public' });
+    let first = true;
+    const { hub, submits } = await makeHub(baseThread('t2', [lead]), {
+      call: async (_m, route, method, body, { submits: list }) => {
+        if (method === 'POST' && route.endsWith('/submit')) {
+          list.push({ id: body.id, text: body.text, kind: body.kind });
+          if (first) {
+            first = false;
+            return {
+              id: body.id, disposition: 'accepted', turn_id: 'fast-t1', turn_state: 'ended',
+              session_instance: lead.session_instance, pane_generation: 1, account: 'default-gemini',
+              completion: {
+                thread_id: 't2', session: lead.name, type: 'turn-ended', delivery_id: 'fast-del-1',
+                session_instance: lead.session_instance, pane_generation: 1, account: 'default-gemini',
+                native_outcome: 'completed', receipt_turn_id: 'fast-t1',
+                native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_shell', 'wheelchair_shell_wait'] },
+              },
+            };
+          }
+          return { id: body.id, disposition: 'accepted', turn_id: 'fast-t2', turn_state: 'active', session_instance: lead.session_instance, pane_generation: 1, account: 'default-gemini' };
+        }
+      },
+    });
+    await hub.withThread('t2', async () => sessions.enqueue(hub, await hub.thread('t2'), lead.name, 'hello', 'user'));
+    await until(() => submits.length >= 2, 'fast-receipt follow-up dispatched');
+    assert.equal(submits.length, 2);
+    assert.match(submits[1].text, /run_command is not available.*wheelchair_shell, wheelchair_shell_wait/);
+  }
+
+  // 3. Real queued input pre-empts follow-up; Stop drops unsent follow-up; stale instance drops follow-up
+  {
+    const lead = agySession('wc-t3-lead', 'lead');
+    const { hub, submits } = await makeHub(baseThread('t3', [lead]));
+    // Queue real user message while turn is active
+    await hub.withThread('t3', async () => sessions.enqueue(hub, await hub.thread('t3'), lead.name, 'user next', 'user', false, { deliver: false }));
+    await hub.withThread('t3', () => sessions.event(hub, {
+      thread_id: 't3', session: lead.name, type: 'turn-ended', delivery_id: 'preempt-1',
+      session_instance: lead.session_instance, pane_generation: 1, account: 'default-gemini',
+      native_outcome: 'completed', receipt_turn_id: 'turn-p1',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_snapshot'] },
+    }));
+    assert.equal(submits.length, 1);
+    assert.match(submits[0].text, /user next/);
+    assert.doesNotMatch(submits[0].text, /run_command is not available/);
+
+    // Unsent follow-up dropped on Stop (native-control.reserve) and on real input enqueue
+    await hub.withThread('t3', async () => {
+      const t = await hub.thread('t3');
+      const s = t.sessions[0];
+      s.turn_ended = false;
+      s.active_completion_hold = { submit_id: 'sub-x', turn_id: 'turn-active', session_instance: s.session_instance, pane_generation: 1 };
+      s.queue.push({ id: 'rf-stop', text: '[wc:from app] run_command', source: 'native_refusal', _refusal_origin: { key: 'k', session_instance: s.session_instance, pane_generation: 1, turn_id: 'turn-prev' } });
+      t.queues[s.name] = s.queue;
+      nativeControl.reserve(hub, t, nativeControl.turnKey(s));
+      assert.equal(s.queue.some(e => e.source === 'native_refusal'), false);
+      await hub.save(t);
+    });
+
+    // Stale instance follow-up dropped by filterDeliveryHead
+    await hub.withThread('t3', async () => {
+      const t = await hub.thread('t3');
+      const s = t.sessions[0];
+      delete s._native_stop;
+      delete s.active_completion_hold;
+      delete s.active_turns;
+      s.turn_ended = true;
+      s.session_instance = 'inst-replaced';
+      s.queue = [{ id: 'rf-stale', text: '[wc:from app] stale', source: 'native_refusal', _refusal_origin: { key: 'k2', session_instance: 'inst-old', pane_generation: 1, turn_id: 't-old' } }];
+      t.queues[s.name] = s.queue;
+      await hub.save(t);
+      await sessions.deliver(hub, t, s);
+      const after = await hub.thread('t3');
+      assert.equal(after.sessions[0].queue.length, 0);
+    });
+    assert.equal(submits.length, 1);
+  }
+
+  // 4. Lost submit response on helper reconciles with same submit ID without duplicate follow-up
+  {
+    const lead = agySession('wc-t4-lead', 'lead', { turn_ended: true });
+    const helper = agySession('wc-t4-sub', 'sub-lead', { started_by: lead.name, owes_reply: true });
+    let dropOnce = true;
+    const { hub, submits, receipts } = await makeHub(baseThread('t4', [lead, helper]), {
+      call: async (_m, route, method, body) => {
+        if (method === 'POST' && route.endsWith('/submit') && dropOnce) {
+          dropOnce = false;
+          submits.push({ id: body.id, text: body.text });
+          receipts.set(body.id, { id: body.id, disposition: 'accepted', turn_id: 't-lost-1', turn_state: 'active', session_instance: body.session_instance, pane_generation: body.pane_generation, account: body.account });
+          throw Object.assign(new Error('network reset'), { status: 503 });
+        }
+      },
+    });
+    await hub.withThread('t4', () => sessions.event(hub, {
+      thread_id: 't4', session: helper.name, type: 'turn-ended', delivery_id: 'lost-1',
+      session_instance: helper.session_instance, pane_generation: 1, account: 'default-gemini',
+      native_outcome: 'completed', receipt_turn_id: 't-orig',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_snapshot'] },
+    }));
+    assert.equal(submits.length, 1);
+    const savedBefore = await hub.thread('t4');
+    assert.equal(savedBefore.sessions[1].queue[0].submit_id, submits[0].id);
+    await hub.retryQueues();
+    const savedAfter = await hub.thread('t4');
+    assert.equal(savedAfter.sessions[1].queue.length, 0);
+    assert.equal(submits.length, 1);
+  }
+
+  // 5. Exhaustion failure surfaces on lead and child starter; comparison verifier routes to comparison recovery; delayed init shows refusal on recovery card
+  {
+    const lead = agySession('wc-t5-lead', 'lead', { turn_ended: true });
+    const child = agySession('wc-t5-sub', 'sub-lead', { started_by: lead.name, owes_reply: true });
+    const verifier = agySession('wc-t5-ver', 'verifier', {
+      started_by: lead.name, owes_reply: true, attempt_id: 'att-v1',
+      comparison_report: { round_id: 'round-1', slot: 2 }, _native_verifier_turn: 'v-turn-1',
+    });
+    const { hub, submits } = await makeHub(baseThread('t5', [lead, child, verifier]));
+
+    // Child exhaustion failure notifies starter with plain reason; duplicate delivery_id does not repeat
+    const childFail = {
+      thread_id: 't5', session: child.name, type: 'turn-failed', delivery_id: 'fail-c1',
+      session_instance: child.session_instance, pane_generation: 1, account: 'default-gemini',
+      native_outcome: 'failed', receipt_turn_id: 't-c3',
+      error: 'Antigravity ended the turn after refusing run_command. The automatic retry limit was reached',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
+    };
+    await hub.withThread('t5', () => sessions.event(hub, childFail));
+    await hub.withThread('t5', () => sessions.event(hub, childFail));
+    assert.equal(submits.filter(s => s.text.includes(child.name)).length, 1);
+    assert.match(submits[0].text, /Antigravity ended the turn after refusing run_command\. The automatic retry limit was reached/);
+
+    // Comparison verifier refusal fails immediately and directs starter to comparison recovery (not carry on)
+    await hub.withThread('t5', async () => {
+      const t = await hub.thread('t5');
+      t.sessions[0].turn_ended = true;
+      delete t.sessions[0].active_completion_hold;
+      delete t.sessions[0].active_turns;
+      await hub.save(t);
+    });
+    await hub.withThread('t5', () => sessions.event(hub, {
+      thread_id: 't5', session: verifier.name, type: 'turn-failed', delivery_id: 'fail-v1',
+      session_instance: verifier.session_instance, pane_generation: 1, account: 'default-gemini',
+      native_outcome: 'failed', receipt_turn_id: 'v-turn-1',
+      error: 'Antigravity ended the turn after refusing run_command. This kind of turn is not retried automatically',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'not_retried', comparison_verifier: true },
+    }));
+    const vNotice = submits.find(s => s.text.includes(verifier.name));
+    assert.ok(vNotice);
+    assert.match(vNotice.text, /This kind of turn is not retried automatically/);
+    assert.match(vNotice.text, /comparison recovery procedure/);
+    assert.match(vNotice.text, /round round-1 slot 2 attempt att-v1/);
+    assert.equal((await hub.thread('t5')).sessions.find(s => s.name === verifier.name).queue.length, 0);
+
+    // Lead exhaustion failure posts "The lead's turn failed" card with refusal reason; real input still delivers afterwards
+    const leadTurnId = (await hub.thread('t5')).sessions[0].active_completion_hold.turn_id;
+    await hub.withThread('t5', () => sessions.event(hub, {
+      thread_id: 't5', session: lead.name, type: 'turn-failed', delivery_id: 'fail-l1',
+      session_instance: lead.session_instance, pane_generation: 1, account: 'default-gemini',
+      native_outcome: 'failed', receipt_turn_id: leadTurnId,
+      error: 'Antigravity ended the turn after refusing run_command. The automatic retry limit was reached',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
+    }));
+    const afterLeadFail = await hub.thread('t5');
+    const leadCard = afterLeadFail.cards.find(c => c.title === "The lead's turn failed");
+    assert.ok(leadCard);
+    assert.match(leadCard.body, /after refusing run_command\. The automatic retry limit was reached/);
+    await hub.withThread('t5', async () => sessions.enqueue(hub, await hub.thread('t5'), lead.name, 'try again', 'user'));
+    assert.ok(submits.some(s => s.text.includes('try again')));
+
+    // Delayed-initialization lead turn ending after refusal enters recovering with refusal cause on recovery card, no follow-up, no restart release
+    const initLead = agySession('wc-t6-lead', 'lead', {
+      init_gate: { state: 'pending', submit_id: 'init-sub-1', turn_id: 'init-turn-1', restart_entry: { id: 'held-restart', text: '[wc:context restart]', source: 'context', restart_context: true } },
+    });
+    const { hub: hub6, submits: submits6 } = await makeHub(baseThread('t6', [initLead]));
+    await hub6.withThread('t6', () => sessions.event(hub6, {
+      thread_id: 't6', session: initLead.name, type: 'turn-failed', delivery_id: 'fail-init-1',
+      session_instance: initLead.session_instance, pane_generation: 1, account: 'default-gemini',
+      native_outcome: 'failed', receipt_turn_id: 'init-turn-1',
+      error: 'Antigravity ended the turn after refusing run_command. This kind of turn is not retried automatically',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'not_retried' },
+    }));
+    const t6 = await hub6.thread('t6');
+    const l6 = t6.sessions[0];
+    assert.equal(l6.init_gate.state, 'recovering');
+    assert.match(l6.init_gate.failure, /after refusing run_command/);
+    assert.equal(l6.queue.length, 0);
+    assert.ok(l6.init_gate.restart_entry);
+    assert.equal(submits6.length, 0);
+    assert.equal(t6.cards.some(c => c.title === "The lead's turn failed"), false);
+    succession.syncRecoveryNotice(t6, l6);
+    const recCard = t6.cards.find(c => c.reason === 'initialization_recovery');
+    assert.ok(recCard);
+    assert.match(recCard.body, /after refusing run_command\. This kind of turn is not retried automatically/);
+    assert.match(recCard.body, /Queued work is held until the lead finishes starting/);
+  }
+
+  // 6. Non-refusal native comparison verifier failure (e.g. missingReport on Codex) still directs starter to comparison recovery; Kimi recoverable refusal retries
+  {
+    const lead = agySession('wc-t7-lead', 'lead', { turn_ended: true });
+    const codexVerifier = {
+      name: 'wc-t7-ver', role: 'verifier', cli: 'codex', provider: 'gpt', account: 'work1',
+      transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'steer', 'interrupt'], versionString: '0.178.0' },
+      live: true, ready: true, status: 'ready', turn_ended: false, queue: [],
+      started_by: lead.name, owes_reply: true, attempt_id: 'att-v7',
+      comparison_report: { round_id: 'round-7', slot: 1 }, _native_verifier_turn: 'v7-turn-1',
+      session_instance: 'inst-v7', pane_generation: 1,
+      _lead_input_enrollment: { session: 'wc-t7-ver', session_instance: 'inst-v7', pane_generation: 1, state: 'committed', id: 'inst-v7', protocol: 1, account: 'work1' },
+    };
+    const kimiHelper = {
+      name: 'wc-t7-kimi', role: 'sub-lead', cli: 'kimi', provider: 'kimi', account: 'default-kimi',
+      transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'interrupt', 'answer'], versionString: '2.10.1' },
+      live: true, ready: true, status: 'ready', turn_ended: false, queue: [],
+      started_by: lead.name, owes_reply: true,
+      session_instance: 'inst-k7', pane_generation: 1,
+      _lead_input_enrollment: { session: 'wc-t7-kimi', session_instance: 'inst-k7', pane_generation: 1, state: 'committed', id: 'inst-k7', protocol: 1, account: 'default-kimi' },
+    };
+    const { hub, submits } = await makeHub(baseThread('t7', [lead, codexVerifier, kimiHelper]));
+
+    await hub.withThread('t7', () => sessions.event(hub, {
+      thread_id: 't7', session: codexVerifier.name, type: 'turn-failed', delivery_id: 'fail-v7',
+      session_instance: codexVerifier.session_instance, pane_generation: 1, account: 'work1',
+      native_outcome: 'failed', native_missing_report: true, receipt_turn_id: 'v7-turn-1',
+      error: 'No verified final answer for this assignment',
+    }));
+    const vNotice = submits.find(s => s.text.includes(codexVerifier.name));
+    assert.ok(vNotice);
+    assert.match(vNotice.text, /No verified final answer for this assignment/);
+    assert.match(vNotice.text, /comparison recovery procedure/);
+    assert.match(vNotice.text, /round round-7 slot 1 attempt att-v7/);
+
+    await hub.withThread('t7', () => sessions.event(hub, {
+      thread_id: 't7', session: kimiHelper.name, type: 'turn-ended', delivery_id: 'kimi-ref-1',
+      session_instance: kimiHelper.session_instance, pane_generation: 1, account: 'default-kimi',
+      native_outcome: 'completed', receipt_turn_id: 'k7-turn-1',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_snapshot'] },
+    }));
+    const kimiRetry = submits.find(s => s.text.includes('run_command is not available'));
+    assert.ok(kimiRetry);
+    assert.match(kimiRetry.text, /wheelchair_snapshot/);
+  }
 });

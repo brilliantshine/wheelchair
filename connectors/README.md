@@ -251,6 +251,7 @@ the type is checked only when present. Unless a default is stated below, an omit
 | Field | Type | Required? |
 |---|---|---|
 | `install.command` | string, the shell recipe the install job runs | required |
+| `install.managedPrefix` | string, home-relative install location used to identify managed executables | optional |
 | `install.binary` | string, the executable name | required |
 | `install.lookup` | `path`, `absolute` or `fallback`: how the install job finds the binary afterwards | required |
 | `install.label` | string, the name in the install job's Node-version message | required |
@@ -381,7 +382,7 @@ tag before their own script.
 6. Fill `placement`, deciding where the tool sits in the default worker order and the
    migration and request rules.
 7. If the tool has a global instructions file the diagram-sensitivity block should reach, set
-   `install.sensitivity: true`, teach `sensitivity/set.sh` about the file, and extend the
+   `install.sensitivity: true`, teach `machine/sensitivity/set.sh` about the file, and extend the
    `install/unseen.py` call in the install job. That call passes the Claude and Codex home
    folders by hand (`machine/lib/harness-install.js`). `set.sh`'s disagreement check and
    messages and the install job's "other tool" copy assume at most two such tools, so a third

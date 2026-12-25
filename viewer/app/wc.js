@@ -100,6 +100,20 @@ function sessionRequest(operation, tail) {
     if (tail.length !== 1 || !/^[0-9a-f-]{36}$/i.test(tail[0])) throw new Error('usage: session handoff-read <id>');
     return { path: '/handoff', body: { id: tail[0] } };
   }
+  if (operation === 'recovery') {
+    const [verb, name, ...args] = tail;
+    if (verb === 'read' && name && !args.length) return { path: '/session', body: { action: 'recovery-read', name } };
+    const parsed = flags(args);
+    const fields = ['item', 'revision', 'disposition', 'reason'];
+    if (parsed.disposition === 'escalation') fields.push('decision');
+    if (parsed.disposition === 'handoff') fields.push('replacement', 'attempt', 'context');
+    if (verb !== 'settle' || !name || parsed._.length || fields.some(field => !parsed[field] || parsed[field].startsWith('--'))
+      || Object.keys(parsed).some(key => key !== '_' && !fields.includes(key))
+      || !['stale', 'handled', 'escalation', 'handoff'].includes(parsed.disposition)) {
+      throw new Error('usage: session recovery read <helper> | session recovery settle <helper> --item ID --revision REV --disposition stale|handled|escalation|handoff --reason TEXT [--decision ID | --replacement NAME --attempt ID --context TEXT]');
+    }
+    return { path: '/session', body: { action: 'recovery-settle', name, ...Object.fromEntries(fields.map(field => [field, parsed[field]])) } };
+  }
   if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede', 'verification-open', 'verification-omit', 'verification-reconcile', 'verification-report', 'verification-settle'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
@@ -342,7 +356,7 @@ function screenRequest(operation, tail) {
 }
 
 function winRequest(operation, tail) {
-  if (!['info', 'sync', 'run', 'start', 'status', 'windows', 'shot', 'stop', 'path'].includes(operation)) {
+  if (!['info', 'sync', 'run', 'start', 'status', 'windows', 'shot', 'stop', 'path', 'editor'].includes(operation)) {
     throw new Error('unsupported win operation');
   }
   return { path: '/win', body: { op: operation, args: tail } };
@@ -411,6 +425,19 @@ async function postSessionWithRetry(url, token, body, launch = false) {
   }
 }
 
+function roundRequest(operation, args) {
+  const usage = 'usage: wc.js round start --record <id> --proof <proof> --title <title> --work fix|plan [--list <card id>]';
+  if (operation !== 'start') throw new Error(usage);
+  const body = { action: 'start' };
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i], value = args[i + 1];
+    if (!['--record', '--proof', '--title', '--work', '--list'].includes(flag) || !value || value.startsWith('--') || Object.hasOwn(body, flag.slice(2))) throw new Error(usage);
+    body[flag.slice(2)] = value;
+  }
+  if (!body.record || !body.proof || !body.title || !['fix', 'plan'].includes(body.work)) throw new Error(usage);
+  return { path: '/round', body };
+}
+
 async function main(argv) {
   const [group, operation, ...tail] = argv;
   if (group === 'tool') return require('./tool-cli').main([operation, ...tail].filter(x => x !== undefined), { request });
@@ -424,6 +451,7 @@ async function main(argv) {
   const base = process.env.WHEELCHAIR_MACHINE_URL || `${origin}/v1/agent`;
   const input = group === 'git'
     ? gitRequest(operation, tail)
+    : group === 'round' ? roundRequest(operation, tail)
     : group === 'board' ? (operation === 'groups' ? { path: '/board', body: { action: 'groups' } } : operation === 'place' && tail[0]?.trim() ? { path: '/board', body: { action: 'place', group: tail[0] } } : (() => { throw new Error('usage: wc.js board groups|place <group>'); })())
     : group === 'package' ? packageRequest(operation, tail)
     : (group === 'assistant' || group === 'project-lead')
@@ -435,24 +463,33 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|leads [--all-projects]|handoff-read <id>>|screen|win …');
+  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|leads [--all-projects]|handoff-read <id>>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
   const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
-  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'] : [])].includes(operation)))
-    ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, group === 'session' && operation === 'start')
+  const result = (group === 'round' || group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'] : [])].includes(operation)))
+    ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, (group === 'session' && operation === 'start') || group === 'round')
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
     let failure; try { failure = JSON.parse(result.output); } catch { failure = {}; }
     process.stdout.write(`${JSON.stringify({ ok: false, ...(memory ? { memory_result: true } : {}), ...failure, ...(consultation ? { consultation_result: true } : {}), error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
   }
   if (result.status < 200 || result.status >= 300) {
-    throw new Error(result.status === 503 ? 'hub unavailable' : result.output);
+    let message = result.output;
+    if (group === 'round') { try { message = JSON.parse(result.output).error || message; } catch {} }
+    throw new Error(result.status === 503 ? 'hub unavailable' : message);
   }
   if (['assistant', 'project-lead', 'package'].includes(group)) { process.stdout.write(`${JSON.stringify({ ...(memory ? { memory_result: true } : {}), ...JSON.parse(result.output), ...(consultation ? { consultation_result: true } : {}) })}\n`); return; }
   if (group === 'session' && operation === 'handoff-read') {
     const response = JSON.parse(result.output);
     if (response.wc_private_handoff !== true || !Object.hasOwn(response, 'essentials')) throw new Error('invalid handoff response');
     process.stdout.write(`${JSON.stringify(response, null, 2)}\n`); return;
+  }
+  if (group === 'round') {
+    const response = JSON.parse(result.output);
+    process.stdout.write(`Round ${response.n}: ${response.title}\nBranch: ${response.branch}\n`);
+    for (const member of response.members) process.stdout.write(`${member.alias}: ${member.base}\n`);
+    for (const note of response.notes || []) process.stdout.write(`${note}\n`);
+    return;
   }
   if (group === 'win' && operation === 'info') {
     const response = JSON.parse(result.output);

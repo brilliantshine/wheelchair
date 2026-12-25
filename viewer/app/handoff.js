@@ -2,6 +2,8 @@
 
 // The handoff is data, not a live card or session record.
 const { special } = require('./assistant.js');
+const { matches } = require('../../machine/lib/thread-branch.js');
+const { savedBranch, branchField } = require('./branch-name.js');
 const LIMIT = 10 * 1024 * 1024;
 const KINDS = new Set(['message', 'press', 'offer', 'idea', 'question', 'reach', 'approval', 'progress', 'needs', 'done', 'check', 'artifact', 'diagram', 'image', 'stub', 'sudo', 'command', 'private_secret', 'title', 'resolve', 'retract', 'result', 'merged']);
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -24,7 +26,7 @@ function validateHandoffFile(bytesOrString) {
     || (file.thread.verification != null && !['full', 'quick', 'skip'].includes(file.thread.verification))
     || typeof file.thread.title !== 'string' || file.thread.title.length > 120 || !(file.version >= 4 && file.stage === 'package' && file.thread.slug === null) && (typeof file.thread.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(file.thread.slug))) return fail('invalid thread');
   if (typeof file.repository !== 'string' || !/^github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(file.repository)) return fail('invalid repository');
-  if (file.branch !== `wc/${file.thread.id}`) return fail('invalid branch');
+  if (!matches(file.branch, file.thread.id)) return fail('invalid branch');
   if (typeof file.head !== 'string' || !/^[0-9a-f]{40}$/.test(file.head)) return fail('invalid head');
   if (!['idea-confirmed', 'approved', 'done', ...(file.version >= 4 ? ['package'] : [])].includes(file.stage)) return fail('invalid stage');
   if (file.stage === 'done' ? typeof file.pr_url !== 'string' || !file.pr_url : Object.hasOwn(file, 'pr_url')) return fail('invalid pull request');
@@ -87,6 +89,7 @@ function historyText(card) {
     case 'question': return lines(card.question, (card.options || []).map((option) => option.label), answer || 'withdrawn');
     case 'idea': return lines((card.bullets || []).map((bullet) => bullet.text));
     case 'approval': return lines((card.objections || []).map((item) => lines(item.finding, item.reason)), answer);
+    case 'round': return `Round ${card.n}${card.title ? `: ${card.title}` : ''}`;
     case 'done': return lines(card.title, card.can_do || [], card.left_as_is || [], card.pr_url);
     case 'check': return lines(card.update, (card.steps || []).map((step, i) => lines(`${i + 1}. [${step.where}] ${step.do} — see: ${step.see}`, step.command, step.agent === 'not-tried' ? `(not tried: ${step.note})` : step.agent === 'broken' ? `(didn't work: ${step.note})` : '')));
     case 'needs': return lines(card.title, card.body, card.items || []);
@@ -118,14 +121,15 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
     const at = card.created_at || card.at;
     if (card.replaced || !newer(at)) continue;
     const text = historyText(card);
-    if (text !== null) history.push({ at, who: card.system ? 'app' : 'lead', kind: card.kind, text });
+    // An older app refuses a kind it does not know, so a round's divider travels as a message from the app.
+    if (text !== null) history.push({ at, who: card.system ? 'app' : 'lead', kind: card.kind === 'round' ? 'message' : card.kind, text });
   }
   history.sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const { redactTokens } = require('./follow-through-publication.js');
   for (const entry of history) entry.text = redactTokens(entry.text);
   for (const entry of history) if (typeof entry.text === 'string' && entry.text.length > 20000) entry.text = `${entry.text.slice(0, 19990)}… (cut)`;
   const carried = Object.entries(lessons).flatMap(([role, items]) => items.filter((item) => item.thread === thread.id && (!item.project || item.project === thread.project)).map((item) => ({ role, text: item.text, ...(item.provider !== undefined ? { provider: item.provider } : {}), ...(item.project ? { project: true } : {}), saved_by: item.saved_by, saved_at: item.saved_at, ...(item.kept_at !== undefined ? { kept_at: item.kept_at } : {}) })));
-  const file = { format: 'wheelchair-handoff', version: 4, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug || null, ...(thread.verification != null ? { verification: thread.verification } : {}) }, repository, branch: `wc/${thread.id}`, head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
+  const file = { format: 'wheelchair-handoff', version: 4, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug || null, ...(thread.verification != null ? { verification: thread.verification } : {}) }, repository, branch: savedBranch(thread), head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
   const gallery = require('./gallery.js');
   let groups = null;
   if (gallery.view(thread)) {
@@ -309,18 +313,18 @@ function classifyError(error) {
 function quietReason(hub, thread) {
   if (thread._typing_transferred?.length || (thread.sessions || []).some(s => require('./typing-transfers.js').active(hub, thread.id, s.name))) return 'Terminal input is being reconciled';
   if (require('./live-restart.js').isPending(thread)) return 'A lead restart is in progress';
-  if ((thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
-  const sessions = thread.sessions || [];
+  if (rounds.currentCards(thread).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
+  const sessions = [...(thread.sessions || []).filter(s => s.role === 'lead'), ...rounds.currentSessions(thread)];
   if (sessions.some((s) => s.role !== 'lead' && s.live) || (thread.asides || []).some((aside) => aside.status === 'open' || aside.turn)) return 'Agents are still working';
   if (sessions.some((s) => (s.role === 'lead' && s.live && s.turn_ended !== true)
     || ((s.live || s.status === 'pending' || s.role === 'lead') && (s.queue || thread.queues?.[s.name] || []).some(entry => !require('./peer-log.js').heldEntry(s, entry))))
     || require('./follow-through.js').busy(thread)) return 'The lead is busy';
-  if ((thread.cards || []).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
-  if ((thread.cards || []).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) return 'The lead is busy';
   const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
   if (deliveryBlock) return deliveryBlock;
-  if ((thread.cards || []).some((card) => card.kind === 'reach' && !card.answered && !card.retracted_at)) return 'A request to talk to another project is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'reach' && !card.answered && !card.retracted_at)) return 'A request to talk to another project is waiting';
   if ((hub.uploadsInFlight?.get(thread.id) || 0) > 0) return 'A file is still uploading';
   return null;
 }
@@ -329,16 +333,17 @@ function answerAt(card, thread) {
   const sent = (thread.sent || []).filter((item) => item.source === 'card' && item.text?.startsWith(`[card ${card.id}] `)).at(-1);
   return sent?.at || card.resolved_at || card.at || card.created_at;
 }
+const rounds = require('./rounds.js');
 function donePr(thread, { includeReplaced = false, valid = (url) => Boolean(url) } = {}) {
   if (require('./multi-repo.js').isMultiRepoThread(thread)) {
     const urls = donePrs(thread, { includeReplaced, valid });
     const primary = (multiDone(thread, { includeReplaced, valid })?.prs || []).find(p => p.repo === thread.multi_repo.primary && urls.includes(p.pr_url));
     return primary?.pr_url || urls[0] || null;
   }
-  return [...(thread.cards || [])].reverse().find((card) => card.kind === 'done' && !card.retracted_at && (includeReplaced && !thread.imported || !card.replaced) && valid(card.pr_url) && (!thread.imported || Date.parse(card.created_at || card.at) > Date.parse(thread.imported.at)))?.pr_url || thread.imported?.pr_url || null;
+  return [...(rounds.currentCards(thread))].reverse().find((card) => card.kind === 'done' && !card.retracted_at && (includeReplaced && !rounds.imported(thread) || !card.replaced) && valid(card.pr_url) && (!rounds.imported(thread) || Date.parse(card.created_at || card.at) > Date.parse(rounds.imported(thread).at)))?.pr_url || rounds.imported(thread)?.pr_url || null;
 }
 function multiDone(thread, { includeReplaced = false, valid = url => Boolean(url) } = {}) {
-  return [...(thread.cards || [])].reverse().find(c => c.kind === 'done' && !c.retracted_at && (includeReplaced && !thread.imported || !c.replaced) && (!thread.imported || Date.parse(c.created_at || c.at) > Date.parse(thread.imported.at)) && c.prs?.some(p => valid(p.pr_url)));
+  return [...(rounds.currentCards(thread))].reverse().find(c => c.kind === 'done' && !c.retracted_at && (includeReplaced && !rounds.imported(thread) || !c.replaced) && (!rounds.imported(thread) || Date.parse(c.created_at || c.at) > Date.parse(rounds.imported(thread).at)) && c.prs?.some(p => valid(p.pr_url)));
 }
 function donePrs(thread, opts = {}) {
   if (!require('./multi-repo.js').isMultiRepoThread(thread)) { const url = donePr(thread, opts); return url ? [url] : []; }
@@ -346,28 +351,34 @@ function donePrs(thread, opts = {}) {
 }
 function stageFor(thread, status) {
   if (thread.package) return 'package';
-  const cards = thread.cards || [];
+  const cards = rounds.currentCards(thread);
   if (status.plan_status === 'approved' && !cards.some((c) => c.kind === 'approval' && !c.retracted_at && c.answered_action === 'start-building')) return 'approved';
   if (status.plan_status === 'done' && donePr(thread)) return 'done';
   if (status.idea_status !== 'confirmed' || !status.map_committed || ![null, undefined, 'planning'].includes(status.plan_status)) return null;
   const questions = cards.filter((card) => card.kind === 'question' && answerAt(card, thread));
-  const anchor = questions.filter((card) => card.doc === 'IDEA.md').map((card) => answerAt(card, thread)).sort().at(-1) || thread.imported?.at;
+  const anchor = questions.filter((card) => card.doc === 'IDEA.md').map((card) => answerAt(card, thread)).sort().at(-1) || rounds.imported(thread)?.at;
   if (questions.some((card) => !anchor || answerAt(card, thread) > anchor)) return null;
   return 'idea-confirmed';
 }
 function exportReason(hub, thread, status, { pressed = false } = {}) {
+  if (require('./round-start.js').pending(thread)) return 'a new round is starting';
   if (special(thread)) return thread.project_lead ? "a project lead can't be handed off or exported" : "the assistant can't be handed off or exported";
+  const starting = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'starting');
+  if (starting) return `The saved list "${starting.bullets.length} things" is starting: wait for its round`;
+  const saved = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'open');
+  if (saved) return `The saved list "${saved.bullets.length} things" is still open: start it, move it or leave it first`;
+  if (thread.next_round) return `The next round "${thread.next_round.title}" is saved: remove it first`;
   if (thread.archived) return "Archived threads can't be exported";
   if (thread.handed_off) return 'Already handed off';
   if (unfinished(hub, thread)) return "An import or undo didn't finish";
-  if (!thread.package && ((thread.cards || []).some((card) => card.kind === 'merged') || (pressed && status && stageFor(thread, status) === 'done' && status.pr_state != null && status.pr_state !== 'OPEN'))) return 'The pull request is merged or closed; nothing left to hand off';
+  if (!thread.package && ((rounds.currentCards(thread)).some((card) => card.kind === 'merged') || (pressed && status && stageFor(thread, status) === 'done' && status.pr_state != null && status.pr_state !== 'OPEN'))) return 'The pull request is merged or closed; nothing left to hand off';
   if (pressed && status && stageFor(thread, status) === 'done' && (status.pr_error || status.pr_state == null)) return "Couldn't check the pull request";
   if (status && !status.repository) return "This project's origin isn't on GitHub";
   const quiet = quietReason(hub, thread);
   if (quiet) return quiet;
   if (status?.dirty) return "Some changes aren't committed yet";
   if (pressed && status && stageFor(thread, status) === 'done' && status.head !== status.remote_tip) return 'A fix is still being checked';
-  if (!status || status.branch !== `wc/${thread.id}` || !stageFor(thread, status)) return NOT_POINT;
+  if (!status || status.branch !== savedBranch(thread) || !stageFor(thread, status)) return NOT_POINT;
   return null;
 }
 async function exportThread(hub, id) {
@@ -383,10 +394,11 @@ async function exportThread(hub, id) {
     let thread = await hub.thread(id);
     if (require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     if (special(thread)) throw appError(409, exportReason(hub, thread));
+    await require('./branch-name.js').requireSettled(hub, thread);
     let status;
     try {
       const pr_url = donePr(thread);
-      status = await hub.client.handoff(thread.machine, { action: 'status', thread_id: id, project: thread.project, worktree: thread.worktree, ...(thread.slug ? { slug: thread.slug } : {}), ...(pr_url ? { pr_url } : {}) });
+      status = await hub.client.handoff(thread.machine, { action: 'status', thread_id: id, project: thread.project, worktree: thread.worktree, ...branchField(thread), ...(thread.slug ? { slug: thread.slug } : {}), ...(pr_url ? { pr_url } : {}) });
       if (status.result === 'failed') throw new Error(status.error);
       hub.handoffStatus.set(id, status);
     } catch (error) { throw appError(409, error.message || 'Could not check the worktree'); }
@@ -419,13 +431,14 @@ async function exportThread(hub, id) {
     const expected = { head: status.head, repository: status.repository };
     let sending;
     try {
-      const send = await hub.client.prepareHandoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: `wc/${id}`, sha: status.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) });
+      const send = await hub.client.prepareHandoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: savedBranch(thread), sha: status.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) });
       const dispatch = await require('./archive-confirmed.js').dispatchPrepared(hub, id, send, {
         beforeDispatch: async (fresh) => {
           if (fresh.archived) throw appError(409, "Archived threads can't be exported");
-          if (fresh.machine !== thread.machine || fresh.project !== thread.project || fresh.worktree !== thread.worktree) throw appError(409, 'The checkout changed before export');
+          if (fresh.machine !== thread.machine || fresh.project !== thread.project || fresh.worktree !== thread.worktree || savedBranch(fresh) !== savedBranch(thread)) throw appError(409, 'The checkout changed before export');
           refuseFrozen(hub, fresh);
           const current = structuredClone(fresh);
+          require('./branch-name.js').clearForExport(current);
           putMarker(current, marker);
           await hub.save(current);
         },
@@ -596,7 +609,7 @@ async function banner(hub, thread) {
   if (!thread.handed_off) throw appError(404, 'thread has not been handed off');
   const value = { state: 'inspect-failed', at: thread.handed_off.at };
   try {
-    const result = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.handed_off.head, ...(thread.slug ? { slug: thread.slug } : {}), fallback_head: thread.handed_off.head, ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+    const result = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: savedBranch(thread), head: thread.handed_off.head, ...(thread.slug ? { slug: thread.slug } : {}), fallback_head: thread.handed_off.head, ...(thread.worktree ? { worktree: thread.worktree } : {}) });
     if (result.result === 'failed') throw new Error(result.error);
     if (result.remote_tip === thread.handed_off.head) value.state = 'unchanged';
     else {

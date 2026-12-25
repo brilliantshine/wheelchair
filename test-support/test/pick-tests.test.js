@@ -28,29 +28,23 @@ test('changed tests select themselves and renamed tests use only head paths', ()
 });
 test('deleted test selects nothing', () => { const f = fixture(); f.git('update-index', '--force-remove', 'viewer/test/foo.test.js'); f.git('commit', '-qm', 'delete'); const r = f.run('--base', 'HEAD~1', '--json'); assert.deepEqual(JSON.parse(r.stdout).suites, []); });
 test('source imports include cross component and deleted source', () => { const f = fixture(); f.git('update-index', '--force-remove', 'viewer/foo.js'); f.git('commit', '-qm', 'delete'); const r = JSON.parse(f.run('--base', 'HEAD~1', '--json').stdout); assert.deepEqual(names(r), ['viewer-node', 'machine']); assert.deepEqual(r.suites[1].files, ['machine/test/cross.test.js']); });
-test('map covers docs and front-end browser specs', () => { const f = fixture(); f.write('docs/fixture/data', 'b'); f.write('viewer/app/pages/a.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-browser']); assert.equal(r.suites[0].command, 'npm --prefix viewer run test:browser -- page.spec.js'); });
+test('map covers docs and front-end browser specs', () => { const f = fixture(); f.write('docs/fixture/data', 'b'); f.write('viewer/app/pages/a.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-browser']); assert.equal(r.suites[0].command, 'node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser -- viewer/test/page.spec.js'); });
 test('shared file fans out and full selects all suites', () => { const f = fixture(); f.write('test-support/run-dir.js', 'x'); assert.deepEqual(names(f.pick()), ['viewer-node', 'viewer-browser', 'machine', 'test-support']); assert.equal(JSON.parse(f.run('--full', '--json').stdout).suites.length, 9); });
 test('fallbacks select viewer, machine, and every suite for root', () => { for (const [file, expected] of [['viewer/unknown.js', ['viewer-node','viewer-browser']], ['machine/unknown.js', ['machine']], ['root.js', ['viewer-node','viewer-browser','machine','test-support','sensitivity','codex','install','sudo-helper','secret-helper']]]) { const f = fixture(); f.write(file, 'x'); assert.deepEqual(names(f.pick()), expected); } });
 test('unmapped docs and markdown select nothing and bad base fails', () => { const f = fixture(); f.write('docs/other.txt', 'x'); f.write('note.md', 'x'); assert.deepEqual(f.pick().suites, []); assert.equal(f.run('--base', 'HEAD~1').stdout, ''); const bad = f.run('--base', 'nonsense'); assert.equal(bad.status, 1); assert.equal(bad.stderr.trim().split('\n').length, 1); });
 test('a docs fixture named in the map selects its test', () => { const f = fixture(); f.write('docs/fixture/data', 'b'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-browser']); assert.deepEqual(r.suites[0].files, ['viewer/test/page.spec.js']); });
-test('a source file selects tests named after it without an import', () => { const f = fixture(); f.write('machine/test/baz-more.test.js', ''); f.write('machine/test/bazooka.test.js', ''); f.git('add', '.'); f.git('commit', '-qm', 'tests'); f.write('machine/baz.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['machine']); assert.deepEqual(r.suites[0].files, ['machine/test/baz-more.test.js']); assert.equal(r.suites[0].command, 'node test-support/supervised-run.js --timeout-ms 1200000 --label machine -- node --test machine/test/baz-more.test.js'); });
-test('a front-end page a Node test imports but the map does not name falls back to the viewer suites', () => { const f = fixture(); f.write('viewer/pages/x.js', 'a'); f.write('viewer/test/x.test.js', "require('../pages/x.js')\n"); f.git('add', '.'); f.git('commit', '-qm', 'page'); f.write('viewer/pages/x.js', 'b'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-node', 'viewer-browser']); assert.equal(r.suites[0].command, 'node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test viewer/test/*.test.js'); });
+test('a source file selects tests named after it without an import', () => { const f = fixture(); f.write('machine/test/baz-more.test.js', ''); f.write('machine/test/bazooka.test.js', ''); f.git('add', '.'); f.git('commit', '-qm', 'tests'); f.write('machine/baz.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['machine']); assert.deepEqual(r.suites[0].files, ['machine/test/baz-more.test.js']); assert.equal(r.suites[0].command, 'node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/baz-more.test.js'); });
+test('a front-end page a Node test imports but the map does not name falls back to the viewer suites', () => { const f = fixture(); f.write('viewer/pages/x.js', 'a'); f.write('viewer/test/x.test.js', "require('../pages/x.js')\n"); f.git('add', '.'); f.git('commit', '-qm', 'page'); f.write('viewer/pages/x.js', 'b'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-node', 'viewer-browser']); assert.equal(r.suites[0].command, 'node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node'); });
 test('real repository changes include readers across suites', () => {
-  const root = path.resolve(__dirname, '../..');
-  const dir = makeTempSync('picker-real-');
-  execFileSync('git', ['clone', '--quiet', root, dir]);
-  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
-  git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
-  // Exercise the working map before it is committed as well as after it reaches HEAD.
-  fs.copyFileSync(path.join(root, 'test-support/test-map.json'), path.join(dir, 'test-support/test-map.json'));
-  git('add', 'test-support/test-map.json');
-  git('commit', '--quiet', '--allow-empty', '-m', 'map under test');
+  const t = realTree();
+  t.reset();
   const cases = [
     ['viewer/app/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-e2e.test.js']]],
     ['viewer/pages/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-e2e.test.js']]],
     ['connectors/pi/guard.js', [['machine', 'machine/test/pi-guard.test.js']]],
     ['viewer/doc.js', [['viewer-node', 'viewer/test/routes.test.js'], ['viewer-browser']]],
     ['protocol/sensitivity.md', [['sensitivity']]],
+    ['machine/sensitivity/set.sh', [['sensitivity'], ['install'], ['machine']]],
     ['install/guard.sh', [['install'], ['sensitivity'], ['sudo-helper']]],
     ['docs/plans/kimi-code/samples/wire.jsonl', [['viewer-node', 'viewer/test/app-kimi-hub.test.js']]],
     ['viewer/app/sessions.js', [['machine', 'machine/test/name-guard.test.js']]],
@@ -59,9 +53,9 @@ test('real repository changes include readers across suites', () => {
   ];
   const missing = [];
   for (const [file, expected] of cases) {
-    fs.appendFileSync(path.join(dir, file), '\n');
-    git('add', file); git('commit', '--quiet', '-m', `change ${file}`);
-    const result = spawnSync(process.execPath, ['test-support/pick-tests.js', '--base', 'HEAD~1', '--json'], { cwd: dir, encoding: 'utf8' });
+    fs.appendFileSync(path.join(t.dir, file), '\n');
+    t.git('add', file); t.git('commit', '--quiet', '-m', `change ${file}`);
+    const result = spawnSync(process.execPath, ['test-support/pick-tests.js', '--base', 'HEAD~1', '--json'], { cwd: t.dir, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     const suites = JSON.parse(result.stdout).suites;
     for (const [suite, reader] of expected) {
@@ -71,7 +65,22 @@ test('real repository changes include readers across suites', () => {
   }
   assert.deepEqual(missing, []);
 });
-test('private helper changes select both helper commands in one suite', () => {
+test('problem report sources select their cross-layer tests', () => {
+  for (const [file, suite, reader] of [
+    ['viewer/pages/problem-report.js', 'viewer-browser', 'viewer/test/problem-report.spec.js'],
+    ['viewer/pages/problem-report.css', 'viewer-browser', 'viewer/test/problem-report.spec.js'],
+    ['viewer/pages/browser-errors.js', 'viewer-browser', 'viewer/test/problem-report.spec.js'],
+    ['machine/lib/report-logs.js', 'viewer-node', 'viewer/test/problem-report.test.js'],
+  ]) {
+    const f = fixture();
+    f.write('test-support/test-map.json', fs.readFileSync(path.resolve(__dirname, '../test-map.json'), 'utf8'));
+    f.write(file, 'before'); f.write(reader, ''); f.git('add', '.'); f.git('commit', '-qm', 'sources');
+    f.write(file, 'after');
+    const selection = f.pick().suites.find(s => s.suite === suite);
+    assert.ok(selection && selection.files.includes(reader), `${file} selects ${reader}`);
+  }
+});
+test('private helper changes select the cached helper suite', () => {
   const f = fixture();
   const map = require('../test-map.json');
   f.write('test-support/test-map.json', JSON.stringify(map));
@@ -82,12 +91,12 @@ test('private helper changes select both helper commands in one suite', () => {
   f.write('secret-helper/service.py', 'changed');
   assert.deepEqual(names(f.pick()), ['viewer-node', 'viewer-browser', 'machine', 'secret-helper']);
   const result = JSON.parse(f.run('--base', 'HEAD~1', '--json').stdout);
-  assert.deepEqual(result.suites.find(suite => suite.suite === 'secret-helper').command, [
-    'python3 -m unittest discover -s secret-helper/test',
-    'bash secret-helper/test/install-test.sh',
-  ]);
+  assert.equal(
+    result.suites.find(suite => suite.suite === 'secret-helper').command,
+    'node test-support/supervised-run.js --timeout-ms 600000 --label secret-helper -- node test-support/cached-run.js --suite secret-helper',
+  );
 });
-test('an additive map entry adds its reader without turning off the fallback', () => { const f = fixture(); f.write('test-support/test-map.json', JSON.stringify([{ glob: 'machine/**', additive: true, tests: ['viewer/test/foo.test.js'] }])); f.git('add', '.'); f.git('commit', '-qm', 'map'); f.write('machine/other.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-node', 'machine']); assert.deepEqual(r.suites[0].files, ['viewer/test/foo.test.js']); assert.equal(r.suites[1].command, 'bash machine/test/run.sh'); });
+test('an additive map entry adds its reader without turning off the fallback', () => { const f = fixture(); f.write('test-support/test-map.json', JSON.stringify([{ glob: 'machine/**', additive: true, tests: ['viewer/test/foo.test.js'] }])); f.git('add', '.'); f.git('commit', '-qm', 'map'); f.write('machine/other.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-node', 'machine']); assert.deepEqual(r.suites[0].files, ['viewer/test/foo.test.js']); assert.equal(r.suites[1].command, 'node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine'); });
 test('an import without an extension finds a .json file', () => { const f = fixture(); f.write('viewer/data.json', '{}'); f.write('machine/test/reads-data.test.js', "require('../../viewer/data')\n"); f.git('add', '.'); f.git('commit', '-qm', 'json'); f.write('viewer/data.json', '{"a":1}'); const r = f.pick(); assert.deepEqual(names(r), ['machine']); assert.deepEqual(r.suites[0].files, ['machine/test/reads-data.test.js']); });
 
 test('map entries reference tracked files and known suites at HEAD', () => {
@@ -125,17 +134,19 @@ test('brace alternatives match both plan directories without matching other name
   assert.equal(staleEntries(map, ['docs/plans/example/other/flow.json']).length, 1);
 });
 
-test('test-support and viewer-node whole suites use supervised-run', () => {
+test('test-support and viewer-node whole suites use supervised cached-run', () => {
   const f = fixture();
   f.write('test-support/helper.js', 'x');
   const r = f.pick();
   const ts = r.suites.find(s => s.suite === 'test-support');
   assert.ok(ts);
-  assert.equal(ts.command, 'node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js');
+  assert.equal(ts.command, 'node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node test-support/cached-run.js --suite test-support');
 });
 
-// The real tree, with the working map committed as the base of every scenario.
+// The real tree, cloned once and reset between tests, with the working map committed as the base.
+let sharedRealTree = null;
 function realTree() {
+  if (sharedRealTree) { sharedRealTree.reset(); return sharedRealTree; }
   const root = path.resolve(__dirname, '../..');
   const dir = makeTempSync('picker-reuse-');
   execFileSync('git', ['clone', '--quiet', root, dir]);
@@ -150,7 +161,8 @@ function realTree() {
   const normal = () => json('--base', 'HEAD~1', '--json');
   const edit = (...files) => { for (const file of files) { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.appendFileSync(path.join(dir, file), '\n'); } git('add', '--', ...files); git('commit', '--quiet', '-m', 'edit'); };
   const reset = () => { git('reset', '--quiet', '--hard', tested); git('clean', '-qfd'); };
-  return { dir, git, tested, run, reuse, normal, edit, reset };
+  sharedRealTree = { dir, git, tested, run, reuse, normal, edit, reset };
+  return sharedRealTree;
 }
 test('both schedule modules select the schedule node tests and browser spec', () => {
   const t = realTree();
@@ -179,7 +191,8 @@ test('reuse carries a passing run over prose and prompts, naming only their read
     ['machine/AGENTS.md', []],
     ['codex/AGENTS.md', []],
     ['connectors/README.md', []],
-    ['protocol/templates/MAP.md', []],
+    ['protocol/templates/MAP.md', [rules]],
+    ['protocol/testing.md', [rules]],
     ['AGENTS.md', [rules]],
     ['CONTRIBUTING.md', [rules]],
     ['protocol/templates/PLAN.md', [rules]],
@@ -198,15 +211,15 @@ test('reuse carries a passing run over prose and prompts, naming only their read
   }
   t.reset(); t.edit('protocol/app/worker.md');
   assert.deepEqual(t.reuse().suites.map(s => s.command), [
-    `node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test ${rules}`,
-    'node test-support/supervised-run.js --timeout-ms 1200000 --label machine -- node --test machine/test/service.test.js'
+    `node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- ${rules}`,
+    'node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/service.test.js'
   ]);
   t.reset(); t.edit('protocol/sensitivity.md');
-  assert.deepEqual(t.reuse().suites.map(s => s.command), ['bash sensitivity/test/run.sh']);
+  assert.deepEqual(t.reuse().suites.map(s => s.command), ['node test-support/supervised-run.js --timeout-ms 600000 --label sensitivity -- node test-support/cached-run.js --suite sensitivity']);
   // The ordinary picker and full mode keep their broad selections and their shape.
   const ordinary = t.normal();
   assert.deepEqual([Object.keys(ordinary), ordinary.suites.length], [['changed', 'suites'], 9]);
-  assert.equal(t.run('--full').stdout.trim().split('\n').length, 11);
+  assert.equal(t.run('--full').stdout.trim().split('\n').length, 9);
 });
 
 test('reuse refuses code, test data and runnable Markdown, and the ordinary picker names their readers', () => {
@@ -220,7 +233,6 @@ test('reuse refuses code, test data and runnable Markdown, and the ordinary pick
     ['docs/plans/edit-thread-stub/PLAN.md', [mockups]],
     ['docs/plans/project-lead/PLAN.md', [mockups]],
     ['docs/plans/personal-assistant/PLAN.md', [mockups]],
-    ['docs/plans/auto-group-threads/artifacts/mockup-new-phone.html', ['viewer/test/app-new-thread.spec.js']],
     ['docs/plans/openrouter-harness/samples/README.md', ['machine/test/pi.test.js']],
     ['docs/plans/kimi-code/samples/wire.jsonl', ['viewer/test/app-kimi-hub.test.js']],
     ['docs/plans/example/artifacts/flow.json', ['viewer/test/browser.spec.js']],

@@ -1,7 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { setup, close, api, machinePost } = require('./helpers/app.js');
+const { sharedSetup, api, machinePost } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 const settings = require('../app/settings.js');
 const path = require('node:path');
 const { makeTempSync } = require('../../test-support/run-dir.js');
@@ -29,7 +30,7 @@ test('switches, lead guard, waiting reason and harness status', async () => {
     assert.notEqual(sub.body.session.provider, 'claude');
     const data = (await api(c, '/harnesses?fresh=1')).body;
     assert.equal(data.switches.claude, false); assert.equal(data.threads_using.claude, 1);
-    assert.deepEqual(data.machines[0].harnesses.claude, { installed: true, version: null, recipe: null, signed_in: true });
+    assert.deepEqual(data.machines[0].harnesses.claude, { installed: true, version: null, recipe: null, managed: null, signed_in: true });
     assert.equal(data.can_start.machine, 'hub');
   } finally { await close(c); }
 });
@@ -48,6 +49,11 @@ test('cached status, placement and onboarding follow the installed CLI and enabl
   let calls = 0;
   hub.call = async (name) => { calls++; if (name === 'offline') throw Error('down'); return status; };
   hub.allThreads = async () => [];
+  for (const managed of [true, false, undefined]) {
+    status.pi.managed = managed; usage.clearCache(hub);
+    const accounts = await usage.machineAccounts(hub);
+    assert.equal(accounts.host.harnesses.openrouter.managed, managed ?? null);
+  }
   let data = await harnesses.describe(hub);
   assert.equal(data.can_start.machine, 'host');
   assert.equal(data.can_start.lead.ok, false); assert.match(data.can_start.lead.reason, /Pi \(OpenRouter\).*Worker ladder/);
@@ -163,7 +169,7 @@ test('status shape counts live threads, ignores paused and retired logins, and m
   const data = await harnesses.describe(hub);
   assert.deepEqual(data.threads_using, { claude: 1, gpt: 0, gemini: 0, kimi: 0, openrouter: 0 });
   assert.deepEqual(data.machines[1], { name: 'offline', reachable: false, harnesses: {} });
-  assert.deepEqual(data.machines[0].harnesses.claude, { installed: true, version: '1', recipe: null, signed_in: false });
+  assert.deepEqual(data.machines[0].harnesses.claude, { installed: true, version: '1', recipe: null, managed: null, signed_in: false });
   assert.equal(data.machines[0].harnesses.gpt.signed_in, false);
 });
 
@@ -360,4 +366,146 @@ test('lead ladder guard treats gemini-third-party as governed by the physical ge
     const rolePut = await api(c, '/settings/preferences', { method: 'PUT', body: { provider_orders: { lead: ['gemini-third-party'] } } });
     assert.equal(rolePut.status, 200);
   } finally { await close(c); }
+});
+
+test('readiness uses each CLI login and reserves preflight for Codex', async () => {
+  const ready = require('../app/ready');
+  for (const [cli, label] of [['claude', 'Claude'], ['codex', 'GPT'], ['agy', 'Antigravity'], ['kimi', 'Kimi Code'], ['pi', 'OpenRouter']]) {
+    const calls = [];
+    const hub = { codeVersion: 'v1', call: async (_machine, route) => {
+      calls.push(route);
+      if (route === '/v1/preflight') throw new Error('no login');
+      return { version: 'v1', [cli]: { installed: true, logged_in: false } };
+    } };
+    assert.deepEqual(await ready.check(hub, { machine: 'test-machine', cli }), { ok: false, missing: [`test-machine: ${cli === 'codex' ? 'Codex preflight failed' : `${label} is not logged in`}`] }, cli);
+    assert.deepEqual(calls, cli === 'codex' ? ['/v1/status', '/v1/preflight'] : ['/v1/status'], cli);
+    hub.call = async (_machine, route) => route === '/v1/status' ? { version: 'v1', [cli]: { installed: true, logged_in: true } } : {};
+    assert.deepEqual(await ready.check(hub, { machine: 'test-machine', cli }), { ok: true, missing: [] }, cli);
+  }
+});
+
+async function updateFixture() {
+  const scheduler = require('../app/harness-update.js');
+  const status = statusFor('gpt'); status.codex.managed = true; status.recipes = { gpt: true };
+  const { hub } = await harnessFixture({ host: status });
+  let now = Date.parse('2026-01-01T00:00:00Z'), threads = [], posts = 0, refusal = false;
+  let job = { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' };
+  hub.state.now = () => now; hub.allThreads = async () => threads;
+  hub.client.passThrough = async (name, route, method) => {
+    assert.equal(name, 'host'); assert.equal(route, '/v1/harnesses/gpt/install');
+    if (method === 'GET') return { status: 200, body: { ...job } };
+    posts++; if (refusal) return { status: 409, body: { error: 'already installing' } };
+    job = { state: 'running', started_at: new Date(now).toISOString(), finished_at: null, explanation: null, output_tail: '' };
+    return { status: 202, body: { state: 'running', started_at: job.started_at } };
+  };
+  return { hub, scheduler, status, tick: () => scheduler.tick(hub), data: async () => (await scheduler.describe(hub))['host/gpt'], setThreads: t => { threads = t; }, setTime: n => { now += n; }, setJob: j => { job = { ...job, ...j }; }, refuse: () => { refusal = true; }, posts: () => posts };
+}
+test('scheduler starts daily and saves the machine job identity', async () => {
+  const f = await updateFixture(); await f.tick(); assert.equal(f.posts(), 1); assert.equal((await f.data()).job_started_at, '2026-01-01T00:00:00.000Z');
+});
+for (const [name, machine, provider, expected] of [['busy same machine', 'host', 'gpt', 0], ['busy hub alias', 'hub', 'gpt', 0], ['busy other machine', 'other', 'gpt', 1], ['busy other provider', 'host', 'claude', 1]]) test(`scheduler ${name}`, async () => {
+  const f = await updateFixture(); f.setThreads([{ machine: 'host', sessions: [{ live: true, machine, provider, ready: false }], asides: [] }]); await f.tick(); assert.equal(f.posts(), expected);
+  if (!expected) { assert.equal((await f.data()).waiting, true); f.setThreads([]); await f.tick(); assert.equal((await f.data()).waiting, false); assert.equal(f.posts(), 1); }
+});
+for (const kind of ['disabled', 'uninstalled', 'no recipe', 'unmanaged']) test(`scheduler skips ${kind}`, async () => {
+  const f = await updateFixture(); if (kind === 'disabled') await settings.update(f.hub, s => { s.agent_updates.enabled = false; }); if (kind === 'uninstalled') f.status.codex.installed = false; if (kind === 'no recipe') f.status.recipes.gpt = false; if (kind === 'unmanaged') f.status.codex.managed = false;
+  await f.tick(); assert.equal(f.posts(), 0); if (kind === 'unmanaged') assert.equal((await f.data()).unmanaged, true);
+});
+test('scheduler finishes while disabled after loading persisted state', async () => {
+  const f = await updateFixture(); await f.tick(); await settings.update(f.hub, s => { s.agent_updates.enabled = false; }); delete require.cache[require.resolve('../app/harness-update.js')]; f.status.codex.version = '2'; f.setJob({ state: 'succeeded', finished_at: '2026-01-01T00:01:00.000Z' }); await require('../app/harness-update.js').tick(f.hub); assert.equal((await f.data()).status, 'updated');
+});
+test('scheduler ignores another job and closes lost jobs with and without identity', async () => {
+  for (const without of [false, true]) { const f = await updateFixture(); await f.tick(); const fs = require('node:fs/promises'), file = path.join(f.hub.state.dir, 'harness-updates.json'); if (without) { const d = JSON.parse(await fs.readFile(file)); d['host/gpt'].job_started_at = null; await fs.writeFile(file, JSON.stringify(d)); } f.setJob({ state: 'succeeded', started_at: 'different' }); await f.tick(); assert.equal((await f.data()).status, 'updating'); f.setTime(1200000); await f.tick(); assert.match((await f.data()).error, /Lost track/); }
+});
+test('scheduler records refused POST and retries after a day', async () => {
+  const f = await updateFixture(); f.refuse(); await f.tick(); assert.match((await f.data()).error, /^Couldn't start the update:/); assert.equal((await f.data()).status, 'failed'); f.setTime(86399999); await f.tick(); assert.equal(f.posts(), 1); f.setTime(1); await f.tick(); assert.equal(f.posts(), 2);
+});
+test('scheduler describes a successful unchanged version as current', async () => {
+  const f = await updateFixture(); await f.tick(); assert.equal((await f.data()).status, 'updating'); f.setJob({ state: 'succeeded' }); await f.tick(); assert.equal((await f.data()).status, 'current');
+});
+test('scheduler records matching completed job after deadline', async () => {
+  const f = await updateFixture(); await f.tick(); f.status.codex.version = '2'; f.setJob({ state: 'succeeded' }); f.setTime(25 * 60000); await f.tick(); assert.equal((await f.data()).status, 'updated'); assert.equal((await f.data()).error, null);
+});
+test('scheduler waits for a busy aside on the same machine', async () => {
+  const f = await updateFixture(); f.setThreads([{ machine: 'host', sessions: [], asides: [{ provider: 'gpt', turn: {} }] }]); await f.tick(); assert.equal(f.posts(), 0); assert.equal((await f.data()).waiting, true);
+});
+test('scheduler maps an Antigravity split aside to Gemini', async () => {
+  const status = statusFor('gemini'); status.agy.managed = true; status.recipes = { gemini: true };
+  const { hub } = await harnessFixture({ host: status });
+  hub.allThreads = async () => [{ machine: 'host', sessions: [], asides: [{ provider: require('../app/agy-placement.js').THIRD_PARTY_KEY, turn: {} }] }];
+  let posts = 0; hub.client.passThrough = async (_machine, _route, method) => { if (method === 'POST') posts++; return { status: 200, body: { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' } }; };
+  const scheduler = require('../app/harness-update.js'); await scheduler.tick(hub); assert.equal(posts, 0); assert.equal((await scheduler.describe(hub))['host/gemini'].waiting, true);
+});
+
+test('scheduler waits for versionCheck CLIs to finish probing before recording version_after', async () => {
+  const fs = require('node:fs/promises');
+  const { MachineService } = require('../../machine/service.js');
+  const scheduler = require('../app/harness-update.js');
+  const root = await makeDir('kimi-scheduler-');
+  const home = path.join(root, 'home'), bin = path.join(home, '.kimi-code', 'bin');
+  const exe = path.join(bin, 'kimi'), release = path.join(root, 'release');
+  await fs.mkdir(bin, { recursive: true });
+  const keys = ['HOME', 'PATH', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'KIMI_CODE_HOME', 'PI_CODING_AGENT_DIR', 'WHEELCHAIR_HARNESS_RECIPES'];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  process.env.HOME = home; process.env.PATH = bin;
+  for (const key of keys.slice(2)) delete process.env[key];
+  const noWsl = { procRoot: root, etcRoot: root, runRoot: root };
+  const machine = new MachineService({ win: noWsl, stateDir: path.join(root, 'state'), kimiVersionTimeoutMs: 30000 });
+  const writeExe = async (file, body) => fs.writeFile(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const settled = async version => {
+    const deadline = Date.now() + 10000;
+    let status;
+    do {
+      status = machine.status();
+      if (status.kimi.version === version) return status;
+      await new Promise(resolve => setImmediate(resolve));
+    } while (Date.now() < deadline);
+    assert.equal(status.kimi.version, version, 'Kimi probe did not settle');
+  };
+  try {
+    await writeExe(path.join(bin, 'sh'), 'exec /bin/sh "$@"');
+    await writeExe(exe, 'echo 2.10.1');
+    await settled('2.10.1');
+    const { hub } = await harnessFixture({ host: {} });
+    let observed;
+    hub.call = async () => {
+      observed = JSON.parse(JSON.stringify(machine.status()));
+      return observed;
+    };
+    let now = Date.parse('2026-01-01T00:00:00Z');
+    let job = { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' };
+    hub.state.now = () => now;
+    hub.client.passThrough = async (_machine, _route, method) => {
+      if (method === 'GET') return { status: 200, body: { ...job } };
+      job = { state: 'running', started_at: new Date(now).toISOString(), finished_at: null, explanation: null, output_tail: '' };
+      return { status: 202, body: { state: 'running', started_at: job.started_at } };
+    };
+    await scheduler.tick(hub);
+    assert.equal((await scheduler.describe(hub))['host/kimi'].version_before, '2.10.1');
+    const replacement = path.join(bin, 'replacement');
+    await writeExe(replacement, `while [ ! -f "${release}" ]; do :; done\necho 2.11.0`);
+    const future = new Date(Date.now() + 2000);
+    await fs.utimes(replacement, future, future); await fs.rename(replacement, exe);
+    job = { ...job, state: 'succeeded', finished_at: '2026-01-01T00:00:30.000Z' };
+    now += 60000;
+    await scheduler.tick(hub);
+    assert.equal(observed.kimi.version, undefined);
+    assert.equal(observed.kimi.problem, "Checking Kimi Code's version");
+    const pending = (await scheduler.describe(hub))['host/kimi'];
+    assert.equal(pending.status, 'updating');
+    assert.equal(pending.version_after, null);
+    assert.equal(pending.finished_at, null);
+    await fs.writeFile(release, '');
+    await settled('2.11.0');
+    now += 60000; await scheduler.tick(hub);
+    const done = (await scheduler.describe(hub))['host/kimi'];
+    assert.equal(done.status, 'updated');
+    assert.equal(done.version_before, '2.10.1');
+    assert.equal(done.version_after, '2.11.0');
+  } finally {
+    await fs.writeFile(release, '');
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
+    }
+  }
 });

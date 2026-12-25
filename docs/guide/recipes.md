@@ -6,37 +6,37 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:37`, `viewer/app/settings.js:95`, `protocol/app/lead.md:286`, `protocol/app/lead.md:240`
+Source: `viewer/pages/new.html:21`, `viewer/pages/new.html:23`, `viewer/pages/new.html:38`, `viewer/app/settings.js:95`, `protocol/app/lead.md:337`, `viewer/pages/new.js:420-426`
 
 ### How do I turn a big idea into a feature?
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:307`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:376`, `protocol/app/lead.md:386`, `protocol/app/lead.md:828`
+Source: `protocol/app/lead.md:360`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:481`, `protocol/app/lead.md:491`, `protocol/app/lead.md:937-939`
 
 ### How do I work on two things at once in the same project?
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:22`, `machine/service.js:1693`
+Source: `viewer/pages/new.html:23`, `machine/service.js:1679`
 
 ### How do I change several repositories together?
 
 Use a multi-repo project: create one with **New multi-repo project** on the New thread screen (or pick an existing one), then start a thread in it. Each repository gets a working copy and the plan lives in the primary repository. See [working across repositories](multi-repo.md#how-do-i-start-work-across-repositories).
 
-Source: `viewer/pages/new.html:116`, `viewer/pages/new.js:59`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.html:117`, `viewer/pages/new.js:59`, `protocol/app/repo-law.md:3`
 
 ### How do I pick up a thread on another machine or account?
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:188`, `viewer/app/handoff.js:314`, `viewer/app/handoff.js:384`, `viewer/pages/new.html:52`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:20`
+Source: `viewer/app/handoff.js:192`, `viewer/app/handoff.js:318`, `viewer/app/handoff.js:395`, `viewer/pages/new.html:53`, `viewer/app/handoff-import.js:43`, `viewer/app/handoff-import.js:44`, `viewer/pages/new.html:21`
 
 ### How do I see where things stand across projects?
 
 Ask the personal assistant. Turn on **Personal assistant** in **Settings → Assistant and project leads**, then ask it where things stand. It can report across your threads and highlight what is waiting for you. See [the personal assistant](assistant-and-project-lead.md#what-can-the-personal-assistant-do).
 
-Source: `viewer/pages/settings.js:1365`, `viewer/pages/settings.js:1368`, `protocol/app/assistant.md:21`
+Source: `viewer/pages/settings.js:1459`, `viewer/pages/settings.js:1462`, `protocol/app/assistant.md:21`
 
 ### How do I give agents a tool or an API key?
 
@@ -48,13 +48,13 @@ Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:156`, `viewer/page
 
 Choose the AI for reviews and checks in Settings. In **Settings → Models → Reviewers and checkers**, choose an available AI provider or **Mix families** to use different AI makers for review and checking when available. See [choosing reviewers and checkers](settings.md#can-i-choose-who-reviews-and-checks-work).
 
-Source: `viewer/pages/settings.js:1253`, `viewer/pages/settings.js:1254`
+Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`
 
 ### How do I let an agent run a command that needs root?
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1469`, `protocol/app/cards-lead.md:393`, `protocol/app/cards-lead.md:406`, `protocol/app/cards-lead.md:412`
+Source: `protocol/app/lead.md:1581`, `protocol/app/cards-lead.md:415`, `protocol/app/cards-lead.md:428`, `protocol/app/cards-lead.md:434`
 
 ### How do I try the engineering pilot on a feature?
 
@@ -64,4 +64,4 @@ For stronger evidence, ask: “Use the engineering pilot for this feature and sa
 
 The [thread history search pilot](../plans/thread-history-search/COMPLETION.md#engineering-pilot) and [message start confirmation pilot](../plans/confirm-agent-message-start/COMPLETION.md#engineering-pilot) each passed find it, change it and check it. Only the implemented designs were exercised; the initial designs were estimates, and neither pilot established time savings.
 
-Source: `protocol/app/lead.md:423-434`, `protocol/app/lead.md:480-484`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:139-145`, `docs/plans/confirm-agent-message-start/COMPLETION.md:130-136`
+Source: `protocol/app/lead.md:530-541`, `protocol/app/lead.md:587-591`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:139-145`, `docs/plans/confirm-agent-message-start/COMPLETION.md:130-136`

@@ -112,7 +112,7 @@ test.describe('desktop', () => {
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('the Files panel has Download all and preview links', async ({ page }) => {
+  test('the Files panel has Download all and preview links', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed();
     await open(page, made);
     await page.getByRole('button', { name: 'Files', exact: true }).click();

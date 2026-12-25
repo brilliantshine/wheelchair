@@ -6,6 +6,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { makeTemp } = require('../../test-support/run-dir');
 const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, machinePost } = require('./helpers/app');
 
@@ -40,6 +41,67 @@ test.describe('assistant pop-up', () => {
   const seedAssistant = async (id, lines) => {
     await ctx.timedTranscript(id, [['human', 'hello', '2025-12-31T00:00:00.000Z'], ...lines]);
   };
+
+  test('popup links keep their conversation IDs across the Assistant and Project lead switch', async ({ page }, testInfo) => {
+    const assistant = await turnOn(page);
+    const project = await ctx.make({ cli: 'claude' });
+    await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    const lead = (await api(ctx, '/project-leads', {
+      method: 'POST', body: { machine: 'hub', path: '/tmp/project' },
+    })).body.thread;
+    expect(new Set([project.id, assistant, lead]).size).toBe(3);
+
+    const repos = await makeTemp('popup-plan-');
+    const relative = 'docs/plans/popup-plan/PLAN.md';
+    const target = path.join(repos, 'wc', project.id);
+    const leadDir = path.join(repos, 'lead');
+    for (const [id, checkout, heading] of [
+      [project.id, target, 'Project target draft'],
+      [lead, leadDir, 'Project lead conversation draft'],
+    ]) {
+      const file = path.join(checkout, relative);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, '# ' + heading + '\n');
+      await ctx.patch(id, t => { t.worktree = checkout; t.slug = 'popup-plan'; });
+    }
+    await ctx.patch(lead, t => { t.sessions = [{ ...ctx.lead(project.id), name: `wc-${lead}-lead` }]; });
+    await seedAssistant(lead, [['assistant', `[lead plan](${relative})`, OLD]]);
+    const absolute = path.join(target, relative);
+    await seedAssistant(assistant, [['assistant', `[target plan](${absolute})`, OLD]]);
+    testInfo.annotations.push({ type: 'fixture IDs', description: `assistant=${assistant}, project lead=${lead}, target=${project.id}` });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${project.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    const choices = panel.locator('.lead-switch').getByRole('button');
+    const leadPlan = panel.getByRole('link', { name: 'lead plan' });
+    const targetPlan = panel.getByRole('link', { name: 'target plan' });
+    const checkOwner = async (link, owner, href) => {
+      await expect(link).toHaveAttribute('href', '/wheelchair/app/doc?owner=' + owner + '&path=' + encodeURIComponent(href));
+    };
+    await checkOwner(leadPlan, lead, relative);
+    await choices.filter({ hasText: 'Assistant' }).click();
+    await expect(leadPlan).toBeHidden();
+    await checkOwner(targetPlan, assistant, absolute);
+    await choices.filter({ hasText: /lead/i }).click();
+    await expect(targetPlan).toBeHidden();
+    await checkOwner(leadPlan, lead, relative);
+    const [leadDoc] = await Promise.all([
+      page.context().waitForEvent('page'),
+      leadPlan.click({ modifiers: ['ControlOrMeta'] }),
+    ]);
+    await expect(leadDoc).toHaveURL(`${ctx.server.url}/app/doc?thread=${lead}&file=PLAN.md&slug=popup-plan`);
+    await expect(leadDoc.locator('#content h1')).toHaveText('Project lead conversation draft');
+    await leadDoc.close();
+    await choices.filter({ hasText: 'Assistant' }).click();
+    const [binding] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname.endsWith(`/threads/${assistant}/doc-link`)),
+      targetPlan.click(),
+    ]);
+    expect(binding.status()).toBe(200);
+    await expect(page).toHaveURL(`${ctx.server.url}/app/doc?thread=${project.id}&file=PLAN.md&slug=popup-plan`);
+    await expect(page.locator('#content h1')).toHaveText('Project target draft');
+  });
 
   test('chat shows new replies while a restart state read is held', async ({ page }) => {
     const id = await turnOn(page);
@@ -352,6 +414,14 @@ test.describe('assistant pop-up', () => {
     const image = panel.locator('[data-card="image-card"]');
     await expect(image.locator('img')).toHaveAttribute('alt', 'Picture');
     await expect(image).toContainText('Mockup not found');
+    await image.getByRole('link', { name: 'Open full size' }).click();
+    const popup = page.getByRole('dialog', { name: 'Picture', exact: true });
+    await expect(popup).toBeVisible();
+    await image.evaluate((node) => node.replaceWith(node.cloneNode(true))); // a redraw while the popup is open
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await expect(image.getByRole('link', { name: 'Open full size' })).toBeFocused();
     await expect(panel.locator('[data-card="lesson-card"]')).toContainText('Use the log');
     await expect(panel.locator('[data-card="lesson-card"]')).toContainText('only in project');
     const dismissed = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${id}/cards/sys-needs/dismiss`));
@@ -361,6 +431,25 @@ test.describe('assistant pop-up', () => {
     await expect(needs).toContainText('Dismissed');
     await expect(needs.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
     await expect(needs).toHaveCSS('opacity', '0.6');
+  });
+
+  test('closing an image on the Agents page keeps the selected package item', async ({ page }) => {
+    const id = await turnOn(page);
+    await ctx.patch(id, (t) => { t.cards.push({ id: 'image-card', kind: 'image', title: 'Picture', file: '456-image.png', at: '2030-01-01T03:00:00.000Z' }); });
+    const coordinator = await ctx.make({ cli: 'claude' });
+    await ctx.patch(coordinator.id, (t) => { t.package = { items: [{ id: 'a', title: 'Unopened item', needs: [], thread: null }], rev: 1 }; });
+    await page.goto(`${ctx.server.url}/app/agents?lead=${coordinator.id}`);
+    await page.locator('.package-item').filter({ hasText: 'Unopened item' }).click();
+    const details = page.locator('.agents-side h2');
+    await expect(details).toHaveText('Unopened item');
+    await page.locator('.wc-asst-float').click();
+    await page.locator('.wc-asst-panel [data-card="image-card"] a').click();
+    const popup = page.locator('dialog.ip');
+    await expect(popup).toBeVisible();
+    await page.goBack();
+    await expect(popup).toHaveCount(0);
+    await expect(details).toHaveText('Unopened item');
+    await expect(page.locator('.wc-asst-panel')).toBeVisible();
   });
 
   test('answered, resolved and retracted cards lose amber styling and dim to match the thread page', async ({ page }) => {
@@ -427,7 +516,7 @@ test.describe('assistant pop-up', () => {
     test.describe(`configuration wait on ${name}`, () => {
       test.use({ viewport });
 
-      test('shows why the assistant cannot start above the composer, only while it waits on Settings → Models', async ({ page }) => {
+      test('shows why the assistant cannot start above the composer, only while it waits on Settings → Models', { tag: '@firefox' }, async ({ page }) => {
         const id = await turnOn(page);
         await seedAssistant(id, [['assistant', 'Hi', OLD]]);
         await waitFor(id, NOT_USED);
@@ -637,7 +726,7 @@ test.describe('assistant pop-up', () => {
 
   test.describe('launcher placement', () => {
     for (const width of [320, 390, 1280]) {
-      test(`fits navigation at ${width}px`, async ({ page }) => {
+      test(`fits navigation at ${width}px`, { tag: '@firefox' }, async ({ page }) => {
         await page.setViewportSize({ width, height: 844 });
         await turnOn(page);
         await page.route('**/api/agents', route => route.fulfill({ json: { leads: [{ session: { live: true, children: [{ live: true }, { live: true }] } }] } }));
@@ -674,7 +763,7 @@ test.describe('assistant pop-up', () => {
         }
       });
     }
-    test('late availability and changing counts update the sticky offset', async ({ page }) => {
+    test('late availability and changing counts update the sticky offset', { tag: '@firefox' }, async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 844 });
       await page.clock.install();
       let count = 0;
@@ -720,7 +809,7 @@ test.describe('assistant pop-up', () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       }
     });
-    test('conversation links and latest jump remain reachable above the composer', async ({ page }) => {
+    test('conversation links and latest jump remain reachable above the composer', { tag: '@firefox' }, async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 844 });
       await turnOn(page);
       const made = await ctx.make({ cli: 'claude' });
@@ -788,7 +877,7 @@ test.describe('assistant pop-up', () => {
         }
       });
     }
-    test('keeps an open conversation across the breakpoint and returns focus', async ({ page }) => {
+    test('keeps an open conversation across the breakpoint and returns focus', { tag: '@firefox' }, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await turnOn(page);
       await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) }); });
@@ -850,7 +939,7 @@ test.describe('assistant pop-up', () => {
       await clearComposer(page);
     });
 
-    test('opens as a sheet covering nearly the screen, with a close control', async ({ page }) => {
+    test('opens as a sheet covering nearly the screen, with a close control', { tag: '@firefox' }, async ({ page }) => {
       const id = await turnOn(page);
       await seedAssistant(id, [['assistant', 'Hello from the assistant', OLD]]);
       await page.goto(`${ctx.server.url}/app/threads`);
@@ -872,7 +961,7 @@ test.describe('assistant pop-up', () => {
   test.describe('desktop', () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 
-    test('opens as a side panel and sends text to the assistant thread', async ({ page }) => {
+    test('opens as a side panel and sends text to the assistant thread', { tag: '@firefox' }, async ({ page }) => {
       const id = await turnOn(page);
       await seedAssistant(id, [['assistant', 'Hello from the assistant', OLD]]);
       await page.goto(`${ctx.server.url}/app/threads`);
@@ -984,7 +1073,7 @@ test('sending preserves a different draft typed while the request is in flight',
   } finally { if (release) release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
-test('switching to the assistant reveals only the first unread notice', async ({ page }) => {
+test('switching to the assistant reveals only the first unread notice', { tag: '@firefox' }, async ({ page }) => {
   await signIn(page, ctx);
   await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on', project_leads: 'on' }) }));
   const id = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
@@ -1023,7 +1112,7 @@ test('switching to the assistant reveals only the first unread notice', async ({
   } finally { if (release) release(); }
 });
 
-test('popup keeps a delayed older notice unread until opening reveals it', async ({ page }) => {
+test('popup keeps a delayed older notice unread until opening reveals it', { tag: '@firefox' }, async ({ page }) => {
   await signIn(page, ctx);
   await apiTurnOn();
   async function apiTurnOn() { await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on' }) }); }); }
@@ -1965,7 +2054,7 @@ test.describe('popup Followed threads Stop race', () => {
     await expect(list.locator('.follow-item.compact')).toHaveCount(2);
   });
 
-  test('popup Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 390x844', async ({ page }) => {
+  test('popup Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 390x844', { tag: '@firefox' }, async ({ page }) => {
     await signIn(page, ctx);
     await page.evaluate(async () => {
       await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
@@ -2047,7 +2136,7 @@ test.describe('popup Followed threads Stop race', () => {
     expect(afterScroll.finishBottom).toBeLessThanOrEqual(afterScroll.listBottom + 1);
   });
 
-  test('popup Followed threads header is 39-41px tall on phone (390x844) with 36px+ refresh and close buttons', async ({ page }) => {
+  test('popup Followed threads header is 39-41px tall on phone (390x844) with 36px+ refresh and close buttons', { tag: '@firefox' }, async ({ page }) => {
     await signIn(page, ctx);
     await page.evaluate(async () => {
       await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });

@@ -1,5 +1,7 @@
 'use strict';
 
+const { identity, matches: matchesBranch } = require('../thread-branch');
+
 const { roles: reporters } = require('./report');
 const path = require('node:path');
 const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
@@ -11,12 +13,18 @@ function enrolled(options, project) {
   return typeof project === 'string' && !!project && (Array.isArray(scope) ? scope.includes(project) : scope === project);
 }
 
-function sessionProject(service, parent) {
+// The project this session or its saved owner recorded, never a guess from the options.
+function recordedProject(service, parent) {
   if (parent.native_project) return parent.native_project;
   // Earlier leads persisted their scope on the owner. Never guess which
   // project an older unbound helper belongs to from a list.
   const owner = service.nativeOwners?.owners.get(parent.name);
   if (owner?.restartProject && service.nativeOwners.matches(owner, parent)) return owner.restartProject;
+  return null;
+}
+function sessionProject(service, parent) {
+  const recorded = recordedProject(service, parent);
+  if (recorded) return recorded;
   const scope = service.options?.nativePilotProject;
   return typeof scope === 'string' ? scope : null;
 }
@@ -46,7 +54,7 @@ function workspace(input) {
   const group = input.multi_repo;
   if (!group || !Array.isArray(group.repos) || group.repos.some(r => !r?.alias || !r.path) || !input.worktree || !input.branch) return null;
   return require('./journal').digest([group.id, group.primary, group.repos.map(r => [r.alias, r.path]),
-    input.worktree, input.branch]);
+    input.worktree, identity(input.branch, input.thread_id)]);
 }
 
 function checkRestart(service, input) {
@@ -97,7 +105,7 @@ async function matchesCheckout(project, cwd, expectedBranch) {
 async function stoppedLeadRestart(service, input, session) {
   if (input.role !== 'lead' || !input.worktree || input.restart_attempt || input.started_by
       || input.multi_repo || input.assistant || input.project_lead || input.project_lead_helper
-      || !enrolled(service.options, input.project_dir) || session.branch !== 'wc/' + input.thread_id
+      || !enrolled(service.options, input.project_dir) || !matchesBranch(session.branch, input.thread_id)
       || session.worktree !== input.worktree || session.branch !== input.branch) return false;
   const isStopped = s => {
     if (s.status === 'stopped') return true;
@@ -379,4 +387,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };
+module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };

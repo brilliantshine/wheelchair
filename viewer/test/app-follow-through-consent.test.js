@@ -740,10 +740,10 @@ test('R14 completed thread requires the exact follow-up decision before mutation
 
 test('R14 locked two-part Deferred owns one child for each Done', () => run([], async f => {
   let thread = structuredClone(await f.read());
-  thread.slug = 'total';
+  thread.slug = 'total'; thread.branch = 'wc/readable/one';
   thread.cards.unshift({ id: 'deferred', kind: 'deferred', mode: 'two-part', locked: true, bullets: [{ id: 'a', text: 'Harden total' }] });
   await f.hub.save(thread);
-  const value = { kind: 'stub', title: 'Make total solid', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/one Harden total', depends_on_parent: true };
+  const value = { kind: 'stub', title: 'Make total solid', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/readable/one Harden total', depends_on_parent: true };
   const child = await f.post(value);
   assert.ok(child.thread_id);
   // Older completed threads may have a canonical stub summary without the plan details.
@@ -752,6 +752,15 @@ test('R14 locked two-part Deferred owns one child for each Done', () => run([], 
   await f.hub.save(thread);
   await assert.rejects(f.post(value), /linked affirmative decision/);
   assert.equal((await f.read()).cards.filter(c => c.kind === 'stub').length, 1);
+}));
+
+test('two-part deferred accepts an ID-only summary saved before rename', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  thread.slug = 'total'; thread.branch = 'wc/readable/one';
+  thread.cards.unshift({ id: 'deferred', kind: 'deferred', mode: 'two-part', locked: true, bullets: [{ id: 'a', text: 'Harden total' }] });
+  await f.hub.save(thread);
+  const child = await f.post({ kind: 'stub', title: 'Harden', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/one Harden total', depends_on_parent: true });
+  assert.ok(child.thread_id);
 }));
 
 test('R14 imported completion is gated and system stub creation retains its own path', () => run([], async f => {
@@ -869,6 +878,11 @@ test('R16 locked Deferred handoff discovers committed plan cold and cached over 
       const done = await f.post(lead, { kind: 'done', title: 'Done', can_do: [], left_as_is: [], pr_url: PR, head: OLD, verification: 'quick' });
       assert.equal(done.status, 202, JSON.stringify(done.body));
       const value = { kind: 'stub', title: 'Harden', summary: `Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/${f.id} Harden total`, depends_on_parent: true };
+      // This Done saved the list, so it stays here. A Done from before lists were saved still hands it off.
+      assert.equal((await f.post(lead, value)).status, 422);
+      const older = structuredClone(await f.read());
+      const list = older.cards.find(c => c.kind === 'deferred');
+      assert.equal(list.saved, 'open'); delete list.saved; await f.hub.save(older);
       assert.equal((await f.post(lead, { ...value, summary: value.summary.replace('Harden total', 'other') })).status, 422);
       assert.equal((await f.post(lead, value)).status, 202);
       if (!cached) assert.equal((await f.read()).slug, undefined);
@@ -876,4 +890,259 @@ test('R16 locked Deferred handoff discovers committed plan cold and cached over 
       assert.equal((await f.hub.state.allThreads()).filter(t => t.parent === f.id).length, 1);
     });
   } finally { process.env.PATH = old; }
+});
+
+test('round press binds the frozen option and scope', () => run([record('round-source')], async (f) => {
+  await f.pr('MERGED');
+  const thread = structuredClone(await f.read());
+  const spec = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' };
+  const card = { id: 'round-card', round: spec, options: [{ id: 'go', label: 'Keep going here' }, { id: 'leave', label: 'Leave it' }], consent: { record: 'round-source', actions: { go: 'round', leave: 'none' } } };
+  const save = await consent.prepareConsentCard(f.hub, thread, thread.sessions[1], card);
+  save(card);
+  spec.title = 'Changed';
+  const offer = thread.follow_through[0].offers[card.id];
+  assert.equal(offer.round.title, 'Next');
+  consent.pressConsent(thread, card, { action: 'picked', value: 'Keep going here' })({ id: 'notification', at: 'now' });
+  assert.deepEqual(offer.outcome.scope_digest, consent.scopeDigest(offer.round));
+  assert.equal(offer.outcome.option, 'go');
+}));
+
+test('a broken check of a finished round can be pressed but only leads to a new question', () => run([], async (f) => {
+  const setup = structuredClone(await f.read());
+  setup.cards.push({ id: 'check-1', kind: 'check', head: OLD, update: 'Checked', steps: [{ where: 'app', do: 'Open', see: 'Works', agent: 'broken' }], at: '2026-01-01T00:01:00Z', answered: false },
+    { id: 'round-2', kind: 'round', n: 2, title: 'Next', work: 'plan', at: '2026-01-02T00:00:00Z', answered: false },
+    { id: 'done-2', kind: 'done', title: 'Second', pr_url: 'https://github.com/o/r/pull/2', head: NEW, at: '2026-01-03T00:00:00Z', answered: false },
+    { id: 'check-2', kind: 'check', head: NEW, update: 'Checked', steps: [{ where: 'app', do: 'Open', see: 'Works', agent: 'broken' }], at: '2026-01-03T00:01:00Z', answered: false });
+  setup.rounds = [{ n: 1, title: 'First', first_card: 'done-1', done_card: 'done-1', prs: [{ pr_url: PR, head: OLD }], tips: { primary: OLD }, started_at: '2026-01-01T00:00:00Z', ended_at: '2026-01-02T00:00:00Z' }];
+  setup.round = { n: 2, card: 'round-2', started_at: '2026-01-02T00:00:00Z', title: 'Next', work: 'plan', decision: 'd' };
+  await f.hub.save(setup);
+  const check = (t, id) => t.cards.find((card) => card.id === id);
+  let thread = await f.read();
+  assert.equal(consent.currentCheckDone(thread, check(thread, 'check-1'))?.id, 'done-1');
+  assert.equal(consent.currentCheckDone(thread, check(thread, 'check-2'))?.id, 'done-2');
+
+  await f.press('check-1', 'fix');
+  thread = structuredClone(await f.read());
+  const message = thread.sessions[1].queue.at(-1);
+  assert.equal(message.follow.check_done, 'done-1');
+  await f.add(record('old-check', { kind: 'card', card_id: 'check-1', choice: 'fix', check_done: 'done-1', input_id: message.id }));
+  const working = structuredClone(await f.read());
+  // Round 2's pull request is open; the finished round's is what decides.
+  await assert.rejects(consent.applyDisposition(f.hub, working, working.sessions[1], { id: 'old-check', proof: 'proof-old-check', outcome: 'working', action: 'fix' }), /pull request is merged/);
+  await assert.rejects(f.post(question('old-check', { proof: 'proof-old-check' })), /pull request is merged/);
+  const asked = await f.post(question('old-check', { proof: 'proof-old-check' }, { fix: 'plan', leave: 'none' }));
+  assert.ok(asked.id);
+}));
+
+test('each offered choice binds only its own scope and changed scope is refused', () => run([record('source')], async f => {
+  await f.pr('MERGED');
+  const thread = structuredClone(await f.read());
+  const card = { id: 'choice', round: { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' }, options: [{ id: 'go', label: 'Keep going here' }, { id: 'open', label: 'Open a new thread' }, { id: 'leave', label: 'Leave it' }], consent: { record: 'source', actions: { go: 'round', open: 'follow-up', leave: 'none' } } };
+  const save = await consent.prepareConsentCard(f.hub, thread, thread.sessions[1], card); save(card);
+  const offer = thread.follow_through[0].offers.choice;
+  offer.scope = { option: 'open', op: 'open', stub: { title: 'Elsewhere' } };
+  for (const [label, action, scope] of [['Keep going here', 'round', offer.round], ['Open a new thread', 'follow-up', offer.scope], ['Leave it', 'none', null]]) {
+    consent.pressConsent(thread, card, { action: 'picked', value: label })({ id: 'notice', at: 'now' });
+    assert.equal(offer.outcome.action, action);
+    assert.equal(offer.outcome.scope_digest, scope ? consent.scopeDigest(scope) : undefined);
+  }
+  consent.pressConsent(thread, card, { action: 'picked', value: 'Keep going here' })({ id: 'notice', at: 'now' });
+  const decision = record('decision', { kind: 'card', card_id: 'choice', input_id: 'notice' });
+  consent.assertWorkflowConsent(thread, decision, 'round');
+  await f.hub.save(thread);
+  const changed = structuredClone(await f.read()); changed.follow_through[0].offers.choice.round.title = 'Changed'; await f.hub.save(changed);
+  assert.throws(() => consent.assertWorkflowConsent(changed, decision, 'round'), /exact scope/);
+}));
+
+test('typed round scope is delivered and requires its receipt', () => run([record('source')], async f => {
+  const thread = structuredClone(await f.read());
+  const scope = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' };
+  thread.cards.push({ id: 'q', options: [{ id: 'go', label: 'Go' }] });
+  thread.follow_through[0].offers = { q: { actions: { go: 'round' }, round: scope, outcome: { via: 'box', value: 'yes', notification: 'notice' } } };
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice', receipts: ['proof-answer'] });
+  thread.follow_through.push(answer);
+  assert.match(consent.scopedAnswerContext(thread, answer), /round/);
+  assert.equal(answer.scope_context.digests.go, consent.scopeDigest(scope));
+  await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: 'answer', outcome: 'working', consent: 'round' }), /scoped follow-up/);
+  await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: 'answer', proof: 'proof-answer', outcome: 'working', consent: 'round' });
+  assert.equal(consent.consentOf(thread, answer).action, 'round');
+}));
+
+test('typed answers bind either scope and old follow-up-only offers still classify', () => run([], async f => {
+  for (const action of ['round', 'follow-up', 'legacy']) {
+    const thread = structuredClone(await f.read());
+    const follow = { option: 'open', op: 'open', stub: { title: 'Other', summary: 'More', depends_on_parent: false, commits: [], group_name: null } };
+    const round = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' };
+    thread.cards.push({ id: 'q', options: [{ id: 'go', label: 'Go' }, { id: 'open', label: 'Open' }] });
+    thread.follow_through.push(record('source', { offers: { q: { actions: { go: 'round', open: 'follow-up' }, scope: follow, ...(action === 'legacy' ? {} : { round }), outcome: { via: 'box', value: 'yes', notification: 'notice' } } } }));
+    const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice', receipts: ['proof-answer'] }); thread.follow_through.push(answer);
+    const text = consent.scopedAnswerContext(thread, answer);
+    assert.match(text, /open/); if (action !== 'legacy') assert.match(text, /round/);
+    const choice = action === 'round' ? 'round' : 'follow-up';
+    await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: 'answer', proof: 'proof-answer', outcome: 'working', consent: choice });
+    assert.equal(consent.consentOf(thread, answer).digest, consent.scopeDigest(choice === 'round' ? round : follow));
+  }
+}));
+
+test('direct round press survives save and authorizes only a round', () => run([], async f => {
+  const entry = {}; const round = { source: 'next_round', card: 'c', title: 'Next', work: 'fix', summary: 'Repair' };
+  followThrough.prepare(entry, { round }); round.title = 'Changed';
+  assert.equal(entry.follow.round.title, 'Next');
+  const thread = structuredClone(await f.read());
+  const answer = record('answer', { kind: 'card', round: entry.follow.round }); thread.follow_through.push(answer);
+  await f.hub.save(thread);
+  const saved = (await f.read()).follow_through.find(r => r.id === 'answer');
+  assert.deepEqual(consent.consentOf(await f.read(), saved), { card: 'c', action: 'round', via: 'press' });
+  assert.throws(() => consent.assertWorkflowConsent(thread, saved, 'fix'), /allows round/);
+}));
+
+test('round decision checks scope, replacement, repeat and receipt', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  const answer = record('answer', { kind: 'card', card_id: 'c', round: { source: 'next_round', card: 'c', title: 'Next', work: 'fix', summary: 'Repair' } });
+  thread.follow_through.push(answer); thread.next_round = { card: 'c' }; thread._round_choice = { input: answer.input_id, next: 'c' };
+  const input = { record: 'answer', proof: 'proof-answer', title: 'Next', work: 'fix' };
+  assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, false);
+  assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, work: 'plan' }), /different round scope/);
+  thread._round_choice = { input: 'newer' }; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /replaced by a newer one/);
+  delete thread._round_choice; thread.round = { decision: 'other', started_at: '9999' }; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /round that choice was made in has ended/);
+  delete thread.round; thread._round_choice = { input: answer.input_id, next: 'c' };
+  thread._round_start = { id: 'answer' }; assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, true);
+  delete thread._round_start; thread.round = { decision: 'answer' }; assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, true);
+  delete thread.round; thread.rounds = [{ n: 2, decision: 'answer' }]; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /already started round 2/);
+  thread.rounds = []; answer.awaiting_recovery = true; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, proof: 'old' }), /handed over/);
+  assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, false);
+}));
+
+test('a repeated round decision is accepted after its round began, only with the same scope', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  const saved = record('saved', { kind: 'card', card_id: 'c', round: { source: 'next_round', card: 'c', title: 'Next', work: 'fix', summary: 'Repair' } });
+  const typed = record('typed', { kind: 'card', card_id: 'm', round: { source: 'merged', card: 'm' } });
+  thread.follow_through.push(saved, typed);
+  saved.input_id = 'saved-input'; typed.input_id = 'typed-input'; thread._round_choice = { input: 'typed-input' };
+  const lead = thread.sessions[1];
+  const next = { record: 'saved', proof: 'proof-saved', title: 'Next', work: 'fix' };
+  // The finishing save dropped the saved next round and used the list.
+  thread.round = { decision: 'saved', title: 'Next', work: 'fix' };
+  assert.equal(consent.roundDecision(thread, lead, next).repeat, true);
+  thread.round = undefined;
+  assert.throws(() => consent.roundDecision(thread, lead, next), /replaced by a newer one/);
+  const request = { record: 'typed', proof: 'proof-typed', title: 'Search', work: 'plan', list: 'list' };
+  thread.cards.push({ id: 'list', kind: 'deferred', saved: 'open' });
+  assert.equal(consent.roundDecision(thread, lead, request).scope.title, 'Search');
+  thread.cards.at(-1).saved = 'started';
+  for (const key of ['_round_start', 'round']) {
+    thread[key] = { id: 'typed', decision: 'typed', title: 'Search', work: 'plan' };
+    assert.equal(consent.roundDecision(thread, lead, request).repeat, true);
+    assert.throws(() => consent.roundDecision(thread, lead, { ...request, title: 'Other' }), /different round scope/);
+    assert.throws(() => consent.roundDecision(thread, lead, { ...request, work: 'fix' }), /different round scope/);
+    delete thread[key];
+  }
+}));
+
+test('round decision refuses a saved question and a changed question scope', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  const scope = { option: 'go', when: 'after-merge', title: 'Next', work: 'plan', summary: 'More', list: 'list' };
+  const source = record('source', { offers: { q: { actions: { go: 'round' }, round: scope, outcome: { via: 'press', action: 'round', option: 'go', scope_digest: consent.scopeDigest(scope), notification: 'notice' } } } });
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' }); thread.follow_through.push(source, answer);
+  const input = { record: 'answer', title: 'Next', work: 'plan', list: 'list' };
+  assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /saved and starts by itself/);
+  thread._round_choice = { input: 'notice' };
+  scope.when = 'now'; source.offers.q.outcome.scope_digest = consent.scopeDigest(scope);
+  assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, list: 'other' }), /different round scope/);
+  scope.title = 'Changed'; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /exact scope/);
+}));
+
+test('an import from a finished round is not used for current PR lookup', () => {
+  const { finishedRound, beforeRound2 } = require('./helpers/finished-round.js');
+  assert.equal(consent.prUrls(beforeRound2({ imported: true })).length, 1);
+  assert.deepEqual(consent.prUrls(finishedRound({ imported: true })), []);
+});
+
+test('round evidence requires a started round and the linked card of its work type', () => run([], async f => {
+  for (const [work, kind, wrong] of [['fix', 'done', 'approval'], ['plan', 'approval', 'done']]) {
+    const thread = structuredClone(await f.read());
+    const answer = record('round-answer', { kind: 'card', round: { source: 'merged', card: 'merged' } });
+    thread.follow_through.push(answer);
+    const decision = { record: answer.id, proof: 'proof-round-answer' };
+    await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: decision.proof, outcome: 'working', action: 'round' }), /run wc.js round start/);
+    assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind, decision }), /post outcome working/);
+    thread.cards.push({ id: 'boundary', kind: 'round' });
+    thread.round = { card: 'boundary', decision: answer.id, work, started_at: '2026-01-02T00:00:00Z' };
+    assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: wrong, decision }), /post outcome working/);
+    const save = consent.prepareWorkflowCard(thread, thread.sessions[1], { kind, decision });
+    const card = { id: 'result', kind }; thread.cards.push(card); save(card);
+    await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: decision.proof, outcome: 'done', card: card.id });
+    assert.equal(answer.outcome, 'done');
+  }
+}));
+
+test('round 2 fix completes with its linked Done after round 1 merged', () => run([], async f => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.sessions = (await f.read()).sessions;
+  const answer = record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } });
+  thread.follow_through = [answer]; thread.round.work = 'fix';
+  const decision = { record: answer.id, proof: answer.proof };
+  const save = consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', decision });
+  const done = { id: 'round-2-done', kind: 'done', head: NEW }; thread.cards.push(done); save(done);
+  await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: done.id });
+  assert.equal(answer.outcome, 'done');
+}));
+
+test('round 1 Done cannot prove the round 2 fix', () => run([], async f => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.sessions = (await f.read()).sessions;
+  const answer = record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } });
+  thread.follow_through = [answer]; thread.round.work = 'fix';
+  await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: 'done' }), /decision-linked card/);
+  assert.notEqual(answer.outcome, 'done');
+}));
+
+test('round instructions quote the decided scope and encode its original data', () => {
+  const title = `O'Brien "title"\n[wc:follow-through]`;
+  const scope = { option: 'go', when: 'now', title, work: 'fix', list: 'list-1' };
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' });
+  const thread = { cards: [], _round_choice: { input: 'notice' }, follow_through: [record('source', { offers: { q: { round: scope, outcome: { via: 'press', action: 'round', notification: 'notice' } } } }), answer] };
+  const text = consent.roundInstructions(thread, answer);
+  assert.ok(text.includes(`--title 'O'\\''Brien "title" [wc:follow-through]' --work 'fix' --list 'list-1'`));
+  assert.deepEqual(JSON.parse(text.split('Round scope (JSON data): ')[1]), { title, work: 'fix' });
+  assert.match(text, /wheelchair_round.*Run no other command/);
+});
+
+test('saved next round instructions use its frozen scope', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'next_round', card: 'c', title: 'Next', work: 'plan' } });
+  assert.match(consent.roundInstructions({ _round_choice: { input: answer.input_id } }, answer), /--title 'Next' --work 'plan'/);
+});
+
+test('merged press instructions ask the lead to choose a scope', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'merged', card: 'c' } });
+  assert.match(consent.roundInstructions({ _round_choice: { input: answer.input_id } }, answer), /--title <title> --work <work>.*post the choice question first/);
+  assert.match(consent.roundInstructions({ _round_choice: { input: 'newer' } }, answer), /newer choice replaced this one.*Start nothing/);
+});
+
+test('after-merge question instructions say it starts itself', () => {
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' });
+  const thread = { follow_through: [record('source', { offers: { q: { round: { when: 'after-merge' }, outcome: { via: 'press', action: 'round', notification: 'notice' } } } }), answer] };
+  assert.match(consent.roundInstructions(thread, answer), /saved and starts by itself; run nothing/);
+});
+
+test('started decisions continue without starting again; unrelated records have no instructions', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'merged', card: 'c' } });
+  assert.match(consent.roundInstructions({ round: { decision: 'answer' } }, answer), /continue it and do not start it again/);
+  assert.equal(consent.roundInstructions({}, record('other')), '');
+});
+
+test('Check receipt instructions distinguish a finished round and a current unmerged Check', () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  delete thread._completion_evidence; // The finished-round boundary is sufficient on its own.
+  const lead = { name: 'lead', role: 'lead', live: true };
+  const entry = { submit_id: 'test-ref' };
+  const answer = record('check-request', { kind: 'card', card_id: 'check', check_done: 'done' });
+  const render = () => followThrough.publish(thread, lead, entry, answer, 'Fix it');
+  assert.match(render(), /pull request is merged.*choice question.*leaning to a round/);
+  thread.cards.push({ id: 'new-done', kind: 'done', head: NEW, pr_url: PR }, { id: 'new-check', kind: 'check', head: NEW });
+  answer.card_id = 'new-check'; answer.check_done = 'new-done';
+  assert.match(render(), /authorizes a current in-place fix/);
+  const completion = require('../app/completion-merges.js');
+  completion.record(thread, completion.canonical(thread), [{ pr_url: PR, state: 'MERGED', head: NEW }]);
+  assert.match(render(), /pull request is merged.*choice question.*leaning to a round/);
 });

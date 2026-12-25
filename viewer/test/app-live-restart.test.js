@@ -248,6 +248,17 @@ test('live replacement reconciles the outgoing answer before building context du
   assert.equal(machine.calls.filter((call) => call.route.endsWith('/restart') && call.body.action === 'stop').length, 1);
 });
 
+test('a restarted lead keeps what its launch said about starting rounds', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  machine.startHandler = body => ({ name: body.name, role: body.role, thread_id: body.thread_id, restart_attempt: body.restart_attempt, cli: body.cli,
+    account: body.account?.id || 'default-claude', model: body.model ?? null, status: 'ready', worktree: body.worktree || '/tmp/wt',
+    transport: 'native', native_runtime: { version: 1 }, session_instance: 'new', pane_generation: 1, round_capable: true });
+  const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: thread.sessions[0].name, attempt_id: 'restart-round-capable' });
+  assert.equal(response.body.state, 'succeeded');
+  assert.equal((await hub.thread(thread.id)).sessions.find(session => session.live).round_capable, true);
+});
+
 test('restarting a recorded successor keeps the inherited queue on its still-running original', async () => {
   const { hub, machine } = await makeFixture();
   const thread = await seedLiveThread(hub);
@@ -3667,4 +3678,47 @@ for (const scenario of ['held-stop', 'held-finished', 'unheld']) test(`S4 period
     await hub.save(fresh);
   });
   assert.equal((await hub.thread(thread.id))._project_schedule_runs.run.outcome, scenario === 'held-stop' ? 'interrupted' : 'finished');
+});
+
+test('live restart refuses an uncertain branch before stopping, then starts on the confirmed branch', async () => {
+  const { hub, machine } = await makeFixture();
+  const id = 'abcdef123456', target = `wc/title/${id}`;
+  const thread = await seedLiveThread(hub, { id, branch: `wc/${id}`, branch_unnamed: true, branch_wanted: target });
+  machine.sessions.set(thread.sessions[0].name, { ...thread.sessions[0], thread_id: id });
+  const original = hub.client.call;
+  let tries = 0;
+  hub.client.call = async (...args) => {
+    if (args[1] === '/v1/thread-branch') { if (!tries++) throw new Error('offline'); return { result: 'named', branch: target }; }
+    return original(...args);
+  };
+  const request = { expected_lead: thread.sessions[0].name, attempt_id: 'branch-restart-1' };
+  await assert.rejects(liveRestart.startOrReplay(hub, id, request), /Couldn't confirm this thread's branch/);
+  assert.equal((await hub.thread(id))._live_restart, undefined);
+  assert.equal(machine.calls.some(c => c.body?.action === 'stop'), false);
+  await liveRestart.startOrReplay(hub, id, request);
+  const start = machine.calls.find(c => c.route === '/v1/sessions' && c.method === 'POST');
+  assert.equal(start.body.branch, target);
+  assert.equal((await hub.thread(id)).branch, target);
+  await hub.close();
+});
+
+test('live restart with no wanted name makes no branch rename call', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  machine.sessions.set(thread.sessions[0].name, { ...thread.sessions[0], thread_id: thread.id });
+  await liveRestart.startOrReplay(hub, thread.id, { expected_lead: thread.sessions[0].name, attempt_id: 'no-branch-rename' });
+  assert.equal(machine.calls.some(c => c.route === '/v1/thread-branch'), false);
+  await hub.close();
+});
+
+test('replaying an existing live restart does not settle a later wanted branch', async () => {
+  const { hub, machine } = await makeFixture();
+  const expected_lead = 'wc-t1-lead', attempt_id = 'previous-restart';
+  const prior = { expected_lead, attempt_id, state: 'failed', error: 'stopped' };
+  await seedLiveThread(hub, { branch_unnamed: true, branch_wanted: 'wc/readable/t1', branch_unsure: true, _live_restart_history: [prior] });
+  const result = await liveRestart.startOrReplay(hub, 't1', { expected_lead, attempt_id });
+  assert.deepEqual(result, prior);
+  assert.equal(machine.calls.length, 0);
+  assert.equal((await hub.thread('t1')).branch_wanted, 'wc/readable/t1');
+  await hub.close();
 });

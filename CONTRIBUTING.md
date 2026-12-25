@@ -45,7 +45,7 @@ A thread with verification level `skip` transitions directly from `implementing`
   kinds and fields live in `protocol/app/cards-lead.md`. Template changes are contract changes that must agree with the role that consumes the
   template.
 - Do not hand-edit the wheelchair-owned block in `~/.claude/CLAUDE.md` or
-  `~/.codex/AGENTS.md`. `sensitivity/set.sh` is its only writer, and the next run
+  `~/.codex/AGENTS.md`. `machine/sensitivity/set.sh` is its only writer, and the next run
   overwrites that block.
 - When ownership moves between directories, update the routers on both sides in the
   same change. Never reformat an existing router.
@@ -63,12 +63,16 @@ already-running viewer that isn't running the code you just pulled, sets up the 
 services, then updates the diagram-sensitivity block. This reaches outside the clone; the fixture suites below do
 not. Because of that it runs only from the canonical clone: from a linked worktree or
 anything under `~/.local/state/wheelchair/worktrees`, it and
-`sensitivity/set.sh` refuse (exit 3) unless `WHEELCHAIR_ALLOW_WORKTREE=1` forces them. To
+`machine/sensitivity/set.sh` refuse (exit 3) unless `WHEELCHAIR_ALLOW_WORKTREE=1` forces them. To
 check the installer from a worktree, run `bash install/test/run.sh`.
 
-Role or card file edits reach sessions started after the edit, never running sessions: the machine copies these files into each session's starting instructions at start. For the delimited region in `protocol/sensitivity.md`, run `sensitivity/set.sh` or `./install.sh` after changing it.
+Role or card file edits reach sessions started after the edit, never running sessions: the machine copies these files into each session's starting instructions at start. For the delimited region in `protocol/sensitivity.md`, run `machine/sensitivity/set.sh` or `./install.sh` after changing it.
 
-The Mac CI job is `.github/workflows/macos.yml`. Its end-to-end check is
+CI is `.github/workflows/ci.yml`. Its `linux` job runs `test-support/portable-suites.sh`;
+its `macos` job runs those suites under macOS bash 3.2 and BSD tools, then installs and
+checks the services. Pull requests use an Intel Mac only; Apple Silicon runs after merge on
+`main`, or by hand from the Actions tab's "Run workflow" (once `ci.yml` is on `main`, for
+someone with write access). The Mac end-to-end check is
 `test-support/macos/check.sh`; `test-support/macos/` also holds its fake `claude` and
 `tailscale`.
 
@@ -82,7 +86,7 @@ cross-cutting change. `bash test-support/full-run.sh <log-dir>` runs the whole s
 except `./install.sh`, plus `node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js`, and writes `<log-dir>/summary.txt`:
 
 ```bash
-bash sensitivity/test/run.sh
+bash machine/sensitivity/test/run.sh
 bash codex/test/run.sh
 bash install/test/run.sh
 bash machine/test/run.sh
@@ -96,7 +100,7 @@ npm --prefix viewer run test:browser
 ```
 
 The glob in the Node test command must be unquoted, expanded by the shell — a quoted
-glob isn't discovered on Node 20, which is what the always-on service runs. Every spec runs in Chromium; the specs in `viewer/test/firefox-specs.js` also run in Firefox. A spec testing drawing, touch, pixels or scroll belongs on that list. Protocol documents have no test suite; review
+glob isn't discovered on Node 20, which is what the always-on service runs. Every spec runs in Chromium; whole rendering, touch, pixel, zoom, and scroll-anchoring specs in `viewer/test/firefox-specs.js` and individual `{ tag: '@firefox' }` tests in other specs also run in Firefox. Protocol documents have no test suite; review
 their rendered output and make sure each stage still produces the input the next stage
 expects.
 
@@ -104,13 +108,21 @@ Do not validate viewer changes against a manually started default server: it may
 an older process. Use the suites, or start an isolated server with both `--port` and
 `--cache-root`.
 
+### Test hygiene
+
+- **Test at the lightest layer that proves the behavior.** Prefer pure Node unit tests (`viewer/test/*.test.js`, `machine/test/*.test.js`) over full-server integration tests, and both over Playwright specs (`viewer/test/*.spec.js`). Reserve Playwright for real browser rendering, DOM/CSS layout, focus/keyboard/touch input, and client-side wiring. Never duplicate server/state-machine permutations in browser specs or regex-scrape frontend source files from Node tests.
+- **Keep cross-engine and viewport scope tight.** List a whole spec in `viewer/test/firefox-specs.js` only when its core purpose is cross-engine rendering, drawing, pixels, touch/pinch gestures, zoom geometry, or scroll anchoring. For functional specs with 1–2 scroll, sticky, wheel, or geometry assertions, tag those individual tests with `{ tag: '@firefox' }` instead of adding the whole file. Never wrap non-layout functional tests in `phone`/`desktop` viewport loops when behavior does not differ across viewports; run horizontal-overflow (`scrollWidth <= innerWidth`) checks at phone width only.
+- **Extend existing test files and reuse fixtures.** Add tests to the existing test file for the module or feature being changed. Never create test files named after review/remediation rounds, gaps, fixes, follow-ups, or spec sections (such as `*-r18.test.js`, `*-gaps.test.js`, `*-corrections.test.js`, or `*-s3.test.js`). Reuse resettable harnesses (`setup({ allowReset: true })` + `ctx.reset()`, shared template repositories, `openPage`) instead of spawning a fresh server or git repository per test. Never leave unconditional `/tmp` debug screenshots in tests.
+- **Keep tests fast and deterministic.** Do not wait out real multi-second production timeouts, polling intervals, or sleeps (`waitForTimeout(5500)`, `sleep 60`, `delay(2500)`). Expose injectable timeouts/clocks or poll hooks (`installPollHook`/`triggerPolls`, short `poll_interval` in Python HTTP test servers) and poll conditions at `<=50ms`. Keep multi-megabyte stress checks scaled to unit budgets by default, gating production-scale stress fixtures behind `WHEELCHAIR_PERF_TESTS=1`.
+- **Maintain `test-support/test-map.json` cleanly.** Add entries only for dependencies `pick-tests.js` cannot infer from imports or filename prefixes (such as `viewer/pages/*` → `.spec.js`, cross-suite contracts, or fixture files). Never self-map a test file to itself, and keep globs narrowly scoped.
+
 ## Why the agent rules are the way they are
 
 The diagram dial governs ordinary conversation turns before any stage reads `protocol/`. Its region is a rendering, not a hand-maintained copy: one source and one writer keep the harness instructions in sync. The sudo helper is installed from a root-owned copy so a password entered for a `sudo` card never passes through the hub, machine service or anything an agent can read.
 
 `graphify-out/` is gitignored and per-clone, so a graph can be absent or arbitrarily old. It is a snapshot, and a stale graph can silently misroute work; it cannot carry a contract. There is no module-docstring step in navigation: the viewer and machine routers and their API tables already identify each file's role.
 
-`install.sh` installs viewer dependencies, stops an outdated viewer, initializes the hub machine service's private state and credentials, and decides once whether to serve other tailnet devices (asking only on a headless machine without a decision). On serving systemd or launchd machines it installs both user services. It removes retired skill and prompt wrappers and the old seen hook through `install/unseen.py`, runs `codex/model.sh init`, and finally calls `sensitivity/set.sh`, warning rather than failing if it refuses. It hints when the root sudo helper is absent but never installs or updates it. Its machine-wide writes would point harnesses and services at code that is about to be deleted if run from a worktree; the guard refuses linked worktrees and paths under `~/.local/state/wheelchair/worktrees` with exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1` is set.
+`install.sh` installs viewer dependencies, stops an outdated viewer, initializes the hub machine service's private state and credentials, and decides once whether to serve other tailnet devices (asking only on a headless machine without a decision). On serving systemd or launchd machines it installs both user services. It removes retired skill and prompt wrappers and the old seen hook through `install/unseen.py`, runs `codex/model.sh init`, and finally calls `machine/sensitivity/set.sh`, warning rather than failing if it refuses. It hints when the root sudo helper is absent but never installs or updates it. Its machine-wide writes would point harnesses and services at code that is about to be deleted if run from a worktree; the guard refuses linked worktrees and paths under `~/.local/state/wheelchair/worktrees` with exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1` is set.
 
 `.gitignore` excludes `node_modules/`, `graphify-out/`, browser `test-results/`, Python `__pycache__/`, and `viewer/test/.tmp/` from older viewer suites; `test-support/run-dir.js` sweeps entries there over an hour old.
 

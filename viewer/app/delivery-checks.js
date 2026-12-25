@@ -1,15 +1,22 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const leadInput = require('./lead-input.js');
 const succession = require('./succession.js');
 const { addCard, resolveCard } = require('./cards.js');
 
 const WATCHDOG_DEFAULTS = {
   idleMs: 3 * 60 * 1000,
-  endedMs: 3 * 60 * 1000,
   busyMs: 30 * 60 * 1000,
 };
 const PROVIDER_QUEUED_BOUND_MS = 10 * 60 * 1000;
+
+function queueHeadKey(head) {
+  if (!head) return null;
+  if (head.id) return String(head.id);
+  if (head._helper_card_id) return `card:${head._helper_card_id}`;
+  return `hash:${crypto.createHash('sha256').update(JSON.stringify([head.source || '', head.at || '', head.text || ''])).digest('hex').slice(0, 16)}`;
+}
 
 function lastTranscriptActivityMs(target, nowMs = Date.now()) {
   if ((target.steps || []).some(step => step?.started_at && !step.ended_at)) return nowMs;
@@ -58,19 +65,11 @@ function hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, isCompactin
   return false;
 }
 
-// An ended session cannot take its queue again, so the user's or project lead's dismissal of its
-// stall notice holds for that head. A notice dismissed while the session was live does not count.
-function endedStallDismissed(thread, target) {
-  const head = target.queue?.[0];
-  return Boolean(head && !target.live && (thread.cards || []).some(c => c.reason === 'queue_stalled'
-    && c.session === target.name && c.stall_case === 'ended' && c.head_id === head.id
-    && c.answered && (c.resolved_by === 'user' || c.resolved_by === 'project-lead')));
-}
-
 function checkQueueWatchdog(hub, thread, target, opts = {}) {
   const nowMs = opts.now ?? hub.now?.() ?? Date.now();
   const thresholds = { ...WATCHDOG_DEFAULTS, ...(hub.watchdogThresholds || {}), ...(opts.thresholds || {}) };
   const head = target.queue?.[0] || null;
+  const headKey = queueHeadKey(head);
   let open = (thread.cards || []).find(c => c.kind === 'needs' && c.reason === 'queue_stalled' && c.session === target.name && !c.answered);
   let changed = false;
   const clearStall = () => {
@@ -79,57 +78,100 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
       changed = true;
     }
   };
+  const clearRearmed = () => {
+    if (target._watchdog_rearmed) {
+      delete target._watchdog_rearmed;
+      changed = true;
+    }
+  };
   const native = require('./native-activity').get(hub, thread, target, nowMs);
-  if (open?.stall_case === 'busy' && native && native.updated > Date.parse(open.created_at)
+  const openedAt = open ? (Number.isFinite(open.stall_at) ? open.stall_at : Date.parse(open.created_at)) : NaN;
+  if (open?.stall_case === 'busy' && native && Number.isFinite(openedAt) && native.updated > openedAt
       && nowMs - native.updated < thresholds.busyMs) {
     resolveCard(open, 'app', 'Agent activity resumed');
     open = null;
     changed = true;
   }
-  if (open && (!head || (open.head_id && head.id !== open.head_id))) {
+  if (open && (!head || (open.head_id && headKey !== open.head_id))) {
     resolveCard(open, 'app', 'Queue head resolved');
     open = null;
     changed = true;
   }
-  if (!head || open) {
+  if (!target.live || target._helper_stop_pending || require('./helper-recovery.js').privateEntry(head) || !head) {
     clearStall();
+    if (!head || !target.live) clearRearmed();
     return changed;
   }
-  if (hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, opts.isCompacting) || opts.canDeliver === true) {
+  if (open) {
     clearStall();
     return changed;
   }
 
-  let kind = null;
-  if (!target.live) {
-    if (target.role === 'lead' || endedStallDismissed(thread, target)) {
-      clearStall();
-      return changed;
+  let lastCard = null;
+  for (let i = (thread.cards || []).length - 1; i >= 0; i--) {
+    const c = thread.cards[i];
+    if (c.kind === 'needs' && c.reason === 'queue_stalled' && c.session === target.name) {
+      lastCard = c;
+      break;
     }
-    kind = 'ended';
-  } else if (target.ready && target.turn_ended) {
+  }
+  const dismissed = lastCard && lastCard.answered && lastCard.resolved_note === 'Dismissed' && lastCard.resolved_by !== 'app'
+    ? lastCard
+    : null;
+  const rearmDismissal = () => {
+    if (dismissed && dismissed.head_id === headKey && target._watchdog_rearmed !== dismissed.id) {
+      target._watchdog_rearmed = dismissed.id;
+      changed = true;
+    }
+  };
+  if (dismissed && dismissed.head_id !== headKey) clearRearmed();
+
+  if (hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, opts.isCompacting) || opts.canDeliver === true) {
+    clearStall();
+    rearmDismissal();
+    return changed;
+  }
+
+  let kind = null;
+  if (target.ready && target.turn_ended) {
     kind = 'idle';
   } else if (!target.turn_ended) {
     kind = 'busy';
   } else {
     clearStall();
+    rearmDismissal();
     return changed;
   }
 
+  if (dismissed && dismissed.head_id === headKey && dismissed.stall_case !== kind) {
+    rearmDismissal();
+  }
+  const dismissalActive = Boolean(
+    dismissed && dismissed.head_id === headKey && dismissed.stall_case === kind
+    && target._watchdog_rearmed !== dismissed.id,
+  );
+
   let body = null;
+  let stallSince = null;
   if (kind === 'busy') {
     const transcript = lastTranscriptActivityMs(target, nowMs);
     const lastActivity = native ? Math.max(transcript || 0, native.updated) : transcript;
+    if (dismissalActive) {
+      const dismissedSince = Number.isFinite(dismissed.stall_since) ? dismissed.stall_since : Date.parse(dismissed.created_at);
+      if (lastActivity === null || !Number.isFinite(dismissedSince) || lastActivity <= dismissedSince) {
+        return changed;
+      }
+    }
     const activitySince = lastActivity
-      ?? (target._watchdog_stalled?.case === 'busy' && target._watchdog_stalled?.head_id === head.id
+      ?? (target._watchdog_stalled?.case === 'busy' && target._watchdog_stalled?.head_id === headKey
         ? target._watchdog_stalled.since
         : nowMs);
     // When transcript activity is present, the busy timer is derived directly without writing
     // thread state on every queued message. Only persist a baseline when no activity timestamp exists.
     if (lastActivity === null) {
       if (!target._watchdog_stalled || target._watchdog_stalled.case !== 'busy'
-          || target._watchdog_stalled.head_id !== head.id) {
-        target._watchdog_stalled = { case: 'busy', head_id: head.id, since: activitySince };
+          || target._watchdog_stalled.head_id !== headKey) {
+        target._watchdog_stalled = { case: 'busy', head_id: headKey, since: activitySince };
         changed = true;
       }
     } else if (target._watchdog_stalled) {
@@ -137,19 +179,20 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
       changed = true;
     }
     if (nowMs - activitySince >= thresholds.busyMs) {
+      stallSince = activitySince;
       body = target.transport === 'native'
         ? `${target.name} has ${target.queue.length} queued message(s). No new output or agent activity for 30 minutes. A quiet command may still be running.`
         : `${target.name} has been busy for over 30 minutes with no transcript activity and ${target.queue.length} message(s) waiting.`;
     }
   } else {
-    if (!target._watchdog_stalled || target._watchdog_stalled.case !== kind || target._watchdog_stalled.head_id !== head.id) {
-      target._watchdog_stalled = { case: kind, head_id: head.id, since: nowMs };
+    if (dismissalActive) return changed;
+    if (!target._watchdog_stalled || target._watchdog_stalled.case !== kind || target._watchdog_stalled.head_id !== headKey) {
+      target._watchdog_stalled = { case: kind, head_id: headKey, since: nowMs };
       changed = true;
     }
     const stalledMs = nowMs - target._watchdog_stalled.since;
-    if (kind === 'ended' && stalledMs >= thresholds.endedMs) {
-      body = `${target.name} ended with ${target.queue.length} message(s) waiting in its queue.`;
-    } else if (kind === 'idle' && stalledMs >= thresholds.idleMs) {
+    if (stalledMs >= thresholds.idleMs) {
+      stallSince = target._watchdog_stalled.since;
       const reason = opts.blockReason
         || require('./sessions.js').deliveryBlockReason(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)), false, { head })
         || 'canDeliver_false';
@@ -157,7 +200,17 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
     }
   }
   if (!body) return changed;
-  addCard(thread, { kind: 'needs', title: 'Queued messages are stalled', reason: 'queue_stalled', body, head_id: head.id, stall_case: kind }, { system: true, session: target.name });
+  clearRearmed();
+  addCard(thread, {
+    kind: 'needs',
+    title: 'Queued messages are stalled',
+    reason: 'queue_stalled',
+    body,
+    head_id: headKey,
+    stall_case: kind,
+    ...(stallSince !== null ? { stall_since: stallSince } : {}),
+    stall_at: nowMs,
+  }, { system: true, session: target.name });
   return true;
 }
 
@@ -212,4 +265,4 @@ async function verdict(hub, thread, target, payload, { held, end, deliver }) {
   await hub.save(thread);
   return end();
 }
-module.exports = { blocked, verdict, WATCHDOG_DEFAULTS, checkQueueWatchdog, endedStallDismissed, lastTranscriptActivityMs };
+module.exports = { blocked, verdict, WATCHDOG_DEFAULTS, checkQueueWatchdog, lastTranscriptActivityMs, queueHeadKey };

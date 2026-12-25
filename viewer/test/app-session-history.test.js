@@ -145,3 +145,55 @@ test('credential retraction sorts at its retraction time', async t => {
   assert.deepEqual(items.map(item => item.id), ['before', 'card:credential']);
   assert.equal(items[1].at, card.retracted_at);
 });
+
+test('recent messages count only chat and preserve complete text and attachment markers', async t => {
+  const record = thread();
+  const rows = Array.from({ length: 25 }, (_, i) => message(`m${i}`, 'new', i % 2 ? 'assistant' : 'human', i, `text ${i}`));
+  rows[10].text = 'first\n  [attached: /invented folder/a b.txt]\nlast';
+  rows[11].text = 'z'.repeat(4100);
+  rows.push(...Array.from({ length: 30 }, (_, i) => ({ ...message(`card${i}`, 'new', 'human', 30 + i), card: true })));
+  rows.push(message('worker', 'worker', 'assistant', 59));
+  rows.push(message('decision', 'new', 'card', 59));
+  rows.reverse();
+  t.mock.method(chat, 'gatherDependencies', async () => ({ thread: record, sessionProved: [true, true] }));
+  t.mock.method(chat, 'assembleChatFromDeps', () => ({ result: { items: rows } }));
+  const result = await require('../app/history.js').recentMessages({}, record);
+  assert.equal(result.incomplete, false);
+  assert.equal(result.messages.length, 20);
+  assert.equal(result.messages[0].text, 'text 5');
+  assert.equal(result.messages[5].text, 'first\n[attachment]\nlast');
+  assert.equal(result.messages[6].text, 'z'.repeat(4100));
+  assert.equal(result.messages[19].text, 'text 24');
+});
+
+test('recent messages report an unproved lead transcript while retaining read messages', async t => {
+  const record = thread();
+  t.mock.method(chat, 'gatherDependencies', async () => ({ thread: record, sessionProved: [false, true] }));
+  t.mock.method(chat, 'assembleChatFromDeps', () => ({ result: { items: [message('one', 'new', 'assistant', 1)] } }));
+  assert.deepEqual(await require('../app/history.js').recentMessages({}, record), { messages: [{ at: at(1), who: 'lead', text: 'one' }], incomplete: true });
+});
+
+for (const failOld of [true, false]) {
+  test(`recent messages prove real transcript reads (old fails: ${failOld})`, async () => {
+    const record = thread();
+    record.project = null;
+    record.sessions = record.sessions.slice(0, 2).map(session => ({ ...session, cli: 'claude', ...(session.name === 'old' ? { ended_at: at(2) } : {}) }));
+    const human = text => JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: text }, timestamp: at(1) }) + '\n';
+    const raw = { old: human('old message'), new: human('new message') + human('[card example] picked: yes') };
+    const hub = {
+      readSnapshot: async () => record,
+      state: { settings: async () => null },
+      async call(_machine, route) {
+        const name = route.includes('/old/') ? 'old' : 'new';
+        if (name === 'old' && failOld) throw new Error('invented read failure');
+        const data = raw[name];
+        return { gen: 'g', start: 0, end: Buffer.byteLength(data), data };
+      },
+    };
+    const deps = await chat.gatherDependencies(hub, record.id);
+    assert.ok(chat.assembleChatFromDeps(hub, deps).result.items.some(item => item.card === true));
+    const result = await require('../app/history.js').recentMessages(hub, record);
+    assert.equal(result.incomplete, failOld);
+    assert.deepEqual(result.messages.map(item => item.text).sort(), failOld ? ['new message'] : ['new message', 'old message']);
+  });
+}

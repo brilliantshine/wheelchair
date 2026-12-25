@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, card, close, event, machinePost, setup, thread, waitForHubEffect } = require('./helpers/app.js');
+const { api, card, close: freshClose, event, machinePost, setup: freshSetup, sharedSetup, thread, waitForHubEffect } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 const { makeDir, startServer } = require('./helpers/server.js');
 const { setupRealMachine } = require('./helpers/real-machine.js');
 const { Hub } = require('../app/hub.js');
@@ -556,6 +557,18 @@ test('outside pull request URLs are removed from recent chat', async () => {
   hub.chat = async () => ({ items: [...urls, own].map((text) => ({ type: 'human', text })) });
   const detail = await call('thread', { thread: local.id });
   assert.deepEqual(detail.recent.map((item) => item.text), [own]);
+});
+
+test('pull requests of an outside thread stay removed after it starts another round', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  for (const options of [{}, { multiRepo: true }, { imported: true }, { targetPr: true }]) {
+    const { hub, local, outside, call } = await actionFixture();
+    const { cards, round, rounds, target_pr, imported } = finishedRound(options);
+    Object.assign(outside, { cards, round, rounds, target_pr }, imported && { imported }); await hub.save(outside);
+    const own = 'https://github.com/local/repo/pull/4';
+    hub.chat = async () => ({ items: [...rounds[0].prs.map((pr) => pr.pr_url), own].map((text) => ({ type: 'human', text })) });
+    assert.deepEqual((await call('thread', { thread: local.id })).recent.map((item) => item.text), [own], JSON.stringify(options));
+  }
 });
 
 test('outside PR URLs match whole URLs without hiding local PR prefixes', async () => {
@@ -2538,7 +2551,7 @@ test('settings: actual Settings Off response while stop is pending confirms stop
 });
 
 test('project lead attachment admission binds ordered references and survives failed startup and take-back', async (t) => {
-  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const c = await freshSetup(); t.after(() => freshClose(c)); await seed(c);
   const id = await enableAndCreate(c);
   for (const bad of [['foreign'], ['__proto__'], ['toString'], Array.from({ length: 101 }, () => crypto.randomUUID())]) {
     const rejected = await post(c, `/threads/${id}/messages`, { text: '', attachment_refs: bad });

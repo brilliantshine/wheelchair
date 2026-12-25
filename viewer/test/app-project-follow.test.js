@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, close, setup } = require('./helpers/app.js');
+const { api, sharedSetup } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 const { makeDir } = require('./helpers/server.js');
 const { Hub } = require('../app/hub.js');
 const { emptyThread } = require('../app/threads.js');
@@ -1146,4 +1147,33 @@ test('(R1-4) obsolete broken check for older Done with same commit on different 
   projectFollow.deriveSourceFacts(structuredClone(source), withCurrentCheck);
   assert.equal((withCurrentCheck._project_follow_journal?.facts || []).some((f) => f.card_id === 'check-new'), true);
   assert.equal(projectFollow.computeFactOpenState({ card_id: 'check-new', card_kind: 'check', category: 'decision' }, withCurrentCheck), true);
+});
+
+test('new round baseline does not inherit an earlier open offer', () => {
+  const source = require('./helpers/finished-round.js').finishedRound();
+  source.cards.find(c => c.id === 'offer').answered = false;
+  const facts = projectFollow.collectOpenBaselineFacts(source, Date.now(), { includeDelegationOnly: true });
+  assert.equal(facts.some(f => f.card_id === 'offer'), false);
+  assert.equal(projectFollow.computeFactOpenState({ category: 'decision', card_kind: 'offer', card_id: 'offer' }, source), false);
+});
+
+
+test('a late merge observation from an earlier round is not a new round completion', () => {
+  const after = require('./helpers/finished-round.js').finishedRound();
+  after._completion_evidence['done:done'].historical = false;
+  const previous = structuredClone(after);
+  previous._completion_evidence['done:done'].merged = false;
+  projectFollow.deriveSourceFacts(previous, after);
+  assert.equal((after._project_follow_journal?.facts || []).some(f => f.milestone === 'merged'), false);
+});
+
+test('a prior round broken Check remains an open decision when its own completion matches', t => {
+  const source = require('./helpers/finished-round.js').finishedRound();
+  const check = source.cards.find(c => c.id === 'check');
+  check.steps[0].agent = 'broken';
+  const consent = require('../app/follow-through-consent.js');
+  t.mock.method(consent, 'currentCheckDone', (thread, card) => card === check ? source.cards.find(c => c.id === 'done') : null);
+  const facts = projectFollow.collectOpenBaselineFacts(source, Date.now(), { includeDelegationOnly: true });
+  assert.ok(facts.some(f => f.card_id === 'check'));
+  assert.equal(projectFollow.computeFactOpenState({ category: 'decision', card_kind: 'check', card_id: 'check' }, source), true);
 });

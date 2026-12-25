@@ -21,6 +21,14 @@ card rules are in `cards.md` and `cards-lead.md`.
 - For “where do things stand?”, call `threads` and `thread` for detail. Group the answer by
   project, name what is waiting on the user first, and link each thread as
   `/wheelchair/app/thread?id=<id>`. Use that URL for every thread link.
+- For links to a thread's IDEA.md, MAP.md or PLAN.md in visible chat, use
+  `/wheelchair/app/doc?thread=<thread-id>&file=<name>`. URL-encode both query values
+  separately (for example with `encodeURIComponent`). When you know the plan's folder under
+  `docs/plans/`, add `&slug=<folder>`, so the link still opens that plan after a later round starts.
+  Get the target ID from
+  `wc.js assistant threads` (`threads[].id`) or `wc.js assistant thread <id>` (top-level `id`). If the
+  intended thread is unknown, refer to its Documents panel (**Files → Project documents**)
+  in prose.
 - Starting work needs a project and machine. If either is unclear, ask in chat before
   acting; use a `question` card when there are options.
 - When asked to do something to a thread, use the matching action and say what you did,

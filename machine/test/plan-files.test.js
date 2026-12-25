@@ -24,14 +24,30 @@ test('plan files use committed refs and enforce input and size limits', async ()
     await write(path.join(repo, 'README'), 'base'); git(repo, 'add', '.'); git(repo, 'commit', '-m', 'base'); git(repo, 'checkout', '-b', 'wc/abcdef123456');
     const dir = path.join(repo, 'docs/plans/example'); const big = 'x'.repeat(1536 * 1024); await write(path.join(dir, 'MAP.md'), big); await write(path.join(dir, 'IDEA.md'), 'x'.repeat(2 * 1024 * 1024 + 1)); await write(path.join(dir, 'PLAN.md'), 'status: building # comment\n'); await write(path.join(dir, 'COMPLETION.md'), 'done'); git(repo, 'add', '.'); git(repo, 'commit', '-m', 'plan');
     const req = { thread_id: 'abcdef123456', project: repo, default_branch: 'main' };
-    assert.deepEqual((await e.post('/v1/plan-files', { ...req, action: 'discover' })).body, { slug: 'example' });
+    assert.deepEqual((await e.post('/v1/plan-files', { ...req, action: 'discover' })).body, { slug: 'example', slugs: ['example'] });
     assert.deepEqual((await e.post('/v1/plan-files', { ...req, action: 'list', slug: 'example' })).body, { files: ['MAP.md', 'PLAN.md'], status: 'building' });
     assert.equal((await e.post('/v1/plan-files', { ...req, action: 'read', slug: 'example', file: 'MAP.md' })).body.content, big);
     assert.equal((await e.post('/v1/plan-files', { ...req, action: 'read', slug: 'example', file: 'COMPLETION.md' })).body.content, 'done');
     assert.equal((await e.post('/v1/plan-files', { ...req, action: 'read', slug: 'example', file: 'IDEA.md' })).status, 404);
+    git(repo, 'branch', 'wc/readable/abcdef123456');
+    const named = { ...req, branch: 'wc/readable/abcdef123456' };
+    assert.deepEqual((await e.post('/v1/plan-files', { ...named, action: 'discover' })).body, { slug: 'example', slugs: ['example'] });
+    assert.equal((await e.post('/v1/plan-files', { ...named, action: 'read', slug: 'example', file: 'PLAN.md' })).body.content, 'status: building # comment\n');
+    for (const branch of ['wc/readable/000000000000', 'wc/Bad/abcdef123456', null, 3]) assert.equal((await e.post('/v1/plan-files', { ...named, branch, action: 'discover' })).status, 400);
     for (const bad of [{ thread_id: 'bad' }, { project: 'relative' }, { project: e.root }, { action: 'bad' }, { action: 'list', slug: '../bad' }, { action: 'read', slug: 'example', file: 'bad' }]) assert.equal((await e.post('/v1/plan-files', { ...req, action: 'discover', ...bad })).status, 400);
     assert.equal((await e.post('/v1/plan-files', { ...req, thread_id: '000000000000', action: 'list', slug: 'example' })).status, 404);
     assert.equal((await e.post('/v1/plan-files', { ...req, action: 'read', slug: 'missing', file: 'PLAN.md' })).status, 404);
+  } finally { await e.close(); }
+});
+test('discover names every plan directory the branch added', async () => {
+  const e = await setup(); try {
+    const repo = path.join(e.root, 'repo'); await fs.mkdir(repo); git(repo, 'init', '-b', 'main'); git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.com');
+    const add = async name => { await write(path.join(repo, 'docs/plans', name, 'PLAN.md'), 'status: approved\n'); git(repo, 'add', '.'); git(repo, 'commit', '-m', name); };
+    await add('merged'); git(repo, 'checkout', '-b', 'wc/abcdef123456');
+    const discover = async () => (await e.post('/v1/plan-files', { thread_id: 'abcdef123456', project: repo, default_branch: 'main', action: 'discover' })).body;
+    assert.deepEqual(await discover(), { slug: null, slugs: [] });
+    await add('first'); await add('second');
+    assert.deepEqual(await discover(), { slug: null, slugs: ['first', 'second'] });
   } finally { await e.close(); }
 });
 test('plan files report the committed plan revision, which any PLAN.md change moves', async () => {
@@ -74,7 +90,7 @@ test('mockup checks and reads enforce worktree, commit and branch boundaries', a
   const e = await setup(); try {
     const repo = path.join(e.root, 'repo'); await fs.mkdir(repo); git(repo, 'init', '-b', 'main'); git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.com');
     await write(path.join(repo, 'README'), 'base'); git(repo, 'add', '.'); git(repo, 'commit', '-m', 'base');
-    const wt = path.join(e.root, 'work'); git(repo, 'worktree', 'add', '-b', 'wc/abcdef123456', wt);
+    const wt = path.join(e.state, 'worktrees', 'repo', 'wc', 'abcdef123456'); await fs.mkdir(path.dirname(wt), { recursive: true }); git(repo, 'worktree', 'add', '-b', 'wc/abcdef123456', wt);
     const dir = path.join(wt, 'docs/plans/example'); await write(path.join(dir, 'artifacts/a.html'), 'old'); await write(path.join(dir, 'PLAN.md'), 'old plan'); await fs.symlink('/etc/passwd', path.join(dir, 'artifacts/link.html')); git(wt, 'add', '.'); git(wt, 'commit', '-m', 'old'); const commit = git(wt, 'rev-parse', 'HEAD').toString().trim();
     await write(path.join(dir, 'artifacts/a.html'), 'new'); await write(path.join(dir, 'PLAN.md'), 'new plan'); git(wt, 'add', '.'); git(wt, 'commit', '-m', 'new');
     await write(path.join(dir, 'artifacts/big.html'), 'x'.repeat(2 * 1024 * 1024 + 1)); await write(path.join(dir, 'artifacts/sub/nested.html'), 'x'); await fs.mkdir(path.join(dir, 'artifacts/directory.html'));
@@ -88,6 +104,11 @@ test('mockup checks and reads enforce worktree, commit and branch boundaries', a
     assert.equal((await post({ action: 'read-mockup', source: 'worktree', worktree: wt, file: 'other/a.html' })).status, 400);
     assert.equal((await post({ action: 'read-mockup', source: 'commit', commit, file: 'artifacts/a.html' })).body.content, 'old');
     assert.equal((await post({ action: 'read-mockup', source: 'branch', file: 'artifacts/a.html' })).body.content, 'new');
+    git(wt, 'branch', '-m', 'wc/readable/abcdef123456');
+    const exact = { action: 'read-worktree-plan', worktree: wt, file: 'PLAN.md', branch: 'wc/readable/abcdef123456' };
+    assert.equal((await post(exact)).body.content, 'new plan');
+    assert.deepEqual((await post({ ...exact, branch: 'wc/abcdef123456' })).body, { unsafe: true });
+    git(wt, 'branch', '-m', 'wc/abcdef123456');
     git(repo, 'update-ref', 'refs/remotes/origin/wc/abcdef123456', 'refs/heads/wc/abcdef123456'); git(wt, 'checkout', '--detach'); git(repo, 'branch', '-D', 'wc/abcdef123456');
     assert.equal((await post({ action: 'read-mockup', source: 'branch', file: 'artifacts/a.html' })).body.content, 'new');
     assert.equal((await post({ action: 'read', commit, file: 'PLAN.md' })).body.content, 'old plan');

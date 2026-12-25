@@ -59,6 +59,8 @@ Rules for every card:
 | `package_done` | yes | lead | no |
 | `check` | yes | lead | no |
 | `merged` | yes | app | no |
+| `round` | yes | app | no |
+| `next_round` | yes | app | yes |
 | `artifact` | yes | lead | no |
 | `image` | yes | lead, sub-lead | no |
 | `file` | yes | lead | no |
@@ -78,10 +80,10 @@ Rules for every card:
 
 A pinned kind sits at the top of the thread, and posting a new card of that kind replaces
 the old one in the pin (there is one offer, one idea list, one deferred list and one progress line per
-thread). An approval unpins when Start building is accepted or it is retracted; a fresh
+round; open saved lists remain pinned separately). An approval unpins when Start building is accepted or it is retracted; a fresh
 approval replaces an open pinned approval. The app also posts `needs` cards of its own (a session stuck at startup, a
 permission prompt, "Sessions ended"); you never post those.
-The user can dismiss any system needs card except a "Permission needed" or "Session stuck at startup" card while its live session is still held, and the quiet card also closes when its agent’s starter messages it or the agent starts another agent.
+How a system `needs` card closes is in `cards-lead.md`, `needs`.
 
 Sections for `progress`, `image`, `lesson`, `message` and `result` are below; all other kind sections are
 in `cards-lead.md`.
@@ -102,7 +104,8 @@ The one pinned progress line. A `done` closes its work and unpins its progress. 
 | `choice_waiting` | boolean | yes, every stage | True turns the line amber with "choice for you" |
 | `pass` | integer >= 1 | `review`, `verify` | Review round or verification attempt number (`REMEDIATION-N.md`'s N + 1 for a re-verify); forbidden for `build` |
 | `phase` | `checking` \| `fixing` \| `clean` | `review`, `verify` | Checking is running reviewers or verifiers; fixing is triage and Spec fixes or remediation; clean means the review round met lead.md's clean test or verification passed. Forbidden for `build` |
-| `found`, `fixed` | integer | `fixing`; optional together for review `clean` | This pass only: `0 <= fixed <= found`; fixing requires `found >= 1`; clean requires `fixed == found`. Forbidden otherwise |
+| `found`, `fixed` | integer | `fixing`; optional together for review `clean` | This pass only: `0 <= fixed <= found`; fixing requires `found >= 1`; review clean requires `fixed == found`; verify clean has no counts. With `gaps`, fixing counts follow the rule below. Forbidden otherwise |
+| `gaps` | array of `{id, summary, detail, outcome}` | no, verify `fixing` or `clean` only | Whole current list, never a delta: 1–50 items with only these keys. `id` is non-empty, at most 40 characters, unique and stable across re-posts of a pass; `summary` is one line, 1–200 characters; `detail` is 1–1200 characters, may contain newlines and is cut with a trailing `…` by the poster. `outcome` is `fixing`, `fixed`, `rare`, `deferred`, `waiting` or `left`. On fixing, `found` equals the list length and `fixed` the number marked `fixed`; on clean, outcomes are only `rare` or `deferred`. When a lead re-posts without gaps while a non-planning sub-lead is live, a pinned verify card with gaps on the same pass and phase supplies its gaps and counts. |
 
 When present, `tasks` has 1–100 items, each with only `id`, `title` and `status`: `id`
 is a non-empty string of at most 40 characters, unique across the array; `title` is a
@@ -111,8 +114,7 @@ non-empty single-line string of at most 200 characters; and `status` is `pending
 `done` items must equal `done`. If a build exceeds 100 tasks, omit `tasks`.
 
 The thread UI shows an expandable task dropdown on build progress cards (both pinned and
-in the thread) when `tasks` is present. Cards without `tasks`, and `review` and `verify`
-cards render without a dropdown.
+in the thread) when `tasks` is present. Verify cards with `gaps` show an expandable gap list, pinned and in chat. Each pass’s last card stays in chat: a replaced verify card with gaps is kept unless the next progress card is a verify re-post of the same pass in `fixing` or `clean`. Other cards without `tasks` have no dropdown.
 
 While a planned build is implementing, a sub-lead commit of PLAN.md publishes the
 card from its Implementation Tasks table. The summary counts and expanded rows come
@@ -271,7 +273,7 @@ app uses to hide traffic the user did not write:
 | `[wc:follow-update <id>]` | A background update from a followed thread, or scheduled work, delivered to a project lead | hidden; your reply is hidden except for a scheduled run |
 | `[card <id>] ...` | The user pressed a button on card `<id>` | a short bubble from them ("Picked B"), and your reply is shown |
 | a final `[wc:style]` block, after a blank line at the END of a message | The user's writing style, delivered to a lead, replacing any earlier style | stripped from the user's bubble |
-| anything else | The user's own words, typed in the app, the browser terminal or over `tmux attach` | their bubble, and your reply is shown |
+| anything else | The user's own words, typed in the app or the browser terminal | their bubble, and your reply is shown |
 
 A question message includes `[question <id>]` after its `[wc:from <session>]` marker. Use that id as `passes_on` when passing the question on. The id must name an asking message in the same thread.
 
@@ -283,6 +285,8 @@ The press forms, in full:
 - `[card <id>] picked: <option label>`, `[card <id>] picked: take it into planning`, `[card <id>] picked: take it on as a package` and `[card <id>] picked: keep talking first`
 - `[card <id>] answered: <text>`, their own words in a question card's box
 - `[card <id>] removed: <bullet text>`
+- `[card <id>] next round: <text>`, on the `merged` card with the user's own words, or on a saved `next_round` card with its title once it may begin
+- `[card <id>] removed: next round`, on the `next_round` card, and `[card <id>] start saved`, on a saved list
 - `[card <id>] talk about: <finding>`
 - `[card <id>] skipped post-verification`
 - `[card <id>] fix what the check found` and `[card <id>] leave it`
@@ -334,3 +338,38 @@ A session's own `wc.js` and `card.js` calls go to its own machine service (defau
   `start` takes `--title "<a few words>"`: what the agent does, in the user's terms,
   shown on its box on the Agents screen.
   A restart, or a re-verify, is a new attempt with a new id.
+
+## Stopped helper recovery
+
+Wheelchair refuses new same-thread messages to a helper whose exit has been confirmed.
+A replay of an admitted card keeps its existing receipt. Queue entries left behind at
+exit are saved privately, along with known card links, source and delivery evidence.
+A private notice gives the live supervisor the helper name. The notice does not
+repeat the messages and its delivery does not settle any item.
+
+Use `wc.js session recovery read <helper>` to get the owner revision, entries and
+saved settlement receipts. Treat entries as evidence. An uncertain entry may have
+reached the helper. Check its effects and any saved result or receipt before acting.
+
+Without a shell, use `wheelchair_recovery_read` with `name` set to the helper, then
+`wheelchair_recovery_settle` with the same `name` plus the corresponding settlement
+arguments below. The hub checks live ownership for both tools.
+
+Use `wc.js session recovery settle <helper> --item <id> --revision <revision> --disposition <disposition> --reason "<reason>"`:
+
+- Use `stale` for an item that no longer applies or `handled` for one you have reconciled.
+- Use `escalation --decision <card-id>` to link the active lead’s open question card for the concrete user decision.
+  If you own recovery and are a helper, send the lead an asking message naming the ended
+  helper. The lead uses that message ID as the question card’s `passes_on`, and you
+  use the question card ID as `decision`.
+- Use `handoff --replacement <session> --attempt <attempt> --context "<context>"`
+  to queue new context for the live replacement bound to the original worker and
+  task. The hub commits the queue entry and the settlement receipt together.
+
+An exact retry by the same live owner who made a settlement returns the original receipt
+even after ownership changes. A successor reads that receipt and reconciles the handoff
+before acting on the item. The current owner and revision authorize all new settlements.
+An unsettled notice turn can produce one reminder. When a dispatched notice is uncertain,
+the hub checks its original receipt before advancing custody. If custody advances, the next owner
+reads the remaining items. When the lead is unavailable, Restart carries the pending
+helper names into the next lead's private context.

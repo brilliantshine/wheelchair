@@ -4,7 +4,7 @@
 // one column, no sideways scroll, a thread started, a refusal shown with the fields kept, and a
 // directory saved and removed. The hub and the fake machine service come from helpers/app.js.
 const { test, expect } = require('@playwright/test');
-const { close, setup } = require('./helpers/app.js');
+const { api, close, setup } = require('./helpers/app.js');
 const { signIn } = require('./helpers/app-threads-world');
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -15,9 +15,7 @@ test.beforeEach(async ({ page }) => {
   await ctx.reset();
   ctx.machine.projects = { found: [{ name: 'alpha', path: '/home/fake/code/alpha' }] };
   await signIn(page, ctx);
-  await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', {
-    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ default_project_folder: '~/code' }),
-  }));
+  await api(ctx, '/settings/preferences', { method: 'PUT', body: { default_project_folder: '~/code' } });
 });
 test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterAll(async () => { await close(ctx); });
@@ -33,7 +31,7 @@ async function noSideScroll(page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-test('one column, full-width controls, no sideways scroll', async ({ page }) => {
+test('one column, full-width controls, no sideways scroll', { tag: '@firefox' }, async ({ page }) => {
   await open(page);
   await expect(page.locator('#nt-project optgroup[label="In ~/code"] option')).toHaveText(['alpha']);
   await expect(page.locator('#nt-path')).toHaveText('/home/fake/code/alpha');
@@ -483,17 +481,3 @@ for (const save of [false, true]) {
     });
   }
 }
-
-test('group picker screenshots', async ({ page }) => {
-  await createBoardGroup(page, 'Installer');
-  await open(page);
-  await expect(page.locator('#new-group')).toBeVisible();
-  for (const [width, height, name] of [[1280, 800, 'desktop'], [390, 844, 'phone']]) {
-    await page.setViewportSize({ width, height });
-    await page.screenshot({ path: `/tmp/t4-new-${name}.png` });
-    await page.goto('file://' + require('node:path').resolve(__dirname, `../../docs/plans/auto-group-threads/artifacts/mockup-new-${name}.html`));
-    await page.screenshot({ path: `/tmp/t4-mockup-${name}.png` });
-    await open(page);
-    await expect(page.locator('#new-group')).toBeVisible();
-  }
-});

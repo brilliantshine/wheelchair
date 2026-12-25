@@ -127,6 +127,19 @@ test('Claude parseChat exposes uuid, byte offset, and sessionId while excluding 
   assert.equal(matchTranscriptRecord(items[1], { uuid: 'a-0' }), false);
 });
 
+test('Claude shows a condensed reply without renumbering other replies or showing reasoning', () => {
+  const said = (uuid, block, extra = {}) => ({ type: 'assistant', uuid, sessionId: 'sess-a', ...extra, message: { role: 'assistant', content: [block] } });
+  const { raw } = jsonlWithOffsets([
+    { type: 'user', uuid: 'u-0', sessionId: 'sess-a', origin: { kind: 'human' }, message: { role: 'user', content: 'Status?' } },
+    said('a-0', { type: 'text', text: 'First' }),
+    said('a-1', { type: 'thinking', thinking: 'private reasoning' }),
+    said('a-2', { type: 'thinking', thinking: 'Shortened answer\n\n' }, { staysIfReplyIsCut: true }),
+    said('a-3', { type: 'text', text: 'Last' }),
+  ]);
+  const replies = connectors.hub('claude').parseChat(raw, {}, 'lead').filter(item => item.type === 'assistant');
+  assert.deepEqual(replies.map(item => [item.id, item.text]), [['lead#0', 'First'], ['lead#a-2', 'Shortened answer'], ['lead#1', 'Last']]);
+});
+
 test('Antigravity and Kimi preserve original transcript row occurrences across identical prompts and transcript unavailability/restoration', () => {
   const agyRows = [
     { type: 'USER_INPUT', conversationId: 'conv-1', content: 'Run build', created_at: '2026-12-06T00:00:00Z' },

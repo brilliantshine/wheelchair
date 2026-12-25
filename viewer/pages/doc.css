@@ -4,6 +4,7 @@
 .doc-bar .back { text-decoration: none; font-size: 13px; }
 #doc-name { font-size: 12px; }
 #message { margin: 24px 0; font-size: 14px; }
+#message:has(+ #doc-retry:not([hidden])) { margin-bottom: 10px; }
 #content { overflow-wrap: anywhere; color: var(--ink-2); line-height: 1.55; }
 #content h1, #content h2, #content h3, #content h4, #content h5, #content h6 {
   margin: 1.3em 0 .5em; line-height: 1.3; color: var(--ink); }

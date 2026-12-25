@@ -127,9 +127,14 @@ async function dispatch(hub, input, machine, deps = {}) {
   if (!source) throw appError(403, 'only a project lead may do that');
   const memory = require('./project-lead-memory.js');
   if (memory.isMemoryAction(input.action)) return memory.agent(hub, source.id, input, machine);
+  // The bounded overview is a read: like memory actions it does not queue behind the project's action fence.
+  if (input.action === 'thread-overview') {
+    const current = await hub.withThread(source.id, () => memory.admittedAgent(hub, source.id, input.calling_session, machine));
+    return runAction(hub, input, current.thread, deps);
+  }
   return require('./project-lead-fence.js').withActionFence(hub, source.machine, source.project, async () => {
     const current = await hub.withThread(source.id, () => memory.admittedAgent(hub, source.id, input.calling_session, machine));
-    return runAction(hub, input, current.thread);
+    return runAction(hub, input, current.thread, deps);
   });
 }
 
@@ -143,7 +148,9 @@ async function projectPolicy(hub, source) {
   }
   const outside = threads.filter((thread) => !allowed.has(thread.id));
   const forbidden = new Set(outside.flatMap((thread) => [thread.id, thread.project, ...thread.sessions.map((s) => s.name)].filter(Boolean)));
+  // Every round's pull requests stay that thread's own, not only the current round's.
   const outsideUrls = new Set(outside.flatMap((thread) => [thread.pr_url,
+    ...require('./rounds.js').earlier(thread).flatMap((round) => [round.target_pr?.url, ...(round.prs || []).map((pr) => pr.pr_url)]),
     typeof thread.target_pr === 'string' && /^https?:\/\//i.test(thread.target_pr) ? thread.target_pr : thread.target_pr?.url,
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? (thread.cards || []).filter(c => c.kind === 'done').flatMap(c => (c.prs || []).map(p => p.pr_url)) : [require('./handoff.js').donePr(thread)])].filter((url) => typeof url === 'string' && url)));
   // Cross-thread queues and cards can contain the other lead's message without its id.
@@ -256,7 +263,7 @@ async function projectPolicy(hub, source) {
   };
 }
 
-const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'follows', 'follow-history', 'delegations', 'board', 'memory', 'schedules']);
+const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'thread-overview', 'follows', 'follow-history', 'delegations', 'board', 'memory', 'schedules']);
 const DELEGATED_TURN_TARGET_ACTIONS = new Set([
   'message',
   'press',
@@ -327,10 +334,10 @@ async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = fal
   return result;
 }
 
-async function runAction(hub, input, source) {
+async function runAction(hub, input, source, deps = {}) {
   const policy = await projectPolicy(hub, source);
   const { allowed, clean } = policy;
-  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!['threads', 'thread', 'thread-overview', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (!READ_ONLY_ACTIONS.has(input.action)) {
     const current = await hub.threadSnapshot(source.id);
     if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
@@ -339,6 +346,7 @@ async function runAction(hub, input, source) {
     const scope = resolveFollowScope(current, input.calling_session, input.follow_update_submit_id);
     checkScope(scope, input);
   }
+  if (input.action === 'thread-overview') return require('./project-lead-overview.js').overview(hub, input, policy, deps.overview);
   if (['schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(input.action)) {
     const schedule = require('./project-schedule.js');
     if (input.action === 'schedules') return { ok: true, ...await clean(await schedule.list(hub, source.id)) };

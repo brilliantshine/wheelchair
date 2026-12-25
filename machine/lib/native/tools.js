@@ -8,15 +8,22 @@ const string = { type: 'string' };
 const decision = { type: 'object', properties: { record: string, proof: string },
   required: ['record', 'proof'], additionalProperties: false };
 const consent = { type: 'object', properties: { ...decision.properties,
-  actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } } },
+  actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'follow-up', 'round', 'none'] } } },
   required: ['record', 'proof', 'actions'], additionalProperties: false };
 const leadCardKinds = ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract'];
+const projectLeadCardKinds = ['question', 'needs', 'resolve', 'retract'];
 const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
 function tool(name, description, properties, required = Object.keys(properties)) {
   return { name: 'wheelchair_' + name, description, inputSchema: {
     type: 'object', properties, required, additionalProperties: false,
   } };
 }
+const recoveryRead = tool('recovery_read', 'Read private recovery for an ended helper you currently supervise.', { name: string });
+const recoverySettle = tool('recovery_settle', 'Settle one private recovery item using its current owner revision. For escalation supply decision. For handoff supply replacement, attempt and context.',
+  { name: string, item: string, revision: string,
+    disposition: { ...string, enum: ['stale', 'handled', 'escalation', 'handoff'] },
+    reason: string, decision: string, replacement: string, attempt: string, context: string },
+  ['name', 'item', 'revision', 'disposition', 'reason']);
 const specs = [
   tool('read_context', 'Read a page of the current private handoff. Start at page zero.',
     { id: string, page: { type: 'integer', minimum: 0 } }),
@@ -55,15 +62,17 @@ const screenTool = tool('screen', 'Control a virtual display for GUI/browser tes
 const winTool = tool('win', 'Use the WSL Windows bridge (info, sync, run, start, status, windows, shot, stop, path).',
   { op: { ...string, enum: ['info', 'sync', 'run', 'start', 'status', 'windows', 'shot', 'stop', 'path'] },
     args: { type: 'array', items: string } }, ['op']);
+const projectLeadCard = tool('card', 'Post a question or needs card in your project chat, or resolve or retract one of its open cards. Pass kind and the card JSON in payload.',
+  { kind: { ...string, enum: projectLeadCardKinds }, payload: { type: 'object' } });
 
 const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
 function available(mode, repos, shell = false) {
   if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
-    return [...available(mode, repos),
+    return [...available(mode, repos).filter(t => t.name !== 'wheelchair_round'),
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
-      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
+      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running. If a user message arrives while you wait, answer it in visible text first, then call this again with the same job.', { job: string })];
   }
   if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
     ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
@@ -77,7 +86,7 @@ function available(mode, repos, shell = false) {
   if (entries.length) {
     const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image, readAttachment];
     if (mode === 'project-lead') {
-      allowed.push(specs.find(t => t.name === 'wheelchair_session_list'));
+      allowed.push(specs.find(t => t.name === 'wheelchair_session_list'), recoveryRead, recoverySettle, projectLeadCard);
       allowed.push(tool('session_start', 'Start a read-only researcher.',
         { role: { type: 'string', enum: ['researcher'] }, attempt: string, title: string, brief: string }));
     }
@@ -87,7 +96,7 @@ function available(mode, repos, shell = false) {
   if (['lead-docs', 'planning-lead-docs', 'build-lead-docs', 'build-integrator-docs'].includes(mode))
     return [...available(mode.slice(0, -5), repos), readDocument, tool('document',
       'Commit one assigned plan file using a repository-relative path and current full HEAD. '
-        + (mode.startsWith('build-') ? 'PLAN.md or COMPLETION.md.' : 'IDEA.md or PLAN.md.'),
+        + (mode.startsWith('build-') ? 'PLAN.md or COMPLETION.md.' : 'IDEA.md or PLAN.md. A slug stays assigned to this thread until this round of work ends; a new round needs a new slug.'),
       { file: string, content: string, base: string, message: string })];
   if (mode === 'mapper-docs' || mode === 'designer-docs') {
     const designer = mode === 'designer-docs';
@@ -161,11 +170,14 @@ function available(mode, repos, shell = false) {
       { all_projects: { type: 'boolean' } }, []),
     tool('reach', 'Ask the user to allow messages with a lead in another project. Use its thread ID. Wait for the allow decision before messaging.',
       { thread: string, why: string }),
-    tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and then send it verbatim in chat. For waiting, name a card or agent.',
+    tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and write that answer verbatim as visible text before your next tool call. For waiting, name a card or agent.',
       { id: string, proof: string, outcome: { ...string, enum: ['answered', 'done', 'waiting', 'working', 'stopped'] },
         reply: string, card: string, agent: string, head: string,
-        action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } },
+        action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'round', 'none'] } },
       ['id', 'proof', 'outcome']),
+    tool('round', 'Start the next round of work in this thread after its pull request merged.',
+      { record: string, proof: string, title: string, work: { ...string, enum: ['fix', 'plan'] }, list: string },
+      ['record', 'proof', 'title', 'work']),
     tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID, caption, and optional reply_to/notes.',
       { result_id: string, caption: string, reply_to: string, notes: { type: 'object' } }, ['result_id', 'caption']),
     tool('agree_mockups', 'Record a one-line design decision only after the user pressed Approve on this mockup question. Use the question card ID.',
@@ -203,6 +215,7 @@ function available(mode, repos, shell = false) {
       ['action']),
     projectToolsTool, screenTool, winTool,
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
+    recoveryRead, recoverySettle,
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
       decision, objections: { type: 'array', items: { type: 'object', additionalProperties: false,
@@ -213,6 +226,7 @@ function available(mode, repos, shell = false) {
     tool('question', 'Ask a question with two to four options. For plan, fix or follow-up consent map every option ID to an action including none. Use decision only for a previously authorized plan.', {
       decision, consent,
       follow_up: { type: 'object' },
+      round: { type: 'object' },
       review_stub: { type: 'object' },
       roadmap_rev: { type: 'integer', minimum: 0 },
       about_thread: string,
@@ -236,6 +250,7 @@ function available(mode, repos, shell = false) {
       { result_id: string, entries: { type: 'array', items: { type: 'object' } } }),
     tool('publish_comparisons', 'Publish grouped comparison evidence for a checkpoint_id and cohort_id.',
       { checkpoint_id: string, cohort_id: string, reports: { type: 'array', minItems: 1, items: { type: 'object' } } }),
+    recoveryRead, recoverySettle,
     ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
   if (['worker', 'mapper', 'designer'].includes(mode)) return [readAttachment,
     ...(mode !== 'designer' ? [lessonTool] : []),
@@ -244,7 +259,9 @@ function available(mode, repos, shell = false) {
     ...specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name)),
     ...(mode === 'researcher' ? [readAttachment] : []),
   ];
-  if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message')];
+  // Selection grants the messaging profile only to leads.
+  if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message'),
+    recoveryRead, recoverySettle];
   if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
 }
@@ -264,6 +281,9 @@ function schemaValueValid(prop, value) {
 
 function request(config, name, args, key) {
   const { agentTools: mode, buildRepos: repos } = config;
+  // A project lead posts only these kinds. Refuse any other before the schema check or a network call.
+  if (mode === 'project-lead' && name === 'wheelchair_card' && !projectLeadCardKinds.includes(args?.kind))
+    throw Error('a project lead may only post question, needs, resolve or retract cards');
   const schema = available(mode, repos, config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
   const allowEmptyString = (field) => (name === 'wheelchair_edit' && field === 'content')
     || (name === 'wheelchair_project_lead_edit_stub' && ['context', 'expected_text'].includes(field));
@@ -273,6 +293,7 @@ function request(config, name, args, key) {
         && schemaValueValid(schema.properties[field], args[field])
         && (typeof args[field] !== 'string' || args[field].trim() || allowEmptyString(field)))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_round') return { route: 'round', body: { action: 'start', ...args } };
   if (name === 'wheelchair_edit') {
     require('./edit').validate(args);
     return { route: 'git', body: { operation: 'worker-edit', ...args } };
@@ -327,7 +348,7 @@ function request(config, name, args, key) {
     const docs = require('./documents');
     // The initial lead keeps its tool schema for the entire conversation.
     // The machine checks the pinned assignment on every request.
-    const slug = config.documentPlan === '@thread' && config.role === 'lead'
+    const slug = config.role === 'lead' && (config.documentThread || config.documentPlan === '@thread')
       ? docs.planSlug(file) : config.documentPlan;
     if (!/^[a-f0-9]{40}$/.test(base) || !docs.allowed(config.role, slug, file))
       throw Error('invalid document arguments');
@@ -443,6 +464,13 @@ function request(config, name, args, key) {
         || !require('../../../viewer/app/card').validate('question', args, 'lead').ok
         || (args.consent && !args.consent.proof)) throw Error('invalid question');
   }
+  if (name === 'wheelchair_card' && mode === 'project-lead') {
+    // The same check card.js makes. The machine stamps thread and follow-update identity.
+    const checked = require('../../../viewer/app/card').validate(args.kind, args.payload);
+    if (!checked.ok) throw Error('invalid ' + args.kind + ' card: ' + checked.reason);
+    const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
+    return { route: 'cards', body: { ...checked.card, kind: args.kind, delivery_id }, shape: 'project-lead-card' };
+  }
   if (name === 'wheelchair_card') {
     const checked = require('../../../viewer/app/card').validate(args.kind, args.payload, 'lead');
     if (!checked.ok) throw Error('invalid ' + args.kind + ' card: ' + checked.reason);
@@ -502,6 +530,16 @@ function request(config, name, args, key) {
     if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || args.pass < 1) throw Error('invalid round');
     return { route: 'session', body: { action: 'verification-open', ...args } };
   }
+  if (name === recoveryRead.name || name === recoverySettle.name) {
+    const read = name === recoveryRead.name;
+    const handoff = args.disposition === 'handoff';
+    const escalation = args.disposition === 'escalation';
+    if (!validId(args.name) || (!read && (!validId(args.item) || !validId(args.revision)
+        || args.reason.length > 2000 || (escalation ? !validId(args.decision) : args.decision !== undefined)
+        || (handoff ? (!validId(args.replacement) || !validId(args.attempt) || !args.context || args.context.length > 16000)
+          : [args.replacement, args.attempt, args.context].some(value => value !== undefined))))) throw Error('invalid recovery request');
+    return { route: 'session', body: { action: read ? 'recovery-read' : 'recovery-settle', ...args }, read };
+  }
   if (name === 'wheelchair_session_stop') {
     if (!validId(args.name)) throw Error('invalid session');
     return { route: 'session', body: { action: 'stop', name: args.name } };
@@ -546,7 +584,35 @@ function sessionInfo(session) {
   return info;
 }
 
-function create(config, journal, signal, context, checkSignal) {
+// A project lead's card reports only what the answer proves. A queued, repeated
+// or unproven close never claims that the card closed.
+function projectLeadCardResult(body, value) {
+  const close = body.kind === 'resolve' || body.kind === 'retract';
+  const pending = { card: close ? body.card : null, delivery_id: body.delivery_id };
+  if (value?.duplicate === true) return { ok: true, status: 'already-recorded', ...pending };
+  if (value?.spooled) return close ? { ok: true, status: 'queued', ...pending } : { ok: true, status: 'queued', id: value.id };
+  if (close) {
+    const outcome = body.kind === 'resolve' ? 'resolved' : 'retracted';
+    return value?.[outcome] === body.card ? { ok: true, status: outcome, card: body.card } : { ok: true, status: 'unconfirmed', ...pending };
+  }
+  return typeof value?.id === 'string' && value.id ? { ok: true, status: 'posted', id: value.id } : { ok: true, status: 'unconfirmed', ...pending };
+}
+
+// A project lead's card may have reached the hub even when its answer did not
+// come back: a 5xx, the request deadline, or an oversize or unreadable answer.
+// Report that as unconfirmed instead of a broken tool. Refusals keep their own
+// shape inside send, and only the session's own shutdown still throws.
+async function projectLeadCardDelivery(body, signal, send) {
+  try { return await send(); }
+  catch (error) {
+    if (signal.aborted) throw error;
+    const close = body.kind === 'resolve' || body.kind === 'retract';
+    return JSON.stringify({ ok: false, status: 'unconfirmed', card: close ? body.card : null, delivery_id: body.delivery_id });
+  }
+}
+
+function create(config, journal, signal, context, checkSignal, reportsText = false) {
+  const replyDue = require('./reply-due').create(reportsText === true && !!config.agentTools);
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
   const calls = new Map();
@@ -557,7 +623,11 @@ function create(config, journal, signal, context, checkSignal) {
   const merging = new Map();
   let checking = false;
   const shell = config.coordinatorShell && require('./shell').create(config, signal, checkSignal);
-  async function dispatch(route, body, turn) {
+  async function dispatch(route, body, turn, shape) {
+    if (shape === 'project-lead-card') return projectLeadCardDelivery(body, signal, () => relay(route, body, turn, shape));
+    return relay(route, body, turn, shape);
+  }
+  async function relay(route, body, turn, shape) {
     if (route === 'shell') {
       if (!body.job) {
         const auth = await dispatch('git', { operation: 'authorize-coordinator-shell' }).then(JSON.parse).catch(() => null);
@@ -589,8 +659,9 @@ function create(config, journal, signal, context, checkSignal) {
     const attachmentRefused = route === 'attachment' && [400, 403, 404, 409, 422].includes(response.status);
     const specialRefused = ['project-lead', 'assistant'].includes(route) && [400, 404, 409, 422].includes(response.status);
     const cardOrCompareRefused = ((route === 'cards' && body.kind !== 'disposition') || route.startsWith('comparisons/')
+      || (route === 'session' && ['recovery-read', 'recovery-settle'].includes(body.action))
       || (route === 'git' && ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'].includes(body.operation))
-      || ['board', 'package', 'private-tool', 'tools/run', 'screen', 'win'].includes(route))
+      || ['board', 'round', 'package', 'private-tool', 'tools/run', 'screen', 'win'].includes(route))
       && [400, 403, 404, 409, 422].includes(response.status);
     if (!response.ok && !refused && !galleryRefused && !attachmentRefused && !specialRefused && !cardOrCompareRefused) {
       await response.body?.cancel();
@@ -652,6 +723,7 @@ function create(config, journal, signal, context, checkSignal) {
       if (value.ok !== true || value.spooled) throw Error('unconfirmed disposition');
       return JSON.stringify({ ok: true });
     }
+    if (route === 'cards' && shape === 'project-lead-card') return JSON.stringify(projectLeadCardResult(body, value));
     if (route === 'cards') return JSON.stringify({
       id: value.id, queued: !!value.spooled,
       ...(typeof value.head === 'string' ? { head: value.head } : {}),
@@ -684,13 +756,13 @@ function create(config, journal, signal, context, checkSignal) {
     return JSON.stringify(value);
   }
 
-  const execute = async (turn, callId, name, args) => {
+  const dispatchCall = async (turn, callId, name, args, current) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
     if (!available(config.agentTools, config.buildRepos, config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
-    const { route, body, read } = request(config, name, args, key);
+    const { route, body, read, shape } = request(config, name, args, key);
     if (route === 'snapshot') return require('./snapshot').read(config, body);
     if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
     const hash = digest(body);
@@ -720,9 +792,10 @@ function create(config, journal, signal, context, checkSignal) {
     // Providers may send both merges at once. Keep the responses in
     // execution order so an earlier response cannot reopen a finished merge.
     const before = grouped && merging.get(body.name);
-    const send = () => dispatch(route, body, turn);
+    const send = () => dispatch(route, body, turn, shape);
     const result = (before ? before.then(send) : send()).then(text => {
       if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
+      if (name === 'wheelchair_disposition' && args.outcome === 'answered') replyDue.answered(turn, current, args.reply);
       return text;
     });
     if (grouped) {
@@ -734,6 +807,14 @@ function create(config, journal, signal, context, checkSignal) {
     if (write) writes.set(write, calls.get(key));
     return result;
   };
+  const execute = async (turn, callId, name, args) => {
+    const started = replyDue.start(turn);
+    const result = await dispatchCall(turn, callId, name, args, started.state);
+    return replyDue.append(result, started.reminders);
+  };
+  execute.text = replyDue.text;
+  execute.steered = replyDue.steered;
+  execute.settled = replyDue.settled;
   if (shell) execute.activity = shell.activity;
   return execute;
 }
@@ -774,7 +855,7 @@ const routine = new Set([
   'wheelchair_session_history', 'wheelchair_leads', 'wheelchair_snapshot',
   'wheelchair_read_document', 'wheelchair_read_attachment', 'wheelchair_planning_read',
   'wheelchair_worker_report', 'wheelchair_verification_report', 'wheelchair_comparison_status',
-  'wheelchair_disposition',
+  'wheelchair_disposition', recoveryRead.name, recoverySettle.name,
 ]);
 for (const role of ['assistant', 'project-lead']) {
   for (const entry of special.entries(role)) {

@@ -3,6 +3,8 @@
 // Spec "Settings store", "Behavior templates", and "Writing style".
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
@@ -104,7 +106,7 @@ const compactionLimits = (saved) => Object.fromEntries(compactionConnectors().ma
 const COMMAND_EXPIRY_OPTIONS = [15, 30, 60, 240, 1440, 0];
 
 function defaults() {
-  return { command_expiry_minutes: 60, auto_update: { enabled: false, channel: 'release' }, compaction_limits: compactionLimits(), project_verification: {}, project_repo_law: {}, project_pr_ci_wait: {}, project_ci_seen: {}, theme: { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 }, background: { image_id: null, media_type: null, opacity: 35, revision: 0 }, harnesses: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, true])), onboarding_done: false, agy_order_split: true, lead_name_list: 'greek', lead_names: [], retired_accounts: [], accounts: Object.keys(PROVIDERS).map((provider) => ({ id: `default-${provider}`, provider, name: 'default', plan: 'unknown', weight: PLANS[provider].unknown, paused: false })), lead_order: [...connectors.list().filter(m => m.placement.leadDefault).flatMap(m => m.provider === PHYSICAL_PROVIDER ? AGY_KEYS : [m.provider]), 'any'], worker_order: connectors.list().filter(m => m.placement.workerRank !== null).sort((a, b) => a.placement.workerRank - b.placement.workerRank).flatMap(m => m.provider === PHYSICAL_PROVIDER ? AGY_KEYS : [m.provider]), worker_order_seen: Object.keys(PROVIDERS), within: 'soonest', leave: 10, notify_below: 25, save_for_leads: true, margin: 5, held_back: { worker: true, reviewer: true, verifier: true, mapper: true, designer: true, researcher: true }, permission_mode: 'bypass', codex_mode: 'unrestricted', shared_tools_repo: null, aside_access: 'full', assistant: 'off', project_leads: 'off', auto_merge: 'off', auto_merge_delete_branch: 'off', tool_steps: 'hide', review_families: 'both', lead_tier_notice_dismissed: false, provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: 'worker', verifier: 'worker', mapper: 'worker', designer: 'worker', researcher: 'worker' }, other_agents: { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' }, escalation: { first: 'effort', max_effort: 'xhigh', max_tier: 'critical', ask_before: 'critical' }, templates: [], lesson_history: {}, lesson_waiting: [], lessons: Object.fromEntries([...ROLES].map((role) => [role, []])), style: structuredClone(DEFAULT_STYLE), style_version: 0, default_project_folder: '', user_name: '', saved_dirs: [], disconnected_projects: [], multi_repo_projects: [] };
+  return { command_expiry_minutes: 60, auto_update: { enabled: false, channel: 'release' }, agent_updates: { enabled: true }, compaction_limits: compactionLimits(), project_verification: {}, project_repo_law: {}, project_pr_ci_wait: {}, project_ci_seen: {}, theme: { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 }, background: { image_id: null, media_type: null, opacity: 35, revision: 0 }, harnesses: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, true])), onboarding_done: false, agy_order_split: true, lead_name_list: 'greek', lead_names: [], retired_accounts: [], accounts: Object.keys(PROVIDERS).map((provider) => ({ id: `default-${provider}`, provider, name: 'default', plan: 'unknown', weight: PLANS[provider].unknown, paused: false })), lead_order: [...connectors.list().filter(m => m.placement.leadDefault).flatMap(m => m.provider === PHYSICAL_PROVIDER ? AGY_KEYS : [m.provider]), 'any'], worker_order: connectors.list().filter(m => m.placement.workerRank !== null).sort((a, b) => a.placement.workerRank - b.placement.workerRank).flatMap(m => m.provider === PHYSICAL_PROVIDER ? AGY_KEYS : [m.provider]), worker_order_seen: Object.keys(PROVIDERS), within: 'soonest', leave: 10, notify_below: 25, save_for_leads: true, margin: 5, held_back: { worker: true, reviewer: true, verifier: true, mapper: true, designer: true, researcher: true }, permission_mode: 'bypass', codex_mode: 'unrestricted', shared_tools_repo: null, aside_access: 'full', assistant: 'off', project_leads: 'off', auto_merge: 'off', auto_merge_delete_branch: 'off', tool_steps: 'hide', review_families: 'both', lead_tier_notice_dismissed: false, provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: 'worker', verifier: 'worker', mapper: 'worker', designer: 'worker', researcher: 'worker' }, other_agents: { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' }, escalation: { first: 'effort', max_effort: 'xhigh', max_tier: 'critical', ask_before: 'critical' }, templates: [], lesson_history: {}, lesson_waiting: [], lessons: Object.fromEntries([...ROLES].map((role) => [role, []])), style: structuredClone(DEFAULT_STYLE), style_version: 0, default_project_folder: '', user_name: '', saved_dirs: [], disconnected_projects: [], multi_repo_projects: [] };
 }
 
 function fail(message) { throw appError(400, message); }
@@ -392,6 +394,7 @@ function normalize(saved) {
   }
   return {
     command_expiry_minutes: COMMAND_EXPIRY_OPTIONS.includes(saved.command_expiry_minutes) ? saved.command_expiry_minutes : 60,
+    agent_updates: { enabled: typeof saved.agent_updates?.enabled === 'boolean' ? saved.agent_updates.enabled : true },
     auto_update: { enabled: typeof saved.auto_update?.enabled === 'boolean' ? saved.auto_update.enabled : false, channel: ['main', 'release'].includes(saved.auto_update?.channel) ? saved.auto_update.channel : 'release' },
     background: require('./background.js').normalizeMetadata(saved.background),
     theme: require('./theme.js').normalizeTheme(saved?.theme),
@@ -624,8 +627,97 @@ async function createMultiRepoProject(hub, project) { await update(hub, value =>
 async function updateMultiRepoProject(hub, id, project) { await update(hub, value => { const i = value.multi_repo_projects.findIndex(p => p.id === id); if (i < 0) throw appError(404, 'project not found'); if (value.multi_repo_projects.some(p => p.id !== id && p.machine === project.machine && p.name.toLowerCase() === project.name.toLowerCase())) throw appError(400, 'name already exists on this machine'); value.multi_repo_projects[i] = project; }); return project; }
 async function deleteMultiRepoProject(hub, id) { let removed; await update(hub, value => { const i = value.multi_repo_projects.findIndex(p => p.id === id); if (i < 0) throw appError(404, 'project not found'); [removed] = value.multi_repo_projects.splice(i, 1); }); return removed; }
 
+const MODEL_MUTATING = new Set(['set', 'skip', 'init', 'reset']);
+const MODEL_DYNAMIC = new Set(['agy-refresh', 'agy-catalog', 'agy-launch']);
+const MODEL_CACHE_MAX = 512;
+const modelCache = new Map();
+let modelCacheEpoch = 0;
+
+function fileStatSig(filePath) {
+  try {
+    const st = fs.statSync(filePath, { bigint: true });
+    return `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+  } catch {
+    return '-';
+  }
+}
+
+function modelCacheKey(hub, args) {
+  if (!Array.isArray(args) || !args.length) return null;
+  if (MODEL_MUTATING.has(args[0]) || MODEL_DYNAMIC.has(args[0])) return null;
+  const agyEnv = process.env.WHEELCHAIR_AGY;
+  const agyDisabled = agyEnv === '';
+  const isShowUncached = args.length === 2 && args[0] === 'show' && args[1] === '--json';
+  if (isShowUncached && !agyDisabled) return null;
+
+  const modelsPath = process.env.WHEELCHAIR_MODELS || path.join(os.homedir(), '.wheelchair', 'models');
+  const modelsV2Path = `${modelsPath}.v2`;
+  const cachePath = process.env.WHEELCHAIR_MODELS_CACHE
+    || path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json');
+  const registryPath = process.env.WHEELCHAIR_REGISTRY || path.join(hub.root, 'connectors', 'registry.json');
+  const agyModelsPath = path.join(path.dirname(path.resolve(modelsPath)), 'agy-models.json');
+  const agyFailedPath = `${agyModelsPath}.failed`;
+  const kimiConfigPath = process.env.WHEELCHAIR_KIMI_CONFIG || path.join(os.homedir(), '.kimi-code', 'config.toml');
+
+  const modelsV2Sig = fileStatSig(modelsV2Path);
+  const agyModelsSig = fileStatSig(agyModelsPath);
+  if (!agyDisabled && agyModelsSig === '-') return null;
+
+  return JSON.stringify([
+    hub.root, fileStatSig(path.join(hub.root, 'codex', 'model.sh')),
+    agyEnv ?? null,
+    modelsPath, fileStatSig(modelsPath),
+    modelsV2Sig,
+    cachePath, fileStatSig(cachePath),
+    registryPath, fileStatSig(registryPath),
+    agyModelsSig, fileStatSig(agyFailedPath),
+    kimiConfigPath, fileStatSig(kimiConfigPath),
+    args,
+  ]);
+}
+
 async function modelCommand(hub, args) {
-  return execFileAsync(path.join(hub.root, 'codex', 'model.sh'), args, { encoding: 'utf8' });
+  const script = path.join(hub.root, 'codex', 'model.sh');
+  if (Array.isArray(args) && args.length === 1 && args[0] === 'agy-refresh' && process.env.WHEELCHAIR_AGY === '') {
+    return { stdout: '', stderr: '' };
+  }
+  if (Array.isArray(args) && MODEL_MUTATING.has(args[0])) {
+    modelCacheEpoch++;
+    modelCache.clear();
+    try {
+      return await execFileAsync(script, args, { encoding: 'utf8' });
+    } finally {
+      modelCacheEpoch++;
+      modelCache.clear();
+    }
+  }
+  const key = modelCacheKey(hub, args);
+  if (key !== null) {
+    const cached = modelCache.get(key);
+    if (cached) {
+      if (cached.ok) return { stdout: cached.stdout, stderr: cached.stderr };
+      const err = new Error(cached.message);
+      err.code = cached.code;
+      err.stdout = cached.stdout;
+      err.stderr = cached.stderr;
+      throw err;
+    }
+  }
+  const epoch = modelCacheEpoch;
+  try {
+    const result = await execFileAsync(script, args, { encoding: 'utf8' });
+    if (key !== null && epoch === modelCacheEpoch) {
+      if (modelCache.size >= MODEL_CACHE_MAX) modelCache.clear();
+      modelCache.set(key, { ok: true, stdout: result.stdout, stderr: result.stderr });
+    }
+    return result;
+  } catch (error) {
+    if (key !== null && epoch === modelCacheEpoch && (error.code === 3 || error.code === 4)) {
+      if (modelCache.size >= MODEL_CACHE_MAX) modelCache.clear();
+      modelCache.set(key, { ok: false, code: error.code, message: error.message, stdout: error.stdout || '', stderr: error.stderr || '' });
+    }
+    throw error;
+  }
 }
 
 async function models(hub) { return JSON.parse((await modelCommand(hub, ['show', '--json'])).stdout); }
@@ -781,7 +873,7 @@ async function describe(hub) {
   const known = knownProjects(projects, settings);
   const projectSet = new Set(known);
   const templates = settings.templates.map((template) => ({ ...template, live_sessions: templateCounts.get(template.id) || 0, scope_missing: template.scope !== 'all' && !projectSet.has(template.scope) }));
-  return { command_expiry_minutes: settings.command_expiry_minutes, auto_update: settings.auto_update, multi_repo_projects: settings.multi_repo_projects, project_verification: settings.project_verification, project_repo_law: settings.project_repo_law, project_pr_ci_wait: settings.project_pr_ci_wait, project_ci_seen: settings.project_ci_seen, harnesses: settings.harnesses, lead_name_list: settings.lead_name_list, lead_names: settings.lead_names, accounts: settings.accounts.map((account) => ({ ...account, display_name: accountDisplayName(settings.accounts, account) })), ...Object.fromEntries(BALANCING.map((key) => [key, settings[key]])), models: modelValues, model_options: options(modelValues), heads_up: heads, permission_mode: settings.permission_mode, codex_mode: settings.codex_mode, shared_tools_repo: settings.shared_tools_repo, aside_access: settings.aside_access, assistant: settings.assistant, project_leads: settings.project_leads, auto_merge: settings.auto_merge, auto_merge_delete_branch: settings.auto_merge_delete_branch, tool_steps: settings.tool_steps, compaction_limits: settings.compaction_limits, review_families: settings.review_families, other_agents: settings.other_agents, provider_orders: settings.provider_orders, lead_tier_notice_dismissed: settings.lead_tier_notice_dismissed, legacy_lead_diffs: legacyLeadDiffs(settings, modelValues), escalation: settings.escalation, escalation_text: escalationSentences(settings.escalation).join('\n'), templates, lessons: settings.lessons, lesson_history: settings.lesson_history, lesson_waiting: settings.lesson_waiting, in_use: templates.filter((template) => template.in_use).map((template) => template.id), style: settings.style, style_version: settings.style_version, projects: known, default_project_folder: settings.default_project_folder, user_name: settings.user_name, saved_dirs: settings.saved_dirs, disconnected_projects: settings.disconnected_projects };
+  return { harness_updates: await require('./harness-update.js').describe(hub), command_expiry_minutes: settings.command_expiry_minutes, auto_update: settings.auto_update, agent_updates: settings.agent_updates, multi_repo_projects: settings.multi_repo_projects, project_verification: settings.project_verification, project_repo_law: settings.project_repo_law, project_pr_ci_wait: settings.project_pr_ci_wait, project_ci_seen: settings.project_ci_seen, harnesses: settings.harnesses, lead_name_list: settings.lead_name_list, lead_names: settings.lead_names, accounts: settings.accounts.map((account) => ({ ...account, display_name: accountDisplayName(settings.accounts, account) })), ...Object.fromEntries(BALANCING.map((key) => [key, settings[key]])), models: modelValues, model_options: options(modelValues), heads_up: heads, permission_mode: settings.permission_mode, codex_mode: settings.codex_mode, shared_tools_repo: settings.shared_tools_repo, aside_access: settings.aside_access, assistant: settings.assistant, project_leads: settings.project_leads, auto_merge: settings.auto_merge, auto_merge_delete_branch: settings.auto_merge_delete_branch, tool_steps: settings.tool_steps, compaction_limits: settings.compaction_limits, review_families: settings.review_families, other_agents: settings.other_agents, provider_orders: settings.provider_orders, lead_tier_notice_dismissed: settings.lead_tier_notice_dismissed, legacy_lead_diffs: legacyLeadDiffs(settings, modelValues), escalation: settings.escalation, escalation_text: escalationSentences(settings.escalation).join('\n'), templates, lessons: settings.lessons, lesson_history: settings.lesson_history, lesson_waiting: settings.lesson_waiting, in_use: templates.filter((template) => template.in_use).map((template) => template.id), style: settings.style, style_version: settings.style_version, projects: known, default_project_folder: settings.default_project_folder, user_name: settings.user_name, saved_dirs: settings.saved_dirs, disconnected_projects: settings.disconnected_projects };
 }
 
 async function preview(hub, style) {

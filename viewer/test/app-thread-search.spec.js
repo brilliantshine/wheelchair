@@ -221,7 +221,7 @@ test('a pending search response is discarded after an import reset', async ({ pa
   await expect(page.locator('#thread-search-status')).toContainText('The thread changed');
 });
 
-test('capped results remain scrollable', async ({ page }) => {
+test('capped results remain scrollable', { tag: '@firefox' }, async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
   await ctx.timedTranscript(made.id, Array.from({ length: 35 }, (_, i) => ['human', `Cap phrase ${i}`, new Date(Date.now() - (35 - i) * 1000).toISOString()]));
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -236,7 +236,7 @@ test('capped results remain scrollable', async ({ page }) => {
 });
 
 for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]]) {
-  test(`${name}: closed search opener and jump controls remain reachable`, async ({ page }) => {
+  test(`${name}: closed search opener and jump controls remain reachable`, { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize(viewport);
     const made = await ctx.make({ cli: 'claude' });
     const start = Date.now() - 200000;

@@ -7,6 +7,7 @@ const { publicQueues, publicSession } = require('./sessions.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
 const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.js');
 
+const rounds = require('./rounds.js');
 const connectors = require('../../connectors');
 const { mergeDurableSentItems, sentInputs, bindingCompatibleWithSession, fileDeliveryAdapter } = require('./chat-sent.js');
 const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, matchTranscriptRecord, memoryCall } = require('../../connectors/hub-common');
@@ -268,6 +269,8 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
           if (fallback) return { items: fallback.items, proved: false };
         }
         current.lastRead = now();
+        // The machine confirmed the stored entry: only a confirmed read advances provedAt, never a fallback.
+        current.provedAt = now();
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
       }
@@ -282,14 +285,17 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
       const current = store.get(key);
       // A visibility change can affect previously rendered turns. Reparse from the start in that case.
       if (valid && current?.state && current.gen === result.gen && compatibleParse(current, parsedKey, view) && current.end >= result.start) {
-        if (result.end <= current.end) return { items: current.parsed, proved: result.end === current.end };
+        if (result.end <= current.end) {
+          if (result.end === current.end) current.provedAt = now();
+          return { items: current.parsed, proved: result.end === current.end };
+        }
         // A concurrent poll may have applied some of this proved range already.
         const suffix = current.end === result.start ? result.data
           : Buffer.from(result.data).subarray(current.end - result.start).toString('utf8');
         const publication = parsedPublication.get(current) || new Map();
         const followUpdates = parsedFollowUpdates.get(current) || new Map();
         const parsed = adapter.appendChat(current.state, suffix, current.end, trackPublication(view, publication, followUpdates), session.name);
-        const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
+        const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now(), provedAt: now() };
         if (publication.size) parsedPublication.set(stored, publication);
         if (followUpdates.size) parsedFollowUpdates.set(stored, followUpdates);
         publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
@@ -312,6 +318,7 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
       }
       if (currentCompatible && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
+        current.provedAt = now();
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
       }
@@ -338,7 +345,7 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
         state = adapter.createChatState();
         parsed = adapter.appendChat(state, result.data, 0, parseView, session.name);
       } else parsed = module.exports.transcriptItems(session.cli, result.data, parseView, session.name);
-      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
+      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), provedAt: now(), thread: thread.id };
       if (publication.size) parsedPublication.set(stored, publication);
       if (followUpdates.size) parsedFollowUpdates.set(stored, followUpdates);
       publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
@@ -375,12 +382,32 @@ function lastAssistantText(cli, raw, turnId, entryId) {
   return connectors.manifest(cli) ? connectors.hub(cli).readReport(raw, { turn_id: turnId, entry_id: entryId }).text : '';
 }
 
+// Which cards the chat lists: live cards, plus a replaced verify progress card with gaps unless
+// the next progress card re-posts the same pass (its last card stays as history). One reverse pass.
+function chatCardSelector(cards, thread) {
+  const kept = new Set();
+  const current = new Set(require('./rounds.js').currentCards(thread).map(card => card.id));
+  let nextProgress;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const card = cards[i];
+    const repost = nextProgress && nextProgress.stage === 'verify' && nextProgress.pass === card.pass && ['fixing', 'clean'].includes(nextProgress.phase);
+    if (!card.replaced || (card.kind === 'done' && !current.has(card.id)) || (card.kind === 'progress' && card.stage === 'verify' && Array.isArray(card.gaps) && !repost)) kept.add(card.id);
+    if (card.kind === 'progress') nextProgress = card;
+  }
+  return (card) => kept.has(card.id);
+}
+
 // Threads from before an answered offer and a started build left the pin still carry them there.
 function shownPins(thread) {
-  const built = thread.cards.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
-  return Object.values(thread.pinned || {}).filter((card) => {
+  const current = require('./rounds.js').currentCards(thread);
+  const built = current.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
+  const shownList = require('./round-start.js').listWaits;
+  const saved = (thread.cards || []).filter(shownList);
+  return [...Object.values(thread.pinned || {}).filter(card => !saved.some(item => item.id === card.id)), ...saved].filter((card) => {
+    if (card.kind === 'deferred' && card.saved && !shownList(card)) return false;
     if (card.kind === 'progress') { const { activeProgress, doneBoundary } = require('./status.js'); if (!activeProgress(thread, doneBoundary(thread))) return false; }
-    if (card.kind === 'offer') return !thread.cards.find((item) => item.id === card.id)?.answered;
+    if (card.kind === 'offer') return (!thread.round || current.some(item => item.id === card.id)) && !current.find((item) => item.id === card.id)?.answered;
+    if (card.kind === 'idea' && thread.round && !current.some(item => item.id === card.id)) return false;
     if (card.kind === 'idea') return !built;
     return true;
   });
@@ -426,12 +453,18 @@ function withPeerItems(items, thread) {
 
 async function chat(hub, id) { return (await chatWithSnapshot(hub, id)).result; }
 
-function parentPrKey(parent) {
-  if (!parent) return null;
-  const prUrl = require('./handoff.js').donePr(parent, { includeReplaced: true });
-  const prs = require('./multi-repo.js').isMultiRepoThread(parent) ? require('./cards.js').currentDone(parent)?.prs : undefined;
-  return JSON.stringify([prUrl, prs]);
+// The pull request a follow-up builds on, from the parent's round it came from.
+function parentPr(parent, child) {
+  if (!parent) return { parent_pr_url: null };
+  const rounds = require('./rounds.js'), multi = require('./multi-repo.js').isMultiRepoThread(parent);
+  const round = rounds.builtOn(parent, child);
+  if (round.n !== rounds.number(parent)) {
+    const prs = round.prs || [];
+    return { parent_pr_url: (prs.find(pr => pr.repo === parent.multi_repo?.primary) || prs[0])?.pr_url || null, ...(multi ? { parent_prs: prs } : {}) };
+  }
+  return { parent_pr_url: require('./handoff.js').donePr(parent, { includeReplaced: true }), ...(multi ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}) };
 }
+const parentPrKey = (parent, child) => (parent ? JSON.stringify(parentPr(parent, child)) : null);
 
 // Memory carries references to visible messages, so resolve them with the same
 // transcript visibility and durable sent-item matching as conversation history.
@@ -545,6 +578,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
   const documents = canUsePrefetched && prefetched.documents !== undefined
     ? prefetched.documents
     : await require('./documents.js').list(thread, hub);
+  const earlierRounds = require('./rounds.js').earlier(thread).length ? await require('./documents.js').earlierRounds(thread, hub) : null;
   const packageParts = canUsePrefetched && prefetched.packageParts !== undefined
     ? prefetched.packageParts
     : await require('./packages.js').archivePartWarnings(hub, thread);
@@ -568,12 +602,13 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     planStatus,
     board,
     documents,
+    earlierRounds,
     packageParts,
   };
 }
 
 function assembleChatFromDeps(hub, deps, sample) {
-  const { thread, sessionParsed, settings, notices, parent, isSpecial, planStatus, board, documents } = deps;
+  const { thread, sessionParsed, settings, notices, parent, isSpecial, planStatus, board, documents, earlierRounds } = deps;
   const now = sample?.now !== undefined ? sample.now : (typeof hub.now === 'function' ? hub.now() : Date.now());
   const frozen = sample?.frozen !== undefined ? sample.frozen : require('./handoff.js').frozen(hub, thread);
   const settingsStore = require('./settings.js');
@@ -619,8 +654,15 @@ function assembleChatFromDeps(hub, deps, sample) {
   const groupedCardIds = comparisons.groupedIds(thread);
   const privateResultIds = new Set((thread._comparison_results || []).map(result => result.id));
   const comparisonRows = comparisons.rows(thread, cards);
-  const publicCards = cards.filter((card) => !card.replaced && !(card.kind === 'result' && (privateResultIds.has(card.id) || card._comparison_private_report))).map((card) => {
+  const keptInChat = chatCardSelector(cards, thread);
+  const publicCards = cards.filter((card) => keptInChat(card) && !(card.kind === 'result' && (privateResultIds.has(card.id) || card._comparison_private_report))).map((card) => {
+    // Files groups pictures by round, and its page may not hold the round's divider.
+    if (thread.round && ['artifact', 'diagram'].includes(card.kind)) card = { ...card, round_number: rounds.forCard(thread, card) };
     if (groupedCardIds.has(card.id)) return comparisons.publicCard(card);
+    // The document a question is about is its own round's, also once a later round has its own.
+    if (card.kind === 'question' && card.doc) card = { ...card, doc_slug: rounds.ofCard(thread, card)?.slug || null };
+    if (card.kind === 'deferred' && card.saved) return { ...card, ...rounds.nameOf(thread, card) };
+    if (card.kind === 'round') return { ...card, previous: rounds.shipped(thread, card.n - 1) };
     if (!card.mockups) return card;
     const { mockups, ...rest } = card, settled = approvals.get(card.id);
     // Public state and settled version only; imported snapshots are read-only and carry no approval proof.
@@ -640,15 +682,28 @@ function assembleChatFromDeps(hub, deps, sample) {
     ...require('./archive-confirmed.js').publicArchive(thread, { machine: hub?.machineReachability?.(thread.machine), packageParts: deps.packageParts }),
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
-    parent_pr_url: prOf(parent),
-    ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
+    ...parentPr(parent, thread),
   };
   const transfers = require('./typing-transfers.js');
   for (const session of publicThread.sessions) {
     const held = followThrough.publicEntries(transfers.rows(thread, session.name), thread);
     if (held.length) session.queue = [...held, ...(session.queue || [])].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
   }
+  delete publicThread.rounds;
+  delete publicThread.round;
+  delete publicThread._round_start;
+  delete publicThread._round_choice;
+  delete publicThread._round_newest;
+  delete publicThread.next_round;
+  if (!isSpecial) {
+    const roundStart = require('./round-start.js');
+    publicThread.round_start = roundStart.publicState(hub, thread);
+    const next = roundStart.nextState(hub, thread);
+    if (next) publicThread.next_round = next;
+  }
+  Object.assign(publicThread, require('./rounds.js').labels(thread));
   delete publicThread._typing_transferred;
+  delete publicThread.plan_discovery_pending;
   if (deps.compact) {
     delete publicThread.queues;
     delete publicThread.sent;
@@ -683,13 +738,14 @@ function assembleChatFromDeps(hub, deps, sample) {
     asides: (thread.asides || []).map(require('./asides.js').brief),
     taken_back: followThrough.publicEntries(thread.taken_back || [], thread),
     documents,
+    ...(earlierRounds !== null ? { earlier_rounds: earlierRounds } : {}),
     ...(thread.gallery?.warning ? { gallery_warning: thread.gallery.warning } : {}),
     ...(galleryView ? { gallery: galleryView } : {}),
     items: shown,
     comparison_rows: comparisonRows,
     comparison_card_ids: [...groupedCardIds],
-    cards: publicCards.filter((card) => !card.replaced),
-    pinned: shownPins(thread).map((card) => publicCards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
+    cards: publicCards.filter(keptInChat),
+    pinned: shownPins(thread).map((card) => { const projected = publicCards.find((item) => item.id === card.id) || followThrough.publicRecord(card); return card.kind === 'deferred' && card.saved ? { ...projected, ...rounds.nameOf(thread, card) } : projected; }),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.

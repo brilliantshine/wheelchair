@@ -1168,6 +1168,23 @@ test('handoff prompt carries current plan files, answers, children, recent excha
   assert.deepEqual(state.history, { command: `node ${f.hub.root}/viewer/app/wc.js session history`, before: `${at}|m:16c039564842938d` });
 });
 
+test('remote approval status sends the saved branch only when named', async t => {
+  const f = await fixture(t);
+  const requests = [];
+  t.mock.method(require('../app/remote-plan.js'), 'isRemote', async () => true);
+  t.mock.method(f.hub.client, 'handoff', async (_machine, body) => {
+    requests.push(body);
+    return { dirty: false, plan_status: 'planning' };
+  });
+  const thread = await f.saved();
+  Object.assign(thread, { id: 'abcdef123456', machine: 'remote', slug: 'remote-plan', branch: 'wc/readable/abcdef123456', pinned: { approval: { kind: 'approval' } } });
+  await succession.assessApproval(f.hub, thread);
+  assert.equal(requests[0].branch, 'wc/readable/abcdef123456');
+  thread.branch = 'wc/abcdef123456';
+  await succession.assessApproval(f.hub, thread);
+  assert.equal(Object.hasOwn(requests[1], 'branch'), false);
+});
+
 test('remote handoff context includes readable completion', async t => {
   const f = await fixture(t);
   const thread = await f.saved();
@@ -1306,7 +1323,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   const op = await f.op();
   assert.equal(op.native_protocol, 1);
   assert.equal(f.starts[0].required_native_protocol, 1);
-  const metadata = { session_instance: op.candidate, pane_generation: 1, ...(mode === 'native' ? native : {}) };
+  const metadata = { session_instance: op.candidate, pane_generation: 1, ...(mode === 'native' ? { ...native, round_capable: true } : {}) };
   Object.assign(f.machine.sessions.get(op.candidate), metadata);
   await f.ready(op, metadata);
   await until(async () => (await f.op()).state === (mode === 'native' ? 'promoted' : 'aborted'));
@@ -1314,6 +1331,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   if (mode === 'native') {
     assert.equal(saved.active_lead, op.candidate);
     assert.equal(saved.sessions.find(s => s.name === op.candidate).transport, 'native');
+    assert.equal(saved.sessions.find(s => s.name === op.candidate).round_capable, true);
   } else {
     assert.ok(!f.stopped.includes(leadName));
     assert.notEqual(saved.active_lead, op.candidate);
@@ -1342,4 +1360,133 @@ test('gated native restart checks eligibility before stopping and refuses a term
   await until(async () => (await f.saved())._gated_restart?.request?.state === 'failed');
   assert.equal(f.activated.size, 0);
   assert.equal(f.inputs.length, 0);
+});
+
+test('automatic switch skips uncertainty and reserves the confirmed branch on its next check', async t => {
+  const f = await fixture(t);
+  const target = 'wc/readable/t1';
+  await f.change((thread, lead) => { thread.branch_unnamed = true; thread.branch_wanted = target; lead.branch = thread.branch; });
+  await f.low();
+  const original = f.hub.call.bind(f.hub);
+  let attempts = 0;
+  f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+    ? (!attempts++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+  const check = () => f.hub.withThread('t1', async () => {
+    const thread = await f.saved();
+    return succession.tryReserve(f.hub, thread, thread.sessions[0], { queueDeliverable: true });
+  });
+  assert.equal(await check(), false);
+  assert.equal((await f.saved())._succession, undefined);
+  assert.equal(await check(), true);
+  const saved = await f.saved();
+  assert.equal(saved.sessions[0].branch, target);
+  assert.equal(saved.sessions[1].branch, target);
+});
+
+test('gated restart refuses uncertainty for a user and skips automatically until confirmed', async t => {
+  for (const automatic of [false, true]) {
+    const f = await fixture(t);
+    const target = 'wc/readable/t1';
+    await f.change(thread => { thread.branch_unnamed = true; thread.branch_wanted = target; });
+    let tries = 0;
+    const original = f.hub.call.bind(f.hub);
+    f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+      ? (!tries++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+    const restart = () => f.hub.withThread('t1', async () => {
+      const thread = await f.saved();
+      return succession.requestGatedRestart(f.hub, thread, thread.sessions[0], { automatic, attemptId: 'gated-branch' });
+    });
+    if (automatic) assert.equal(await restart(), null);
+    else await assert.rejects(restart(), /Couldn't confirm this thread's branch/);
+    assert.equal((await f.saved())._gated_restart, undefined);
+    assert.equal(f.stopped.length, 0);
+    assert.equal((await restart()).phase, 'stopping');
+    assert.equal((await f.saved()).branch, target);
+  }
+});
+
+test('automatic switch with no wanted name makes no branch rename call', async t => {
+  const f = await fixture(t);
+  await f.low();
+  let calls = 0;
+  const original = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => { if (args[1] === '/v1/thread-branch') calls++; return original(...args); };
+  await f.message('queued');
+  assert.equal((await f.op()).state, 'pending');
+  assert.equal(calls, 0);
+});
+
+test('an uncertain automatic restart after exit posts the ended card and a confirmed manual restart proceeds', async t => {
+  const f = await fixture(t);
+  const target = 'wc/readable/t1';
+  await f.change((thread, lead) => {
+    thread.active_lead = lead.name;
+    thread.branch_unnamed = true;
+    thread.branch_wanted = target;
+    lead.restart_attempt = 'old-restart';
+    lead.launch_confirmed = true;
+    lead.init_gate = { state: 'open' };
+    lead.queue = [{ id: 'held', text: 'held work', source: 'user' }];
+    thread.queues[lead.name] = lead.queue;
+  });
+  Object.assign(f.machine.sessions.get(leadName), { restart_attempt: 'old-restart', running: false });
+  let tries = 0;
+  const original = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+    ? (!tries++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+  await f.hub.pollDead();
+  let saved = await f.saved();
+  assert.equal(saved._gated_restart, undefined);
+  assert.equal(saved.sessions[0].live, false);
+  assert.equal(saved.sessions[0].queue[0].id, 'held');
+  assert.equal(saved.cards.filter(card => card.reason === 'sessions_ended').length, 1);
+  await f.hub.restartLead('t1');
+  saved = await f.saved();
+  assert.equal(saved.branch, target);
+  assert.equal(saved._gated_restart.from, leadName);
+  assert.ok(saved._gated_restart.phase);
+});
+
+test('finished switch with an uncertain rename reports its exited lead before manual restart settles it', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  await finishPromotion(f, op);
+  await f.complete(op.candidate);
+  const target = 'wc/readable/t1';
+  await f.change(thread => {
+    thread.branch_unnamed = true;
+    thread.branch_wanted = target;
+    thread.branch_unsure = true;
+  });
+  let attempts = 0;
+  const original = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+    ? (!attempts++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+  f.machine.sessions.get(op.candidate).running = false;
+  let saved = await until(async () => {
+    await f.hub.pollDead();
+    const current = await f.saved();
+    return !inSession(current, op.candidate).live && current;
+  });
+  assert.equal(saved._succession.recovery_required, undefined);
+  assert.equal(saved._gated_restart, undefined);
+  assert.equal(inSession(saved, op.candidate).live, false);
+  assert.equal(saved.cards.filter(card => card.reason === 'sessions_ended').length, 1);
+  await f.hub.restartLead('t1');
+  saved = await f.saved();
+  assert.equal(saved.branch, target);
+  assert.equal(saved._gated_restart.from, op.candidate);
+  assert.ok(saved._gated_restart.phase);
+  await until(() => f.starts.length >= 2);
+  assert.equal(f.starts[1].branch, target);
+});
+
+test('succession ignores finished round approval and helpers', async () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  const policy = require('../app/succession-policy.js');
+  thread.pinned.approval = thread.cards.find(c => c.id === 'approval');
+  thread.sessions.find(s => s.name === 'sub').live = true;
+  assert.equal(policy.approvalHold(thread), false);
+  assert.deepEqual(await succession.assessApproval({}, thread), {});
+  assert.deepEqual(succession.childrenContext(thread), []);
 });

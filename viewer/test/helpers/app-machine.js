@@ -2,6 +2,7 @@
 
 // Small machine-service double; archive response matches the T2b service contract.
 const http = require('node:http');
+const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const comparisonRoles = new Set(['sub-lead', 'worker', 'verifier']);
 const fs = require('node:fs');
@@ -9,6 +10,8 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { freePort } = require('./server.js');
 const { closeHttpServer, trackHttpConnections } = require('../../../test-support/http-teardown.js');
+
+const REPO_HEAD = execFileSync('git', ['-C', __dirname, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 
 async function readBody(request) {
   const chunks = [];
@@ -37,11 +40,17 @@ const UNMANAGED = { name: 'other-shell', managed: false };
 async function startMachine(secret = 'machine-test-secret', options = {}) {
   const port = await freePort();
   const sessions = new Map();
+  // Fixtures that seed their own launch or ready events keep the default projection.
+  const identityRoles = new Set(options.identityRoles);
+  const rosterProjection = session => ({
+    ...startProjection(session),
+    ...(identityRoles.has(session.role) && session.session_instance && { managed: true }),
+  });
   const leadInputs = new Map();
   const calls = [];
   const status = {
     // The hub's own commit: this repo, the same checkout the test server runs from.
-    version: execFileSync('git', ['-C', __dirname, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    version: REPO_HEAD,
     comparison_launch: 1,
     claude: { installed: true, logged_in: true },
     codex: { installed: true, logged_in: true },
@@ -64,6 +73,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   const initialUploadsDir = options.uploadsDir ?? null;
   let uploadsDir = initialUploadsDir;
   let preflightOk = true;
+  let statusOverride = null;
   let startOk = true;
   let stopOk = true;
   // Start the next sessions but hang up before answering, as a start slower than the hub waits.
@@ -233,22 +243,22 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
 
       if (!startOk) return send(response, 503, { error: 'start refused' });
       if (pendingRole) {
-        startSession(null, sessions, input);
+        startSession(null, sessions, input, identityRoles);
         return send(response, 503, { code: 'native_role_pending', error: 'waiting for role' });
       }
       if (dropNextStart > 0) {
         dropNextStart -= 1;
-        startSession(null, sessions, input);
+        startSession(null, sessions, input, identityRoles);
         return response.socket.destroy();
       }
-      return startSession(response, sessions, input);
+      return startSession(response, sessions, input, identityRoles);
     }
     if (request.method === 'POST' && url.pathname === '/v1/preview') {
       return send(response, preview.ok ? 200 : 503, preview.ok ? { text: preview.text } : { error: preview.error || 'preview unavailable' });
     }
     if (request.method === 'GET' && url.pathname === '/v1/sessions') {
       if (!sessionsAvailable) return send(response, 503, { error: 'machine unavailable' });
-      return send(response, 200, [...Array.from(sessions.values(), startProjection), UNMANAGED]);
+      return send(response, 200, [...Array.from(sessions.values(), rosterProjection), UNMANAGED]);
     }
     if (url.pathname.startsWith('/v1/lead-input/')) {
       const [, , , encodedName, action, inputId] = url.pathname.split('/');
@@ -330,10 +340,15 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       return projectsReply(response, url, projects);
     }
     if (request.method === 'GET' && url.pathname === '/v1/status') {
+      if (statusOverride) {
+        const reply = typeof statusOverride === 'function' ? await statusOverride() : statusOverride;
+        if (reply === 'drop') return response.destroy();
+        if (reply) return send(response, reply.status || 200, reply.body ?? {});
+      }
       const accounts = Array.isArray(status.accounts)
         ? status.accounts.map((a) => a.id.startsWith('default-') && status[a.cli] ? { ...a, logged_in: status[a.cli].logged_in } : a)
         : status.accounts;
-      return send(response, 200, { ...status, ...(archiveConfirmed.enabled ? { archive_confirmed_protocol: 1 } : {}), ...(accounts !== undefined ? { accounts } : {}), sessions: [...Array.from(sessions.values(), startProjection), UNMANAGED] });
+      return send(response, 200, { ...status, ...(archiveConfirmed.enabled ? { archive_confirmed_protocol: 1 } : {}), ...(accounts !== undefined ? { accounts } : {}), sessions: [...Array.from(sessions.values(), rosterProjection), UNMANAGED] });
     }
     if (request.method === 'POST' && url.pathname === '/v1/preflight') {
       const ok = typeof preflightOk === 'function' ? preflightOk(input) : preflightOk;
@@ -374,6 +389,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set startOk(value) { startOk = Boolean(value); },
     get preflightOk() { return preflightOk; },
     set preflightOk(value) { preflightOk = typeof value === 'function' ? value : Boolean(value); },
+    get statusOverride() { return statusOverride; },
+    set statusOverride(value) { statusOverride = value || null; },
     get submitOk() { return submitOk; },
     set submitOk(value) { submitOk = Boolean(value); },
     get uploadsRemoved() { return uploadsRemoved; },
@@ -399,13 +416,13 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       }
       Object.assign(status, structuredClone(initialStatus));
       keptUploads = undefined; usageReply = { status: 200, delay: 0, reading: null };
-      refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; startOk = true;
+      refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; statusOverride = null; startOk = true;
       stopOk = true; pendingRole = false; dropNextStart = 0; submitOk = true; archiveKept = [];
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
       projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true;
       preview = { ok: true, text: 'Previewed message.' };
       leadInputStatusUnavailable = false;
-      archiveConfirmed.calls.length = 0; archiveConfirmed.revisions.clear(); archiveConfirmed.override = null; archiveConfirmed.enabled = options.archiveConfirmed === true;
+      archiveConfirmed.calls.length = 0; archiveConfirmed.revisions.clear(); archiveConfirmed.override = null; archiveConfirmed.enabled = options.archiveConfirmed === true; archiveConfirmed.ownershipPending = false;
     },
     async stop() {
       await closeHttpServer(server);
@@ -438,10 +455,11 @@ function startProjection(session) {
 }
 
 // Like the real service, a start of a name it already runs answers with that session.
-function startSession(response, sessions, input) {
+function startSession(response, sessions, input, identityRoles) {
   if (sessions.has(input.name)) return response && send(response, 201, startProjection(sessions.get(input.name)));
   const session = {
     ...input,
+    ...(identityRoles.has(input.role) && { session_instance: randomUUID(), pane_generation: 1 }),
     started_by_instance: sessions.get(input.started_by)?.session_instance,
     status: 'ready',
     running: true,
@@ -499,4 +517,4 @@ function archive(response, sessions, threadId, kept, uploadsRemoved, keptUploads
   });
 }
 
-module.exports = { startMachine, withoutAppTrailer };
+module.exports = { REPO_HEAD, startMachine, withoutAppTrailer };

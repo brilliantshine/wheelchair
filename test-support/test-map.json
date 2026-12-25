@@ -1,5 +1,23 @@
 [
   {
+    "glob": "machine/lib/branch-rename.js",
+    "tests": ["machine/test/service.test.js", "machine/test/multi-repo-workspace.test.js"]
+  },
+  {
+    "glob": "viewer/app/branch-name.js",
+    "additive": true,
+    "tests": ["viewer/test/branch-name.test.js"]
+  },
+  {
+    "glob": "viewer/pages/{problem-report.js,problem-report.css,browser-errors.js}",
+    "tests": ["viewer/test/problem-report.spec.js"]
+  },
+  {
+    "glob": "machine/lib/report-logs.js",
+    "additive": true,
+    "tests": ["viewer/test/problem-report.test.js"]
+  },
+  {
     "glob": "{test-support/native-planning.js,machine/lib/native/**,machine/lib/comparison-runtime.js,machine/lib/verifier-launch-gate.js,machine/lib/verifier-recovery-custody.js,machine/lib/verifier-replacement.js,machine/service.js,connectors/*/native.js,connectors/native-*.js,connectors/pi/native-extension.mjs,connectors/codex/machine.js,connectors/kimi/machine.js,connectors/agy/machine.js,viewer/app/comparison-replacement.js,viewer/app/comparison-recovery.js,viewer/app/native-control.js,viewer/app/live-restart.js,viewer/app/succession.js,viewer/app/lead-input.js,viewer/app/routes.js,viewer/app/sessions.js,viewer/pages/thread.js,viewer/pages/thread.html}",
     "additive": true,
     "tests": ["viewer/test/app-comparison-verifier-delivery.test.js", "viewer/test/app-comparison-launch.test.js", "viewer/test/app-planning-remote-single.test.js", "viewer/test/app-native-pilot.test.js", "viewer/test/app-native-history.test.js", "viewer/test/app-native-special.test.js", "viewer/test/app-live-restart.test.js", "viewer/test/app-lead-succession-init.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-send-now.spec.js"]
@@ -25,11 +43,11 @@
   },
   {
     "glob": "machine/lib/{archive-confirmed,writer-ledger}.js",
-    "tests": ["machine/test/service.test.js", "machine/test/lead-input.test.js", "machine/test/commands.test.js", "machine/test/sudo.test.js", "machine/test/planning-sub-lead.test.js", "machine/test/multi-repo-workspace.test.js"]
+    "tests": ["machine/test/service.test.js", "machine/test/service-confirmed-archive.test.js", "machine/test/lead-input.test.js", "machine/test/commands.test.js", "machine/test/sudo.test.js", "machine/test/planning-sub-lead.test.js", "machine/test/multi-repo-workspace.test.js"]
   },
   {
     "glob": "viewer/app/archive-confirmed.js",
-    "tests": ["viewer/test/app-archive-confirmed.test.js", "viewer/test/app-archive-confirmed-gaps.test.js", "viewer/test/app-archive-confirmed-corrections.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-uploads-archive.test.js", "viewer/test/app-handoff.test.js", "viewer/test/app-handoff-ops.test.js", "viewer/test/app-packages.test.js", "viewer/test/app-chat-wire.test.js"]
+    "tests": ["viewer/test/app-archive-confirmed.test.js", "viewer/test/app-archive-confirmed-gaps.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-uploads-archive.test.js", "viewer/test/app-handoff.test.js", "viewer/test/app-handoff-ops.test.js", "viewer/test/app-packages.test.js", "viewer/test/app-chat-wire.test.js"]
   },
   {
     "glob": "viewer/pages/archive-floor.js",
@@ -78,14 +96,6 @@
     "tests": ["viewer/test/app-message-start-core.test.js", "viewer/test/app-message-start.test.js", "viewer/test/app-message-start-recovery.test.js", "viewer/test/app-queue-watchdog.test.js", "viewer/test/app-message-start.spec.js", "viewer/test/app-idle-backstop.test.js", "viewer/test/app-durable-delivery-admission.test.js", "viewer/test/app-send-now.spec.js"]
   },
   { "glob": "machine/lib/activity.js", "tests": ["machine/test/idle-backstop.test.js"] },
-  { "glob": "machine/test/idle-backstop.test.js", "tests": ["machine/test/idle-backstop.test.js"] },
-  { "glob": "machine/test/connector-s4-observe.test.js", "tests": ["machine/test/connector-s4-observe.test.js"] },
-  { "glob": "machine/test/own-paste.test.js", "tests": ["machine/test/own-paste.test.js"] },
-  { "glob": "machine/test/message-start-own-paste.test.js", "tests": ["machine/test/message-start-own-paste.test.js"] },
-  { "glob": "machine/test/service-own-paste.test.js", "tests": ["machine/test/service-own-paste.test.js"] },
-  { "glob": "machine/test/lead-input-s3.test.js", "tests": ["machine/test/lead-input-s3.test.js"] },
-  { "glob": "viewer/test/app-message-start-recovery.test.js", "tests": ["viewer/test/app-message-start-recovery.test.js"] },
-  { "glob": "viewer/test/app-queue-watchdog.test.js", "tests": ["viewer/test/app-queue-watchdog.test.js"] },
   {
     "glob": "viewer/app/comparison-{media,results,rounds,delivery,workflow,publication,fallback}.js",
     "tests": [
@@ -143,8 +153,6 @@
   },
   { "glob": "viewer/app/packages.js", "tests": ["viewer/test/app-packages.test.js"] },
   { "glob": "viewer/app/delivery-checks.js", "tests": ["viewer/test/app-idle-backstop.test.js"] },
-  { "glob": "viewer/test/app-idle-backstop.test.js", "tests": ["viewer/test/app-idle-backstop.test.js"] },
-  { "glob": "viewer/test/app-packages.test.js", "tests": ["viewer/test/app-packages.test.js"] },
   {
     "glob": "protocol/**",
     "tests": [
@@ -209,7 +217,7 @@
     ]
   },
   {
-    "glob": "sensitivity/**",
+    "glob": "machine/sensitivity/**",
     "tests": [
       "viewer-node",
       "viewer-browser",
@@ -329,7 +337,15 @@
     ]
   },
   {
-    "glob": "protocol/templates/{PLAN,COMPLETION}.md",
+    "glob": "protocol/templates/{PLAN,COMPLETION,MAP}.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "viewer/test/protocol-rules.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/testing.md",
     "additive": true,
     "reader": true,
     "tests": [
@@ -414,14 +430,6 @@
     "reader": true,
     "tests": [
       "viewer/test/app-agreed-mockups.test.js"
-    ]
-  },
-  {
-    "glob": "docs/plans/auto-group-threads/artifacts/*.html",
-    "additive": true,
-    "reader": true,
-    "tests": [
-      "viewer/test/app-new-thread.spec.js"
     ]
   }
 ]

@@ -52,6 +52,8 @@ const profiles = {
   },
   'project-lead': {
     ...shared,
+    thread: ['Read a bounded overview of a thread in this project: status, waiting cards, lead state, and recent messages when already available. Use `wc.js project-lead thread <id>` for full detail; its url opens the thread page, which shows the history available there.',
+      { thread: string }, ['thread']],
     message: ['Send a message to the lead of a thread. For file handoffs supply both operation_key and attachment_refs.',
       { thread: string, text: string, operation_key: string, attachment_refs: ids }, ['thread', 'text']],
     start: ['Start a thread in this project.',
@@ -138,7 +140,9 @@ function request(mode, name, args, key) {
       }
     }
   }
-  const body = { ...args, action };
+  // The project lead's native read is the bounded overview, never the full thread read.
+  const body = mode === 'project-lead' && action === 'thread'
+    ? { action: 'thread-overview', thread: args.thread } : { ...args, action };
   if (['follow', 'unfollow'].includes(action) && !body.operation_id) body.operation_id = key;
   return { route: mode, body, read: reads.has(action) };
 }

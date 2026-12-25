@@ -1,6 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/wheelchair/assets/pages/browser-errors.js"></script>
 <script src="/wheelchair/assets/pages/theme-palette.js"></script>
 <script src="/wheelchair/assets/pages/theme.js"></script>
 <link rel="stylesheet" href="/wheelchair/assets/pages/background.css">
@@ -16,8 +17,9 @@
 <main class="doc-page">
   <div class="doc-bar">
     <a id="back" class="back" href="/wheelchair/app/threads">&larr; Back to the thread</a>
-    <span><span id="doc-name" class="mono dim"></span> <a id="doc-download" class="btn small" href="#">Download</a></span>
+    <span><span id="doc-name" class="mono dim"></span> <a id="doc-download" class="btn small" href="#" hidden>Download</a></span>
   </div>
-  <p id="message" class="dim" hidden></p>
+  <p id="message" class="dim" role="status" hidden></p>
+  <button id="doc-retry" class="small" type="button" hidden>Retry</button>
   <article id="content"></article>
 </main>

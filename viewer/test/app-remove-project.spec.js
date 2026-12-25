@@ -46,7 +46,7 @@ async function openConfirm(page, project = ALPHA) {
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test('the section sits below Project tools and Cancel closes the confirmation', async ({ page }) => {
+  test('the section sits below Project tools and Cancel closes the confirmation', { tag: '@firefox' }, async ({ page }) => {
     await page.goto(settingsUrl());
     await expect(section(page).getByRole('heading', { name: 'Remove project' })).toBeVisible();
     await expect(section(page)).toContainText('Disconnect this project from Wheelchair.');
@@ -244,7 +244,7 @@ test.describe('desktop', () => {
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('touch targets are at least 44 px and nothing scrolls sideways', async ({ page }) => {
+  test('touch targets are at least 44 px and nothing scrolls sideways', { tag: '@firefox' }, async ({ page }) => {
     await thread(ctx, { project: ALPHA });
     await page.goto(settingsUrl());
     await expect(openButton(page)).toBeEnabled();

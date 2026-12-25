@@ -28,6 +28,19 @@
     return u;
   }
 
+  function chatHref(href, owner) {
+    if (!owner || /^https?:/i.test(href)) return href;
+    // Recognize the shape even when it is malformed. Only the hub binds the original path.
+    const path = href.replace(/%([0-7][0-9a-f])/gi,
+      (_, hex) => String.fromCharCode(parseInt(hex, 16))).split(/[?#]/, 1)[0];
+    if (!/\/(?:MAP|IDEA|PLAN)\.md(?::[^/]*)?\/?$/.test(path)) return href;
+    const relative = /^(?:\.{1,2}\/+)*docs\/+plans\//.test(path);
+    const absolute = path.startsWith('/') && /\/(?:wc|workspaces)\//.test(path)
+      && /\/docs\/+plans\//.test(path);
+    if (!relative && !absolute) return href;
+    return '/wheelchair/app/doc?owner=' + encodeURIComponent(owner) + '&path=' + encodeURIComponent(href);
+  }
+
   const INLINE_SOURCE = [
     '`([^`\\n]+)`',                                   // 1 code
     '\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*',               // 2 bold
@@ -36,7 +49,7 @@
     '\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)',            // 5 link text, 6 href
   ].join('|');
 
-  function inline(text, parent, depth) {
+  function inline(text, parent, depth, owner) {
     const s = String(text == null ? '' : text);
     const level = depth || 0;
     let last = 0;
@@ -49,11 +62,11 @@
       if (m[1] !== undefined) {
         parent.appendChild(el('code', '', m[1]));
       } else if (m[2] !== undefined) {
-        const b = el('strong'); if (level < 4) inline(m[2], b, level + 1); else b.textContent = m[2];
+        const b = el('strong'); if (level < 4) inline(m[2], b, level + 1, owner); else b.textContent = m[2];
         parent.appendChild(b);
       } else if (m[3] !== undefined || m[4] !== undefined) {
         const i = el('em'); const body = m[3] !== undefined ? m[3] : m[4];
-        if (level < 4) inline(body, i, level + 1); else i.textContent = body;
+        if (level < 4) inline(body, i, level + 1, owner); else i.textContent = body;
         parent.appendChild(i);
       } else {
         const href = safeHref(m[6]);
@@ -61,10 +74,10 @@
           parent.appendChild(dom().createTextNode(m[5]));
         } else {
           const a = el('a');
-          a.href = href;
+          a.href = chatHref(href, owner);
           a.rel = 'noopener';
           if (/^https?:/i.test(href)) a.target = '_blank';
-          if (level < 4) inline(m[5], a, level + 1); else a.textContent = m[5];
+          if (level < 4) inline(m[5], a, level + 1, owner); else a.textContent = m[5];
           parent.appendChild(a);
         }
       }
@@ -74,11 +87,11 @@
   }
 
   // Lines of one paragraph keep their breaks.
-  function lines(text, parent) {
+  function lines(text, parent, owner) {
     const parts = text.split('\n');
     parts.forEach((part, i) => {
       if (i) parent.appendChild(dom().createElement('br'));
-      inline(part, parent);
+      inline(part, parent, 0, owner);
     });
     return parent;
   }
@@ -195,7 +208,7 @@
     return block;
   }
 
-  function renderList(rows, startIdx, listIndent) {
+  function renderList(rows, startIdx, listIndent, owner) {
     let i = startIdx;
     let ordered = false;
     let sawFirst = false;
@@ -240,7 +253,7 @@
         }
         const inner = matchListItem(rows[i]);
         if (inner && inner.indent > listIndent) {
-          const nested = renderList(rows, i, inner.indent);
+          const nested = renderList(rows, i, inner.indent, owner);
           parts.push({ type: 'node', node: nested.list });
           i = nested.next;
           continue;
@@ -266,7 +279,7 @@
       for (const part of parts) {
         if (part.type === 'code') li.appendChild(renderCodeBlock(part.lang, part.text));
         else if (part.type === 'node') li.appendChild(part.node);
-        else lines(part.lines.join('\n'), li);
+        else lines(part.lines.join('\n'), li, owner);
       }
     }
 
@@ -285,7 +298,7 @@
     return t.split('|').map((c) => c.trim());
   }
 
-  function render(text, parent) {
+  function render(text, parent, owner) {
     const rows = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
     let i = 0;
     while (i < rows.length) {
@@ -302,7 +315,7 @@
 
       const item = matchListItem(row);
       if (item) {
-        const res = renderList(rows, i, item.indent);
+        const res = renderList(rows, i, item.indent, owner);
         if (res.list) parent.appendChild(res.list);
         i = res.next;
         continue;
@@ -313,13 +326,13 @@
         const table = wrap.appendChild(el('table'));
         const head = cells(row);
         const tr = table.appendChild(el('thead')).appendChild(el('tr'));
-        for (const c of head) inline(c, tr.appendChild(el('th')));
+        for (const c of head) inline(c, tr.appendChild(el('th')), 0, owner);
         const body = table.appendChild(el('tbody'));
         i += 2;
         while (i < rows.length && rows[i].trim() && rows[i].includes('|')) {
           const r = body.appendChild(el('tr'));
           const vals = cells(rows[i]);
-          head.forEach((_, k) => inline(vals[k] || '', r.appendChild(el('td'))));
+          head.forEach((_, k) => inline(vals[k] || '', r.appendChild(el('td')), 0, owner));
           i += 1;
         }
         parent.appendChild(wrap);
@@ -330,7 +343,7 @@
       if (heading) {
         const p = el('p', 'md-head');
         const strong = el('strong');
-        inline(heading[1], strong);
+        inline(heading[1], strong, 0, owner);
         p.appendChild(strong);
         parent.appendChild(p);
         i += 1;
@@ -342,7 +355,7 @@
         para.push(rows[i]);
         i += 1;
       }
-      parent.appendChild(lines(para.join('\n'), el('p')));
+      parent.appendChild(lines(para.join('\n'), el('p'), owner));
     }
     return parent;
   }
@@ -376,7 +389,7 @@
     return read(tree);
   }
 
-  const api = { render, text, inline: (text, parent) => inline(text, parent, 0), safeHref };
+  const api = { render, text, inline: (text, parent, owner) => inline(text, parent, 0, owner), safeHref };
   if (typeof window !== 'undefined') window.WCMarkdown = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

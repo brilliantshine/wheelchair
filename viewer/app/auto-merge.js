@@ -8,6 +8,7 @@ const { currentDone, addCard } = require('./cards.js');
 const settings = require('./settings.js');
 const { special } = require('./assistant.js');
 const { isMerged } = require('./status.js');
+const rounds = require('./rounds.js');
 const completions = require('./completion-merges.js');
 const timing = { retryMs: 20000, waitMs: 120000, mergeTimeoutMs: 60000 };
 const runsByHub = new WeakMap();
@@ -27,7 +28,7 @@ async function attempt(hub, threadId, checkCardId) {
     const thread = await hub.thread(threadId);
     // Gates 1–4: silently stop when the setting, head, attempt or check disallows it.
     if (special(thread) || (await settings.load(hub)).auto_merge !== 'on') return;
-    const check = thread.cards.find(c => c.id === checkCardId && c.kind === 'check');
+    const check = rounds.currentCards(thread).find(c => c.id === checkCardId && c.kind === 'check');
     const done = currentDone(thread);
     if (!check || !done || ['quick', 'skip'].includes(done.verification) || check.head !== done.head || isMerged(thread)) return;
     if (thread.target_pr && done.pr_url === thread.target_pr.url) return;
@@ -36,8 +37,8 @@ async function attempt(hub, threadId, checkCardId) {
     if (check.steps.some(s => s.agent === 'broken')) return;
     // Gates 5–7: retain a reason for a held attempt and notify in the same save.
     let reason;
-    if (thread.imported) reason = "this thread was handed over from another machine, so its earlier checks can't be confirmed";
-    else if (thread.cards.some(c => c.kind === 'done' && !c.retracted_at && !c.replaced && (!thread.imported?.at || (Date.parse(c.created_at || c.at) || 0) >= Date.parse(thread.imported.at)) && c.verified !== true)) reason = 'not every change in this pull request has a recorded passing check';
+    if (rounds.imported(thread)) reason = "this thread was handed over from another machine, so its earlier checks can't be confirmed";
+    else if (rounds.currentCards(thread).some(c => c.kind === 'done' && !c.retracted_at && !c.replaced && (!rounds.imported(thread)?.at || (Date.parse(c.created_at || c.at) || 0) >= Date.parse(rounds.imported(thread).at)) && c.verified !== true)) reason = 'not every change in this pull request has a recorded passing check';
     else if (!check.steps.some(s => s.agent === 'matched')) reason = 'no agent could try any of the Check it yourself steps';
     thread.auto_merge_attempts ||= {};
     const at = new Date().toISOString();

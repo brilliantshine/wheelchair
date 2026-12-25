@@ -32,7 +32,7 @@ const is = (session) => session?.purpose === 'planning' && Boolean(session.plann
 const unsettled = (session) => is(session) && ['reserved', 'sent'].includes(session.planning.launch);
 // The machine may hold something of this attempt.
 const dispatched = (session) => ['sent', 'launched'].includes(session.planning.launch);
-const list = (thread) => (thread.sessions || []).filter(is);
+const list = (thread) => require('./rounds.js').currentSessions(thread).filter(is);
 const key = (thread, session) => `${thread.id}\0${session.name}`;
 const now = () => new Date().toISOString();
 
@@ -98,13 +98,11 @@ function closeAll(thread, as) {
 
 async function discoverRemoteSlug(hub, thread) {
   if (thread.target_pr || !primaryRepo(thread).worktree) return null;
-  let found;
-  try { found = await require('./remote-plan.js').call(hub, thread, 'discover'); }
+  try { return await require('./remote-plan.js').discover(hub, thread); }
   catch (error) {
     if (error.status) return null;
     throw appError(503, 'the machine did not answer; run the same command again');
   }
-  return require('./documents.js').validSlug(found?.slug) ? found.slug : null;
 }
 
 const unreadable = () => appError(503, 'the plan could not be read right now; try again');
@@ -143,11 +141,11 @@ const planStatus = async (hub, thread) => (await readPlan(hub, thread)).status;
 
 // A builder that actually reached a machine under the press, as opposed to a reservation that was
 // stopped before it acquired a checkout. Older launched sessions may only record their worktree.
-const began = (thread, since) => thread.sessions.some((session) => session.role === 'sub-lead' && !is(session)
+const began = (thread, since) => require('./rounds.js').currentSessions(thread).some((session) => session.role === 'sub-lead' && !is(session)
   && (session.launch_confirmed || session.worktree) && session.status !== 'failed' && Date.parse(session.created_at) >= since);
 
 function approvalHolds(thread, status) {
-  const approval = (thread.cards || []).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
+  const approval = require('./rounds.js').currentCards(thread).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
   if (!approval) return false;
   if (!approval.answered) return true;
   if (approval.answered_action !== 'start-building' || require('./cards.js').currentDone(thread)) return false;
@@ -172,7 +170,7 @@ async function captureRevision(hub, thread) {
 
 // A press on a delegated thread's approval is accepted only for the revision the card was posted on.
 async function bindPress(hub, thread, card) {
-  const latest = (thread.cards || []).findLast((item) => item.kind === 'approval' && !item.replaced && !item.retracted_at);
+  const latest = require('./rounds.js').currentCards(thread).findLast((item) => item.kind === 'approval' && !item.replaced && !item.retracted_at);
   if (latest?.id !== card.id || card.answered) throw appError(409, 'this is not the current approval card; press Start building on the newest one');
   if (!delegated(thread)) return null;
   if (!card._plan_revision) throw appError(409, 'this approval card was not bound to a plan revision; ask the lead for a new approval card');
@@ -185,7 +183,7 @@ async function bindPress(hub, thread, card) {
 // Older direct builds could reserve capacity before the hub recorded their press identity.
 function pressAtReservation(thread, session) {
   const reservedAt = Date.parse(session.created_at);
-  const approval = (thread.cards || []).findLast(card => card.kind === 'approval'
+  const approval = require('./rounds.js').currentCards(thread).findLast(card => card.kind === 'approval'
     && card.answered_action === 'start-building' && Date.parse(card._build_approved_at || card.answered_at) <= reservedAt);
   return approval ? { card: approval.id, at: approval._build_approved_at || approval.answered_at } : null;
 }
@@ -197,7 +195,7 @@ function pressAtReservation(thread, session) {
 // builder that already started under the same press may find the status its build wrote.
 async function assertBuild(hub, thread, { waiting } = {}) {
   const drafts = list(thread);
-  const approval = (thread.cards || []).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
+  const approval = require('./rounds.js').currentCards(thread).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
   const reservedPress = waiting?.pending_start?.build_press;
   const approvedAt = approval?._build_approved_at || approval?.answered_at;
   const press = approval?.answered_action === 'start-building' ? { card: approval.id, at: approvedAt } : null;
@@ -716,6 +714,8 @@ function acceptResult(hub, thread, session, card, deliveryId) {
   if (p.closed) throw appError(422, `this planning assignment is already ${p.closed.as}; the result was not saved`);
   p.result = { id, ...body, at: now() };
   session.finished = true;
+  session._finished_at = p.result.at;
+  delete session._working_after_finish;
   session.owes_reply = false;
   delete session.awaiting_answer;
   require('./quiet.js').reset(thread, session);

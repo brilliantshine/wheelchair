@@ -78,7 +78,7 @@ test('a live helper with an empty list keeps the strip hidden', async ({ page })
   await expect(strip(page)).toBeHidden();
 });
 
-test('collapsed summary with the latest step; expands, collapses and is remembered per thread', async ({ page }) => {
+test('collapsed summary with the latest step; expands, collapses and is remembered per thread', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(['w-1', 'w-2']);
   const other = await seed(['w-1']);
   const state = { helpers: [helper('w-1', 'Map the tracker', 'Reading thread.js', { since: ago(5) }), helper('w-2', 'Review the plan', 'Checking the Spec', { role: 'reviewer', since: ago(1) })] };
@@ -174,7 +174,7 @@ test('a lone account-held helper reads as waiting for an account', async ({ page
   await expect(strip(page)).not.toHaveClass(/amber/);
 });
 
-test('with a long transcript scrolled up the strip stays above the composer and under the jump buttons', async ({ page }) => {
+test('with a long transcript scrolled up the strip stays above the composer and under the jump buttons', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(['w-1']);
   for (let i = 0; i < 30; i++) await ctx.post(made.id, { kind: 'needs', title: `Thing ${i}`, body: 'Line one.\nLine two.\nLine three.' });
   await mockHelpers(page, made.id, { helpers: [helper('w-1', 'Map the tracker', 'Reading')] });
@@ -190,7 +190,7 @@ test('with a long transcript scrolled up the strip stays above the composer and 
   await expect.poll(() => page.evaluate(() => document.body.scrollHeight - (innerHeight + scrollY))).toBeLessThan(5);
 });
 
-test('overflow stays inside the capped list', async ({ page }) => {
+test('overflow stays inside the capped list', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(['w-1']);
   await mockHelpers(page, made.id, { helpers: Array.from({ length: 12 }, (_, i) => helper('w-' + i, 'Helper number ' + i, 'Step ' + i)) });
   await open(page, made.id); await toggle(page).click();
@@ -210,7 +210,7 @@ test('overflow stays inside the capped list', async ({ page }) => {
   await expect.poll(() => page.locator('#helpers-list').evaluate((e) => e.clientHeight)).toBeLessThanOrEqual(48);
 });
 
-test('phone with the build pin and the strip both expanded still shows conversation', async ({ page }) => {
+test('phone with the build pin and the strip both expanded still shows conversation', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(['w-1', 'w-2', 'w-3', 'w-4', 'w-5']);
   const statuses = ['done', 'in_progress', 'pending', 'blocked'];
   const tasks = Array.from({ length: 20 }, (_, i) => ({ id: `T${i + 1}`, title: `Task ${i + 1}`, status: statuses[i % 4] }));
@@ -413,7 +413,7 @@ test('a lead handoff hides the strip with the composer, and it comes back afterw
   await expect(page.locator('#helpers-summary')).toHaveText('1 agent working · Reading');
 });
 
-test('a reader at the bottom of a long chat is still at the bottom when the strip appears and goes', async ({ page }) => {
+test('a reader at the bottom of a long chat is still at the bottom when the strip appears and goes', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(['w-1']);
   for (let i = 0; i < 30; i++) await ctx.post(made.id, { kind: 'needs', title: `Thing ${i}`, body: 'Line one.\nLine two.' });
   const state = { helpers: [] };

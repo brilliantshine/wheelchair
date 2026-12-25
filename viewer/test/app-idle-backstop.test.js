@@ -34,26 +34,25 @@ test('blocked requires queue; dismissal retains hold and a later verdict reposts
   assert.equal(f.target.prompt_hold, undefined); assert.equal(f.ends, 0); assert.ok(f.saves >= 4);
 });
 
-const { setup, close, thread: createThread, machinePost, event, card, api } = require('./helpers/app.js');
+const { sharedSetup, thread: createThread, machinePost, event, card, api } = require('./helpers/app.js');
 const { Hub } = require('../app/hub.js');
 const delay = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, timeout = 8000) { const end = Date.now() + timeout; while (Date.now() < end) { const v = await fn(); if (v) return v; await delay(20); } assert.fail('timed out waiting for condition'); }
+const shared = sharedSetup({ env: { WHEELCHAIR_QUEUE_RETRY_MS: '600000', WHEELCHAIR_QUIET_GRACE_MS: '600000' } });
 // The app fixture: a real isolated server and fake machine; events go through POST /machine/events.
 async function app(work) {
-  const c = await setup({ env: { WHEELCHAIR_QUEUE_RETRY_MS: '600000', WHEELCHAIR_QUIET_GRACE_MS: '600000' } });
-  try {
-    const t = await createThread(c); const lead = t.sessions[0]; const hub = new Hub({ stateDir: c.state });
-    const f = { c, t, lead, hub };
-    f.start = async (starter, role, id) => { const r = await machinePost(c, '/machine/session', { calling_session: starter.name, action: 'start', role, ...(role === 'reviewer' ? { provider: 'gpt' } : {}), attempt_id: id, brief: 'work' }); assert.equal(r.status, 200); return r.body.session; };
-    f.read = () => hub.thread(t.id); f.sess = async s => (await f.read()).sessions.find(x => x.name === (s.name || s));
-    f.change = async fn => { const state = await f.read(); fn(state); await hub.save(state); };
-    f.submits = s => c.machine.sessions.get(s.name || s).submits || [];
-    f.idle = (s, type = 'idle', extra = {}) => event(c, t.id, s.name, type, { delivery_id: randomUUID(), idle_since: new Date(Date.now() + 1000).toISOString(), ...extra });
-    f.end = (s, extra) => event(c, t.id, s.name, 'turn-ended', extra);
-    f.results = async () => (await f.read()).cards.filter(x => x.kind === 'result');
-    f.prompts = async () => (await f.read()).cards.filter(x => x.reason === 'prompt_stuck');
-    await work(f);
-  } finally { await close(c); }
+  const c = await shared.setup();
+  const t = await createThread(c); const lead = t.sessions[0]; const hub = new Hub({ stateDir: c.state });
+  const f = { c, t, lead, hub };
+  f.start = async (starter, role, id) => { const r = await machinePost(c, '/machine/session', { calling_session: starter.name, action: 'start', role, ...(role === 'reviewer' ? { provider: 'gpt' } : {}), attempt_id: id, brief: 'work' }); assert.equal(r.status, 200); return r.body.session; };
+  f.read = () => hub.thread(t.id); f.sess = async s => (await f.read()).sessions.find(x => x.name === (s.name || s));
+  f.change = async fn => { const state = await f.read(); fn(state); await hub.save(state); };
+  f.submits = s => c.machine.sessions.get(s.name || s).submits || [];
+  f.idle = (s, type = 'idle', extra = {}) => event(c, t.id, s.name, type, { delivery_id: randomUUID(), idle_since: new Date(Date.now() + 1000).toISOString(), ...extra });
+  f.end = (s, extra) => event(c, t.id, s.name, 'turn-ended', extra);
+  f.results = async () => (await f.read()).cards.filter(x => x.kind === 'result');
+  f.prompts = async () => (await f.read()).cards.filter(x => x.reason === 'prompt_stuck');
+  await work(f);
 }
 const entries = (n, source = 'session') => Array.from({ length: n }, (_, i) => ({ id: randomUUID(), text: `message ${i}`, source, at: new Date(Date.now() + i).toISOString() }));
 const reportTranscript = text => JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } });

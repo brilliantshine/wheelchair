@@ -90,7 +90,7 @@ function isFinishSatisfied(source, planStatus, target_finish) {
   if (!source) return false;
   if (target_finish === 'custom') return false;
 
-  const cards = source.cards || [];
+  const cards = require('./rounds.js').currentCards(source);
   const hasOpenApproval = cards.some(
     (c) => c.kind === 'approval' && !c.replaced && !c.retracted_at && !c.answered,
   );
@@ -478,14 +478,16 @@ function stopFromUi(hub, destId, sourceId, opts = {}) {
   return stop(hub, destId, sourceId, { ...opts, reason: 'user_stop' });
 }
 
-async function publicForTarget(hub, targetId) {
+// `threads`: polling rows the caller already scanned in this request. With them no hub-wide scan runs; rows that
+// are not candidate project leads are skipped in memory, and candidates are still re-read fresh below.
+async function publicForTarget(hub, targetId, { threads: given } = {}) {
   if (!hub || !targetId) return null;
   const target = await hub.threadSnapshot(targetId).catch(() => null);
   if (!target || target.archived || target.handed_off || target.project_lead || target.assistant) return null;
   // Chat rechecks this key several times per poll. Keep list ordering and
   // external-write detection without loading every archived transcript.
   const { POLLING_FACTS } = require('./polling.js');
-  const threads = hub.pollingThreads ? await hub.pollingThreads() : await hub.allThreads();
+  const threads = Array.isArray(given) ? given : hub.pollingThreads ? await hub.pollingThreads() : await hub.allThreads();
   const registry = await hub.machines().catch(() => null);
   const targetKey = registry ? await projectLead.identity(hub, registry, target.machine, target.project) : null;
 
@@ -526,8 +528,8 @@ function cacheKeyOf(info) {
   return `${info.delegation_id}|${info.updated_at || info.activated_at || ''}|${info.status}`;
 }
 
-async function cacheKeyForTarget(hub, targetId) {
-  return cacheKeyOf(await publicForTarget(hub, targetId));
+async function cacheKeyForTarget(hub, targetId, options) {
+  return cacheKeyOf(await publicForTarget(hub, targetId, options));
 }
 
 function pairBudget(dest, targetId) {

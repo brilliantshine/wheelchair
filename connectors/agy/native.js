@@ -1,7 +1,6 @@
 'use strict';
 
 module.exports = config => {
-  if (!['1.5.31', '1.5.32'].includes(config.versionString) && !/^1\.6\.\d+$/.test(config.versionString || '')) throw Error('unsupported native configuration');
   // ACP advertises each effort as a distinct model ID. The shared adapter
   // requires that exact ID in session/new before it can submit a prompt.
   if (config.effort) {
@@ -12,6 +11,6 @@ module.exports = config => {
     if (suffix && suffix !== effort) throw Error('conflicting Antigravity effort');
     config = { ...config, model: suffix ? model : model + '-' + effort, effort: undefined };
   }
-  return require('../native-acp')(config, 'agy', config.versionString);
+  return require('../native-acp')(config, 'agy', '1.5.31');
 };
 module.exports.roleInput = require('../native-acp').roleInput;

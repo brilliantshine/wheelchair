@@ -1,5 +1,7 @@
 'use strict';
 
+const { identity, matches } = require('../thread-branch');
+
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -10,7 +12,8 @@ function check(value, message) {
 
 function binding(session) {
   return require('./journal').digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
-    session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
+    session.native_plan, session.worktree, identity(session.branch, session.thread_id), session.multi_repo, session.primary_worktree,
+    session.repos && Object.fromEntries(Object.entries(session.repos).map(([alias, repo]) => [alias, Object.hasOwn(repo, 'branch') ? { ...repo, branch: identity(repo.branch, session.thread_id) } : repo]))]);
 }
 
 function workspace(options, lead, session) {
@@ -30,15 +33,15 @@ function workspace(options, lead, session) {
 // One local assignment per thread, independent of the current lead instance.
 // Replacements must keep the exact project and workspace. The only initial
 // write is a new IDEA.md, never an edit to a plan already on the branch.
-function assignmentFile(service, session) {
-  const project = require('./selection').sessionProject(service, session);
-  check(require('./selection').enrolled(service.options, project), 'project outside assignment');
+function assignmentFile(service, session, roundProject) {
+  const project = roundProject || require('./selection').sessionProject(service, session);
+  check(roundProject || require('./selection').enrolled(service.options, project), 'project outside assignment');
   const key = require('./journal').digest([project, session.thread_id]);
   return path.join(service.stateDir, 'native-plans', key + '.json');
 }
 
 function checkout(session) {
-  return require('./journal').digest([session.worktree, session.branch, session.primary_worktree, session.multi_repo]);
+  return require('./journal').digest([session.worktree, identity(session.branch, session.thread_id), session.primary_worktree, session.multi_repo]);
 }
 
 async function assigned(service, session) {
@@ -48,6 +51,26 @@ async function assigned(service, session) {
   check(record?.checkout === checkout(session) && typeof record.slug === 'string'
     && /^[a-z0-9][a-z0-9-]*$/.test(record.slug), 'plan assignment changed');
   return record.slug;
+}
+
+// Round transitions inspect the machine's assignment even when document tools
+// are no longer enrolled. `checkedProject` is the repository the round request
+// named, already matched to this checkout. An older lead recorded none, so it
+// is used as it is; a lead that recorded another repository is refused.
+async function currentAssignment(service, session, checkedProject) {
+  check(typeof checkedProject === 'string' && checkedProject, 'project outside assignment');
+  const recorded = require('./selection').recordedProject(service, session);
+  const real = dir => fs.realpath(dir).catch(() => null);
+  check(!recorded || recorded === checkedProject || (await real(recorded) !== null && await real(recorded) === await real(checkedProject)),
+    'the lead belongs to another project');
+  const project = recorded || checkedProject;
+  const file = assignmentFile(service, session, project);
+  let record;
+  try { record = JSON.parse(await fs.readFile(file, 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return { project, slug: null }; throw error; }
+  check(record?.checkout === checkout(session) && typeof record.slug === 'string'
+    && /^[a-z0-9][a-z0-9-]*$/.test(record.slug), 'plan assignment changed');
+  return { project, slug: record.slug };
 }
 
 async function assign(service, session, slug) {
@@ -62,6 +85,48 @@ async function assign(service, session, slug) {
   try { await handle.sync(); } finally { await handle.close(); }
 }
 
+async function released(service, session) {
+  const file = assignmentFile(service, session);
+  const dir = path.dirname(file);
+  const prefix = path.basename(file, '.json') + '.round-';
+  let names;
+  try { names = await fs.readdir(dir); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  const slugs = [];
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !/^\d+\.json$/.test(name.slice(prefix.length))) continue;
+    const record = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
+    if (typeof record.slug === 'string') slugs.push(record.slug);
+  }
+  return slugs;
+}
+
+async function release(service, session, { slug, operation, n, project, strict = false }) {
+  check(typeof operation === 'string' && operation && Number.isSafeInteger(n) && n > 0, 'invalid release');
+  const file = assignmentFile(service, session, project);
+  const dest = file.slice(0, -5) + `.round-${n}.json`;
+  let prior;
+  try { prior = JSON.parse(await fs.readFile(dest, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (prior !== undefined) {
+    check(prior?.operation === operation && prior?.slug === slug && (!strict || prior?.checkout === checkout(session)), 'plan release changed');
+    if (strict) {
+      try { await fs.lstat(file); check(false, 'plan assignment changed'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    return;
+  }
+  let record;
+  try { record = JSON.parse(await fs.readFile(file, 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') { check(!strict || slug === null, 'plan assignment changed'); return; } throw error; }
+  check(record.checkout === checkout(session) && record.slug === slug && typeof slug === 'string'
+    && /^[a-z0-9][a-z0-9-]*$/.test(slug), 'plan assignment changed');
+  const temp = path.join(path.dirname(file), randomUUID());
+  await fs.writeFile(temp, JSON.stringify({ ...record, operation }), { flag: 'wx', mode: 0o600, flush: true });
+  try { await fs.rename(temp, file); await fs.rename(file, dest); }
+  finally { await fs.unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+}
+
 function planSlug(file) {
   return typeof file === 'string' && /^docs\/plans\/([a-z0-9][a-z0-9-]*)\//.exec(file)?.[1];
 }
@@ -70,7 +135,7 @@ function planSlug(file) {
 // slug on the original legacy lead's checkout, never a model-supplied path.
 async function resumeAssignment(service, lead, slug) {
   if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || lead.multi_repo
-      || lead.assistant || lead.project_lead || lead.branch !== 'wc/' + lead.thread_id
+      || lead.assistant || lead.project_lead || !matches(lead.branch, lead.thread_id)
       || !Object.values(service.sessions).some(old => old.role === 'lead' && old.status === 'stopped'
         && old.transport !== 'native' && old.thread_id === lead.thread_id && checkout(old) === checkout(lead))) return null;
   const exec = require('node:util').promisify(require('node:child_process').execFile);
@@ -107,7 +172,7 @@ async function launchPlan(service, session, resumePlan) {
   if (!slug && resumePlan && (isLead || lead.native_plan === scope))
     slug = await resumeAssignment(service, lead, resumePlan);
   if (isLead) return slug || scope;
-  check(slug && [scope, slug].includes(lead.native_plan), 'lead must create the plan first');
+  check(slug && ([scope, slug].includes(lead.native_plan) || (await released(service, session)).includes(lead.native_plan)), 'lead must create the plan first');
   return slug;
 }
 
@@ -129,16 +194,20 @@ async function document(service, session, input, run, identity) {
   const scope = service.options.nativePilotDocuments;
   const dynamic = scope === '@thread';
   const pinned = dynamic ? await assigned(service, session) : null;
+  const old = dynamic ? await released(service, session) : [];
   const slug = dynamic ? pinned || planSlug(file) : scope;
   const idea = 'docs/plans/' + slug + '/IDEA.md';
-  if (dynamic && !pinned) check(role === 'lead' && file === idea, 'document outside assignment');
+  if (dynamic && !pinned) {
+    check(!old.includes(slug), 'that plan belongs to a finished round');
+    check(role === 'lead' && file === idea, 'document outside assignment');
+  }
   const cwd = session.primary_worktree || session.worktree;
   const owners = service.nativeOwners;
   const lead = role === 'lead' ? session : service.sessions[session.started_by];
   const parent = lead && owners.owners.get(lead.name);
   const active = () => scope && service.options.nativePilotDocuments === scope && slug
-    && (session.native_plan === slug || (dynamic && role === 'lead' && session.native_plan === scope))
-    && (!dynamic || lead?.native_plan === scope || lead?.native_plan === slug)
+    && (session.native_plan === slug || (dynamic && role === 'lead' && (session.native_plan === scope || old.includes(session.native_plan))))
+    && (!dynamic || lead?.native_plan === scope || lead?.native_plan === slug || old.includes(lead?.native_plan))
     && (require('../../../connectors').machine(session.cli)?.native?.pilotLead || service.options.nativePilotProviders?.includes(session.cli))
     && service.options.nativePilotChildren === true && !service.options.nativeReadOnlyTools
     && service.sessions[session.name] === session && session.status === 'ready' && owners.owners.get(session.name)?.documentBinding === binding(session)
@@ -230,4 +299,4 @@ async function document(service, session, input, run, identity) {
   return result;
 }
 
-module.exports = { planSlug, launchPlan, allowed, binding, document, workspace };
+module.exports = { planSlug, launchPlan, allowed, binding, document, workspace, currentAssignment, release, released };

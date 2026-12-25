@@ -11,7 +11,8 @@ const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
 const { special: specialThread } = require('./assistant.js');
 const { POLLING_FACTS } = require('./polling.js');
-const { waiting: waitingOnChildren } = require('./quiet.js');
+const { waiting: waitingOnChildren, waitingOnUser } = require('./quiet.js');
+const { workingAfterFinish } = require('./native-activity.js');
 
 function displayTitle(session, thread) {
   if (session.role === 'lead') return thread.title;
@@ -123,20 +124,28 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     const lead = positions.at(-1).session;
     const leadNames = new Set(leads.map(s => s.name));
     const visible = sessions.filter(s => s.role !== 'lead' || positions.some(p => p.session === s));
-    const cards = thread.cards || [];
-    const review = {};
-    for (const card of cards) {
-      if (card.kind === 'progress' && card.stage === 'review' && ['fixing', 'clean'].includes(card.phase)) {
-        review[card.pass] = { found: card.found ?? 0, ...(card.phase === 'clean' ? { clean: true } : {}) };
+    const workRounds = require('./rounds.js'), workRound = workRounds.number(thread);
+    const cards = workRounds.currentCards(thread);
+    // Review passes start again at 1 in each round of work.
+    const passes = list => {
+      const review = {};
+      for (const card of list) {
+        if (card.kind === 'progress' && card.stage === 'review' && ['fixing', 'clean'].includes(card.phase)) {
+          review[card.pass] = { found: card.found ?? 0, ...(card.phase === 'clean' ? { clean: true } : {}) };
+        }
       }
-    }
+      return review;
+    };
+    const review = passes(cards);
+    const earlier = Object.fromEntries(workRounds.earlier(thread).map(r => [r.n, passes(workRounds.cardsOf(thread, r.n))]));
+    const currentHelpers = new Set(workRounds.currentSessions(thread));
     const needs = collectNeeds({ ...thread, cards });
     const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: (typeof s.brief === 'string' && !!s.brief) || isValidBriefRef(s.brief_ref) }]));
+    const sessionByName = new Map(visible.map((s) => [s.name, s]));
     const root = nodes.get(lead.name);
     const question_paths = cards.filter(c => c.kind === 'question' && c.passes_on && !c.answered && !c.retracted_at).map(c => questionChain(c, cards).map(h => h.session));
     for (const s of visible) {
       const node = nodes.get(s.name);
-      showActivity(hub, thread, node);
       node.question = questionFor(s, cards, sessions);
       delete node.switches; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
     }
@@ -173,13 +182,17 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
         if (starter && last?.kind === 'message' && last.asks === true && (last.to === s.started_by || last.to === starter.name) && !cards.slice(lastIndex + 1).some((card) => card.kind === 'message' && (card.session === starter.name || (starter === lead && leadNames.has(card.session))) && card.to === s.name)) {
           waiting = { name: starter.name, label: `Waiting on the ${starter.role}` };
         } else {
-          const children = node.children.filter((child) => child.live === true && child.finished !== true);
+          const children = node.children.filter((child) => child.live === true && (child.finished !== true || workingAfterFinish(thread, sessionByName.get(child.name) || child)));
           if (children.length) waiting = { names: children.map((child) => child.name), label: children.length === 1 ? `Waiting on the ${children[0].role}` : `Waiting on ${children.length} agents` };
         }
       }
       node.waiting_on = waiting;
-      node.state = s.role === 'lead' && s !== lead ? 'superseded' : !s.live || s.finished === true ? 'finished' : waitingForRestartSlot ? 'waiting' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
-      const result = [...cards].reverse().find((card) => card.kind === 'result' && card.session === s.name && card.summary);
+      const activeAfterFinish = workingAfterFinish(thread, s);
+      node.state = s.role === 'lead' && s !== lead ? 'superseded' : !s.live || (s.finished === true && !activeAfterFinish) ? 'finished' : waitingForRestartSlot ? 'waiting' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
+      showActivity(hub, thread, node);
+      const past = s.role !== 'lead' && !currentHelpers.has(s);
+      if (past) node.work_round = workRounds.at(thread, s.created_at)?.n ?? workRound;
+      const result = [...(past ? thread.cards || [] : cards)].reverse().find((card) => card.kind === 'result' && card.session === s.name && card.summary);
       node.display_title = displayTitle(s, thread);
       if (s.role !== 'lead' && result) node.result_summary = result.summary;
       if (s.role === 'reviewer' && result) {
@@ -188,6 +201,10 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
         node.report = { findings: lines.length, first: fields ? (fields.length >= 4 ? fields.slice(2, -1) : fields.slice(1)).join(' — ').trim() || null : null };
       }
       if (node.state === 'finished') node.finished_at = s.ended_at || result?.created_at || s.created_at;
+      if (node.state === 'finished' && s.role !== 'lead') {
+        const recovery = require('./helper-recovery.js').recoveryStatus(thread, s);
+        if (recovery) node.helper_recovery = { pending: recovery.pending, state: recovery.state };
+      }
       counts.total++; if (node.state === 'superseded') { counts.finished++; counts.superseded = (counts.superseded || 0) + 1; } else counts[node.state === 'needs-you' ? 'waiting' : node.state.replace('-', '_')]++;
     }
     const finished = !sessions.some((s) => s.live === true);
@@ -196,7 +213,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     const restart = liveRestart.latestOutcome(thread);
     const restartHistory = liveRestart.publicHistory(thread);
     const succession = positions.length > 1 ? positions.map((p, i) => ({ session: nodes.get(p.session.name), superseded_at: i < positions.length - 1 ? (p.session.superseded_at || positions[i + 1].edge?.at || null) : null, account_name: positions[i + 1]?.edge?.from_account?.name || nodes.get(p.session.name).account_name, edge_from_previous: p.edge ? { from_account_name: p.edge.from_account?.name || null, to_account_name: p.edge.to_account?.name || null, at: p.edge.at } : null })) : [];
-    return [{ ...(succession.length ? { succession } : {}), ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), restart_eligible: restartEligible, restart, restart_history: restartHistory, question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
+    return [{ ...(succession.length ? { succession } : {}), ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, ...require('./rounds.js').labels(thread), lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), restart_eligible: restartEligible, restart, restart_history: restartHistory, question_paths, rounds: { review, ...(workRound > 1 ? { earlier } : {}) }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
   });
 }
 
@@ -273,7 +290,8 @@ function helpers(thread, now = Date.now(), hub) {
     const held = node.state === 'not-started' && node.status === 'waiting';
     const confirming = held && !node.waiting_provider && thread.sessions.find(s => s.name === node.name)?.unanswered_start;
     const waitLabel = confirming ? 'Waiting for launch confirmation' : 'Waiting for an account';
-    const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !waitingOnChildren(thread, node);
+    const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !waitingOnChildren(thread, node)
+      && !waitingOnUser(thread, node, hub?.quietEscalateMs, now);
     let stuck = null;
     if (!held) {
       const open = cards.find((card) => card.session === node.name && (card.reason !== 'quiet_agent' || quietNow));
@@ -295,4 +313,4 @@ function helpers(thread, now = Date.now(), hub) {
   return { helpers: out, ...(lead ? { lead_step: { name: row.session.name, label: lead.label } } : {}) };
 }
 
-module.exports = { activity, buildAgents, agents, displayTitle, helpers };
+module.exports = { activity, buildAgents, agents, displayTitle, helpers, questionChain };

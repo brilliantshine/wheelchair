@@ -88,8 +88,11 @@ async function startWorld(options = {}) {
 }
 
 // A Playwright page that has signed in (remember cookie set by the token redirect).
+// Sets the cookie without rendering the heavy landing Threads page, then lands on the tiny
+// same-origin /whoami response (~5ms) so pre-navigation fetch/localStorage calls still work.
 async function signIn(page, ctx) {
-  await page.goto(`${ctx.server.url}/?token=${ctx.server.token}`);
+  await page.context().request.get(`${ctx.server.url}/?token=${ctx.server.token}`, { maxRedirects: 0 });
+  await page.goto(`${ctx.server.url}/whoami`);
 }
 
 // Fetches GET /threads/:id/chat unconditionally (without If-None-Match) so a route fixture

@@ -47,7 +47,7 @@ function start(p) {
     fs.writeFileSync(file(p, 'pid'), JSON.stringify({ pid: child.pid, started_at }), { mode: 0o600 });
     child.unref();
   } finally { fs.closeSync(log); }
-  return true;
+  return started_at;
 }
 function newer(actual, min) { const a = actual.split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true; }
 async function job(p, started_at) {
@@ -61,9 +61,10 @@ async function job(p, started_at) {
       const { child, exited } = current;
       const signal = sig => { try { process.kill(-child.pid, sig); } catch (e) { if (e.code !== 'ESRCH') throw e; } };
       signal('SIGTERM');
+      const killGraceMs = Number(process.env.WHEELCHAIR_INSTALL_KILL_GRACE_MS) || 5000;
       stopping = (async () => {
         let timeout;
-        await Promise.race([exited, new Promise(resolve => { timeout = setTimeout(resolve, 5000); })]);
+        await Promise.race([exited, new Promise(resolve => { timeout = setTimeout(resolve, killGraceMs); })]);
         clearTimeout(timeout);
         signal('SIGKILL');
       })();
@@ -104,7 +105,7 @@ async function job(p, started_at) {
         const cleanup = await run('python3', ['-I', path.join(root, 'install/unseen.py'), root, process.env.WHEELCHAIR_CLAUDE_HOME || path.join(home, '.claude'), process.env.WHEELCHAIR_CODEX_HOME || path.join(home, '.codex'), `${installedName},`]);
         code = cleanup.status ?? 1;
         if (!code) {
-          const dial = path.join(root, 'sensitivity/set.sh');
+          const dial = path.join(root, 'machine/sensitivity/set.sh');
           const get = await run(dial, ['--json'], { ...process.env, WHEELCHAIR_PRESENT: other }, true);
           let level = 'default'; try { const v = JSON.parse(get.stdout).level; if (get.status === 0 && ['ask', 'default', 'high'].includes(v)) level = v; } catch {}
           const set = await run(dial, [level], { ...process.env, WHEELCHAIR_PRESENT: installedName });

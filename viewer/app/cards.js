@@ -1,4 +1,7 @@
 'use strict';
+const rounds = require('./rounds.js');
+const { savedBranch } = require('./branch-name.js');
+const { idOnly } = require('../../machine/lib/thread-branch.js');
 
 // Spec "How the app reads and drives a session" and protocol/app/cards.md.
 const crypto = require('node:crypto');
@@ -61,7 +64,7 @@ async function checkPermit(hub, thread, card) {
   const { others, multiMachines } = await permitContext(hub, thread);
   const conflict = permitConflict(thread, others, card.pr_url, view.headRefName, multiMachines);
   if (conflict) refuse(conflict);
-  if (thread.cards.some((item) => item.kind === 'permit' && !item.answered && !item.retracted_at)) refuse('a permit request is already open');
+  if (rounds.currentCards(thread).some((item) => item.kind === 'permit' && !item.answered && !item.retracted_at)) refuse('a permit request is already open');
   return { pr_number: view.number, pr_title: view.title, pr_author: view.author?.login ?? '', head_branch: view.headRefName };
 }
 
@@ -78,22 +81,29 @@ function addCard(thread, card, meta = {}) {
   };
   if (card.kind === 'post_verify') record.state = 'running';
   if (SINGLETONS.has(card.kind)) {
-    const old = [...thread.cards].reverse().find((item) => item.kind === card.kind && !item.replaced && !item.retracted_at);
+    const old = [...rounds.currentCards(thread)].reverse().find((item) => item.kind === card.kind && !item.replaced && !item.retracted_at);
+    const leadWithSublead = (meta.role === 'lead' || (thread.sessions || []).some((session) => session.name === meta.session && session.role === 'lead'))
+      && rounds.currentSessions(thread).some((session) => session.role === 'sub-lead' && session.live && session.purpose !== 'planning');
     if (card.kind === 'progress' && (card.stage === undefined || card.stage === 'build')
         && old && (old.stage === undefined || old.stage === 'build') && Array.isArray(old.tasks)
-        && (meta.role === 'lead' || (thread.sessions || []).some((session) => session.name === meta.session && session.role === 'lead'))
-        && card.tasks === undefined && (thread.sessions || []).some((session) => session.role === 'sub-lead' && session.live && session.purpose !== 'planning')) {
+        && card.tasks === undefined && leadWithSublead) {
       record.done = old.done;
       record.total = old.total;
       record.machines = [...old.machines];
       record.tasks = old.tasks.map((task) => ({ ...task }));
     }
+    if (card.kind === 'progress' && card.stage === 'verify' && card.gaps === undefined && leadWithSublead
+        && old && old.stage === 'verify' && old.pass === card.pass && old.phase === card.phase && Array.isArray(old.gaps)) {
+      record.gaps = old.gaps.map((gap) => ({ ...gap }));
+      if (old.found !== undefined) record.found = old.found;
+      if (old.fixed !== undefined) record.fixed = old.fixed;
+    }
     // An answered offer is history: a second offer leaves it in the conversation.
-    if (old && !(card.kind === 'offer' && old.answered)) old.replaced = true;
+    if (old && !old.saved && !(card.kind === 'offer' && old.answered)) old.replaced = true;
     thread.pinned[card.kind] = record;
   }
   if (card.kind === 'approval') {
-    const old = [...thread.cards].reverse().find((item) => item.kind === 'approval' && !item.replaced && !item.answered && !item.retracted_at);
+    const old = [...rounds.currentCards(thread)].reverse().find((item) => item.kind === 'approval' && !item.replaced && !item.answered && !item.retracted_at);
     if (old) old.replaced = true;
     thread.pinned.approval = record;
   }
@@ -126,14 +136,16 @@ function retractCard(card, by, note) {
 }
 
 function currentDone(thread) {
-  return [...(thread.cards || [])].reverse().find((card) => card.kind === 'done' && !card.retracted_at && !card.replaced
-    && (!thread.imported?.at || Date.parse(card.created_at || card.at) > Date.parse(thread.imported.at)));
+  const imported = rounds.imported(thread);
+  return [...rounds.currentCards(thread)].reverse().find((card) => card.kind === 'done' && !card.retracted_at && !card.replaced
+    && (!imported?.at || Date.parse(card.created_at || card.at) > Date.parse(imported.at)));
 }
 
 function deferredForStub(thread, done, stub) {
   if (!done || !stub.depends_on_parent || stub.adds_to) return null;
-  const doneIndex = thread.cards.indexOf(done);
-  const deferred = thread.cards.slice(0, doneIndex).findLast(card =>
+  const cards = rounds.cardsOf(thread, rounds.forCard(thread, done));
+  const doneIndex = cards.indexOf(done);
+  const deferred = cards.slice(0, doneIndex).findLast(card =>
     card.kind === 'deferred' && !card.retracted_at && !card.replaced);
   return deferred?.locked === true && deferred.mode === 'two-part' && deferred.bullets?.length ? deferred : null;
 }
@@ -144,7 +156,7 @@ function ownsDeferredStub(thread, done, stub, deferred, slug) {
   const prefix = `Two-part follow-up for plan ${slug}.`;
   return stub.summary.startsWith(prefix)
     && stub.summary.includes(`docs/plans/${slug}/PLAN.md`)
-    && stub.summary.includes(`wc/${thread.id}`)
+    && (stub.summary.includes(savedBranch(thread)) || stub.summary.includes(idOnly(thread.id)))
     && deferred.bullets.every(item => stub.summary.includes(item.text))
     && !thread.cards.slice(doneIndex + 1).some(card => card.kind === 'stub' && card.thread_id
       && card.depends_on_parent && !card.adds_to && card.summary?.startsWith(prefix));
@@ -211,11 +223,11 @@ function doneRowPress(thread, done, text, legacyPress) {
 // missed commits to it and to the approval under which the lead started that build.
 async function buildHandoff(hub, thread, session, stub) {
   const binding = stub.build_handoff;
-  const cards = thread.cards || [];
+  const cards = rounds.currentCards(thread);
   const approval = cards.find(c => c.id === binding.approval && c.kind === 'approval'
     && c.answered === true && c.answered_action === 'start-building' && !c.answered_by && !c.retracted_at && !c.replaced);
   const result = cards.find(c => c.id === binding.result && c.kind === 'result' && c.task === 'build' && c.outcome === 'done');
-  const builder = result && (thread.sessions || []).find(s => s.name === result.session && s.role === 'sub-lead' && s.purpose !== 'planning');
+  const builder = result && rounds.currentSessions(thread).find(s => s.name === result.session && s.role === 'sub-lead' && s.purpose !== 'planning');
   const starter = builder && (thread.sessions || []).find(s => s.name === builder.started_by && s.role === 'lead');
   const approvalTime = card => Date.parse(card._build_approved_at || (thread.sent || []).find(item =>
     item.to === starter?.name && item.source === 'card' && item.text?.endsWith(`[card ${card.id}] start building`))?.at);
@@ -223,7 +235,7 @@ async function buildHandoff(hub, thread, session, stub) {
   const startAt = Date.parse(builder?.created_at), resultAt = Date.parse(result?.created_at || result?.at);
   if (!approval || !result || !builder || !starter || !Number.isFinite(approvedAt) || !Number.isFinite(startAt)
     || !Number.isFinite(resultAt) || approvedAt > startAt || startAt > resultAt || cards.indexOf(approval) >= cards.indexOf(result)
-    || currentDone(thread) || thread.imported?.stage === 'done'
+    || currentDone(thread) || rounds.imported(thread)?.stage === 'done'
     || thread.sessions.findLast(s => s.live && s.role === 'lead') !== session
     || (thread._build_handoffs || []).some(item => item.approval === approval.id || item.result === result.id)) return false;
   // Do not attach an old approval to a build started under a newer accepted one.
@@ -286,7 +298,7 @@ async function artifactFallback(plan, name, ext) {
 }
 
 async function acceptCard(hub, payload, doneHead, doneDeadline, observations, authenticatedMachine) {
-  let pendingClosing = null;
+  let pendingClosing = null, decidedBranch = false;
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
@@ -296,6 +308,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     require('./handoff.js').refuseFrozen(hub, thread);
     if (thread.archived) throw appError(409, 'thread is archived');
+    if (['command', 'sudo'].includes(payload.kind) && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
     thread.delivered_ids ||= [];
     const comparisonWorker = session.role === 'worker' && session.comparison_build?.mode === 'comparison' && payload.kind === 'result' && payload.outcome === 'done';
     if (!comparisonWorker && payload.delivery_id && (thread.delivered_ids.includes(payload.delivery_id) || thread.cards.some((card) => card.id === payload.delivery_id))) {
@@ -370,7 +383,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       throw appError(422, 'only a planning assignment may report task planning');
     }
     // Both run under the thread lock, so a draft cannot claim the slot once approval opens.
-    if (checked.card.kind === 'approval' && thread.sessions.some((item) => planning.is(item) && item.live)) {
+    if (checked.card.kind === 'approval' && rounds.currentSessions(thread).some((item) => planning.is(item) && item.live)) {
       throw appError(422, 'stop the planning assignment and wait for it to settle before asking for approval');
     }
     const activePostVerify = c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at;
@@ -382,13 +395,18 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         const aliases = thread.multi_repo.repos.map(r => r.alias).sort();
         if (JSON.stringify(Object.keys(checked.card.commits).sort()) !== JSON.stringify(aliases)) throw appError(422, 'post_verify commits must name every repository in the thread');
       }
-      if (thread.cards.some(activePostVerify)) throw appError(422, 'post-verification is already running');
+      if (rounds.currentCards(thread).some(activePostVerify)) throw appError(422, 'post-verification is already running');
     }
     if (checked.card.kind === 'done') {
-      if (thread.cards.some(activePostVerify)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
-      const previous = thread.cards.findLastIndex(c => c.kind === 'done' && !c.retracted_at);
-      const pv = thread.cards.slice(previous + 1).findLast(c => c.kind === 'post_verify' && !c.retracted_at);
+      if (rounds.currentCards(thread).some(activePostVerify)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
+      const cards = rounds.currentCards(thread);
+      const previous = cards.findLastIndex(c => c.kind === 'done' && !c.retracted_at);
+      const pv = cards.slice(previous + 1).findLast(c => c.kind === 'post_verify' && !c.retracted_at);
       if (pv && ['finished', 'skipped'].includes(pv.state) && (checked.card.prs ? checked.card.prs.every(pr => pv.commits?.[pr.repo] === pr.head) : pv.head === checked.card.head)) { checked.card.post_verify_card = pv.id; checked.card.post_verify_state = pv.state; }
+      if (!thread.package_of && !thread.package && !cards.some(c => c.kind === 'done')) {
+        const deferred = cards.findLast(c => c.kind === 'deferred' && !c.retracted_at && !c.replaced);
+        if (deferred?.locked && deferred.mode === 'two-part' && deferred.bullets?.length) checked.card._save_deferred = deferred.id;
+      }
       const multi = require('./multi-repo.js').isMultiRepoThread(thread);
       if (multi !== Boolean(checked.card.prs)) throw appError(422, multi ? 'prs required for multi-repo threads' : 'prs is only supported on multi-repo threads');
       if (multi) checked.card.head = doneHead;
@@ -475,6 +493,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const found = retractable(thread, checked.card.card);
       if (!found.ok) throw appError(422, found.reason);
       const target = found.card;
+      if (target.kind === 'deferred' && target.saved) throw appError(422, 'A saved list cannot be retracted.');
       if (target.kind === 'sudo') {
         if (target.state !== 'waiting') throw appError(422, `the sudo request is already ${target.state}`);
         let status;
@@ -502,13 +521,14 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
 
     if (checked.card.kind === 'title') {
       thread.title = truncateTitle(checked.card.title, 80);
+      decidedBranch = require('./branch-name.js').decide(thread, thread.title);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, title: thread.title }, targetName: null };
     }
 
     if (checked.card.kind === 'offer') {
       if (checked.card.package && !require('./packages.js').canConvert(thread)) throw appError(422, 'this thread cannot become a package');
-      const offers = thread.cards.filter((item) => item.kind === 'offer' && Boolean(item.package) === Boolean(checked.card.package));
+      const offers = rounds.currentCards(thread).filter((item) => item.kind === 'offer' && Boolean(item.package) === Boolean(checked.card.package));
       if (offers.length > 1 || (offers.length === 1 && offers[0].answered_value !== 'keep talking first' && !offers[0].retracted_at)) {
         throw appError(422, 'the offer was already asked');
       }
@@ -524,7 +544,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const done = currentDone(thread);
       if (!done) throw appError(422, 'post the done card first');
       if (done.head !== checked.card.head) throw appError(422, 'check head must match the latest done card');
-      if (thread.cards.some((item) => item.kind === 'check' && !item.retracted_at && item.head === checked.card.head)) throw appError(422, 'this done card already has a check card');
+      if (rounds.cardsOf(thread, rounds.forCard(thread, done)).some((item) => item.kind === 'check' && !item.retracted_at && item.head === checked.card.head)) throw appError(422, 'this done card already has a check card');
     }
 
     if (checked.card.kind === 'sudo') {
@@ -534,7 +554,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
 
     if (checked.card.kind === 'reach') {
-      if (thread.cards.some(item => item.kind === 'reach' && !item.answered && !item.retracted_at)) throw appError(422, 'a reach request is already open');
+      if (rounds.currentCards(thread).some(item => item.kind === 'reach' && !item.answered && !item.retracted_at)) throw appError(422, 'a reach request is already open');
       const peers = require('./peers.js');
       const { target, reason } = await peers.reachTarget(hub, thread, checked.card.thread);
       if (reason) throw appError(422, reason);
@@ -547,6 +567,20 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     if (checked.card.kind === 'permit' && require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'permit is only supported on single-repo threads');
     if (checked.card.kind === 'permit') Object.assign(checked.card, await checkPermit(hub, thread, checked.card));
 
+    const helperRecovery = require('./helper-recovery.js');
+    const sameThreadRecipient = checked.card.kind === 'message'
+      && thread.sessions.find(item => item.name === resolveLeadRecipient(thread, checked.card.to));
+    if (helperRecovery.helper(sameThreadRecipient) && !sameThreadRecipient.live && !helperRecovery.terminal(sameThreadRecipient)) {
+      const roster = await hub.call(thread.machine, '/v1/sessions', 'GET').catch(() => null);
+      const remote = helperRecovery.exactObservation(thread, sameThreadRecipient, roster);
+      if (remote?.running === false) {
+        if (remote.end_reason) sameThreadRecipient.end_reason = remote.end_reason;
+        helperRecovery.capture(thread, sameThreadRecipient, helperRecovery.rosterProof(sameThreadRecipient, remote));
+      }
+    }
+    if (helperRecovery.terminal(sameThreadRecipient)) {
+      return { refusalStatus: 409, refusal: `Cannot send a message to ${sameThreadRecipient.name}. That helper has ended.` };
+    }
     let crossThread = null;
     if (checked.card.kind === 'message' && !thread.sessions.some((item) => item.name === checked.card.to) && session.role === 'lead') {
       const peers = require('./peers.js');
@@ -584,7 +618,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const admitted = require('./gallery-approval.js').admit(thread, checked.card, session);
       if (admitted) return admitted;
     }
-    let reviewApproval = null;
+    let reviewApproval = null, pressedDone = null;
     if (checked.card.kind === 'stub' && checked.card.review_approval) {
       const question = thread.cards.find(item => item.id === checked.card.review_approval && item.kind === 'question');
       const approval = question?.review_stub;
@@ -655,11 +689,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
           (thread._done_row_presses ||= []).push(press);
         }
         press.used = true;
+        pressedDone = press.card;
         delete stub.done_row;
       } else {
         const done = currentDone(thread);
         const deferred = deferredForStub(thread, done, stub);
         const slug = deferred && (thread.slug || await require('./views.js').discoverSlug(thread, hub).catch(() => null));
+        if (deferred?.saved && ownsDeferredStub(thread, done, stub, deferred, slug)) throw appError(422, 'Keep the two-part list in this thread for a later round instead of posting a follow-up.');
         const sent = thread.sent || [];
         const queued = Object.values(thread.queues || {}).flat();
         const tracked = thread.follow_through || [];
@@ -672,8 +708,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
           const record = tracked.find(r => r.input_id && r.input_id === item.id);
           return !record || record.kind === 'chat';
         });
-        const review = thread.cards.some(item => item.kind === 'question' && item.review_stub);
-        if ((done || thread.imported?.stage === 'done' || chat || review) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
+        const review = rounds.currentCards(thread).some(item => item.kind === 'question' && item.review_stub);
+        if ((done || rounds.imported(thread)?.stage === 'done' || chat || review) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
           if (review) throw appError(422, 'this follow-up needs its linked review approval or another saved authorization');
           throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
         }
@@ -727,6 +763,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     // An approval on a delegated thread is bound to the committed plan revision shown with it.
     const planRevision = checked.card.kind === 'approval' ? await planning.captureRevision(hub, thread) : null;
+    // A follow-up builds on the round of the card it came from, which may have ended since.
+    if (checked.card.kind === 'stub' && !checked.card.adds_to) {
+      const about = pressedDone ? { id: pressedDone } : reviewApproval;
+      const n = about ? rounds.forCard(thread, about)
+        : workflowDecision && require('./follow-through-consent.js').originRound(thread, require('./follow-through.js').find(thread, workflowDecision.record));
+      if (n && n !== rounds.number(thread)) checked.card.parent_round = n;
+    }
     // A separately approved repeat links the original effect, never a second public card.
     if (checked.card.kind === 'stub' && workflowDecision && !checked.card.adds_to) {
       const consent = require('./follow-through-consent.js');
@@ -773,14 +816,17 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       }
     }
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
+    const saveDeferred = checked.card._save_deferred;
+    delete checked.card._save_deferred;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: childReservation?.card_id || comparisonReservation?.entry.id || payload.delivery_id });
+    if (saveDeferred) thread.cards.find(c => c.id === saveDeferred).saved = 'open';
     if (planRevision) card._plan_revision = planRevision;
     if (crossThread) require('./peer-log.js').reserve(thread, card, crossThread);
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
       const snapshot = completions.canonical(thread);
       if (snapshot && observations) completions.record(thread, snapshot, observations);
-      for (const needs of thread.cards) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
+      for (const needs of rounds.currentCards(thread)) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
     }
     if (['approval', 'done'].includes(card.kind)) planning.closeAll(thread, 'superseded');
     if (card.kind === 'sudo') thread.sudo_index[card.request_id] = card.id;
@@ -793,6 +839,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     // counts as work its starter is waiting on; the next message delivered to it clears this.
     if (card.kind === 'message' && card.asks === true && card.to !== session.started_by && session.finished !== true) session.awaiting_answer = true;
     if (card.kind === 'result') delete session.awaiting_answer;
+    if (card.kind === 'question' && card.passes_on) require('./quiet.js').passedToUser(hub, thread, card);
     let targetName = null;
     if (card.kind === 'message' && !crossThread) {
       const target = hub.session(thread, resolveLeadRecipient(thread, card.to));
@@ -800,6 +847,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const message = {
         text: `[wc:from ${session.name}] ${card.asks === true ? `[question ${card.id}] ` : ''}${card.text}`,
         source: 'session',
+        _helper_card_id: card.id,
         _message_sender: { name: session.name, session_instance: session.session_instance || null },
         at: new Date().toISOString(),
         ...(target.role === 'designer' ? { [DESIGNER_FEEDBACK_MARKER]: isEligibleDesignerFeedback(thread, session, target) } : {}),
@@ -813,14 +861,17 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     if (card.kind === 'result') {
       session.finished = true;
+      session._finished_at = card.created_at;
+      delete session._working_after_finish;
       if (session.started_by) {
         const target = hub.session(thread, resolveLeadRecipient(thread, session.started_by));
         target.queue ||= [];
         const buildResult = session.role === 'sub-lead' && target.role === 'lead' && card.task === 'build' && card.outcome === 'done'
           && (card.commit || card.commits);
         const comparisonNotice = comparisonReservation ? `\n\nComparison result ${card.id} in cohort ${comparisonReservation.entry.binding.acceptance_id}.` : '';
-        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${session.role === 'designer' && card.task === 'mockups' ? ` [result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}${comparisonNotice}`, source: 'result', _message_sender: { name: session.name, session_instance: session.session_instance || null }, at: new Date().toISOString(), ...(comparisonReservation ? { private_comparison_report: true } : {}) });
+        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${session.role === 'designer' && card.task === 'mockups' ? ` [result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}${comparisonNotice}`, source: 'result', _helper_card_id: card.id, _message_sender: { name: session.name, session_instance: session.session_instance || null }, at: new Date().toISOString(), ...(comparisonReservation ? { private_comparison_report: true } : {}) });
         thread.queues[target.name] = target.queue;
+        helperRecovery.capture(thread, target);
         targetName = target.name;
       }
     }
@@ -841,7 +892,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       if (pendingClosing !== null) await require('./packages.js').assertClosing(hub, previous, pendingClosing);
     },
   } : undefined);
-  if (result.refusal) throw appError(422, result.refusal);
+  require('./round-start.js').wake(hub, payload.thread_id);
+  if (decidedBranch) hub.trackDelivery(() => require('./branch-name.js').settle(hub, payload.thread_id));
+  if (result.refusal) throw appError(result.refusalStatus || 422, result.refusal);
   if (result.replay) return Object.defineProperty(result.replay, REPLAY, { value: true });
   if (result._privateSecretCancel) {
     return { ...result.card, _privateSecretCancel: result._privateSecretCancel };
@@ -995,4 +1048,4 @@ async function commandOutcome(hub, body) {
   });
 }
 
-module.exports = { permitConflict, permitContext, REPLAY, currentDone, legacyDoneRowLookup, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
+module.exports = { buildHandoff, permitConflict, permitContext, REPLAY, currentDone, legacyDoneRowLookup, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };

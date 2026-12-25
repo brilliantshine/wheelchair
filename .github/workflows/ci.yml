@@ -1,0 +1,78 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Run portable suites
+        run: bash test-support/portable-suites.sh
+  macos:
+    # Pull requests use the Intel Mac only, so a shortage of Apple Silicon runners
+    # cannot stall them; main pushes and manual runs also test Apple Silicon.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15-intel"]' || '["macos-15-intel","macos-latest"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Install tmux (Homebrew)
+        if: matrix.os != 'macos-15-intel'
+        run: brew install tmux
+      # Homebrew stopped shipping Intel bottles in September 2026 and builds tmux from
+      # source there, past the job timeout. MacPorts still ships Intel binaries.
+      - name: Install tmux (MacPorts, Intel)
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/macports.pkg" https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
+          sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
+          echo /opt/local/bin >> "$GITHUB_PATH"
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N install tmux
+          /opt/local/bin/tmux -V
+      - name: Use macOS Bash and BSD tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheelchair-shims"
+          ln -s /bin/bash "$RUNNER_TEMP/wheelchair-shims/bash"
+          echo "$RUNNER_TEMP/wheelchair-shims" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/wheelchair-shims/bash" --version | grep 'version 3\.2'
+          if sed --version >/dev/null 2>&1; then echo 'Expected BSD sed' >&2; exit 1; fi
+      - name: Run portable suites
+        run: bash test-support/portable-suites.sh
+      - name: Check native runner recovery and provider protocols
+        # Keep the isolated tmux fixture sockets within Darwin's path limit.
+        env:
+          TMPDIR: /private/tmp
+        run: node --test machine/test/native-providers.test.js machine/test/native-runner.test.js
+      - name: Install fake CLIs
+        run: |
+          cp test-support/macos/fake-claude "$RUNNER_TEMP/wheelchair-shims/claude"
+          cp test-support/macos/fake-tailscale "$RUNNER_TEMP/wheelchair-shims/tailscale"
+      - name: Install services
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: ./install.sh --serve
+      - name: Check services
+        run: test-support/macos/check.sh
+      - name: Print service logs on failure
+        if: failure()
+        run: |
+          for log in "$HOME"/Library/Logs/wheelchair/*.log; do
+            if [ -f "$log" ]; then echo "--- $log ---"; cat "$log"; fi
+          done

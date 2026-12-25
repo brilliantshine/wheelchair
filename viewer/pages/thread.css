@@ -278,18 +278,10 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
 .follow-update-note.has-queued::before { content: '·'; color: var(--dim); margin-right: 2px; }
 #composer .send-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'ta ta' 'hint btn'; gap: 8px; align-items: center; }
 #composer textarea { grid-area: ta; width: 100%; min-width: 0; resize: none; background: transparent; border: 0; padding: 0;
-  outline: 0; font-size: 14px; min-height: 44px; }
+  outline: 0; font-size: 14px; min-height: 44px; max-height: 7lh; } /* sizeMsg() grows the box up to max-height */
 #composer textarea:focus-visible { outline: 0; }
 #composer .hint { grid-area: hint; font-size: 12px; color: var(--dim); }
 #composer .send-actions { grid-area: btn; display: flex; align-items: center; gap: 6px; }
-#native-controls:not([hidden]) { display: flex; order: -1; gap: 4px; }
-#native-controls button { height: 36px; min-height: 36px; white-space: nowrap; }
-#native-controls svg { display: none; }
-@media (max-width: 899px) {
-  #native-controls button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
-  #native-controls svg { display: block; }
-  #native-controls span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-}
 #composer #send { width: 36px; height: 36px; min-height: 36px; padding: 0; }
 
 /* ---- right column: the files ---- */
@@ -628,6 +620,19 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
 #before-handoff { margin: 12px; }
 #handoff-history p { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Voice: an icon the size of its neighbours in the composer row, and a strip above the box while the mic is on. */
+#composer .send-row { grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-areas: 'ta voice attach btn'; align-items: end; }
+#composer textarea { grid-area: ta; }
+#composer .voice-mic { grid-area: voice; display: grid; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0; }
+#composer .voice-mic.is-listening { border-color: var(--warn-line); color: var(--warn); }
+#chat > .card:has(> .voice-speech-row) { margin-bottom: 46px; }
+#chat > .card > .voice-speech-row { position: absolute; top: 100%; left: 0; margin-top: 12px; }
+.head-actions.menu-open > .voice-toggle { justify-content: space-between; }
+@media (max-width: 899px) {
+  #composer .voice-mic { width: 44px; height: 44px; min-height: 44px; border-radius: 10px; }
+}
+
 /* ---- check card ---- */
 .card-check { min-width: 0; max-width: 100%; }
 .card-check .check-update { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -722,8 +727,8 @@ body.assistant-thread .col-side, body.assistant-thread #files-toggle, body.assis
 }
 
 body.assistant-thread #composer .composer-box:has(textarea:focus-visible) { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
-body.personal-assistant-thread #composer .send-row { grid-template-columns: 1fr auto; grid-template-areas: "ta btn"; align-items: end; }
-body.assistant-thread:not(.personal-assistant-thread) #composer .send-row { grid-template-columns: 1fr auto auto; grid-template-areas: "ta attach btn"; align-items: end; }
+body.personal-assistant-thread #composer .send-row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "ta voice btn"; align-items: end; }
+body.assistant-thread:not(.personal-assistant-thread) #composer .send-row { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "ta voice attach btn"; align-items: end; }
 body.assistant-thread #composer textarea { height: 36px; min-height: 36px; max-height: 120px; line-height: 20px; overflow-y: hidden; border: 0; padding: 8px 0; }
 body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 body.personal-assistant-thread #attachments, body.personal-assistant-thread #attachment-error { display: none; }
@@ -1372,6 +1377,7 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
 .comparison-half > .mg-eyebrow { margin-bottom: 4px; }
 .comparison-stage { --stage-h: 218px; height: 240px; max-height: none; align-items: center; }
 .comparison-stage .mockup-box { width: 100%; border-color: #0002; box-shadow: 0 1px 5px #0002; }
+.comparison-open { display: flex; align-items: center; justify-content: center; min-width: 0; max-width: 100%; height: 100%; }
 .comparison-image { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
 .comparison-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .comparison-side-controls { display: contents; }
@@ -1445,3 +1451,45 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
   .head-actions.menu-open > .head-search-action { display: flex; gap: 10px; align-items: center; background: var(--panel-3); border-radius: 6px; }
   .head-search-direct { width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
 }
+
+#chat > .card-progress:has(.progress-gaps) { padding: 0; }
+.card-progress .progress-gaps { padding: 3px 14px 7px; }
+.progress-gap { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.45; min-width: 0; }
+.progress-gap:last-child { border: 0; }
+.progress-gap-top { display: flex; gap: 8px; align-items: start; }
+.progress-gap-mark { flex: none; width: 13px; color: var(--dim); }
+.progress-gap-summary { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.progress-gap-status { color: var(--dim); font-size: 11px; white-space: nowrap; }
+.progress-gap[data-outcome="fixed"] .progress-gap-mark, .progress-gap[data-outcome="fixed"] .progress-gap-status { color: var(--good-text); }
+.progress-gap[data-outcome="fixing"] .progress-gap-mark, .progress-gap[data-outcome="fixing"] .progress-gap-status { color: var(--accent-text); }
+@media (max-width: 599px) {
+  .progress-gap-top { flex-wrap: wrap; }
+  .progress-gap-summary { flex: 1 1 calc(100% - 21px); }
+  .progress-gap-status { margin-left: 21px; }
+}
+.progress-gap-disclosure { min-height: 16px; display: flex; align-items: center; gap: 3px; margin: 5px 0 0 21px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 11px; cursor: pointer; }
+.progress-gap-disclosure svg { flex: none; transition: transform .15s; }
+.progress-gap-disclosure[aria-expanded="true"] svg { transform: rotate(180deg); }
+.progress-gap-disclosure:focus-visible { outline: 2px solid var(--accent-vis); }
+.progress-gap-detail { margin: 8px 0 2px 21px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink-2); font: 11px/1.55 monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.progress-gap-detail[hidden] { display: none; }
+
+/* The start of a round spans the chat like any other divider, not a card's box. */
+#chat > .card-round { display: grid; gap: 18px; max-width: 100%; padding: 0; border: 0; background: transparent; }
+.round-reminder { font-size: 12px; color: var(--dim); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+.round-reminder summary { color: var(--ink-2); cursor: pointer; }
+.round-reminder-body { padding-top: 8px; }
+.round-reminder-body a { display: block; }
+.next-round-line { font-size: 13px; color: var(--ink-2); padding: 6px 0; }
+.saved-later { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.saved-later summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.saved-note { font-size: 12px; margin: 5px 0 8px; }
+.saved-later ul { font-size: 13px; color: var(--ink-2); padding-left: 20px; margin: 8px 0; }
+.saved-later li { margin: 4px 0; }
+.files-round { font-size: 12px; font-weight: 600; color: var(--ink-2); margin: 6px 0; }
+.files-round span { font-weight: 400; }
+.files-round + .dim, .files-earlier .file-list > .dim:not(.file) { font-size: 12px; }
+.files-panel .files-round, .files-panel .files-round + .dim { margin: 0; padding: 9px 0; }
+.files-earlier { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; font-size: 12px; }
+.files-earlier summary { cursor: pointer; color: var(--ink-2); }
+.files-earlier .file-list { margin-top: 8px; }

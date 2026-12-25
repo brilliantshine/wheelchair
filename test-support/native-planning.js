@@ -37,21 +37,24 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (method === 'hooks/list') reply({ data: [] });
   if (method === 'thread/start') {
     const tools = params.dynamicTools.map(t => t.name);
-    readOnly = params.sandbox === 'read-only' && !process.env.WHEELCHAIR_SESSION_TOKEN &&
+    const unrestricted = params.sandbox === 'danger-full-access';
+    readOnly = (params.sandbox === 'read-only' || unrestricted) && !process.env.WHEELCHAIR_SESSION_TOKEN &&
       tools.every(name => name === 'wheelchair_ack_context');
     builder = tools.includes('wheelchair_build_progress');
     if (builder && process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(6);
     worker = tools.includes('wheelchair_build_result');
     if (worker) {
       aliases = params.dynamicTools.find(t => t.name === 'wheelchair_git_commit')?.inputSchema.properties.repo?.enum;
-      if (params.sandbox !== 'workspace-write' || process.env.WHEELCHAIR_SESSION_TOKEN
+      if ((params.sandbox !== 'workspace-write' && !unrestricted) || process.env.WHEELCHAIR_SESSION_TOKEN
           || !tools.includes('wheelchair_git_commit')) process.exit(5);
-      return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
-        sandbox: { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true } });
+      const sandbox = unrestricted
+        ? { type: 'dangerFullAccess' }
+        : { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true };
+      return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never', sandbox });
     }
     draft = tools.includes('wheelchair_planning_result');
-    if (draft && (params.sandbox !== 'read-only' || process.env.WHEELCHAIR_SESSION_TOKEN ||
-        tools.some(name => !['wheelchair_ack_context','wheelchair_session_list','wheelchair_planning_result'].includes(name)))) process.exit(2);
+    if (draft && ((params.sandbox !== 'read-only' && !unrestricted) || process.env.WHEELCHAIR_SESSION_TOKEN ||
+        tools.some(name => !['wheelchair_ack_context','wheelchair_session_list','wheelchair_read_attachment','wheelchair_planning_result'].includes(name)))) process.exit(2);
     reply({ thread: { id: threadId }, model: params.model });
   }
   if (method === 'turn/start') {
@@ -99,6 +102,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     }
     if (!draft) {
       const text = params.input[0].text;
+      // A lead told of a round decision starts it with its own tool, then writes that round's idea.
+      const round = fs.existsSync(marker('next-idea')) && text.match(/round start --record '?(wcft-[\\w-]+)'? --proof '?([\\w-]+)'?/);
+      if (round) return call('round', { record: round[1], proof: round[2], title: 'Search filters', work: 'plan' });
       if (text.includes('pinned-source-report')) fs.appendFileSync(marker('review-delivery'), text);
       if (text.startsWith('approval-fixture')) return call('approval', { objections: [], ready: true, missing: [] });
       if (fs.existsSync(marker('ask-approval')) && text.includes('[card ') && text.includes('start building'))
@@ -114,10 +120,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     send({ id: 'draft', method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: 'result',
       tool: 'wheelchair_planning_result', arguments: { outcome: 'done', summary: 'Draft', report: 'Synthetic draft' } } });
   }
-  if (!method && result?.success === false) fs.writeFileSync(marker('refused'), id);
+  if (!method && result?.success === false) { fs.writeFileSync(marker('refused'), id); fs.writeFileSync(marker('refused-why'), JSON.stringify(result)); }
   if (!method && result?.success) {
     if (recovering) fs.appendFileSync(marker('stages'), id + ' ');
     if (id === 'session_start' || id === 'approval') fs.writeFileSync(marker(id), result.contentItems[0].text);
+    if (id === 'round') {
+      fs.writeFileSync(marker('round'), result.contentItems[0].text);
+      return call('read_document', { file: 'docs/plans/second/IDEA.md' });
+    }
+    if (id === 'read_document' && fs.existsSync(marker('next-idea'))) {
+      const { file, base } = JSON.parse(result.contentItems[0].text);
+      return call('document', { file, base, message: 'Start the second idea', content: fs.readFileSync(marker('next-idea'), 'utf8') });
+    }
     if (id === 'read_document') {
       const { file, base, content } = JSON.parse(result.contentItems[0].text);
       return call('document', { file, base, message: 'Record fixture stage',
@@ -215,8 +229,8 @@ const coordinator = names.includes('wheelchair_worker_report');
 const author = !coordinator && names.includes('wheelchair_document');
 const isolated = names.includes('wheelchair_check');
 if (!lead && !coordinator && !isolated && (!names.includes('wheelchair_snapshot') || names.some(name => ![
-  ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result'] : []),
-  'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_context','wheelchair_ack_context'
+  ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result','wheelchair_lesson'] : []),
+  'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_attachment','wheelchair_read_context','wheelchair_ack_context'
 ].includes(name)))) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
 const read = async file => JSON.parse((await client.execute('wheelchair_snapshot', { file, page: 0 })).content[0].text);
@@ -332,7 +346,9 @@ module.exports.group = async function group(context, machine) {
   const { project } = context;
   const other = path.join(context.root, 'other');
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  git('clone', project, other);
+  // Its own origin: cloned straight from the project, the project's thread branches would look published here.
+  git('clone', '--bare', project, other + '.git');
+  git('clone', other + '.git', other);
   const repos = [{ alias: 'main', path: project }, { alias: 'other', path: other }];
   for (const repo of repos) {
     const origin = git('-C', repo.path, 'remote', 'get-url', 'origin');

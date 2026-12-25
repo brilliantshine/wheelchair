@@ -2105,6 +2105,7 @@ async function currentCode() {
 // A viewer process serves the commit it was launched from, not a later checkout after pull.
 // This is separate from currentCode(), whose short source hash identifies the port holder.
 function bootCodeVersion() {
+  if (process.env.WHEELCHAIR_CODE_VERSION !== undefined) return process.env.WHEELCHAIR_CODE_VERSION;
   try {
     return execFileSync('git', ['-C', path.resolve(__dirname, '..'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   } catch {
@@ -2186,6 +2187,7 @@ async function startServer(config) {
   });
   async function ensureApp() {
         if (!state.app) { const { Hub } = require('./app/hub.js'); state.app = new Hub({ stateDir: state.activeStateDir || path.join(os.homedir(), '.local', 'state', 'wheelchair'), root: path.resolve(__dirname, '..'), codeVersion: state.codeVersion,
+          reportTokens: async () => { const active = state.lock?.token; const disk = await readToken(config); return disk && disk !== active ? [active, disk] : [active]; },
           registerPlan: (planPath) => withMutex(() => registerPlanPath(config, planPath, null, 'other')),
           registerGraph: (graphPath) => withMutex(() => registerPath(config, graphPath, false, null, 'other')),
           graphCacheRoot: config.cacheRoot,

@@ -349,7 +349,7 @@
         id: f.id,
         href: threadHref(f.id),
         title: info.get(f.id)?.title || f.slug,
-        meta: selected ? f.slug : `${folderName(f.project)} / ${f.slug}`,
+        meta: [[selected ? '' : folderName(f.project), f.slug].filter(Boolean).join(' / '), f.round ? `Round ${f.round.n}${f.round.title ? `: ${f.round.title}` : ''}` : ''].filter(Boolean).join(' · '),
         waiting: waiting.has(f.id),
         status: f.label || f.status || (waiting.has(f.id) ? 'Waiting on you' : key),
       })),

@@ -8,6 +8,9 @@ agents own neither tmux nor the machine secret.
 |---|---|
 | `service.js` | Dependency-free Node HTTP service, session registry, tmux/git boundary, worktrees (each new one links the clone's installed `node_modules` and lists the links in git's exclude file; `from_remote_branch` builds one at an exact pushed commit), `/v1/agent/{assistant,project-lead,package,board,gallery}` relays, role prompt composition including the package coordinator layer, the hub-only `/v1/handoff` actions (claims, branch inspection, kill/running) and durable archive markers, readiness, staged legacy submission and private attempt custody after Stop, serialized transcript copies and append-proven range reads, durable spools, and lead succession (idle candidate starts, the per-attempt fence/release/activate/abort route, and Archive cancellation of gated launches). |
 | `lib/handoff-file.js`, `lib/lead-input.js` | Private context handoff files, bounded essentials and pointer composition, receipt persistence, read confirmation and completion read-state settlement for enrolled lead input. |
+| `lib/thread-branch.js` | The single owner of thread branch format and identity. |
+| `lib/branch-rename.js` | Checked rename of every member checkout. |
+| `lib/thread-round.js` | Journaled move of a thread’s checkouts to a new round. |
 | `lib/archive-confirmed.js` | Confirmed Archive: durable fence, drain for legacy handlers and scoped cleanup admitted before the fence, stop and preserve steps (preserve needs durable stop evidence), cumulative receipt, custody manifest, reopen preflight and exact reopen retirement. Tests live in `test/service.test.js`, `sudo.test.js`, `commands.test.js`, `lead-input.test.js`, `planning-sub-lead.test.js` and `multi-repo-workspace.test.js`. |
 | `lib/writer-ledger.js` | Durable ownership of legacy Archive handlers and handoff pushes (`writer-ledger.json`), and the process-table scanner that decides whether a previous run's Git child still writes. |
 | `lib/comparison-report.js`, `lib/comparison-custody.js` | Normalize worker and verifier evidence, retain captures privately, journal ordered checkpoint and independent delivery receipts. |
@@ -23,6 +26,7 @@ agents own neither tmux nor the machine secret.
 | `statusline.sh`, `lib/statusline.js` | Claude status display and throttled usage delivery. |
 | `lib/harness-recipes.js`, `lib/harness-install.js` | Harness install recipes and detached jobs, persisted state, setup and validation. |
 | `test/harness-install.test.js` | Harness install job and route coverage. |
+| `sensitivity/` ([router](sensitivity/AGENTS.md)) | The diagram-sensitivity dial's block writer, run by the service's `/v1/diagram-sensitivity` routes, `lib/harness-install.js` and `install.sh`; has its own suite, `bash machine/sensitivity/test/run.sh`. |
 | `lib/projects.js` | Project discovery, duplicate checks, browsing, cloning and initialization. |
 | `lib/multi-repo.js` | Multi-repo validation, discovery, workspace helpers and changed-repo inspection. |
 | `lib/plan-revision.js` | Reads the committed primary PLAN.md status and revision from the same Git commit for approval checks. |
@@ -35,6 +39,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/report.js` | Private final reports for reviewers, verifiers and researchers, verified against the launch and completed turn on replay. |
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |
+| `lib/native/reply-due.js` | In-memory per-turn reply reminders and text matching for native agent tools. |
 | `lib/native/tools.js` | Scoped native agent calls for history, session listings, lead discovery, cross-project permission requests, messages, workspace file and image cards, role-scoped child starts and results, pinned planning requests, draft lookup and closure, build progress, committed worker reports and verifier recovery. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
 | `lib/native/edit.js` | Authenticates a live sandbox worker and its builder, checks a clean branch and base, and commits a single named file before report acceptance. |
 | `lib/native/shell.js` | Checks local project enrollment, coordinator identity and checkout before starting Bash jobs. Tracks output, waits and cancellation per turn. |
@@ -51,7 +56,7 @@ agents own neither tmux nor the machine secret.
 | `lib/aside-turns.js` | Durable headless aside turns, CLI spawning, parsing and restart recovery. |
 | `lib/sudo.js` | Durable sudo request registration, polling, outcome delivery and cancellation. |
 | `lib/commands.js` | Run a command card: hub-started user commands in their own process group, durable tracking, restart cleanup and outcome delivery. |
-| `lib/win.js` | Windows bridge lifecycle, session routing, readying and copy cleanup with native checkout ownership checks, Windows tool tracking across restarts, cached bridge health (background probe), and the per-session ready file (`win-ready/<session>`) the Windows tool go-between polls. |
+| `lib/win.js` | Windows bridge lifecycle, session routing, readying, merge readiness and copy retirement gates for Unity, final sync and native checkout ownership, Windows tool tracking across restarts, cached bridge health (background probe), and the per-session ready file (`win-ready/<session>`) the Windows tool go-between polls. |
 | `lib/win-env.js` | WSL detection (kernel, enabled interop), Windows paths, interop and PowerShell environment, the health probe. |
 | `lib/win-disk.js` | `win info` disk report: cached background copy-size walks, Git object size, conflict ref count, Windows free space and warnings. |
 | `lib/win-prompt.js` | Pure builder for the bridge-broken and MCP for Unity lines added to a tool-role session's prompt file. |
@@ -61,10 +66,11 @@ agents own neither tmux nor the machine secret.
 | `lib/win-forward.js` | Forwards for Windows localhost tools: private Linux ports, `win/forwards.json` record and restore, one relay per connection, status checks. |
 | `lib/win-relay.ps1` | The Windows relay a forward runs per connection (`connect`) or per status check (`check`): dials the tool port, refuses ports that lead back to Linux, then pipes bytes. |
 | `lib/win-args.js` | Windows bridge argument validation. |
+| `lib/win-unity.js` | Unity process discovery, identity, normal quit and project editor resolution. |
 | `lib/win-apps.js` | Windows app tracking for the bridge: PowerShell wrapper in a named Job Object, run/start/status/stop, window listing and screenshots, `apps.json`, restart cleanup and sweep. |
 | `lib/win-tool-wrap.js` | Pure builder of the per-session `replaceEntries` map that launches WSL tool roles' Windows stdio MCP entries through the go-between, and the tool-list cache key. |
 | `lib/win-tool-proxy.js` | The Windows tool go-between: stands in for a Windows stdio MCP server until the copy's ready file says `ready`, then starts the real tool, hands off and keeps its last tool list in `win-tool-lists/`. |
-| `test/windows-live.sh`, `test/windows-live.js` | Live Windows bridge check through the real service on a WSL machine, with an optional Unity part (`WHEELCHAIR_UNITY`, fixture `test/fixtures/unity-min/`) that also checks the MCP for Unity stdio server when Windows has `uvx.exe`; exit 77 when not WSL or Unity is skipped. |
+| `test/windows-live.sh`, `test/windows-live.js`, `test/windows-live-scenarios.js` | Live Windows bridge check through the real service on a WSL machine. `WHEELCHAIR_UNITY_ONLY` picks reusable-editor scenarios (`slow-startup`, `shared`, `restart`, `clean-quit`, `dirty-quit`, `cancel`, `worker-merge`, or `all`) on disposable projects; the default `classic` has an optional Unity part (`WHEELCHAIR_UNITY`, fixture `test/fixtures/unity-min/`) that also checks the MCP for Unity stdio server when Windows has `uvx.exe`; exit 77 when not WSL or Unity is skipped. |
 | `lib/screen.js` | Per-session invisible X screens for `POST /v1/agent/screen`: Xvfb with a per-screen cookie, app launch (sandboxed for Codex), screenshots, validated xdotool input, one systemd user slice per screen for teardown, the 60 s sweep and startup cleanup. `test/screen-live.sh` drives it against real Xvfb. |
 | `lib/screen-input.js` | X-tool layer for screens: window listing, screenshots, pointer, typing, key deadlines and releases, auto-focus. |
 | `lib/screen-args.js` | Pure validation of `wc.js screen` arguments (fixed key list, limits) and `xwininfo` output parsing. |
@@ -87,6 +93,7 @@ agents own neither tmux nor the machine secret.
 | `lib/project-keys.js` | Shared project key references, identity, storage and launch selection. |
 | `lib/shared-keys.js` | Machine-local shared key storage. |
 | `lib/shared-keys-page.js` | Shared key listing, validation and changes. |
+| `lib/report-logs.js`, `test/report-logs.test.js` | Bounded report log readers and saved-key filtering for `POST /v1/report-logs`. |
 | `lib/key-redact.js` | Redacts tool key values from output. |
 | `lib/key-spell.js` | Finds escaped tool key spellings and cut-edge fragments within a shared work budget. |
 | `lib/env-launch.js` | Session key launcher: reads and deletes the mode-600 JSON env file, then execs the CLI; never prints values. |

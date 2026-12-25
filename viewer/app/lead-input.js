@@ -21,6 +21,10 @@ const PRIVATE_THREAD_FIELDS = new Set([
 const PRIVATE_SESSION_FIELDS = new Set([
   '_lead_input_enrollment',
   '_native_verifier_turn',
+  '_native_refusal_handled',
+  '_native_empty_turn_handled',
+  '_native_empty_turn_streak',
+  '_last_turn_source',
   'active_completion_hold',
   'legacy_completion_hold',
   'active_turns',
@@ -609,6 +613,9 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   at = new Date().toISOString(),
 } = {}) {
   const submitId = entry.submit_id;
+  if (target.role === 'lead' && entry.source && entry.source !== 'consultation') {
+    target._last_turn_source = entry.source;
+  }
   if (['user', 'card'].includes(entry.source)) {
     require('./project-follow-delivery.js').clearTurnAuthority(target);
   } else {
@@ -642,7 +649,9 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
     ? deliveredStyleVersion
     : (entry._lead_input?.style_version ?? undefined);
 
-  if (!alreadySent && !entry.private_comparison_report && entry.source !== 'consultation') {
+  const helperRecovery = require('./helper-recovery.js');
+  helperRecovery.accepted(thread, target, entry, at);
+  if (!alreadySent && !helperRecovery.privateEntry(entry) && !entry.private_comparison_report && entry.source !== 'consultation') {
     thread.sent ||= [];
     const payloadText = submitted ?? entry._lead_input?.text ?? entry.text;
     const visibleText = stripStyleTrailer(payloadText);
@@ -854,6 +863,7 @@ function clearEntryReservation(entry, { preservePriority = false, lead = null } 
 async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   if (require('./typing-transfers.js').active(hub, thread.id, target?.name)) return { changed: false, unresolved: true };
   if (!target || (target.role !== 'lead' && target.transport !== 'native')) return { changed: false, unresolved: false };
+  const helperRecovery = require('./helper-recovery.js');
   const queue = sessionQueue(thread, target);
   let changed = false;
   let unresolved = false;
@@ -976,6 +986,11 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       if (transfers.hold(thread, target, entry)) { changed = true; i--; }
       continue;
     }
+    if (helperRecovery.refusedReceipt(thread, target, entry, lookup)) {
+      changed = true;
+      i--;
+      continue;
+    }
     const disp = lookup?.disposition;
     const initializing = entry.source === 'initialize' && entry.submit_id === target.init_gate?.submit_id;
     if (disp === 'accepted') {
@@ -986,9 +1001,9 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       let followEndAccepted = false;
       let completionReason = null;
       if (lookup.completion && helpers.applyCompletion) {
-        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null);
+        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null, entry.id, entry.source || null);
         completionApplied = true;
-        followEndAccepted = applied?.accepted_turn_end === true;
+        followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
         completionReason = applied?.follow_end_reason || null;
       }
       await settleAcceptedEntry(hub, thread, target, entry, {
@@ -1023,6 +1038,11 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
         unresolved = true;
         break;
       }
+      if (helperRecovery.refusedReceipt(thread, target, entry, finalized)) {
+        changed = true;
+        i--;
+        continue;
+      }
       const finalDisp = finalized?.disposition;
       if (finalDisp === 'unsent') {
         if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
@@ -1048,9 +1068,9 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
         let followEndAccepted = false;
         let completionReason = null;
         if (finalized.completion && helpers.applyCompletion) {
-          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null);
+          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null, entry.id, entry.source || null);
           completionApplied = true;
-          followEndAccepted = applied?.accepted_turn_end === true;
+          followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
           completionReason = applied?.follow_end_reason || null;
         }
         await settleAcceptedEntry(hub, thread, target, entry, {
@@ -1721,6 +1741,7 @@ function adoptNativeLaunch(session, started) {
   if (started.transport !== 'native' || started.native_runtime?.version !== 1) return;
   const { session_instance, pane_generation } = started;
   Object.assign(session, { transport: 'native', native_runtime: started.native_runtime, session_instance, pane_generation });
+  if (started.round_capable) session.round_capable = true;
   if (started.codex_thread_id) session.codex_thread_id = started.codex_thread_id;
   const scope = { session: session.name, session_instance, pane_generation };
   session._lead_input_enrollment = { ...scope, state: 'committed', id: session_instance, protocol: 1, account: session.account };

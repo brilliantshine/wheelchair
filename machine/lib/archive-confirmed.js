@@ -115,7 +115,8 @@ class ArchiveConfirmed {
       && entry.name.startsWith(`wc-${id}-`) && /^[A-Za-z0-9._-]{1,128}$/.test(entry.restart_attempt), 'cancel_attempts');
     const sudo = list(input.sudo_requests, entry => entry && typeof entry.request_id === 'string' && SUDO_ID.test(entry.request_id)
       && (entry.card_id === undefined || typeof entry.card_id === 'string') && (entry.session === undefined || typeof entry.session === 'string'), 'sudo_requests');
-    return { id, operation, incarnation, step, keep, asides, attempts, sudo };
+    const settledSudo = [...new Set(list(input.settled_sudo_requests, entry => typeof entry === 'string' && SUDO_ID.test(entry), 'settled_sudo_requests'))];
+    return { id, operation, incarnation, step, keep, asides, attempts, sudo, settledSudo };
   }
 
   // What a stop has to account for. The preserve step may add custody (kept files) but never
@@ -143,7 +144,7 @@ class ArchiveConfirmed {
       record = {
         thread_id: id, operation_id: req.operation, incarnation: req.incarnation, revision: 0, fenced_at: new Date().toISOString(),
         legacy_drained: false, stopped: false, complete: false, released: false, pending: [item('fence_installed', 'Stopping sessions')], attention: [],
-        stopped_sessions: [], kept_files: [], worktrees: [], keep: [], aside_turn_ids: [], cancel_attempts: [], sudo_requests: [], stop_scope: null, holds: [],
+        stopped_sessions: [], kept_files: [], worktrees: [], keep: [], aside_turn_ids: [], cancel_attempts: [], sudo_requests: [], settled_sudo: [], stop_scope: null, holds: [],
         manifest: { uploads: {}, worktrees: {}, transcripts: {}, sudo: {}, asides: {}, commands: {}, legacy: [] },
       };
       this.records.set(id, record);
@@ -151,12 +152,13 @@ class ArchiveConfirmed {
     }
     // A finished operation answers with its terminal receipt, whatever a replay adds.
     if (record.complete && !created) { await this.persist(); return this.receipt(record); }
-    const before = JSON.stringify([record.keep, record.aside_turn_ids, record.cancel_attempts, record.sudo_requests, record.released]);
+    const before = JSON.stringify([record.keep, record.aside_turn_ids, record.cancel_attempts, record.sudo_requests, record.settled_sudo || [], record.released]);
     const scope = this.scopeOf(record);
     record.keep = [...new Set([...record.keep, ...req.keep])];
     record.aside_turn_ids = [...new Set([...record.aside_turn_ids, ...req.asides])];
     for (const attempt of req.attempts) if (!record.cancel_attempts.some(old => old.name === attempt.name && old.restart_attempt === attempt.restart_attempt)) record.cancel_attempts.push(attempt);
     for (const entry of req.sudo) if (!record.sudo_requests.some(old => old.request_id === entry.request_id)) record.sudo_requests.push(entry);
+    record.settled_sudo = [...new Set([...(record.settled_sudo || []), ...req.settledSudo])];
     const widened = this.scopeOf(record) !== scope;
     // New protective scope means the stop has not seen everything yet: its evidence is stale.
     if (widened) Object.assign(record, { stopped: false, stop_scope: null });
@@ -171,7 +173,7 @@ class ArchiveConfirmed {
         else record.released = true;
       }
     }
-    if (created || widened || before !== JSON.stringify([record.keep, record.aside_turn_ids, record.cancel_attempts, record.sudo_requests, record.released])) record.revision += 1;
+    if (created || widened || before !== JSON.stringify([record.keep, record.aside_turn_ids, record.cancel_attempts, record.sudo_requests, record.settled_sudo || [], record.released])) record.revision += 1;
     await this.persist();
     for (const upload of this.service.uploadRequests.get(id) || []) upload.destroy();
     if (refused) { this.advance(id).catch(error => this.service.log(error)); throw refuse(409, refused, { stale: true }); }
@@ -385,13 +387,19 @@ class ArchiveConfirmed {
     const spooled = await this.spoolSudoLinks(id);
     const known = new Set([...hub.keys(), ...[...spooled].filter(([, link]) => link.thread_id === id).map(([requestId]) => requestId)]);
     const ids = new Set([...Object.entries(sudo.entries).filter(([, entry]) => entry.thread_id === id).map(([requestId]) => requestId), ...known]);
+    const settled = new Set(record.settled_sudo || []);
     const hold = (code, message, requestId, list = attention) => { list.push(item(code, message, requestId)); holds.push(requestId); };
     for (const requestId of ids) {
       const entry = sudo.entries[requestId];
       const named = hub.get(requestId);
       const link = spooled.get(requestId);
       if (link && link.thread_id !== id) { hold('sudo_request_occupied', 'A helper request is linked to another thread by its saved card, so it was left alone', requestId); continue; }
-      if (!entry) { record.manifest.sudo[requestId] = 'unknown'; hold('sudo_request_unknown', 'A helper request could not be matched to this machine, so cleanup stays in custody', requestId); continue; }
+      if (!entry) {
+        if (settled.has(requestId)) { record.manifest.sudo[requestId] = 'settled'; continue; }
+        record.manifest.sudo[requestId] = 'unknown';
+        hold('sudo_request_unknown', 'A helper request could not be matched to this machine, so cleanup stays in custody', requestId);
+        continue;
+      }
       if (entry.thread_id && entry.thread_id !== id) { hold('sudo_request_occupied', 'A helper request belongs to another thread, so it was left alone', requestId); continue; }
       if (!entry.thread_id) {
         const owner = Boolean(link) || (named?.session ? named.session.startsWith(`wc-${id}-`) : Boolean(named));
@@ -504,8 +512,8 @@ class ArchiveConfirmed {
       if (entry.code === 'preserve_not_ready') { if (!pending.some(old => old.code === 'preserve_not_ready')) pending.push(item('preserve_not_ready', entry.reason, entry.worktree)); }
       else attention.push(item(entry.code || 'worktree_kept', entry.reason, entry.worktree));
     }
-    await service.win.archiveFinish(id).catch(error => service.log(error));
-    for (const failed of service.win.archiveFailed(id)) attention.push(item('windows_reconcile_failed', 'A Windows copy could not be reconciled; both the copy and the checkout are kept', failed.copy));
+    await service.win.archiveFinish(id, outcome.kept).catch(error => service.log(error));
+    for (const failed of service.win.archiveFailed(id)) attention.push(item(failed.retire ? 'unity_open' : 'windows_reconcile_failed', failed.reason || 'A Windows copy could not be reconciled; both the copy and the checkout are kept', failed.copy));
 
     // Forget only what is settled: verified transcript, no kept checkout, no unconfirmed input.
     const keptWorktrees = new Set(outcome.kept.map(entry => path.resolve(entry.worktree)));
@@ -541,7 +549,7 @@ class ArchiveConfirmed {
     const service = this.service;
     const resolved = path.resolve(worktree);
     const failed = service.win.archiveFailed(record.thread_id).find(entry => path.resolve(entry.worktree) === resolved);
-    if (failed) return { code: 'windows_reconcile_failed', reason: 'Windows reconciliation failed; checkout kept with its Windows copy' };
+    if (failed && !failed.retire) return { code: 'windows_reconcile_failed', reason: 'Windows reconciliation failed; checkout kept with its Windows copy' };
     const lock = ['index.lock', 'HEAD.lock'].map(name => service.gitPath(worktree, name)).find(file => file && fs.existsSync(file));
     if (lock) return { code: 'git_writer_active', reason: `a Git writer left ${path.basename(lock)} in the checkout` };
     const owner = sessions.find(session => (session.repos ? Object.values(session.repos).some(member => path.resolve(member.worktree) === resolved) : session.worktree && path.resolve(session.worktree) === resolved));

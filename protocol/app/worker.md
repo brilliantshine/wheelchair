@@ -44,8 +44,20 @@ For any request to make or change a tool, read `protocol/tools.md`.
 - **Stay inside the ownership boundary.** Change only the files and directories the brief
   names. A change outside it is a defect even if it is correct; if you need one, ask
   (below).
+- Follow the cause and shortcut rules in your brief and put each new rule in its named
+  owner. When the cause of a problem or the right home for a rule is outside your ownership
+  boundary, ask naming it; never patch around it inside your files.
 - **Do what the brief says, not more.** Do not reorganise, rename or "improve" code the
   brief did not mention.
+- **Test at the lightest layer and extend existing test files.** Prefer fast unit tests over
+  integration tests and both over browser/E2E tests unless rendering, DOM/input, or end-to-end
+  wiring is what needs proof. Put new tests in the owning module's existing test file in your
+  ownership boundary instead of creating per-round, per-gap, or per-fix files or duplicating
+  harness boilerplate. When the change adds a fallible allocation, raises a payload limit, or adds concurrency over a stream, pipe or socket, follow `<root>/protocol/testing.md`, Coverage for risky changes.
+- **Keep tests fast and deterministic.** Reuse resettable servers and fixtures where
+  available, avoid duplicating identical logic across viewports or browsers, and use
+  injectable clocks, short test timeouts, or fast condition polling instead of fixed
+  multi-second sleeps or leftover debug captures.
 - **Run the validation commands yourself** and keep their output. Your report pastes it.
   A claim without output behind it is not accepted.
 - **Never run the full run.** In a project whose root `AGENTS.md` has a `Test picker and full run`
@@ -60,7 +72,9 @@ For any request to make or change a tool, read `protocol/tools.md`.
 
 When the task changes something visible in a desktop app or game, look at it on your own invisible screen. Launch it with `node <root>/viewer/app/wc.js screen run -- <command> [args...]`, never by setting `DISPLAY` yourself (an app you start yourself is not cleaned up, and in a Codex session it dies when your command ends). Pass environment changes with `--env KEY=VALUE`, or launch `sh -c '<setup>; exec <app>'`. Look with `wc.js screen shot` and open the PNG path it prints with your image-reading tool; drive the app with `click`, `type` and `key`, list its windows with `windows`, and run `wc.js screen stop` when you are done. Point the app at temporary data, never the user's live data, and give each launch its own profile or data directory (for example Chromium's `--user-data-dir`) so it cannot hand off to another agent's copy of the same app. For visible work, put a screenshot path in your report; if capture fails, say why, but do not block the task. If the command says tools are missing on this machine, report that to the lead; do not work around it.
 
-On a WSL machine, use `node <root>/viewer/app/wc.js win <op>` to run or look at things on Windows. Your Windows copy is synced with git around each command; after editing files, run `win sync` before asking a Windows-side tool to look at them. A sync can report conflicts: text files then contain git conflict markers to resolve; binary files and files deleted on one side or renamed keep your version. The Windows side is in the ref named by the result: use `git show <ref>:<path>` to recover a file when it exists there, and `git ls-tree -r <ref>` to see what it had if a path was renamed or deleted. If a Windows-side tool failed at session start, check `win info` for `ready` and say so in your report. Windows apps appear on the user's desktop: never leave them running or try to type into them; use `win stop` when done. For Unity tests, run `win run -- <Unity.exe path> -batchmode -runTests -projectPath <copy> -testResults <copy>\Logs\wheelchair-results.xml` with no Editor open on that copy (Unity refuses a second instance). `Logs/` is ignored in Unity projects, so read results through `copy_linux` from `win info`, not the worktree. The first Unity open in a thread imports the whole project and can outlast the run limit; use `win start` and poll `win status` for it. Before reporting your task done, run `win sync` and commit what it brought back so the merge carries every Windows-side change.
+On a WSL machine, use `node <root>/viewer/app/wc.js win <op>` to run or look at things on Windows. Your Windows copy is synced with git around each command; after editing files, run `win sync` before asking a Windows-side tool to look at them. A sync can report conflicts: text files then contain git conflict markers to resolve; binary files and files deleted on one side or renamed keep your version. The Windows side is in the ref named by the result: use `git show <ref>:<path>` to recover a file when it exists there, and `git ls-tree -r <ref>` to see what it had if a path was renamed or deleted. If a Windows-side tool failed at session start, check `win info` for `ready` and say so in your report. Windows apps appear on the user's desktop: never try to type into them; use `win stop` when done and never leave them running, except Unity editors follow the injected Unity instructions. Before reporting your task done, run `win sync` and commit what it brought back so the merge carries every Windows-side change.
+
+For a Unity project's own separate Windows copy, after committing and checking your edits and before your final report, run `node <root>/viewer/app/wc.js win editor --prepare-merge`. On `ready`, put the returned thread, copy, branch and HEAD in your result summary and report. On `dirty`, inspect the changes, commit in-scope edits, rerun affected checks and prepare again; escalate unexpected edits. On `needs-owner-close`, send your starter a `message` with `asks: true`, your session name and the reason, asking them to close it; once told it exited, run `--prepare-merge` again yourself. On `blocked`, report the reason and do not report the task done.
 
 Store-packaged apps such as Windows 11's Notepad, Calculator and Paint hand their windows to processes Windows starts outside the bridge, so `windows`, `shot` and `stop` cannot reach them; use classic desktop programs.
 
@@ -102,6 +116,7 @@ lead" or no template, the rule stands as written above.
 1. Write your report to `docs/plans/<slug>/reports/<task>.md` (the slug and task id are
    in your brief), containing:
    - what you changed, by file;
+   - for remediation, a **Cause** section with the cause note;
    - each validation command with its pasted output;
    - anything you could not do and why;
    - a section titled **Choices**: each decision you made that the brief did not settle,

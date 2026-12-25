@@ -9,6 +9,7 @@ module.exports = {
   "singleAccount": true,
   "readOnlyHelper": false,
   "nativeAcp": true,
+  "nativeRefusalRecovery": true,
   "capabilities": {
     "runtimeCompact": true,
     "usageProbe": true,
@@ -25,6 +26,7 @@ module.exports = {
     "steps": false
   },
   "install": {
+    "managedPrefix": "~/.local/bin",
     "lookup": "path",
     "command": "t=$(mktemp) && curl -fsSL https://antigravity.google/cli/install.sh -o \"$t\" && bash \"$t\"; r=$?; rm -f \"$t\"; exit $r",
     "binary": "agy",

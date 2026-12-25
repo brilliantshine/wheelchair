@@ -147,7 +147,7 @@ async function projectAdmitted(hub, thread) {
 }
 
 async function assessApproval(hub, thread) {
-  const approval = thread.pinned?.approval || (thread.cards || []).findLast(card => card.kind === 'approval');
+  const approval = (!thread.round && thread.pinned?.approval) || require('./rounds.js').currentCards(thread).findLast(card => card.kind === 'approval');
   if (!approval) return {};
   const remote = require('./remote-plan.js');
   let status;
@@ -159,7 +159,7 @@ async function assessApproval(hub, thread) {
     status = await require('./views.js').readStatus({ ...thread, last_status: undefined });
   }
   const after = Date.parse(approval.answered_at || approval.created_at || approval.at);
-  const buildOwner = approval.answered_action === 'start-building' && (thread.sessions || []).some(session =>
+  const buildOwner = approval.answered_action === 'start-building' && require('./rounds.js').currentSessions(thread).some(session =>
     session.role === 'sub-lead' && session.purpose !== 'planning' && session.started_by === approval.session && session.ready
     && Date.parse(session.created_at) >= after);
   return { approval_card: approval, plan_status: status, build_owner: buildOwner };
@@ -168,7 +168,7 @@ async function assessApproval(hub, thread) {
 function planStatus(hub, thread) {
   return hub.client.handoff(thread.machine, {
     action: 'status', thread_id: thread.id, project: primaryRepo(thread).path,
-    worktree: primaryRepo(thread).worktree, slug: thread.slug,
+    worktree: primaryRepo(thread).worktree, slug: thread.slug, ...require('./branch-name.js').branchField(thread),
   }).catch(() => null);
 }
 
@@ -192,6 +192,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   const limit = ownedLimit(thread, lead);
   if (!limit && !policy.usageTrigger({ ...reading, provider: lead.provider }, settings).trigger) return false;
 
+  if (!await require('./branch-name.js').settleForAutomatic(hub, thread)) return false;
   const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
   if (lead.transport === 'native') {
     if (lead.native_runtime?.version !== 1 || machineStatus?.native_restart_protocol !== 1) return false;
@@ -375,10 +376,10 @@ function accountSnapshot(accounts, id) {
 
 function childrenContext(thread) {
   const reports = new Map();
-  for (const card of thread.cards || []) {
+  for (const card of require('./rounds.js').currentCards(thread)) {
     if (card.kind === 'result' && card.summary) reports.set(card.session, card.summary);
   }
-  return thread.sessions.filter(session => session.live && session.role !== 'lead').map(session => ({
+  return require('./rounds.js').currentSessions(thread).filter(session => session.live).map(session => ({
     name: session.name, role: session.role, title: session.title || session.brief_title || session.role,
     started_by: session.started_by, status: session.finished ? 'finished' : session.status,
     result_summary: reports.get(session.name) || null,
@@ -536,9 +537,9 @@ async function promote(hub, threadId, attemptId) {
   });
 }
 
-function recoverInitialization(lead, reason) {
+function recoverInitialization(lead, reason, { detail = false } = {}) {
   if (lead.init_gate?.state !== 'pending') return false;
-  Object.assign(lead.init_gate, { state: 'recovering', failure: reason });
+  Object.assign(lead.init_gate, { state: 'recovering', failure: reason, ...(detail ? { failure_detail: reason } : {}) });
   return true;
 }
 
@@ -565,6 +566,9 @@ function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, recei
   if (!ownsTurn) return;
   if (payload.interrupted || payload.quota_interrupted || payload.submission?.state === 'aborted'
       || payload.type === 'turn-failed' || payload.type === 'limit-hit') {
+    if (payload.type === 'turn-failed' && payload.native_refusal && typeof payload.error === 'string' && payload.error.trim()) {
+      return recoverInitialization(lead, payload.error.trim(), { detail: true });
+    }
     return recoverInitialization(lead, 'initialization did not complete');
   }
   if (!['turn-ended', 'turn_ended', 'turn ended'].includes(payload.type)) return;
@@ -669,6 +673,7 @@ async function confirmPromotedExit(hub, thread, lead) {
 
 async function recordPromotedExit(hub, thread, lead) {
   if (lead.name !== thread.active_lead || lead.init_gate?.stop_decision) return false;
+  if (!gateClosed(lead) && !await require('./branch-name.js').settleForAutomatic(hub, thread)) return false;
   const op = promotedAttempt(thread, lead.restart_attempt);
   recoverInitialization(lead, 'initialization pane exited');
   if (lead.name === op?.candidate) {
@@ -679,7 +684,7 @@ async function recordPromotedExit(hub, thread, lead) {
     // user decide whether to retry its failed initialization.
     return true;
   } else if (lead.init_gate) {
-    await requestGatedRestart(hub, thread, lead, { automatic: true });
+    if (!await requestGatedRestart(hub, thread, lead, { automatic: true })) return false;
   } else {
     return false;
   }
@@ -794,7 +799,7 @@ async function abort(hub, thread, op) {
   });
 }
 
-async function withRestartAdmission(hub, threadId, operation, canCancel = () => true) {
+async function withRestartAdmission(hub, threadId, operation, canCancel = () => true, beforeCancel = async () => {}) {
   if (!restarting.has(hub)) restarting.set(hub, new Set());
   const active = restarting.get(hub);
   let cancellation;
@@ -802,6 +807,7 @@ async function withRestartAdmission(hub, threadId, operation, canCancel = () => 
     const result = await hub.withCoordinatedThread(threadId, async () => {
       const thread = await hub.thread(threadId);
       if (!pending(thread) || !canCancel(thread)) return operation();
+      await beforeCancel(thread);
       const op = thread._succession;
       if (active.has(threadId) || op.cancel_for === 'archive' || (op.decision && op.decision !== 'aborted')) {
         throw appError(409, 'Lead succession is settling');
@@ -1057,9 +1063,12 @@ function syncRecoveryNotice(thread) {
     unread: 'The lead did not read the handoff file.',
   };
   const detail = recoverySentences[gate.failure];
+  const body = gate.failure_detail
+    ? `${gate.failure_detail}. Queued work is held until the lead finishes starting.`
+    : `Queued work is held until the lead finishes starting.${detail ? ` ${detail}` : ''}`;
   const card = addCard(thread, {
     kind: 'needs', reason: 'initialization_recovery', title: 'The new lead could not finish starting',
-    body: `Queued work is held until the lead finishes starting.${detail ? ` ${detail}` : ''}`,
+    body,
     init_submit_id: gate.submit_id,
   }, { system: true, session: lead.name });
   gate.notice_id = card.id;
@@ -1083,6 +1092,10 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     throw appError(409, 'Thread is archiving or archived');
   }
   require('./handoff.js').refuseFrozen(hub, thread);
+  const names = require('./branch-name.js');
+  if (automatic) {
+    if (!await names.settleForAutomatic(hub, thread)) return null;
+  } else await names.requireSettled(hub, thread);
   // Resolved before the stop is saved: a refusal leaves the source lead running.
   const quotaPool = await gatedQuotaPool(hub, thread, lead, { check: !automatic, requestedPool });
   const native = lead.transport === 'native';

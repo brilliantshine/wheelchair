@@ -27,8 +27,11 @@ function aliases(repos, revision) {
 function assigned(config) {
   const check = config.check;
   const role = config.role === 'worker' ? !!check?.branch : config.role === 'verifier' && !check?.branch;
+  const bound = config.role === 'verifier'
+    ? (!!config.buildBinding || (config.buildBinding === undefined && config.standaloneVerifier === true))
+    : !!config.buildBinding;
   return role && config.agentTools === 'sandbox-' + config.role
-    && !!config.roleFile && !!config.buildBinding && config.sandbox === 'read-only'
+    && !!config.roleFile && bound && config.sandbox === 'read-only'
     && enabled(check?.binary) && !!check.root
     && (config.buildRepos === undefined ? valid(check.revision) : !!aliases(config.buildRepos, check.revision));
 }
@@ -70,6 +73,7 @@ async function prepare(session, project, binary) {
     throw Error('isolated verification unavailable');
   const root = await realpath(session.worktree);
   const worker = session.role === 'worker';
+  const standaloneVerifier = session.role === 'verifier' && !session.comparison_build && !session.comparison_report;
   const check = { binary, root, revision: session.comparison_report?.revision };
   if (worker) {
     if (!session.branch) throw Error('worker branch unavailable');
@@ -91,11 +95,11 @@ async function prepare(session, project, binary) {
           || session.repos[alias].path !== source) throw Error('invalid verification member');
       heads[alias] = await head(session.repos[alias].worktree, source);
     }
-    if (worker) check.revision = heads;
+    if (worker || standaloneVerifier) check.revision = heads;
     if (!aliases(repos.map(r => r.alias), check.revision)) throw Error('invalid verification revisions');
   } else {
     const current = await head(root, project);
-    if (worker) check.revision = current;
+    if (worker || standaloneVerifier) check.revision = current;
     if (!valid(check.revision)) throw Error('invalid verification revision');
   }
   await validate(check, session.worktree);

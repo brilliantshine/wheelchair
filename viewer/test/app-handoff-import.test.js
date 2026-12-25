@@ -542,3 +542,64 @@ test('a reimport onto an archived thread writes nothing unless the machine answe
     assert.equal(saved.archived, true); assert.equal(saved.handoff_op, undefined); assert.deepEqual(saved._archive_operation, ARCHIVE); assert.equal(saved._archive_incarnation, 'inc-1'); assert.deepEqual(saved.archived_queue, queued); assert.equal(f.restarts, 0);
   }
 });
+
+test('named import sends and saves the branch and refuses a different local branch', async () => {
+  const named = { ...file, branch: `wc/readable/${file.thread.id}` };
+  const f = await operationFixture();
+  await importHandoff(f.hub, Buffer.from(JSON.stringify(named)), 'hub', '/project');
+  assert.equal((await f.hub.thread(file.thread.id)).branch, named.branch);
+  for (const action of ['inspect', 'known', 'claim-push', 'set-branch']) {
+    const calls = f.calls.filter(c => c.action === action);
+    assert.ok(calls.length, action);
+    assert.ok(calls.every(c => c.branch === named.branch), action);
+  }
+  const g = fixture({ id: file.thread.id, machine: 'hub', project: '/project' }, { relation: 'ahead' });
+  await assert.rejects(importHandoff(g.hub, Buffer.from(JSON.stringify(named)), 'hub', '/project'), /file branch does not match/);
+  assert.equal(g.calls.length, 0);
+});
+
+test('advancing a round two handoff carries its Done only in that round', async () => {
+  const handoff = require('../app/handoff.js');
+  const rounds = require('../app/rounds.js');
+  const original = require('./helpers/finished-round.js').finishedRound({ imported: true });
+  Object.assign(original, { id: file.thread.id, machine: 'hub', project: '/project', slug: 'second', branch: file.branch, sessions: [], queues: {}, pinned: {} });
+  delete original.gallery;
+  original.cards = original.cards.filter(c => !c.mockups && c.kind !== 'artifact');
+  const receiver = structuredClone(original);
+  const pr = 'https://github.com/a/b/pull/2';
+  original.cards.push({ id: 'done-2', kind: 'done', title: 'Round two done', pr_url: pr, at: '2026-01-03T00:00:00Z' });
+  const exported = handoff.buildHandoffFile(original, { head: file.head, repository: file.repository, stage: handoff.stageFor(original, { plan_status: 'done' }), pr_url: handoff.donePr(original) });
+  const f = await operationFixture({ inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'done', relation: 'ahead', worktree_exists: false } });
+  await f.hub.save(receiver);
+  assert.equal((await importHandoff(f.hub, Buffer.from(JSON.stringify(exported)), 'hub', '/project')).outcome, 'advanced');
+  const saved = await f.hub.thread(file.thread.id);
+  assert.equal(saved.imported.round, 2);
+  assert.equal(rounds.imported(saved).stage, 'done');
+  assert.equal(handoff.donePr(saved), pr);
+  assert.equal(handoff.stageFor(saved, { plan_status: 'done' }), 'done');
+  const status = require('../app/status.js');
+  assert.equal(status.doneBoundary(saved).pr_url, pr);
+  assert.equal(status.resolveThreadStatus(saved, 'done').key, 'done');
+  saved.cards.push({ id: 'merged-2', kind: 'merged', pr_url: pr, system: true });
+  saved.round = { n: 3, card: 'round-3', started_at: '2027-01-01T00:00:00Z' };
+  saved.cards.push({ id: 'round-3', kind: 'round' });
+  assert.equal(rounds.imported(saved), null);
+  assert.equal(handoff.donePr(saved), null);
+  assert.equal(status.doneBoundary(saved), null);
+  assert.notEqual(status.resolveThreadStatus(saved, null).key, 'done');
+});
+
+
+test('import records its landing round and legacy imports mean round one', async () => {
+  const rounds = require('../app/rounds.js');
+  const legacy = { imported: { stage: 'approved' } };
+  assert.equal(rounds.imported(legacy), legacy.imported);
+  for (const round of [1, 2]) {
+    const f = await operationFixture({ inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', relation: 'ahead', worktree_exists: false } });
+    const thread = { id: file.thread.id, machine: 'hub', project: '/project', slug: 'title', branch: file.branch, sessions: [], cards: [], queues: {}, pinned: {} };
+    if (round === 2) { thread.round = { n: 2, card: 'round-2', started_at: '2026-01-02T00:00:00Z' }; thread.cards.push({ id: 'round-2', kind: 'round' }); }
+    await f.hub.save(thread);
+    assert.equal((await importHandoff(f.hub, bytes(), 'hub', '/project')).outcome, 'advanced');
+    assert.equal((await f.hub.thread(file.thread.id)).imported.round, round);
+  }
+});

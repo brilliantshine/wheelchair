@@ -1,4 +1,5 @@
 'use strict';
+const workRounds = require('./rounds.js');
 
 // Private operations: invoke under the thread lock and save each mutation before
 // dispatch or acknowledgement. Machine replies are authenticated by the adapter.
@@ -14,7 +15,7 @@ const fence = session => ({ session_instance: session.session_instance ?? null, 
 
 function owner(thread, caller) {
   rounds.authorize(thread, caller);
-  const active = thread.sessions.filter(s => s.role === 'sub-lead' && s.live && !s.planning && !s.post_verify_card && s.local_run_id === thread.local_run_id && equal(s.comparison_build, thread.comparison_build));
+  const active = workRounds.currentSessions(thread).filter(s => s.role === 'sub-lead' && s.live && !s.planning && !s.post_verify_card && s.local_run_id === thread.local_run_id && equal(s.comparison_build, thread.comparison_build));
   if (active.length !== 1 || active[0] !== caller || !text(caller.name) || !text(caller.attempt_id) || !text(thread.id) || !text(thread.machine) || (caller.machine && caller.machine !== thread.machine)) fail();
 }
 function exact(thread, caller, binding, { historicalOnly = true } = {}) {
@@ -24,7 +25,7 @@ function exact(thread, caller, binding, { historicalOnly = true } = {}) {
   const round = matchingRounds[0];
   const slots = round?.slots?.filter(s => s.slot === binding.slot) || [];
   const slot = slots[0], child = slot?.children?.at(-1);
-  const sessions = thread.sessions.filter(s => s.name === binding.reporter && s.attempt_id === binding.attempt_id);
+  const sessions = workRounds.currentSessions(thread).filter(s => s.name === binding.reporter && s.attempt_id === binding.attempt_id);
   const session = sessions[0];
   if (matchingRounds.length !== 1 || slots.length !== 1 || sessions.length !== 1 || !equal(round.build, thread.comparison_build) || round.local_run_id !== thread.local_run_id || slot.omission || !child || !session || child.name !== session.name || child.attempt_id !== session.attempt_id || child.started_by !== session.started_by || child.started_by !== round.starter || child.machine !== thread.machine || (session.machine && session.machine !== thread.machine) || child.replaces !== session.comparison_report?.replaces || !equal(child.revision, round.revision)) fail();
   const historical = workflow.historical(thread, round);
@@ -67,6 +68,8 @@ function apply(thread, caller, binding, action, token, response) {
       if (historical) {
         const entry = workflow.selectVerifier(thread, session, thread.machine, { event_id: response.event_id, report_text: response.text });
         session.finished = true;
+        session._finished_at = new Date().toISOString();
+        delete session._working_after_finish;
         session.owes_reply = false;
         if (work) { work.state = 'settled'; delete work.reason; }
         saved.reconcile = { state: 'found' };
@@ -127,7 +130,7 @@ function list(thread, caller) {
     for (const slot of round.slots || []) {
       const child = slot.children?.at(-1);
       if (!child || slot.omission) continue;
-      const session = thread.sessions.find(s => s.name === child.name && s.attempt_id === child.attempt_id);
+      const session = workRounds.currentSessions(thread).find(s => s.name === child.name && s.attempt_id === child.attempt_id);
       if (!session) fail();
       const binding = results.binding(thread, session);
       if (!historical && !slot._report_recovery?.some(item => equal(item.binding, binding)) && !(thread._report_lookup_work || []).some(item => equal(item.binding, binding) && item.state !== 'settled')) continue;
@@ -162,7 +165,7 @@ function requestBinding(thread, caller, input, options) {
   const slot = round?.slots?.find(item => item.slot === input.verification_slot);
   const reporter = slot?.children?.at(-1);
   if (!reporter || reporter.attempt_id !== input.attempt) fail();
-  const session = thread.sessions.find(item => item.name === reporter.name && item.attempt_id === reporter.attempt_id);
+  const session = workRounds.currentSessions(thread).find(item => item.name === reporter.name && item.attempt_id === reporter.attempt_id);
   if (!session) fail();
   const binding = results.binding(thread, session);
   exact(thread, caller, binding, options);
@@ -170,14 +173,14 @@ function requestBinding(thread, caller, input, options) {
 }
 
 function readRequest(thread, input) {
-  const caller = thread.sessions.find(item => item.name === input.calling_session);
+  const caller = workRounds.currentSessions(thread).find(item => item.name === input.calling_session);
   return read(thread, caller, requestBinding(thread, caller, input), input.result);
 }
 
 async function reconcileRequest(hub, id, input) {
   const underLock = fn => hub.withCoordinatedThread(id, async () => {
     const thread = await hub.thread(id);
-    const caller = thread.sessions.find(item => item.name === input.calling_session);
+    const caller = workRounds.currentSessions(thread).find(item => item.name === input.calling_session);
     const binding = requestBinding(thread, caller, input, { historicalOnly: false });
     return fn(thread, caller, binding);
   });

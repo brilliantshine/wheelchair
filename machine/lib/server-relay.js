@@ -3,12 +3,16 @@ const { LINE_LIMIT, createLineChecker } = require('./server-lines');
 const { redactCapture } = require('./key-redact');
 const { escapeLike } = require('./key-spell');
 
-function relay({ child, name, values, kill, stdin, stdout, stderr, observe = () => {}, exit = code => process.exit(code) }) {
+function relay({ child, name, values, kill, stdin, stdout, stderr, observe = () => {}, exit = code => process.exit(code),
+  hardLimitMs = Number(process.env.WHEELCHAIR_RELAY_HARD_LIMIT_MS) || 60000,
+  postExitMs = Number(process.env.WHEELCHAIR_RELAY_POST_EXIT_MS) || 2000,
+  stopGraceMs = Number(process.env.WHEELCHAIR_RELAY_STOP_GRACE_MS) || 5000,
+  goneGraceMs = Number(process.env.WHEELCHAIR_RELAY_GONE_GRACE_MS) || 2000 }) {
   const checker = createLineChecker({ name, values });
   let done = false, inputEnded = false, inputGone = false, partial = false, blockedIn = false, injections = [];
   let outGone = false, errGone = false, outBlocked = false, errBlocked = false;
   let outEnded = false, errEnded = false, exited = false, exitCode = 1, hardTimer, stopTimer, postTimer, goneTimer;
-  let stopLeft = 5000, postLeft = 2000, stopAt, postAt, stopped = false, outWrites = 0, errWrites = 0;
+  let stopLeft = stopGraceMs, postLeft = postExitMs, stopAt, postAt, stopped = false, outWrites = 0, errWrites = 0;
   let chunks = [], length = 0, oversized = false, pendingOut = null;
   let errBuffer = Buffer.alloc(0), errCut = false, pendingErr = null;
   const finish = code => { if (done) return; done = true; clearTimeout(hardTimer); clearTimeout(stopTimer); clearTimeout(postTimer); clearTimeout(goneTimer); kill(); exit(code); };
@@ -83,7 +87,7 @@ function relay({ child, name, values, kill, stdin, stdout, stderr, observe = () 
   stdout.on('drain', () => { outBlocked = false; if (pendingOut) { const b = pendingOut; pendingOut = null; consumeOut(b); } if (!outBlocked && !outEnded) child.stdout.resume(); timerResume(); check(); });
   stderr.on('drain', () => { errBlocked = false; consumeErr(Buffer.alloc(0), errEnded); if (!errBlocked && !errEnded) child.stderr.resume(); check(); });
   function destinationGone(which) {
-    if (which === 'out') { if (outGone) return; outGone = true; outBlocked = false; pendingOut = null; child.stdout.resume(); timerResume(); kill(); goneTimer = setTimeout(() => finish(1), 2000); }
+    if (which === 'out') { if (outGone) return; outGone = true; outBlocked = false; pendingOut = null; child.stdout.resume(); timerResume(); kill(); goneTimer = setTimeout(() => finish(1), goneGraceMs); }
     else { if (errGone) return; errGone = true; errBlocked = false; errBuffer = Buffer.alloc(0); child.stderr.resume(); }
     check();
   }
@@ -101,7 +105,7 @@ function relay({ child, name, values, kill, stdin, stdout, stderr, observe = () 
       if (!partial) flushInjections(); pos = end;
     }
   });
-  stdin.on('end', () => { inputEnded = true; partial = false; flushInjections(); if (!inputGone) child.stdin.end(); hardTimer = setTimeout(() => { kill(); finish(1); }, 60000); timerResume(); });
+  stdin.on('end', () => { inputEnded = true; partial = false; flushInjections(); if (!inputGone) child.stdin.end(); hardTimer = setTimeout(() => { kill(); finish(1); }, hardLimitMs); timerResume(); });
   child.on('exit', (code, signal) => { exited = true; exitCode = signal ? 1 : code ?? 1; if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; } timerResume(); check(); });
 }
 module.exports = { relay };

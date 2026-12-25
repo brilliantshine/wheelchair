@@ -3,7 +3,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { itemStates } = require('../app/packages.js');
 const { Hub } = require('../app/hub.js');
-const { api, card, close, setup, thread } = require('./helpers/app.js');
+const { api, card, sharedSetup, thread } = require('./helpers/app.js');
+const { finishedRound } = require('./helpers/finished-round.js');
+const { setup, close } = sharedSetup();
 
 test('roadmap states follow merged prerequisites and archived members', () => {
   const coordinator = { package: { items: [{ id: 'a', title: 'A', scope: 'A scope', needs: [], thread: 'one' }, { id: 'b', title: 'B', scope: 'B scope', needs: ['a'], thread: null }] } };
@@ -212,8 +214,11 @@ test('2 package offers reject ineligible threads', async () => {
   const ctx = await setup();
   try {
     const h = await editor(ctx), t = await thread(ctx), lead = t.sessions[0].name;
-    for (const change of [r => { r.package_of = 'c'; }, r => { r.parent = 'p'; }, r => { r.package = pkg(); }, r => { r.cards.push({ kind: 'approval', answered_action: 'start-building' }); }, r => { r.cards.push({ kind: 'done' }); }]) {
-      await edit(h, t.id, r => { delete r.package_of; delete r.parent; delete r.package; r.cards = []; change(r); });
+    for (const change of [r => { r.package_of = 'c'; }, r => { r.parent = 'p'; }, r => { r.package = pkg(); }, r => { r.cards.push({ kind: 'approval', answered_action: 'start-building' }); }, r => { r.cards.push({ kind: 'done' }); },
+      r => { r.cards.push({ id: 'd', kind: 'done' }, { id: 'round-2', kind: 'round', n: 2 }); r.round = { n: 2, card: 'round-2' }; },
+      // Round 1 shipped on another machine, so its Done is only in the import.
+      r => { const { cards, round, rounds, imported } = finishedRound({ imported: true }); Object.assign(r, { round, rounds, imported, cards: cards.filter(c => !['approval', 'done'].includes(c.kind)) }); }]) {
+      await edit(h, t.id, r => { delete r.package_of; delete r.parent; delete r.package; delete r.round; delete r.rounds; delete r.imported; r.cards = []; change(r); });
       const result = await card(ctx, t.id, lead, { kind: 'offer', summary: 'Parts', package: true });
       assert.equal(result.status, 422); assert.equal(result.body.detail, 'this thread cannot become a package');
     }
@@ -337,7 +342,7 @@ test('12 open creates and starts a linked member with package context', async ()
   const ctx = await setup();
   try {
     const h = await editor(ctx), t = await coordinator(ctx, h, [part('a')]), lead = t.sessions[0].name;
-    await edit(h, t.id, r => { r.title = 'Package title'; });
+    await edit(h, t.id, r => { r.title = 'Package title'; r.slug = 'package-plan'; r.branch = `wc/readable/${r.id}`; });
     const result = await command(ctx, lead, 'open', { item: 'a' }); assert.equal(result.status, 200, JSON.stringify(result.body));
     const parent = await h.thread(t.id), member = await h.thread(result.body.thread);
     assert.equal(parent.package.items[0].thread, member.id);
@@ -345,7 +350,7 @@ test('12 open creates and starts a linked member with package context', async ()
     assert.equal(member.sessions.length, 1); assert.equal(member.sessions[0].role, 'lead');
     const messages = [...(member.sessions[0].queue || []), ...ctx.machine.calls.filter(c => c.path.includes('/input')).map(c => ({ text: JSON.stringify(c.body) }))];
     const text = messages.map(m => m.text).join('\n');
-    for (const fragment of ['[wc:context stub]', 'Package title', 'A', 'Roadmap:', lead]) assert.ok(text.includes(fragment), `${fragment}: ${text}`);
+    for (const fragment of ['[wc:context stub]', 'Package title', 'A', 'Roadmap:', lead, `git show wc/readable/${t.id}:docs/plans/package-plan/`]) assert.ok(text.includes(fragment), `${fragment}: ${text}`);
   } finally { await close(ctx); }
 });
 
@@ -579,19 +584,31 @@ test('handed-off members and coordinators send no member events', async () => {
   assert.equal(member.package_noticed, undefined); assert.equal(c.sessions[0].queue.length, 0);
 });
 
-test('away merge polling records and announces the last part; unknown repository skips gh', async () => {
+test('away merge polling finds both branch forms with one bounded query', async () => {
   const fs = require('node:fs/promises'), path = require('node:path');
   const ctx = await setup(), oldPath = process.env.PATH;
   try {
-    const h = await editor(ctx), t = await coordinator(ctx, h, [part('a', [], 'abc')]);
+    const h = await editor(ctx), ids = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb', 'cccccccccccc'];
+    const t = await coordinator(ctx, h, ids.map((id, n) => part(String(n), [], id)));
     const bin = path.join(ctx.state, 'bin'), marker = path.join(ctx.state, 'called'); await fs.mkdir(bin);
-    await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${marker}'\nprintf '[{"url":"https://github.com/o/r/pull/1"}]'\n`, { mode: 0o755 }); process.env.PATH = `${bin}:${oldPath}`;
+    await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${marker}'\nprintf '[{"url":"wrong","headRefName":"wc/named/dddddddddddd"},{"url":"one","headRefName":"wc/aaaaaaaaaaaa"},{"url":"two","headRefName":"wc/named/bbbbbbbbbbbb"}]'\n`, { mode: 0o755 }); process.env.PATH = `${bin}:${oldPath}`;
     await h.pollMerged(); await assert.rejects(fs.stat(marker));
-    await edit(h, t.id, r => { r.package.repository = 'github.com/o/r'; });
+    await edit(h, t.id, r => { r.package.repository = 'github.com/o/r'; r.package.created_at = '2026-01-02T03:04:05Z'; });
     await h.pollMerged();
-    const saved = await h.thread(t.id); assert.equal(saved.package.items[0].merged_url, 'https://github.com/o/r/pull/1'); assert.ok(saved.package.finished_at);
-    assert.match(saved.sessions[0].queue.map(q => q.text).join('\n'), /A merged/);
-    assert.match(await fs.readFile(marker, 'utf8'), /pr list --repo o\/r --head wc\/abc --state merged --json url/);
+    const saved = await h.thread(t.id);
+    assert.deepEqual(saved.package.items.map(i => i.merged_url || null), ['one', 'two', null]);
+    assert.equal(await fs.readFile(marker, 'utf8'), 'pr list --repo o/r --state merged --search merged:>=2026-01-02 --limit 1000 --json url,headRefName\n');
+    await fs.unlink(marker);
+    await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${marker}'\nprintf '[{"url":"finished","headRefName":"wc/cccccccccccc"}]'\n`, { mode: 0o755 });
+    await h.pollMerged();
+    const finished = await h.thread(t.id);
+    assert.ok(finished.package.finished_at);
+    assert.ok(finished.sessions[0].queue.some(q => q.text.endsWith(' merged')));
+    await fs.unlink(marker);
+    await h.pollMerged(); await assert.rejects(fs.stat(marker));
+    await edit(h, t.id, r => { r.package.items[2].merged_url = null; delete r.package.created_at; r.created_at = '2025-03-04T12:00:00Z'; });
+    await h.pollMerged();
+    assert.equal(await fs.readFile(marker, 'utf8'), 'pr list --repo o/r --state merged --search merged:>=2025-03-04 --limit 1000 --json url,headRefName\n');
   } finally { process.env.PATH = oldPath; await close(ctx); }
 });
 

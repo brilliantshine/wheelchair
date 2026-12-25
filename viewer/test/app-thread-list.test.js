@@ -6,7 +6,8 @@ const test = require('node:test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
-const { api, card, close, setup, thread } = require('./helpers/app.js');
+const { api, card, close: freshClose, setup: freshSetup, sharedSetup, thread } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 
 test('the list view keeps the summary and drops the history', async () => {
   const context = await setup();
@@ -28,7 +29,7 @@ test('the list view keeps the summary and drops the history', async () => {
 test('the list view marks a thread whose lead posted a done card', async () => {
   const bin = await makeTemp('done-gh-');
   await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf '%s' '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"${'a'.repeat(40)}"}'\n`, { mode: 0o755 });
-  const context = await setup({ env: { PATH: `${bin}:${process.env.PATH}` } });
+  const context = await freshSetup({ env: { PATH: `${bin}:${process.env.PATH}` } });
   try {
     const made = await thread(context, { project: '/srv/proj', machine: 'hub', message: 'Quick fix' });
     const file = path.join(context.state, 'threads', `${made.id}.json`);
@@ -146,4 +147,42 @@ test('deleted multi-repo project threads remain visible', async t => {
   await settings.deleteMultiRepoProject(hub, 'abcd');
   const item = (await api(c, '/threads?view=list')).body.threads.find(x => x.id === 'retained');
   assert.deepEqual([item.board_lane, item.show_in_threads], ['active', true]);
+});
+
+test('waiting follow-ups use the parent round they were created for', async t => {
+  const { Hub } = require('../app/hub.js');
+  const threads = require('../app/threads.js');
+  const parent = require('./helpers/finished-round.js').finishedRound();
+  const dir = await makeTemp('waiting-round-');
+  const bin = await makeTemp('waiting-gh-');
+  await fs.writeFile(path.join(bin, 'gh'), '#!/bin/sh\nprintf "[]"\n', { mode: 0o755 });
+  const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
+  t.after(() => { process.env.PATH = oldPath; });
+  const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  Object.assign(parent, { machine: 'hub', project: dir });
+  await hub.save(parent);
+  const made = await threads.createStub(hub, parent, { title: 'New', summary: 'Work', depends_on_parent: true });
+  assert.equal(made.parent_round, 2);
+  for (const [id, round, created] of [['child1', 1, '2026-01-01T12:00:00Z'], ['child2', 2, '2026-01-03T00:00:00Z'], ['legacy', undefined, '2026-01-01T12:00:00Z']]) {
+    await hub.save({ ...made, id, parent_round: round, created_at: created, waiting_on_parent: true, ready: false, sessions: [] });
+  }
+  await threads.pollWaiting(hub);
+  assert.equal((await hub.thread('child1')).ready, true);
+  assert.equal((await hub.thread('legacy')).ready, true);
+  assert.equal((await hub.thread('child2')).ready, false);
+});
+
+test('thread lists expose round labels without round records', async () => {
+  const c = await setup(); const t = await thread(c);
+  const file = path.join(c.state, 'threads', `${t.id}.json`);
+  const original = JSON.parse(await fs.readFile(file));
+  const fixtures = require('./helpers/finished-round.js');
+  for (const [fixture, expected] of [[fixtures.beforeRound2(), { round_number: 1 }], [fixtures.finishedRound(), { round: { n: 2, title: 'Second round' }, round_number: 2 }]]) {
+    await fs.writeFile(file, JSON.stringify({ ...original, cards: fixture.cards, round: fixture.round, rounds: fixture.rounds, _round_start: { receipt: 'secret-receipt' }, slug: null }));
+    for (const query of ['', '?view=list']) {
+      const row = (await api(c, `/threads${query}`)).body.threads.find(r => r.id === t.id);
+      assert.deepEqual(row.round, expected.round); assert.equal(row.round_number, expected.round_number);
+      assert.equal('rounds' in row, false); assert.equal('_round_start' in row, false);
+    }
+  }
 });

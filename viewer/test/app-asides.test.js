@@ -155,7 +155,7 @@ test('routes anchor lead messages, expose summaries, hand off and archive', asyn
   const lead = { name: 'lead', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', account_dir: '/x/y', live: true, cli_session_id: 'parent', queue: [], ready: false };
   await hub.save({ id: 'routes', project: '/tmp/repo', worktree: '/tmp/repo', machine: 'hub', sessions: [lead], asides: [], cards: [], pinned: {}, queues: {}, sent: [], archived: false });
   const transcript = [ { type: 'user', origin: { kind: 'human' }, message: { content: 'Hi' } }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Hello words' }] } } ].map(JSON.stringify).join('\n');
-  hub.call = async (_, route, method, body) => { calls.push({ route, method, body }); if (route.split('?')[0].endsWith('/transcript')) return { data: transcript }; if (route === '/v1/sessions') return [{ name: 'lead', running: true, cli_session_id: 'listed-cli', codex_thread_id: 'listed-codex' }]; if (route === '/v1/aside-turns' && method === 'POST') { turns.set(body.turn_id, { state: 'running' }); return {}; } if (method === 'GET' && turns.has(route.split('/')[3])) return turns.get(route.split('/')[3]); if (method === 'DELETE' && route === '/v1/aside-turns/turn1') { const error = new Error('missing'); error.status = 404; throw error; } if (route === '/v1/archive') return { kept: [] }; if (method === 'GET') { const error = new Error('missing'); error.status = 404; throw error; } return {}; };
+  hub.call = async (_, route, method, body, timeout) => { calls.push({ route, method, body, timeout }); if (route.split('?')[0].endsWith('/transcript')) return { data: transcript }; if (route === '/v1/sessions') return [{ name: 'lead', running: true, cli_session_id: 'listed-cli', codex_thread_id: 'listed-codex' }]; if (route === '/v1/aside-turns' && method === 'POST') { turns.set(body.turn_id, { state: 'running' }); return {}; } if (method === 'GET' && turns.has(route.split('/')[3])) return turns.get(route.split('/')[3]); if (method === 'DELETE' && route === '/v1/aside-turns/turn1') { const error = new Error('missing'); error.status = 404; throw error; } if (route === '/v1/archive') return { kept: [] }; if (method === 'GET') { const error = new Error('missing'); error.status = 404; throw error; } return {}; };
   const original = settings.modelCommand; settings.modelCommand = async () => ({ stdout: 'model' });
   async function request(method, suffix, body) {
     const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]); req.method = method;
@@ -207,6 +207,7 @@ test('routes anchor lead messages, expose summaries, hand off and archive', asyn
     assert.equal((await request('POST', `/asides/${id}/think-harder`, {})).status, 200);
     await asides.pump(hub, 'routes'); t = await hub.thread('routes');
     const post = calls.find((c) => c.route === '/v1/aside-turns' && c.method === 'POST');
+    assert.equal(post.timeout, 60000);
     assert.equal(t.asides[0].slot, 'heavy'); assert.equal(post.body.account_dir, '/x/y'); assert.equal(post.body.from, 'listed-codex');
     assert.match(post.body.prompt, /\[wc:aside ask slot=heavy\]\n\nPlease explain/);
     turns.set(t.asides[0].turn.id, { state: 'ok', reply: 'better answer', conversation_id: 'fork' });

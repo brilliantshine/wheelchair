@@ -21,7 +21,8 @@ const { handle } = require('./routes.js');
 const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
 
 class Hub {
-  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null, maxCacheEntries, maxCacheBytes } = {}) {
+  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, reportTokens = null, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null, maxCacheEntries, maxCacheBytes } = {}) {
+    this.reportTokens = reportTokens;
     this.settingsBootId = crypto.randomBytes(6).toString('hex');
     this.settingsRevs = { settings: 0, diagram: 0, shared_keys: 0, updates: 0 };
     this.usagePollInterval = usagePollInterval;
@@ -34,6 +35,7 @@ class Hub {
     // The server supplies the commit it read at its own boot.  Direct Hub tests still read
     // their supplied root once, but a pull under a running viewer never changes this value.
     if (codeVersion !== undefined) this.codeVersion = codeVersion;
+    else if (!root && process.env.WHEELCHAIR_CODE_VERSION !== undefined) this.codeVersion = process.env.WHEELCHAIR_CODE_VERSION;
     else {
       try { this.codeVersion = execFileSync('git', ['-C', this.root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { this.codeVersion = ''; }
     }
@@ -194,7 +196,9 @@ class Hub {
       this.queueRetryRuns.add(run);
       launch('queueRetryPromise', () => require('./quiet.js').checkQuiet(this).then(() => require('./follow-through.js').check(this)));
     }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), require('./project-follow.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this)])); }, 60_000);
+    // On its own promise, so a machine that does not answer holds up nothing else.
+    const sweepRounds = this.sweepRounds = () => launch('roundStartPromise', () => require('./round-start.js').sweep(this));
+    this.waitTimer = setInterval(() => { if (this.closed) return; sweepRounds(); launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), require('./project-follow.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this), require('./harness-update.js').tick(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
@@ -206,6 +210,7 @@ class Hub {
     launch('archivePromise', () => require('./archive-confirmed.js').tick(this));
     // Skipped with nothing scheduled, so an idle hub's startup does no extra work.
     if (this.threadWork.ids('project_schedule').length) launch('schedulePromise', () => require('./project-schedule.js').tick(this));
+    sweepRounds();
     launch('mergePollPromise', () => this.pollMerged());
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
@@ -411,6 +416,7 @@ class Hub {
     }));
     // Waiting launches can require other thread locks and machine I/O. They are a wake,
     // not part of the durable event receipt; the periodic pass also retries them.
+    if (payload.type === 'ready') require('./round-start.js').wake(this, payload.thread_id);
     const attributionPending = this.quotaPendingIndex?.has(payload.thread_id);
     if (attributionPending && !result.duplicate) require('./quota-pending.js').wake(this, payload.thread_id);
     if ((payload.reading || attributionPending) && !result.duplicate) setImmediate(() => {
@@ -421,6 +427,19 @@ class Hub {
   async sessionRequest(payload, authenticatedMachine, transport = {}) {
     const thread = await threads.threadBySession(this, payload.calling_session);
     const caller = thread.sessions.find(session => session.name === payload.calling_session);
+    if (['recovery-read', 'recovery-settle'].includes(payload.action)) {
+      if (!authenticatedMachine || await authenticatedMachine() !== await require('./settings.js').canonicalMachine(this, thread.machine)) {
+        throw appError(403, 'helper recovery machine authority required');
+      }
+      return this.withThread(thread.id, async () => {
+        const fresh = await this.thread(thread.id);
+        const author = fresh.sessions.find(item => item.name === caller?.name);
+        if (!author?.live || author.session_instance !== caller.session_instance || fresh.machine !== thread.machine) {
+          throw appError(403, 'recovery caller changed or ended');
+        }
+        return require('./helper-recovery.js').request(this, fresh, author, payload);
+      });
+    }
     const comparisonStart = payload.action === 'start' && (caller?.comparison_build?.mode === 'comparison'
       || (payload.role === 'sub-lead' && thread.cards?.some(card => card._comparison_build?.mode === 'comparison')));
     const verification = typeof payload.action === 'string' && payload.action.startsWith('verification-');
@@ -490,10 +509,16 @@ class Hub {
     }
     let head, deadline, observations;
     if (payload.kind === 'done') {
+      // Only a thread with a name still to settle waits for its lock before the pull request check.
+      if (require('./branch-name.js').waiting(await this.state.thread(payload.thread_id))) {
+        await this.withThread(payload.thread_id, async () => {
+          await require('./branch-name.js').requireSettled(this, await this.thread(payload.thread_id));
+        });
+      }
       const thread = await this.state.thread(payload.thread_id);
       const session = this.session(thread, payload.session);
       if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
-      if (thread.cards.some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
+      if (require('./rounds.js').currentCards(thread).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
       if (!special(thread)) {
         const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
         const checked = validate('done', input, session.role, { machine: true });
@@ -610,6 +635,7 @@ class Hub {
   }
   async archive(id, by) {
     const confirmed = require('./archive-confirmed.js');
+    await require('./round-start.js').settleForArchive(this, id);
     const running = this.withCoordinatedThread(id, () => threads.archive(this, id, by));
     confirmed.trackLegacy(this, id, running);
     const result = await running;
@@ -628,6 +654,7 @@ class Hub {
       const after = await require('./private-secrets.js').reconcileAdmission(this, id, privateSecretCancel, { allowCreate: false }).catch(() => null);
       if (after?.state) result.state = after.state;
     }
+    require('./round-start.js').wake(this, id);
     const skip = result._postVerifySkip;
     if (skip) {
       delete result._postVerifySkip;
@@ -668,6 +695,7 @@ class Hub {
   _runMergePoll() {
     this.mergePolling = (async () => {
       do { this.mergePollRerun = false; await threads.pollMerged(this); } while (this.mergePollRerun);
+      this.sweepRounds?.();
     })().finally(() => { this.mergePolling = null; });
     return this.mergePolling;
   }
@@ -729,12 +757,12 @@ class Hub {
     try {
       const status = await this.client.handoff(snapshot.machine, {
         action: 'status', thread_id: snapshot.id, project: snapshot.project,
-        worktree: snapshot.worktree, ...(snapshot.slug ? { slug: snapshot.slug } : {}),
+        worktree: snapshot.worktree, ...require('./branch-name.js').branchField(snapshot), ...(snapshot.slug ? { slug: snapshot.slug } : {}),
       });
       if (status.result === 'failed') return;
       await this.withThread(snapshot.id, async () => {
         const current = await this.thread(snapshot.id);
-        if (!current.archived && !current.handed_off && ['machine', 'project', 'worktree', 'slug'].every((key) => current[key] === snapshot[key])) this.handoffStatus.set(snapshot.id, status);
+        if (!current.archived && !current.handed_off && ['machine', 'project', 'worktree', 'slug', 'branch'].every((key) => current[key] === snapshot[key])) this.handoffStatus.set(snapshot.id, status);
       });
     } catch { /* Keep the last successful status until the next refresh. */ }
   }

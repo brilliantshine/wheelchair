@@ -8,7 +8,7 @@
   const id = new URLSearchParams(location.search).get('id') || '';
   const T = API + '/threads/' + encodeURIComponent(id);
   const POLL_MS = 2000;
-  const PINNED_KINDS = ['offer', 'idea', 'deferred', 'approval', 'progress'];
+  const PINNED_KINDS = ['offer', 'idea', 'next_round', 'deferred', 'approval', 'progress'];
   // The offer's buttons press these fixed values; one map renders the buttons and marks the picked one.
   const OFFER_CHOICES = [
     ['take it into planning', 'Take it into planning', 'primary small'],
@@ -70,19 +70,19 @@
       }));
     } catch (e) { /* this page only */ }
   }
+  const nearBottom = () => window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+  // Fits the box to its text, up to the CSS max-height. Following the chat, the page moves with the box; further up it stays put.
   function sizeMsg() {
-    msgEl.style.height = '';
-    msgEl.style.overflowY = '';
-    if (!msgEl.value) return;
-    const cs = getComputedStyle(msgEl);
-    const max = parseFloat(cs.maxHeight);
-    if (!max) return;
-    const min = parseFloat(cs.minHeight) || 0;
+    const cs = getComputedStyle(msgEl), max = parseFloat(cs.maxHeight);
     const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
-    const content = msgEl.scrollHeight + border;
-    const next = Math.min(max, Math.max(min, content));
-    if (next > msgEl.offsetHeight) msgEl.style.height = next + 'px';
+    if (msgEl.offsetHeight + 1 >= max && msgEl.scrollHeight + border > max) { msgEl.style.overflowY = 'auto'; return; } // already full: a resize here stops Firefox scrolling to the caret
+    const top = window.scrollY, below = nearBottom() ? document.body.scrollHeight - top : null;
+    msgEl.style.height = msgEl.style.overflowY = '';
+    const content = msgEl.value && max ? msgEl.scrollHeight + border : 0;
+    if (content > msgEl.offsetHeight) msgEl.style.height = Math.min(max, content) + 'px';
     if (content > max) msgEl.style.overflowY = 'auto';
+    const want = below === null ? top : document.body.scrollHeight - below;
+    if (Math.abs(window.scrollY - want) >= 1) window.scrollTo(0, want);
   }
   let data = null;
   let gallerySelection = null;
@@ -943,7 +943,9 @@
   let stubBase = null, stubDraft = null, stubConflict = null, stubRecovery = null;
   let ideaOpen = false;
   let deferredOpen = false;
-  let progressOpen = false, chatProgressOpen = {};
+  const nextAsk = {}; // merged card id -> the "Keep going here" box is open
+  const roundFolds = {}; // which earlier-round folds the user opened, kept through redraws
+  let progressOpen = false, chatProgressOpen = {}, gapProgressOpen = false, chatGapProgressOpen = {}, pinnedGapDetails = {}, chatGapDetails = {};
   // Whether the pinned strip is folded to one line. A per-viewer convenience, so it lives in
   // this browser only; storage that throws (private window, blocked site data) just means open.
   const PINS_KEY = 'wheelchair.pinsFolded';
@@ -1016,6 +1018,8 @@
   let verifySeq = 0;         // bumped around each change, so a poll that overlaps one never undoes it
   let verifyError = '';
   let menuOpen = false;      // the header's action menu
+  let stoppingTurn = '';     // key of the lead turn whose Stop request is on its way
+  let stopError = null;      // {key, text}: why Stop was refused for that turn, shown in the menu
   let headDirty = false;     // a header redraw waiting for the Verification picker to lose focus
   let pointerDownInHead = false;
   let pressedMenuAction = false; // that pointer went down on ⋯, a menu action, or outside the open menu
@@ -1150,7 +1154,7 @@
   // Markdown into a container, the lead's text and card body text alike.
   function prose(cls, text) {
     const n = el('div', 'md ' + (cls || ''));
-    window.WCMarkdown.render(text, n);
+    window.WCMarkdown.render(text, n, id);
     return n;
   }
   function base(p) { return String(p || '').split('/').filter(Boolean).pop() || String(p || ''); }
@@ -1167,7 +1171,7 @@
   // Where the reader is in the chat: whether it is near the bottom, and the viewport offset of
   // every chat entry on screen. Taken before anything above the chat changes in an update.
   function chatPlace(forceAnchor = false) {
-    const near = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+    const near = nearBottom();
     const seen = [];
     // The sticky header, dead-lead bar and pins cover the top, and the composer covers the bottom: rows under them are not on screen.
     let covered = 0;
@@ -1197,12 +1201,11 @@
 
   // Collin's own message to the lead: the composer's path, shared by the composer and spot comments.
   // Sends it, then shows the pending bubble; the caller refreshes the chat.
-  async function sendAsUser(message, attachmentRefs, pendingAttachments, delivery) {
+  async function sendAsUser(message, attachmentRefs, pendingAttachments) {
     const seen = humanCount(message);   // counted before sending: the reply may lag the transcript
     const payload = attachmentRefs && attachmentRefs.length
       ? { text: message, attachment_refs: attachmentRefs }
       : { text: message };
-    if (delivery) Object.assign(payload, delivery);
     const out = await window.wcSendMessage(post, T + '/messages', payload, 'thread');
     const receiptText = out && typeof out.original_text === 'string'
       ? out.original_text
@@ -1303,6 +1306,15 @@
   function cantSendWhy() {
     const t = thread();
     return t.project_lead_retired ? 'the project was removed' : t.archived ? 'the thread is archived' : frozen() ? 'the thread is being handed off' : t.restart_pending && !liveLead() ? 'the lead is restarting' : !leadReachable() ? "the lead isn't running" : '';
+  }
+  // The lead turn Stop can end, for leads that support it.
+  function activeTurn() { return leads().find((s) => s.live && s.native_turn)?.native_turn || null; }
+  async function stopTurn(key) {
+    stoppingTurn = key; stopError = null; renderHead();
+    try { await post(T + '/stop-turn', { turn_key: key }); }
+    catch (error) { stopError = { key, text: 'Not stopped: ' + error.message }; setMenuOpen(true); }
+    await poll(true);
+    if (stoppingTurn === key) { stoppingTurn = ''; render(); }
   }
   // Mid-turn: a delivered message the lead has not finished answering.
   function leadWorking() { return leads().some((s) => s.live && s.ready && s.turn_ended === false); }
@@ -1405,7 +1417,7 @@
   function setMenuOpen(open) {
     if (!open && !menuOpen) return;
     menuOpen = open;
-    if (open) { setPanel(false); if (wideScreen.matches) window.WCAside?.closeList(); }
+    if (open) { setPanel(false); if (window.WCVoice) window.WCVoice.refresh(); if (wideScreen.matches) window.WCAside?.closeList(); }
     else {
       const asking = archiveAsk || exportAsk;
       archiveAsk = false; exportAsk = false;
@@ -1444,7 +1456,7 @@
     toggle.id = 'head-menu-toggle';
     toggle.setAttribute('aria-controls', 'head-menu');
     toggle.setAttribute('aria-expanded', String(menuOpen));
-    updateMenuIndicator(toggle, t.effective_verification);
+    updateMenuIndicator(toggle, special(t) ? null : t.effective_verification);
     return toggle;
   }
   function updateMenuIndicator(toggle, level) {
@@ -1756,7 +1768,9 @@
     if (t.assistant) block.appendChild(el('div', 'meta', 'Across your projects'));
     else if (t.project_lead) block.appendChild(el('div', 'meta', projectName(t) + ' on ' + t.machine));
     else (subLine || block).appendChild(el('div', 'meta', [
-      where, lead ? 'lead' : '', PROVIDER_LABEL[t.provider] || t.cli, lead && lead.model, t.machine, lead && 'tmux ' + lead.name,
+      // First, because a narrow header cuts the end of this line off.
+      t.round && compact ? roundName(t.round) : t.round_number ? 'Round ' + t.round_number : '',
+      where, lead ? 'lead' : '', PROVIDER_LABEL[t.provider] || t.cli, lead && lead.model, t.machine,
     ].filter(Boolean).join(' \u00b7 ')));
     if (isMulti(t)) {
       const chips = el('ul', 'mr-chips');
@@ -1794,6 +1808,19 @@
     }
     const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
     line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
+    const turn = canSendNow() ? activeTurn() : null;
+    if (turn) {
+      const stopping = turn.stopping || stoppingTurn === turn.key;
+      const label = stopping ? 'Stopping\u2026' : special(t) ? 'Stop' : 'Stop the lead';
+      const stop = headControl(button(label, 'danger small', () => stopTurn(turn.key), stopping), 'stop-turn');
+      stop.id = 'stop-turn';
+      line.appendChild(stop);
+      if (stopError?.key === turn.key) {
+        const error = el('span', 'verify-error', stopError.text);
+        error.setAttribute('role', 'alert');
+        line.appendChild(error);
+      }
+    }
     if (!wide && !special(t)) {
       const action = headControl(button('Search this thread', 'small head-search-action', openSearch), 'search-action');
       action.insertAdjacentHTML('afterbegin', searchIcon);
@@ -1852,7 +1879,10 @@
         if (exportButton.disabled && why) wrap.appendChild(el('div', 'export-menu-reason menu-only', why));
       }
       line.appendChild(wrap);
+      line.appendChild(headControl(button('Report a problem', 'small', () => window.wcProblemReport.open({ thread: id, send: body => post(API + '/reports', body), opener: () => menuOpen ? headEl.querySelector('[data-head-focus=report]') : $('head-menu-toggle') })), 'report'));
     }
+    const spoken = !t.archived && !t.project_lead_retired && window.WCVoice && window.WCVoice.makeSpokenSwitch();
+    if (spoken) { spoken.classList.add('small', 'menu-sep'); line.appendChild(headControl(spoken, 'voice-spoken')); }
     const stubless = t.stub && !t.sessions.length;
     if (!t.archived && !special(t)) {
       if (archiveBusy()) {
@@ -1874,7 +1904,7 @@
       err.setAttribute('role', 'alert');
       verifyGroup.appendChild(err);
     }
-    if (!special(t) && line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
+    if (line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
     if (t.project_lead) {
       renderFollowControls(followFocus);
@@ -2182,10 +2212,12 @@
   const pictureHref = (card) => '/wheelchair/app/picture?thread=' + encodeURIComponent(id) + '&card=' + encodeURIComponent(card.id);
   const asideTitle = (a) => 'Aside: ' + String((a.anchor && a.anchor.quote) || '').slice(0, 40);
   // One entry per picture file (the latest card for it wins), then one per saved aside graph.
-  function pictureList() {
+  // Every round's pictures, or one round's when it is named.
+  function pictureList(n) {
     const byFile = new Map();
-    for (const c of data.cards) if (isArtifact(c)) { byFile.delete(window.WCDiagram.fileKey(c)); byFile.set(window.WCDiagram.fileKey(c), c); }
+    for (const c of data.cards) if (isArtifact(c) && (!n || (c.round_number || 1) === n)) { byFile.delete(window.WCDiagram.fileKey(c)); byFile.set(window.WCDiagram.fileKey(c), c); }
     const out = [...byFile.values()].map((c) => ({ title: c.title || window.WCDiagram.artifactName(c), href: pictureHref(c), mockup: c.format === 'mockup' ? c.id : '' }));
+    if (n && n !== thread().round?.n) return out; // side chats carry no round, so they stay with the current one
     for (const a of data.asides || []) {
       for (const g of a.graphs || []) {
         out.push({ title: asideTitle(a), href: '/wheelchair/app/picture?thread=' + encodeURIComponent(id) + '&aside=' + encodeURIComponent(a.id) + '&entry=' + g.entry });
@@ -2193,8 +2225,9 @@
     }
     return out;
   }
-  const docHref = (f) => '/wheelchair/app/doc?thread=' + encodeURIComponent(id) + '&file=' + encodeURIComponent(f);
-  const docDownload = (f) => T + '/doc?file=' + encodeURIComponent(f) + '&download=1';
+  const slugQuery = (roundSlug) => (roundSlug ? '&slug=' + encodeURIComponent(roundSlug) : '');
+  const docHref = (f, roundSlug) => '/wheelchair/app/doc?thread=' + encodeURIComponent(id) + '&file=' + encodeURIComponent(f) + slugQuery(roundSlug);
+  const docDownload = (f, roundSlug) => T + '/doc?file=' + encodeURIComponent(f) + '&download=1' + slugQuery(roundSlug);
   const REMOVED = 'Removed when the thread was archived';
   function humanSize(n) {
     if (!(n >= 0)) return '';
@@ -2209,7 +2242,7 @@
       .sort((x, y) => (y.t - x.t) || (y.i - x.i)).map((x) => x.c);
   }
   const sentName = (c) => c.kind === 'file' ? (c.name || c.file) : String(c.file).replace(/^\d+-/, '');
-  const sentUrl = (c) => T + '/files/' + encodeURIComponent(c.file);
+  const sentUrl = (c) => T + '/files/' + encodeURIComponent(c.file), sentImageLink = (link, c) => window.WCImagePopup.attach(link, { src: sentUrl(c), title: c.title, name: sentName(c) });
   // On an archived thread a stored file can be opened only if the machine kept it (thread.kept_files) or checked it was
   // still there during cleanup (thread.archive_available_files, safe stored names). The two are told apart: a file only
   // checked during cleanup may not be there once cleanup finishes.
@@ -2225,31 +2258,56 @@
   const sentAvailable = (c) => Boolean(archiveFileState(c.file));
   const AVAILABLE_NOTE = 'Available now; cleanup is still checking it';
   const sentPreview = (c) => c.kind === 'file' && window.WCFilePreview && window.WCFilePreview.previewable(c.name || c.file, c.size);
-  function filesCount() { return ((data.documents || []).length) + pictureList().length + sentList().length; }
+  const earlierRounds = () => data.earlier_rounds || [];
+  function filesCount() { return ((data.documents || []).length) + earlierRounds().length + pictureList().length + sentList().length; }
   // Both the right column and the phone panel are filled by this one function.
   function fillFiles(into) {
     into.textContent = '';
     const archived = thread().archived;
-    const docs = data.documents || []; const pictures = pictureList();
-    if (docs.length || pictures.length) {
+    const past = earlierRounds();
+    const docs = data.documents || []; const pictures = pictureList(past.length ? thread().round?.n : undefined);
+    const docRow = (f, roundSlug) => {
+      const row = el('div', 'file-row');
+      const a = el('a', 'file', f); a.href = docHref(f, roundSlug); row.appendChild(a);
+      const d = el('a', 'file-dl', 'Download'); d.href = docDownload(f, roundSlug); row.appendChild(d);
+      return row;
+    };
+    if (docs.length || pictures.length || past.length) {
       const sec = el('div', 'files-section'); sec.appendChild(el('h3', '', 'Project documents'));
       const list = el('div', 'file-list');
       if (docs.length) { const all = el('a', 'file-dl docs-zip', 'Download all'); all.href = T + '/docs.zip'; list.appendChild(all); }
-      for (const f of docs) {
-        const row = el('div', 'file-row');
-        const a = el('a', 'file', f); a.href = docHref(f); row.appendChild(a);
-        const d = el('a', 'file-dl', 'Download'); d.href = docDownload(f); row.appendChild(d);
-        list.appendChild(row);
+      if (past.length) {
+        const now = el('div', 'files-round', roundName(thread().round || { n: past[past.length - 1].n + 1 }));
+        now.appendChild(el('span', 'dim', ' \u00b7 Current')); list.appendChild(now);
+        if (!docs.length) list.appendChild(el('span', 'dim', 'No documents yet'));
       }
-      if (pictures.length) {
-        list.appendChild(el('span', 'file dim', 'artifacts/ \u00b7 ' + pictures.length + (pictures.length === 1 ? ' artifact' : ' artifacts')));
+      // Every link names its plan, so it still opens that plan once a later round has its own.
+      for (const f of docs) list.appendChild(docRow(f, thread().slug));
+      const addPictures = (into, pictures) => {
+        if (!pictures.length) return;
+        into.appendChild(el('span', 'file dim', 'artifacts/ \u00b7 ' + pictures.length + (pictures.length === 1 ? ' artifact' : ' artifacts')));
         for (const p of pictures) {
-          const a = el('a', 'file graph', p.title); a.href = p.href; list.appendChild(a);
+          const a = el('a', 'file graph', p.title); a.href = p.href; into.appendChild(a);
           // A mockup entry opens in the popup. The phone sheet hides while it is open and comes back, with focus here, on close.
           if (p.mockup) a.addEventListener('click', (ev) => popupClick(ev, a, () => ({ card: p.mockup, files: { key: p.href } })));
         }
+      };
+      addPictures(list, pictures);
+      sec.appendChild(list);
+      for (const round of [...past].sort((a, b) => b.n - a.n)) {
+        const fold = el('details', 'files-earlier'); fold.dataset.round = round.n;
+        const key = 'files:' + round.n; fold.open = Boolean(roundFolds[key]);
+        // The same panel is drawn beside the chat and in the phone sheet.
+        fold.addEventListener('toggle', () => { roundFolds[key] = fold.open; });
+        fold.appendChild(el('summary', '', roundName(round)));
+        const rows = el('div', 'file-list');
+        if (round.unavailable) rows.appendChild(el('span', 'dim', "Can't reach " + thread().machine));
+        else if (!(round.documents || []).length) rows.appendChild(el('span', 'dim', 'No documents'));
+        else for (const f of round.documents) rows.appendChild(docRow(f, round.slug));
+        addPictures(rows, pictureList(round.n));
+        fold.appendChild(rows); sec.appendChild(fold);
       }
-      sec.appendChild(list); into.appendChild(sec);
+      into.appendChild(sec);
     }
     const sent = sentList();
     if (sent.length) {
@@ -2259,7 +2317,7 @@
         const row = el('div', 'file-row sent-row');
         const isImage = c.kind === 'image';
         const available = sentAvailable(c);
-        if (isImage && available) { const a = el('a', 'file', c.title); a.href = sentUrl(c); a.target = '_blank'; a.rel = 'noopener'; row.appendChild(a); }
+        if (isImage && available) { const a = el('a', 'file', c.title); a.href = sentUrl(c); row.appendChild(sentImageLink(a, c)); }
         else if (available && sentPreview(c)) { const a = el('a', 'file', c.title); a.href = window.WCFilePreview.href(id, c.file); row.appendChild(a); }
         else row.appendChild(el('span', 'file-title', c.title));
         row.appendChild(el('span', 'file-meta dim', [sentName(c), isImage ? '' : humanSize(c.size)].filter(Boolean).join(' \u00b7 ')));
@@ -2733,7 +2791,7 @@
     details.append(body);
     return details;
   }
-  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
+  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'round', 'next_round', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
   // Everything outside the card itself that its drawing reads; a change redraws just that card.
   function cardHasTerminal(card) {
     return Boolean(card.session && thread().sessions.some(s => s.name === card.session && s.transport !== 'native'));
@@ -2742,9 +2800,10 @@
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.archive_available_files, t.archive_retained_worktree, t.imported && t.imported.at,
-      cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
+      cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings, nextAsk[card.id], t.round_start, t.next_round, savedLists().map((list) => [list, cardErrors[list.id], pressing[list.id]])] : null,
+      card.kind === 'next_round' ? t.next_round : card.kind === 'deferred' && card.saved ? [t.round_start, t.next_round] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'needs' && cardHasTerminal(card),
-      card.kind === 'progress' ? Boolean(chatProgressOpen[card.id]) : null,
+      card.kind === 'progress' ? [Boolean(chatProgressOpen[card.id]), Boolean(chatGapProgressOpen[card.id]), chatGapDetails[card.id]] : null,
       card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
@@ -2925,6 +2984,8 @@
     return sig;
   }
   let chatRenderSeq = 0;
+  let voiceDrawnKeys = null;
+  let voiceHighWater = -Infinity;
   function renderChat() {
     chatRenderSeq += 1;
     const items = data.items.filter((i) => !comparisonOf(i) && sinceImport(i.at));
@@ -2941,6 +3002,7 @@
     const cards = (data._timelineCards || fallbackTimeline(data)).filter((c) => c.kind === 'gallery' || sinceImport(c.created_at || c.at)); // the gallery holds every version, also ones from before an import
     const pinned = pinnedIds();
     const entries = [];
+    const voiceCandidates = new Map();
     const used = new Map();
     const uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
     const rowKey = new Map((data._rows || []).filter((r) => r.item).map((r) => [r.item, r.key]));
@@ -2987,8 +3049,9 @@
           if (pinned.has(card.id)) for (const node of [n, ...n.querySelectorAll('[id]')]) { node.dataset.chatId = node.id; node.removeAttribute('id'); }
           return n;
         };
-        if (!lastAssistant) leadBy('card:' + card.id);
+        if (!lastAssistant && card.kind !== 'round') leadBy('card:' + card.id);
         add('card:' + card.id, cardSig(card, pinned), make);
+        voiceCandidates.set('card:' + card.id, { card });
       }
     };
     const exposedHumans = [];
@@ -3117,9 +3180,10 @@
         add(key, itemSig(it), () => {
           const lead = el('div', 'bubble assistant md');
           if (it.id) lead.dataset.messageId = it.id;
-          window.WCMarkdown.render(it.text, lead);
+          window.WCMarkdown.render(it.text, lead, id);
           return lead;
         });
+        voiceCandidates.set(key, { item: it });
         lastAssistant = true;
       } else if (it.type === 'tool') {
         add(uniq(base), itemSig(it), () => {
@@ -3164,7 +3228,80 @@
     }
     cardsBefore();
     for (const e of buildPendingEntries(uniq)) add(e.key, e.sig, e.make);
-    return reconcile(entries);
+    const changed = reconcile(entries);
+    processVoiceEntries(entries, voiceCandidates, items, cards, itemKey);
+    if (window.WCVoice) window.WCVoice.refresh();
+    return changed;
+  }
+
+  function processVoiceEntries(entries, candidates, items, cards, itemKey) {
+    if (!window.WCVoice) return;
+    const times = timelineEntryTimes(items, cards, itemKey);
+    if (!voiceDrawnKeys) {
+      voiceDrawnKeys = new Set(entries.map((entry) => entry.key));
+      voiceHighWater = newestEntryTime(entries, times);
+      return;
+    }
+    for (const entry of entries) {
+      if (voiceDrawnKeys.has(entry.key)) continue;
+      const time = timeForEntry(entry.key, times);
+      voiceDrawnKeys.add(entry.key);
+      if (!Number.isFinite(time)) continue;
+      if (time >= voiceHighWater) speakVoiceCandidate(candidates.get(entry.key), entry);
+      if (time > voiceHighWater) voiceHighWater = time;
+    }
+  }
+
+  function timelineEntryTimes(items, cards, itemKey) {
+    const times = new Map();
+    for (const item of items) {
+      const base = itemKey(item);
+      times.set(base, Date.parse(item.at));
+    }
+    for (const card of cards) {
+      times.set('card:' + card.id, Date.parse(card.created_at || card.at));
+    }
+    return times;
+  }
+
+  function newestEntryTime(entries, times) {
+    let newest = -Infinity;
+    for (const entry of entries) {
+      const time = timeForEntry(entry.key, times);
+      if (Number.isFinite(time)) newest = Math.max(newest, time);
+    }
+    return newest;
+  }
+
+  function timeForEntry(key, times) {
+    if (times.has(key)) return times.get(key);
+    for (const [base, time] of times) {
+      if (key.startsWith(base + '#')) return time;
+    }
+    return NaN;
+  }
+
+  function speakVoiceCandidate(candidate, entry) {
+    if (!candidate) return;
+    if (candidate.item) {
+      window.WCVoice.speakReply(candidate.item.text || '', voiceAnchor(entry.key, candidate));
+      return;
+    }
+    const card = candidate.card;
+    const anchor = voiceAnchor(entry.key, candidate);
+    window.WCVoice.speakCard(card, anchor);
+  }
+
+  function voiceAnchor(key, candidate) {
+    if (candidate.card) {
+      return chatEl.querySelector('[data-card="' + CSS.escape(candidate.card.id) + '"]');
+    }
+    if (candidate.item.id) {
+      const byId = chatEl.querySelector('[data-message-id="' +
+        CSS.escape(candidate.item.id) + '"]');
+      if (byId) return byId;
+    }
+    return chatEl.querySelector('[data-key="' + CSS.escape(key) + '"]');
   }
 
   // Build pending/queued bubble entries for both full renderChat() and targeted 304 refreshes.
@@ -3329,7 +3466,7 @@
       const servable = SAFE_STORED.test(file) && Boolean(state);
       const url = T + '/files/' + encodeURIComponent(file);
       if (servable && /\.(png|jpe?g|gif|webp)$/i.test(file)) {
-        const a = el('a', 'sent-image'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.title = state === 'available' ? name + ' \u00b7 ' + AVAILABLE_NOTE : name;
+        const a = window.WCImagePopup.attach(el('a', 'sent-image'), { src: url, title: name, name }); a.href = url; a.title = state === 'available' ? name + ' \u00b7 ' + AVAILABLE_NOTE : name;
         a.dataset.fileState = state;
         const img = el('img'); img.src = url; img.alt = name; img.loading = 'lazy'; a.appendChild(img); row.appendChild(a);
       } else {
@@ -3938,7 +4075,7 @@
       await post(T + '/cards/' + encodeURIComponent(card.id) + '/press',
         value === undefined ? { action } : { action, value });
       delete cardErrors[card.id];
-      if (action !== 'stop-and-restart' && !(card.kind === 'deferred' && action === 'removed')) card.answered = true;
+      if (action !== 'stop-and-restart' && card.kind !== 'deferred') card.answered = true;
     } catch (e) {
       if (once && /already answered/.test(e.message)) card.answered = true;
       else { if (once) card.answered = false; cardErrors[card.id] = e.message; }
@@ -4001,19 +4138,19 @@
     return tag;
   }
   // The box under a question's options: the user's own answer, sent as `[card <id>] answered: <text>`.
-  function ownWords(card) {
+  function ownWords(card, { placeholder = 'Or answer in your own words', label = 'Answer in your own words', sendLabel = 'Send answer', sendClass = 'small', action = 'answered', initial = '' } = {}) {
     const wrap = el('div', 'own-words');
     const ta = el('textarea');
-    ta.rows = 2; ta.placeholder = 'Or answer in your own words';
-    ta.setAttribute('aria-label', 'Answer in your own words');
-    const saved = answerDrafts[card.id] || '';
+    ta.rows = 2; ta.placeholder = placeholder;
+    ta.setAttribute('aria-label', label);
+    const saved = answerDrafts[card.id] ?? initial;
     ta.value = stripCredentials(saved);
     let warnEl = null;
-    const send = button('Send answer', 'small', () => {
+    const send = button(sendLabel, sendClass, () => {
       const text = ta.value.trim();
       if (!text || hasCredential(ta.value)) { syncWarn(); return; }
       send.disabled = true;
-      press(live(card), 'answered', text).then(() => { if (live(card).answered) delete answerDrafts[card.id]; });
+      press(live(card), action, text).then(() => { if (live(card).answered) delete answerDrafts[card.id]; });
     }, !ta.value.trim() || hasCredential(ta.value));
     function syncWarn() {
       const blocked = hasCredential(ta.value);
@@ -4566,8 +4703,8 @@
         const link = el('a', 'btn small', 'Open ' + label);
         link.href = picture(entry, side);
         link.setAttribute('aria-label', 'Open full size — ' + label);
-        // The popup keeps this descriptor to itself; it is not a card of the thread, so nothing else can find it.
-        if (!built) link.addEventListener('click', (ev) => popupClick(ev, link, () => {
+        // The popup keeps a mockup's descriptor to itself; it is not a card of the thread, so nothing else can find it.
+        const shown = built && { src: url, title: entry.name + ' · ' + label, name: sentName(card) }; if (built) window.WCImagePopup.attach(link, shown); else link.addEventListener('click', (ev) => popupClick(ev, link, () => {
           const x = 'comparison:' + group.id + ':' + entry.id;
           return { card: x, descriptor: { id: x, format: 'mockup', title: entry.name, plan: file.plan, artifact: file.artifact, graph: file.graph, width, height, popup: { kind: 'comparison', group: group.id, entry: entry.id, file: info.file } },
             reopen: () => box.isConnected ? box.querySelector('.comparison-half:last-child a.btn') : chatEl.querySelector('[data-group="' + CSS.escape(occ) + '"] .comparison-half:last-child a.btn') };
@@ -4578,8 +4715,8 @@
           img.alt = entry.name + ' built';
           if (width > 0 && height > 0) { img.width = width; img.height = height; }
           img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
-          img.src = url;
-          stage.append(img);
+          const open = window.WCImagePopup.attach(el('a', 'comparison-open'), shown); open.href = link.href; open.tabIndex = -1; // the button below is the keyboard's way in
+          img.src = url; open.append(img); stage.append(open);
         } else {
           const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) }, html);
           frame.style.setProperty('--mw', width + 'px');
@@ -5245,6 +5382,43 @@
     if (card.retracted_at) box.classList.add('is-retracted');
     if (card.kind === 'question' && card.resolved_by) box.classList.add('is-resolved');
     switch (card.kind) {
+      case 'round': {
+        box.appendChild(el('div', 'ctx round-divider', roundName(card)));
+        const was = card.previous;
+        if (was) {
+          const line = el('details', 'round-reminder'); line.dataset.fold = 'round:' + card.id;
+          line.open = Boolean(roundFolds[line.dataset.fold]);
+          line.addEventListener('toggle', () => { roundFolds[line.dataset.fold] = line.open; });
+          line.appendChild(el('summary', '', [roundName(was), was.done && was.done.title,
+            ...was.prs.map((pr) => (pr.repo ? prLabel(pr) : 'PR #' + prNumber(pr.pr_url)) + ' \u2197')].filter(Boolean).join(' \u00b7 ')));
+          const body = el('div', 'round-reminder-body');
+          if (was.done && was.done.can_do.length) {
+            const list = el('ul');
+            for (const item of was.done.can_do) { const li = el('li'); li.appendChild(prose('', item)); list.appendChild(li); }
+            body.appendChild(list);
+          }
+          if (was.done && was.done.note) body.appendChild(prose('dim', was.done.note));
+          for (const pr of was.prs) {
+            const a = el('a', '', (pr.repo ? pr.repo + ' \u00b7 ' : '') + 'Pull request #' + prNumber(pr.pr_url) + ' \u2197');
+            a.href = safeUrl(pr.pr_url); a.target = '_blank'; a.rel = 'noopener'; body.appendChild(a);
+          }
+          line.appendChild(body); box.appendChild(line);
+        }
+        break;
+      }
+      case 'next_round': {
+        box.classList.add('card-progress');
+        const next = thread().next_round;
+        box.appendChild(el('span', 'progress-label', 'Next round: ' + card.title));
+        // The pin says where it stands; the chat keeps a plain record of it.
+        if (!inPinned) { if (!off) box.appendChild(el('span', 'progress-text', 'Saved')); break; }
+        if (!off && next && next.card === card.id) {
+          box.appendChild(el('span', 'progress-text', nextRoundWords(next)));
+          box.appendChild(el('span', 'grow'));
+          if (next.removable) box.appendChild(button('Remove', 'small', () => press(live(card), 'removed'), pressing[card.id]));
+        }
+        break;
+      }
       case 'offer': {
         const pin = el('span', 'pin'); pin.appendChild(icon(ICON.pin, 14));
         const text = el('div', 'offer-text');
@@ -5264,9 +5438,11 @@
       case 'deferred': {
         const deferred = card.kind === 'deferred';
         const all = card.bullets || [];
-        const label = card.mode === 'two-part' ? 'Saved for the follow-up' : 'Skipped for this proof of concept';
-        head(box, deferred ? label + ' · ' + all.length + (all.length === 1 ? ' thing' : ' things') : 'Your idea so far · ' + all.length + (all.length === 1 ? ' thing' : ' things') + " you've said", 'blue');
-        box.appendChild(el('div', 'hint', deferred ? (card.mode === 'two-part' ? 'These go into a new thread when this one is done.' : 'These are accepted as risks; nothing will fix them later.') : 'Your words, not the idea doc. Planning writes the doc from these.'));
+        const label = deferredLabel(card);
+        head(box, deferred ? (card.saved && inPinned ? savedListTitle(card) : label + ' · ' + things(all.length)) : 'Your idea so far · ' + all.length + (all.length === 1 ? ' thing' : ' things') + " you've said", 'blue');
+        // The buttons of a saved list are on its pin or in the open merged card; the chat keeps the record.
+        const record = deferred && card.saved && !inPinned;
+        if (!(record && card.saved === 'open')) box.appendChild(el('div', 'hint', deferred ? (card.mode === 'two-part' ? (card.saved ? savedListWords(card) : thread().package_of ? 'These go into a new thread when this one is done.' : 'You choose what to do with these when this is done.') : 'These are accepted as risks; nothing will fix them later.') : 'Your words, not the idea doc. Planning writes the doc from these.'));
         if (deferred && !all.length) box.appendChild(el('div', 'dim', 'Nothing deferred yet'));
         const open = deferred ? deferredOpen : ideaOpen;
         const fold = all.length > 3 && !open;
@@ -5287,19 +5463,20 @@
           a.appendChild(button(open ? 'Fold' : 'Show all ' + all.length, 'link', () => {
             if (deferred) deferredOpen = !deferredOpen;
             else ideaOpen = !ideaOpen;
-            sigs.pinned = null; render();
+            sigs.pinned = null; sigs.chat = null; render();
           }));
           box.appendChild(a);
         }
+        if (deferred && card.saved && (!record || card.saved === 'moved')) savedListActions(box, card);
         break;
       }
       case 'question': {
         head(box, card.progress || 'Question', card.answered ? '' : 'warn');
         box.appendChild(el('h3', '', card.question));
         if (card.fits) box.appendChild(el('div', 'fits', card.fits));
-        if (card.doc && slug()) {
+        if (card.doc && card.doc_slug) {
           const doc = el('a', 'doc-link', 'Open ' + card.doc);
-          doc.href = '/wheelchair/app/doc?thread=' + encodeURIComponent(id) + '&file=' + encodeURIComponent(card.doc);
+          doc.href = docHref(card.doc, card.doc_slug);
           box.appendChild(doc);
         }
         let n = 0;
@@ -5334,7 +5511,7 @@
           line.appendChild(document.createTextNode(o.label));
           if (lean) line.appendChild(el('span', 'lean-tag', '· leaning'));
           b.appendChild(line);
-          const cons = el('span', 'cons'); window.WCMarkdown.inline(followUpConsequence(card, o), cons);
+          const cons = el('span', 'cons'); window.WCMarkdown.inline(followUpConsequence(card, o), cons, id);
           b.appendChild(cons);
           box.appendChild(b);
         }
@@ -5441,8 +5618,10 @@
         box.classList.toggle('amber', Boolean(card.choice_waiting));
         const staged = card.stage === 'review' || card.stage === 'verify';
         const hasTasks = !staged && Array.isArray(card.tasks) && card.tasks.length > 0;
-        const summary = hasTasks ? el('div', 'progress-head') : box;
-        const open = inPinned ? progressOpen : Boolean(chatProgressOpen[card.id]); if (hasTasks) box.classList.add('has-tasks', ...(open ? ['is-open'] : []));
+        const hasGaps = card.stage === 'verify' && card.phase !== 'checking' && Array.isArray(card.gaps) && card.gaps.length > 0;
+        const expandable = hasTasks || hasGaps;
+        const summary = expandable ? el('div', 'progress-head') : box;
+        const open = hasGaps ? (inPinned ? gapProgressOpen : Boolean(chatGapProgressOpen[card.id])) : (inPinned ? progressOpen : Boolean(chatProgressOpen[card.id])); if (expandable) box.classList.add('has-tasks', ...(open ? ['is-open'] : []));
         summary.appendChild(el('span', 'dotmark blue'));
         const words = staged ? progressWords(card) : null;
         summary.appendChild(el('strong', 'progress-label', staged ? words.label : 'Building'));
@@ -5457,22 +5636,51 @@
           + ((card.machines || []).length ? ' · ' + card.machines.join(', ') : '')));
         summary.appendChild(el('span', 'grow'));
         if (card.choice_waiting) summary.appendChild(el('span', 'ready-no choice-pill', 'choice for you'));
-        if (hasTasks) {
+        if (expandable) {
           const toggleProgress = () => {
             const find = () => inPinned ? pinnedEl.querySelector('.progress-toggle') : chatEl.querySelector('[data-key="card:' + CSS.escape(card.id) + '"] .progress-toggle');
             const focused = document.activeElement === find();
-            if (inPinned) progressOpen = !progressOpen; else chatProgressOpen[card.id] = !chatProgressOpen[card.id];
+            if (hasGaps) { if (inPinned) gapProgressOpen = !gapProgressOpen; else chatGapProgressOpen[card.id] = !chatGapProgressOpen[card.id]; }
+            else if (inPinned) progressOpen = !progressOpen; else chatProgressOpen[card.id] = !chatProgressOpen[card.id];
             render({ keepPlace: !inPinned }); if (focused) find()?.focus({ preventScroll: true });
           };
           const toggle = button('', 'progress-toggle', toggleProgress);
           toggle.setAttribute('aria-expanded', String(open));
-          toggle.setAttribute('aria-label', open ? 'Hide build tasks' : 'Show build tasks');
-          const listId = inPinned ? 'progress-tasks-pin' : 'progress-tasks-chat-' + card.id; toggle.setAttribute('aria-controls', listId);
+          toggle.setAttribute('aria-label', hasGaps ? (open ? 'Hide gaps' : 'Show gaps') : (open ? 'Hide build tasks' : 'Show build tasks'));
+          const listId = 'progress-' + (hasGaps ? 'gaps' : 'tasks') + (inPinned ? '-pin' : '-chat-' + card.id); toggle.setAttribute('aria-controls', listId);
           toggle.appendChild(icon('M6 9l6 6 6-6', 16));
           summary.appendChild(toggle);
           summary.addEventListener('click', (e) => { if (!e.target.closest('button')) toggleProgress(); });
           box.appendChild(summary); const list = el('ul', 'progress-tasks'); list.id = listId;
           list.setAttribute('role', 'list'); list.hidden = !open;
+          if (hasGaps) {
+            list.classList.add('progress-gaps');
+            const labels = { fixing: 'Being fixed', fixed: 'Fixed', rare: 'Set aside as too rare', deferred: deferredLabel({ mode: 'two-part' }), waiting: 'Waiting on you', left: 'Left as is' };
+            const marks = { fixing: '●', fixed: '✓', rare: '○', deferred: '○', waiting: '○', left: '○' };
+            for (const gap of card.gaps) {
+              const row = el('li', 'progress-gap'); row.dataset.gapId = gap.id; row.dataset.outcome = gap.outcome;
+              const top = el('div', 'progress-gap-top');
+              const mark = el('span', 'progress-gap-mark', marks[gap.outcome]); mark.setAttribute('aria-hidden', 'true');
+              top.append(mark, el('span', 'progress-gap-summary', gap.summary), el('span', 'progress-gap-status', labels[gap.outcome]));
+              row.appendChild(top);
+              const state = inPinned ? pinnedGapDetails : chatGapDetails;
+              const detailOpen = Boolean(state[card.id] && Object.hasOwn(state[card.id], gap.id) && state[card.id][gap.id]);
+              const detailId = listId + '-detail-' + encodeURIComponent(gap.id);
+              const disclosure = button(detailOpen ? 'Hide checker’s wording' : 'Show checker’s wording', 'progress-gap-disclosure', () => {
+                const focused = document.activeElement === disclosure;
+                state[card.id] = { ...state[card.id], [gap.id]: !detailOpen };
+                render({ keepPlace: !inPinned });
+                if (focused) document.querySelector('#' + CSS.escape(detailId))?.previousElementSibling?.focus({ preventScroll: true });
+              });
+              disclosure.setAttribute('aria-expanded', String(detailOpen));
+              disclosure.setAttribute('aria-controls', detailId);
+              disclosure.prepend(icon('M6 9l6 6 6-6', 16));
+              const detail = el('div', 'progress-gap-detail', gap.detail); detail.id = detailId; detail.hidden = !detailOpen;
+              row.append(disclosure, detail); list.appendChild(row);
+            }
+            box.appendChild(list);
+            break;
+          }
           const labels = { done: 'Done', in_progress: 'In progress', pending: 'Waiting', blocked: 'Blocked' };
           const marks = { done: '✓', in_progress: '●', pending: '○', blocked: '!' };
           for (const task of card.tasks) {
@@ -5551,14 +5759,44 @@
             }); no.dataset.cardFocus = 'archive-cancel';
             actions.appendChild(no);
           } else {
+            const next = thread().next_round;
+            if (next) actions.appendChild(el('span', 'next-round-line', next.state === 'starting' ? 'Next round: ' + next.title + ' is starting' : 'Next round: ' + next.title + ' \u00b7 ' + nextRoundWords(next)));
+            if (next?.state !== 'starting' && thread().round_start && thread().round_start.allowed) {
+              const going = button('Keep going here', savedLists().some((list) => list.saved === 'open') ? 'small' : 'small primary', () => {
+                if (nextAsk[card.id]) delete nextAsk[card.id];
+                else { nextAsk[card.id] = true; answerFocus = card.id; }
+                sigs.chat = null; render();
+              }); going.dataset.cardFocus = 'keep-going';
+              going.setAttribute('aria-expanded', String(Boolean(nextAsk[card.id] || card.next_text)));
+              actions.appendChild(going);
+            }
+            actions.appendChild(button('Keep it', 'small', () => press(live(card), 'keep')));
             const first = button('Archive', 'danger small', () => {
               mergedArchiveAsk[card.id] = true; sigs.chat = null; render();
             }); first.dataset.cardFocus = 'archive';
             actions.appendChild(first);
-            actions.appendChild(button('Keep it', 'small', () => press(live(card), 'keep')));
           }
         }
         box.appendChild(actions);
+        if (!off && !archiveBusy() && !mergedArchiveAsk[card.id]) {
+          // A box already open stays until a round really begins, also once the lead has the saved one.
+          if (thread().round_start?.allowed && (nextAsk[card.id] || card.next_text)) {
+            if (thread().round_start.restart) box.appendChild(el('div', 'hint', sentence(thread().round_start.restart)));
+            box.appendChild(ownWords(card, { placeholder: 'What do you want next?', label: 'What do you want next?', sendLabel: 'Send', sendClass: 'small primary', action: 'next-round', initial: card.next_text || '' }));
+          }
+          for (const list of savedLists()) {
+            const sec = el('details', 'saved-later'); sec.dataset.list = list.id;
+            const key = 'list:' + list.id; sec.open = roundFolds[key] !== false;
+            sec.addEventListener('toggle', () => { roundFolds[key] = sec.open; });
+            sec.appendChild(el('summary', '', savedListTitle(list)));
+            sec.appendChild(el('div', 'saved-note dim', savedListWords(list)));
+            const items = el('ul'); for (const b of list.bullets || []) items.appendChild(el('li', '', b.text));
+            sec.appendChild(items);
+            savedListActions(sec, list);
+            if (cardErrors[list.id]) sec.appendChild(el('div', 'card-error', 'Could not send: ' + cardErrors[list.id]));
+            box.appendChild(sec);
+          }
+        }
         break;
       }
       case 'package_done': {
@@ -5705,14 +5943,14 @@
         const shot = () => {
           const part = el('div', 'image-part');
           if (!sentAvailable(card)) { part.appendChild(el('p', 'dim', 'Image removed when the thread was archived')); return part; }
-          const url = T + '/files/' + encodeURIComponent(card.file); const a = el('a'); a.href = imageHref(card); const img = el('img', 'card-image'); img.src = url; img.alt = card.title; a.appendChild(img); part.appendChild(a);
+          const a = sentImageLink(el('a'), card); a.href = imageHref(card); const img = el('img', 'card-image'); img.src = sentUrl(card); img.alt = card.title; a.appendChild(img); part.appendChild(a);
           return part;
         };
         if (!card.mockup) { box.appendChild(shot().firstChild); break; }
         const pair = el('div', 'image-pair');
         const built = el('div', 'image-half'); built.appendChild(el('div', 'image-label', 'Built'));
         const bshot = shot(); built.appendChild(bshot);
-        if (sentAvailable(card)) { const l = el('a', 'btn small', 'Open full size'); l.href = imageHref(card); built.appendChild(l); }
+        if (sentAvailable(card)) { const l = el('a', 'btn small', 'Open full size'); l.href = imageHref(card); built.appendChild(sentImageLink(l, card)); }
         const mock = el('div', 'image-half'); mock.appendChild(el('div', 'image-label', 'Mockup'));
         if (!thread().slug) mock.appendChild(el('p', 'dim', 'Mockup not found'));
         else {
@@ -6061,11 +6299,55 @@
     return { label, text };
   }
 
+  // ---- rounds, the saved next round and the saved lists ----
+  const roundName = (round) => 'Round ' + round.n + (round.title ? ': ' + round.title : '');
+  const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+  function nextRoundWords(next) {
+    if (next.state === 'waiting') return next.reason ? sentence(next.reason) : 'Starts when the pull request merges';
+    if (next.state === 'starting') return 'Starting';
+    return next.state === 'restart' ? 'Restart the lead to begin' : 'Not started yet: ' + next.reason;
+  }
+  const deferredLabel = (card) => (card.mode !== 'two-part' ? 'Skipped for this proof of concept' : thread().package_of ? 'Saved for the follow-up' : 'Saved for later');
+  const things = (n) => n + (n === 1 ? ' thing' : ' things');
+  // The newest copy of a pinned card, with what only its pin says (a saved list's round).
+  const pinnedCard = (pin) => ({ ...pin, ...(data.cards.find((c) => c.id === pin.id) || {}) });
+  // The open lists, shown inside an open merged card and otherwise as their own pins.
+  const savedLists = () => (data.pinned || []).filter((c) => c.kind === 'deferred' && c.saved).map(pinnedCard);
+  const openMerged = () => !thread().archived && data.cards.some((c) => c.kind === 'merged' && !c.answered && !c.retracted_at);
+  function savedListTitle(card) {
+    const from = thread().round && card.round_number !== thread().round.n;
+    return 'Saved for later: ' + things((card.bullets || []).length) + (from ? ' \u00b7 ' + roundName({ n: card.round_number, title: card.round_title }) : '');
+  }
+  function savedListWords(card) {
+    if (card.saved === 'open') return 'Choose what to do with this list. Nothing starts until you decide.';
+    return { next: 'In the next round', starting: 'Starting', started: 'Started as its own round', moved: 'Moved to a new thread', left: 'Left as it is' }[card.saved];
+  }
+  // Chosen, but its round has not begun: it can still be chosen again, moved or left.
+  const choosable = (card) => card.saved === 'starting' && thread().round_start?.allowed && thread().next_round?.list !== card.id;
+  function savedListActions(into, card) {
+    const a = el('div', 'actions');
+    if (card.saved === 'moved' && card.moved_to) {
+      const link = el('a', 'btn small', 'Open the thread'); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(card.moved_to); a.appendChild(link);
+    } else if ((card.saved === 'open' || choosable(card)) && !thread().archived && !frozen() && !card.retracted_at) {
+      const t = thread(); const busy = Boolean(pressing[card.id]);
+      const send = (action) => press(live(card), action);
+      if (t.next_round?.state === 'starting') into.appendChild(el('div', 'hint', 'This list can start after \u201c' + t.next_round.title + '\u201d.'));
+      else if (t.round_start?.allowed && t.round_start.restart) into.appendChild(el('div', 'hint', sentence(t.round_start.restart)));
+      else if (t.round_start?.allowed) a.appendChild(button('Start this next', 'primary', () => send('start-saved'), busy));
+      else into.appendChild(el('div', 'hint', t.round_start?.busy ? 'This list can start after the round that is starting.' : 'This list can start after this round\u2019s pull request merges.'));
+      a.appendChild(button('Move to a new thread', '', () => send('move-saved'), busy));
+      a.appendChild(button('Leave it', '', () => send('leave-saved'), busy));
+    }
+    if (a.children.length) into.appendChild(a);
+  }
+
   // One short label per pin, for the folded strip.
   function pinLabel(card) {
     if (card.kind === 'offer') return card.answered ? 'Planning offer' : 'Planning offer: needs you';
     if (card.kind === 'approval') return card.answered ? 'Plan approved' : 'Plan approved: needs you';
-    if (card.kind === 'deferred') return (card.mode === 'two-part' ? 'Saved for the follow-up' : 'Skipped for this proof of concept') + ' · ' + (card.bullets || []).length + ((card.bullets || []).length === 1 ? ' thing' : ' things');
+    if (card.kind === 'next_round') return 'Next round: ' + card.title;
+    if (card.kind === 'deferred' && card.saved) return savedListTitle(card);
+    if (card.kind === 'deferred') return deferredLabel(card) + ' · ' + (card.bullets || []).length + ((card.bullets || []).length === 1 ? ' thing' : ' things');
     if (card.kind === 'idea') {
       const n = (card.bullets || []).length;
       return 'Your idea · ' + n + (n === 1 ? ' thing' : ' things');
@@ -6085,8 +6367,8 @@
     const prevScrollTop = prevList ? prevList.scrollTop : 0;
     pinnedEl.textContent = '';
     const order = Object.fromEntries(PINNED_KINDS.map((kind, i) => [kind, i]));
-    const pins = data.pinned.map((p) => data.cards.find((c) => c.id === p.id) || p)
-      .filter((c) => c.kind in order && sinceImport(c.created_at || c.at)).sort((a, b) => order[a.kind] - order[b.kind]);
+    const pins = data.pinned.map(pinnedCard)
+      .filter((c) => c.kind in order && sinceImport(c.created_at || c.at) && !(c.saved && openMerged())).sort((a, b) => order[a.kind] - order[b.kind]);
     pinnedEl.classList.toggle('folded', pinsFolded);
     const summary = packageSummaries.find(x => x.id === id);
     let roadmap = null;
@@ -6103,7 +6385,8 @@
     const bar = el('div', 'pin-bar');
     const label = el('span', 'pin-bar-label');
     label.appendChild(icon(ICON.pin, 12));
-    label.appendChild(document.createTextNode(pinsFolded ? ' ' + [...(roadmap ? ['Roadmap'] : []), ...pins.map(pinLabel)].join(' · ') : ' Pinned'));
+    const pinned = 'Pinned' + (thread().round ? ' · ' + roundName(thread().round) : '');
+    label.appendChild(document.createTextNode(' ' + (pinsFolded ? [...(thread().round ? [pinned] : []), ...(roadmap ? ['Roadmap'] : []), ...pins.map(pinLabel)].join(' · ') : pinned)));
     const toggle = button(pinsFolded ? 'Show' : 'Hide', 'link pin-toggle', () => {
       pinsFolded = !pinsFolded;
       try { localStorage.setItem(PINS_KEY, pinsFolded ? '1' : '0'); } catch (e) { /* this page only */ }
@@ -6258,7 +6541,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
+    return JSON.stringify([t.status, t.round, t.round_number, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], canSendNow() && activeTurn(), stoppingTurn, stopError, packageSummariesLoaded, Boolean(data.gallery)]);
   }
 
   let noticeOpening = true;
@@ -6357,13 +6640,7 @@
       : 'The provider stopped this turn at a usage limit. Resume when capacity returns.';
     $('native-handoff').hidden = !limit?.context;
     $('native-resume').dataset.key = limit?.key || '';
-    const active = leads().find(s => s.live && s.native_turn)?.native_turn;
     if (!reviewingLead()) { clearReview(); $('native-status').hidden = true; }
-    $('native-controls').hidden = !active;
-    $('native-controls').dataset.turn = active?.key || '';
-    $('stop-turn').disabled = !active || active.stopping || !canSend;
-    $('stop-turn').querySelector('span').textContent = $('stop-turn').title = active?.stopping ? 'Stopping…' : 'Stop';
-    $('replace-turn').disabled = !active || active.stopping || sendBtn.disabled;
     const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
     document.querySelector('label[for=msg]').textContent = messageLabel;
     msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
@@ -6424,7 +6701,7 @@
       if (groupFocused() || holdingMenuAction() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
       else { sigs.head = headSig; renderHead(); }
     }
-    if (!skipChat) sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, t.archive_available_files, t.archive_retained_worktree, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
+    if (!skipChat) sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, data.earlier_rounds, t.round, t.machine, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, t.archive_available_files, t.archive_retained_worktree, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
     if (stubEditing && !canEditStub(t)) {
       stubEditGen++;
       if (stubDirty()) stubRecovery = { reason: 'This stub can no longer be edited because it was started, archived, or handed off. Your unsaved edits are below.', title: stubDraft.title, text: stubDraft.text };
@@ -6437,7 +6714,7 @@
     const followUpdate = followUpdateOf();
     sync('delegation', [t.project_lead, t.assistant, t.project_lead_delegation, delegationStopping, delegationStopError], renderDelegationBar);
     sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state], renderDead);
-    sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
+    sync('pinned', [openMerged(), t.round, t.round_start, t.next_round, pressing, data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinnedGapDetails, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
     if (!skipChat) {
@@ -6449,7 +6726,7 @@
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), Boolean(followUpdateOf()?.blocks_send_now), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), Boolean(followUpdateOf()?.blocks_send_now), t.imported, t.round_start, t.next_round, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, chatGapProgressOpen, chatGapDetails, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -6869,20 +7146,8 @@
     catch (error) { showError(error.message); }
     finally { button.disabled = false; void poll(true); }
   });
-  $('stop-turn').addEventListener('click', async () => {
-    const turn_key = $('native-controls').dataset.turn;
-    if (!turn_key) return;
-    $('stop-turn').disabled = true;
-    try { await post(T + '/stop-turn', { turn_key }); }
-    catch (error) { showError(error.message); }
-    finally { void poll(true); }
-  });
   composerEl.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const replace = ev.submitter === $('replace-turn');
-    const turnKey = $('native-controls').dataset.turn;
-    if (replace && (!turnKey || !msgEl.value.trim())) return;
-    const delivery = replace ? { intent: 'replace', turn_key: turnKey } : undefined;
     if (!draftReady) return;
     showTakeBackNote('');
     if (data && thread().project_lead && plStore) {
@@ -6945,7 +7210,7 @@
         }
         const attachmentRefs = capture.entries.map((e) => e.ref.ref);
         const pendingAttachments = capture.entries.map((e) => ({ file: e.ref.file, name: e.ref.name }));
-        await sendAsUser(capture.text, attachmentRefs, pendingAttachments, delivery);
+        await sendAsUser(capture.text, attachmentRefs, pendingAttachments);
         const doneSnap = await plStore.finishSend(capture);
         applyPlSnapshot(doneSnap);
         attachmentError.textContent = '';
@@ -6985,12 +7250,28 @@
         } catch (e) { throw new Error('Upload failed: ' + e.message); }
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
-      await sendAsUser(message, undefined, undefined, delivery);
+      await sendAsUser(message);
       if (msgEl.value === rawDraft) { msgEl.value = ''; sizeMsg(); if (readDraft() === rawDraft) writeDraft(''); } attachments = attachments.filter((file) => !sending.includes(file)); saveDraftFiles(); attachmentError.textContent = ''; renderAttachments();
       sigs.chat = null; render(); void poll();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }
   });
+
+  window.WCVoice.attachComposer({
+    textarea: msgEl,
+    controlsHost: composerEl,
+    conversationRoot: document.querySelector('.col-main'),
+    submit: submitVoiceMessage,
+    isOpen: threadPageOpen,
+  });
+
+  function submitVoiceMessage() {
+    document.getElementById('composer').requestSubmit();
+  }
+
+  function threadPageOpen() {
+    return true;
+  }
 
   let decisionId;
   const decisionJump = $('jump-decision');

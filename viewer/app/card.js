@@ -38,6 +38,8 @@ const shown = new Set([
 const legacyKinds = new Set(['diagram']);
 
 const roles = {
+  round: [],
+  next_round: [],
   lesson: ['lead', 'sub-lead', 'worker', 'mapper'],
   offer: ['lead'],
   idea: ['lead'],
@@ -109,7 +111,7 @@ const privateSecretFields = {
   replaces_exposed_key: (value) => value === undefined || typeof value === 'boolean',
 };
 
-const consentActions = ['plan', 'fix', 'follow-up', 'none'];
+const consentActions = ['plan', 'fix', 'follow-up', 'round', 'none'];
 const REVIEW_LABELS = { split: 'Split it off', replacement: 'Open a replacement thread', proposal: 'Open a follow-up' };
 const optionalText = (value) => value === undefined || text(value);
 const decision = (value) => value === undefined || (object(value)
@@ -128,7 +130,13 @@ const followUp = (v) => v === undefined || (object(v) && Object.keys(v).every(k 
   && (v.repeat === undefined || text(v.repeat))
   && (v.add === undefined || (object(v.add) && Object.keys(v.add).length === 2 && /^[0-9a-f]{12}$/.test(v.add.adds_to || '') && text(v.add.summary))));
 
+const roundScope = v => v === undefined || (object(v) && Object.keys(v).every(k => ['option', 'when', 'title', 'work', 'summary', 'list'].includes(k))
+  && text(v.option) && ['now', 'after-merge'].includes(v.when) && line(v.title)
+  && ['fix', 'plan'].includes(v.work) && text(v.summary) && optionalText(v.list));
+
 const fields = {
+  round: { n: v => Number.isInteger(v) && v >= 2, title: text, work: v => ['fix', 'plan'].includes(v) },
+  next_round: { title: text, work: v => ['fix', 'plan'].includes(v), summary: text, list: optionalText },
   post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
   lesson: {
     action: (v) => ['add', 'replace', 'remove'].includes(v),
@@ -153,6 +161,7 @@ const fields = {
   question: {
     decision,
     follow_up: followUp,
+    round: roundScope,
     review_stub: (v) => v === undefined || (object(v) && Object.keys(v).length === 3 && ['split', 'replacement', 'proposal'].includes(v.type) && text(v.option) && object(v.stub) && Object.keys(v.stub).every(k => ['title', 'summary', 'depends_on_parent', 'commits', 'group'].includes(k)) && text(v.stub.title) && text(v.stub.summary) && typeof v.stub.depends_on_parent === 'boolean' && (v.stub.commits === undefined || array(v.stub.commits, text)) && (v.stub.group === undefined || (text(v.stub.group) && v.stub.group.trim().length <= 60 && !['none', 'ungrouped'].includes(v.stub.group.trim().toLowerCase())))),
     mockups: (v) => v === undefined || (object(v) && Object.keys(v).every(k => ['version', 'members', 'key', 'approve', 'swap'].includes(k))
       && (v.version === undefined) !== (v.members === undefined) && (v.version === undefined || text(v.version))
@@ -206,6 +215,14 @@ const fields = {
       && text(item.title) && item.title.length <= 200 && !/[\r\n\v\f\u0085\u2028\u2029]/.test(item.title)
       && ['pending', 'in_progress', 'done', 'blocked'].includes(item.status)
     ), 1) && value.length <= 100 && new Set(value.map((item) => item.id)).size === value.length),
+    gaps: (value) => value === undefined || (array(value, (item) => (
+      object(item) && (Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null)
+      && Object.keys(item).length === 4 && Object.keys(item).every((key) => ['id', 'summary', 'detail', 'outcome'].includes(key))
+      && text(item.id) && item.id.length <= 40
+      && text(item.summary) && item.summary.length <= 200 && !/[\r\n\v\f\u0085\u2028\u2029]/.test(item.summary)
+      && text(item.detail) && item.detail.length <= 1200
+      && ['fixing', 'fixed', 'rare', 'deferred', 'waiting', 'left'].includes(item.outcome)
+    ), 1) && value.length <= 50 && new Set(value.map((item) => item.id)).size === value.length),
     choice_waiting: (value) => typeof value === 'boolean',
   },
   needs: {
@@ -267,7 +284,7 @@ const fields = {
     reply: optionalText,
     card: optionalText,
     agent: optionalText,
-    action: (value) => value === undefined || ['plan', 'fix', 'follow-up'].includes(value),
+    action: (value) => value === undefined || ['plan', 'fix', 'follow-up', 'round'].includes(value),
     consent: (value) => value === undefined || consentActions.includes(value),
     head: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{40}$/.test(value)),
   },
@@ -376,6 +393,9 @@ function validate(kind, card, role, options = {}) {
   if (kind === 'question' && card.follow_up && (!card.consent || card.review_stub || card.decision || card.mockups)) return { ok: false, reason: 'follow_up requires consent and cannot be combined with review_stub, decision or mockups' };
   if (kind === 'question' && card.consent && Object.values(card.consent.actions).includes('follow-up') && !card.follow_up) return { ok: false, reason: 'a follow-up offer needs its exact scope; post the card again with follow_up: {"option": <the follow-up option id>, "open": {title, summary, depends_on_parent, commits?, group?}} to open a new thread, {"option", "repeat": <earlier question id>} to confirm the same proposal again, or {"option", "add": {"adds_to", "summary"}} to add to an unopened stub' };
   if (kind === 'question' && card.follow_up && (Object.values(card.consent.actions).filter(v => v === 'follow-up').length !== 1 || card.consent.actions[card.follow_up.option] !== 'follow-up' || new Set(card.options.map(o => o.id)).size !== card.options.length || new Set(card.options.map(o => o.label)).size !== card.options.length)) return { ok: false, reason: 'follow_up.option must name the one option mapped to follow-up, and option ids and labels must be distinct' };
+  if (kind === 'question' && card.round && (!card.consent || card.review_stub || card.decision || card.mockups)) return { ok: false, reason: 'round requires consent and cannot be combined with review_stub, decision or mockups' };
+  if (kind === 'question' && card.consent && Object.values(card.consent.actions).includes('round') && !card.round) return { ok: false, reason: 'a round offer needs its exact scope in round' };
+  if (kind === 'question' && card.round && (Object.values(card.consent.actions).filter(v => v === 'round').length !== 1 || card.consent.actions[card.round.option] !== 'round' || new Set(card.options.map(o => o.id)).size !== card.options.length || new Set(card.options.map(o => o.label)).size !== card.options.length)) return { ok: false, reason: 'round.option must name the one option mapped to round, and option ids and labels must be distinct' };
   if (kind === 'stub' && card.review_approval && (card.adds_to !== undefined || card.done_row || card.build_handoff || card.duplicate !== undefined)) return { ok: false, reason: 'review_approval requires its own child' };
   if (kind === 'stub' && card.group !== undefined && card.adds_to !== undefined) return { ok: false, reason: 'group cannot be used with adds_to' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
@@ -403,6 +423,7 @@ function validate(kind, card, role, options = {}) {
     const build = card.stage === undefined || card.stage === 'build';
     const required = build ? ['done', 'total'] : ['pass', 'phase'];
     const forbidden = build ? ['pass', 'phase', 'found', 'fixed'] : ['done', 'total', 'tasks'];
+    if (card.stage !== 'verify' || !['fixing', 'clean'].includes(card.phase)) forbidden.push('gaps');
     if (!build && card.phase === 'fixing') required.push('found', 'fixed');
     else if (!build && (card.phase === 'checking' || card.stage === 'verify')) forbidden.push('found', 'fixed');
     else if (!build && card.phase === 'clean') {
@@ -419,6 +440,8 @@ function validate(kind, card, role, options = {}) {
         || card.tasks.filter((task) => task.status === 'done').length !== card.done)) {
       return { ok: false, reason: 'progress counts are invalid' };
     }
+    if (card.gaps && card.phase === 'clean' && card.gaps.some((gap) => !['rare', 'deferred'].includes(gap.outcome))) return { ok: false, reason: 'invalid or missing field: gaps' };
+    if (card.gaps && card.phase === 'fixing' && (card.found !== card.gaps.length || card.fixed !== card.gaps.filter((gap) => gap.outcome === 'fixed').length)) return { ok: false, reason: 'progress counts are invalid' };
     if (card.found < 0 || card.fixed < 0 || card.fixed > card.found
         || (card.phase === 'fixing' && card.found < 1)
         || (card.phase === 'clean' && card.found !== undefined && card.fixed !== card.found)) {

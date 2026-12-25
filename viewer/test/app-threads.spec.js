@@ -4,10 +4,12 @@
 // phone width and desktop width against a real viewer server and the fake machine service.
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
+const { finishedRound, beforeRound2, onto } = require('./helpers/finished-round');
 
 const SIZES = [
   ['phone', { width: 390, height: 844 }],
@@ -51,7 +53,31 @@ for (const [label, size] of SIZES) {
 
     const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
 
-    test('a jump-to-bottom button shows only when scrolled well up', async ({ page }) => {
+    test('the header, pins and rows name the round only once there is one to name', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      const meta = page.locator('.thread-head .meta').first();
+      await open(page, made.id);
+      await expect(meta).toBeVisible();
+      await expect(meta).not.toContainText('Round');
+      await ctx.patch(made.id, (t) => onto(t, beforeRound2()));
+      await page.reload();
+      await expect(meta).toContainText(/^Round 1 · /);
+      await ctx.patch(made.id, (t) => {
+        onto(t, finishedRound());
+        t.cards.push({ id: 'idea-2', kind: 'idea', session: t.sessions[0].name, at: '2026-01-03T00:00:00.000Z', created_at: '2026-01-03T00:00:00.000Z', answered: false, system: false, bullets: [{ id: 'x', text: 'Filter by date' }] });
+        t.pinned.idea = t.cards.at(-1);
+      });
+      await page.reload();
+      await expect(meta).toContainText(label === 'phone' ? /^Round 2 · / : /^Round 2: Second round · /);
+      const bar = page.locator('.pin-bar-label');
+      await expect(bar).toContainText('Pinned · Round 2: Second round');
+      await page.locator('.pin-toggle').click();
+      await expect(bar).toContainText('Pinned · Round 2: Second round');
+      await page.goto(`${ctx.server.url}/app/threads`);
+      await expect(page.locator(`#list .row:has(a[href*="${made.id}"]) .sub`)).toContainText('Round 2: Second round');
+    });
+
+    test('a jump-to-bottom button shows only when scrolled well up', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       for (let i = 0; i < 30; i++) await ctx.post(made.id, { kind: 'needs', title: `Thing ${i}`, body: 'Line one.\nLine two.\nLine three.' });
       await open(page, made.id);
@@ -66,7 +92,7 @@ for (const [label, size] of SIZES) {
       await expect(jump).toBeHidden();
     });
 
-    test('jumps back to an unanswered decision buried by later messages', async ({ page }) => {
+    test('jumps back to an unanswered decision buried by later messages', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const question = await ctx.post(made.id, {
         kind: 'question', question: 'Which palette?', fits: 'The palette sets the mood.',
@@ -89,7 +115,7 @@ for (const [label, size] of SIZES) {
       await expect(jump).toBeHidden();
     });
 
-    test('a visible pinned offer needs no jump until the pins are folded', async ({ page }) => {
+    test('a visible pinned offer needs no jump until the pins are folded', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const offer = await ctx.post(made.id, { kind: 'offer', summary: 'Plan a new palette.' });
       await addLaterMessages(made.id);
@@ -111,8 +137,8 @@ for (const [label, size] of SIZES) {
       await ctx.post(made.id, { kind: 'deferred', mode: 'two-part', bullets: [{ id: 'a', text: 'Later' }] });
       await open(page, made.id);
       const pin = page.locator('#pinned .card-deferred');
-      await expect(pin).toContainText('Saved for the follow-up · 1 thing');
-      await expect(pin).toContainText('These go into a new thread when this one is done.');
+      await expect(pin).toContainText('Saved for later · 1 thing');
+      await expect(pin).toContainText('You choose what to do with these when this is done.');
       await expect(pin).toContainText('Later');
       await expect(pin.getByRole('button', { name: 'Pull back in' })).toBeVisible();
       await ctx.post(made.id, { kind: 'deferred', mode: 'proof-of-concept', bullets: [{ id: 'b', text: 'Risk' }], locked: true });
@@ -127,7 +153,7 @@ for (const [label, size] of SIZES) {
       await expect(pin.getByRole('button', { name: 'Pull back in' })).toHaveCount(0);
       await ctx.post(made.id, { kind: 'deferred', mode: 'two-part', bullets: [] });
       await page.reload();
-      await expect(pin).toContainText('Saved for the follow-up · 0 things');
+      await expect(pin).toContainText('Saved for later · 0 things');
       await expect(pin).toContainText('Nothing deferred yet');
       const bullets = Array.from({ length: 4 }, (_, i) => ({ id: String(i), text: `Deferred ${i}` }));
       const ideas = Array.from({ length: 4 }, (_, i) => ({ id: String(i), text: `Idea ${i}` }));
@@ -156,7 +182,7 @@ for (const [label, size] of SIZES) {
       await expect(page.locator('#head')).toContainText('Antigravity');
     });
 
-    test('the nav stays at the top of a long thread', async ({ page }) => {
+    test('the nav stays at the top of a long thread', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       await open(page, made.id);
       await expect(page.locator('#app-nav a', { hasText: 'Agents' })).toBeVisible();
@@ -169,7 +195,7 @@ for (const [label, size] of SIZES) {
       await noSideScroll(page);
     });
 
-    test('list: last written-in first (agent activity does not reorder), stubs marked, archived behind a filter', async ({ page }) => {
+    test('list: last written-in first (agent activity does not reorder), stubs marked, archived behind a filter', { tag: '@firefox' }, async ({ page }) => {
       const old = await ctx.make({ cli: 'claude' });
       const fresh = await ctx.make({ cli: 'claude' });
       const parent = await ctx.make({ cli: 'claude' });
@@ -226,7 +252,7 @@ for (const [label, size] of SIZES) {
       await noSideScroll(page);
     });
 
-    test('on a phone the way back from Archived stays on screen', async ({ page }) => {
+    test('on a phone the way back from Archived stays on screen', { tag: '@firefox' }, async ({ page }) => {
       for (let i = 0; i < 14; i += 1) {
         const made = await ctx.make({ cli: 'claude' });
         await ctx.patch(made.id, (x) => { x.title = `Archived ${i}`; x.archived = true; });
@@ -361,7 +387,7 @@ for (const [label, size] of SIZES) {
       await expect(tool.locator('b, i')).toHaveCount(0);
     });
 
-    test('an archived thread draws a diagram read from its branch, read-only', async ({ page }) => {
+    test('an archived thread draws a diagram read from its branch, read-only', { tag: '@firefox' }, async ({ page }) => {
       const repo = await makeTemp('wc-archived-');
       const git = (...args) => require('node:child_process').execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
       git('init', '-q', '-b', 'wc/gone');
@@ -593,7 +619,7 @@ for (const [label, size] of SIZES) {
       expect(order).toEqual(['A one', 'B two', 'C three']);
     });
 
-    test('pinned build tasks expand, retain focus and survive replacement', async ({ page }) => {
+    test('pinned build tasks expand, retain focus and survive replacement', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const statuses = ['done', 'in_progress', 'pending', 'blocked'];
       const tasks = Array.from({ length: 20 }, (_, i) => ({ id: `T${i + 1}`, title: `Task ${i + 1} ${'longword'.repeat(8)}`, status: statuses[i % 4] }));
@@ -952,7 +978,7 @@ for (const [label, size] of SIZES) {
       await noSideScroll(page);
     });
 
-    test('dead lead offers Restart; archive asks to confirm', async ({ page }) => {
+    test('dead lead offers Restart; archive asks to confirm', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       await ctx.patch(made.id, (x) => { x.sessions[0].live = false; });
       await open(page, made.id);
@@ -1015,7 +1041,7 @@ for (const [label, size] of SIZES) {
       await open(page, made.id);
       for (const f of ['MAP', 'IDEA', 'PLAN']) {
         await expect(page.locator('#files a', { hasText: f + '.md' }).first()).toHaveAttribute(
-          'href', `/wheelchair/app/doc?thread=${made.id}&file=${f}.md`);
+          'href', `/wheelchair/app/doc?thread=${made.id}&file=${f}.md&slug=dark`);
       }
     });
 
@@ -1040,7 +1066,7 @@ for (const [label, size] of SIZES) {
       const without = await ctx.post(made.id, { ...QUESTION, question: 'Another one?' });
       await open(page, made.id);
       const link = page.locator(`#card-${withDoc.id} a`, { hasText: 'Open IDEA.md' });
-      await expect(link).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=IDEA.md`);
+      await expect(link).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=IDEA.md&slug=dark`);
       await expect(page.locator(`#card-${without.id}`)).toContainText('Another one?');
       await expect(page.locator(`#card-${without.id} a`)).toHaveCount(0);
     });
@@ -1053,7 +1079,7 @@ for (const [label, size] of SIZES) {
       await expect(page.locator(`#card-${q.id} a`)).toHaveCount(0);
       await ctx.patch(made.id, (x) => { x.slug = 'dark'; x.worktree = '/tmp/wt-dark'; });
       await expect(page.locator(`#card-${q.id} a`, { hasText: 'Open IDEA.md' })).toHaveAttribute(
-        'href', `/wheelchair/app/doc?thread=${made.id}&file=IDEA.md`);
+        'href', `/wheelchair/app/doc?thread=${made.id}&file=IDEA.md&slug=dark`);
     });
 
     test('withdrawn cards leave pins and show disabled controls in the conversation', async ({ page }) => {
@@ -1232,7 +1258,7 @@ for (const [label, size] of SIZES) {
       await expect(card.locator('button.picked')).toHaveText(/Take it into planning/);
     });
 
-    test('pinned cards stay under the header in a long thread and fold to one line', async ({ page }) => {
+    test('pinned cards stay under the header in a long thread and fold to one line', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const start = Date.parse('2030-01-01T00:00:00.000Z');
       await ctx.timedTranscript(made.id, Array.from({ length: 60 }, (_, i) =>
@@ -1269,13 +1295,101 @@ for (const [label, size] of SIZES) {
       await ctx.patch(made.id, (x) => { x.slug = 'dark'; x.worktree = wt; });
       await open(page, made.id);
       const plan = page.locator('#files a', { hasText: 'PLAN.md' }).first();
-      await expect(plan).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=PLAN.md`);
+      await expect(plan).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=PLAN.md&slug=dark`);
       // Only the documents that exist are listed.
       await expect(page.locator('#files a', { hasText: 'MAP' })).toHaveCount(0);
       await expect(page.locator('#files a', { hasText: 'IDEA' })).toHaveCount(0);
     });
   });
 }
+
+test('round divider shows the previous shipment and pull request', async ({ page }) => {
+  await signIn(page, ctx);
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, (t) => onto(t, finishedRound()));
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const card = page.locator('#chat .card-round');
+  await expect(card).toContainText('Round 2: Second round');
+  await expect(card.locator('summary')).toContainText('Round 1: First round · Shipped · PR #1 ↗');
+  await card.locator('summary').click();
+  await expect(card.getByRole('link', { name: 'Pull request #1 ↗' })).toHaveAttribute('href', 'https://github.com/example/repo/pull/1');
+});
+
+for (const [label, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
+  test(`the round divider and its earlier round span the chat on ${label}`, { tag: '@firefox' }, async ({ page }) => {
+    await page.setViewportSize(viewport); await signIn(page, ctx);
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.patch(made.id, (t) => onto(t, finishedRound()));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const chat = page.locator('#chat'), divider = chat.locator('.round-divider');
+    await expect(divider).toHaveText('Round 2: Second round');
+    const width = async (box) => (await box.boundingBox()).width;
+    expect(await width(divider)).toBeCloseTo(await width(chat), 0);
+    expect(await width(chat.locator('.round-reminder'))).toBeCloseTo(await width(chat), 0);
+    // A line on each side of the name.
+    for (const side of ['::before', '::after']) {
+      const line = await divider.evaluate((el, name) => { const css = getComputedStyle(el, name); return [css.content, parseFloat(css.width), css.height, css.backgroundColor]; }, side);
+      expect(line[0]).toBe('""'); expect(line[1]).toBeGreaterThan(20); expect(line[2]).toBe('1px'); expect(line[3]).not.toBe('rgba(0, 0, 0, 0)');
+    }
+  });
+}
+
+test.describe('verification gap dropdown', () => {
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  const gaps = ['fixing', 'fixed', 'rare', 'deferred', 'waiting', 'left'].map((outcome, i) => ({ id: i === 0 ? 'constructor' : `G${i}`, summary: `Summary ${i}`, detail: i ? `Detail ${i}` : 'line one\n<b>x</b>', outcome }));
+  const base = { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 6, fixed: 1, machines: [], choice_waiting: false, gaps };
+  const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+
+  test('pinned verification gaps and checker wording expand independently', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' }); await ctx.post(made.id, base); await open(page, made.id);
+    const pin = page.locator('#pinned'); const toggle = pin.locator('.progress-toggle'); const list = pin.locator('#progress-gaps-pin');
+    await expect(toggle).toHaveAttribute('aria-controls', 'progress-gaps-pin'); await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle.locator('svg')).toHaveCount(1); expect(await toggle.textContent()).not.toMatch(/[▸▾›→]/);
+    await toggle.click(); await expect(list).toBeVisible();
+    await expect(list.locator('.progress-gap-summary')).toHaveText(gaps.map(g => g.summary));
+    await expect(list.locator('.progress-gap-status')).toHaveText(['Being fixed', 'Fixed', 'Set aside as too rare', 'Saved for later', 'Waiting on you', 'Left as is']);
+    const buttons = list.locator('.progress-gap-disclosure'); const first = buttons.first();
+    await expect(first.locator('svg')).toHaveCount(1); expect(await first.textContent()).not.toMatch(/[▸▾›→]/);
+    await expect(first).toHaveAttribute('aria-expanded', 'false'); await expect(first).toHaveText('Show checker’s wording'); await first.click();
+    await expect(first).toHaveAttribute('aria-expanded', 'true'); await expect(first).toHaveText('Hide checker’s wording');
+    const detailId = await first.getAttribute('aria-controls'); const detail = pin.locator('#' + detailId);
+    await expect(detail).toHaveText('line one\n<b>x</b>'); await expect(detail.locator('b')).toHaveCount(0);
+    await expect(buttons.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click(); await expect(list).toBeHidden(); await toggle.click(); await expect(detail).toBeVisible();
+    await toggle.click();
+    const chat = page.locator('#chat .card-progress').first(); await expect(chat.locator('.progress-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await chat.locator('.progress-toggle').click(); await expect(chat.locator('.progress-gap-disclosure').first()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('earlier verification pass keeps its own expandable chat list', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' }); const first = await ctx.post(made.id, base); await open(page, made.id);
+    await expect(page.locator('[id^="progress-gaps-"]')).toHaveCount(14);
+    const initialIds = await page.locator('[id^="progress-gaps-"]').evaluateAll(els => els.map(el => el.id)); expect(new Set(initialIds).size).toBe(initialIds.length);
+    await ctx.post(made.id, { kind: 'progress', stage: 'verify', pass: 2, phase: 'checking', machines: [], choice_waiting: false });
+    await expect(page.locator('#pinned .progress-text')).toContainText('attempt 2');
+    const old = page.locator(`#chat #card-${first.id}`); await expect(old).toBeVisible(); await old.locator('.progress-toggle').click();
+    await expect(old.locator('.progress-gap-summary')).toHaveText(gaps.map(g => g.summary));
+    const ids = await page.locator('[id^="progress-gaps-"]').evaluateAll(els => els.map(el => el.id)); expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test('verification without gaps and review have no gap toggle', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.post(made.id, { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 0, machines: [], choice_waiting: false }); await open(page, made.id);
+    await expect(page.locator('#pinned .card-progress')).toContainText('Verifying'); await expect(page.locator('.card-progress .progress-toggle')).toHaveCount(0);
+    await ctx.post(made.id, { kind: 'progress', stage: 'review', pass: 1, phase: 'checking', machines: [], choice_waiting: false });
+    await expect(page.locator('#pinned .card-progress')).toContainText('Reviewing'); await expect(page.locator('.card-progress .progress-toggle')).toHaveCount(0);
+  });
+
+  test('phone verification gap detail fits without horizontal overflow', { tag: '@firefox' }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 }); const made = await ctx.make({ cli: 'claude' });
+    await ctx.post(made.id, { ...base, gaps: gaps.map((g, i) => i ? g : { ...g, detail: 'longtoken'.repeat(100) }) }); await open(page, made.id);
+    const pin = page.locator('#pinned'); await pin.locator('.progress-toggle').click(); await pin.locator('.progress-gap-disclosure').first().click();
+    await expect(pin.locator('.progress-gap-detail').first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await pin.locator('.card-progress').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+});
 
 test.describe('working indicator', () => {
   test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
@@ -1897,4 +2011,81 @@ test.describe('follow-up scope disclosure', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     for (const id of ids) { const card = page.locator(`#card-${id}`); await expect(card.locator('.opt')).toHaveCount(2); await expect(card.locator('[data-option="b"] .cons')).toHaveText(phone.options[1].consequence); await expect(card.locator('details')).toHaveCount(0); await expect(card.getByRole('textbox', { name: 'Answer in your own words' })).toBeVisible(); }
   });
+});
+
+test('chat opens the reported draft, relative, canonical, and Codex links', async ({ page }) => {
+  await signIn(page, ctx);
+  const owner = await ctx.make({ cli: 'claude' });
+  const targetId = '6797facb6cb2';
+  expect(owner.id).not.toBe(targetId);
+  const targetSlug = 'thread-' + targetId;
+  const checkout = '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc/' + targetId;
+  const trace = checkout + '/docs/plans/' + targetSlug + '/PLAN.md';
+  const repo = await makeTemp('reported-plan-');
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args]);
+  git('init', '-q', '-b', 'draft');
+  const targetDir = path.join(repo, 'docs/plans', targetSlug);
+  await fs.mkdir(targetDir, { recursive: true });
+  await fs.writeFile(path.join(targetDir, 'PLAN.md'), '# Reported draft\n');
+  git('add', '.');
+  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'Save draft');
+  await fs.writeFile(path.join(ctx.state, 'threads', targetId + '.json'), JSON.stringify({
+    id: targetId, title: 'Reported thread', machine: 'hub', project: repo, worktree: checkout,
+    branch: 'draft', slug: targetSlug, archived: true, cards: [], sessions: [],
+  }));
+
+  const own = await makeTemp('chat-plan-');
+  const ownDir = path.join(own, 'docs/plans/owner-plan');
+  await fs.mkdir(ownDir, { recursive: true });
+  await fs.writeFile(path.join(ownDir, 'PLAN.md'), '# Conversation plan\n');
+  await fs.writeFile(path.join(ownDir, 'IDEA.md'), '# Conversation idea\n');
+  await ctx.patch(owner.id, t => { t.worktree = own; t.slug = 'owner-plan'; });
+  const canonical = '/wheelchair/app/doc?thread=' + owner.id + '&file=IDEA.md';
+  const invalid = 'docs/plans/../plans/owner-plan/PLAN.md';
+  const externalHref = `${ctx.server.url}/whoami?q=docs/plans/owner-plan/PLAN.md`;
+  const links = [
+    `[draft plan](${trace})`,
+    '[relative plan](./docs/plans/owner-plan/PLAN.md)',
+    `[canonical idea](${canonical})`,
+    `[Codex location](${trace}:42)`,
+    `[unavailable plan](${invalid})`,
+    `[external site](${externalHref})`,
+  ];
+  await ctx.timedTranscript(owner.id, [
+    ['human', 'Show me the plans.', '2026-01-01T00:00:00.000Z'],
+    ['assistant', links.join('\n'), '2026-01-01T00:01:00.000Z'],
+  ]);
+
+  const conversation = `${ctx.server.url}/app/thread?id=${owner.id}`;
+  await page.goto(conversation);
+  const link = name => page.locator('#chat').getByRole('link', { name, exact: true });
+  for (const [label, id, file, heading] of [
+    ['draft plan', targetId, 'PLAN.md', 'Reported draft'],
+    ['relative plan', owner.id, 'PLAN.md', 'Conversation plan'],
+    ['canonical idea', owner.id, 'IDEA.md', 'Conversation idea'],
+    ['Codex location', targetId, 'PLAN.md', 'Reported draft'],
+  ]) {
+    if (label === 'canonical idea') await expect(link(label)).toHaveAttribute('href', canonical);
+    await link(label).click();
+    await expect(page).toHaveURL(`${ctx.server.url}/app/doc?thread=${id}&file=${file}${label === 'canonical idea' ? '' : `&slug=${id === owner.id ? 'owner-plan' : targetSlug}`}`);
+    await expect(page.locator('#content h1')).toHaveText(heading);
+    await page.goBack();
+    await expect(page).toHaveURL(conversation);
+  }
+
+  const external = link('external site');
+  await expect(external).toHaveAttribute('href', externalHref);
+  await expect(external).toHaveAttribute('target', '_blank');
+  const [externalTab] = await Promise.all([page.waitForEvent('popup'), external.click()]);
+  await expect(externalTab).toHaveURL(externalHref);
+  await externalTab.close();
+  const resolution = page.waitForResponse(res => new URL(res.url()).pathname.endsWith('/doc-link'));
+  await link('unavailable plan').click();
+  const rejected = await resolution;
+  expect(new URL(rejected.url()).searchParams.get('path')).toBe(invalid);
+  expect(rejected.status()).toBe(404);
+  await expect(page.locator('#message')).toHaveText('This document is unavailable.');
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Download' })).toBeHidden();
+  await expect(page.getByRole('link', { name: /Back to the thread/ })).toHaveAttribute('href', '/wheelchair/app/thread?id=' + owner.id);
 });

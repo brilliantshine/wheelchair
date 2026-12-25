@@ -8,7 +8,7 @@
 
 wheelchair runs coding agents on your machine and lets you steer them from a browser or phone.
 
-Each piece of work is a thread with a lead agent and ends in one pull request per changed repository:
+Work runs in a thread with a lead agent. After it merges, you can keep going in the same thread with another round. Each piece of work ends in one pull request per changed repository:
 
 - **Small fixes**: the lead makes the change, has another agent check it, and opens the
   pull request.
@@ -146,7 +146,7 @@ Windows-side project tools use full `/mnt/c/...` paths to an `.exe`; wrap `.cmd`
    remote the machine can fetch; threads branch from its default branch). Save ones you
    use often under "Saved directories"). Type what you want and press **Start**.
 2. The lead answers in the thread. Each thread gets its own git worktree and branch, and
-   ends in one pull request per changed repository.
+   ends in one pull request per changed repository. A later round in it gets a new branch and pull request.
    - **A small fix** (a couple of files): the lead makes it, has it checked, and opens the
      pull request.
    - **Anything bigger**: it offers "Take it into planning?". Press it, or **Keep talking
@@ -181,7 +181,7 @@ See [finding your way](docs/guide/threads.md) for the app’s navigation.
 
 ### What a feature leaves behind
 
-See [what a feature leaves behind](docs/guide/threads.md) for its files and state.
+See [what a feature leaves behind](docs/guide/threads.md#what-files-does-a-planned-feature-leave-behind) for its files and state, and [how to open plan documents](docs/guide/threads.md#how-do-i-open-a-plan-document-from-chat) for links in chat and the thread’s Files panel.
 
 ### Project MCP tools
 
@@ -236,10 +236,10 @@ dragging boxes, works on a phone.
 
 A serving machine is also the hub for the app at `/wheelchair/app/`: threads with a lead
 agent, from idea through planning, review, building and checking, driven from a browser or
-phone. The machine service starts agents in tmux by default. The Linux
-[native runtime pilot](machine/API.md#installed-native-enrollment) runs enrolled agents
-through their own CLI protocols. Use the browser terminal for tmux sessions. For native sessions,
-see [local inspection and Codex takeover](docs/guide/threads.md#can-i-take-control-of-a-native-agent).
+phone. In [enrolled projects](machine/API.md#installed-native-enrollment) the machine service
+runs agents through their own CLI protocols; see
+[local inspection and Codex takeover](docs/guide/threads.md#can-i-take-control-of-a-native-agent).
+Agents in other projects run in a terminal you can open from **Agents**.
 
 `protocol/artifacts.md` has the full format.
 
@@ -249,8 +249,8 @@ see [local inspection and Codex takeover](docs/guide/threads.md#can-i-take-contr
 |---|---|
 | `protocol/` | The rules every stage follows. The single source of truth |
 | `viewer/` | The graph viewer and the app's hub: server, pages, tests |
-| `machine/` | The machine service that runs agents and manages login terminals |
-| `sensitivity/`, `install/`, `codex/` | The dial writer, the installer's checks, the GPT model pins, and their test suites |
+| `machine/` | The machine service that runs agents and manages login terminals, and the diagram dial's writer |
+| `install/`, `codex/` | The installer's checks, the GPT model pins, and their test suites |
 | `docs/plans/` | One directory per feature: its map, idea, plan and reports. The app's own state lives in `~/.local/state/wheelchair/` |
 
 Every directory that owns a rule has an `AGENTS.md` router saying what it owns and where to go
@@ -260,7 +260,7 @@ next. Start at the root one. `CONTRIBUTING.md` has the conventions and validatio
 
 - Claude Code, Codex, Antigravity, Kimi Code and Pi (OpenRouter) are optional harnesses,
   installable from Settings → AI providers. Multiple harnesses let reviews and checks use another family.
-- `tmux`, required for account login terminals and legacy agent sessions.
+- `tmux`, required for account login terminals and for agents in projects that are not enrolled.
 - `git` and the GitHub CLI `gh`, signed in, so threads can push branches and open pull
   requests.
 - Tailscale, to reach the app from other devices.

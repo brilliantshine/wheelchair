@@ -1,7 +1,7 @@
 'use strict';
 
-// Every spec runs in Chromium; specs in test/firefox-specs.js also run in Firefox.
-// Specs testing drawing, touch, pixels or scroll belong on that list.
+// Every spec runs in Chromium; whole rendering/touch/pixel specs in test/firefox-specs.js and
+// individual @firefox-tagged tests in other specs also run in Firefox.
 const { defineConfig, devices } = require('@playwright/test');
 const { decide } = require('../test-support/browser-workers');
 const firefoxSpecs = require('./test/firefox-specs');
@@ -16,5 +16,6 @@ module.exports = defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'firefox', testMatch: firefoxSpecs, use: { ...devices['Desktop Firefox'] } },
+    { name: 'firefox-tagged', testIgnore: firefoxSpecs, grep: /@firefox/, use: { ...devices['Desktop Firefox'] } },
   ],
 });

@@ -51,24 +51,13 @@ def generate_test_cert(directory, hostname="127.0.0.1", days=30, start_offset_da
     with open(ext_path, "w", encoding="utf-8") as fh:
         fh.write(f"[req]\ndistinguished_name=dn\n[dn]\nCN={hostname}\n[ext]\n{san_line}\n")
 
-    if start_offset_days == 0:
-        cmd = [
-            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-            "-keyout", key_path, "-out", cert_path,
-            "-days", str(days), "-subj", f"/CN={hostname}",
-            "-addext", san_line,
-        ]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    else:
-        # Generate expired cert using openssl ca orfaketime-free -not_before/-not_after if needed;
-        # OpenSSL 3 supports -x509 with -days, or we can test expiry via now_ts in verify_tls_cert.
-        cmd = [
-            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-            "-keyout", key_path, "-out", cert_path,
-            "-days", str(days), "-subj", f"/CN={hostname}",
-            "-addext", san_line,
-        ]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cmd = [
+        "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+        "-keyout", key_path, "-out", cert_path,
+        "-days", str(days), "-subj", f"/CN={hostname}",
+        "-addext", san_line,
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return cert_path, key_path
 
 
@@ -162,7 +151,7 @@ class FixtureUpstreamServer:
         self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
         self.port = self.server.server_address[1]
         self.origin = f"https://127.0.0.1:{self.port}"
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         self.thread.start()
 
     def close(self):

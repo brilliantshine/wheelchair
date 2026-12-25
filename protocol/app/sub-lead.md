@@ -14,7 +14,7 @@ If you opened `protocol/app/sub-lead.md` itself by its path (not your starting i
 
 Chain routine commands that do not depend on each other's output into one shell call.
 
-You run in the feature's worktree, on branch `wc/<thread-id>`. **From Start building until
+You run in the feature's worktree, on the thread's branch `<branch>` (the output of `git branch --show-current` in that worktree, read immediately before use). **From Start building until
 you send your `result`, you alone write in this worktree.** The lead writes nothing there.
 Your brief names the plan slug; the plan is `docs/plans/<slug>/PLAN.md` and its `IDEA.md`
 beside it.
@@ -77,6 +77,9 @@ For multi-repo lighter-mode “Defer them and finish”, persist the target map 
 
 ## Decomposing and briefing
 
+Every worker brief carries the text of `realism.md`, Fixing the cause, verbatim, plus the
+Spec’s Owners list and any approved stopgaps.
+
 Read Prior Work before decomposing. Items marked `pre-existing` do not become briefs and
 their code is not touched. Items marked `partial` get a brief that names what exists and
 asks the worker to complete it.
@@ -100,7 +103,9 @@ remains. Append new task IDs only for remaining Spec work not covered by an exis
 keep completed and live-worker rows in the table.
 
 Decompose the remaining Spec into tasks in the Implementation Tasks table, each with an
-objective, an ownership boundary (the files and directories the worker owns), a lane (CLI
+objective, an ownership boundary (the files and directories the worker owns — including the
+existing test file for any module it changes, including during remediation, so workers extend
+existing suites instead of creating per-round or per-gap test files), a lane (CLI
 and tier) and its validation commands. Write each brief to a file (a scratch directory
 outside the repository; the hub reads it at start). Put scratch files, such as briefs and card JSONs, under `${TMPDIR:-/tmp}`. For tasks touching screens in the Spec's Mockups list, name each mockup file and size,
 and the parts the task owns. The verifier checks the whole screen after all tasks merge.
@@ -173,6 +178,12 @@ Record each task's lane in the table: the tier plus the resolved model
 
 ## While workers run
 
+Triage a worker’s report of a cause outside its boundary: route a small one through existing
+tools (another task, or a message to the lead when the Spec does not cover it). Send only a
+too-big one (`lead.md`, Too-big causes) to the lead as a `message` with `asks: true`.
+When a stopgap is approved in a build, commit the PLAN.md Log line
+`Stopgap approved: <cause> (card <id>)`; see `lead.md`, Too-big causes, Record.
+
 - Only the lead asks the user for sudo. If a task needs a command run as root, yours or a worker's, send the lead a `message` with `asks: true` and the exact command (full paths, no `~`, the actual commands rather than a script an agent wrote), what it changes and why; never run `sudo` yourself.
 
 - If a command you or a worker cannot run, or that needs the user's say-so, is needed, send the lead a `message` with `asks: true` and the exact command, what it does and why, including what blocked the agent.
@@ -209,6 +220,8 @@ Record each task's lane in the table: the tier plus the resolved model
 
 On sub-lead restart, run `session list`. Let any still-live researcher started by the dead sub-lead finish so its report routes to the replacement sub-lead (researchers started by the lead route to the lead), and stop it once its `result` arrives. Start a fresh researcher with a new `--attempt` only if it died or its report is missing.
 
+When a sandboxed direct worker asks for Unity launch or normal quit, use `node <root>/viewer/app/wc.js win editor --for-worker <session>` to launch, or add `--close` to request quit. Report the outcome to the worker; if you lack permission or Unity remains open, surface the reason. The worker retries `--prepare-merge` itself after exit. Merge the reported branch and tip with the existing merge command. If merge is refused for Unity reasons, return it to the worker for reconciliation and checking; do not prepare on its behalf.
+
 ## A finished worker is a claim
 
 For multi-repo, `wc.js diff size` aggregates all member repos, excludes `docs/plans/` only in primary, and emits a runnable scout command with absolute worktree paths. Merge every ahead worker branch before removing the workspace; target the current owner session, including a replacement worker session.
@@ -221,8 +234,12 @@ A worker's `result` card is a claim, not a fact. When one arrives:
    Run `node <root>/viewer/app/wc.js diff size <feature-branch> <worker-branch> [--tricky]` for every worker result, passing `--tricky` whenever the task's Implementation Tasks row is marked `tricky`. The printed band is binding: `scout` under 200 lines, `bigger-scout` from 200 to 800, and `self` over 800 or tricky. A self read of a `scout` or `bigger-scout` band is not allowed, except under the no-scout fallback: with no scout for a band, use the next band up; with no bigger-changes scout, read it yourself. So a sub-lead with no scout model may read a `scout`-band diff itself.
    Give the scout (or yourself for `self`) the brief, the Spec, the worker's report and the diff from the printed `scout_diff` command. Each `excluded_paths` entry must be the worker's own `docs/plans/<slug>/reports/<task>.md`. For a rename into or out of `docs/plans/`, or any other excluded path, read each endpoint yourself with `git -C <top> --literal-pathspecs diff <feature>...<worker> -- <path>`, shell-quoting each path; normally send the work back.
    Ask the scout (or check yourself, for `self`) to compare them and report with `file:line`: (1) every deviation, missing piece
-   or risky change; (2) whether the file state the report claims matches the diff; and
-   (3) every choice the diff makes that the brief did not dictate. Open only flagged lines,
+   or risky change (including newly invented per-round/per-gap/per-fix test files, hardcoded
+   multi-second sleeps, unshared per-test server/repo spawns where a resettable harness
+   exists, or redundant slow browser/E2E tests for pure logic); (2) whether the file state the report claims matches the diff; and
+   (3) every choice the diff makes that the brief did not dictate; and (4) any band-aid or
+   named shortcut the diff introduces and any new rule outside its Owners-list owner, unless
+   covered by an approved stopgap. Send either back. Open only flagged lines,
    then decide whether to merge or send back.
 2. Read its report, `docs/plans/<slug>/reports/<task>.md` on its branch, including the
    closing choices section. Record each choice as a Log line in PLAN.md of the form
@@ -380,7 +397,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    `cards.md` and retry. The checkpoint does not wait for final delivery or change triage. For a pre-upgrade standalone build,
    post each reported screenshot as an `image` card with its named mockup instead. Then merge
    all their GAP lines into one list (duplicates merged) and judge each by `realism.md`, whether
-   or not it starts `Rare path:`. Write each
+   or not it starts `Rare path:`. Give each gap an id and a plain one-line `summary` for the user; keep the verifier’s GAP text as `detail`. Write each
    rare path to PLAN.md Accepted Risks with round `verification-N` and a one-line reason,
    and commit; that PLAN.md-only record commit needs no re-verification. The attempt's
    outcome is decided on the merged list after that; rare gaps never go to remediation or
@@ -400,11 +417,11 @@ already run, not a whole-suite run; elsewhere run the full validation):
    (with its tested commit) and any failures confirmed on main and, when the run was reused,
    the candidate and each focused command's result, kept apart from the full run. The lead
    decides coverage again for the commit it pushes. Post `phase: clean`
-   only after the verifiers pass and the verified commit is covered, then send the lead a `result`
+   only after the verifiers pass and the verified commit is covered, carrying any `rare` gaps, then send the lead a `result`
    (`task` `build`, `outcome` `done`, `report` COMPLETION.md, `commit` the verified commit).
    A non-baseline full-run failure is always `must-fix`: never judge it a rare path or
    defer it as hardening in a lighter mode, including when a retry verifier reports it still
-   failing. Enter step 5 remediation for the current attempt and record the failed commit
+   failing. Add it as one `fixing` gap on this pass alongside any `rare` or `deferred` gaps; its detail names the failing suite and tests and the first error lines from the log. Enter step 5 remediation for the current attempt and record the failed commit
    and failing test file(s), or failing suite command when it cannot be narrowed to a file,
    in `REMEDIATION-N.md`. It counts toward the existing two-attempt budget. After a fix
    commits, start the next attempt in step 3 with verifiers first and those retry commands
@@ -419,11 +436,11 @@ already run, not a whole-suite run; elsewhere run the full validation):
    command, a pulled-back item or any gap on the always-fixed list in `realism.md`; those
    are `must-fix`. Save deferred gaps in PLAN.md Deferred with source
    `verification`, commit PLAN.md, then message the lead the commit and rows saved.
-   If gaps remain, run step 5 only on those; count and list only those gaps. Deferred gaps
+   Mark deferred gaps `deferred` on the pass list. If gaps remain, run step 5 only on those; deferred gaps stay in the list and count. Deferred gaps
    never count toward the two-attempt rule.
 
    If all gaps were deferred, commit `All-deferred re-check used` in the same save and
-   start a fresh verification attempt on that commit using step 3's selection rules. Use
+   post the pass’s `fixing` card with every gap `deferred`, then start a fresh verification attempt on that commit using step 3's selection rules. Use
    this re-check at most once per build. If it was already used, the lead answers per gap
    as usual, except when every gap is deferrable hardening: wait for the user's choice.
    "Fix them" sends every gap to remediation. "Defer them and finish" saves and commits
@@ -432,19 +449,19 @@ already run, not a whole-suite run; elsewhere run the full validation):
    In an opted-in project, if that commit
    is not covered (`repo-law.md`, Full-run coverage), run the full run on it before sending the build `result`. A non-baseline
    failure is `must-fix` and triggers remediation as in step 4. Record the evidence in
-   COMPLETION.md as in step 4. On pass, send the result
+   COMPLETION.md as in step 4. On pass, post `clean` with the `deferred` and any `rare` gaps, then send the result
    with outcome `done`, that commit, and a summary saying the gaps were deferred at the
    user's choice, with no further verification.
 
    A surviving gap takes precedence: save other deferred hardening first, then stop and
    message the lead as in step 6. After the user answers, act on their answer for that gap;
    other must-fix gaps go through step 5. Nothing else proceeds while they decide.
-5. **FAIL**: post `phase: fixing` with `found` equal to the distinct gaps that go to
-   remediation (never rare gaps) and `fixed: 0`; re-post as `fixed` rises with each
-   accepted remediation task.
+5. **FAIL**: post `phase: fixing` with `gaps`: remediation gaps `fixing`, plus this pass’s `rare` and `deferred` gaps. Set `found` to all listed gaps and `fixed` to those marked `fixed`; re-post with each gap marked `fixed` as its remediation task is accepted. A pass whose gaps are all rare and that still does not pass also gets a `fixing` card listing them before the next attempt.
    With two verifiers, merge duplicate gaps before counting them. Write
    `docs/plans/<slug>/REMEDIATION-N.md` (N is the verification attempt):
-   the gap list verbatim, then one task per gap in the brief format. Route to the same
+   the gap list verbatim, then one task per gap in the brief format. Remediation briefs tell
+   the worker to write the cause note first, put it in the commit and in a **Cause** section
+   of its report, and change what the note blames. Route to the same
    provider that built the work, using `--provider <that provider>` from `session list`'s
    `sessions`. Add a `pending` Implementation Tasks row for each newly assigned
    remediation task and commit PLAN.md before its first dispatch. Use the same ID in
@@ -456,7 +473,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    history, and start a fresh verifier (a new attempt).
 6. **The same gap surviving two fix attempts is a plan defect, not an implementation
    defect.** Do not try a third. Send the lead a `message` with `asks: true` naming the gap
-   and its evidence; the lead brings it to the user. Leave the line on `fixing`; the lead sets
+   and its evidence; the lead brings it to the user. Re-post the surviving gap as `waiting`; after the user answers re-post it as `left` (shipped as is, fix dropped or left unpublished), `deferred`, or `fixing`. The lead sets
    `choice_waiting` for the question. Stop your work and wait.
 
 The `result` summary names how many rare paths were accepted.
@@ -526,3 +543,6 @@ the exact historical report with `wc.js session verification-report --verificati
 round, can inform the fresh check, and cannot count as its verdict. Later owners use the same
 status and checks; no historical session notification is sent. Keep report text, source
 paths and handles out of public chat and diagnostics.
+
+When Wheelchair sends a private helper-recovery notice, follow
+[Stopped helper recovery](cards.md#stopped-helper-recovery).

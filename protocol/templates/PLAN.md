@@ -43,11 +43,15 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+Include an **Owners** list: each new rule or piece of saved state, its one owning file or
+module, and its callers, one line each. Write `Owners: none` when there are none.
+
 A plan with visible work lists its agreed mockups under “Mockups” (path, screen/state, size) instead of describing the look in prose.
 
 The settled design, grown as decisions land. Bar: a fresh agent with no conversation
 history can implement from this section alone — behavior, boundaries, edge cases,
-non-goals, and concrete validation commands.
+non-goals, and concrete validation commands at the lightest test layer that proves each
+behavior (extending existing module test files where they fit).
 
 A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
 Spec is still churning. See `protocol/diagrams.md`.
@@ -82,7 +86,7 @@ review rounds and stays as review history.
 
 ## Review Rounds
 
-At most eight numbered rounds per thread. Commit `**Input:**` and `**State:** reserved`
+At most eight numbered review rounds per round of work. Commit `**Input:**` and `**State:** reserved`
 before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcome:** unclean`
 with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
 a round's reports for a reopened plan.

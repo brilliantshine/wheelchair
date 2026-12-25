@@ -1,10 +1,12 @@
 'use strict';
 
+const { nativeVersionSupported } = require('../common');
+
 // App Server pilot. Ordinary launches stay on their existing
 // transport until the machine has verified tool and permission parity.
 module.exports = function native(config) {
   const { model, effort, cwd, conversation, versionString } = config;
-  if (versionString !== '0.178.0') throw Error('unsupported App Server version');
+  if (!nativeVersionSupported(versionString, '0.178.0')) throw Error('unsupported App Server version');
   const worker = config.agentTools === 'worker-write' || (config.agentTools === 'build-worker'
     && config.role === 'worker' && !!config.buildBinding);
   const unrestricted = config.sandbox === 'danger-full-access' && !config.reviewCommands;
@@ -37,7 +39,7 @@ module.exports = function native(config) {
   }
 
   return {
-    versionString, capabilities: ['submit', 'steer', 'interrupt', ...(config.reviewCommands ? ['answer'] : [])],
+    versionString, reportsText: true, capabilities: ['submit', 'steer', 'interrupt', ...(config.reviewCommands ? ['answer'] : [])],
     review(permission) {
       const entry = approvals.get(permission);
       return entry && !entry.submit ? entry.review : null;
@@ -117,6 +119,7 @@ module.exports = function native(config) {
             item: require('node:crypto').createHash('sha256').update(params.item.id).digest('hex') });
         }
         if (method === 'item/completed' && params.item?.type === 'agentMessage' && typeof params.item.text === 'string') {
+          if (active && params.turnId === active) agentTool?.text?.(active, params.item.text);
           if (config.saveReport && active && params.turnId === active && params.item.phase === 'final_answer') {
             finalAnswer = params.item.text.trim();
           }

@@ -1,6 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/wheelchair/assets/pages/browser-errors.js"></script>
 <script src="/wheelchair/assets/pages/attachment-body.js" defer></script>
 <script src="/wheelchair/assets/pages/theme-palette.js"></script>
 <script src="/wheelchair/assets/pages/theme.js"></script>
@@ -9,7 +10,11 @@
 <title>Thread</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='15' fill='%235b9dd9'/><g transform='translate(9.6 9.6) scale(0.7)' fill='none' stroke-linecap='round' stroke-linejoin='round'><circle cx='27' cy='41' r='17' stroke='%2314161a' stroke-width='6.5'/><path d='M27 24A17 17 0 0 1 44 41' stroke='%2314161a' stroke-width='6.5'/><path d='M10 6l4 1.5 5 22.5h26l3 17' stroke='%2314161a' stroke-width='6.5'/><circle cx='27' cy='41' r='4' fill='%2314161a' stroke='none'/><circle cx='51' cy='56' r='4.6' fill='%2314161a' stroke='none'/></g></svg>">
 <link rel="stylesheet" href="/wheelchair/assets/pages/app.css">
+<link rel="stylesheet" href="/wheelchair/assets/pages/problem-report.css">
+<script src="/wheelchair/assets/pages/problem-report.js" defer></script>
 <link rel="stylesheet" href="/wheelchair/assets/pages/thread.css">
+<link rel="stylesheet" href="/wheelchair/assets/pages/voice.css">
+<link rel="stylesheet" href="/wheelchair/assets/pages/image-popup.css">
 <link rel="stylesheet" href="/wheelchair/assets/pages/project-lead-memory.css">
 <link rel="stylesheet" href="/wheelchair/assets/pages/project-schedule.css">
 <script src="/wheelchair/assets/tools.js" defer></script>
@@ -20,12 +25,14 @@
 <script src="/wheelchair/assets/pages/diagram.js" defer></script>
 <script src="/wheelchair/assets/pages/picture-export.js" defer></script>
 <script src="/wheelchair/assets/pages/picture-viewport.js" defer></script>
+<script src="/wheelchair/assets/pages/image-popup.js" defer></script>
 <script src="/wheelchair/assets/pages/mockup-popup.js" defer></script>
 <script src="/wheelchair/assets/pages/file.js" defer></script>
 <script src="/wheelchair/assets/pages/credential-guard.js" defer></script>
 <script src="/wheelchair/assets/pages/project-lead-draft.js" defer></script>
 <script src="/wheelchair/assets/pages/private-entry.js" defer></script>
 <script src="/wheelchair/assets/pages/project-lead-memory.js" defer></script>
+<script src="/wheelchair/assets/pages/voice.js" defer></script>
 <script src="/wheelchair/assets/pages/message-send.js" defer></script>
 <script src="/wheelchair/assets/pages/project-schedule.js" defer></script>
 <script src="/wheelchair/assets/pages/thread.js" defer></script>
@@ -125,16 +132,6 @@
             <button type="submit" class="primary" id="send" disabled aria-label="Send">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
             </button>
-            <div id="native-controls" hidden>
-              <button type="button" id="stop-turn" class="small" title="Stop">
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>
-                <span>Stop</span>
-              </button>
-              <button type="submit" id="replace-turn" class="small" title="Stop and send">
-                <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect x="1" y="4" width="8" height="8" rx="1.5" fill="currentColor"/><path d="M11 8h9m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <span>Stop and send</span>
-              </button>
-            </div>
           </div>
         </div>
       </div>

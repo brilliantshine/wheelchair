@@ -399,3 +399,72 @@ test('Agents reads special eligibility from current settings and recovery with c
   disableBeforeEligibility = true;
   assert.equal((await rows())[assistant.id].restart_eligible, false);
 });
+
+test('a live worker running a follow-up turn after a blocked result stays working and visible in buildAgents and polling projection', () => {
+  const { projectThread } = require('../app/polling.js');
+  const activity = require('../app/native-activity.js');
+  const now = Date.now();
+  const blockedAt = new Date(now - 20 * 60_000).toISOString();
+  const followTurnAt = new Date(now - 15 * 60_000).toISOString();
+  const sub = { name: 'sub-2', role: 'sub-lead', started_by: 'lead', live: true, turn_ended: true, status: 'ready', created_at: new Date(now - 30 * 60_000).toISOString() };
+  const w5 = {
+    name: 'worker-5', role: 'worker', started_by: 'sub-2', live: true, finished: true,
+    turn_ended: false, status: 'ready', transport: 'native',
+    session_instance: 'inst-w5', pane_generation: 1,
+    created_at: new Date(now - 25 * 60_000).toISOString(),
+    turn_started_at: followTurnAt,
+  };
+  const record = {
+    id: 't-post-blocked', title: 'Verification gaps', machine: 'hub', project: '/repo',
+    sessions: [lead({ created_at: new Date(now - 60 * 60_000).toISOString() }), sub, w5],
+    cards: [{ kind: 'result', session: 'worker-5', outcome: 'blocked', summary: 'Blocked once', created_at: blockedAt }],
+  };
+  const hub = {};
+  const remote = {
+    ...w5, running: true, thread_id: record.id,
+    native_activity: { kind: 'shell', started: now - 10 * 60_000, updated: now - 5_000, bytes: 512 },
+  };
+  activity.remember(hub, record, w5, remote, now);
+
+  // Direct buildAgents
+  const direct = buildAgents([record], {}, [], { hub })[0];
+  const directSub = node(direct.session, 'sub-2');
+  const directW5 = node(direct.session, 'worker-5');
+  assert.equal(directW5.state, 'working');
+  assert.equal(directW5.activity.current.kind, 'shell');
+  assert.equal(directSub.state, 'waiting');
+  assert.deepEqual(directSub.waiting_on, { names: ['worker-5'], label: 'Waiting on the worker' });
+  assert.equal(direct.counts.working, 1);
+  assert.equal(direct.counts.finished, 0);
+
+  // Projected (POLLING_FACTS) path used by GET /api/agents
+  const projected = buildAgents([projectThread(record)], {}, [], { hub })[0];
+  const projW5 = node(projected.session, 'worker-5');
+  assert.equal(projW5.state, 'working');
+  assert.equal(projW5.activity.current.kind, 'shell');
+
+  // Once a new result is posted in that turn, it transitions back to finished.
+  record.cards.push({ kind: 'result', session: 'worker-5', outcome: 'done', summary: 'Done', created_at: new Date(now).toISOString() });
+  const afterDone = buildAgents([record], {}, [], { hub })[0];
+  assert.equal(node(afterDone.session, 'worker-5').state, 'finished');
+
+  // And if instead the follow-up turn ends without another result, it returns to finished.
+  record.cards.pop();
+  w5.turn_ended = true;
+  const afterTurnEnd = buildAgents([record], {}, [], { hub })[0];
+  assert.equal(node(afterTurnEnd.session, 'worker-5').state, 'finished');
+});
+
+test('review progress counts only passes in the current work round', () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.cards.splice(thread.cards.length - 1, 0,
+    { id: 'old-review', kind: 'progress', stage: 'review', pass: 8, phase: 'clean', found: 0 });
+  thread.cards.push({ id: 'new-review', kind: 'progress', stage: 'review', pass: 1, phase: 'fixing', found: 2 });
+  thread.sessions.push({ name: 'new-worker', role: 'worker', started_by: 'lead', live: false, status: 'stopped', created_at: '2099-01-01T00:00:00.000Z' });
+  const row = buildAgents([thread])[0];
+  assert.deepEqual(row.rounds, { review: { 1: { found: 2 } }, earlier: { 1: { 8: { found: 0, clean: true } } } });
+  const helpers = []; const walk = n => { helpers.push(n); (n.children || []).forEach(walk); }; walk(row.session);
+  const of = name => helpers.find(n => n.name === name);
+  assert.equal(of('sub').work_round, 1); assert.equal(of('sub').result_summary, 'Built');
+  assert.equal(of('new-worker').work_round, undefined); assert.equal(of('lead').work_round, undefined);
+});

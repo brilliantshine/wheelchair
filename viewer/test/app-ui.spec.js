@@ -42,7 +42,7 @@ test.describe('thread page layout', () => {
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
   test.afterAll(async () => { await ctx?.close(); });
 
-  test('desktop: thread list, chat and the files column sit side by side', async ({ page }) => {
+  test('desktop: thread list, chat and the files column sit side by side', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const made = await ctx.make({ cli: 'claude' });
     const wt = await require('../../test-support/run-dir').makeTemp('wc-ui-');
@@ -99,7 +99,7 @@ test.describe('thread page layout', () => {
     await noSideScroll(page);
   });
 
-  test('phone: composer text box aligns with attach and send buttons and centers its text', async ({ page }) => {
+  test('phone: composer text box aligns with attach and send buttons and centers its text', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const made = await ctx.make({ cli: 'claude' });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -145,16 +145,61 @@ test.describe('thread page layout', () => {
     const comp = await page.locator('#composer').boundingBox();
     expect(Math.abs((comp.y + comp.height) - 844)).toBeLessThanOrEqual(1);
     await noSideScroll(page);
-
-    // At desktop width, the regular composer stays at its two-row height without auto-growing.
-    await page.setViewportSize({ width: 1280, height: 800 });
-    const d1 = await msg.boundingBox();
-    await msg.fill('line one\nline two\nline three');
-    const d2 = await msg.boundingBox();
-    expect(Math.round(d2.height)).toBe(Math.round(d1.height));
   });
 
-  test('desktop: threads bar starts slightly wider and resizes within bounds with the mouse', async ({ page }) => {
+  test('desktop: composer grows upward to seven lines, then scrolls, and keeps the newest message in view', { tag: '@firefox' }, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const made = await ctx.make({ cli: 'claude' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const msg = page.locator('#msg');
+    await expect(msg).toBeEnabled();
+    // Room to scroll, so the page can move as the box grows.
+    await page.evaluate(() => { document.querySelector('.chat-wrap').style.minHeight = '2000px'; });
+    const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n');
+    const fromBottom = () => page.evaluate(() => document.body.scrollHeight - window.innerHeight - window.scrollY);
+    const lineHeight = await msg.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    const rest = await msg.boundingBox();
+
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const bottom = rest.y + rest.height - (await page.evaluate(() => window.innerHeight));
+    await msg.fill(lines(5));
+    const five = await msg.boundingBox();
+    expect(five.height).toBeGreaterThan(rest.height);
+    expect(Math.abs(five.height - 5 * lineHeight)).toBeLessThanOrEqual(2);
+    expect(Math.abs(five.y + five.height - 800 - bottom)).toBeLessThanOrEqual(1);
+    expect(await fromBottom()).toBeLessThanOrEqual(2);
+
+    await msg.fill(lines(7));
+    const seven = await msg.boundingBox();
+    expect(Math.abs(seven.height - 7 * lineHeight)).toBeLessThanOrEqual(1);
+    await msg.fill(lines(12));
+    expect(Math.abs((await msg.boundingBox()).height - seven.height)).toBeLessThanOrEqual(1);
+    expect(await msg.evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto')).toBe(true);
+    // Typing on at the limit leaves the page where it is and keeps the line being typed in view.
+    await msg.press('Control+End');
+    await msg.press('Shift+Enter');
+    await msg.pressSequentially('last line');
+    expect(await fromBottom()).toBeLessThanOrEqual(2);
+    await expect.poll(() => msg.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(lineHeight / 2);
+
+    // Deleting back below the limit shrinks the box again.
+    await msg.fill(lines(3));
+    expect(Math.abs((await msg.boundingBox()).height - 3 * lineHeight)).toBeLessThanOrEqual(2);
+
+    // Within the chat's follow distance of the bottom, the page follows the box and never falls behind.
+    await msg.fill('');
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight - window.innerHeight - 50));
+    await msg.fill(lines(7));
+    expect(await fromBottom()).toBeLessThanOrEqual(52);
+
+    // Reading further up: the page stays put while the box changes size.
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await msg.evaluate((el) => { el.value = ''; el.dispatchEvent(new Event('input')); });
+    expect(Math.abs((await msg.boundingBox()).height - rest.height)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => window.scrollY)).toBe(300);
+  });
+
+  test('desktop: threads bar starts slightly wider and resizes within bounds with the mouse', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const made = await ctx.make({ cli: 'claude' });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -228,7 +273,7 @@ test.describe('thread page layout', () => {
     await noSideScroll(page);
   });
 
-  test('desktop: edge tabs reveal on hover and keyboard focus', async ({ page }) => {
+  test('desktop: edge tabs reveal on hover and keyboard focus', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const made = await ctx.make({ cli: 'claude' });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -256,7 +301,7 @@ test.describe('thread page layout', () => {
     await page.keyboard.press('Space'); await expect(page.locator('.col-list')).toBeHidden();
   });
 
-  test('desktop: resizing in the tab band suppresses the tab', async ({ page }) => {
+  test('desktop: resizing in the tab band suppresses the tab', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const made = await ctx.make({ cli: 'claude' });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -270,7 +315,7 @@ test.describe('thread page layout', () => {
     expect(Math.round((await page.locator('.col-list').boundingBox()).width)).toBe(360);
   });
 
-  test('desktop: collapsed tracks persist and restore width and ARIA across breakpoints', async ({ page }) => {
+  test('desktop: collapsed tracks persist and restore width and ARIA across breakpoints', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const made = await ctx.make({ cli: 'claude' }); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const list = page.locator('.col-list'); const handle = page.locator('.col-list-resize');
@@ -296,7 +341,7 @@ test.describe('thread page layout', () => {
     await noSideScroll(page);
   });
 
-  test('desktop: side track follows the custom width and breakpoint clamp', async ({ page }) => {
+  test('desktop: side track follows the custom width and breakpoint clamp', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const made = await ctx.make({ cli: 'claude' }); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('.shell').evaluate(el => el.style.setProperty('--side-w', '360px'));
@@ -345,7 +390,7 @@ test.describe('thread page layout', () => {
     await page.locator('.wc-asst-float').click(); await expect(page.locator('.wc-asst-panel')).toBeVisible();
   });
 
-  test('desktop: project-lead expands across collapsed tracks, assistant keeps list visible and preserves preference', async ({ page }) => {
+  test('desktop: project-lead expands across collapsed tracks, assistant keeps list visible and preserves preference', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const regular = await ctx.make({ cli: 'claude', title: 'Regular thread' });
     const lead = await ctx.make({ cli: 'claude', title: 'Project lead' });
@@ -388,7 +433,7 @@ test.describe('thread page layout', () => {
     await expect(page.locator('.col-edge-list')).toBeVisible();
   });
 
-  test('desktop: files sidebar resizes within bounds with the mouse', async ({ page }) => {
+  test('desktop: files sidebar resizes within bounds with the mouse', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const made = await ctx.make({ cli: 'claude' });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -479,7 +524,7 @@ test.describe('thread page layout', () => {
     await noSideScroll(page);
   });
   for (const [width, sidebar] of [[900, 320], [1100, 400]]) {
-    test(`desktop: the header fits the centre column left by ${sidebar}px sidebars at ${width}px`, async ({ page }) => {
+    test(`desktop: the header fits the centre column left by ${sidebar}px sidebars at ${width}px`, { tag: '@firefox' }, async ({ page }) => {
       const fs = require('node:fs/promises'); const path = require('node:path');
       await page.setViewportSize({ width, height: 800 });
       const title = 'Move the less used header actions of a thread into one menu.';
@@ -547,7 +592,7 @@ test.describe('thread page layout', () => {
     });
   }
 
-  test('the thread header stays put with Archive in reach after a long chat', async ({ page }) => {
+  test('the thread header stays put with Archive in reach after a long chat', { tag: '@firefox' }, async ({ page }) => {
     for (const [width, height] of [[1280, 800], [390, 844]]) {
       await page.setViewportSize({ width, height });
       const made = await ctx.make({ cli: 'claude' });
@@ -611,7 +656,7 @@ test.describe('thread page layout', () => {
 
   });
 
-  test('on a phone the ask button stays one line on the name row, clear of the avatar and the text', async ({ page }) => {
+  test('on a phone the ask button stays one line on the name row, clear of the avatar and the text', { tag: '@firefox' }, async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => { t.lead_name = 'Beta'; });
     await ctx.timedTranscript(made.id, [['human', 'hi', '2030-01-01T00:00:00.000Z'], ['assistant', 'OK.', '2030-01-01T00:01:00.000Z']]);
@@ -715,7 +760,7 @@ test.describe('Threads, Projects and Agents at phone width', () => {
     });
   }
 
-  test('Projects: Needs you first, then all 9 stages stacked in order with compact empty stops', async ({ page }) => {
+  test('Projects: Needs you first, then all 9 stages stacked in order with compact empty stops', { tag: '@firefox' }, async ({ page }) => {
     await openPage(page, context, '/app/projects');
     await expect(page.locator('#needs .need')).toHaveCount(2);
     const needs = await page.locator('#needs').boundingBox();
@@ -749,7 +794,7 @@ test.describe('Threads, Projects and Agents at phone width', () => {
     await noSideScroll(page);
   });
 
-  test('Projects: crowded phone stage expands cleanly and uses normal page scroll within viewport', async ({ page }) => {
+  test('Projects: crowded phone stage expands cleanly and uses normal page scroll within viewport', { tag: '@firefox' }, async ({ page }) => {
     const items = Array.from({ length: 8 }, (_, i) => ({
       id: `phone-b-${i + 1}`,
       project: '/tmp/proj-alpha',
@@ -814,7 +859,7 @@ test.describe('Projects and Agents at desktop width', () => {
     await noSideScroll(page);
   });
 
-  test('Projects: All projects and project titles sit in line with creation buttons on desktop', async ({ page }) => {
+  test('Projects: All projects and project titles sit in line with creation buttons on desktop', { tag: '@firefox' }, async ({ page }) => {
     await openPage(page, context, '/app/projects');
     const allTitle = page.locator('#all-projects-title');
     const newBtn = page.locator('#new-project-link');
@@ -866,7 +911,7 @@ test.describe('Projects sidebar collapse', () => {
   test.afterAll(async () => { await closeViews(context); });
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test('first-load open, divider hover (scrollable and non-scrollable), outer edge, keyboard Tab/Enter/Space, labels and focus order', async ({ page }) => {
+  test('first-load open, divider hover (scrollable and non-scrollable), outer edge, keyboard Tab/Enter/Space, labels and focus order', { tag: '@firefox' }, async ({ page }) => {
     await openPage(page, context, '/app/projects');
     const side = page.locator('#home-side');
     const edge = page.locator('.home-edge');
@@ -945,7 +990,7 @@ test.describe('Projects sidebar collapse', () => {
     await expect(tab).toHaveAttribute('aria-expanded', 'false');
   });
 
-  test('preserves All projects, selected project, Work/Board/Settings URL/state, wider main, and reload/navigation persistence', async ({ page }) => {
+  test('preserves All projects, selected project, Work/Board/Settings URL/state, wider main, and reload/navigation persistence', { tag: '@firefox' }, async ({ page }) => {
     await openPage(page, context, '/app/projects');
     const side = page.locator('#home-side');
     const main = page.locator('.home-main');

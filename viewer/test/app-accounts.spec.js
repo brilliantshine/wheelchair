@@ -100,9 +100,8 @@ test.afterAll(async () => { await ctx?.close(); });
 
 const open = (page, hash) => page.goto(`${ctx.server.url}/app/settings#${hash}`);
 
-for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop', { width: 1280, height: 900 }]]) {
-  test.describe(label, () => {
-    test.use({ viewport: size });
+test.describe('phone', () => {
+  test.use({ viewport: { width: 375, height: 800 } });
 
     test('a Kimi account shows each machine\'s problem sentence in place of "signed out"', async ({ page }) => {
       const usage = usageBody();
@@ -282,7 +281,7 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(page.locator('#claude-warning')).toHaveCount(0);
     });
 
-    test('changing provider in an open Add account form keeps the form visible', async ({ page }) => {
+    test('changing provider in an open Add account form keeps the form visible', { tag: '@firefox' }, async ({ page }) => {
       await mock(page, {});
       await open(page, 'providers');
       const openrouter = page.locator('.prov-group[data-provider="openrouter"]');
@@ -510,8 +509,7 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(page.locator('#nt-project')).toBeVisible();
       await expect(page.locator('#nt-cli')).toHaveCount(0);
     });
-  });
-}
+});
 
 test.describe('accounts interface paths', () => {
   test.use({ viewport: { width: 1280, height: 900 } });

@@ -14,7 +14,7 @@ test('cut edges and all overlapping matches',()=>{
  assert.equal(redact('ABCDEFGHIJKL %41BCDEFGHIJKL \\u0041BCDEFGHIJKL'),'[key] [key] [key]');
 });
 test('split chunks, final cut and stderr normal end',async()=>{
- const r=await run("process.stdout.write('ABCDEF'); setTimeout(()=>{process.stdout.write('GHIJKL'); process.stderr.write('tail ABCDEFGHIJKL')},1100)");
+ const r=await run("process.stdout.write('ABCDEF'); setTimeout(()=>{process.stdout.write('GHIJKL'); process.stderr.write('tail ABCDEFGHIJKL')},50)");
  assert.equal(r.text,'[key]'); assert.equal(r.stderr,'tail [key]');
  const large=await run("process.stdout.write('x'.repeat(1048570)+' ABCDEFGHIJKL end')"); assert.equal(large.truncated,true); assert.ok(!large.text.includes('ABCDEFGHIJKL'));
 });
@@ -26,8 +26,11 @@ test('capture boundary, stderr window and keyless output',async()=>{
  const plain=await run("process.stdout.write('ABCDEFGHIJKL'); process.stderr.write('ABCDEFGHIJKL')",[]); assert.equal(plain.text,key); assert.equal(plain.stderr,key);
 });
 test('timeout and forced pipe close trim open ends',async()=>{
- const timed=await run("process.stdout.write('safe ABCDEF'); process.stderr.write('safe ABCDEF'); setInterval(()=>{},1000)",[key],1); assert.equal(timed.timedOut,true); assert.equal(timed.text,'safe [output cut]'); assert.equal(timed.stderr,'safe [output cut]');
- const forced=await run("require('child_process').spawn(process.execPath,['-e',\"setTimeout(()=>{},5000)\"],{stdio:['ignore',1,2]}); process.stdout.write('safe ABCDEF'); process.stderr.write('safe ABCDEF')"); assert.equal(forced.text,'safe [output cut]'); assert.equal(forced.stderr,'safe [output cut]');
+ const prev=process.env.WHEELCHAIR_TOOL_PIPE_GRACE_MS; process.env.WHEELCHAIR_TOOL_PIPE_GRACE_MS='150';
+ try {
+  const timed=await run("process.stdout.write('safe ABCDEF'); process.stderr.write('safe ABCDEF'); setInterval(()=>{},1000)",[key],0.25); assert.equal(timed.timedOut,true); assert.equal(timed.text,'safe [output cut]'); assert.equal(timed.stderr,'safe [output cut]');
+  const forced=await run("require('child_process').spawn(process.execPath,['-e',\"setTimeout(()=>{},5000)\"],{stdio:['ignore',1,2]}); process.stdout.write('safe ABCDEF'); process.stderr.write('safe ABCDEF')"); assert.equal(forced.text,'safe [output cut]'); assert.equal(forced.stderr,'safe [output cut]');
+ } finally { if (prev===undefined) delete process.env.WHEELCHAIR_TOOL_PIPE_GRACE_MS; else process.env.WHEELCHAIR_TOOL_PIPE_GRACE_MS=prev; }
 });
 test('debug diagnostics refuse keyed runs only',()=>{
  const script=`const {runScript}=require(${JSON.stringify(require.resolve('../lib/tool-run'))}); (async()=>{for(const keys of [['abcdefgh'],[]]) console.log(JSON.stringify(await runScript({dir:process.cwd(),tool:{run:[process.execPath,'-e','process.stdout.write("ok")'],timeout_seconds:3},input:{},env:process.env,keys})))})()`;
@@ -111,7 +114,7 @@ test('escaped runner timeout hides open stdout and stderr key fragments', async 
     process.stdout.write('safe done %41%42%43');
     process.stderr.write('safe tail %41%42');
     setInterval(() => {}, 1000);
-  `, [key], 1);
+  `, [key], 0.25);
   assert.equal(result.timedOut, true);
   assert.equal(result.text, 'safe done [output cut]');
   assert.equal(result.stderr, 'safe tail [output cut]');
@@ -140,7 +143,8 @@ test('escaped runner redacts percent-encoded stdout and JSON stderr', async () =
   assert.equal(result.stderr, '"t=[key]"');
 });
 
-const size = 2 * 1024 * 1024;
+const PERF = process.env.WHEELCHAIR_PERF_TESTS === '1';
+const size = PERF ? 2 * 1024 * 1024 : 200 * 1024;
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/=-';
 const noise = String.raw`%5C%25\\u00%2`;
 const jsonLine = JSON.stringify({ msg: 'line 1 says "hi"\n', path: 'a/b' }) + '\n';
@@ -257,4 +261,12 @@ test('(d) JSON with three-layer spellings and both cut edges', () => {
   assert.match(last, /[%\\]/);
   timed('(d)', first + ' ' + source.join('') + ' ' + last, values,
     { cutStart: true, cutEnd: true }, '[output cut] ' + expected.join('') + ' [output cut]', 10000);
+});
+
+test('key ranges use the same search and UTF-8 byte offsets as redaction', () => {
+  const { keyRanges } = require('../lib/key-redact');
+  const text = Buffer.from('é abcdefgh abc%64efgh');
+  assert.deepEqual(keyRanges(text, ['abcdefgh', 'cdefgh']), [[3, 11], [12, 22]]);
+  assert.equal(redactCapture(text, ['abcdefgh', 'cdefgh']).toString(), 'é [key] [key]');
+  assert.deepEqual(keyRanges(Buffer.from('abc%64efgh'), ['abcdefgh'], { workBudget: 0 }), [[0, 10]]);
 });

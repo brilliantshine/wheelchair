@@ -56,7 +56,7 @@ test('a session started after the initial roster read is not reported ended', as
 });
 
 test('a session the machine could not check stays live; one gone from tmux ends', async () => {
-  const c = await setup();
+  const c = await setup({ machine: { identityRoles: ['worker'] } });
   try {
     const { made, worker } = await threadWithWorker(c, '/tmp/ended-unknown', 'unknown');
     const hub = new Hub({ stateDir: c.state });
@@ -105,7 +105,7 @@ test('--replaces is refused while the old worker still runs in tmux', async () =
 test('session lifecycle scrubs pending_initial, keeps live/waiting/unanswered payloads, compacts terminal/archived, and cleans up on delete', async () => {
   const fs = require('node:fs/promises');
   const path = require('node:path');
-  const c = await setup();
+  const c = await setup({ machine: { identityRoles: ['worker'] } });
   try {
     const made = (await api(c, '/threads', { method: 'POST', body: { project: '/tmp/ended-compact' } })).body;
     const lead = made.sessions[0];

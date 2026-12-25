@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { donePr, stageFor } = require('../app/handoff.js');
+const { event, sharedSetup, thread: makeThread, waitForHubEffect } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 test('imported PR ignores older done cards and falls back to carried PR', () => {
   const thread = { imported: { at: '2026-01-02T00:00:00Z', pr_url: 'carried' }, cards: [{ kind: 'done', at: '2026-01-01T00:00:00Z', pr_url: 'old' }] };
   assert.equal(donePr(thread), 'carried');
@@ -34,7 +36,6 @@ test('startup repairs only partial imported lead starts and registers plans', as
 });
 
 test('import restart saves context before launch, moves queues, and uses checkout SHA', async (t) => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js');
   const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c));
   const made = await makeThread(c);
@@ -68,7 +69,6 @@ test('import restart saves context before launch, moves queues, and uses checkou
 });
 
 test('import restart normalizes old owner tags in context and saved state', async (t) => {
-  const { setup, close, event, thread: makeThread, waitForHubEffect } = require('./helpers/app.js');
   const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c));
   const made = await makeThread(c);
@@ -99,7 +99,6 @@ test('import restart normalizes old owner tags in context and saved state', asyn
 });
 
 test('surviving orphan refuses restart without losing its queue', async (t) => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js');
   const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c));
   const made = await makeThread(c);
@@ -113,7 +112,6 @@ test('surviving orphan refuses restart without losing its queue', async (t) => {
 });
 
 test('ordinary restart with checkout SHA sends it to the machine', async (t) => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js');
   const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c));
   const made = await makeThread(c);
@@ -146,7 +144,7 @@ test('merge watcher uses the imported PR over an old done card', async (t) => {
 });
 
 test('partial imported start is repaired, killed, and restarted twice with the right context', async (t) => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js'); const { Hub } = require('../app/hub.js');
+  const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c)); const made = await makeThread(c);
   const hub = new Hub({ stateDir: c.state, registerPlan: async () => { throw new Error('registration failed'); } });
   await hub.state.init(); const thread = await hub.thread(made.id); const old = thread.sessions[0];
@@ -175,7 +173,7 @@ test('partial imported start is repaired, killed, and restarted twice with the r
 });
 
 test('imported Claude lead receives context immediately on start', async (t) => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js'); const { Hub } = require('../app/hub.js');
+  const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c)); const made = await makeThread(c, { cli: 'claude' });
   const hub = new Hub({ stateDir: c.state }); await hub.state.init();
   const thread = await hub.thread(made.id); thread.sessions[0].live = false; thread.imported = { at: '2099-01-01', history: [] }; await hub.save(thread);
@@ -185,7 +183,7 @@ test('imported Claude lead receives context immediately on start', async (t) => 
 });
 
 test('imported waiting lead retries with checkout SHA and delivers context', async (t) => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js'); const { Hub } = require('../app/hub.js');
+  const { Hub } = require('../app/hub.js');
   const settings = require('../app/settings.js'); const { retryWaiting } = require('../app/sessions.js');
   const c = await setup(); t.after(() => close(c)); const made = await makeThread(c, { cli: 'claude' });
   const hub = new Hub({ stateDir: c.state }); await hub.state.init();
@@ -207,7 +205,7 @@ test('imported waiting lead retries with checkout SHA and delivers context', asy
 });
 
 test('failed pending start retains non-context queue for the next restart and failed inspect is tolerated', async (t) => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js'); const { Hub } = require('../app/hub.js');
+  const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c)); const made = await makeThread(c); const hub = new Hub({ stateDir: c.state }); await hub.state.init();
   const thread = await hub.thread(made.id); thread.sessions[0].live = false; thread.sessions[0].queue = [{ text: 'keep me', source: 'user' }];
   thread.imported = { at: '2099-01-01', history: [] }; thread.slug = 'plan'; thread.checkout_sha = 'e'.repeat(40); await hub.save(thread);
@@ -221,7 +219,7 @@ test('failed pending start retains non-context queue for the next restart and fa
 });
 
 test('ordinary chat and merge watcher retain their different done-card rules', async (t) => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js'); const { Hub } = require('../app/hub.js');
+  const { Hub } = require('../app/hub.js');
   const { makeTemp } = require('../../test-support/run-dir.js'); const fs = require('node:fs/promises'); const path = require('node:path');
   const c = await setup(); t.after(() => close(c)); const made = await makeThread(c); const hub = new Hub({ stateDir: c.state }); await hub.state.init();
   const thread = await hub.thread(made.id); const older = 'https://github.com/o/r/pull/1'; const replaced = 'https://github.com/o/r/pull/2';
@@ -236,7 +234,7 @@ test('ordinary chat and merge watcher retain their different done-card rules', a
 });
 
 test('held peer messages follow context in normal and imported restart', async t => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js'); const { Hub } = require('../app/hub.js');
+  const { Hub } = require('../app/hub.js');
   for (const imported of [false, true]) {
     const c = await setup(); t.after(() => close(c)); const made = await makeThread(c); const hub = new Hub({ stateDir: c.state }); await hub.state.init();
     const thread = await hub.thread(made.id); const old = thread.sessions[0]; old.live = false; old.queue = [{ text: 'held', source: 'session', peer: { thread: 'other', title: 'Other', session: 'peer' } }]; thread.queues[old.name] = old.queue;
@@ -246,7 +244,7 @@ test('held peer messages follow context in normal and imported restart', async t
 });
 
 test('held peer queues do not make export busy and archive drops them', async t => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js'); const { Hub } = require('../app/hub.js'); const { quietReason } = require('../app/handoff.js');
+  const { Hub } = require('../app/hub.js'); const { quietReason } = require('../app/handoff.js');
   const c = await setup(); t.after(() => close(c)); const made = await makeThread(c); const hub = new Hub({ stateDir: c.state }); await hub.state.init();
   const thread = await hub.thread(made.id); const old = thread.sessions[0]; old.live = false; old.status = 'ended'; old.queue = [{ text: 'held', peer: { thread: 'other' } }]; thread.queues[old.name] = old.queue; await hub.save(thread);
   assert.equal(quietReason(hub, thread), null);
@@ -265,7 +263,7 @@ test('held peer queues do not make export busy and archive drops them', async t 
 });
 
 test('archive drops held peer entries from a live lead but keeps ordinary entries', async t => {
-  const { setup, close, thread: makeThread } = require('./helpers/app.js'); const { Hub } = require('../app/hub.js');
+  const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c)); const made = await makeThread(c); const hub = new Hub({ stateDir: c.state }); await hub.state.init();
   const thread = await hub.thread(made.id); const lead = thread.sessions[0]; lead.live = true; lead.status = 'ready';
   const peer = { text: 'held peer', peer: { thread: 'other' } }; const ordinary = { text: 'keep me', source: 'user' };
@@ -317,4 +315,22 @@ test('confirmed archive clears a lead handoff hold', async t => {
   const saved = await hub.thread(made.id);
   assert.equal(saved.archived, true);
   assert.equal(saved.sessions[0].handoff_hold, undefined);
+});
+
+test('restart context carries current cards and frozen earlier rounds', () => {
+  const { beforeRound2, finishedRound } = require('./helpers/finished-round.js');
+  const { restartContextState } = require('../app/threads.js');
+  const first = beforeRound2();
+  const firstState = restartContextState(first, 'user');
+  assert.deepEqual(firstState.cards, first.cards.filter(c => !c.replaced));
+  assert.equal(firstState.slug, 'first');
+  assert.equal('round' in firstState, false);
+  assert.equal('earlier_rounds' in firstState, false);
+  const second = finishedRound(); second.slug = 'second';
+  second.cards.push({ id: 'new-idea', kind: 'idea', bullets: [] });
+  const state = restartContextState(second, 'user');
+  assert.equal(state.slug, 'second');
+  assert.deepEqual(state.round, second.round);
+  assert.deepEqual(state.cards.map(c => c.id), ['round-2', 'new-idea']);
+  assert.deepEqual(state.earlier_rounds, second.rounds.map(({ n, title, slug, prs }) => ({ n, title, slug, prs })));
 });

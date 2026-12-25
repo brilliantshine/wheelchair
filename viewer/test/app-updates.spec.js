@@ -315,7 +315,7 @@ test.describe('desktop', () => {
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('the Updates view fits, with the category list one step back', async ({ page }) => {
+  test('the Updates view fits, with the category list one step back', { tag: '@firefox' }, async ({ page }) => {
     await stub(page, status());
     await open(page);
     // The mockup's settings: auto-update on, following Main.

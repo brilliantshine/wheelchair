@@ -63,10 +63,42 @@ const rows = (page) => page.locator('.h-row');
 const signinAt = (page, p) => page.locator(`.prov-group[data-provider="${p}"] .signin-card`);
 const row = (page, p) => page.locator(`.h-row[data-provider="${p}"]`);
 
-for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 900 }]]) {
-  test.describe(label, () => {
-    test.use({ viewport: size });
-    test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+test.describe('phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+
+    test('agent program update switch saves and survives reload', async ({ page }) => {
+      const s = status();
+      await stub(page, { harnesses: (r) => json(r, s), install: (r) => json(r, { state: 'idle' }), put: (r) => json(r, {}) });
+      await openPage(page, context, '/app/settings#providers');
+      const toggle = page.getByRole('switch', { name: 'Keep agent programs updated' });
+      await expect(toggle).toHaveAttribute('aria-checked', 'true');
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-checked', 'false');
+      await page.reload();
+      await expect(toggle).toHaveAttribute('aria-checked', 'false');
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    });
+
+    for (const [name, entry, expected] of [
+      ['updated', { ok: true, version_before: '1', version_after: '2' }, 'Updated never (1 → 2)'],
+      ['current', { ok: true, version_before: '1', version_after: '1' }, 'Checked never, already current'],
+      ['failed', { ok: false, error: 'broken' }, 'Last update failed never: broken'],
+      ['updating', { last_attempt_at: '2020-01-01T00:00:00Z', finished_at: null }, 'Updating…'],
+      ['waiting', { waiting: true, finished_at: null }, 'Waiting for its agents to finish'],
+      ['unmanaged', { unmanaged: true, finished_at: null }, 'Installed outside wheelchair; update it yourself'],
+    ]) {
+      test(`agent update status: ${name}`, async ({ page }) => {
+        const s = status();
+        s.machines[0].harnesses.claude = h({ installed: true, version: '2', signed_in: true });
+        await fs.writeFile(path.join(context.state, 'harness-updates.json'), JSON.stringify({ 'hub/claude': { finished_at: 'invalid', ...entry } }));
+        await stub(page, { harnesses: (r) => json(r, s), install: (r) => json(r, { state: 'idle' }), put: (r) => json(r, {}) });
+        await openPage(page, context, '/app/settings#providers');
+        await expect(row(page, 'claude').locator('p.hint')).toHaveText(expected);
+        await fs.writeFile(path.join(context.state, 'harness-updates.json'), '{}');
+      });
+    }
 
     test('five rows, states, vendor link, no sideways scroll', async ({ page }) => {
       const s = status();
@@ -77,9 +109,9 @@ for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop',
       await openPage(page, context, '/app/settings#providers');
       await expect(rows(page)).toHaveCount(5);
       await expect(rows(page).locator('strong')).toHaveText(['Claude Code', 'Codex', 'Antigravity', 'Kimi Code', 'Pi (OpenRouter)']);
-      await expect(row(page, 'claude')).toContainText('Signed in');
+      await expect(row(page, 'claude')).toContainText('Signed in · 2.1.0');
       await expect(row(page, 'claude').getByRole('button')).toHaveCount(0);
-      await expect(row(page, 'gpt')).toContainText('Installed 0.9.0');
+      await expect(row(page, 'gpt')).toContainText('Installed · 0.9.0');
       await expect(row(page, 'gpt').getByRole('link', { name: 'Sign in Codex' })).toBeVisible();
       await expect(row(page, 'gemini')).toContainText('Not installed');
       const link = row(page, 'gemini').getByRole('link', { name: "Install from Google's site" });
@@ -117,7 +149,7 @@ for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop',
       await openPage(page, context, '/app/settings#providers');
       await expect(row(page, 'kimi')).toContainText('Installing…');
       await expect(row(page, 'kimi').locator('.h-tail')).toContainText('unpacking');
-      await expect(row(page, 'kimi')).toContainText('Installed 1.0', { timeout: 8000 });
+      await expect(row(page, 'kimi')).toContainText('Installed · 1.0', { timeout: 8000 });
       expect(world.calls.some((c) => c.includes('/harnesses?fresh=1'))).toBe(true);
     });
 
@@ -143,7 +175,7 @@ for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop',
       await openPage(page, context, '/app/settings#providers');
       await row(page, 'openrouter').getByRole('button', { name: 'Install' }).click();
       world.posted = true;
-      await expect(row(page, 'openrouter')).toContainText('Installed 1.5.2', { timeout: 10000 });
+      await expect(row(page, 'openrouter')).toContainText('Installed · 1.5.2', { timeout: 10000 });
       expect(after).toBeGreaterThanOrEqual(2);
     });
 
@@ -354,7 +386,7 @@ for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop',
       expect(gets()).toBe(before);
     });
 
-    test('a failed install shows the explanation above the raw tail', async ({ page }) => {
+    test('a failed install shows the explanation above the raw tail', { tag: '@firefox' }, async ({ page }) => {
       const s = status();
       const world = {
         harnesses: (r) => json(r, s),
@@ -717,5 +749,4 @@ for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop',
       code = 500;
       await expect(page.locator('#onboarding')).toHaveCount(0, { timeout: 8000 });
     });
-  });
-}
+});

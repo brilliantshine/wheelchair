@@ -49,7 +49,7 @@ test.describe('desktop', () => {
     const docs = side.locator('.files-section').first();
     await expect(docs.locator('a.file')).toHaveText(['IDEA.md', 'PLAN.md', 'Flow picture']);
     await expect(docs.getByRole('link', { name: 'Download', exact: true })).toHaveCount(2);
-    await expect(docs.getByRole('link', { name: 'Download', exact: true }).last()).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/doc?file=PLAN.md&download=1`);
+    await expect(docs.getByRole('link', { name: 'Download', exact: true }).last()).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/doc?file=PLAN.md&download=1&slug=dark`);
     await expect(side.getByText('MAP.md')).toHaveCount(0);
     const sent = side.locator('.sent-row');
     await expect(sent.locator('.file-title, a.file')).toHaveText(['Big sheet', 'Screenshot', 'Quarterly report']);
@@ -59,7 +59,7 @@ test.describe('desktop', () => {
     const dl = sent.nth(2).getByRole('link', { name: 'Download' });
     await expect(dl).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/files/3-report.pdf`);
     await expect(dl).toHaveAttribute('download', 'report.pdf');
-    await expect(sent.nth(1).locator('a.file')).toHaveAttribute('target', '_blank');
+    await expect(sent.nth(1).locator('a.file')).not.toHaveAttribute('target', '_blank');
     await expect(side).not.toContainText('Retracted one');
     await expect(side).not.toContainText("This thread's files");
     await page.screenshot({ path: path.join(await shotDir(), 'T3-sidebar.png') });
@@ -99,7 +99,7 @@ test.describe('desktop', () => {
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('the Files button opens a panel with both sections, every link 44px tall', async ({ page }) => {
+  test('the Files button opens a panel with both sections, every link 44px tall', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed();
     await ctx.timedTranscript(made.id, Array.from({ length: 60 }, (_, i) => ['human', `message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -132,6 +132,21 @@ test.describe('phone', () => {
     await button.click();
     await panel.getByRole('link', { name: 'PLAN.md' }).click();
     await expect(page).toHaveURL(/\/app\/doc\?/);
+  });
+
+  test('an image opens over the Files sheet and closing returns to it', async ({ page }) => {
+    const made = await seed();
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const link = page.locator('#files-panel').getByRole('link', { name: 'Screenshot', exact: true });
+    await link.click();
+    const popup = page.getByRole('dialog', { name: 'Screenshot' });
+    await expect(popup).toBeVisible();
+    await popup.getByRole('heading', { name: 'Screenshot' }).click(); // focus stays in the popup, so Escape closes only it
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    await expect(page.locator('#files-sheet')).toBeVisible();
+    await expect(link).toBeFocused();
   });
 
   test('no files, no button', async ({ page }) => {

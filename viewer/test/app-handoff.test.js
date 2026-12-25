@@ -1280,3 +1280,91 @@ test('coordinated: a same-head rejected retry then a confirmed Archive releases 
   assert.equal((await ops.archiveOwnership(restarted, await restarted.thread(id))).resolved, false);
   assert.equal(packages.itemStates(await restarted.thread(COORD), new Map([[id, await restarted.thread(id)]]))[0].state, 'open');
 });
+
+test('handoff branches validate and exports carry the saved branch', async () => {
+  for (const branch of [`wc/${id}`, `wc/readable/${id}`]) {
+    const file = { ...sample(), branch };
+    assert.equal(valid(file), true);
+    const f = await stagedFixture();
+    const thread = await f.hub.thread(id); thread.branch = branch; await f.hub.save(thread);
+    f.status.branch = branch;
+    const result = await f.hub.exportThread(id);
+    const status = f.calls.find(c => c.action === 'status');
+    if (branch === `wc/${id}`) assert.equal(Object.hasOwn(status, 'branch'), false);
+    else assert.equal(status.branch, branch);
+    assert.equal(f.pushes[0].branch, branch);
+    assert.equal(JSON.parse(result.bytes).branch, branch);
+  }
+  assert.equal(valid({ ...sample(), branch: 'wc/readable/0123456789ab' }), false);
+  assert.equal(valid({ ...sample(), branch: `wc/bad--name/${id}` }), false);
+});
+
+test('export refuses a branch changed before dispatch', async () => {
+  const f = await stagedFixture();
+  f.hub.client.prepareHandoff = async (...args) => {
+    const fresh = await f.hub.thread(id); fresh.branch = `wc/readable/${id}`; await f.hub.save(fresh);
+    return () => f.hub.client.handoff(...args);
+  };
+  await assert.rejects(f.hub.exportThread(id), /checkout changed before export/);
+  assert.equal(f.pushes.length, 0);
+});
+
+test('export settles uncertainty and permanently clears an ID-only naming decision before dispatch', async () => {
+  const f = await stagedFixture();
+  const target = `wc/readable/${id}`;
+  let thread = await f.hub.thread(id);
+  Object.assign(thread, { branch_unnamed: true, branch_wanted: target });
+  await f.hub.save(thread);
+  let attempts = 0;
+  f.hub.call = async () => { if (!attempts++) throw new Error('offline'); f.status.branch = target; return { result: 'named', branch: target }; };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm this thread's branch/);
+  assert.equal(f.calls.filter(c => c.action === 'status').length, 0);
+  assert.equal(f.pushes.length, 0);
+  await f.hub.exportThread(id);
+  assert.equal(f.pushes[0].branch, target);
+
+  const g = await stagedFixture();
+  thread = await g.hub.thread(id);
+  Object.assign(thread, { branch_unnamed: true, branch_wanted: target });
+  await g.hub.save(thread);
+  g.hub.call = async () => ({ result: 'later' });
+  await g.hub.exportThread(id);
+  thread = await g.hub.thread(id);
+  assert.equal(thread.branch_unnamed, undefined);
+  assert.equal(thread.branch_wanted, undefined);
+  assert.equal(require('../app/branch-name.js').decide(thread, 'Later'), false);
+  assert.equal(g.pushes[0].branch, `wc/${id}`);
+});
+
+test('handoff eligibility is scoped to the current round and names saved work', () => {
+  const t = require('./helpers/finished-round.js').finishedRound({ imported: true });
+  const handoff = require('../app/handoff.js');
+  assert.equal(handoff.donePr(t), null);
+  assert.notEqual(handoff.exportReason({}, t, null), 'The pull request is merged or closed; nothing left to hand off');
+  t.cards.find(c => c.id === 'deferred').saved = 'open';
+  assert.equal(handoff.exportReason({}, t, null), `The saved list "${t.cards.find(c => c.id === 'deferred').bullets.length} things" is still open: start it, move it or leave it first`);
+  t.cards.find(c => c.id === 'deferred').saved = 'left';
+  t.next_round = { title: 'Next' };
+  assert.equal(handoff.exportReason({}, t, null), 'The next round "Next" is saved: remove it first');
+});
+
+test('round two export carries its own stage, branch, slug and PR with earlier history', () => {
+  const handoff = require('../app/handoff.js');
+  const t = require('./helpers/finished-round.js').finishedRound({ imported: true });
+  t.slug = 'second';
+  t.sent = [{ at: '2026-01-01T01:00:00.000Z', source: 'user', text: 'first round message' }, { at: '2026-01-03T01:00:00.000Z', source: 'user', text: 'second round message' }];
+  t.cards.push({ id: 'done-2', kind: 'done', title: 'Second shipped', pr_url: 'https://github.com/example/repo/pull/2', at: '2026-01-03T00:00:00.000Z' });
+  const stage = handoff.stageFor(t, { plan_status: 'done' });
+  const pr_url = handoff.donePr(t);
+  const file = buildHandoffFile(t, { head: 'c'.repeat(40), stage, pr_url, repository: 'github.com/example/repo' });
+  assert.equal(file.stage, 'done'); assert.equal(file.pr_url, 'https://github.com/example/repo/pull/2');
+  assert.equal(file.thread.slug, 'second'); assert.equal(file.branch, t.branch);
+  assert.ok(file.history.some(e => e.text.includes('first round message')));
+  assert.ok(file.history.some(e => e.text.includes('second round message')));
+  assert.ok(file.history.some(e => e.kind === 'done' && e.text.includes('Shipped')));
+  // The divider sits between the rounds, as a message, the kind every app version accepts.
+  const place = (text) => file.history.findIndex(e => e.text.includes(text));
+  const divider = file.history[place('Round 2')];
+  assert.deepEqual([divider.who, divider.kind, divider.text], ['app', 'message', `Round 2: ${t.round.title}`]);
+  assert.ok(place('first round message') < place('Round 2') && place('Round 2') < place('second round message'));
+});

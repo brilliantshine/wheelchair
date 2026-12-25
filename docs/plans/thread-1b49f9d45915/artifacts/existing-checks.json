@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "title": "Where the existing checks catch each regression",
+  "source": "plan-proposal",
+  "source_detail": "PLAN.md, Spec items 1–6",
+  "explanation": "Follow the handoff from [mapping to built evidence](#handoff), where each stage answers a different question about the same change. The updater’s compatibility and recovery design is tracked in its own thread.",
+  "groups": [
+    {
+      "id": "handoff",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "build",
+        "lead",
+        "map",
+        "review"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "build",
+      "label": "Exercise cleanup, retry, and large concurrent replies",
+      "kind": "step",
+      "ref": "protocol/testing.md"
+    },
+    {
+      "id": "lead",
+      "label": "Resolve unknowns the plan relies on",
+      "kind": "step",
+      "ref": "protocol/app/lead.md"
+    },
+    {
+      "id": "map",
+      "label": "Find who reads the changed state",
+      "kind": "step",
+      "ref": "protocol/app/mapper.md"
+    },
+    {
+      "id": "review",
+      "label": "Require evidence from real producer to real consumer",
+      "kind": "step",
+      "ref": "protocol/app/reviewer.md"
+    }
+  ],
+  "edges": [
+    {
+      "id": "lead->review",
+      "from": "lead",
+      "to": "review",
+      "kind": "data",
+      "value": "Settled plan",
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "map->lead",
+      "from": "map",
+      "to": "lead",
+      "kind": "data",
+      "value": "Readers and gaps",
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "review->build",
+      "from": "review",
+      "to": "build",
+      "kind": "data",
+      "value": "Scenario and expected result",
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

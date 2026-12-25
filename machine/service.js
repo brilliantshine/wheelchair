@@ -4,6 +4,7 @@ const projectLead = require('./lib/project-lead');
 const projectSetup = require('./lib/projects');
 const multiRepo = require('./lib/multi-repo');
 const planning = require('./lib/planning');
+const { matches, idOnly, identity } = require('./lib/thread-branch');
 const { wrapEntries, cacheKey } = require('./lib/win-tool-wrap');
 const { TryService } = require('./lib/try');
 const { providers, loadRecipes } = require('./lib/harness-recipes');
@@ -115,6 +116,7 @@ async function planFiles(input, sessions = {}) {
   const { thread_id, project, default_branch, slug, action, file } = input;
   const validReadFile = PLAN_FILES.includes(file) || file === 'COMPLETION.md' || (typeof file === 'string' && ARCHIVED_ARTIFACT.test(file) && !file.includes('..'));
   if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || !['discover', 'list', 'read', 'check-mockups', 'read-mockup', 'read-worktree-plan'].includes(action)) die('invalid plan request');
+  if (input.branch !== undefined && !matches(input.branch, thread_id)) die('invalid plan request');
   if (action === 'discover' && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (default_branch !== undefined && default_branch !== null && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (action !== 'discover' && !validSlug(slug)) die('invalid slug');
@@ -126,7 +128,7 @@ async function planFiles(input, sessions = {}) {
   if (action === 'read-mockup' && (!mockupName(file) || !['worktree', 'commit', 'branch'].includes(input.source))) die('invalid file or source');
   if (action === 'check-mockups') for (const name of input.files) if (!mockupName(name)) die(`invalid file: ${name}`);
   try { if (!(await fsp.stat(project)).isDirectory()) die('invalid project'); await fsp.stat(path.join(project, '.git')); } catch (error) { if (error.status) throw error; die('invalid project'); }
-  const branch = `wc/${thread_id}`;
+  const branch = input.branch === undefined ? idOnly(thread_id) : input.branch;
   const git = async (...args) => (await gitAsync('git', ['-C', project, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
   const missing = () => Object.assign(new Error('not found'), { status: 404 });
   try { await git('rev-parse', '--git-dir'); if (default_branch) await git('check-ref-format', '--branch', default_branch); } catch { die('invalid project or default branch'); }
@@ -216,7 +218,8 @@ async function planFiles(input, sessions = {}) {
       const existing = new Set((await git('ls-tree', '--name-only', base, 'docs/plans/')).split('\n').map(line => line.trim().split('/').pop()).filter(Boolean));
       const names = new Set();
       for (const line of added.split('\n')) { const match = line.match(/docs\/plans\/([^/]+)\//); if (match && !existing.has(match[1])) names.add(match[1]); }
-      return { slug: names.size === 1 ? [...names][0] : null };
+      // The hub knows which plans belong to finished rounds, so it gets every new directory; `slug` serves older hubs.
+      return { slug: names.size === 1 ? [...names][0] : null, slugs: [...names] };
     }
     const object = name => `${ref}:docs/plans/${slug}/${name}`;
     const eligible = async name => { try { return Number((await git('cat-file', '-s', object(name))).trim()) <= 2 * 1024 * 1024; } catch { return false; } };
@@ -504,11 +507,12 @@ function parseArgs(argv) {
   }
   return require('./lib/native/selection').startup(out);
 }
-function bodyOf(request) {
+function bodyOf(request, limit = Infinity) {
   return new Promise((resolve, reject) => {
-    const chunks = [];
-    request.on('data', chunk => chunks.push(chunk));
+    const chunks = []; let size = 0, done = false;
+    request.on('data', chunk => { if (done) return; size += chunk.length; if (size > limit) { done = true; request.pause(); return reject(Object.assign(new Error('request too large'), { status: 413 })); } chunks.push(chunk); });
     request.on('end', () => {
+      if (done) return;
       try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
       catch { reject(Object.assign(new Error('invalid JSON'), { status: 400 })); }
     });
@@ -548,8 +552,20 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
 
 const { ActivityTracker } = require('./lib/activity');
 
+const INSTALL_POLL_MS = 1000;
+const INSTALL_WAIT_LIMIT_MS = 45000;
+
 class MachineService {
+  async waitForHarnessInstall(provider) {
+    const deadline = Date.now() + this.installWaitLimitMs;
+    while (harnessInstall.state(provider).state === 'running' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(INSTALL_POLL_MS, deadline - Date.now())));
+    }
+  }
+
   constructor(options) {
+    this.branchRenameLimitMs = options.branchRenameLimitMs ?? 6000;
+    this.installWaitLimitMs = options.installWaitLimitMs ?? INSTALL_WAIT_LIMIT_MS;
     this.root = options.root || ROOT;
     this.updateOpInFlight = false;
     this.stateDir = path.resolve(options.stateDir || DEFAULT_STATE);
@@ -593,6 +609,8 @@ class MachineService {
     this.submitVerifyTimeoutMs = options.submitVerifyTimeoutMs ?? 1000;
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
+    this.cardTimeoutMs = options.cardTimeoutMs ?? 5000;
+    this.syncCardTimeoutMs = options.syncCardTimeoutMs ?? 30000;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
     this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
@@ -637,6 +655,7 @@ class MachineService {
     this.pendingCardRelays = new Map();
     this.structuredOffsets = new Map();
     this.threadLocks = new Map();
+    this.threadGitOperations = new Map();
     this.closingThreads = new Map();
     this.archiveMarkersPath = path.join(this.stateDir, 'archive-markers.json');
     this.archivingThreads = new Set();
@@ -739,11 +758,12 @@ class MachineService {
   }
 
   async withThreadLock(id, fn) {
-    const previous = this.threadLocks.get(id) || Promise.resolve();
+    this.threadLocks ||= new Map();
+    const previous = this.threadLocks.get(id);
     let release;
     const current = new Promise(resolve => { release = resolve; });
     this.threadLocks.set(id, current);
-    await previous;
+    if (previous) await previous;
     try { return await fn(); } finally {
       release();
       if (this.threadLocks.get(id) === current) this.threadLocks.delete(id);
@@ -1410,12 +1430,28 @@ class MachineService {
       if (session.comparison_build?.mode === 'comparison') {
         try { await fsp.lstat(member.worktree); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
       }
-      const removed = command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
-      if (!removed.ok && session.comparison_build?.mode === 'comparison') return false;
-      if (removed.ok && !session.repos) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+      const retirement = await this.win.retire(session, { kind: 'verifier', destroy: async () => {
+        const removed = command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
+        return { gone: removed.ok || !fs.existsSync(member.worktree), reason: removed.stderr.trim() || 'git worktree remove failed', removed };
+      } });
+      if (retirement.kept || (!retirement.value.gone && session.comparison_build?.mode === 'comparison')) return false;
     }
     if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
     return true;
+  }
+  async retryWindowsRetirement(retire) {
+    const session = this.sessions[retire.session];
+    if (!session || session.status !== 'stopped' || this.archiveFenced(session.thread_id)) return;
+    await this.withThreadLock(session.thread_id, () => this.withSessionLock(session.name, async () => {
+      if (this.archiveFenced(session.thread_id)) return;
+      if (retire.kind === 'planning') await this.removePlanningCheckout(session.name);
+      else if (retire.kind === 'verifier' && session.comparison_build?.mode === 'comparison') {
+        await this.win.retire(session, { kind: 'verifier', destroy: async () => ({ gone: true }) });
+      } else if (retire.kind === 'verifier' && await this.removeVerifierCheckout(session)) {
+        session.worktree_removed = true;
+        await this.persistSessions();
+      }
+    }));
   }
   async retireVerifierCheckout(session) {
     // A confirmed Archive records the verifier checkout's custody first and removes it safely.
@@ -1702,7 +1738,10 @@ class MachineService {
       const owner = this.nativeOwners.owners.get(name);
       if (!owner?.planningAttempt || (await this.nativeOwners.inspect(owner.launch)).process !== 'stopped') return false;
     }
-    return planning.removeCheckout(this.stateDir, name, { run: commandAsync, inRepoQueue: this.inRepoQueue.bind(this) });
+    return planning.removeCheckout(this.stateDir, name, { run: commandAsync, inRepoQueue: this.inRepoQueue.bind(this), retire: async (record, destroy) => {
+      const session = this.sessions[name] || { name, thread_id: record.thread_id, worktree: record.root, repos: record.members.length > 1 ? {} : undefined };
+      return this.win.retire(session, { kind: 'planning', destroy });
+    } });
   }
   async sweepPlanningCheckouts() {
     for (const record of await planning.listRecords(this.stateDir)) {
@@ -1778,7 +1817,7 @@ class MachineService {
     if (!repo) die('worktree or project_dir required');
     const project = safeName(input.project || path.basename(repo), 'project');
     const thread = safeName(input.thread_id || input.threadId, 'thread id');
-    let branch = input.branch || `wc/${thread}`;
+    let branch = input.branch || idOnly(thread);
     if (input.role === 'worker') {
       // Starts overlap while git runs, so the count alone can land on a branch already in use
       // (an earlier start failed, a later one took the next number). Skip any branch a recorded
@@ -1795,13 +1834,13 @@ class MachineService {
     // rather than the branch's, which the lead's worktree already holds.
     const destination = input.role === 'verifier'
       ? path.join(this.stateDir, 'worktrees', project, safeName(sessionName, 'session name'))
-      : path.join(this.stateDir, 'worktrees', project, branch);
+      : path.join(this.stateDir, 'worktrees', project, identity(branch, thread));
     // Two fetches into one repo at once can fail on ref locks, so starts in the same repo take
     // turns here; starts in other repos, and every other request, carry on meanwhile.
     const queued = this.inRepoQueue(path.resolve(repo), async () => {
       if (input.from_remote_branch !== undefined) {
         const sha = input.from_remote_branch?.sha;
-        if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha) || !/^wc\/[0-9a-f]{12}$/.test(branch)) die('invalid remote branch checkout');
+        if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha) || !matches(branch, thread)) die('invalid remote branch checkout');
         const remote = await this.fetchHandoffBranch(repo, branch);
         const ancestor = async (a, b) => (await commandAsync('git', ['-C', repo, 'merge-base', '--is-ancestor', a, b])).ok;
         if (!remote.remote_has_branch || !await ancestor(sha, remote.remote_tip)) die('requested commit is not on the remote branch');
@@ -1811,6 +1850,7 @@ class MachineService {
           return result.stdout.trim();
         };
         const exists = await fsp.lstat(destination).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+        let createdBranch = false;
         if (exists) {
           const symbolic = await commandAsync('git', ['-C', destination, 'symbolic-ref', '--quiet', '--short', 'HEAD']);
           const current = await commandAsync('git', ['-C', destination, 'rev-parse', '--verify', 'HEAD']);
@@ -1821,7 +1861,7 @@ class MachineService {
           await run('-C', destination, 'merge', '--ff-only', sha);
         } else {
           const local = await commandAsync('git', ['-C', repo, 'rev-parse', '--verify', `refs/heads/${branch}`]);
-          if (!local.ok) await run('worktree', 'add', '-b', branch, destination, sha);
+          if (!local.ok) { await run('worktree', 'add', '-b', branch, destination, sha); createdBranch = true; }
           else if (await ancestor(local.stdout.trim(), sha)) {
             await run('worktree', 'add', destination, branch);
             await run('-C', destination, 'merge', '--ff-only', sha);
@@ -1830,7 +1870,7 @@ class MachineService {
         await run('-C', destination, 'config', `branch.${branch}.remote`, 'origin');
         await run('-C', destination, 'config', `branch.${branch}.merge`, `refs/heads/${branch}`);
         await linkInstalledPackages(repo, destination);
-        return { worktree: destination, defaultBranch: await this.defaultBranch(repo), branch };
+        return { worktree: destination, defaultBranch: await this.defaultBranch(repo), branch, created_branch: createdBranch };
       }
       const fetch = await commandAsync('git', ['-C', repo, 'fetch', 'origin']);
       if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
@@ -1845,7 +1885,7 @@ class MachineService {
       const added = await commandAsync('git', args);
       if (!added.ok) die(added.stderr.trim() || 'git worktree add failed');
       await linkInstalledPackages(repo, destination);
-      return { worktree: destination, defaultBranch, branch };
+      return { worktree: destination, defaultBranch, branch, created_branch: input.role !== 'verifier' };
     });
     // A failed start never reaches startNamed's release, so it lets its branch name go here.
     return queued.catch((error) => { if (input.role === 'worker') this.startingBranches.delete(branch); throw error; });
@@ -1857,7 +1897,7 @@ class MachineService {
     const pinned = input.role === 'verifier' && input.comparison_report?.revision;
     if (pinned && (validated.repos.length !== Object.keys(pinned).length || validated.repos.some(repo => !Object.hasOwn(pinned, repo.alias)))) die('comparison revision has wrong repository aliases');
     const thread = threadName(input.thread_id);
-    let branch = input.branch || `wc/${thread}`;
+    let branch = input.branch || idOnly(thread);
     if (input.role === 'worker' && !input.worktree) {
       const taken = new Set([...Object.values(this.sessions).filter(s => s.thread_id === thread && s.role === 'worker').map(s => s.branch), ...this.startingBranches]);
       let n = 1; while (taken.has(`wc-${thread}-w${n}`)) n++;
@@ -1891,12 +1931,12 @@ class MachineService {
           const fetch = drafting ? { ok: true } : await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
           if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
           defaultBranch = await this.defaultBranch(repo.path);
-          if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : pinned?.[repo.alias] || input.verify_ref || `wc/${thread}`);
+          if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : pinned?.[repo.alias] || input.verify_ref || idOnly(thread));
           else {
             const local = await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
             if (local.ok) await run('worktree', 'add', target, branch);
             else {
-              await run('worktree', 'add', '--no-track', '-b', branch, target, input.role === 'worker' ? `wc/${thread}` : (input.base || `origin/${defaultBranch}`));
+              await run('worktree', 'add', '--no-track', '-b', branch, target, input.role === 'worker' ? (input.base || idOnly(thread)) : (input.base || `origin/${defaultBranch}`));
               transaction.branches.push({ path: repo.path, branch });
             }
           }
@@ -2317,6 +2357,7 @@ class MachineService {
   }
   async start(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
+    if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
     const comparison = this.comparisonInput(input);
     // Obtain fresh evidence before the synchronous reservation checks. No
     // await between checking for conflicting launches and reserving the name.
@@ -2439,15 +2480,26 @@ class MachineService {
       }
       this.checkPlannedVerifier(input, verifiedStarter);
     }
-    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
+    const reserveStart = () => {
+      if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+      if (this.startingNames.has(name)) {
+        const meta = this.startingMeta.get(name);
+        checkComparison(meta);
+        if (!sameKind(meta) || !sameAdmission(meta)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        return { starting: this.startingNames.get(name) };
+      }
+      this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
       effort: input.effort || null, quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
       account: input.account?.id || defaultAccount(input.cli), account_dir: input.account?.dir || null,
       started_by: input.started_by, started_by_instance: this.sessions[input.started_by]?.session_instance,
       attempt_id: input.attempt_id, dispatch_attempt_id: input.dispatch_attempt_id, token: input.token, ...(input.comparison_capture_grant !== undefined ? { comparison_capture_grant: structuredClone(input.comparison_capture_grant) } : {}),
       ...(drafting ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
       ...(comparison ? { ...comparison, comparison_launch: 'starting' } : {}) });
-    const starting = this.startNamed(input, name, restartAttempt, prepared);
-    this.startingNames.set(name, starting);
+      const starting = this.startNamed(input, name, restartAttempt, prepared);
+      this.startingNames.set(name, starting);
+      return { starting };
+    };
+    const { starting } = await this.withThreadLock(input.thread_id, reserveStart);
     try {
       const started = await starting;
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
@@ -2498,7 +2550,7 @@ class MachineService {
       if (createdWorktree && created?.worktree && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
         await this.inRepoQueue(input.project_dir, async () => {
           await commandAsync('git', ['-C', input.project_dir, 'worktree', 'remove', '--force', created.worktree]);
-          if (input.role === 'worker' && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
+          if (created.created_branch && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
         }).catch(cleanup => this.log(cleanup));
       }
       if (planning.isPlanning(input) && !this.sessions[name]) {
@@ -3208,10 +3260,11 @@ class MachineService {
       ]);
       clearTimeout(timer);
       env.push(...Object.entries(extra));
+      const unityProject = fs.existsSync(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'));
       let version;
       try { version = (await fsp.readFile(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'), 'utf8')).match(/^m_EditorVersion:\s*(\S+)/m)?.[1]; } catch {}
       const unityExists = !!version && fs.existsSync(path.join(mount, 'c/Program Files/Unity/Hub/Editor', version, 'Editor/Unity.exe'));
-      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, version, unityExists });
+      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists });
       if (!resume && hasValidScript && adapters[session.cli].shellToolsOnly?.(session)) lines.push(`Folder tools: this session can't call them through MCP. Run \`node ${ROOT}/viewer/app/wc.js tool list\` to see them and \`node ${ROOT}/viewer/app/wc.js tool run <name> --input '<json>'\` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s).${machineKeyedTools(session) ? ' `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result.' : validScripts.some(row => row.tool.keys.length) && adapter.keyedToolsReason?.(session) ? ` Tools that need keys aren't available in this session (${adapter.keyedToolsReason(session)}).` : ''}`);
       if (!resume && lines.length) await atomicWrite(promptPath, rolePrompt + "\n\n" + lines.join("\n"));
     }
@@ -3278,15 +3331,33 @@ class MachineService {
     this.legacySubmitClaims?.delete(name);
     for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.pendingPasteMeta, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
-  async stopFatal(session) {
+  confirmLegacyHelperStop(session) {
+    this.tmux(['kill-session', '-t', `=${session.name}`]);
+    const live = this.liveTmux();
+    if (live && !live.has(session.name)) return null;
+    return {
+      pending: true, state: live ? 'running' : 'unknown',
+      name: session.name, thread_id: session.thread_id,
+      session_instance: session.session_instance, pane_generation: session.pane_generation || 1,
+      ...(session.end_reason ? { end_reason: session.end_reason } : {}),
+    };
+  }
+  async stopFatal(session, { exitConfirmed = false } = {}) {
+    const verifyHelper = session.role !== 'lead' && session.transport !== 'native';
+    if (verifyHelper && !exitConfirmed) {
+      const pending = this.confirmLegacyHelperStop(session);
+      if (pending) return pending;
+    }
     if (this.hasMessageStart(session)) await this.messageStartController().stop(session.session_instance).catch(error => this.log(error.message));
     this.clearSubmitState(session.name);
     this.abortToolRuns(session.name);
     await this.removeMcpConfig(session.name);
     this.win?.onStop(session);
-    this.tmux(['kill-session', '-t', `=${session.name}`]);
-    const live = this.liveTmux();
-    if (!live || live.has(session.name)) return { pending: true, end_reason: session.end_reason };
+    if (!verifyHelper) {
+      this.tmux(['kill-session', '-t', `=${session.name}`]);
+      const live = this.liveTmux();
+      if (!live || live.has(session.name)) return { pending: true, end_reason: session.end_reason };
+    }
     await this.retainLegacySubmitsOnStop(session);
     session.status = 'stopped'; session.prompt_open = false; session.stopped_at = new Date().toISOString();
     if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
@@ -5559,11 +5630,11 @@ class MachineService {
         if (!live) return pending;
         if (live.has(name)) {
           if (!this.comparisonPaneMatches(session)) return pending;
-          if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
           this.tmux(['kill-session', '-t', `=${name}`]);
         }
         const fresh = this.liveTmux();
         if (!fresh || fresh.has(name)) return pending;
+        if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
       }
       if (this.sessions[name] !== session || this.startingNames.has(name)) return pending;
       await this.finalizeConfirmedStop(session);
@@ -5690,10 +5761,15 @@ class MachineService {
         const settled = await this.withHookLock(name, () => this.admitFollowUpdateStop(pre, followUpdateRecovery));
         if (settled) return settled;
       }
+      const verifyHelper = pre.role !== 'lead';
+      if (verifyHelper) {
+        const pending = this.confirmLegacyHelperStop(pre);
+        if (pending) return pending;
+      }
       if (this.hasMessageStart(pre)) await this.withHookLock(name, () => this.messageStartController().stop(pre.session_instance));
       const adapter = adapters[pre.cli];
       const enrolled = isSessionEnrolled(pre);
-      if (enrolled || followUpdateRecovery) {
+      if (!verifyHelper && (enrolled || followUpdateRecovery)) {
         this.tmux(['kill-session', '-t', `=${name}`]);
         const live = this.liveTmux();
         if (!live || live.has(name)) {
@@ -5703,7 +5779,7 @@ class MachineService {
             ...(pre.end_reason ? { end_reason: pre.end_reason } : {}),
           };
         }
-      } else if (!pre.end_reason) {
+      } else if (!verifyHelper && !pre.end_reason) {
         // Exact targeting avoids matching a longer name once this session exits.
         this.tmux(['kill-session', '-t', `=${name}`]);
       }
@@ -5723,7 +5799,7 @@ class MachineService {
         await this.retainLegacySubmitsOnStop(session);
         this.clearSubmitState(name);
         this.abortToolRuns(name);
-        if (session.end_reason) return this.stopFatal(session);
+        if (session.end_reason) return this.stopFatal(session, { exitConfirmed: verifyHelper });
         await this.removeMcpConfig(name);
         this.copyHashes?.delete(name);
         session.prompt_open = false;
@@ -5925,7 +6001,7 @@ class MachineService {
       : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
     const worktrees = [...new Map(found.map(item => [path.resolve(item.worktree), item])).values()];
     const committed = []; const removed = []; const kept = [];
-    const keep = async (worktree, reason, code) => { kept.push({ worktree, reason, ...(code && after ? { code } : {}) }); await after?.(worktree, { state: 'kept', reason }); };
+    const keep = async (worktree, reason, code) => { kept.push({ worktree, reason, ...(code && after ? { code } : {}) }); await after?.(worktree, { state: 'kept', reason }); return reason; };
     for (const item of worktrees) {
       const { session, detached } = item;
       const worktree = path.resolve(item.worktree);
@@ -5936,45 +6012,48 @@ class MachineService {
       try { fs.statSync(worktree); } catch (error) { if (error.code === 'ENOENT') { await after?.(worktree, { state: 'removed', absent: true }); continue; } }
       const guard = await protect?.(worktree);
       if (guard) { await keep(worktree, guard.reason, guard.code); continue; }
-      const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-      const prior_detail = await before?.(worktree, { head_before: head.ok ? head.stdout.trim() : null });
-      if (detached && this.rebaseInProgress(worktree)) {
-        await keep(worktree, 'rebase in progress', 'rebase_in_progress'); continue;
-      } else if (detached) {
-        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
-        if (!status.ok || status.stdout.trim()) { await keep(worktree, status.stderr.trim() || 'worktree has uncommitted changes', 'worktree_dirty'); continue; }
-      } else if (this.mergeInProgress(worktree)) {
-        const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
-        if (!result.ok) { await keep(worktree, result.reason, 'commit_failed'); continue; }
-        committed.push({ worktree, commit: result.commit });
-      } else if (this.rebaseInProgress(worktree)) {
-        await keep(worktree, 'rebase in progress', 'rebase_in_progress');
-        continue;
-      } else {
-        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
-        if (!status.ok) { await keep(worktree, status.stderr.trim() || 'git status failed', 'status_failed'); continue; }
-        if (status.stdout.trim()) {
-          const result = this.archiveCommit(worktree, 'WIP: archived');
-          if (!result.ok) { await keep(worktree, result.reason, 'commit_failed'); continue; }
+      const retirement = await this.win.retire(session, { kind: detached ? 'verifier' : 'other', destroy: async () => {
+        const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+        const prior_detail = await before?.(worktree, { head_before: head.ok ? head.stdout.trim() : null });
+        if (detached && this.rebaseInProgress(worktree)) {
+          return { gone: false, reason: await keep(worktree, 'rebase in progress', 'rebase_in_progress'), alreadyKept: true };
+        } else if (detached) {
+          const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+          if (!status.ok || status.stdout.trim()) { return { gone: false, reason: await keep(worktree, status.stderr.trim() || 'worktree has uncommitted changes', 'worktree_dirty'), alreadyKept: true }; }
+        } else if (this.mergeInProgress(worktree)) {
+          const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
+          if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, 'commit_failed'), alreadyKept: true }; }
           committed.push({ worktree, commit: result.commit });
-          await after?.(worktree, { commit: result.commit });
+        } else if (this.rebaseInProgress(worktree)) {
+          return { gone: false, reason: await keep(worktree, 'rebase in progress', 'rebase_in_progress'), alreadyKept: true };
+        } else {
+          const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+          if (!status.ok) { return { gone: false, reason: await keep(worktree, status.stderr.trim() || 'git status failed', 'status_failed'), alreadyKept: true }; }
+          if (status.stdout.trim()) {
+            const result = this.archiveCommit(worktree, 'WIP: archived');
+            if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, 'commit_failed'), alreadyKept: true }; }
+            committed.push({ worktree, commit: result.commit });
+            await after?.(worktree, { commit: result.commit });
+          }
         }
-      }
-      const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
-      if (!clean.ok) { await keep(worktree, clean.stderr.trim() || 'git status failed', 'status_failed'); continue; }
-      if (clean.stdout.trim()) { await keep(worktree, 'worktree has uncommitted changes', 'worktree_dirty'); continue; }
-      // An interrupted earlier pass may have committed before it was stopped: the head moved
-      // since the manifest recorded it, so keep that commit in the cumulative evidence.
-      if (prior_detail?.head_before && !committed.some(entry => entry.worktree === worktree)) {
-        const now = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-        if (now.ok && now.stdout.trim() !== prior_detail.head_before) { committed.push({ worktree, commit: now.stdout.trim() }); await after?.(worktree, { commit: now.stdout.trim() }); }
-      }
-      const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
-      if (!result.ok) { await keep(worktree, result.stderr.trim() || 'git worktree remove failed', 'remove_failed'); continue; }
-      removed.push(worktree);
-      await after?.(worktree, { state: 'removed' });
-      if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
-      await this.win.onWorktreeRemoved(session, { kind: 'other' }).catch(error => this.log(error));
+        const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
+        if (!clean.ok) { return { gone: false, reason: await keep(worktree, clean.stderr.trim() || 'git status failed', 'status_failed'), alreadyKept: true }; }
+        if (clean.stdout.trim()) { return { gone: false, reason: await keep(worktree, 'worktree has uncommitted changes', 'worktree_dirty'), alreadyKept: true }; }
+        // An interrupted earlier pass may have committed before it was stopped: the head moved
+        // since the manifest recorded it, so keep that commit in the cumulative evidence.
+        if (prior_detail?.head_before && !committed.some(entry => entry.worktree === worktree)) {
+          const now = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+          if (now.ok && now.stdout.trim() !== prior_detail.head_before) { committed.push({ worktree, commit: now.stdout.trim() }); await after?.(worktree, { commit: now.stdout.trim() }); }
+        }
+        const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
+        if (!result.ok) { return { gone: false, reason: await keep(worktree, result.stderr.trim() || 'git worktree remove failed', 'remove_failed'), alreadyKept: true }; }
+        removed.push(worktree);
+        await after?.(worktree, { state: 'removed' });
+        if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
+        return { gone: true };
+      } });
+      if (retirement.kept && !kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, 'unity_open');
+
     }
     return { committed, removed, kept };
   }
@@ -6070,13 +6149,16 @@ class MachineService {
     for (const session of sessions) {
       if (session.archived_pending || session.end_reason) continue;
       const result = await this.stop(session.name);
-      if ((session.comparison_launch || session.transport === 'native') && result?.pending) pending.push(session);
+      if ((session.role !== 'lead' || session.comparison_launch || session.transport === 'native') && result?.pending) pending.push(session);
       else stopped.push(session.name);
     }
     const bridge = this.win.archiveCheck(threadId);
     if (bridge.pending.length || pending.length) return { pending: true, pending_sessions: [...new Set([...bridge.pending, ...pending.map(session => session.name)])], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     const { committed, removed, kept } = await this.teardownWorktrees(sessions);
-    await this.win.archiveFinish(threadId).catch(error => this.log(error));
+    await this.win.archiveFinish(threadId, kept).catch(error => this.log(error));
+    for (const item of this.win.archiveFailed(threadId)) {
+      if (item.retire && !kept.some(entry => path.resolve(entry.worktree) === path.resolve(item.worktree))) kept.push({ worktree: item.worktree, reason: item.reason });
+    }
     const keptWorktrees = new Set(kept.map(item => path.resolve(item.worktree)));
     for (const session of sessions) {
       const worktree = typeof session.worktree === 'string' ? path.resolve(session.worktree) : null;
@@ -6435,7 +6517,7 @@ class MachineService {
         // Only the thread's earliest durable item goes: an older card or result sends first.
         const head = (await this.spoolHeads('cards', path.join(this.stateDir, 'spool', 'cards'))).get(owner);
         if (!head?.report || head.report.delivery_id !== id) return pending;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 5000, false, true);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, this.cardTimeoutMs, false, true);
         const body = JSON.parse(response.body || '{}');
         if (response.status >= 200 && response.status < 300) {
           const receipt = { delivery_id: id, worker_key: payload.comparison_result.key };
@@ -6494,7 +6576,7 @@ class MachineService {
       }
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, 5000, false, true);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, this.cardTimeoutMs, false, true);
         const trackedClear = (kind === 'events' || kind === 'staged-clears') && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
         if (response.status >= 200 && response.status < 300) {
           if (trackedClear) {
@@ -7255,19 +7337,41 @@ class MachineService {
     if (!branch.ok || !branch.stdout.trim() || branch.stdout.trim() === 'HEAD') die('worker branch cannot be determined');
     if (!command('git', ['merge-base', '--is-ancestor', branch.stdout.trim(), 'HEAD'], { cwd }).ok) die('worker branch is not fully merged into yours');
     if (await this.deferComparisonWorkerCleanup(caller, worker, branch.stdout.trim())) return { ok: true, status: 0, stdout: '', stderr: '', deferred: true };
-    const result = command('git', ['worktree', 'remove', path.resolve(worker.worktree)], { cwd });
-    if (result.ok) { worker.worktree_removed = true; await this.persistSessions(); await this.win.onWorktreeRemoved(worker, { kind: 'merge' }).catch(error => this.log(error)); }
+    const retirement = await this.win.retire(worker, { kind: 'merge', destroy: async () => {
+      const result = command('git', ['worktree', 'remove', path.resolve(worker.worktree)], { cwd });
+      return { gone: result.ok, reason: result.stderr.trim() || 'git worktree remove failed', result };
+    } });
+    if (retirement.kept) die(retirement.reason);
+    const result = retirement.value.result;
+    if (result.ok) { worker.worktree_removed = true; await this.persistSessions(); }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
+  // Any admitted git write or document commit of this thread that has not returned yet.
+  gitBusy(threadId) { return this.threadGitOperations.has(threadId); }
   async git(session, input) {
+    await this.withThreadLock(session.thread_id, () => {
+      if (!['read-document', 'read-worker-report', 'authorize-coordinator-shell'].includes(input.operation) && require('./lib/thread-round').pending(this, session.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+      this.threadGitOperations.set(session.thread_id, (this.threadGitOperations.get(session.thread_id) || 0) + 1);
+    });
+    try { return await this.gitOperation(session, input); }
+    finally {
+      const count = this.threadGitOperations.get(session.thread_id) - 1;
+      if (count) this.threadGitOperations.set(session.thread_id, count);
+      else this.threadGitOperations.delete(session.thread_id);
+    }
+  }
+  async gitOperation(session, input) {
     if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
     if (operation === 'authorize-coordinator-shell') return require('./lib/native/shell').authorize(this, session);
     if (operation === 'worker-edit') return this.withThreadLock(session.thread_id, () =>
       require('./lib/native/edit').edit(this, session, input, commandAsync, gitIdentityArgs));
     if (operation === 'commit-document' || operation === 'read-document')
-      return this.withThreadLock(session.thread_id, () => require('./lib/native/documents').document(
-        this, session, input, commandAsync, gitIdentityArgs));
+      return this.withThreadLock(session.thread_id, () => {
+        if (operation === 'commit-document' && require('./lib/thread-round').pending(this, session.thread_id))
+          throw Object.assign(new Error('a new round is starting'), { status: 409 });
+        return require('./lib/native/documents').document(this, session, input, commandAsync, gitIdentityArgs);
+      });
     if (['read-worker-report', 'merge-worker', 'cleanup-worker'].includes(operation))
       return this.withThreadLock(session.thread_id, () => require('./lib/native/integration').integrate(
         this, session, input, commandAsync, gitIdentityArgs));
@@ -7293,7 +7397,7 @@ class MachineService {
       result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);
     }
     if (operation === 'fetch') result = run('git', ['fetch', ...args]);
-    if (operation === 'merge') result = run('git', [...gitIdentityArgs(cwd), 'merge', ...args]);
+    if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
     if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
     if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
     if (operation === 'push') result = run('git', ['push', ...args]);
@@ -7329,7 +7433,7 @@ class MachineService {
     const safeAttempt = typeof attempt === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(attempt) ? attempt : '-';
     this.log(`launch hop=${hop} action=${action} attempt=${safeAttempt} elapsed_ms=${elapsed} outcome=${outcome}`);
   }
-  async forwardSession(agent, input, { deadline, signal } = {}) {
+  async forwardSession(agent, input, { deadline, signal, route = 'session' } = {}) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
     const launch = input?.action === 'start';
     const started = Date.now();
@@ -7351,7 +7455,7 @@ class MachineService {
       }
       const attemptTimeout = launch ? Math.min(5000, until - attemptStarted) : 5000;
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${route}`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
         if (response.status >= 200 && response.status < 300) {
           if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'success');
           return JSON.parse(response.body || '{}');
@@ -7538,6 +7642,7 @@ class MachineService {
     const splitProvider = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas);
     if (splitProvider) this.signInGeneration.observe(defaults[splitProvider.cli]?.login_observation);
     statuses ||= Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
+    statuses = Object.fromEntries(Object.entries(statuses).map(([cli, status]) => [cli, this.managedStatus(cli, status)]));
     const accounts = Object.keys(adapters).map(cli => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
     const { entries, inventoryComplete, slots } = inventory;
     if (named) accounts.push(...named);
@@ -7546,7 +7651,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, thread_rounds: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -7568,6 +7673,21 @@ class MachineService {
     if (!status.installed) die(`${manifest.shortName || manifest.displayName} is not installed`);
     if (status.problem) die(status.problem);
     return status;
+  }
+  managedStatus(cli, status) {
+    const manifest = connectors.manifest(cli);
+    let managed = false;
+    if (status.installed && manifest.install.managedPrefix) {
+      const found = command('sh', ['-c', `command -v ${manifest.install.binary}`], {}, true);
+      const candidate = found.ok ? found.stdout.trim() : manifest.install.lookup === 'fallback' ? manifest.install.fallbackPath.replace(/^~/, os.homedir()) : null;
+      try {
+        const real = fs.realpathSync(candidate);
+        const prefix = path.resolve(manifest.install.managedPrefix.replace(/^~/, os.homedir()));
+        const relative = path.relative(prefix, real);
+        managed = !!relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+      } catch {}
+    }
+    return { ...status, managed };
   }
   cliStatus(cli, login = adapters[cli].loginStatus(null), version, check) {
     if (connectors.manifest(cli).capabilities.versionCheck) return adapters[cli].versionStatus(this, login);
@@ -7679,7 +7799,7 @@ class MachineService {
     };
     if (!Object.hasOwn(fields, action)) invalid('invalid action');
     for (const field of fields[action]) if (input[field] === undefined || input[field] === null) invalid(`${field} required`);
-    for (const field of ['branch']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^wc\/[0-9a-f]{12}$/.test(input[field]))) invalid(`invalid ${field}`);
+    if (input.branch !== undefined && !matches(input.branch, id)) invalid('invalid branch');
     for (const field of ['sha', 'parent', 'head', 'fallback_head']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^[0-9a-f]{40}$/.test(input[field]))) invalid(`invalid ${field}`);
     if (input.slug !== undefined && (typeof input.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.slug))) invalid('invalid slug');
     if (input.message !== undefined && (typeof input.message !== 'string' || !input.message.trim())) invalid('invalid message');
@@ -7766,7 +7886,8 @@ class MachineService {
       const status = result => result.ok ? (result.stdout.match(/^status:\s*([^\s#]+)/m)?.[1] || null) : null;
       return { idea_status: status(idea), plan_status: status(plan), map_committed: map.ok };
     };
-    const { action, branch, head, worktree, slug } = input;
+    const { action, head, worktree, slug } = input;
+    const branch = input.branch === undefined ? idOnly(input.thread_id) : input.branch;
     // Every push is written to the writer ledger before it starts and is told apart from a
     // survivor of an earlier run by the child it recorded.
     const guardedPush = async (args, where) => {
@@ -7845,7 +7966,7 @@ class MachineService {
       return { result: 'ok' };
     }
     if (action === 'known') {
-      const name = `wc/${input.thread_id}`;
+      const name = branch;
       const local = await git('rev-parse', '--verify', `refs/heads/${name}`);
       const listed = await run('worktree', 'list', '--porcelain', '-z');
       const checked_out = []; let current = null;
@@ -7902,7 +8023,7 @@ class MachineService {
       const current = symbolic.ok ? symbolic.stdout.trim() : null;
       const actualHead = await run('-C', worktree, 'rev-parse', 'HEAD');
       const dirty = !!(await run('-C', worktree, 'status', '--porcelain'));
-      const remote = await this.fetchHandoffBranch(repo, `wc/${input.thread_id}`);
+      const remote = await this.fetchHandoffBranch(repo, branch);
       let pr_state = null; let pr_error;
       if (input.pr_url) {
         const gh = await commandAsync('gh', ['pr', 'view', '--json', 'state', '--', input.pr_url], { cwd: repo });
@@ -8060,6 +8181,11 @@ class MachineService {
     const url = new URL(request.url, 'http://machine.local');
     const pathBits = url.pathname.split('/').filter(Boolean);
     try {
+      if (request.method === 'POST' && url.pathname === '/v1/report-logs') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request, 16 * 1024 * 1024);
+        return send(response, 200, await require('./lib/report-logs').reportLogs(input, { ...this.options.reportLogs, stateDir: this.stateDir, root: ROOT }));
+      }
       if (url.pathname.startsWith('/v1/update/')) {
         await this.authorize(request, 'hub');
         if (request.method === 'GET' && url.pathname === '/v1/update/status') return send(response, 200, { ...await this.updateState(), boot_sha: this.version, serving: this.updateServing() });
@@ -8080,7 +8206,7 @@ class MachineService {
       if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { ok: true, comparison_launch: 1 });
       if (url.pathname === '/v1/diagram-sensitivity' && ['GET', 'POST'].includes(request.method)) {
         await this.authorize(request, 'hub');
-        const script = this.options.sensitivityScript || path.join(ROOT, 'sensitivity', 'set.sh');
+        const script = this.options.sensitivityScript || path.join(ROOT, 'machine', 'sensitivity', 'set.sh');
         const failure = result => ({ error: result.stderr.trim().split(/\r?\n/).filter(Boolean).pop() || `writer exited ${result.status}` });
         if (request.method === 'GET') {
           const data = await commandAsync(script, ['--json'], { timeout: 30000 });
@@ -8108,8 +8234,9 @@ class MachineService {
         if (request.method === 'GET') return send(response, 200, harnessInstall.state(provider));
         if (request.method === 'DELETE') return harnessInstall.stopJob(provider) ? send(response, 202, { state: 'cancelling' }) : send(response, 409, { error: 'not installing' });
         if (!loadRecipes()[provider]) return send(response, 404, { error: 'no recipe' });
-        if (!harnessInstall.start(provider)) return send(response, 409, { error: 'already installing' });
-        return send(response, 202, { state: 'running' });
+        const started_at = harnessInstall.start(provider);
+        if (!started_at) return send(response, 409, { error: 'already installing' });
+        return send(response, 202, { state: 'running', started_at });
       }
       if (request.method === 'GET' && url.pathname === '/v1/status') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, await this.pollStatus()); }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/unity-prep') {
@@ -8138,7 +8265,7 @@ class MachineService {
           else {
             let timer;
             try {
-              const checked = await Promise.race([this.win.forwards.check(target.port), new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, reason: `couldn't check Windows for port ${target.port}` }), 10000); })]);
+              const checked = await Promise.race([this.win.forwards.check(target.port), new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, reason: `couldn't check Windows for port ${target.port}` }), this.windowsStatusTimeoutMs ?? 10000); })]);
               result = checked.ok ? { state: 'reachable' } : { state: 'unreachable', reason: checked.reason };
             } catch { result = { state: 'unreachable', reason: `couldn't check Windows for port ${target.port}` }; }
             finally { clearTimeout(timer); }
@@ -8234,7 +8361,7 @@ class MachineService {
         await this.authorize(request, 'hub');
         const id = pathBits[2];
         const owner = Object.hasOwn(this.asideTurns.turns, id) ? this.asideTurns.turns[id].thread_id : null;
-        if (request.method === 'POST' && pathBits.length === 2) { const result = await this.asideTurns.start(await bodyOf(request)); return send(response, result.status, result.body); }
+        if (request.method === 'POST' && pathBits.length === 2) { const input = await bodyOf(request); await this.waitForHarnessInstall(input.provider); const result = await this.asideTurns.start(input); return send(response, result.status, result.body); }
         if (pathBits.length === 3 && request.method === 'GET') return send(response, 200, this.asideTurns.result(this.asideTurns.get(pathBits[2])));
         if (pathBits.length === 3 && request.method === 'DELETE') {
           await this.withCleanupAdmission(url, owner, () => this.asideTurns.stop(id));
@@ -8289,6 +8416,7 @@ class MachineService {
           if (url.pathname === '/v1/native/sessions' && input?.required_native_protocol !== 1)
             throw Object.assign(Error('required native protocol missing or unsupported'), { status: 409 });
           this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
+          await this.waitForHarnessInstall(connectors.manifest(input.cli)?.provider);
           const result = await this.start(input);
           this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
           if (response.destroyed) return;
@@ -8333,6 +8461,8 @@ class MachineService {
         if (input?.multi_repo || String(input?.project || '').startsWith('multi:') || Object.values(this.sessions).some(s => s.thread_id === input?.thread_id && s.repos)) throw Object.assign(new Error('Try is not supported for multi-repo threads yet'), { status: 422 });
         return send(response, 200, await this.tryService.handle(input));
       }
+      if (request.method === 'POST' && url.pathname === '/v1/thread-round') { await this.authorize(request, 'hub'); return send(response, 200, await require('./lib/thread-round').startRound(this, await bodyOf(request), { command, commandAsync })); }
+      if (request.method === 'POST' && url.pathname === '/v1/thread-branch') { const arrived = Date.now(); await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await require('./lib/branch-rename').renameThreadBranch(this, input, { command, commandAsync, limitMs: this.branchRenameLimitMs - (Date.now() - arrived) })); }
       if (request.method === 'POST' && url.pathname === '/v1/handoff') {
         await this.authorize(request, 'hub');
         let input;
@@ -8713,7 +8843,7 @@ class MachineService {
           if (behind || !this.config.hub_url) return send(response, 503, unavailable);
           try {
             const payload = { ...input, session: agent.name, thread_id: agent.thread_id, delivery_id: input.delivery_id || crypto.randomUUID() };
-            const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 30000);
+            const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, this.syncCardTimeoutMs);
             if (relay.status >= 500) return send(response, 503, unavailable);
             let body; try { body = JSON.parse(relay.body || '{}'); } catch { body = { error: relay.body || 'hub returned invalid JSON' }; }
             return send(response, relay.status, body);
@@ -8723,7 +8853,7 @@ class MachineService {
         const queued = await this.spool('cards', { ...input, session: agent.name, thread_id: agent.thread_id });
         if (!this.config.hub_url) return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
         try {
-          const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, queued.payload);
+          const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, queued.payload, this.cardTimeoutMs);
           let body; try { body = JSON.parse(relay.body || '{}'); } catch { body = { error: relay.body || 'hub returned invalid JSON' }; }
           if (relay.status >= 200 && relay.status < 300) { await this.sudo.accepted(queued.payload); await fsp.unlink(queued.file); return send(response, relay.status, body); }
           if ([500, 502, 503, 504].includes(relay.status)) return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
@@ -8841,7 +8971,7 @@ class MachineService {
         if (url.pathname === '/v1/agent/board' && (agent.project_lead || agent.assistant)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
         if (url.pathname === '/v1/agent/project-lead') {
           const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
-          if (fence.mode === 'read-only' && !['threads', 'thread', 'board', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'].includes(input?.action)) {
+          if (fence.mode === 'read-only' && !['threads', 'thread', 'thread-overview', 'board', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'].includes(input?.action)) {
             throw Object.assign(new Error('project lead cannot perform state-changing actions during a follow-update turn'), { status: 403 });
           }
           if (fence.mode === 'delegated') {
@@ -8903,9 +9033,10 @@ class MachineService {
         response.writeHead(url.pathname === '/v1/agent/board' ? relay.status : (relay.status >= 200 && relay.status < 300 ? 200 : relay.status), { 'content-type': 'application/json; charset=utf-8' });
         return response.end(relay.body);
       }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/session') {
+      if (request.method === 'POST' && ['/v1/agent/session', '/v1/agent/round'].includes(url.pathname)) {
         const ingressDeadline = Date.now() + this.retryWindow;
         const agent = await this.authorize(request, 'agent');
+        if (url.pathname === '/v1/agent/round' && (agent.role !== 'lead' || agent.assistant || agent.project_lead)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
         const rawDeadline = request.headers['x-wheelchair-launch-deadline'];
         const deadline = Math.min(ingressDeadline, typeof rawDeadline === 'string' && /^\d{1,16}$/.test(rawDeadline) ? Number(rawDeadline) : Infinity);
         const bodyTimer = rawDeadline === undefined ? null : setTimeout(() => request.destroy(), Math.max(0, deadline - Date.now()));
@@ -8922,7 +9053,7 @@ class MachineService {
         const closed = () => { if (!response.writableEnded) controller.abort(); };
         response.on('close', closed);
         try {
-          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal });
+          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal, route: url.pathname.endsWith('/round') ? 'round' : 'session' });
           if (response.destroyed) return;
           return send(response, 200, result);
         } finally { response.off('close', closed); }

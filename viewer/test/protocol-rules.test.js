@@ -30,8 +30,30 @@ for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'ver
   });
 }
 
+test('visible chat roles explain how to link to a known thread’s plan documents', () => {
+  const idSources = {
+    lead: ['Wheelchair branch `<branch>`', '`thread` field', '`wc.js session leads`'],
+    assistant: ['`wc.js assistant threads`', '`wc.js assistant thread <id>`', '`threads[].id`', 'top-level `id`'],
+    'project-lead': ['`wc.js project-lead threads`', '`wc.js project-lead thread <id>`', '`threads[].id`', 'top-level `id`'],
+  };
+  for (const [role, sources] of Object.entries(idSources)) {
+    const chat = read(role).split(/^## (?:How you talk to the user|Talking and acting)$/m)[1]?.split(/^## /m)[0];
+    const guidance = chat?.match(/^- For links to a thread's.*(?:\n {2}[^\n]+)*/m)?.[0].replace(/\s+/g, ' ');
+    assert.ok(guidance, role);
+    for (const phrase of [
+      'IDEA.md, MAP.md or PLAN.md',
+      '/wheelchair/app/doc?thread=<thread-id>&file=<name>',
+      'URL-encode both query values separately',
+      'intended thread is unknown, refer to its Documents panel (**Files → Project documents**) in prose',
+      ...sources,
+    ]) {
+      assert.ok(guidance.includes(phrase), `${role} should include ${phrase}`);
+    }
+  }
+});
+
 const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher'];
-const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'post_verify', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'command', 'private_secret', 'reach', 'permit', 'retract', 'disposition', 'title'];
+const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'post_verify', 'done', 'package_done', 'check', 'merged', 'round', 'next_round', 'artifact', 'file', 'stub', 'sudo', 'command', 'private_secret', 'reach', 'permit', 'retract', 'disposition', 'title'];
 const sharedKinds = ['progress', 'image', 'message', 'result', 'lesson'];
 const sections = text => [...text.matchAll(/^### `([^`]+)`$/gm)].map(match => match[1]);
 
@@ -329,7 +351,7 @@ test('capped approval, Check Once Built handoff, and Skip build checks stay alig
 
 test('PLAN.md template aligns review round state, baseline diffing, and Check Once Built ownership', () => {
   const plan = fs.readFileSync(path.join(root, 'protocol/templates/PLAN.md'), 'utf8');
-  assert.match(plan, /At\s+most\s+eight\s+numbered\s+rounds\s+per\s+thread/);
+  assert.match(plan, /At\s+most\s+eight\s+numbered\s+review\s+rounds\s+per\s+round\s+of\s+work/);
   assert.match(plan, /\*\*Input:\*\*\s+`<spec-revision>`\.\s+\*\*State:\*\*\s+reserved\./);
   assert.match(plan, /\*\*Outcome:\*\*\s+clean/);
   assert.match(plan, /\*\*Outcome:\*\*\s+unclean/);
@@ -351,6 +373,9 @@ test('lead consent policy covers refusal, the card box, inspection and workflow 
   assert.ok(paragraphHas(read('cards-lead'), 'exact notification', 'affirmative consent-card choice', 'separate direct request'));
   assert.ok(paragraphHas(section, 'Before any effect', 'inspect', 'outcome: working', 'outcome: done'));
   assert.ok(paragraphHas(section, 'authorizes nothing', 'queued messages'));
+  assert.match(text, /Give each round of work at most \*\*eight\*\*/);
+  assert.match(text, /`MERGED`: offer the choice in \*\*Rounds of work\*\*/);
+  assert.match(read('cards-lead'), /`round` \| `\{option, when, title, work, summary, list\?\}`/);
 });
 
 
@@ -529,4 +554,88 @@ test('mockup replies, exact agreement and reopen are specified once across the l
   assert.doesNotMatch(section(cardsLead, '#### Mockup publication and recovery'), /Start building|Ready/);
   assert.match(cardsLead, /Start building is enabled only when\s+`ready\.ok` is\s*true/);
   assert.match(mockups, /Planning rules apply: no approval card exists or is posted while\s*planning/);
+});
+
+test('Fixing the cause names all four shortcuts', () => {
+  const text = read('realism').split('## Fixing the cause')[1].replace(/\s+/g, ' ');
+  for (const rule of ['rule or decision written in a second place', 'logic placed in a caller instead of the owner', 'special case for one input or state', 'retry, sleep, broad catch, default or fallback that hides a failure']) assert.ok(text.includes(rule), rule);
+});
+
+test('always fixed includes band-aids and shortcuts with the approved stopgap exception', () => {
+  const text = read('realism').split('**Always fixed, however rare**')[1].split('- **Unsure**')[0].replace(/\s+/g, ' ');
+  for (const rule of ['band-aid', 'named shortcut', 'stopgap the user approved']) assert.ok(text.includes(rule), rule);
+});
+
+test('verifier reports cause, shortcut and owner gaps', () => {
+  for (const gap of ['GAP: cause', 'GAP: shortcut', 'GAP: owner']) assert.ok(read('verifier').includes(gap));
+});
+
+test('lead covers cause summaries, stopgaps and too-big causes', () => {
+  for (const rule of ['Why it broke:', 'Stopgap:', 'Too-big causes']) assert.ok(read('lead').includes(rule));
+});
+
+test('worker briefs carry Fixing the cause', () => {
+  assert.match(read('sub-lead'), /worker brief carries the text of `realism\.md`, Fixing the cause/);
+});
+
+test('plan template names the Owners list', () => {
+  assert.match(fs.readFileSync(path.join(root, 'protocol/templates/PLAN.md'), 'utf8'), /\*\*Owners\*\* list/);
+});
+
+test('mapping traces changed state and records untraced dependencies', () => {
+  const mapper = read('mapper');
+  assert.match(mapper, /extend\s+the\s+flow\s+to\s+every\s+reader\s+that\s+consumes\s+the\s+changed\s+state\s+and\s+every\s+gate\s+that\s+can\s+reject\s+or\s+misread\s+it/);
+  assert.match(mapper, /List\s+a\s+dependency\s+you\s+did\s+not\s+trace\s+under\s+Not\s+checked/);
+});
+
+test('MAP template places reader and unchecked prompts in their sections', () => {
+  const map = fs.readFileSync(path.join(root, 'protocol/templates/MAP.md'), 'utf8');
+  const flow = map.split('## What happens')[1]?.split('\n## ')[0];
+  const unchecked = map.split('## Not checked')[1]?.split('\n## ')[0];
+  assert.match(flow, /include\s+each\s+reader\s+of\s+that\s+state\s+and\s+each\s+gate\s+that\s+can\s+reject\s+or\s+misread\s+it/);
+  assert.match(unchecked, /Name\s+each\s+reader\s+or\s+gate\s+of\s+changed\s+state\s+that\s+was\s+not\s+traced/);
+});
+
+test('planning resolves unchecked dependencies before review and on revision', () => {
+  const planning = read('lead').split('### 4. Planning')[1]?.split('\n### ')[0];
+  assert.match(planning, /check\s+MAP\.md's\s+Not\s+checked\s+section\s+against\s+the\s+Spec[\s\S]*?trace\s+it,\s+remove\s+the\s+dependency,\s+or\s+record\s+a\s+resolution\s+with\s+its\s+evidence[\s\S]*?missing\s+design\s+fact\s+stays\s+an\s+Open\s+Question[\s\S]*?Repeat\s+this\s+check\s+when\s+a\s+later\s+revision[\s\S]*?Set\s+`status: ready-for-review`/);
+});
+
+test('mechanics review checks handoffs and default-on automation', () => {
+  const mechanics = read('reviewer').split('**Mechanics lens.**')[1]?.split('- **Intent lens')[0];
+  assert.match(mechanics, /Flag\s+a\s+handoff\s+with\s+neither\s+a\s+qualifying\s+test\s+nor\s+an\s+eligible\s+Check\s+Once\s+Built\s+row\s+\(`realism\.md`\),\s+including\s+one\s+Validation\s+never\s+mentions/);
+  assert.match(mechanics, /default-on\s+background\s+automation[\s\S]*?missing\s+compatibility\s+evidence\s+or\s+a\s+missing\s+failure\s+and\s+recovery\s+path[\s\S]*?design\s+finding/);
+});
+
+test('check once built limits deferred handoff evidence', () => {
+  const realism = read('realism').split('**Check once built**')[1]?.split('\n- **')[0];
+  assert.match(realism, /Evidence\s+for\s+a\s+handoff\s+between\s+components\s+may\s+wait\s+here\s+only\s+when\s+the\s+Spec\s+already\s+settles\s+the\s+behavior\s+and\s+the\s+proof\s+genuinely\s+needs\s+the\s+build/);
+});
+
+test('testing standard covers failed allocations and overlapping payloads', () => {
+  const standard = fs.readFileSync(path.join(root, 'protocol/testing.md'), 'utf8').split('### Coverage for risky changes')[1]?.split('\n### ')[0];
+  assert.match(standard, /inject\s+a\s+failure\s+after\s+the\s+allocation[\s\S]*?cleaned\s+up\s+or\s+safely\s+retained\s+for\s+retry[\s\S]*?state\s+which\s+existed\s+before\s+is\s+preserved[\s\S]*?retry\s+succeeds\s+through\s+the\s+same\s+path[\s\S]*?sibling\s+paths/);
+  assert.match(standard, /at\s+least\s+two\s+overlapping\s+payloads,\s+each\s+larger\s+than\s+64\s+KiB[\s\S]*?route\s+that\s+bounds\s+message\s+size[\s\S]*?both\s+calls\s+in\s+flight\s+through\s+the\s+real\s+boundary[\s\S]*?real\s+transport[\s\S]*?complete\s+delivery\s+and\s+continued\s+usability/);
+});
+
+test('worker and verifier point risky test judgments to the standard', () => {
+  for (const role of ['worker', 'verifier']) {
+    const text = read(role);
+    assert.match(text, /fallible\s+allocation,\s+raises\s+a\s+payload\s+limit,\s+or\s+adds\s+concurrency\s+over\s+a\s+stream,\s+pipe\s+or\s+socket[\s\S]*?`<root>\/protocol\/testing\.md`,\s+Coverage\s+for\s+risky\s+changes/);
+    assert.doesNotMatch(text, /64\s+KiB/);
+  }
+});
+
+test('thread branch rules use the current branch and name stub branches', () => {
+  const lead = read('lead');
+  const sub = read('sub-lead');
+  assert.match(lead, /`<branch>` is the output of `git branch --show-current` in the thread's checkout, read immediately before use/);
+  assert.match(lead, /`wc\/<thread-id>` or `wc\/<name>\/<thread-id>`, with the thread ID as its last segment/);
+  assert.match(lead, /On your first turn, post a `title` card/);
+  assert.match(lead, /stub's lead reposts the stub's title when it still fits/);
+  assert.equal((lead.match(/wc\/<thread-id>/g) || []).length, 1);
+  assert.doesNotMatch(sub, /wc\/<thread-id>/);
+  assert.match(sub, /`<branch>` \(the output of `git branch --show-current`/);
+  assert.ok(read('project-lead').includes("git branch -r --list 'origin/wc/<id>' 'origin/wc/*/<id>'"));
+  assert.ok(read('project-lead').includes('<printed-branch>:docs/plans/<slug>/PLAN.md'));
 });

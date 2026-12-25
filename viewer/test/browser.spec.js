@@ -2155,31 +2155,35 @@ test('a back edge between two boxes whose x-ranges overlap uses top-to-bottom in
 // into its own scratch server the same way `stage` copies a fixtures/ file, since `stage` itself
 // only reaches into viewer/test/fixtures.
 // ============================================================================================
-test("no drawn arrow's line passes through either box it connects, over every committed graph", async ({ page }) => {
-  // Each committed graph starts its own viewer in sequence, including during the full suite.
-  test.setTimeout(120_000);
+test("no drawn arrow's line passes through either box it connects, over every committed graph", async ({ page }, testInfo) => {
+  // All committed graphs share one scratch server (overwriting one registered graph file between
+  // navigations) instead of spawning a server per file. The full sweep runs in Chromium; Firefox
+  // checks two representative graphs since the Liang-Barsky clip rule is engine-independent.
+  test.setTimeout(60_000);
   // A run picture (`run` set) draws each arrow as a curve between sockets on the boxes' sides
   // (index.html's wirePath), never as the straight segment this guard clips, so it is left out:
   // the regex below has no `M… L…` to read from a curve's `d`, and the straight-line rule is not
   // the one those arrows follow.
   // A `form` picture (timeline, before-after, layers, side-by-side) has no boxes or arrows and is
   // drawn by the app's picture page, not the graph viewer.
-  const files = execFileSync('git', ['ls-files', 'docs/plans/*/artifacts/*.json', 'docs/plans/*/graphs/*.json'], { cwd: ROOT })
+  const allFiles = execFileSync('git', ['ls-files', 'docs/plans/*/artifacts/*.json', 'docs/plans/*/graphs/*.json'], { cwd: ROOT })
     .toString().split('\n').filter(Boolean)
     .filter((file) => {
       const graph = JSON.parse(readFileSync(path.join(ROOT, file), 'utf8'));
       return !graph.run && !graph.form;
     });
-  assert.ok(files.length > 0, 'expected at least one committed graph to check');
+  assert.ok(allFiles.length > 0, 'expected at least one committed graph to check');
+  const files = testInfo.project.name === 'firefox' ? allFiles.slice(0, 2) : allFiles;
 
-  for (const file of files) {
-    const root = await makeDir('browser-');
-    const graphDir = path.join(root, 'graphs');
-    await fs.mkdir(graphDir, { recursive: true });
-    const graphPath = path.join(graphDir, path.basename(file));
-    await fs.copyFile(path.join(ROOT, file), graphPath);
-    const ctx = await startServer({ cacheRoot: root, open: graphPath });
-    try {
+  const root = await makeDir('browser-');
+  const graphDir = path.join(root, 'graphs');
+  await fs.mkdir(graphDir, { recursive: true });
+  const graphPath = path.join(graphDir, 'current.json');
+  await fs.copyFile(path.join(ROOT, files[0]), graphPath);
+  const ctx = await startServer({ cacheRoot: root, open: graphPath });
+  try {
+    for (const file of files) {
+      await fs.copyFile(path.join(ROOT, file), graphPath);
       await page.goto(pageUrl(ctx));
       await ready(page);
 
@@ -2219,9 +2223,9 @@ test("no drawn arrow's line passes through either box it connects, over every co
         return bad;
       });
       assert.deepEqual(crossings, [], `edge(s) crossing a box in ${file}: ${crossings.join(', ')}`);
-    } finally {
-      await ctx.stop();
     }
+  } finally {
+    await ctx.stop();
   }
 });
 

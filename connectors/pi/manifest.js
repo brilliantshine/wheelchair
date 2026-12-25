@@ -26,6 +26,7 @@ module.exports = {
     "steps": false
   },
   "install": {
+    "managedPrefix": "~/.local/lib/node_modules",
     "lookup": "absolute",
     "command": "npm install -g --prefix \"$HOME/.local\" @earendil-works/pi-coding-agent@latest",
     "node": "22.19.0",

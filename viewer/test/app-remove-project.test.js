@@ -141,7 +141,8 @@ test('assistant visibility hides only disconnected project leads', async () => {
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, close, setup, thread } = require('./helpers/app.js');
+const { api, setup: freshSetup, sharedSetup, thread } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 const { startMachine } = require('./helpers/app-machine.js');
 const { Hub } = require('../app/hub.js');
 const leads = require('../app/project-lead.js');
@@ -255,7 +256,7 @@ test('removal stops every matching lead and retries pending stops after reconnec
 });
 
 test('real Hub removal lock and archive failures leave settings intact', async (t) => {
-  const c = await setup(); t.after(() => close(c));
+  const c = await freshSetup(); t.after(() => close(c));
   const active = await thread(c,{project:'/srv/a'});
   await post(c,'/settings/saved-dirs',{name:'a',path:'/srv/a',machine:'hub'});
   const hub = new Hub({stateDir:c.state}); await hub.state.init();

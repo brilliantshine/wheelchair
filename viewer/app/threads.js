@@ -1,4 +1,6 @@
 'use strict';
+const { savedBranch, branchField } = require('./branch-name.js');
+const { matches } = require('../../machine/lib/thread-branch.js');
 
 const COMMAND_STARTING_CUTOFF_MS = 11 * 60 * 1000;
 
@@ -14,7 +16,7 @@ const completion = require('./completion-merges.js');
 const status = require('./status.js');
 const { truncateTitle } = require('./card.js');
 const { publicSession, startSession, newSessionName, deliver, confirmOriginalStopped } = require('./sessions.js');
-const { check: readyCheck, same: sameReady } = require('./ready.js');
+const { check: readyCheck, checkWithStatus: readyCheckWithStatus, same: sameReady } = require('./ready.js');
 const { antigravitySelection } = require('../../connectors');
 
 const SAVED_IDEA = '(saved from the New thread screen)';
@@ -194,6 +196,8 @@ async function createStub(hub, parent, card, reservation = null) {
     title: card.title,
     context: card.summary,
     parent: parent.id,
+    // A follow-up from an earlier round's card or saved list waits on that round.
+    parent_round: card.parent_round ?? require('./rounds.js').number(parent),
     parent_title: parent.title || parent.id,
     depends_on_parent: card.depends_on_parent,
     commits: card.commits || [],
@@ -376,6 +380,8 @@ function isFirstImport(thread) {
 const UNCERTAIN_FIRST = 'Information only, not a request or permission: the app cannot tell whether the lead before you received or acted on this first message. Handle queued messages first. Look read-only at your checkout, the cards and any pull request. If that does not settle the next step, ask with a question card whether to continue, unless the cards or later messages already answer that. Never repeat anything that may already have been done.';
 
 function restartContextState(thread, by, queued = []) {
+  const rounds = require('./rounds.js');
+  const currentCards = rounds.currentCards(thread);
   const tracked = special(thread) ? {} : require('./follow-through-consent.js').restartState(thread);
   // A tracked first message is the authority on a saved idea: only without one is its summary a request.
   const first = special(thread) ? null : require('./follow-through.js').firstState(thread, queued);
@@ -393,21 +399,22 @@ function restartContextState(thread, by, queued = []) {
     ...(thread.project_lead ? { project_lead: true } : { assistant: true }),
   } : {
     slug: thread.slug,
-    cards: thread.cards.filter((card) => !card.replaced).map(hidePrivateCode),
-    pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card).map(([kind, card]) => [kind, hidePrivateCode(card)])),
+    ...(thread.round ? { round: thread.round, earlier_rounds: rounds.earlier(thread).map(({n,title,slug,prs}) => ({n,title,slug,prs})) } : {}),
+    cards: currentCards.filter((card) => !card.replaced).map(hidePrivateCode),
+    pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card && (!thread.round || currentCards.some(c => c.id === card.id))).map(([kind, card]) => [kind, hidePrivateCode(card)])),
     gallery: { current: thread.gallery?.current || null, versions: (thread.gallery?.versions || []).map(({id,label,members}) => ({id,label,members})),
       replies: (thread.gallery?.replies || []).map(({id,version_id,caption,reply_to}) => ({id,version_id,caption,reply_to})),
       agreements: Object.values(thread.gallery?.agreements || {}).map(({question_id,group_id,version_id,decision}) => ({question_id,group_id,version_id,decision})),
-      open_approvals: thread.cards.filter(card => card.kind === 'question' && card.mockups && !card.answered && !card.retracted_at && !card.replaced).map(card => ({question_id: card.id, group_id: card.mockups.group_id, version_id: card.mockups.version_id, members: card.mockups.members.map(m => m.id)})) },
+      open_approvals: currentCards.filter(card => card.kind === 'question' && card.mockups && !card.answered && !card.retracted_at && !card.replaced).map(card => ({question_id: card.id, group_id: card.mockups.group_id, version_id: card.mockups.version_id, members: card.mockups.members.map(m => m.id)})) },
     accepted_publications: Object.keys(thread.gallery?.publications || {}),
-    unpublished_mockup_results: thread.cards.filter(card => card.kind === 'result' && card.task === 'mockups' && card.outcome === 'done' && Array.isArray(card.manifest) && !thread.gallery?.publications?.[card.id] && thread.sessions.some(s => s.name === card.session && s.role === 'designer')).map(({id,session,manifest}) => ({id,session,manifest})),
-    build_result_cards: thread.cards.filter((card) => {
+    unpublished_mockup_results: currentCards.filter(card => card.kind === 'result' && card.task === 'mockups' && card.outcome === 'done' && Array.isArray(card.manifest) && !thread.gallery?.publications?.[card.id] && thread.sessions.some(s => s.name === card.session && s.role === 'designer')).map(({id,session,manifest}) => ({id,session,manifest})),
+    build_result_cards: currentCards.filter((card) => {
       const author = thread.sessions.find((session) => session.name === card.session);
       const starter = thread.sessions.find((session) => session.name === author?.started_by);
       return card.kind === 'result' && card.task === 'build' && card.outcome === 'done' && (card.commit || card.commits)
         && author?.role === 'sub-lead' && author.purpose !== 'planning' && starter?.role === 'lead';
     }).map((card) => ({ id: card.id, ...(card.commit ? { commit: card.commit } : {}), ...(card.commits ? { commits: card.commits } : {}) })),
-    card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
+    card_kinds: Object.fromEntries(currentCards.map((card) => [card.id, card.kind])),
     ...(thread.context ? summary : {}),
     // Metadata only: a draft is read after inherited messages, never from this context.
     ...(require('./planning.js').assignments(thread).length ? { planning_assignments: require('./planning.js').assignments(thread) } : {}),
@@ -417,6 +424,8 @@ function restartContextState(thread, by, queued = []) {
       .slice(-20)
       .map((message) => require('./follow-through-publication.js').publicEntries([message], thread)[0]).filter(Boolean),
   };
+  const helperRecovery = require('./helper-recovery.js').restartSummary(thread);
+  if (helperRecovery.length) state.helper_recovery = helperRecovery;
   if (by === 'assistant') state.by = 'assistant';
   const unacknowledged = queued.filter((message) => message.submit_id).map((message) => ({ id: message.id, at: message.at, text: message.text }));
   if (!special(thread) && unacknowledged.length) {
@@ -425,7 +434,7 @@ function restartContextState(thread, by, queued = []) {
   }
   const peerMessages = (thread.peer_log || []).filter(item => ['sent', 'received'].includes(item.direction) && (!thread.imported || Date.parse(item.at) > Date.parse(thread.imported.at))).slice(-20);
   if (!special(thread) && peerMessages.length) state.cross_thread_messages = peerMessages;
-  if (thread.imported) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
+  if (rounds.imported(thread)) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
   if (thread.lead_succession?.length) state.children = require('./succession.js').childrenContext(thread);
   return state;
 }
@@ -467,10 +476,10 @@ function mergeQueuesByHead(queues) {
 function filterLeadQueueItems(thread, raw, { followUpdateRecovery = false } = {}) {
   // An old lead's continuation is not carried over: the guarded path decides again for the new one.
   const followThrough = require('./follow-through.js');
-  const excludedSources = ['context', 'initialize', followThrough.SOURCE];
+  const excludedSources = ['context', 'initialize', followThrough.SOURCE, 'native_refusal', 'native_empty_turn'];
   if (followUpdateRecovery) excludedSources.push('follow_update');
   const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
-    || (!require('./planning.js').unsentNotice(message) && message.restart_context !== true && !excludedSources.includes(message.source)
+    || (!require('./helper-recovery.js').privateEntry(message) && !require('./planning.js').unsentNotice(message) && message.restart_context !== true && !excludedSources.includes(message.source)
       && (!special(thread) || message.auto_group !== true)));
   for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.follow.carried = true;
   return special(thread) ? kept.map((entry) => attachCardDecisionProvenance(thread, entry)) : kept;
@@ -639,6 +648,7 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
 
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
+  await require('./branch-name.js').requireSettled(hub, thread);
   if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
   const liveRestart = require('./live-restart.js');
   const succession = require('./succession.js');
@@ -681,7 +691,7 @@ async function restartLead(hub, id, by, options = {}) {
   if (inheritedPermissionHolds.length) await hub.save(thread);
   if (thread.checkout_sha && thread.worktree) {
     try {
-      const inspected = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.checkout_sha, slug: thread.slug, worktree: thread.worktree });
+      const inspected = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: savedBranch(thread), head: thread.checkout_sha, slug: thread.slug, worktree: thread.worktree });
       if (inspected.worktree_exists === false) { thread.worktree = null; await hub.save(thread); }
     } catch {}
   }
@@ -737,7 +747,7 @@ async function restartLead(hub, id, by, options = {}) {
   const queuedPreview = mergeQueuesByHead(endedLeadsPreview.map((session) => endedLeadQueueItems(thread, session)));
   const context = buildRestartContext(thread, by, queuedPreview);
   // The thread keeps its worktree across leads; asking for a new one would fail on the
-  // existing wc/<thread-id> branch.
+  // existing saved branch.
   const lead = await startSession(hub, thread, {
     role: 'lead', cli: thread.cli, ...restartAntigravityInput, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
     ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
@@ -792,6 +802,7 @@ async function archiveLegacy(hub, id, by, confirmed, whileLegacy) {
   let thread = await hub.thread(id);
   const existing = confirmed.legacyReply(thread);
   if (existing) return existing;
+  if (require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
   if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
@@ -963,7 +974,7 @@ async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cance
 
 async function archivedMulti(hub, thread, file, error) {
   const primary = multi.primaryRepo(thread);
-  try { const result = await hub.call(thread.machine, '/v1/plan-files', 'POST', { thread_id: thread.id, project: primary.path, default_branch: primary.default_branch || 'main', slug: thread.slug, action: 'read', file }); return result.content; }
+  try { const result = await hub.call(thread.machine, '/v1/plan-files', 'POST', { thread_id: thread.id, ...branchField(thread), project: primary.path, default_branch: primary.default_branch || 'main', slug: thread.slug, action: 'read', file }); return result.content; }
   catch { throw appError(404, error); }
 }
 
@@ -1168,6 +1179,7 @@ async function press(hub, id, cardId, input, by) {
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId && !item.replaced);
   if (!card) throw appError(404, 'card not found');
+  if (input.action === 'start-building' && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
   const attribution = by === 'assistant' ? (input?.attribution === 'project-lead' ? 'project-lead' : 'assistant') : null;
   const attribute = () => { if (attribution) card.answered_by = attribution; else delete card.answered_by; };
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
@@ -1192,6 +1204,7 @@ async function press(hub, id, cardId, input, by) {
     return { queued: Boolean(liveLead), text: 'skipped post-verification', _postVerifySkip: { cardId: card.id, deliverTo: liveLead?.name || null } };
   }
   if (card.kind === 'command') {
+    if (input.action === 'run' && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
     if (thread.archived) throw appError(409, 'thread is archived');
     if (by === 'assistant') throw appError(403, 'a command to run needs you');
     thread.user_at = new Date().toISOString();
@@ -1264,8 +1277,18 @@ async function press(hub, id, cardId, input, by) {
   }
   // A press is the user acting in the thread, so it moves the thread up the list like a message.
   thread.user_at = new Date().toISOString();
+  const roundStart = require('./round-start.js');
+  if (card.kind === 'merged' && input.action === 'next-round') return roundStart.pressNext(hub, thread, card, input.value, { prefix, attribute });
+  if (card.kind === 'deferred' && ['start-saved', 'move-saved', 'leave-saved'].includes(input.action)) {
+    if (!card.saved) throw appError(400, 'this list is not saved for later');
+    return roundStart.pressList(hub, thread, card, input.action, { prefix, attribute });
+  }
+  if (card.kind === 'next_round') {
+    if (input.action !== 'removed') throw appError(400, 'a next round takes removed');
+    return roundStart.removeNext(hub, thread, card, { prefix, attribute });
+  }
   if (card.kind === 'merged') {
-    if (input.action !== 'keep') throw appError(400, 'a merged card takes keep');
+    if (input.action !== 'keep') throw appError(400, 'a merged card takes keep or next-round');
     if (card.answered) throw appError(422, 'card is already answered');
     require('./cards.js').resolveCard(card, 'user', 'Kept');
     attribute();
@@ -1308,23 +1331,23 @@ async function press(hub, id, cardId, input, by) {
   let comparisonBuild = null;
   if (input.action === 'start-building') {
     if (card.kind !== 'approval') throw appError(400, 'start building requires an approval card');
-    const ready = await readyCheck(hub, thread);
+    const { ready, status: machineStatus } = await readyCheckWithStatus(hub, thread);
     if (!sameReady(card.ready, ready)) {
       card.ready = ready;
       await hub.save(thread);
       return { queued: false, ready };
     }
     if (!ready.ok) return { queued: false, ready };
+    if (!machineStatus) throw appError(503, 'machine service status unavailable');
     // On a delegated thread the press accepts only the plan revision this card was posted on.
     pressedRevision = await require('./planning.js').bindPress(hub, thread, card);
-    const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
     thread.local_run_id ||= crypto.randomUUID();
-    const previousStandalone = (thread.sessions || []).some(session => session.role === 'sub-lead'
+    const previousStandalone = require('./rounds.js').currentSessions(thread).some(session => session.role === 'sub-lead'
       && !require('./planning.js').is(session) && (!session.local_run_id || session.local_run_id === thread.local_run_id)
       && session.comparison_build?.mode !== 'comparison'
       && (session.launch_confirmed || session.worktree || session.unanswered_start || session.status === 'waiting'));
     comparisonBuild = { run_id: thread.local_run_id, approval_id: card.id,
-      mode: !previousStandalone && machineStatus?.comparison_launch === 1 ? 'comparison' : 'standalone' };
+      mode: !previousStandalone && machineStatus.comparison_launch === 1 ? 'comparison' : 'standalone' };
   }
   if (card.kind === 'needs' && (card.system || card.answered)) {
     throw appError(422, card.system ? 'a system needs card closes itself' : 'card is already answered');
@@ -1475,7 +1498,8 @@ async function observeMergeSnapshots(hub, thread, selected, pending) {
 function applyCurrentMergeEffects(current, selected) {
   if (!status.activeProgress(current) && !status.activePostVerify(current) && current.pinned) delete current.pinned.progress;
   const boundary = status.doneBoundary(current);
-  for (const [i, card] of current.cards.entries()) {
+  for (const card of require('./rounds.js').currentCards(current)) {
+    const i = current.cards.indexOf(card);
     if (card.kind !== 'needs' || !card.auto_merge || card.answered || card.replaced || card.retracted_at) continue;
     const ownHead = boundary?.head || selected.prs[0]?.head;
     const headMatch = card.auto_merge_head && ownHead && card.auto_merge_head === ownHead;
@@ -1577,10 +1601,14 @@ async function pollMerged(hub) {
       const member = hub.pollingThread ? await hub.pollingThread(i.thread).catch(() => null) : await hub.thread(i.thread).catch(() => null);
       if (!packages.ownedHere(member)) unmerged.push(i);
     }
-    for (const item of unmerged) {
-      try {
-        const result = await execFileAsync('gh', ['pr', 'list', '--repo', repository, '--head', `wc/${item.thread}`, '--state', 'merged', '--json', 'url'], { timeout: 15000 });
-        const url = JSON.parse(result.stdout)[0]?.url;
+    if (!unmerged.length) continue;
+    try {
+      const date = (coordinator.package.created_at || coordinator.created_at).slice(0, 10);
+      const result = await execFileAsync('gh', ['pr', 'list', '--repo', repository, '--state', 'merged', '--search', `merged:>=${date}`, '--limit', '1000', '--json', 'url,headRefName'], { timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
+      const rows = JSON.parse(result.stdout);
+      for (const item of unmerged) {
+        try {
+        const url = rows.find(row => matches(row.headRefName, item.thread))?.url;
         if (!url) continue;
         await hub.withThread(coordinator.id, async () => {
           const current = await hub.thread(coordinator.id);
@@ -1592,8 +1620,9 @@ async function pollMerged(hub) {
           await packages.notify(hub, current, `${currentItem.title} merged`);
           await packages.recompute(hub, current);
         });
-      } catch { /* Retry unavailable GitHub or changed records on the next sweep. */ }
-    }
+        } catch { /* Retry changed records on the next sweep. */ }
+      }
+    } catch { /* Retry unavailable GitHub or changed records on the next sweep. */ }
   }
 }
 
@@ -1606,6 +1635,12 @@ async function pollWaiting(hub) {
     if (!thread.depends_on_parent || thread.ready || thread.archived || thread.sessions.length || !thread.parent) return;
     const parent = await hub.thread(thread.parent).catch(() => null);
     if (!parent?.branch) return;
+    const rounds = require('./rounds.js');
+    const parentRound = rounds.builtOn(parent, thread);
+    if (parentRound.n !== rounds.number(parent)) {
+      if (parentRound.prs?.length) { thread.waiting_on_parent = false; thread.ready = true; await hub.save(thread); }
+      return;
+    }
     try {
       if (multi.isMultiRepoThread(parent)) {
         const urls = require('./handoff.js').donePrs(parent);

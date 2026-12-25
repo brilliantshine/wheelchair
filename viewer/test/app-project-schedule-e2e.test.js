@@ -195,11 +195,11 @@ test('5. usage limit interrupts the run and Continue has no run authority', { ti
     const schedule = await createSchedule(h, lead, { threads: [{ thread_id: lead.ordinary, target_finish: 'pr_built' }] });
     await makeDue(h, lead, schedule);
     const sent = await beginRun(h, lead);
-    const reset = Math.floor(Date.now() / 1000) + 4;
+    const reset = Math.ceil(Date.now() / 1000) + 1;
     appendRollout(lead.rollout, [rateLimitRow({ resetsAt: reset }), turnAbortedRow('turn-schedule')]);
     await h.machine.hook(lead.leadName, { type: 'limit-hit', 'thread-id': lead.codexThreadId, 'input-messages': [sent], resets_at: reset });
     const interrupted = await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('stopped before it finished'), { timeoutMs: 5000, label: 'interruption notice' }).catch(() => false);
-    // The hub and machine read real time, so let the few seconds of limit run out before releasing it.
+    // The hub and machine read real time, so let the limit run out before releasing it.
     await waitFor(() => Date.now() > reset * 1000 + 50, { timeoutMs: 6000, label: 'limit reset' });
     await h.runWithStoppedHub(async hub => require('../app/sessions').releaseLimits(hub));
     await h.api(`/threads/${lead.threadId}/chat`);

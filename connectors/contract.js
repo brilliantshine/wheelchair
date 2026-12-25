@@ -74,6 +74,8 @@ function validateManifest(m) {
   const str = v => typeof v === 'string', bool = v => typeof v === 'boolean', obj = v => !!v && typeof v === 'object' && !Array.isArray(v), arr = Array.isArray;
   for (const f of ['cli','provider','label','displayName','install.command','install.binary','settings.modelPattern','settings.modelError','models.format','models.hubPattern']) check(f,str);
   check('nativeAcp',bool,false);
+  check('steeredTurns',bool,false);
+  check('nativeRefusalRecovery',bool,false);
   check('settings.modelError', v => str(v) && v.length > 0);
   for (const f of ['typesRoleMessage','singleAccount']) check(f,bool);
   for (const f of ['capabilities','install','settings','models','models.pins','placement','settings.weights']) check(f,obj);
@@ -97,7 +99,7 @@ function validateManifest(m) {
   check('install.lookup',v=>['path','absolute','fallback'].includes(v));
   if (m.install.lookup === 'fallback') check('install.fallbackPath', v => str(v) && v.length > 0);
   check('install.versionArgs',v=>v===null||(arr(v)&&v.every(str)),false);
-  for (const f of ['install.node','install.fallbackPath','settings.modelPlaceholder','settings.cliLabel','settings.vendor','settings.setupUrl','settings.signInKind','settings.modelError','models.effortError','settings.keyPrompt','settings.scoutHelper','settings.roleInstructionsName']) check(f,str,false);
+  for (const f of ['install.managedPrefix','install.node','install.fallbackPath','settings.modelPlaceholder','settings.cliLabel','settings.vendor','settings.setupUrl','settings.signInKind','settings.modelError','models.effortError','settings.keyPrompt','settings.scoutHelper','settings.roleInstructionsName']) check(f,str,false);
   if (m.settings.signInKind === 'key') check('settings.keyPrompt', v => str(v) && v.length > 0);
   for (const f of ['settings.permissionMode','settings.accountWarning','settings.familyHint','settings.accountPolicy']) check(f,v=>v===null||str(v),false);
   if (m.settings.permissionMode) check('settings.permissionName', v => str(v) && v.length > 0);

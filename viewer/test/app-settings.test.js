@@ -5,16 +5,17 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
-const { api, close, event, machinePost, setup, thread } = require('./helpers/app.js');
+const { api, close, event, machinePost, setup, sharedSetup, thread } = require('./helpers/app.js');
 const { makeTemp } = require('../../test-support/run-dir');
 const { transcriptItems } = require('../app/chat.js');
 const settings = require('../app/settings.js');
 const { State } = require('../app/state.js');
 const { MachineClient } = require('../app/machine-client.js');
 
+const shared = sharedSetup();
 async function withContext(work) {
-  const context = await setup();
-  try { await work(context); } finally { await close(context); }
+  const context = await shared.setup();
+  await work(context);
 }
 
 const workerTemplate = (name, scope = 'all', text = 'Work carefully.') => ({ name, role: 'worker', scope, switches: { packages: 'ask', unsettled: 'decide' }, text });
@@ -1216,4 +1217,36 @@ test('first remote catalog load, remote-only custom alias write, a placement rec
     if (prevCache === undefined) delete process.env.WHEELCHAIR_MODELS_CACHE; else process.env.WHEELCHAIR_MODELS_CACHE = prevCache;
     if (prevAgy === undefined) delete process.env.WHEELCHAIR_AGY; else process.env.WHEELCHAIR_AGY = prevAgy;
   }
+});
+
+test('fresh accounts take unknown weight from the manifest', () => {
+  const connectors = require('../../connectors');
+  const original = connectors.list;
+  connectors.list = () => original().map(m => m.provider === 'gpt' ? { ...m, settings: { ...m.settings, weights: { ...m.settings.weights, unknown: 3 } } } : m);
+  try {
+    const resolved = require.resolve('../app/settings.js'); delete require.cache[resolved];
+    const freshSettings = require('../app/settings.js');
+    assert.equal(freshSettings.defaults().accounts.find(a => a.provider === 'gpt').weight, 3);
+    delete require.cache[resolved];
+  } finally { connectors.list = original; }
+});
+
+test('agent updates default on and preferences persist with a revision', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { invokeSettings } = require('../app/routes.js');
+  const dir = await makeTemp('agent-updates-');
+  const hub = new Hub({ stateDir: dir, codeVersion: '' }); await hub.state.init();
+  assert.equal((await settings.load(hub)).agent_updates.enabled, true);
+  const before = hub.settingsRevisions().settings;
+  const result = await invokeSettings(hub, 'PUT', '/preferences', { agent_updates: { enabled: false } });
+  assert.equal(result.status, 200);
+  assert.notEqual(hub.settingsRevisions().settings, before);
+  const restarted = new Hub({ stateDir: dir, codeVersion: '' }); await restarted.state.init();
+  assert.equal((await settings.describe(restarted)).agent_updates.enabled, false);
+});
+
+test('settings description includes harness updates', async () => {
+  const c = await setup();
+  try { await fs.writeFile(path.join(c.state, 'harness-updates.json'), JSON.stringify({ 'host/gpt': { finished_at: '2026-01-01T00:00:00Z', ok: false } })); const result = await api(c, '/settings'); assert.equal(result.body.harness_updates['host/gpt'].status, 'failed'); }
+  finally { await close(c); }
 });

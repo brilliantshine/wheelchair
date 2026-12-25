@@ -115,6 +115,11 @@ function warnings(thread, { machine, packageParts } = {}) {
   if (commands.length) out.push('A command is running or waiting; it will be cancelled.');
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) out.push('A private secret request is open; it will be cancelled.');
   if ((thread.cards || []).some((c) => c.kind === 'sudo' && !c.answered && !c.retracted_at)) out.push('A sudo request is open; it will be closed and its Run link hidden.');
+  if (thread.next_round) out.push(`The next round "${thread.next_round.title}" is saved; it will not start while archived.`);
+  for (const list of (thread.cards || []).filter(require('./round-start.js').listWaits)) {
+    const n = (list.bullets || []).length;
+    out.push(`A saved list of ${n} thing${n === 1 ? '' : 's'} is still open; it will not start while archived.`);
+  }
   if (machine === 'offline') out.push('The machine is offline or not answering; cleanup will wait until it is reachable.');
   else if (machine === 'unknown') out.push('The machine has not answered yet; cleanup will wait until it does.');
   if (thread.worktree || (thread.sessions || []).some((s) => s.worktree)) out.push('Work in the thread\'s checkout is preserved; anything that cannot be removed safely is kept and shown.');
@@ -324,6 +329,8 @@ function checkBody(body) {
 async function confirm(hub, id, body) {
   const { confirmationId, incarnation } = checkBody(body);
   return withAdmission(hub, id, async () => {
+    const roundStart = require('./round-start.js');
+    await roundStart.settleForArchive(hub, id);
     let replay = false;
     let result = null;
     await hub.updateThread(id, (thread) => {
@@ -338,6 +345,7 @@ async function confirm(hub, id, body) {
         return;
       }
       if (thread.archived) throw appError(409, 'this thread is already archived');
+      if (roundStart.pending(thread)) throw appError(409, 'a new round is starting');
       const op = newOperation(hub, thread, confirmationId);
       // A manual mutation already admitted at the machine may have taken custody before
       // its receipt can be read. Preserve every exact outstanding attempt through Archive.
@@ -884,16 +892,24 @@ async function local(hub, id) {
   return pending;
 }
 
+const SUDO_TERMINAL_STATES = new Set(['ran', 'declined', 'expired', 'failed']);
+
 function sudoRequests(thread) {
-  const out = [];
+  const active = [];
+  const settled = [];
   for (const [requestId, cardId] of Object.entries(thread.sudo_index || {})) {
     const card = (thread.cards || []).find((c) => c.id === cardId);
-    out.push({ request_id: requestId, ...(cardId ? { card_id: cardId } : {}), ...(card?.session ? { session: card.session } : {}) });
+    if (card && SUDO_TERMINAL_STATES.has(card.state)) {
+      settled.push(requestId);
+      continue;
+    }
+    active.push({ request_id: requestId, ...(cardId ? { card_id: cardId } : {}), ...(card?.session ? { session: card.session } : {}) });
   }
-  return out.slice(0, 200);
+  return { active: active.slice(0, 200), settled: settled.slice(0, 200) };
 }
 
 function stepBody(thread, op, step) {
+  const sudo = sudoRequests(thread);
   return {
     thread_id: thread.id,
     operation_id: op.operation_id,
@@ -902,7 +918,8 @@ function stepBody(thread, op, step) {
     keep: op.keep,
     ...(op.aside_turn_ids.length ? { aside_turn_ids: op.aside_turn_ids } : {}),
     ...(op.cancel_attempts.length ? { cancel_attempts: op.cancel_attempts } : {}),
-    ...((thread.sudo_index && Object.keys(thread.sudo_index).length) ? { sudo_requests: sudoRequests(thread) } : {}),
+    ...(sudo.active.length ? { sudo_requests: sudo.active } : {}),
+    ...(sudo.settled.length ? { settled_sudo_requests: sudo.settled } : {}),
   };
 }
 

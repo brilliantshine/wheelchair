@@ -280,6 +280,12 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
       assert.throws(() => adapter.native({ ...writer, check: isolated.check }));
       assert.throws(() => adapter.native({ ...writer, sandbox: 'workspace-write' }));
       assert.throws(() => adapter.native({ ...isolated, buildBinding: null }));
+    const standalone = { ...config, role: 'verifier', agentTools: 'sandbox-verifier', standaloneVerifier: true,
+      check: { binary: gate.nativePilotSandbox, root: config.cwd, revision: verifier.comparison_report.revision } };
+    assert.ok(adapter.native(standalone));
+    assert.throws(() => adapter.native({ ...standalone, buildBinding: null }));
+    assert.throws(() => adapter.native({ ...standalone, role: 'worker', agentTools: 'sandbox-worker',
+      check: { ...standalone.check, branch: 'work' } }));
     }
     for (const change of [{ role: 'worker' }, { role: 'verifier' }, { comparison_capture_grant: {} }, { thread_id: 'other' }])
       assert.equal(choose(change), null);
@@ -709,13 +715,280 @@ test('special restarts require the marked kind and project of an exact native so
   assert.deepEqual(discovered(), []);
 });
 
-test('Antigravity native adapter accepts 1.6.x patch updates and rejects unsupported versions', () => {
-  const factory = connectors.machine('agy').native;
-  const base = { cli: 'agy', sandbox: 'read-only', cwd: '/fixture' };
-  for (const versionString of ['1.5.31', '1.5.32', '1.6.0', '1.6.1', '1.6.9']) {
-    assert.equal(factory({ ...base, versionString }).versionString, versionString);
-  }
-  for (const versionString of ['1.5.30', '1.7.0', '2.0.0', 'unknown']) {
-    assert.throws(() => factory({ ...base, versionString }), /unsupported native configuration/);
+test('native adapters accept newer same-major CLI versions and reject older or next-major versions', () => {
+  const cases = [
+    ['claude', { cli: 'claude', sandbox: 'read-only', cwd: '/fixture' }, ['2.1.348', '2.1.357', '2.2.0'], ['2.1.347', '1.9.9', '3.0.0', 'unknown']],
+    ['codex', { cli: 'codex', model: 'model', sandbox: 'read-only', cwd: '/fixture' }, ['0.178.0', '0.178.1', '0.180.0'], ['0.177.9', '1.0.0', '99.99.99', 'unknown']],
+    ['kimi', { cli: 'kimi', sandbox: 'read-only', cwd: '/fixture' }, ['2.10.1', '2.10.2', '2.11.0'], ['2.10.0', '1.9.0', '3.0.0', 'unknown']],
+    ['pi', { cli: 'pi', provider: 'openrouter', model: 'model', sandbox: 'read-only', cwd: '/fixture' }, ['1.10.0', '1.10.1', '1.11.0'], ['1.9.9', '2.0.0', '99.99.99', 'unknown']],
+    ['agy', { cli: 'agy', sandbox: 'read-only', cwd: '/fixture' }, ['1.5.31', '1.5.32', '1.6.0', '1.6.3', '1.7.0'], ['1.5.30', '2.0.0', '99.99.99', 'unknown']],
+  ];
+  for (const [cli, base, accepted, rejected] of cases) {
+    const factory = connectors.machine(cli).native;
+    for (const versionString of accepted) {
+      assert.equal(factory({ ...base, versionString }).versionString, versionString, `${cli} ${versionString}`);
+    }
+    for (const versionString of rejected) {
+      assert.throws(() => factory({ ...base, versionString }), /unsupported/, `${cli} ${versionString}`);
+    }
   }
 });
+
+test('agy and kimi ACP observe unscoped, scoped, post-refusal text and cancelled stopReason accurately', () => {
+  function boot(cli, versionString, extra = {}) {
+    const adapter = connectors.machine(cli).native({
+      cli, versionString, sandbox: 'read-only', cwd: '/fixture',
+      permissionMode: 'auto', agentTools: 'messaging', toolFile: '/private/tools.json', ...extra,
+    });
+    const packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const receive = frame => adapter.receive(frame, send, event => events.push(event));
+    adapter.start(send);
+    receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    events.length = 0;
+    return { adapter, packets, events, receive };
+  }
+
+  // 1. agy unscoped refusal before any session/update, multiple refusals (last wins), label fallback, requested vs unrequested cancel
+  {
+    const { adapter, packets, events, receive } = boot('agy', '1.6.2');
+    const p1 = adapter.encode({ op: 'submit', id: 's1', text: 'go' });
+    // Stale session refusal is ignored
+    receive({ id: 10, method: 'session/request_permission', params: { sessionId: 'other', toolCall: { name: 'run_command' } } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    // Unscoped refusal before first update
+    receive({ id: 11, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command', args: { command: 'rm -rf /secret' } } } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    receive({ id: p1.id, result: { stopReason: 'end_turn' } });
+    const settled1 = events.find(e => e.type === 'settled');
+    assert.equal(settled1.status, 'completed');
+    assert.deepEqual(settled1.refusal, { tool: 'run_command', declined: false });
+    assert.doesNotMatch(JSON.stringify(events), /rm -rf|secret/);
+
+    // Multiple refusals keep the last; unsafe label falls back to 'a tool'
+    events.length = 0;
+    const p2 = adapter.encode({ op: 'submit', id: 's2', text: 'go again' });
+    receive({ id: 12, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: 13, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'bad command with spaces; cat /etc/passwd' } } });
+    receive({ id: p2.id, result: { stopReason: 'end_turn' } });
+    const settled2 = events.find(e => e.type === 'settled');
+    assert.deepEqual(settled2.refusal, { tool: 'a tool', declined: false });
+    assert.doesNotMatch(JSON.stringify(events), /passwd/);
+
+    // Next clean prompt does not inherit prior refusal
+    events.length = 0;
+    const p3 = adapter.encode({ op: 'submit', id: 's3', text: 'clean' });
+    receive({ id: p3.id, result: { stopReason: 'end_turn' } });
+    const settled3 = events.find(e => e.type === 'settled');
+    assert.equal(settled3.status, 'completed');
+    assert.equal(settled3.refusal, undefined);
+
+    // Requested interrupt + cancelled stopReason settles as interrupted with no refusal
+    events.length = 0;
+    const p4 = adapter.encode({ op: 'submit', id: 's4', text: 'cancel' });
+    receive({ id: 14, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    adapter.encode({ op: 'interrupt', id: 'int4' });
+    receive({ id: p4.id, result: { stopReason: 'cancelled' } });
+    const settled4 = events.find(e => e.type === 'settled');
+    assert.equal(settled4.status, 'interrupted');
+    assert.equal(settled4.refusal, undefined);
+
+    // Unrequested cancelled stopReason after refusal still triggers refusal recovery
+    events.length = 0;
+    const p4b = adapter.encode({ op: 'submit', id: 's4b', text: 'unrequested-refusal-cancel' });
+    receive({ id: 141, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: p4b.id, result: { stopReason: 'cancelled' } });
+    const settled4b = events.find(e => e.type === 'settled');
+    assert.equal(settled4b.status, 'completed');
+    assert.deepEqual(settled4b.refusal, { tool: 'run_command', declined: false });
+
+    // Unrequested cancelled stopReason without refusal settles as failed (never silently interrupted)
+    events.length = 0;
+    const p4c = adapter.encode({ op: 'submit', id: 's4c', text: 'unrequested-cancel' });
+    receive({ id: p4c.id, result: { stopReason: 'cancelled' } });
+    const settled4c = events.find(e => e.type === 'settled');
+    assert.equal(settled4c.status, 'failed');
+    assert.equal(settled4c.refusal, undefined);
+
+    events.length = 0;
+    const p5 = adapter.encode({ op: 'submit', id: 's5', text: 'err' });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } } } });
+    receive({ id: 15, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: p5.id, error: { code: -32000, message: 'boom' } });
+    const settled5 = events.find(e => e.type === 'settled');
+    assert.equal(settled5.status, 'failed');
+    assert.equal(settled5.refusal, undefined);
+  }
+
+  // 2. agy scoped deny via answer op records declined: true; allowed tool does not
+  {
+    const { adapter, events, receive } = boot('agy', '1.6.2');
+    const p1 = adapter.encode({ op: 'submit', id: 'd1', text: 'work' });
+    const args = { Arguments: { to: 'wc-a', text: 'hi', asks: false }, ServerName: 'wheelchair', ToolName: 'wheelchair_message' };
+    const tool = { toolCallId: 'c1', name: 'call_mcp_tool', args, rawInput: args };
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool, sessionUpdate: 'tool_call' } } });
+    receive({ id: 21, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+    const perm = events.find(e => e.type === 'permission');
+    assert.ok(perm);
+    adapter.encode({ op: 'answer', id: 'ans1', permission: perm.permission, turn: perm.turn, decision: 'deny' });
+    receive({ id: p1.id, result: { stopReason: 'end_turn' } });
+    const settled = events.find(e => e.type === 'settled');
+    assert.equal(settled.status, 'completed');
+    assert.deepEqual(settled.refusal, { tool: 'wheelchair_message', declined: true });
+
+    // Allowed scoped tool does NOT record refusal
+    events.length = 0;
+    const p2 = adapter.encode({ op: 'submit', id: 'd2', text: 'allow' });
+    const tool2 = { toolCallId: 'c2', name: 'call_mcp_tool', args, rawInput: args };
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool2, sessionUpdate: 'tool_call' } } });
+    receive({ id: 22, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool2, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+    const perm2 = events.find(e => e.type === 'permission');
+    adapter.encode({ op: 'answer', id: 'ans2', permission: perm2.permission, turn: perm2.turn, decision: 'allow' });
+    receive({ id: p2.id, result: { stopReason: 'end_turn' } });
+    const settled2 = events.find(e => e.type === 'settled');
+    assert.equal(settled2.status, 'completed');
+    assert.equal(settled2.refusal, undefined);
+  }
+
+  // 3. saveReport skips on refusal with only pre-refusal text, but saves when real text arrives AFTER refusal
+  {
+    const savedTexts = [];
+    const { adapter, events, receive } = boot('agy', '1.6.2', {
+      saveReport: (_turn, text) => { savedTexts.push(text); return text ? 'rep-hash' : null; },
+    });
+    const p1 = adapter.encode({ op: 'submit', id: 'r1', text: 'verify' });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'partial' } } } });
+    receive({ id: 31, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: p1.id, result: { stopReason: 'end_turn' } });
+    const settled = events.find(e => e.type === 'settled');
+    assert.equal(savedTexts.length, 0);
+    assert.equal(settled.status, 'completed');
+    assert.equal(settled.missingReport, undefined);
+    assert.deepEqual(settled.refusal, { tool: 'run_command', declined: false });
+
+    // Real text streamed AFTER a refusal clears the refusal and preserves the final report
+    events.length = 0;
+    const p2 = adapter.encode({ op: 'submit', id: 'r2', text: 'verify-recovered' });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'before tool' } } } });
+    receive({ id: 32, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'VERDICT: BLOCKED' } } } });
+    receive({ id: p2.id, result: { stopReason: 'end_turn' } });
+    const settled2 = events.find(e => e.type === 'settled');
+    assert.deepEqual(savedTexts, ['VERDICT: BLOCKED']);
+    assert.equal(settled2.status, 'completed');
+    assert.equal(settled2.report, 'rep-hash');
+    assert.equal(settled2.refusal, undefined);
+  }
+
+  // 4. Kimi shares ACP refusal tracking and unrequested-cancel handling
+  {
+    const { adapter, packets, events, receive } = boot('kimi', '2.10.1');
+    const p1 = adapter.encode({ op: 'submit', id: 'k1', text: 'go' });
+    receive({ id: 41, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    receive({ id: p1.id, result: { stopReason: 'end_turn' } });
+    const settled = events.find(e => e.type === 'settled');
+    assert.equal(settled.status, 'completed');
+    assert.deepEqual(settled.refusal, { tool: 'run_command', declined: false });
+
+    events.length = 0;
+    const p2 = adapter.encode({ op: 'submit', id: 'k2', text: 'unrequested-cancel' });
+    receive({ id: p2.id, result: { stopReason: 'cancelled' } });
+    assert.equal(events.find(e => e.type === 'settled').status, 'failed');
+  }
+});
+
+test('Claude reports active assistant text without changing events', () => {
+  function run(withTool) {
+    const { adapter, events, receive } = fixture('claude', '2.1.348');
+    assert.equal(adapter.reportsText, true);
+    receive({ type: 'control_response', response: { request_id: 'init', subtype: 'success' } });
+    const session_id = events[0].conversation, calls = [];
+    const send = () => {};
+    const tool = withTool ? { text: (...args) => calls.push(args) } : null;
+    const frame = content => adapter.receive({ type: 'assistant', session_id, message: { content } }, send, e => events.push(e), tool);
+    frame([{ type: 'text', text: 'early' }]);
+    const input = adapter.encode({ op: 'submit', id: 'one', text: 'input' });
+    receive(input);
+    const turn = events.find(e => e.type === 'started').turn;
+    const before = events.length;
+    frame([{ type: 'tool_use' }]);
+    frame([{ type: 'text', text: 'hello' }, { type: 'thinking' }, { type: 'text', text: ' world' }]);
+    adapter.receive({ type: 'assistant', session_id, message: { content: [{ type: 'thinking', thinking: 'private' }] } }, send, e => events.push(e), tool);
+    adapter.receive({ type: 'assistant', session_id, narration_block_indexes: [0], message: { content: [{ type: 'thinking', thinking: 'shortened' }] } }, send, e => events.push(e), tool);
+    assert.deepEqual(calls, withTool ? [[turn, 'hello world'], [turn, 'shortened', true]] : []);
+    return events.slice(before);
+  }
+  assert.deepEqual(run(true), run(false));
+});
+
+test('Codex reports active agent messages without changing events', () => {
+  function run(withTool) {
+    const adapter = connectors.machine('codex').native({ versionString: '0.178.0', model: 'model', cwd: '/fixture', sandbox: 'read-only' });
+    assert.equal(adapter.reportsText, true);
+    const packets = [], events = [], calls = [];
+    const send = p => packets.push(p), emit = e => events.push(e);
+    const receive = frame => adapter.receive(frame, send, emit, withTool ? { text: (...args) => calls.push(args) } : null);
+    adapter.start(send);
+    receive({ id: packets[0].id, result: {} });
+    receive({ id: packets.at(-1).id, result: { thread: { id: 'thread' }, model: 'model' } });
+    receive({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } });
+    receive({ method: 'item/completed', params: { threadId: 'thread', turnId: 'turn', item: { type: 'agentMessage', id: 'item', text: 'hello' } } });
+    assert.deepEqual(calls, withTool ? [['turn', 'hello']] : []);
+    return events;
+  }
+  assert.deepEqual(run(true), run(false));
+});
+
+for (const [cli, oldVersion, newVersion] of [['claude', '2.1.348', '2.1.357'], ['kimi', '2.10.1', '2.11.0']]) {
+  test(`${cli} refreshed version reaches native launch`, async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const { temp, project, service, api, hubHeader } = require('./helpers/service-fixture');
+    const root = await temp(), repo = await project(root), bin = path.join(root, 'versions');
+    fs.mkdirSync(bin);
+    fs.symlinkSync('/bin/sh', path.join(bin, 'sh'));
+    const saved = Object.fromEntries(['HOME', 'PATH', 'KIMI_CODE_HOME', 'CLAUDE_CONFIG_DIR'].map(k => [k, process.env[k]]));
+    const account = path.join(root, 'account');
+    fs.mkdirSync(path.join(account, 'credentials'), { recursive: true });
+    fs.writeFileSync(path.join(account, 'credentials', 'dummy.json'), '{}');
+    fs.writeFileSync(path.join(account, 'config.toml'), '[providers."managed:kimi-code".oauth]\noauth_host = "https://auth.kimi.ai"\nkey = "oauth/dummy"\n');
+    Object.assign(process.env, { HOME: root, KIMI_CODE_HOME: account, CLAUDE_CONFIG_DIR: account });
+    const release = path.join(root, 'release');
+    const executable = path.join(bin, cli);
+    function install(version, hold = false) {
+      const source = `#!${process.execPath}\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nif (args[0] === '--version') { ${hold ? `while (!fs.existsSync(${JSON.stringify(release)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);` : ''} console.log(${JSON.stringify(version + (cli === 'claude' ? ' (Claude Code)' : ''))}); process.exit(); }\nif (args[0] === 'auth') { console.log(JSON.stringify({loggedIn:true})); process.exit(); }\nconst send = x => console.log(JSON.stringify(x));\nrequire('node:readline').createInterface({input:process.stdin}).on('line', line => { const m=JSON.parse(line); if (m.type === 'control_request' && m.request_id === 'init') send({type:'control_response',response:{subtype:'success',request_id:'init'}}); if (m.type === 'user') { send(m); send({type:'result',subtype:'success',session_id:m.session_id}); } if (m.method === 'initialize') send({id:m.id,result:{protocolVersion:1}}); if (m.method === 'session/new') send({id:m.id,result:{sessionId:'room'}}); if (m.method === 'session/prompt') send({id:m.id,result:{stopReason:'end_turn'}}); });\n`;
+      const next = executable + '.next'; fs.writeFileSync(next, source, { mode: 0o755 });
+      if (hold) fs.utimesSync(next, new Date(), new Date(Date.now() + 3000));
+      fs.renameSync(next, executable);
+    }
+    const until = async fn => { const deadline = Date.now() + 15000; let value; while (Date.now() < deadline) { value = await fn(); if (value) return value; await new Promise(r => setTimeout(r, 25)); } assert.fail(`timed out: ${JSON.stringify(value)}`); };
+    let env; const threads = ['aabbccdd0011', 'aabbccdd0022'];
+    try {
+      install(oldVersion);
+      env = await service(root, { realGit: true, serviceOptions: { nativePilotProject: repo, nativePilotProviders: [cli], kimiVersionTimeoutMs: 30000 } });
+      process.env.PATH = `${bin}:${process.env.PATH}`;
+      const versions = [], start = env.instance.nativeOwners.start.bind(env.instance.nativeOwners);
+      env.instance.nativeOwners.start = (config, ...args) => { versions.push(config.versionString); return start(config, ...args); };
+      await until(() => env.instance.cliStatus(cli).version?.includes(oldVersion));
+      const launch = async (index, version) => {
+        const thread = threads[index], name = `wc-${thread}-lead`;
+        const response = await api(env, 'POST', '/v1/sessions', { name, thread_id: thread, role: 'lead', cli, project_dir: repo, token: `tok-${index}`, required_native_protocol: 1 }, hubHeader);
+        assert.equal(response.status, 201, JSON.stringify(response.body));
+        assert.equal(response.body.transport, 'native');
+        assert.equal(versions.at(-1), version);
+        await until(async () => { const handle = [...env.instance.nativeOwners.owners.values()].find(h => h.thread === thread); if (!handle) return false; const state = await env.instance.nativeOwners.inspect(handle.launch); return state.work === 'settled' || state.work === 'idle'; });
+        await until(() => env.instance.nativeOwners.stopThread(thread));
+      };
+      await launch(0, oldVersion);
+      install(newVersion, cli === 'kimi');
+      if (cli === 'kimi') { const status = env.instance.cliStatus(cli); assert.equal(status.version, undefined); assert.match(status.problem, /Checking Kimi Code's version/); fs.writeFileSync(release, 'go'); }
+      await until(() => env.instance.cliStatus(cli).version?.includes(newVersion));
+      await launch(1, newVersion);
+    } finally {
+      if (env) { fs.writeFileSync(release, 'go'); for (const thread of threads) await until(() => env.instance.nativeOwners.stopThread(thread)); await env.close(); }
+      for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    }
+  });
+}
