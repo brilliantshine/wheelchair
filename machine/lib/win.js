@@ -491,21 +491,10 @@ class WinBridge {
   }
 
   async onWorktreeRemoved(session, { kind }) {
-    if (session.repos) return;
-    if (!this.detected.wsl) return;
+    if (session.repos || !this.detected.wsl) return;
     const stopping = this.stopTasks.get(session.name);
     if (stopping) await stopping.task;
-    const ctx = await this.context(session);
-    if (this.readying.has(ctx.key)) await this.readying.get(ctx.key);
-    if (!this.exists(ctx)) return;
-    if (this.running.has(ctx.key)) await this.running.get(ctx.key).catch(() => {});
-    const state = readState(this.stateDir, ctx.key);
-    if (kind === 'verifier' || kind === 'merge') return this.remove(ctx, false);
-    if (state.last_failed) {
-      this.service.log(`keeping Windows copy ${ctx.copy.linux}: last reconcile failed`);
-      return;
-    }
-    await this.remove(ctx, true);
+    return this.retire(session, { kind, destroy: async () => ({ gone: true }) });
   }
 
   needsFinal(ctx) {
@@ -551,7 +540,10 @@ class WinBridge {
         this.service.log(`keeping Windows copy ${ctx.copy.linux}: checkout or retirement retained`);
         continue;
       }
-      try { await this.remove(ctx, true); } catch (err) { this.service.log(err); }
+      try {
+        const session = { name: state.last_session, thread_id: ctx.threadId, worktree: ctx.worktree };
+        await this.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) });
+      } catch (err) { this.service.log(err); }
       this.archiveAttempted.delete(ctx.key);
     }
     // D14: archive removes the thread's copies folder; a kept copy keeps it (rmdir refuses a non-empty folder).
