@@ -645,7 +645,7 @@ test('publish normalizes trailing .html on manifest artifact names and accepts n
 
 test('finished round approval is refused without changing either gallery', async () => {
   const approval = require('../app/gallery-approval.js');
-  const q = { id: 'q-old', kind: 'question', mockups: { members: [] } };
+  const q = { id: 'q-old', kind: 'question', retracted_at: '2026-01-02T00:00:00Z', mockups: { members: [] } };
   const t = { cards: [q, { id: 'boundary', kind: 'round' }], round: { n: 2, card: 'boundary' }, rounds: [{ n: 1, gallery_current: 'old' }], gallery: { versions: [], current: null } };
   await assert.rejects(approval.transition(null, t, { op: 'agree', question_id: q.id, decision: 'yes' }, {}, null), /withdrawn/);
   assert.equal(t.gallery.current, null);
