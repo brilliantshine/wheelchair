@@ -7405,7 +7405,7 @@ class MachineService {
     })) throw Object.assign(new Error('path is outside the calling session worktree'), { status: 403 });
     const run = (program, argv) => command(program, argv, { cwd });
     let result;
-    if (operation === 'commit') result = run('git', ['add', '--', ...input.paths,]);
+    if (operation === 'commit') result = await require('./lib/base-switch').stage(this, session.thread_id, cwd, input.paths, { command });
     if (operation === 'commit' && result.ok) {
       const merging = run('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).ok;
       result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);

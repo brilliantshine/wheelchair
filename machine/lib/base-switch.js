@@ -23,6 +23,12 @@ const excluded = name => `/${name.replace(/[\\*?[]/g, '\\$&').replace(/ +$/, spa
 const names = output => output.split('\0').filter(Boolean);
 
 function journalFile(service, id) { return path.join(service.stateDir, 'base-switches', `${id}.json`); }
+// A new name for a short-lived file beside the journals.
+function scratchFile(service, id, kind) {
+  const file = path.join(path.dirname(journalFile(service, id)), `${randomUUID()}.${kind}`);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  return file;
+}
 function read(service, id) {
   try { return JSON.parse(fs.readFileSync(journalFile(service, id), 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return { members: {} }; throw error; }
@@ -32,6 +38,50 @@ function open(service, id) {
 }
 function pending(service, id) { return open(service, id).length > 0; }
 function preparing(service, id) { return open(service, id).some(rec => !MOVED.includes(rec.step)); }
+
+function isFile(worktree, name) {
+  try { return !fs.lstatSync(path.resolve(worktree, name)).isDirectory(); }
+  catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; }
+}
+
+// The saved list that applies to a member's checkout. From phase 1 done it is the switch's own, also
+// once finished: the new base still lacks the rules. Otherwise it is what a finished switch before
+// this one left, since an aborted or contained switch is back on that base.
+const inForce = rec => !rec ? [] : ([...MOVED, 'cleared'].includes(rec.step) ? rec.ignored : rec.kept) || [];
+
+// Runs git with the files on `list` ignored, beside what the user's own excludes file names. `run`
+// is `command` or `commandAsync`, and the answer is its own.
+async function keepingIgnored(run, worktree, list, file, args, options) {
+  const git = argv => run('git', ['-C', worktree, ...argv], options);
+  const configured = await git(['config', '--path', '--get', 'core.excludesFile']);
+  const own = configured.ok ? configured.stdout.replace(/\r?\n$/, '')
+    : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'git', 'ignore');
+  let theirs = '';
+  if (own) {
+    try { theirs = fs.readFileSync(path.resolve(worktree, own), 'utf8'); }
+    catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
+  }
+  fs.writeFileSync(file, [theirs, ...list.map(excluded), ''].join('\n'), { mode: 0o600 });
+  try { return await git(['-c', `core.excludesFile=${file}`, ...args]); }
+  finally { fs.rmSync(file, { force: true }); }
+}
+
+// Stages the paths a session names in the checkout `cwd`, answering as `command` does. Naming a
+// file is a deliberate choice; a folder or pattern leaves out what a switch of that checkout keeps out.
+// `command` is the synchronous runner, so no other request comes between this and the commit.
+async function stage(service, id, cwd, paths, { command }) {
+  const rec = THREAD.test(id) ? Object.values(read(service, id).members).find(r => path.resolve(r.worktree) === cwd) : null;
+  const list = inForce(rec);
+  const add = items => ['add', '--', ...items];
+  if (!list.length) return command('git', add(paths), { cwd });
+  const files = paths.filter(name => isFile(cwd, String(name)));
+  const others = paths.filter(name => !files.includes(name));
+  if (files.length) {
+    const result = command('git', add(files), { cwd });
+    if (!result.ok || !others.length) return result;
+  }
+  return keepingIgnored(command, cwd, list, scratchFile(service, id, 'exclude'), add(others), { cwd });
+}
 
 // A round start and a switch start never run side by side: each looks for the other under this lock.
 function exclusive(service, id, work) { return service.withThreadLock(`\0base-switch:${id}`, work); }
@@ -105,11 +155,6 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (!result.ok) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
     return result.stdout;
   };
-  const scratchFile = kind => {
-    const file = path.join(path.dirname(journalFile(service, id)), `${randomUUID()}.${kind}`);
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    return file;
-  };
   // The rule for files that are not plainly committed. What was ignored when the switch began stays
   // on disk through everything and goes into no commit and no ref, whichever base is checked out and
   // even if it is staged meanwhile. `continue` commits the conflicted files, edits and deletions of
@@ -124,24 +169,11 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (staged.length) await git(rec.worktree, ['--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...staged], extra);
     return staged;
   }
-  const isFile = name => {
-    try { return !fs.lstatSync(path.join(rec.worktree, name)).isDirectory(); }
-    catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; }
-  };
   // Every command that looks at untracked files runs through here.
-  async function keepingIgnored(args, extra) {
-    const configured = await tryGit(rec.worktree, ['config', '--path', '--get', 'core.excludesFile']);
-    const own = configured.ok ? configured.stdout.replace(/\r?\n$/, '')
-      : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'git', 'ignore');
-    let theirs = '';
-    if (own) {
-      try { theirs = fs.readFileSync(path.resolve(rec.worktree, own), 'utf8'); }
-      catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
-    }
-    const file = scratchFile('exclude');
-    fs.writeFileSync(file, [theirs, ...(rec.ignored || []).map(excluded), ''].join('\n'), { mode: 0o600 });
-    try { return await raw(['-c', `core.excludesFile=${file}`, ...args], extra); }
-    finally { fs.rmSync(file, { force: true }); }
+  async function looking(args, extra) {
+    const result = await keepingIgnored(commandAsync, rec.worktree, rec.ignored || [], scratchFile(service, id, 'exclude'), args, { env: env(extra), timeout: 120000 });
+    if (!result.ok) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
+    return result.stdout;
   }
   const rev = async ref => {
     const result = await tryGit(rec.worktree, ['rev-parse', '-q', '--verify', `${ref}^{commit}`]);
@@ -159,7 +191,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     return false;
   };
   // A file ignored at the start and staged since is not part of the change.
-  const dirty = async () => names(await keepingIgnored(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']))
+  const dirty = async () => names(await looking(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']))
     .some(line => line[0] !== 'A' || !wasIgnored(line.slice(3)));
   const identity = () => gitIdentityArgs(rec.worktree);
   const dates = () => ({ GIT_AUTHOR_DATE: rec.date, GIT_COMMITTER_DATE: rec.date });
@@ -168,7 +200,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   // The trees of what is staged (unmerged paths taken from the working files) and of everything in
   // the checkout, worked out on a copy of its index. Files ignored at the start are in neither.
   async function snapshot() {
-    const file = scratchFile('index');
+    const file = scratchFile(service, id, 'index');
     const copy = { GIT_INDEX_FILE: file };
     const scratch = args => git(rec.worktree, args, copy);
     try {
@@ -184,9 +216,9 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       // A path the old tip tracks and this index lacks is overwritten by checking the old branch out,
       // also when the new base ignores what was written there.
       const indexed = new Set(names(await raw(['ls-files', '-z'], copy)));
-      const overwritten = (await tracked(rec.before)).filter(name => !indexed.has(name) && isFile(name));
+      const overwritten = (await tracked(rec.before)).filter(name => !indexed.has(name) && isFile(rec.worktree, name));
       if (overwritten.length) await scratch(['--literal-pathspecs', 'add', '-f', '--', ...overwritten]);
-      await keepingIgnored(['add', '-A'], copy);
+      await looking(['add', '-A'], copy);
       return { staged, working: await scratch(['write-tree']) };
     } finally { fs.rmSync(file, { force: true }); }
   }
@@ -255,7 +287,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     const commits = (await here('log', '--reverse', '--no-merges', '--format=%H%x09%s', `${found.old}..${before}`)).split('\n').filter(Boolean)
       .map(line => ({ sha: line.slice(0, line.indexOf('\t')), subject: line.slice(line.indexOf('\t') + 1) }));
     // A wholly ignored folder is one entry.
-    const ignored = names(await raw(['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z']));
+    const ignored = names(await looking(['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z']));
     Object.assign(rec, { branch, before, remote_tip: found.remote, base: found.target, common, commits, ignored,
       message: [`Move this thread's changes onto ${input.to_base}`, '', ...commits.map(c => `- ${c.subject}`)].join('\n'),
       nothing: await tree(common) === await tree(before), date: `${Math.floor(Date.now() / 1000)} +0000`, files: [], sent: [] });
@@ -336,7 +368,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     await tryGit(rec.worktree, ['cherry-pick', '--quit']);
     await tryGit(rec.worktree, ['merge', '--quit']);
     // What goes is in `after`: cleaned while the checkout still has the rules `after` was made by.
-    await keepingIgnored(['clean', '-q', '-f', '-d']);
+    await looking(['clean', '-q', '-f', '-d']);
     // So the reset leaves them on disk.
     await unstageIgnored();
     // Detached first, so the reset moves no branch.
@@ -387,7 +419,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (resolved === await tree(rec.base)) return restore('contained');
     rec.tip = await git(rec.worktree, [...identity(), 'commit-tree', resolved, '-p', rec.base, '-m', rec.message], dates());
     // A wholly untracked folder is one entry.
-    rec.untracked = names(await keepingIgnored(['ls-files', '-o', '--exclude-standard', '--directory', '--no-empty-directory', '-z']));
+    rec.untracked = names(await looking(['ls-files', '-o', '--exclude-standard', '--directory', '--no-empty-directory', '-z']));
     save('move');
     return forward();
   }
@@ -510,7 +542,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (!member) return refused('workspace', 'workspace is incomplete');
     if (input.action === 'start') {
       if (rec) return resume();
-      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree };
+      // `prepare` works with the previous list in force, then saves its own as `ignored`.
+      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), ignored: inForce(saved) };
       const refusal = await prepare();
       if (refusal) return refusal;
       save('backup');
@@ -521,7 +554,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       if (input.action === 'check' && !input.commit) return { outcome: 'ready' };
       if (input.action !== 'abort') return refused('not_pending', 'no base switch is pending');
       // Nothing was recorded, so nothing moved. Keeping the answer stops a late start.
-      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, answer: { new_work: false, ref: null } };
+      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), answer: { new_work: false, ref: null } };
       save('aborted');
       return { outcome: 'aborted', ...rec.answer };
     }
@@ -533,4 +566,4 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   return { act };
 }
 
-module.exports = { run, pending, preparing, guardRound };
+module.exports = { run, pending, preparing, guardRound, stage };

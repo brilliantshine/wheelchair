@@ -735,6 +735,113 @@ test('the excludes file of the user still applies beside the saved list', async 
   assert.equal(moved.untracked, undefined);
 });
 
+// The commit handler, as the lead uses it.
+const commitPaths = (f, paths) => f.m.git(f.lead, { operation: 'commit', paths, message: 'Edit' });
+async function committed(f, paths) {
+  const result = await commitPaths(f, paths);
+  assert.equal(result.ok, true, result.stderr);
+  return run(f.worktree, 'diff', '--name-only', 'HEAD^', 'HEAD').split('\n').sort();
+}
+// A thread with tracked `conf/app.txt`, files only dev ignores on disk, moved onto main.
+async function movedWithIgnored() {
+  const f = fixture(); ignoring(f);
+  commit(f.worktree, { 'conf/app.txt': 'app\n' }, 'add conf');
+  write(f.worktree, IGNORED);
+  const moved = await f.call('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  write(f.worktree, { 'conf/app.txt': 'edited\n' });
+  return f;
+}
+async function pushesWithout(f) {
+  assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
+  assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
+  assert.equal(f.remote(BRANCH), f.head());
+  assert.deepEqual(tracked(f, f.remote(BRANCH)).filter(name => Object.hasOwn(IGNORED, name)), []);
+  onDisk(f);
+}
+
+test('committing a folder or a pattern after a switch leaves out what was ignored before it', async () => {
+  for (const paths of [['conf'], ['.'], [':(glob)conf/*']]) {
+    const f = await movedWithIgnored();
+    assert.deepEqual(await committed(f, paths), ['conf/app.txt'], paths[0]);
+    await pushesWithout(f);
+  }
+  const f = await movedWithIgnored();
+  write(f.worktree, { 'conf/new.txt': 'new\n' });
+  assert.deepEqual(await committed(f, ['conf']), ['conf/app.txt', 'conf/new.txt']);
+  await pushesWithout(f);
+  // Git's own refusal of a wholly ignored folder.
+  const tip = f.head();
+  assert.equal((await commitPaths(f, ['out'])).ok, false);
+  assert.equal(f.head(), tip);
+});
+
+test('a finished switch still keeps what was ignored out of a folder commit', async () => {
+  const f = await movedWithIgnored();
+  assert.deepEqual(await f.call('clear'), { outcome: 'cleared' });
+  assert.deepEqual(await committed(f, ['conf']), ['conf/app.txt']);
+  onDisk(f);
+});
+
+test('naming a file that was ignored before the switch commits it', async () => {
+  const f = await movedWithIgnored();
+  assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
+  // Beside a folder too.
+  assert.deepEqual(await committed(f, ['conf', '.env']), ['.env', 'conf/app.txt']);
+});
+
+test('without a switch, and after an aborted one, a folder is committed as before', async () => {
+  const plain = fixture(); ignoring(plain);
+  write(plain.worktree, { 'conf/app.txt': 'app\n', 'conf/local.log': 'log\n' });
+  assert.deepEqual(await committed(plain, ['conf']), ['conf/app.txt']);
+
+  const f = fixture(); ignoring(f);
+  write(f.worktree, IGNORED);
+  await f.call('start');
+  assert.equal((await f.call('abort')).outcome, 'aborted');
+  // With the rule gone, nothing but a saved list could still leave the log out.
+  write(f.worktree, { '.gitignore': '.env\nout/\n' });
+  assert.deepEqual(await committed(f, ['.gitignore', 'conf']), ['.gitignore', 'conf/local.log']);
+});
+
+// `rel` is main under another name: it has none of dev's ignore rules.
+async function finishedThen(to) {
+  const f = await movedWithIgnored();
+  await committed(f, ['conf']);
+  await f.call('clear');
+  run(f.other, 'fetch', '-q', 'origin');
+  run(f.other, 'push', '-q', 'origin', 'origin/main:refs/heads/rel');
+  f.next = (action, extra) => f.call(action, { operation: 'op2', from_base: 'main', to_base: to, ...extra });
+  return f;
+}
+
+test('a second switch is not refused for what was ignored before the first, and commits none of it', async () => {
+  const f = await finishedThen('dev');
+  movedOnto(f, await f.next('start'), 'dev');
+  onDisk(f);
+  const everything = run(f.repo, 'log', '--all', '--name-only', '--format=').split('\n');
+  assert.deepEqual(everything.filter(name => Object.hasOwn(IGNORED, name)), []);
+
+  const g = await finishedThen('rel');
+  const moved = await g.next('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  write(g.worktree, { 'conf/app.txt': 'again\n' });
+  assert.deepEqual(await committed(g, ['conf']), ['conf/app.txt'], 'a file still untracked stays protected');
+  onDisk(g);
+});
+
+test('a second switch that is aborted keeps the list of the first, and a file committed on purpose drops off', async () => {
+  const f = await finishedThen('rel');
+  assert.deepEqual(await committed(f, ['.env']), ['.env']);
+  const moved = await f.next('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  const answer = await f.next('abort');
+  assert.deepEqual([answer.outcome, answer.new_work], ['aborted', false], JSON.stringify(answer));
+  onDisk(f);
+  write(f.worktree, { 'conf/app.txt': 'again\n' });
+  assert.deepEqual(await committed(f, ['conf']), ['conf/app.txt']);
+});
+
 for (const multi of [false, true]) {
   test(`the document tool of a live native lead accepts the moved ${multi ? 'multi' : 'single'}-repo base`, async () => {
     const f = fixture(), docs = require('../lib/native/documents');
