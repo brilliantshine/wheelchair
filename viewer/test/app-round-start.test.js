@@ -1228,17 +1228,41 @@ test('a thread started from an earlier round\'s Done or Check builds on that rou
   const answer = await w.deliver(entry => entry.follow?.card_id === question.id);
   await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: answer.id, proof: answer.proof, outcome: 'working', action: 'follow-up' });
   await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'stub', ...open, decision: { record: answer.id, proof: answer.proof } });
+  // Asked in round 2, under the choice that began it.
+  const apart = { title: 'Apart', summary: 'Something found while adding search', depends_on_parent: true };
+  const offer = await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'question', fits: 'Next', question: 'Take this apart?', why: 'Unrelated', leaning: 'open',
+    options: [{ id: 'open', label: 'Open a new thread', consequence: 'Its own thread' }, { id: 'leave', label: 'Leave it', consequence: 'Nothing' }],
+    consent: { record: decision.id, proof: decision.proof, actions: { open: 'follow-up', leave: 'none' } }, follow_up: { option: 'open', open: apart } });
+  await w.press(offer.id, 'picked', 'Open a new thread');
+  const chosen = await w.deliver(entry => entry.follow?.card_id === offer.id);
+  await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: chosen.id, proof: chosen.proof, outcome: 'working', action: 'follow-up' });
+  await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'stub', ...apart, decision: { record: chosen.id, proof: chosen.proof } });
   // Round 2's own Done still ties to round 2.
   await w.press('done-2', 'start-thread', 'Search');
   await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'stub', title: 'Search', summary: 'More about: Search', depends_on_parent: true, done_row: { card: 'done-2', text: 'Search' } });
 
   await w.hub.pollWaiting();
   const made = Object.fromEntries((await w.hub.allThreads()).filter(thread => thread.parent === w.id).map(thread => [thread.title, thread]));
-  for (const [title, n] of [['Use it', 1], ['Share it', 1], ['Repair', 1], ['Search', 2]]) {
+  for (const [title, n] of [['Use it', 1], ['Share it', 1], ['Repair', 1], ['Apart', 2], ['Search', 2]]) {
     assert.equal(made[title]?.parent_round, n, title);
     assert.equal((await w.hub.chat(made[title].id)).thread.parent_pr_url, `https://github.com/example/repo/pull/${n}`, title);
     if (n === 1) assert.equal(made[title].ready, true, title);
   }
+});
+
+test('every kind of question about a document names its own round\'s plan (S7)', async t => {
+  const w = await world(t);
+  const base = { thread_id: w.id, session: LEAD, kind: 'question', fits: 'Review', question: 'Split?', why: 'Smaller', leaning: 'yes', doc: 'PLAN.md',
+    options: [{ id: 'yes', label: 'Split it off', consequence: 'Its own thread' }, { id: 'no', label: 'Keep it here', consequence: 'No change' }] };
+  const plain = await w.hub.acceptCard(base);
+  const review = await w.hub.acceptCard({ ...base, review_stub: { type: 'split', option: 'yes', stub: { title: 'Export', summary: 'Export results', depends_on_parent: true } } });
+  const plans = async () => { const { cards } = await w.hub.chat(w.id); return [plain.id, review.id].map(id => cards.find(c => c.id === id).doc_slug); };
+  assert.deepEqual(await plans(), ['first', 'first']);
+  await w.press('merged', 'next-round', 'Add search');
+  const decision = await w.deliver(entry => entry.follow?.round);
+  await start.start(w.hub, w.id, LEAD, { record: decision.id, proof: decision.proof, title: 'Search', work: 'fix' });
+  await w.edit(saved => { saved.slug = 'second'; });
+  assert.deepEqual(await plans(), ['first', 'first']);
 });
 
 test('chat, Archive and export name the saved round and list, and the raw record stays private', async t => {
