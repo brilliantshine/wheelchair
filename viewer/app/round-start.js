@@ -166,7 +166,7 @@ async function finish(hub, thread, start, receipt) {
 }
 
 function result(thread, id) {
-  const round = thread.round?.decision === id ? thread.round : (thread.rounds || []).find(r => r.decision === id);
+  const round = rounds.begunBy(thread, id);
   if (!round) return null;
   const notes = [];
   if (round.work === 'plan') notes.push('A new plan needs a new slug.');
@@ -352,11 +352,11 @@ const short = (text, max) => { const chars = [...firstLine(text)]; return chars.
 // What today's two-part follow-up says, for the round the list came from.
 function listFollowUp(thread, card) {
   const n = rounds.forCard(thread, card);
-  const frozen = rounds.earlier(thread).find(round => round.n === n);
+  const round = rounds.ofCard(thread, card);
   const done = rounds.cardsOf(thread, n).findLast(c => c.kind === 'done' && !c.retracted_at && !c.replaced);
-  const slug = frozen ? frozen.slug : thread.slug;
-  const branch = frozen ? frozen.branch : savedBranch(thread);
-  const title = frozen?.title || thread.round?.title || thread.title;
+  const slug = round.slug;
+  const branch = round.ended_at ? round.branch : savedBranch(thread);
+  const title = round.title || thread.title;
   const prs = (done?.prs || [{ pr_url: done?.pr_url }]).map(pr => pr.pr_url).filter(Boolean);
   return { title: `Make ${title} solid`, depends_on_parent: true, commits: [], parent_round: n, summary: [
     `Two-part follow-up for plan ${slug}.`,
