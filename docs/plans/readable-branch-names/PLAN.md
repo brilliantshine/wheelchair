@@ -78,25 +78,28 @@ hub saves, with the title, `branch_wanted = named(title, id)`. If that is null i
 lock. It has an entry for callers already holding that lock. With no `branch_wanted` it does
 nothing. It runs:
 - after a deciding title card, outside that card's reply;
-- before a non-lead session start, a lead restart, an export's status check and a `done` card's
-  pull request check. These callers then use the reread `thread.branch`.
+- before a non-lead session start, a lead restart, reserving an automatic lead switch or live
+  restart, an export's status check and a `done` card's pull request check. These callers then use the reread `thread.branch`.
 
 It does not call the machine while a lead switch or live restart of the thread is open
-(`thread._succession` or its live-restart record); the names stay saved for the next trigger.
+(`succession.pending`, `succession.needsReconcile`, `succession.gatedPending` or
+`liveRestart.isPending`; the records alone outlive a finished switch); the names stay saved for the
+next trigger.
 Otherwise it saves `branch_unsure = true`, then calls hub-only `POST /v1/thread-branch` with
 `{thread_id, project, from: "wc/<id>", to: branch_wanted, multi_repo?}`, bounded at 10 seconds:
 
 | Reply | Hub does |
 |---|---|
 | `{result:"named", branch}` | Saves `thread.branch`, clears all three fields |
-| `{result:"keep", reason}` (already on GitHub, or Git cannot use the name); every member is on `from` | Clears all three; ID-only for good |
-| `{result:"later", reason}` (another session, GitHub unreachable, Git operation in progress); every member is on `from` | Clears only `branch_unsure` |
+| `{result:"keep", reason}` (already on GitHub, or Git cannot use the name) | Clears all three; ID-only for good |
+| `{result:"later", reason}` (another session, GitHub unreachable or slow, Git operation in progress, checkout missing, detached or on another branch) | Clears only `branch_unsure` |
 | 404 (older machine) | Clears all three |
 | Timeout, transport error, any other error, or `{result:"partial"}` | Keeps all three |
 
 While `branch_unsure` is still set after settling, the saved branch may be wrong, so the start,
 restart, export or `done` that asked is refused with "Couldn't confirm this thread's branch yet;
-try again in a minute", and running it again settles again with the same target. In every other
+try again in a minute", and running it again settles again with the same target. An automatic
+switch or live restart is not reserved this time and is considered again on its next check. In every other
 case that caller carries on normally. The title card itself never fails.
 
 ### S4. The machine rename
@@ -108,15 +111,23 @@ queue. For every member it first checks, before changing any:
 3. no merge, rebase, cherry-pick or revert is in progress;
 4. `git ls-remote origin` shows neither `from` nor `to`.
 
-A member already on `to` skips checks 2 to 4. If all are on `to`, the reply is `named`. If
-some are, the call completes the others when their checks pass, and otherwise replies `partial`.
+A member already on `to` skips checks 2 to 4.
+
+The reply depends only on where the members end up, whatever this call did:
+- all on `to`: `named`;
+- some on `to` and some not: `partial`;
+- none on `to`: `keep` when check 4 finds a published branch or Git refuses the name, otherwise
+  `later`.
+
+The call has 6 seconds in total from its arrival, shorter than the hub's 10. When its turn for a
+lock or queue comes after that, it changes nothing. `git ls-remote` is killed at the limit, which
+releases the locks. Both reply by the rule above.
 
 After these checks, in one synchronous stretch with no `await`, each member still on `from`
 rechecks its current branch, check 3, and that no `refs/remotes/origin/<from>` exists, then runs
 `git branch -m <from> <to>`. `Service.git` also runs its commands synchronously, so no managed
 commit, merge or push can fall between the recheck and the rename. If one member of a multi-repo
-thread fails, the ones renamed in this call are renamed back and the reply is `keep` or `later`;
-if renaming back fails the reply is `partial`.
+thread fails, the ones renamed in this call are renamed back, then the reply rule applies.
 
 Every session record of the thread whose branch is `from`, including `repos[alias].branch`, is
 changed to `to` and persisted before replying `named`. Worker records are untouched. A repeat after
@@ -187,15 +198,16 @@ Run from the repository root. Extend existing files except for the two new unit 
 1. `node --test machine/test/thread-branch.test.js` (new): S1, including non-Latin, long, 12-hex
    and malformed names, and another thread's ID.
 2. `node --test machine/test/service.test.js`: S2 and S4 with real temporary repositories: rename,
-   repeat, published, busy, unreachable remote, in-progress merge, import into the ID-only folder.
+   repeat, published, busy, unreachable and hanging remote (short injected limit), in-progress merge,
+   detached checkout, import into the ID-only folder.
 3. `node --test machine/test/multi-repo-workspace.test.js`: S4 across members, including one failure, a
-   repeat after a partial rename, and a worker and verifier started after the rename.
+   failed repeat after a partial rename (`partial`), a completing one (`named`), and a worker and verifier started after the rename.
 4. `node --test machine/test/native-runner.test.js machine/test/native-providers.test.js`: S5, a
    live lead commits a document and uses its shell before and after the rename, and a multi-repo
    lead commits a document after it.
 5. `node --test machine/test/plan-files.test.js machine/test/try.test.js`: S6 machine readers.
 6. `npm --prefix viewer test -- test/branch-name.test.js` (new): S3, every table row, a second title card,
-   a hub restart with `branch_unsure` set, an open lead switch, a refused then repeated start and
+   a hub restart with `branch_unsure` set, open and finished lead switches, a switch considered while unsure, a refused then repeated start and
    `done`, and that an existing thread is never renamed.
 7. `npm --prefix viewer test -- test/app-handoff.test.js test/app-handoff-import.test.js
    test/app-handoff-ops.test.js test/app-remote-plan.test.js test/app-packages.test.js
@@ -217,6 +229,8 @@ Run from the repository root. Extend existing files except for the two new unit 
 |---|---------------|-------|
 | 1 | Post a title through the real card path, then start a child and export while the real rename settles. The card returns, neither hangs on the thread lock, and each uses the branch the machine reported | 1 |
 | 2 | After a real rename, remote plan discovery finds the plan, Try selects the named branch's tip, and an exported file imports onto the named branch in the ID-only folder | 1 |
+| 3 | Drop the reply to a real rename, then post `done` for a pull request on the named branch. The saved branch is corrected first and the card is accepted | 2 |
+| 4 | After a real multi-repo rename, restart the native lead through the hub. It is eligible, and the replacement starts on the named branch in the same workspace | 2 |
 
 ## Review Rounds
 
@@ -245,9 +259,9 @@ Run from the repository root. Extend existing files except for the two new unit 
 
 ### Round 2 — 2026-12-24
 
-**Lanes:** intent lens; mechanics lens; cross-family: requested.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `30825454a7333578d6e0fa16ab0dac72ceef642a`. **State:** reserved.
+**Input:** `30825454a7333578d6e0fa16ab0dac72ceef642a`. **Outcome:** unclean.
 
 **Changed since Round 1** (`git diff 0e84457e1 30825454a -- docs/plans/readable-branch-names/PLAN.md`): S3 rewritten (first title decides,
 `branch_unsure`, new triggers and refusals); S4 rewritten (checks, synchronous rename, `partial`);
@@ -256,6 +270,13 @@ S5 covers member branches; S6 adds machine starts, request senders and the packa
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | blocking | Rolling back only this call's renames can leave a split checkout reported as `keep` or `later` | upheld | S4 reply rule by end state |
+| mechanics | major | An automatic lead switch can use the stale branch after a lost reply | upheld | S3 trigger and skip while unsure |
+| both | major / minor | Remote probe and queue waits have no machine limit | upheld | S4 6-second total |
+| intent | minor | A missing or detached checkout has no reply and blocks later actions | upheld | S4 reply rule: `later` |
+| intent | minor | Finished switch records would block naming forever | upheld | S3 names the state checks |
+| mechanics | minor | Done after a lost rename reply | check-once-built | Row 3 |
+| mechanics | minor | Native multi-repo lead restart after a rename | check-once-built | Row 4 |
 
 ## Prior Work
 
