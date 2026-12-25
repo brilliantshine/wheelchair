@@ -1,5 +1,10 @@
 [
   {
+    "glob": "viewer/app/branch-name.js",
+    "additive": true,
+    "tests": ["viewer/test/branch-name.test.js"]
+  },
+  {
     "glob": "viewer/pages/{problem-report.js,problem-report.css,browser-errors.js}",
     "tests": ["viewer/test/problem-report.spec.js"]
   },
