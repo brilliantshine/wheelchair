@@ -6,6 +6,12 @@ verified-by:
   - round: 1
     lane: gemini-4-neon
     checks: standard workers (gpt)
+  - round: 2
+    lane: gemini-4-neon
+    checks: standard workers (gpt)
+  - round: 3
+    lane: gemini-4-neon
+    checks: standard workers (gpt)
 ---
 
 # Completion Report — Readable branch names
@@ -93,7 +99,20 @@ Also run on earlier commits of this branch: 849 tests in the chat, polling, rest
 ### Full run and later checks
 
 - Full run 1, on `9ca1656d604eed50d61544e2a4092572a5a104cd`: **failed** (see Remediation 2). Four files failed: `viewer/test/app-hub-delivery.test.js` (caused by this build, fixed), and `machine/test/service-live-restart.test.js`, `machine/test/switch-http.test.js` and `viewer/test/app-diagrams-uploads.spec.js`, which passed when run alone.
-- A passing full run: not yet; it follows a passing verification.
+- Full run 2, on `7304488a0d22d5231ac7ba9834094ca38e799787`, after verification 3 passed on it: **passed**, every suite exit 0, no failures to confirm on main. It used the runner's default test cache, so files whose inputs had not changed since an earlier pass were not run again: viewer-browser ran 5 of 83, viewer-node 32 of 211, machine 3 of 136, test-support 2 of 10, and the other five suites were cached passes. All four files that failed in full run 1 were run again and passed. The whole `summary.txt`:
+
+```
+commit 7304488a0d22d5231ac7ba9834094ca38e799787
+suite viewer-browser exit 0 seconds 157
+suite viewer-node exit 0 seconds 119
+suite machine exit 0 seconds 12
+suite test-support exit 0 seconds 51
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
 
 Focused checks on later commits: None.
 
@@ -117,3 +136,5 @@ Verification 2 (gemini-4-neon, on `9ca1656d604eed50d61544e2a4092572a5a104cd`) pa
 Fixed in `viewer/app/sessions.js:1051` and `:1055`: only a value that is the thread's own branch is refreshed. Tested by `viewer/test/app-hub-delivery.test.js:579` (unchanged) and `viewer/test/branch-name.test.js:328`, which fails without the change. On `32cae43ef2614a89ac45c350e5526fc7f8845565`: hub delivery, branch name, lead switch and live restart suites pass, 282 of 282; `service-live-restart` and `switch-http` pass, 60 of 60.
 
 The other three failures do not go through code this build changed. Under load (12 runs of each machine file per commit), `switch-http.test.js` failed once on the comparison commit `b3540242671b38c65677952500e25091d4c6177c` and once here, each time in a different test from the full run's. That shows the file is unsteady under load; it does not confirm the full run's own failures on the comparison commit. `app-diagrams-uploads.spec.js` passed 3 of 3 alone here.
+
+Verification 3 (gemini-4-neon, on `7304488a0d22d5231ac7ba9834094ca38e799787`) passed with no gaps. It could not run the browser retry file or three `bwrap` tests in its sandbox; full run 2 ran the browser file, and the three `bwrap` tests pass outside the sandbox (Validation 4).
