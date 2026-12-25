@@ -1,5 +1,6 @@
 'use strict';
 
+const rounds = require('./rounds.js');
 const { isDeepStrictEqual: equal } = require('node:util');
 const { appError } = require('./state');
 const { primaryRepo } = require('./multi-repo');
@@ -79,7 +80,7 @@ function agreedMember(thread, hint) {
   if (typeof hint !== 'string' || !hint || !thread.slug) return;
   const approved = new Set();
   for (const agreement of Object.values(thread.gallery?.agreements || {})) {
-    const question = thread.cards?.find(c => c.kind === 'question' && c.id === agreement.question_id);
+    const question = rounds.currentCards(thread).find(c => c.kind === 'question' && c.id === agreement.question_id);
     const set = question?.mockups;
     if (!set || !set.version_id || set.version_id !== agreement.version_id || set.group_id !== agreement.group_id) continue;
     for (const member of set.members || []) approved.add(member.id);
