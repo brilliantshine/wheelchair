@@ -1,7 +1,7 @@
 ---
 slug: starting-branch
 date: 2026-12-25
-implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15); sub-lead integration on Claude
+implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R6); sub-lead integration on Claude
 verified-by:
   - round: 1
     lane: claude opus (FAIL)
@@ -19,6 +19,12 @@ verified-by:
     lane: claude opus (FAIL; an extra check without browser specs, screens, diff or repo law)
     checks: gpt-6.1-terra and Claude sonnet workers
   - round: 3
+    lane: gpt-6.2-sol (FAIL; the complete check)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 4
+    lane: claude opus (PASS; an extra check without browser specs, screens, diff or repo law)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 4
     lane: gpt-6.2-sol (FAIL; the complete check)
     checks: gpt-6.1-terra and Claude sonnet workers
 ---
@@ -49,7 +55,7 @@ verified-by:
 | S6 session list and restart context | this run | `viewer/app/threads.js:551` | `viewer/test/wc-cli.test.js:225`, `:236` |
 | S6 agent rules | this run | `protocol/app/lead.md:12`, `:114-129`; `sub-lead.md`, `verifier.md`, `mapper.md`, `reviewer.md`, `repo-law.md`, `cards-lead.md` | `viewer/test/protocol-rules.test.js` |
 | S7 command, refusals, pending mark, base and pull request (hub half) | this run | `viewer/app/base-switch.js:32`, `:129-155`, `:182`, `:224`, `:277`, `:361`, `:417`, `:438`, `:446`; callers in `round-start.js`, `auto-merge.js`, `sessions.js`, `cards.js`, `handoff.js`, `hub.js`, `archive-confirmed.js`, `wc.js` | `viewer/test/app-base-switch.test.js` (27 tests: real hub, machine and temporary repositories) |
-| S7 Git half | this run | `machine/lib/base-switch.js:222`, `:266`, `:316`, `:374`, `:472`; files not plainly committed `:113-132`; pending push and pull request refusal `machine/service.js:7367` | `machine/test/base-switch.test.js` |
+| S7 Git half | this run | `machine/lib/base-switch.js:254`, `:298`, `:348`, `:406`, `:504`; files not plainly committed `:50-86`, `:158-171`; pending push and pull request refusal `machine/service.js:7367` | `machine/test/base-switch.test.js` |
 | S8 what a switch means for the work | this run | `protocol/app/lead.md:114-129` | `viewer/test/protocol-rules.test.js`; read by the sub-lead |
 | S9 New thread, Projects settings, header, saved idea form, failed-start card; drawn arrows | this run | `viewer/pages/branch-picker.{js,css}`, `viewer/pages/new.js:383-422`, `viewer/pages/projects.js:894`, `viewer/pages/thread.js:1772`, `:2540`, icons `viewer/pages/branch-picker.js:23` | `viewer/test/app-new-thread.spec.js`, `app-repo-law.spec.js`, `app-edit-stub.spec.js`, `app-thread-header-menu.spec.js`; the 11 mockups compared with real screenshots |
 | Owners: API docs, routers, guide | this run | `viewer/app/API.md`, `machine/API.md`, `viewer/AGENTS.md`, `machine/AGENTS.md`, `docs/guide/` | every guide `Source:` line checked to exist; moved ones remapped from the merge-base |
@@ -159,7 +165,7 @@ app-planning-remote-single and app-base-switch (viewer): 46 passed
 [cache] test-support: 2 passed, 0 failed, 8 cached
 ```
 
-### How attempts 3 and 4 are split
+### How attempts 3 to 5 are split
 
 The GPT verifier checks everything: the whole Spec, every Validation command, Check Once Built, the 11 screens,
 the diff and repo law. The Claude verifier is an extra check of the hub, the machine service, switching and C1
@@ -193,3 +199,26 @@ app-base-switch (viewer): 27 passed
 [cache] machine: 34 passed, 0 failed, 105 cached
 [cache] test-support: 3 passed, 0 failed, 7 cached
 ```
+
+### Remediation 4
+
+Attempt 4 checked `b0d61c0e7`: PASS from the Claude verifier's extra check, FAIL from the GPT verifier's complete
+one. `REMEDIATION-4.md` has the gap and the one judged not a gap.
+
+| Gap | Fixed at | Test |
+|-----|----------|------|
+| commit-sweeps-ignored | `machine/lib/base-switch.js` (`stage`, `inForce`), called by the commit handler `machine/service.js:7408` | `machine/test/base-switch.test.js` "committing a folder or a pattern after a switch", "a finished switch still keeps", "naming a file that was ignored", "a second switch is not refused", "a second switch that is aborted" |
+
+After the fix (R6, commit `556241523`):
+
+```
+[cache] viewer-node: 56 passed, 0 failed, 158 cached
+[cache] test-support: 3 passed, 0 failed, 7 cached
+[cache] machine: 83 passed, 4 failed, 52 cached
+```
+
+The four machine test files that failed (`try`, `screen`, `service`, `pi-turns`) are not changed by this build. They
+failed while other threads' full runs loaded the machine (load 24 to 34). Run one file at a time, `try` (36 tests) and
+`pi-turns` (13) passed at once; `screen` (47) and `service` (172) failed once more under load and passed on the next
+run, when it had fallen to about 8. The full run after the verifiers pass repeats every suite.
+`viewer/test/app-base-switch.test.js` run by itself: 27 passed.
