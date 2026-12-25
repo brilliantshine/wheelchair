@@ -12,8 +12,7 @@ created: 2026-12-24
 
 Ordered by leverage; discussed one at a time.
 
-### Q3: Agree the mockups
-- **Context:** The choice to keep going, the start of a round in the chat, the thread list and header during a later round, and earlier rounds' documents are all visible.
+None.
 
 ## Watch List
 
@@ -46,6 +45,7 @@ Append-only.
 | D13 | A thread holds one saved next round; more related requests are added to it | One pinned line the user can see and remove; several queued rounds would need ordering and nobody asked for that | defaulted |
 | D14 | A two-part plan's hardening list stays in the thread and is offered on the merged card with a start button; the user can move it to a new thread or leave it | They will want to try the first part before deciding the hardening is worth it | user |
 | D15 | A two-part package member still posts its follow-up thread as today | Package members cannot start rounds (D8) | defaulted |
+| D16 | Agreed mockups (question b5e00936-9410-55d5-477c-5798734b15c1, version gv-36ce61a9-4374-489f-84ca-f9707cc66d6d), in order: `artifacts/mockup-merged-v5.html`, `artifacts/mockup-merged-open-v5.html`, `artifacts/mockup-next-round-saved.html`, `artifacts/mockup-next-round-starting.html`, `artifacts/mockup-saved-for-later-v2.html`, `artifacts/mockup-round-start-v4.html`, `artifacts/mockup-close-v3.html`, `artifacts/mockup-unrelated-v3.html`, `artifacts/mockup-building-v4.html`, `artifacts/mockup-documents-v4.html`, `artifacts/mockup-list-v3.html`, `artifacts/mockup-desktop-v3.html` | Collin approved the whole set; the Spec's Mockups table lists sizes and states | user |
 
 ## Spec
 
