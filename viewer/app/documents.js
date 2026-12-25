@@ -7,8 +7,10 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { appError } = require('./state.js');
 const git = promisify(execFile);
+const rounds = require('./rounds.js');
 const FILES = ['MAP.md', 'IDEA.md', 'PLAN.md'];
 const cache = new Map();
+const frozenCache = new Map();
 const validSlug = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(slug) && slug !== '.' && slug !== '..';
 const validThreadId = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(id);
 
@@ -56,7 +58,7 @@ async function resolveLink(hub, ownerId, href) {
   let thread = link.id && link.id !== owner.id ? await hub.threadSnapshot(link.id) : owner;
   if (!matchesCheckout(thread, link)) throw missing();
 
-  if (!thread.slug && !thread.target_pr) {
+  if (!rounds.forSlug(thread, link.slug) && !thread.slug && !thread.target_pr) {
     const remote = require('./remote-plan.js');
     if (await remote.isRemote(hub, thread)) {
       remote.refresh(hub, thread);
@@ -69,8 +71,9 @@ async function resolveLink(hub, ownerId, href) {
       if (saved) thread = await hub.threadSnapshot(thread.id);
     }
   }
-  if (thread.slug !== link.slug || !matchesCheckout(thread, link)) throw missing();
-  return { thread: thread.id, file: link.file };
+  const round = rounds.forSlug(thread, link.slug);
+  if (!round || !matchesCheckout(thread, link)) throw missing();
+  return { thread: thread.id, file: link.file, ...(round.ended_at ? { slug: link.slug } : {}) };
 }
 
 async function eligible(thread, file) {
@@ -135,5 +138,41 @@ async function list(thread, hub) {
   }
   return cache.get(key);
 }
-function clearCache() { cache.clear(); }
-module.exports = { clearCache, FILES, eligible, list, readLive, resolveLink, retainedFile, validSlug };
+// Frozen rounds are read by their recorded primary repository commit, never by a moving branch.
+async function readRound(hub, thread, slug, file) {
+  const round = rounds.forSlug(thread, slug);
+  if (!round || !round.ended_at || !FILES.includes(file)) throw appError(404, 'document not found');
+  const repo = primaryRepo(thread), tip = round.tips?.[repo.alias || 'primary'];
+  if (!/^[0-9a-f]{40,64}$/.test(tip || '')) throw appError(404, 'document not found');
+  const remote = require('./remote-plan.js');
+  if (hub && await remote.isRemote(hub, thread)) {
+    try { return (await remote.call(hub, thread, 'read', { slug, file, commit: tip })).content; }
+    catch (error) { if (error.status === 400 || error.status === 404) throw appError(404, 'document not found'); throw appError(502, `Couldn't reach ${thread.machine}`); }
+  }
+  try {
+    const object = `${tip}:docs/plans/${slug}/${file}`;
+    const size = Number((await git('git', ['-C', repo.path, 'cat-file', '-s', object])).stdout.trim());
+    if (!Number.isFinite(size) || size > MAX_PLAN_FILE) throw new Error('too large');
+    return (await git('git', ['-C', repo.path, 'show', object], { encoding: 'buffer', maxBuffer: MAX_PLAN_FILE + 1 })).stdout;
+  } catch { throw appError(404, 'document not found'); }
+}
+async function earlierRounds(thread, hub) {
+  return Promise.all(rounds.earlier(thread).map(async round => {
+    const base = { n: round.n, title: round.title, slug: round.slug };
+    if (!round.slug) return { ...base, documents: [] };
+    const repo = primaryRepo(thread), tip = round.tips?.[repo.alias || 'primary'];
+    if (!/^[0-9a-f]{40,64}$/.test(tip || '')) return { ...base, documents: [], unavailable: true };
+    const key = JSON.stringify([thread.machine, repo.path, repo.alias, tip, round.slug]);
+    if (frozenCache.has(key)) return { ...base, documents: frozenCache.get(key) };
+    try {
+      if (!hub || !await require('./remote-plan.js').isRemote(hub, thread)) await git('git', ['-C', repo.path, 'cat-file', '-e', `${tip}^{commit}`]);
+      const documents = (await Promise.all(FILES.map(async file => {
+        try { await readRound(hub, thread, round.slug, file); return file; } catch (e) { if (e.status === 404) return null; throw e; }
+      }))).filter(Boolean);
+      frozenCache.set(key, documents);
+      return { ...base, documents };
+    } catch { return { ...base, documents: [], unavailable: true }; }
+  }));
+}
+function clearCache() { cache.clear(); frozenCache.clear(); }
+module.exports = { readRound, earlierRounds, clearCache, FILES, eligible, list, readLive, resolveLink, retainedFile, validSlug };

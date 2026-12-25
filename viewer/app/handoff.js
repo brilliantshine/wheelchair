@@ -311,18 +311,18 @@ function classifyError(error) {
 function quietReason(hub, thread) {
   if (thread._typing_transferred?.length || (thread.sessions || []).some(s => require('./typing-transfers.js').active(hub, thread.id, s.name))) return 'Terminal input is being reconciled';
   if (require('./live-restart.js').isPending(thread)) return 'A lead restart is in progress';
-  if ((thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
-  const sessions = thread.sessions || [];
+  if (rounds.currentCards(thread).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
+  const sessions = [...(thread.sessions || []).filter(s => s.role === 'lead'), ...rounds.currentSessions(thread)];
   if (sessions.some((s) => s.role !== 'lead' && s.live) || (thread.asides || []).some((aside) => aside.status === 'open' || aside.turn)) return 'Agents are still working';
   if (sessions.some((s) => (s.role === 'lead' && s.live && s.turn_ended !== true)
     || ((s.live || s.status === 'pending' || s.role === 'lead') && (s.queue || thread.queues?.[s.name] || []).some(entry => !require('./peer-log.js').heldEntry(s, entry))))
     || require('./follow-through.js').busy(thread)) return 'The lead is busy';
-  if ((thread.cards || []).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
-  if ((thread.cards || []).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) return 'The lead is busy';
   const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
   if (deliveryBlock) return deliveryBlock;
-  if ((thread.cards || []).some((card) => card.kind === 'reach' && !card.answered && !card.retracted_at)) return 'A request to talk to another project is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'reach' && !card.answered && !card.retracted_at)) return 'A request to talk to another project is waiting';
   if ((hub.uploadsInFlight?.get(thread.id) || 0) > 0) return 'A file is still uploading';
   return null;
 }
@@ -331,16 +331,17 @@ function answerAt(card, thread) {
   const sent = (thread.sent || []).filter((item) => item.source === 'card' && item.text?.startsWith(`[card ${card.id}] `)).at(-1);
   return sent?.at || card.resolved_at || card.at || card.created_at;
 }
+const rounds = require('./rounds.js');
 function donePr(thread, { includeReplaced = false, valid = (url) => Boolean(url) } = {}) {
   if (require('./multi-repo.js').isMultiRepoThread(thread)) {
     const urls = donePrs(thread, { includeReplaced, valid });
     const primary = (multiDone(thread, { includeReplaced, valid })?.prs || []).find(p => p.repo === thread.multi_repo.primary && urls.includes(p.pr_url));
     return primary?.pr_url || urls[0] || null;
   }
-  return [...(thread.cards || [])].reverse().find((card) => card.kind === 'done' && !card.retracted_at && (includeReplaced && !thread.imported || !card.replaced) && valid(card.pr_url) && (!thread.imported || Date.parse(card.created_at || card.at) > Date.parse(thread.imported.at)))?.pr_url || thread.imported?.pr_url || null;
+  return [...(rounds.currentCards(thread))].reverse().find((card) => card.kind === 'done' && !card.retracted_at && (includeReplaced && !rounds.imported(thread) || !card.replaced) && valid(card.pr_url) && (!rounds.imported(thread) || Date.parse(card.created_at || card.at) > Date.parse(rounds.imported(thread).at)))?.pr_url || rounds.imported(thread)?.pr_url || null;
 }
 function multiDone(thread, { includeReplaced = false, valid = url => Boolean(url) } = {}) {
-  return [...(thread.cards || [])].reverse().find(c => c.kind === 'done' && !c.retracted_at && (includeReplaced && !thread.imported || !c.replaced) && (!thread.imported || Date.parse(c.created_at || c.at) > Date.parse(thread.imported.at)) && c.prs?.some(p => valid(p.pr_url)));
+  return [...(rounds.currentCards(thread))].reverse().find(c => c.kind === 'done' && !c.retracted_at && (includeReplaced && !rounds.imported(thread) || !c.replaced) && (!rounds.imported(thread) || Date.parse(c.created_at || c.at) > Date.parse(rounds.imported(thread).at)) && c.prs?.some(p => valid(p.pr_url)));
 }
 function donePrs(thread, opts = {}) {
   if (!require('./multi-repo.js').isMultiRepoThread(thread)) { const url = donePr(thread, opts); return url ? [url] : []; }
@@ -348,21 +349,24 @@ function donePrs(thread, opts = {}) {
 }
 function stageFor(thread, status) {
   if (thread.package) return 'package';
-  const cards = thread.cards || [];
+  const cards = rounds.currentCards(thread);
   if (status.plan_status === 'approved' && !cards.some((c) => c.kind === 'approval' && !c.retracted_at && c.answered_action === 'start-building')) return 'approved';
   if (status.plan_status === 'done' && donePr(thread)) return 'done';
   if (status.idea_status !== 'confirmed' || !status.map_committed || ![null, undefined, 'planning'].includes(status.plan_status)) return null;
   const questions = cards.filter((card) => card.kind === 'question' && answerAt(card, thread));
-  const anchor = questions.filter((card) => card.doc === 'IDEA.md').map((card) => answerAt(card, thread)).sort().at(-1) || thread.imported?.at;
+  const anchor = questions.filter((card) => card.doc === 'IDEA.md').map((card) => answerAt(card, thread)).sort().at(-1) || rounds.imported(thread)?.at;
   if (questions.some((card) => !anchor || answerAt(card, thread) > anchor)) return null;
   return 'idea-confirmed';
 }
 function exportReason(hub, thread, status, { pressed = false } = {}) {
   if (special(thread)) return thread.project_lead ? "a project lead can't be handed off or exported" : "the assistant can't be handed off or exported";
+  const saved = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'open');
+  if (saved) return `The saved list "${saved.bullets.length} things" is still open: start it, move it or leave it first`;
+  if (thread.next_round) return `The next round "${thread.next_round.title}" is saved: remove it first`;
   if (thread.archived) return "Archived threads can't be exported";
   if (thread.handed_off) return 'Already handed off';
   if (unfinished(hub, thread)) return "An import or undo didn't finish";
-  if (!thread.package && ((thread.cards || []).some((card) => card.kind === 'merged') || (pressed && status && stageFor(thread, status) === 'done' && status.pr_state != null && status.pr_state !== 'OPEN'))) return 'The pull request is merged or closed; nothing left to hand off';
+  if (!thread.package && ((rounds.currentCards(thread)).some((card) => card.kind === 'merged') || (pressed && status && stageFor(thread, status) === 'done' && status.pr_state != null && status.pr_state !== 'OPEN'))) return 'The pull request is merged or closed; nothing left to hand off';
   if (pressed && status && stageFor(thread, status) === 'done' && (status.pr_error || status.pr_state == null)) return "Couldn't check the pull request";
   if (status && !status.repository) return "This project's origin isn't on GitHub";
   const quiet = quietReason(hub, thread);

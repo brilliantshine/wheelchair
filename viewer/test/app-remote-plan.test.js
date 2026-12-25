@@ -272,3 +272,39 @@ test('plan calls carry only named branches and a branch change invalidates refre
   await Promise.all([...hub.remotePlanPromises]);
   assert.equal(saves, 0); assert.equal(current.slug, null); assert.deepEqual(remote.cached(hub, current), []);
 });
+
+test('remote discovery rejects earlier slugs and late replies across rounds', async () => {
+  const rounds = require('./helpers/finished-round.js');
+  const remote = require('../app/remote-plan.js');
+  let current = rounds.finishedRound();
+  Object.assign(current, { machine: 'remote', project: '/repo' });
+  let answer = 'first', release;
+  const hub = {
+    state: { machines: async () => ({}), resolveMachine: async (_, name) => name, withListUpdate: async fn => fn() },
+    client: { call: async (_, __, ___, input) => input.action === 'discover' ? { slug: await answer } : { files: ['PLAN.md'] } },
+    withThread: async (_, fn) => fn(), pollingThread: async () => current, thread: async () => current,
+    save: async () => {}, remotePlanPromises: new Set(),
+  };
+  remote.refresh(hub, current); await Promise.all([...hub.remotePlanPromises]);
+  assert.equal(current.slug, null);
+  current.branch += '-changed';
+  answer = new Promise(resolve => { release = resolve; });
+  remote.refresh(hub, current);
+  while (!release) await new Promise(resolve => setImmediate(resolve));
+  current.round = { ...current.round, n: 3 }; current.branch += '-new';
+  release('new-plan'); await Promise.all([...hub.remotePlanPromises]);
+  assert.equal(current.slug, null);
+  answer = 'new-plan'; remote.refresh(hub, current); await Promise.all([...hub.remotePlanPromises]);
+  assert.equal(current.slug, 'new-plan');
+});
+
+test('remote document cache does not carry files into a later round', async () => {
+  const remote = require('../app/remote-plan.js');
+  const current = require('./helpers/finished-round.js').finishedRound();
+  Object.assign(current, { machine: 'remote', project: '/repo', slug: 'second' });
+  const hub = { state: { machines: async () => ({}), resolveMachine: async (_, n) => n, withListUpdate: async fn => fn() }, client: { call: async () => ({ files: ['PLAN.md'] }) }, withThread: async (_, fn) => fn(), pollingThread: async () => current, thread: async () => current, save: async () => {}, remotePlanPromises: new Set() };
+  remote.refresh(hub, current); await Promise.all([...hub.remotePlanPromises]);
+  assert.deepEqual(remote.cached(hub, current), ['PLAN.md']);
+  current.round = { ...current.round, n: 3 }; current.slug = null; current.branch += '-r3';
+  assert.deepEqual(remote.cached(hub, current), []);
+});

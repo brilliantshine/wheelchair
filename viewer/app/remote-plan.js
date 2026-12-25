@@ -3,6 +3,7 @@ const { branchField } = require('./branch-name.js');
 const { primaryRepo } = require('./multi-repo.js');
 const { appError } = require('./state.js');
 const documents = require('./documents.js');
+const rounds = require('./rounds.js');
 const caches = new WeakMap();
 function state(hub) { if (!caches.has(hub)) caches.set(hub, { files: new Map(), attempts: new Map(), flight: new Set() }); return caches.get(hub); }
 async function isRemote(hub, thread) {
@@ -12,7 +13,8 @@ async function isRemote(hub, thread) {
   const local = await hub.state.resolveMachine(registry, 'hub');
   return !(remote && local && remote === local);
 }
-function cached(hub, thread) { return state(hub).files.get(thread.id) || []; }
+function fileKey(thread) { return JSON.stringify([thread.id, rounds.number(thread), thread.branch, thread.slug]); }
+function cached(hub, thread) { return state(hub).files.get(fileKey(thread)) || []; }
 async function call(hub, thread, action, extra = {}) {
   const input = { thread_id: thread.id, ...branchField(thread), project: primaryRepo(thread).path, default_branch: primaryRepo(thread).default_branch || 'main', action, ...extra };
   let timer;
@@ -25,12 +27,13 @@ async function read(hub, thread, file) {
 }
 function refresh(hub, snapshot) {
   if (snapshot.target_pr) return;
+  const roundNumber = rounds.number(snapshot);
   snapshot = { id: snapshot.id, branch: snapshot.branch, machine: snapshot.machine, project: snapshot.project, slug: snapshot.slug, default_branch: snapshot.default_branch, target_pr: snapshot.target_pr, multi_repo: snapshot.multi_repo };
   const repo = primaryRepo(snapshot);
   const expectedPath = repo.path, expectedBranch = repo.default_branch || 'main';
-  const s = state(hub), now = Date.now();
-  if (s.flight.has(snapshot.id) || (s.attempts.has(snapshot.id) && now - s.attempts.get(snapshot.id) < 30000)) return;
-  s.flight.add(snapshot.id); s.attempts.set(snapshot.id, now);
+  const s = state(hub), now = Date.now(), key = JSON.stringify([snapshot.id, roundNumber, snapshot.branch]);
+  if (s.flight.has(key) || (s.attempts.has(key) && now - s.attempts.get(key) < 30000)) return;
+  s.flight.add(key); s.attempts.set(key, now);
   const promise = (async () => {
     if (!await isRemote(hub, snapshot)) return;
     let slug = snapshot.slug;
@@ -38,7 +41,7 @@ function refresh(hub, snapshot) {
     if (!documents.validSlug(slug)) return;
     const result = await call(hub, snapshot, 'list', { slug });
     await hub.withThread(snapshot.id, async () => {
-      const matches = current => !current.target_pr && current.branch === snapshot.branch && current.machine === snapshot.machine && current.project === snapshot.project && current.slug === snapshot.slug && current.default_branch === snapshot.default_branch && primaryRepo(current).path === expectedPath && (primaryRepo(current).default_branch || 'main') === expectedBranch;
+      const matches = current => rounds.number(current) === roundNumber && !rounds.earlier(current).some(round => round.slug === slug) && !current.target_pr && current.branch === snapshot.branch && current.machine === snapshot.machine && current.project === snapshot.project && current.slug === snapshot.slug && current.default_branch === snapshot.default_branch && primaryRepo(current).path === expectedPath && (primaryRepo(current).default_branch || 'main') === expectedBranch;
       const current = await hub.pollingThread(snapshot.id);
       if (!matches(current)) return;
       const changed = !current.slug || (result.status != null && current.last_status !== result.status);
@@ -53,9 +56,9 @@ function refresh(hub, snapshot) {
         });
         if (!saved) return;
       }
-      state(hub).files.set(snapshot.id, Array.isArray(result.files) ? result.files.filter((f) => documents.FILES.includes(f)) : []);
+      state(hub).files.set(fileKey({ ...current, slug }), Array.isArray(result.files) ? result.files.filter((f) => documents.FILES.includes(f)) : []);
     });
-  })().catch(() => {}).finally(() => { s.flight.delete(snapshot.id); hub.remotePlanPromises?.delete(promise); });
+  })().catch(() => {}).finally(() => { s.flight.delete(key); hub.remotePlanPromises?.delete(promise); });
   hub.remotePlanPromises?.add(promise);
 }
 module.exports = { isRemote, cached, call, read, refresh };

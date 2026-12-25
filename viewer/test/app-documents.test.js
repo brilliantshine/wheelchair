@@ -194,3 +194,54 @@ test('ZIP serves live and archived eligible documents and 404 for an empty plan'
     assert.deepEqual(entries, { 'example/MAP.md': 'map' });
   }
 });
+
+test('earlier round documents use frozen primary tip and link to that round', async () => {
+  const t = require('./helpers/finished-round.js').finishedRound();
+  const docs = require('../app/documents.js');
+  let calls = [];
+  t.project = '/remote'; t.machine = 'remote';
+  const hub = { threadSnapshot: async () => t, state: { machines: async () => ({}), resolveMachine: async (_, name) => name }, client: { call: async (_, __, ___, input) => { calls.push(input); if (input.file !== 'PLAN.md') { const e = new Error('missing'); e.status = 404; throw e; } return { content: 'frozen' }; } } };
+  assert.deepEqual(await docs.resolveLink(hub, t.id, 'docs/plans/first/PLAN.md'), { thread: t.id, file: 'PLAN.md', slug: 'first' });
+  assert.deepEqual(await docs.earlierRounds(t, hub), [{ n: 1, title: 'First round', slug: 'first', documents: ['PLAN.md'] }]);
+  assert.equal(await docs.readRound(hub, t, 'first', 'PLAN.md'), 'frozen');
+  assert.ok(calls.every(c => c.commit === t.rounds[0].tips.primary));
+});
+
+test('frozen listings cache real primary commits and tolerate missing rounds', async () => {
+  const docs = require('../app/documents.js');
+  docs.clearCache();
+  const dir = await makeTemp('round-docs-');
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  git('init'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
+  await fs.mkdir(path.join(dir, 'docs/plans/first'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/first/PLAN.md'), 'first');
+  git('add', '.'); git('commit', '-m', 'plan');
+  const tip = git('rev-parse', 'HEAD');
+  const t = require('./helpers/finished-round.js').finishedRound();
+  t.project = dir; t.rounds[0].tips = { primary: tip };
+  assert.deepEqual((await docs.earlierRounds(t))[0].documents, ['PLAN.md']);
+  await fs.rename(path.join(dir, '.git'), path.join(dir, '.git-hidden'));
+  assert.deepEqual((await docs.earlierRounds(t))[0].documents, ['PLAN.md']);
+  await fs.rename(path.join(dir, '.git-hidden'), path.join(dir, '.git'));
+  docs.clearCache();
+  t.multi_repo = { primary: 'main', repos: [{ alias: 'main', path: dir }, { alias: 'other', path: '/missing' }] };
+  t.rounds[0].tips = { main: tip };
+  assert.deepEqual((await docs.earlierRounds(t))[0].documents, ['PLAN.md']);
+  t.rounds.push({ n: 2, title: 'No plan', slug: null });
+  t.rounds.push({ n: 3, title: 'Lost', slug: 'lost', tips: { main: 'a'.repeat(40) } });
+  assert.deepEqual((await docs.earlierRounds(t)).slice(1), [
+    { n: 2, title: 'No plan', slug: null, documents: [] },
+    { n: 3, title: 'Lost', slug: 'lost', documents: [], unavailable: true },
+  ]);
+});
+
+test('frozen listing marks an unreachable machine unavailable', async () => {
+  const docs = require('../app/documents.js'); docs.clearCache();
+  const t = require('./helpers/finished-round.js').finishedRound();
+  t.machine = 'remote'; t.project = '/unreachable';
+  let online = false;
+  const hub = { state: { machines: async () => ({}), resolveMachine: async (_, name) => name }, client: { call: async (_, __, ___, input) => { if (!online) throw new Error('offline'); if (input.file !== 'PLAN.md') throw Object.assign(new Error('missing'), { status: 404 }); return { content: 'plan' }; } } };
+  assert.deepEqual((await docs.earlierRounds(t, hub))[0], { n: 1, title: 'First round', slug: 'first', documents: [], unavailable: true });
+  online = true;
+  assert.deepEqual((await docs.earlierRounds(t, hub))[0].documents, ['PLAN.md']);
+});

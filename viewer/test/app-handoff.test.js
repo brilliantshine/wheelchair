@@ -1335,3 +1335,31 @@ test('export settles uncertainty and permanently clears an ID-only naming decisi
   assert.equal(require('../app/branch-name.js').decide(thread, 'Later'), false);
   assert.equal(g.pushes[0].branch, `wc/${id}`);
 });
+
+test('handoff eligibility is scoped to the current round and names saved work', () => {
+  const t = require('./helpers/finished-round.js').finishedRound({ imported: true });
+  const handoff = require('../app/handoff.js');
+  assert.equal(handoff.donePr(t), null);
+  assert.notEqual(handoff.exportReason({}, t, null), 'The pull request is merged or closed; nothing left to hand off');
+  t.cards.find(c => c.id === 'deferred').saved = 'open';
+  assert.equal(handoff.exportReason({}, t, null), `The saved list "${t.cards.find(c => c.id === 'deferred').bullets.length} things" is still open: start it, move it or leave it first`);
+  t.cards.find(c => c.id === 'deferred').saved = 'left';
+  t.next_round = { title: 'Next' };
+  assert.equal(handoff.exportReason({}, t, null), 'The next round "Next" is saved: remove it first');
+});
+
+test('round two export carries its own stage, branch, slug and PR with earlier history', () => {
+  const handoff = require('../app/handoff.js');
+  const t = require('./helpers/finished-round.js').finishedRound({ imported: true });
+  t.slug = 'second';
+  t.sent = [{ at: '2026-01-01T01:00:00.000Z', source: 'user', text: 'first round message' }, { at: '2026-01-03T01:00:00.000Z', source: 'user', text: 'second round message' }];
+  t.cards.push({ id: 'done-2', kind: 'done', title: 'Second shipped', pr_url: 'https://github.com/example/repo/pull/2', at: '2026-01-03T00:00:00.000Z' });
+  const stage = handoff.stageFor(t, { plan_status: 'done' });
+  const pr_url = handoff.donePr(t);
+  const file = buildHandoffFile(t, { head: 'c'.repeat(40), stage, pr_url, repository: 'github.com/example/repo' });
+  assert.equal(file.stage, 'done'); assert.equal(file.pr_url, 'https://github.com/example/repo/pull/2');
+  assert.equal(file.thread.slug, 'second'); assert.equal(file.branch, t.branch);
+  assert.ok(file.history.some(e => e.text.includes('first round message')));
+  assert.ok(file.history.some(e => e.text.includes('second round message')));
+  assert.ok(file.history.some(e => e.kind === 'done' && e.text.includes('Shipped')));
+});
