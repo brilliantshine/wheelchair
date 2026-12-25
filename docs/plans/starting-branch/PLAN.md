@@ -1,6 +1,6 @@
 ---
 slug: starting-branch
-status: implementing
+status: verifying
 created: 2026-12-25
 ---
 
@@ -412,6 +412,12 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | A thread with no chosen branch that is handed off after the repository's default branch is changed records the new default on import | Needs a default-branch change and a handoff of unfinished work; the header or a refused `done` shows it and a switch corrects it | review-round-2 |
 | A round start saved just before the hub stops is resumed against a machine downgraded to a version without bases, and cuts from the repository default | The start was only saved after that machine passed the version check, so it needs a downgrade during an interrupted start | review-round-4 |
 | Someone merges on GitHub in the seconds between a switch changing the pull request's base and its push | Two actors inside a few seconds; no order of the two steps removes it both ways | planning |
+| A pull request opened before any `done` card recorded it is not found by a switch: a merged one is not refused there, and an open one keeps its base | Needs a switch between opening the pull request and the `done` that follows; `--finish` says to change the base with `gh pr edit` | build |
+| A native lead started before thread rounds existed is told to restart before it can switch | Needs a lead older than the rounds release still running; restarting it is the existing advice | build |
+| A multi-repository native lead launched before this update and still running after it cannot use its document tool until relaunched | Needs a lead that spans the update; nothing is lost | build |
+| A switch started between Archive settling the last one and its cleanup | Two actors in a window of moments | build |
+| `create-branch` repeated after a lost reply can say the branch already exists | Needs a lost reply; the branch is there and the next command works | build |
+| A restore interrupted by a crash with new files written before the retry; the thread's branch renamed during a pending switch; a second `--finish` with a newer commit after an earlier push landed unread | Each needs two unlikely events together | build |
 
 ## Check Once Built
 
@@ -550,12 +556,12 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T11 | tricky: Machine: cut checkouts from the chosen base and report it; `--base` on pull requests; fetch checks (S1, S5, S6) | `machine/service.js`, `machine/lib/multi-repo.js`, `machine/API.md`, `machine/test/{char-service-branches,multi-repo-workspace,planning-sub-lead,service-live-restart}.test.js` | Standard, Claude | worker-11 | Spec Validation rows for its items | done |
 | T2 | Hub: project setting, branch routes, saved round bases (S2, S3, S4) | `viewer/app/{settings,routes,rounds}.js`, `parseBases` in `threads.js`, `viewer/app/API.md`, `viewer/test/{app-settings,app-repo-law,app-rounds}.test.js`, an opt-in branch hook in `viewer/test/helpers/app-machine.js` | Standard (gpt-6.1-terra), effort high | worker-6 | Spec Validation rows for its items | done |
 | T12 | tricky: Hub: which branch each thread uses, sent to and kept from the machine (S1) | `viewer/app/{threads,sessions,multi-repo,packages,follow-up-children,live-restart,routes,lead-recovery}.js`, `viewer/app/API.md` and their tests | Standard, Claude | worker-12 | Spec Validation rows for its items | done |
-| T13 | Hub: failed start on a missing branch, retry with another, public facts for pages (S5, S9) | `viewer/app/{threads,sessions,routes,views,machine-client,chat,chat-cache}.js`, `viewer/app/API.md`, `viewer/test/{app-new-thread,app-new-stub}.test.js` | Standard (gpt-6.1-terra), effort high | worker-15 | Spec Validation rows for its items | done |
-| T3 | Base in assistant and project-lead commands, handoff files, session list and restart context (S1, S6) | `viewer/app/{assistant-actions,project-lead-actions,handoff,handoff-import,handoff-ops}.js`, the session-list and restart-context functions, and their tests | Standard (gpt-6.1-terra) | worker-16 | Spec Validation rows for its items | done |
-| T4 | New rounds start from the thread's base or a named one (S1, S5 rounds, C4) | `machine/lib/thread-round.js`, `machine/lib/native/{tools,special}.js`, `viewer/app/{round-start,follow-through-consent}.js`, `viewer/app/wc.js`, round card pages text, and their tests | Standard (gpt-6.1-terra) | worker-19 | Spec Validation rows for its items | done |
-| T5 | tricky: Git half of switching a running thread (S7) | `machine/lib/base-switch.js`, its route and pending checks in `machine/service.js`, `machine/test/base-switch.test.js` | Standard (gpt-6.1-terra) | worker-17 | Spec Validation rows for its items | done |
+| T13 | Hub: failed start on a missing branch, retry with another, public facts for pages (S5, S9) | `viewer/app/{threads,sessions,routes,views,machine-client,chat,chat-cache}.js`, `viewer/app/API.md`, `viewer/test/{app-new-thread,app-new-stub}.test.js` | Standard, Claude | worker-15 | Spec Validation rows for its items | done |
+| T3 | Base in assistant and project-lead commands, handoff files, session list and restart context (S1, S6) | `viewer/app/{assistant-actions,project-lead-actions,handoff,handoff-import,handoff-ops}.js`, the session-list and restart-context functions, and their tests | Standard, Claude | worker-16 | Spec Validation rows for its items | done |
+| T4 | New rounds start from the thread's base or a named one (S1, S5 rounds, C4) | `machine/lib/thread-round.js`, `machine/lib/native/{tools,special}.js`, `viewer/app/{round-start,follow-through-consent}.js`, `viewer/app/wc.js`, round card pages text, and their tests | Standard, Claude | worker-19 | Spec Validation rows for its items | done |
+| T5 | tricky: Git half of switching a running thread (S7) | `machine/lib/base-switch.js`, its route and pending checks in `machine/service.js`, `machine/test/base-switch.test.js` | Standard, Claude | worker-17 | Spec Validation rows for its items | done |
 | T6 | Branch picker and create form, on New thread (S3, S4, S9) | `viewer/pages/branch-picker.js`, `viewer/pages/new.{js,html,css}`, `viewer/test/app-new-thread.spec.js` | Standard, Claude | worker-13 | Spec Validation rows for its items | done |
-| T14 | Starting branch in Projects settings (S2, S4, S9) | `viewer/pages/projects.{js,html}`, `viewer/test/app-repo-law.spec.js` | Standard, effort high | worker-18 | Spec Validation rows for its items | done |
+| T14 | Starting branch in Projects settings (S2, S4, S9) | `viewer/pages/projects.{js,html}`, `viewer/test/app-repo-law.spec.js` | Standard, Claude | worker-18 | Spec Validation rows for its items | done |
 | T7 | tricky: Hub half of switching: command, pending switch, pull request base, refusals, Archive (S7, C2, C3) | `viewer/app/base-switch.js`, the callers named in S7, `viewer/app/wc.js`, `viewer/test/app-base-switch.test.js` | Standard, Claude | worker-20 | Spec Validation rows for its items | done |
 | T15 | Native agents and their edit tool compare repositories by identity, not by base (S1) | `machine/lib/native/{selection,edit,documents}.js`, `machine/test/{native-runner,native-providers}.test.js` | Standard, Claude | worker-14 | the two suites | done |
 | T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard (gpt-6.1-terra) | worker-3 | Spec Validation rows for its items | done |
@@ -633,3 +639,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: T7, create-branch: uses the machine route directly, since the path is the thread's own; a machine without the switch route is reported as needing an update.
 - 2026-12-25 — Choice: T10, test map: branch-picker maps to four specs instead of the whole viewer suites; the switch modules are additive.
 - 2026-12-25 — Choice: T10, guide: the 'failure on the main branch' line in the verification page now names the thread's starting branch, a page the brief did not list.
+- 2026-12-25 — Integrated checks pass before verification: viewer Node, machine, test-support and browser suites. Rare paths found while building are in Accepted Risks.
