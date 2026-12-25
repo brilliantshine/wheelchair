@@ -5439,7 +5439,9 @@
         const all = card.bullets || [];
         const label = deferredLabel(card);
         head(box, deferred ? label + ' · ' + all.length + (all.length === 1 ? ' thing' : ' things') : 'Your idea so far · ' + all.length + (all.length === 1 ? ' thing' : ' things') + " you've said", 'blue');
-        box.appendChild(el('div', 'hint', deferred ? (card.mode === 'two-part' ? (card.saved ? savedListWords(card) : thread().package_of ? 'These go into a new thread when this one is done.' : 'You choose what to do with these when this is done.') : 'These are accepted as risks; nothing will fix them later.') : 'Your words, not the idea doc. Planning writes the doc from these.'));
+        // The buttons of a saved list are on its pin or in the open merged card; the chat keeps the record.
+        const record = deferred && card.saved && !inPinned;
+        if (!(record && card.saved === 'open')) box.appendChild(el('div', 'hint', deferred ? (card.mode === 'two-part' ? (card.saved ? savedListWords(card) : thread().package_of ? 'These go into a new thread when this one is done.' : 'You choose what to do with these when this is done.') : 'These are accepted as risks; nothing will fix them later.') : 'Your words, not the idea doc. Planning writes the doc from these.'));
         if (deferred && !all.length) box.appendChild(el('div', 'dim', 'Nothing deferred yet'));
         const open = deferred ? deferredOpen : ideaOpen;
         const fold = all.length > 3 && !open;
@@ -5464,7 +5466,7 @@
           }));
           box.appendChild(a);
         }
-        if (deferred && card.saved) savedListActions(box, card);
+        if (deferred && card.saved && (!record || card.saved === 'moved')) savedListActions(box, card);
         break;
       }
       case 'question': {
