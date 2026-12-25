@@ -417,6 +417,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T33 | Remediation 6: the three real gaps from verification attempt 6 (tricky) | machine/lib/thread-round.js; viewer/app round-start.js, follow-through-consent.js, cards.js; lead.md; their tests | sub-lead | sub-lead | every Spec command | done |
 | T34 | Remediation 7: the three gaps from verification attempt 7 (tricky) | viewer/app round-start.js, follow-through-consent.js, chat.js, archive-confirmed.js; viewer/pages thread.js, thread.css; their tests | sub-lead | sub-lead | every Spec command | done |
 | T35 | Remediation 8: the two real gaps from verification attempt 8 | viewer/app follow-through-consent.js; app-round-start.test.js, app-threads.spec.js | sub-lead | sub-lead | every Spec command | done |
+| T36 | Remediation 9: the five real gaps from verification attempt 9 | viewer/app follow-through.js, follow-through-consent.js, round-start.js, packages.js, rounds.js, threads.js, chat.js, chat-cache.js, project-lead-actions.js; app-round-start.test.js, app-packages.test.js, project-lead.test.js | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -562,3 +563,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: Verification attempt 8: one verifier passed, the other reported three gaps. One led to no change; the other two are T35 (REMEDIATION-8.md).
 - 2026-12-25 — T35 accepted (written by the sub-lead): every Spec command, the follow-through tests and 278 browser tests pass.
 - 2026-12-25 — Choice: T35, round-start.js: an older answer that saves a next round is kept beside a newer choice to start a round now. The newer one starts and the saved round waits for the next merge, the same as with the buttons.
+- 2026-12-25: Verification attempt 9: both verifiers reported gaps, six after merging. One led to no change; the other five are T36 (REMEDIATION-9.md).
+- 2026-12-25 — T36 accepted (written by the sub-lead): every Spec command, the package and project lead tests and 278 browser tests pass.
+- 2026-12-25 — Choice: T36, chat.js: a follow-up shows and waits on the pull request of the round it came from, also after the parent's next round has its own.
+- 2026-12-25 — Choice: T36, archive and export notes: a saved next round's thread shows the usual note under the header that it can't be exported, as every such thread does. It is not on the mockup.
