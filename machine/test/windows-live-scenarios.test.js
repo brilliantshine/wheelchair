@@ -56,8 +56,7 @@ function fake(options = {}) {
     otherWin: (...args) => deps.win(...args),
     copy: path.join(repo, 'copy'), thread: 'fixture',
     requests: () => closes,
-    api: async route => {
-      assert.equal(route, '/v1/archive');
+    archive: async () => {
       assert.equal(modal, true);
       return { kept: [{ worktree: repo, reason: 'save prompt' }] };
     },
@@ -68,7 +67,8 @@ function fake(options = {}) {
       if (op === 'save') { saved = name; dirty = false; }
       return { ok: true, pid: 42, dirty, scene: 'Assets/Live.unity' };
     },
-    prompt: async (_, cancel) => {
+    prompt: async (_, cancel, closeSaved) => {
+      if (closeSaved) { assert.equal(dirty, false); open = false; }
       if (cancel) modal = false;
       const windows = [{ handle: '9', class: 'UnityWndClass', title: 'Unity', enabled: !modal }];
       if (modal && !options.missing) windows.push({ class: '#32770', title: 'Scene(s) Have Been Modified', handle: '10', enabled: true });

@@ -186,7 +186,7 @@ async function dirtyQuit(deps, ctx) {
   check(before === 1, 'one explicit quit request', before);
   let result;
   do {
-    result = await deps.api('/v1/archive', { thread_id: deps.thread });
+    result = await deps.archive();
     ctx.log(JSON.stringify(result));
     if (result.pending) await ctx.sleep(500, 'archive');
   } while (result.pending);
@@ -197,7 +197,21 @@ async function dirtyQuit(deps, ctx) {
   check(deps.requests(identity.pid) === before, 'archive adds no quit request');
   await resumeDirty(deps, ctx, identity);
   check(!(await sceneCommand(deps, ctx, identity, 'save')).dirty, 'saved after archive');
-  await closeEditor(deps, ctx, identity);
+  // Archive stopped the caller. Ask the same verified process to close normally.
+  await oneEditor(deps, identity.pid, identity.created);
+  const start = deps.clock.now();
+  await deps.prompt(identity, false, true);
+  while (true) {
+    const found = await deps.discover();
+    if (!found.editor && !found.ambiguous && !found.batch.length) break;
+    check(found.editor?.pid === identity.pid && found.editor.created === identity.created && !found.ambiguous, 'same retained editor', found);
+    if (deps.clock.now() - start >= 90000) {
+      await deps.prompt(identity);
+      throw new Error('retained editor did not exit');
+    }
+    await ctx.sleep(1000, 'retained editor exit');
+  }
+  ctx.log(`retained editor exited after ${(deps.clock.now() - start) / 1000}s`);
 }
 async function cancel(deps, ctx) {
   const identity = await modified(deps, ctx);

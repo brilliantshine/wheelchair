@@ -41,8 +41,8 @@ async function drive(op, name = '', timeout = 30000) {
   }
   return null;
 }
-async function prompt(identity, cancel = false) {
-  const args = Buffer.from(JSON.stringify({ pid: identity.pid, created: identity.created, cancel })).toString('base64');
+async function prompt(identity, cancel = false, closeSaved = false) {
+  const args = Buffer.from(JSON.stringify({ pid: identity.pid, created: identity.created, cancel, closeSaved })).toString('base64');
   const script = `
 $ErrorActionPreference='Stop'
 $a=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${args}')) | ConvertFrom-Json
@@ -64,6 +64,7 @@ public static class LiveWindows {
 function Windows { $list=[Collections.Generic.List[object]]::new(); [LiveWindows]::EnumWindows({ param($h,$l) [uint32]$owner=0; [void][LiveWindows]::GetWindowThreadProcessId($h,[ref]$owner); if ($owner -eq $a.pid -and [LiveWindows]::IsWindowVisible($h)) { $c=[Text.StringBuilder]::new(256); $t=[Text.StringBuilder]::new(1024); [void][LiveWindows]::GetClassName($h,$c,$c.Capacity); [void][LiveWindows]::GetWindowText($h,$t,$t.Capacity); $list.Add([pscustomobject]@{handle=$h.ToInt64().ToString(); class=$c.ToString(); title=$t.ToString(); enabled=[LiveWindows]::IsWindowEnabled($h)}) }; return $true },[IntPtr]::Zero) | Out-Null; return $list.ToArray() }
 $before=@(Windows)
 if ($a.cancel) { foreach ($w in $before) { if ($w.class -eq '#32770' -and $w.title -ceq '${scenarios.saveTitle}') { [void][LiveWindows]::PostMessage([IntPtr]::new([long]$w.handle),0x111,[IntPtr]::new(2),[IntPtr]::Zero) } }; Start-Sleep -Milliseconds 300 }
+if ($a.closeSaved -and !($p.CloseMainWindow())) { throw 'normal window close refused' }
 $after=@(Windows)
 ConvertTo-Json -InputObject @{before=$before; windows=$after} -Depth 4 -Compress`;
   const result = await psEnv.ps(script); if (result.code) throw new Error(`window listing: ${result.stderr}`);
@@ -122,7 +123,7 @@ async function client(kind, args, timeout = 660000, sessionToken = token) {
     });
   });
 }
-let cleanupWin;
+let cleanupWin, archiving = false;
 const win = (...args) => client('win', args);
 async function commit(paths, message) {
   const result = await client('git', ['commit', '--paths', paths.join(','), '--message', message]);
@@ -248,7 +249,7 @@ async function cleanup() {
   deadline = null;
   const win = cleanupWin || ((...args) => client('win', args));
   let safeToRemove = true, found;
-  if (env && (!copy || fs.existsSync(copy))) {
+  if (env && !archiving && (!copy || fs.existsSync(copy))) {
     try { await win('stop'); } catch (e) { console.error(`stop: ${e.message}`); safeToRemove = false; }
   }
   if (copyWindows) {
@@ -358,6 +359,13 @@ async function main() {
     }
     await commit(['.gitignore', 'Packages', 'Assets', 'ProjectSettings'], 'Unity fixture');
   }
+  async function archive() {
+    if (!archiving) {
+      await win('stop');
+      archiving = true;
+    }
+    return api('/v1/archive', { thread_id: thread });
+  }
   function requests(pid) {
     const apps = JSON.parse(fs.readFileSync(path.join(state, 'win', 'apps.json'), 'utf8'));
     const editor = apps.find(app => app.kind === 'editor' && app.pid === pid);
@@ -381,7 +389,7 @@ async function main() {
     const parentGit = (...args) => client('git', args);
     const workerGit = (...args) => client('git', args, timeoutMs, secondToken);
     const head = () => command('git', ['-C', worker.worktree, 'rev-parse', 'HEAD']);
-    return await scenarios.run(selected[0], { win: activeWin, worker, workerGit, parentGit, head, changedPaths, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, restart, requests, thread, copy, timeoutMs: Math.max(1, deadline - Date.now()) });
+    return await scenarios.run(selected[0], { win: activeWin, worker, workerGit, parentGit, head, changedPaths, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, restart, requests, archive, thread, copy, timeoutMs: Math.max(1, deadline - Date.now()) });
   }
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');
   expect(fs.readFileSync(path.join(copy, 'linux.txt'), 'utf8') === 'linux edit\n' && fs.readFileSync(path.join(repo, 'windows.txt'), 'utf8') === 'windows edit\n', 'sync round trip');
