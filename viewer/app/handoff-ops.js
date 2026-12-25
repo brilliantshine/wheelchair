@@ -151,7 +151,7 @@ async function recoverLegacy(hub, thread, op) {
   catch (error) { if (error.status === 400 || error.status === 404 || error.status === 422) warn(); else throw error; }
 }
 async function applyOperation(hub, thread, op, { archived = false } = {}) {
-  if (op.carried) { thread.imported = { at: op.started_at, ...op.carried }; thread.verification = op.carried.verification || null; }
+  if (op.carried) { thread.imported = { at: op.started_at, ...op.carried, round: require('./rounds.js').number(thread) }; thread.verification = op.carried.verification || null; }
   if (op.package_fields) {
     for (const key of ['package', 'package_of', 'package_item', 'package_of_info']) delete thread[key];
     if (op.package_fields.package) thread.package = { ...op.package_fields.package, repository: op.repository };

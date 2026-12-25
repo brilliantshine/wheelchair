@@ -557,3 +557,28 @@ test('named import sends and saves the branch and refuses a different local bran
   await assert.rejects(importHandoff(g.hub, Buffer.from(JSON.stringify(named)), 'hub', '/project'), /file branch does not match/);
   assert.equal(g.calls.length, 0);
 });
+
+test('advancing a round two handoff carries its Done only in that round', async () => {
+  const handoff = require('../app/handoff.js');
+  const rounds = require('../app/rounds.js');
+  const original = require('./helpers/finished-round.js').finishedRound({ imported: true });
+  Object.assign(original, { id: file.thread.id, machine: 'hub', project: '/project', slug: 'second', branch: file.branch, sessions: [], queues: {}, pinned: {} });
+  delete original.gallery;
+  original.cards = original.cards.filter(c => !c.mockups && c.kind !== 'artifact');
+  const receiver = structuredClone(original);
+  const pr = 'https://github.com/a/b/pull/2';
+  original.cards.push({ id: 'done-2', kind: 'done', title: 'Round two done', pr_url: pr, at: '2026-01-03T00:00:00Z' });
+  const exported = handoff.buildHandoffFile(original, { head: file.head, repository: file.repository, stage: handoff.stageFor(original, { plan_status: 'done' }), pr_url: handoff.donePr(original) });
+  const f = await operationFixture({ inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'done', relation: 'ahead', worktree_exists: false } });
+  await f.hub.save(receiver);
+  assert.equal((await importHandoff(f.hub, Buffer.from(JSON.stringify(exported)), 'hub', '/project')).outcome, 'advanced');
+  const saved = await f.hub.thread(file.thread.id);
+  assert.equal(saved.imported.round, 2);
+  assert.equal(rounds.imported(saved).stage, 'done');
+  assert.equal(handoff.donePr(saved), pr);
+  assert.equal(handoff.stageFor(saved, { plan_status: 'done' }), 'done');
+  saved.round = { n: 3, card: 'round-3', started_at: '2027-01-01T00:00:00Z' };
+  saved.cards.push({ id: 'round-3', kind: 'round' });
+  assert.equal(rounds.imported(saved), null);
+  assert.equal(handoff.donePr(saved), null);
+});
