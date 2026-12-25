@@ -180,6 +180,23 @@ the other five   exit 0
 - New failures: machine service "manual Typing" (managed-turn) and three "confirmed Archive orders successor initialization" cases, and viewer app-native-special (Codex). Run again without the full load, the service cases pass 4 of 4 times on this branch and on the base, and app-native-special passes once on each. They have not been reproduced on the base under full load.
 - The test-support failures (9, 10, 11, 102) are in tests that check timing or overlap. They were not run again alone after this run; that suite passed alone after run 2.
 
+### Full run after merging main
+
+Main moved on by about 2,000 commits and changed the test runner (file-level cache, split test files). Main was merged in as `ecd269873f1af9c9db35c1409519c9e4e9479587` (comparison commit `1ce85a268dc078addc94199c221f3070b9ec6724`). A verifier on another AI checked the merge: PASS, 1,315 focused tests, no failures.
+
+Full run on `ecd269873`, with main's `full-run.sh` and its cache. The first run was cold and viewer Node hit its 900-second limit; the cache then kept every file that had passed, and two more runs finished every suite:
+
+```text
+                 cold run          warm run 2        warm run 3
+viewer-browser   exit 1    1437    exit 0    292     exit 0      2
+viewer-node      exit 124   902    exit 0    240     exit 0     21
+machine          exit 1     610    exit 1    136     exit 1    117
+test-support     exit 1     167    exit 1    165     exit 1    168
+the other five   exit 0            exit 0            exit 0
+```
+
+Every remaining failure also fails on main, with the same tests and errors: machine folder-tools-launch 17, 18, 19; test-support full-run 1 to 4; machine screen under the cached runner's environment (screen.test.js:413, 422 !== 409; 44 pass / 4 fail on both). None of these files is changed by this branch.
+
 ## Known gaps / residual risks
 
 - Codex 0.172 or later was tested with a simulated Codex only.
