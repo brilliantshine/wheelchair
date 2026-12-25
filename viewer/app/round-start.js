@@ -33,16 +33,18 @@ async function allowed(hub, thread) {
   if (cannot) return refuse(cannot);
   const completion = require('./completion-merges.js').canonical(thread);
   if (!completion?.usable) return refuse('a completion with a pull request is required', true);
-  const prs = [], heads = {};
+  const prs = [], heads = {}, unmerged = [];
   for (const pr of completion.prs) {
     let view;
     try { view = await require('./pr-gate.js').readPrView(pr.pr_url, 'state,headRefOid'); }
     catch { return refuse("couldn't reach GitHub to check the pull request; try again in a minute"); }
-    if (view.state !== 'MERGED') return refuse('every pull request must be merged', true, view.state === 'CLOSED');
+    if (view.state !== 'MERGED') { unmerged.push(view.state); continue; }
     if (!view.headRefOid) return refuse('the merged pull request has no head');
     prs.push({ ...(pr.repo ? { repo: pr.repo } : {}), pr_url: pr.pr_url, head: view.headRefOid });
     heads[pr.repo || 'primary'] = view.headRefOid;
   }
+  // One closed pull request holds the round back whatever the others say, so all are read first.
+  if (unmerged.length) return refuse('every pull request must be merged', true, unmerged.includes('CLOSED'));
   return { ok: true, reason: null, facts: { done_card: completion.identity.startsWith('done:') ? completion.identity.slice(5) : null, prs, heads } };
 }
 
@@ -250,6 +252,8 @@ async function sweep(hub) {
 
 // ---- A two-part plan's saved lists (Spec S5c) ----------------------------------------------------
 
+// A saved list whose round has not begun, and that was not moved or left.
+const listWaits = card => card.kind === 'deferred' && ['open', 'next', 'starting'].includes(card.saved);
 const savedList = (thread, id) => (thread.cards || []).find(c => c.id === id && c.kind === 'deferred' && c.saved);
 
 const findRecord = (thread, id) => (thread.follow_through || []).find(record => record.id === id);
@@ -281,8 +285,8 @@ function choose(thread, { id: input, at }, { list, next } = {}) {
 // The saved list a choice names, if any, was not used, moved or left.
 function assertList(thread, list) {
   if (!list) return;
-  const saved = savedList(thread, list)?.saved;
-  if (!['open', 'next', 'starting'].includes(saved)) throw appError(422, saved ? `that saved list was already ${saved}` : 'no such saved list');
+  const saved = savedList(thread, list);
+  if (!saved || !listWaits(saved)) throw appError(422, saved ? `that saved list was already ${saved.saved}` : 'no such saved list');
 }
 
 // Before a choice is accepted, however it was made: the round has not begun, the card it answers is
@@ -327,7 +331,7 @@ function syncChoices(thread) {
   if (record?.state === 'settled') delete thread._round_choice;
   const starting = over(record) ? null : thread._round_choice?.list;
   for (const card of thread.cards || []) {
-    if (card.kind !== 'deferred' || !['open', 'next', 'starting'].includes(card.saved)) continue;
+    if (!listWaits(card)) continue;
     card.saved = thread._round_start?.list === card.id || starting === card.id ? 'starting'
       : thread.next_round?.list === card.id ? 'next' : 'open';
   }
@@ -544,4 +548,4 @@ function nextState(hub, thread) {
   const reason = next.waiting || refusal(hub, thread);
   return reason ? say('blocked', reason) : say('waiting', fresh ? null : 'the lead gets it next');
 }
-module.exports = { assertOffer, assertOpen, assertList, assertChosen, assertNewest, choose, chosen, wake, pressList, pressNext, saveNext, removeNext, due, activate, nextState, syncChoices, savedList, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
+module.exports = { assertOffer, assertOpen, assertList, assertChosen, assertNewest, choose, chosen, wake, pressList, pressNext, saveNext, removeNext, due, activate, nextState, syncChoices, savedList, listWaits, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
