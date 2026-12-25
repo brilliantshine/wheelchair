@@ -35,8 +35,10 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
     if (journal?.operation === input.operation && ['working', 'incomplete'].includes(journal.state)
       && (journal.n !== input.n || journal.from !== input.from || journal.to !== input.to))
       throw Object.assign(new Error('round operation changed'), { status: 409 });
+    const isLive = s => s.status === 'starting' || service.isAgentLive(s, service.liveTmux()) !== false;
+    // The live lead keeps working on the new branch. A replacement that failed is newer, but stopped.
     const lead = Object.values(service.sessions).filter(s => s.thread_id === input.thread_id && s.role === 'lead' && s.worktree)
-      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+      .sort((a, b) => isLive(b) - isLive(a) || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
     const members = lead?.repos ? Object.entries(lead.repos).map(([alias, repo]) => ({ alias, ...repo }))
       : lead ? [{ alias: 'primary', path: input.project, worktree: lead.worktree }] : [];
     const write = step => {
@@ -60,8 +62,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
     const queues = [...new Set(members.map(m => path.resolve(m.path)))].sort();
     const run = async () => {
       if (service.gitBusy(input.thread_id)) return outcome(fresh ? 'refused' : 'incomplete', 'a git operation is still running');
-      const active = Object.values(service.sessions).filter(s => s.thread_id === input.thread_id && !s.name?.startsWith('wc-login-') && !s.aside)
-        .filter(s => s.status === 'starting' || service.isAgentLive(s, service.liveTmux()) !== false);
+      const active = Object.values(service.sessions).filter(s => s.thread_id === input.thread_id && !s.name?.startsWith('wc-login-') && !s.aside && isLive(s));
       if (service.archiveFenced(input.thread_id) || service.archivingThreads.has(input.thread_id) || service.archivedThreads.has(input.thread_id)
           || service.closingThreads.has(input.thread_id) || [...service.startingNames.keys()].some(n => n.startsWith(`wc-${input.thread_id}-`))
           || active.length > 1 || (active.length === 1 && (active[0].role !== 'lead' || active[0].status !== 'ready'))
