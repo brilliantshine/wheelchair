@@ -171,6 +171,15 @@ test('a lost multi-repo rename reply settles before an automatic lead switch sta
   f.machine.sessions[LEAD].status = 'ready';
   f.machine.sessions[LEAD].ready_at = new Date().toISOString();
   const original = `wc/${THREAD}`, named = `wc/switch-after-rename/${THREAD}`;
+  const account = 'claude-two';
+  await require('../app/settings.js').update(f.hub, config => {
+    config.accounts.push({ id: account, provider: 'claude', name: 'Claude two', plan: 'unknown', weight: 1 });
+  });
+  await f.hub.updateThread(THREAD, thread => {
+    thread.provider = 'claude'; thread.cli = 'claude';
+    Object.assign(thread.sessions[0], { provider: 'claude', account, status: 'ready', turn_ended: true,
+      pane_generation: 1, session_instance: 'lead-instance', _lead_input_enrollment: { state: 'committed', id: 'enrollment' } });
+  });
   const events = [], replies = [];
   const call = f.hub.call.bind(f.hub);
   f.hub.call = async (machine, route, method, body, ...rest) => {
@@ -182,6 +191,10 @@ test('a lost multi-repo rename reply settles before an automatic lead switch sta
       return reply;
     }
     if (route === '/v1/sessions' && method === 'POST') events.push({ route, body: structuredClone(body) });
+    if (route === '/v1/status') return { version: f.hub.codeVersion, lead_succession: 1, lead_input_protocol: 1,
+      claude: { installed: true, logged_in: true }, accounts: [{ id: account, cli: 'claude', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }] };
+    if (route === `/v1/lead-input/${LEAD}` && method === 'GET') return { protocol: 1, enrolled: true, enrollment_id: 'enrollment', account,
+      pane_generation: 1, session_instance: 'lead-instance', turn_id: null, idle_boundary: 'idle' };
     return call(machine, route, method, body, ...rest);
   };
   assert.equal((await f.hub.thread(THREAD)).branch, original);
@@ -191,5 +204,23 @@ test('a lost multi-repo rename reply settles before an automatic lead switch sta
   await until(async () => (await f.hub.thread(THREAD)).branch_unsure, 'lost reply not saved');
   assert.deepEqual(replies[0], { result: 'named', branch: named }, JSON.stringify(replies[0]));
   assert.equal((await f.hub.thread(THREAD)).branch, original);
+  for (const checkout of [f.primary, f.second]) assert.equal(git(checkout, 'branch', '--show-current'), named);
+  await require('../app/usage.js').record(f.hub, { account, provider: 'claude', at: new Date().toISOString(),
+    week: { used: 98, resets_at: new Date(Date.now() + 3600000).toISOString() } });
+  await f.hub.updateThread(THREAD, thread => {
+    const queue = [{ id: 'queued', text: 'Continue', source: 'user' }];
+    thread.sessions[0].queue = queue; thread.queues[LEAD] = queue;
+  });
+  await f.hub.retryQueues();
+  const start = await until(() => events.find(event => event.route === '/v1/sessions'), `candidate start missing; replies: ${JSON.stringify(replies)}`);
+  assert.equal((await f.hub.thread(THREAD)).branch, named);
+  assert.equal(replies[1]?.result, 'named');
+  assert.ok(events.findIndex((event, i) => event.route === '/v1/thread-branch' && i > 0) < events.indexOf(start));
+  assert.equal(start.body.branch, named);
+  assert.equal(start.body.worktree, f.lead.worktree);
+  const candidate = await until(() => f.machine.sessions[start.body.name], 'candidate missing from machine');
+  assert.equal(candidate.branch, named);
+  assert.equal(candidate.worktree, f.lead.worktree);
+  for (const repo of Object.values(candidate.repos)) assert.equal(repo.branch, named);
   for (const checkout of [f.primary, f.second]) assert.equal(git(checkout, 'branch', '--show-current'), named);
 });
