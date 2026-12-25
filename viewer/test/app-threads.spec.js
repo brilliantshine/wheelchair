@@ -1041,7 +1041,7 @@ for (const [label, size] of SIZES) {
       await open(page, made.id);
       for (const f of ['MAP', 'IDEA', 'PLAN']) {
         await expect(page.locator('#files a', { hasText: f + '.md' }).first()).toHaveAttribute(
-          'href', `/wheelchair/app/doc?thread=${made.id}&file=${f}.md`);
+          'href', `/wheelchair/app/doc?thread=${made.id}&file=${f}.md&slug=dark`);
       }
     });
 
@@ -1066,7 +1066,7 @@ for (const [label, size] of SIZES) {
       const without = await ctx.post(made.id, { ...QUESTION, question: 'Another one?' });
       await open(page, made.id);
       const link = page.locator(`#card-${withDoc.id} a`, { hasText: 'Open IDEA.md' });
-      await expect(link).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=IDEA.md`);
+      await expect(link).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=IDEA.md&slug=dark`);
       await expect(page.locator(`#card-${without.id}`)).toContainText('Another one?');
       await expect(page.locator(`#card-${without.id} a`)).toHaveCount(0);
     });
@@ -1079,7 +1079,7 @@ for (const [label, size] of SIZES) {
       await expect(page.locator(`#card-${q.id} a`)).toHaveCount(0);
       await ctx.patch(made.id, (x) => { x.slug = 'dark'; x.worktree = '/tmp/wt-dark'; });
       await expect(page.locator(`#card-${q.id} a`, { hasText: 'Open IDEA.md' })).toHaveAttribute(
-        'href', `/wheelchair/app/doc?thread=${made.id}&file=IDEA.md`);
+        'href', `/wheelchair/app/doc?thread=${made.id}&file=IDEA.md&slug=dark`);
     });
 
     test('withdrawn cards leave pins and show disabled controls in the conversation', async ({ page }) => {
@@ -1295,7 +1295,7 @@ for (const [label, size] of SIZES) {
       await ctx.patch(made.id, (x) => { x.slug = 'dark'; x.worktree = wt; });
       await open(page, made.id);
       const plan = page.locator('#files a', { hasText: 'PLAN.md' }).first();
-      await expect(plan).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=PLAN.md`);
+      await expect(plan).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=PLAN.md&slug=dark`);
       // Only the documents that exist are listed.
       await expect(page.locator('#files a', { hasText: 'MAP' })).toHaveCount(0);
       await expect(page.locator('#files a', { hasText: 'IDEA' })).toHaveCount(0);
@@ -2067,7 +2067,7 @@ test('chat opens the reported draft, relative, canonical, and Codex links', asyn
   ]) {
     if (label === 'canonical idea') await expect(link(label)).toHaveAttribute('href', canonical);
     await link(label).click();
-    await expect(page).toHaveURL(`${ctx.server.url}/app/doc?thread=${id}&file=${file}`);
+    await expect(page).toHaveURL(`${ctx.server.url}/app/doc?thread=${id}&file=${file}${label === 'canonical idea' ? '' : `&slug=${id === owner.id ? 'owner-plan' : targetSlug}`}`);
     await expect(page.locator('#content h1')).toHaveText(heading);
     await page.goBack();
     await expect(page).toHaveURL(conversation);
