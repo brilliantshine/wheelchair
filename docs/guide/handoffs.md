@@ -17,7 +17,7 @@ already started, Archive keeps the checkout until handoff ownership settles. The
 thread shows the retained checkout while recovery is pending. A verified export stays
 available through Download after Archive.
 
-Source: `viewer/app/handoff.js:159`, `viewer/app/handoff.js:168`, `viewer/app/handoff.js:115`, `viewer/app/handoff.js:129`, `viewer/app/handoff.js:130`, `viewer/app/handoff.js:432-445`, `viewer/app/handoff.js:149-153`, `viewer/app/handoff-ops.js:133-142`, `viewer/app/handoff-ops.js:187`, `viewer/app/chat.js:718`, `viewer/app/handoff-ops.js:150-151`, `viewer/pages/thread.js:1932-1935`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:410`, `viewer/app/handoff-ops.js:351`, `viewer/app/handoff.js:563`
+Source: `viewer/app/handoff.js:159`, `viewer/app/handoff.js:168`, `viewer/app/handoff.js:115`, `viewer/app/handoff.js:129`, `viewer/app/handoff.js:130`, `viewer/app/handoff.js:432-445`, `viewer/app/handoff.js:149-153`, `viewer/app/handoff-ops.js:133-142`, `viewer/app/handoff-ops.js:187`, `viewer/app/chat.js:723`, `viewer/app/handoff-ops.js:150-151`, `viewer/pages/thread.js:1932-1935`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:410`, `viewer/app/handoff-ops.js:351`, `viewer/app/handoff.js:563`
 
 ### How do I import a handoff?
 
@@ -29,7 +29,7 @@ Source: `viewer/pages/new.js:1006`, `viewer/pages/new.js:1012`, `viewer/pages/ne
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:47-66`, `viewer/app/packages.js:579-582`, `viewer/pages/threads.js:143-153`, `viewer/app/threads.js:830-851`, `viewer/app/threads.js:1591-1600`, `viewer/app/threads.js:1605-1613`
+Source: `viewer/app/packages.js:48-67`, `viewer/app/packages.js:580-583`, `viewer/pages/threads.js:143-153`, `viewer/app/threads.js:830-851`, `viewer/app/threads.js:1591-1600`, `viewer/app/threads.js:1605-1613`
 
 ### What if I already have the thread?
 
