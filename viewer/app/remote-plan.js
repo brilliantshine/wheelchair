@@ -21,6 +21,12 @@ async function call(hub, thread, action, extra = {}) {
   try { return await Promise.race([hub.client.call(thread.machine, '/v1/plan-files', 'POST', input, 10000), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('machine timeout')), 10000); })]); }
   finally { clearTimeout(timer); }
 }
+// The current round's plan among those the machine found; an older machine names one at most.
+async function discover(hub, thread) {
+  const found = await call(hub, thread, 'discover');
+  const slug = rounds.ownSlug(thread, Array.isArray(found?.slugs) ? found.slugs : [found?.slug]);
+  return documents.validSlug(slug) ? slug : null;
+}
 async function read(hub, thread, file) {
   try { return (await call(hub, thread, 'read', { slug: thread.slug, file })).content; }
   catch (error) { if (error.status === 400 || error.status === 404) throw appError(404, 'document not found'); throw appError(502, `Couldn't reach ${thread.machine}`); }
@@ -28,7 +34,7 @@ async function read(hub, thread, file) {
 function refresh(hub, snapshot) {
   if (snapshot.target_pr) return;
   const roundNumber = rounds.number(snapshot);
-  snapshot = { id: snapshot.id, branch: snapshot.branch, machine: snapshot.machine, project: snapshot.project, slug: snapshot.slug, default_branch: snapshot.default_branch, target_pr: snapshot.target_pr, multi_repo: snapshot.multi_repo };
+  snapshot = { id: snapshot.id, rounds: snapshot.rounds, branch: snapshot.branch, machine: snapshot.machine, project: snapshot.project, slug: snapshot.slug, default_branch: snapshot.default_branch, target_pr: snapshot.target_pr, multi_repo: snapshot.multi_repo };
   const repo = primaryRepo(snapshot);
   const expectedPath = repo.path, expectedBranch = repo.default_branch || 'main';
   const s = state(hub), now = Date.now(), key = JSON.stringify([snapshot.id, roundNumber, snapshot.branch]);
@@ -37,7 +43,7 @@ function refresh(hub, snapshot) {
   const promise = (async () => {
     if (!await isRemote(hub, snapshot)) return;
     let slug = snapshot.slug;
-    if (!slug) slug = (await call(hub, snapshot, 'discover')).slug;
+    if (!slug) slug = await discover(hub, snapshot);
     if (!documents.validSlug(slug)) return;
     const result = await call(hub, snapshot, 'list', { slug });
     await hub.withThread(snapshot.id, async () => {
@@ -61,4 +67,4 @@ function refresh(hub, snapshot) {
   })().catch(() => {}).finally(() => { s.flight.delete(key); hub.remotePlanPromises?.delete(promise); });
   hub.remotePlanPromises?.add(promise);
 }
-module.exports = { isRemote, cached, call, read, refresh };
+module.exports = { isRemote, cached, call, discover, read, refresh };
