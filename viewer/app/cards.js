@@ -693,7 +693,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         const done = currentDone(thread);
         const deferred = deferredForStub(thread, done, stub);
         const slug = deferred && (thread.slug || await require('./views.js').discoverSlug(thread, hub).catch(() => null));
-        if (!thread.package_of && !thread.package && ownsDeferredStub(thread, done, stub, deferred, slug)) throw appError(422, 'Keep the two-part list in this thread for a later round instead of posting a follow-up.');
+        if (deferred?.saved && ownsDeferredStub(thread, done, stub, deferred, slug)) throw appError(422, 'Keep the two-part list in this thread for a later round instead of posting a follow-up.');
         const sent = thread.sent || [];
         const queued = Object.values(thread.queues || {}).flat();
         const tracked = thread.follow_through || [];
