@@ -159,7 +159,7 @@ None. Nothing in the Spec exists at the approved commit.
 | T1 | tricky: Find, launch and normally quit the exact Unity editor and keep durable records | machine/lib/win-unity.js, win-apps.js, test/win-apps.test.js, test/fixtures/win/powershell.exe | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-4 | win-apps tests | done |
 | T2 | tricky: Editor command, per-copy launch guard, starter handoff and session lifetime | machine/lib/win.js, win-args.js, viewer/app/wc.js, win-args, win-service, win, wc-win tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-7 | win-args, win-service, win, wc-win tests | done |
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-10 | win-service, archive, planning and cleanup tests | done |
-| T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-12 | win-service, service and native integration tests | in_progress |
+| T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-12 | win-service, service and native integration tests | done |
 | T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
 | T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard | | windows-live.sh run by the sub-lead | pending |
 
@@ -204,3 +204,7 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — Choice: T3, win.js: archive finishing and crash recovery use the same gate, even when the checkout is already gone.
 - 2026-12-24 — Choice: T3, win.js: several editors on one copy are reported for closing by hand.
 - 2026-12-24 — T4 attempt 1 (ecbfc6efc) stopped at its fails-twice guardrail on a test fixture that never set sandboxed mode. My read also found that a replacement worker could not prepare its merge (a gap in my brief), refusals erased valid records, and several required tests were missing. Escalated one step, medium to high effort, same model.
+- 2026-12-24 — T4 accepted (band: self): attempt 2, e51956829; 393 tests pass on my rerun across the bridge, native, archive, service and CLI suites.
+- 2026-12-24 — Choice: T4, win.js: the ready record holds thread, copy, branch and head.
+- 2026-12-24 — Choice: T4, win.js: a merge naming several workers locks their copies in a fixed order.
+- 2026-12-24 — Choice: T4, win.js: a sandboxed worker whose copy is open in an outside editor is sent to its starter.
