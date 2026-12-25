@@ -21,7 +21,8 @@ for (const options of [{}, { multiRepo: true }, { imported: true }, { targetPr: 
   const t = beforeRound2(options), expected = finishedRound(options), hub = harness(t);
   await start.begin(hub, t, input); const answer = await start.settle(hub, t.id);
   assert.equal(answer.outcome, 'finished');
-  for (const key of ['slug', 'branch', 'target_pr', 'last_status', 'pinned', 'local_run_id']) assert.deepEqual(t[key], expected[key], key);
+  for (const key of ['slug', 'branch', 'target_pr', 'last_status', 'pinned']) assert.deepEqual(t[key], expected[key], key);
+  assert.ok(t.local_run_id); assert.notEqual(t.local_run_id, t.rounds[0].local_run_id); assert.equal(t.sessions[0].local_run_id, t.local_run_id);
   for (const key of ['n', 'title', 'work', 'decision']) assert.equal(t.round[key], expected.round[key]);
   for (const key of ['n', 'title', 'slug', 'branch', 'done_card', 'prs', 'tips', 'target_pr', 'last_status', 'local_run_id', 'gallery_current']) assert.deepEqual(t.rounds[0][key], expected.rounds[0][key], key);
   assert.equal(t.gallery.current, expected.gallery.current);
@@ -120,6 +121,7 @@ test('refusal checks active work without changing the thread', () => {
     ['planning assignment', t => { t.sessions[1].planning = { launch: 'reserved' }; t.sessions[1].purpose = 'planning'; }],
     ['post-verification', t => { t.cards.push({ kind: 'post_verify', state: 'running' }); }],
     ['command', t => { t.cards.push({ kind: 'sudo', state: 'starting' }); }],
+    ['private credential request', t => { t.private_secret_admissions = { a: { state: 'waiting', local_run_id: t.local_run_id } }; }],
     ['replacement', t => { t._succession = { state: 'pending', phase: 'reserved', attempt_id: 'a' }; }],
     ['restart the lead to begin', t => { t.sessions[0].live = false; }],
     ['restart the lead first', t => { t.sessions[0].transport = 'native'; }],
