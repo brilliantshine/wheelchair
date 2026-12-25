@@ -886,3 +886,17 @@ test('R16 locked Deferred handoff discovers committed plan cold and cached over 
     });
   } finally { process.env.PATH = old; }
 });
+
+test('round press binds the frozen option and scope', () => run([record('round-source')], async (f) => {
+  const thread = structuredClone(await f.read());
+  const spec = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' };
+  const card = { id: 'round-card', round: spec, options: [{ id: 'go', label: 'Keep going here' }, { id: 'leave', label: 'Leave it' }], consent: { record: 'round-source', actions: { go: 'round', leave: 'none' } } };
+  const save = await consent.prepareConsentCard(f.hub, thread, thread.sessions[1], card);
+  save(card);
+  spec.title = 'Changed';
+  const offer = thread.follow_through[0].offers[card.id];
+  assert.equal(offer.round.title, 'Next');
+  consent.pressConsent(thread, card, { action: 'picked', value: 'Keep going here' })({ id: 'notification', at: 'now' });
+  assert.deepEqual(offer.outcome.scope_digest, consent.scopeDigest(offer.round));
+  assert.equal(offer.outcome.option, 'go');
+}));

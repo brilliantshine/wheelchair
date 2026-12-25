@@ -75,8 +75,9 @@ function assertWorkflowConsent(thread, record, action) {
       : `the user's decision allows ${consent.action === 'none' ? 'no change' : consent.action}, not ${action}; ask again with a new card`);
   }
   // A scoped follow-up applies only under the exact option and frozen scope the decision was bound to.
-  const scoped = action === 'follow-up' && scopedEntry(thread, record);
-  if (scoped && (consent.offer !== record.card_id || consent.option !== scoped.offer.scope.option || consent.digest !== scopeDigest(scoped.offer.scope))) {
+  const scoped = record.card_id && entryFor(thread, record.card_id);
+  const scope = action === 'follow-up' ? scoped?.offer.scope : action === 'round' ? scoped?.offer.round : null;
+  if (scope && (consent.offer !== record.card_id || consent.option !== scope.option || consent.digest !== scopeDigest(scope))) {
     throw appError(422, 'this decision is not bound to the exact scope on its card; ask again with a new card');
   }
 }
@@ -455,7 +456,7 @@ async function prepareConsentCard(hub, thread, session, card) {
   // Validated and frozen before anything is stored; a refusal here writes nothing.
   const scope = await freezeOffer(hub, thread, card);
   return (stored) => {
-    (record.offers ||= {})[stored.id] = { actions: { ...actions }, outcome: null, ...(scope ? { scope } : {}) };
+    (record.offers ||= {})[stored.id] = { actions: { ...actions }, outcome: null, ...(scope ? { scope } : {}), ...(card.round ? { round: structuredClone(card.round) } : {}) };
     delete record.claim;
     followThrough.dispose(hub, thread, record, { outcome: 'waiting', wait: { card_id: stored.id } });
   };
@@ -476,10 +477,11 @@ function pressConsent(thread, card, input) {
     if (!option) throw appError(400, 'that is not one of the card options');
     action = entry.offer.actions[option.id];
     // The press chose this option under this frozen scope; both are checked again before applying it.
-    if (action === 'follow-up' && entry.offer.scope) {
-      if (option.id !== entry.offer.scope.option) throw appError(409, 'that option is not the scoped follow-up');
-      binding = { option: option.id, scope_digest: scopeDigest(entry.offer.scope) };
-    }
+    const scope = action === 'follow-up' ? entry.offer.scope : action === 'round' ? entry.offer.round : null;
+    if (scope) {
+      if (option.id !== scope.option) throw appError(409, 'that option is not the scoped action');
+      binding = { option: option.id, scope_digest: scopeDigest(scope) };
+    } else if (action === 'round') throw appError(409, 'that option is not the scoped action');
   }
   return (message) => {
     entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, ...binding, notification: message.id, at: message.at };
