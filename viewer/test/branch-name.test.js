@@ -61,3 +61,10 @@ test('settling persists the uncertainty before calling and applies each machine 
     assert.equal(Boolean(thread.branch_unsure), unsure);
   }
 });
+
+test('settle reads the thread inside its lock', async () => {
+  const { settle } = require('../app/branch-name.js');
+  let locked = false;
+  const hub = { withThread: async (id, run) => { assert.equal(id, 'abcdef123456'); locked = true; return run(); }, thread: async id => { assert.ok(locked); return { id }; } };
+  await settle(hub, 'abcdef123456');
+});

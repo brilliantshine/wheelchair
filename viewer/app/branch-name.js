@@ -50,4 +50,8 @@ async function settleLocked(hub, thread, timeout = 10000) {
   await hub.save(thread);
 }
 
-module.exports = { savedBranch, branchField, markFresh, decide, settleLocked };
+async function settle(hub, id) {
+  return hub.withThread(id, async () => settleLocked(hub, await hub.thread(id)));
+}
+
+module.exports = { savedBranch, branchField, markFresh, decide, settleLocked, settle };
