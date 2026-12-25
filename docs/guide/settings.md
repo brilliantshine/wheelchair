@@ -17,13 +17,13 @@ Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:230-233`, `viewer/p
 
 By default, a waiting card expires after 1 hour. Under **Settings → Threads**, choose another interval or **Never**; changes also apply to cards already waiting.
 
-Source: `viewer/app/settings.js:109`, `viewer/pages/settings.js:1474`, `viewer/pages/settings.js:1492`, `viewer/pages/settings.js:1497`
+Source: `viewer/app/settings.js:116`, `viewer/pages/settings.js:1474`, `viewer/pages/settings.js:1492`, `viewer/pages/settings.js:1497`
 
 ### Can I choose the default verification level?
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
 
-Source: `viewer/pages/projects.html:111`, `viewer/pages/projects.html:112`, `viewer/pages/projects.html:113`, `viewer/pages/projects.js:603`, `viewer/pages/projects.js:637`, `viewer/app/settings.js:95`
+Source: `viewer/pages/projects.html:113`, `viewer/pages/projects.html:114`, `viewer/pages/projects.html:115`, `viewer/pages/projects.js:604`, `viewer/pages/projects.js:638`, `viewer/app/settings.js:102`
 
 ### Can I choose who reviews and checks work?
 
