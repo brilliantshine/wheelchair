@@ -54,11 +54,12 @@ edit(T, r"""test('R4 7: an abort killed after restoring was saved resumes with t
 });
 
 test('R4: the excludes file of the user still applies beside the saved list', async () => {
-  const f = fixture(); conflicting(f);
+  const f = fixture();
   const excludes = path.join(path.dirname(f.repo), 'excludes');
   fs.writeFileSync(excludes, '*.swp');
   run(f.repo, 'config', 'core.excludesFile', excludes);
   ignoring(f, '.env\n');
+  conflicting(f);
   write(f.worktree, { '.env': 'secret\n' });
   await f.call('start');
   write(f.worktree, { 'a.txt': 'one\nboth\nthree\n', 'a.swp': 'editor\n' });
