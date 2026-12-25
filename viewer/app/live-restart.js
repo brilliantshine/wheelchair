@@ -1263,6 +1263,8 @@ function matchesStopAttempt(thread, attemptId, expectedLead, first) {
     && Boolean(op.stop_dispatched) !== first;
 }
 
+const withoutBases = group => group && { ...group, repos: group.repos.map(({ base_branch, ...repo }) => repo) };
+
 function checkNativeSource(status, thread, lead) {
   if (!lead?.session_instance || !Array.isArray(status.native_restart_sessions)
       || !status.native_restart_sessions.some(s => s.name === lead.name && s.instance === lead.session_instance))
@@ -1271,7 +1273,8 @@ function checkNativeSource(status, thread, lead) {
   if (source?.multi_repo || isMultiRepoThread(thread)) {
     const expected = require('./sessions').sessionProject(thread);
     if (!source?.multi_repo || source.worktree !== thread.worktree || source.branch !== thread.branch
-        || !require('node:util').isDeepStrictEqual(source.multi_repo, expected.multi_repo))
+        // The base may have been recorded after the source started; identity is what must match.
+        || !require('node:util').isDeepStrictEqual(withoutBases(source.multi_repo), withoutBases(expected.multi_repo)))
       throw appError(409, 'The native lead workspace changed before restart');
   }
 }

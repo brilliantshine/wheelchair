@@ -412,3 +412,21 @@ test('held active HTTP request is disposed during machine and proxy fixture clos
     }
   });
 });
+
+test('a saved idea keeps its pick, else takes the setting at opening', async () => {
+  await withContext(async (context) => {
+    const setBase = branch => api(context, '/settings/project-base-branch', { method: 'PUT', body: { project: '/tmp/project', branch } });
+    await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    await setBase('old');
+    const picked = (await save(context, { message: 'one', cli: 'codex', base_choice: { primary: 'picked' } })).body;
+    const edited = (await save(context, { message: 'two', cli: 'codex' })).body;
+    const plain = (await save(context, { message: 'three', cli: 'codex' })).body;
+    await api(context, `/threads/${edited.id}/stub`, { method: 'PUT', body: { title: 'two', context: 'two', base_choice: { primary: 'edited' } } });
+    await setBase('new');
+    for (const [saved, expected] of [[picked, 'picked'], [edited, 'edited'], [plain, 'new']]) {
+      const opened = await post(context, `/threads/${saved.id}/open`, {});
+      assert.equal(opened.status, 200);
+      assert.equal(opened.body.base_branch, expected);
+    }
+  });
+});

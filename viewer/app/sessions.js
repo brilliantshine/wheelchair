@@ -494,7 +494,9 @@ function adoptLeadReceipt(thread, role, started, startInput = {}) {
   if (thread.project_lead === true) return;
   if (!isMultiRepoThread(thread)) {
     if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) { thread.branch = (matches(started.branch, thread.id) ? started.branch : idOnly(thread.id)); if (fresh) require('./branch-name.js').markFresh(thread); } }
-    if (started.default_branch) thread.default_branch = started.default_branch;
+    // Fill an empty base, never move a recorded one (Spec S1).
+    if (started.default_branch && !thread.default_branch) thread.default_branch = started.default_branch;
+    if (started.repository_default) thread.repository_default = started.repository_default;
     return;
   }
   if (role !== 'lead' || thread.worktree || !started.worktree) return;
@@ -504,11 +506,20 @@ function adoptLeadReceipt(thread, role, started, startInput = {}) {
     thread.primary_worktree = started.primary_worktree;
     for (const repo of thread.multi_repo.repos) {
       const received = Array.isArray(started.repos) ? started.repos.find(r => r.alias === repo.alias) : started.repos?.[repo.alias];
-      if (received) for (const key of ['worktree', 'default_branch', 'origin_slug']) repo[key] = received[key] || null;
+      if (!received) continue;
+      for (const key of ['worktree', 'origin_slug']) repo[key] = received[key] || null;
+      repo.default_branch = repo.default_branch || received.default_branch || null;
+      if (received.repository_default) repo.repository_default = received.repository_default;
     }
     thread.default_branch = primaryRepo(thread).default_branch;
-  } else if (started.default_branch) thread.default_branch = started.default_branch;
+  }
 }
+// The recorded base goes to the machine on every start, under its own field.
+function baseField(record) {
+  const base = record.default_branch || record.base_branch;
+  return base ? { base_branch: base } : {};
+}
+const hasChosenBase = thread => Boolean(thread.base_branch || thread.multi_repo?.repos.some(repo => repo.base_branch));
 const hasUnansweredBuild = session => Boolean(session.unanswered_start
   && ((session.role === 'sub-lead' && !planning.is(session))
     || (isBuildChild(session.role) && session.unanswered_start.body?.comparison_build)));
@@ -828,7 +839,7 @@ function sessionProject(thread, { helper = false } = {}) {
   const primary = primaryRepo(thread);
   return {
     project: path.basename(primary.path), project_dir: primary.path,
-    ...(isMultiRepoThread(thread) ? { multi_repo: { id: thread.multi_repo.id, primary: thread.multi_repo.primary, repos: thread.multi_repo.repos.map(({ alias, path }) => ({ alias, path })) } } : {}),
+    ...(isMultiRepoThread(thread) ? { multi_repo: { id: thread.multi_repo.id, primary: thread.multi_repo.primary, repos: thread.multi_repo.repos.map(repo => ({ alias: repo.alias, path: repo.path, ...(thread.project_lead ? {} : baseField(repo)) })) } } : baseField(thread.project_lead ? {} : thread)),
     ...(thread.project_lead && !helper ? { project_lead: true } : {}),
   };
 }
@@ -1172,7 +1183,8 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
   if (current && await outOfDate(hub, current)) throw appError(409, 'machine service out of date');
-  if (binding && !current) {
+  // An older machine ignores base_branch, so a chosen base needs a status to check it by.
+  if ((binding || hasChosenBase(thread)) && !current) {
     throw appError(503, 'machine service status unavailable');
   }
   if (binding && current.comparison_launch !== 1) {

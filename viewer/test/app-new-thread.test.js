@@ -339,3 +339,81 @@ test('base resolver gives a thread pick precedence over the project setting', as
   await resolveThreadBases(hub, unset);
   assert.equal(unset.base_branch, undefined);
 });
+
+const setBase = (context, branch) => api(context, '/settings/project-base-branch', { method: 'PUT', body: { project: '/tmp/project', branch } });
+const startBodies = context => context.machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions').map(call => call.body);
+
+test('a start sends the picked branch over the setting, then the setting, then nothing', async () => {
+  await withContext(async (context) => {
+    const unset = await thread(context);
+    assert.equal(startBodies(context).at(-1).base_branch, undefined);
+    assert.equal(unset.base_branch, undefined);
+    await setBase(context, 'develop');
+    const fromSetting = await thread(context);
+    assert.equal(startBodies(context).at(-1).base_branch, 'develop');
+    assert.equal(fromSetting.base_branch, 'develop');
+    await thread(context, { base_choice: { primary: 'release' } });
+    assert.equal(startBodies(context).at(-1).base_branch, 'release');
+    const byName = await thread(context, { base_choice: { primary: 'main' } });
+    assert.equal(startBodies(context).at(-1).base_branch, 'main');
+    assert.equal(byName.base_branch, 'main');
+    await setBase(context, 'other');
+    const later = await api(context, `/threads/${fromSetting.id}/chat`);
+    assert.equal(later.body.thread.base_branch, 'develop');
+  });
+});
+
+test('a later start keeps the recorded base after the repository default is renamed', () => {
+  const { adoptLeadReceipt, sessionProject } = require('../app/sessions.js');
+  const single = { id: 'aaaaaaaaaaaa', project: '/srv/proj', branch: 'wc/x' };
+  adoptLeadReceipt(single, 'lead', { worktree: '/w', default_branch: 'main', repository_default: 'main' });
+  adoptLeadReceipt(single, 'lead', { worktree: '/w', default_branch: 'trunk', repository_default: 'trunk' });
+  assert.equal(single.default_branch, 'main');
+  assert.equal(single.repository_default, 'trunk');
+  assert.equal(sessionProject(single).base_branch, 'main');
+  const multi = { id: 'bbbbbbbbbbbb', multi_repo: { id: 'g', primary: 'one', repos: [{ alias: 'one', path: '/srv/one' }, { alias: 'two', path: '/srv/two', base_branch: 'dev', default_branch: 'dev' }] } };
+  const receipt = name => ({ worktree: '/w', repos: [{ alias: 'one', worktree: '/w/one', default_branch: name, repository_default: name }, { alias: 'two', worktree: '/w/two', default_branch: name, repository_default: name }] });
+  adoptLeadReceipt(multi, 'lead', receipt('main'));
+  delete multi.worktree;
+  adoptLeadReceipt(multi, 'lead', receipt('trunk'));
+  assert.deepEqual(sessionProject(multi).multi_repo.repos.map(repo => repo.base_branch), ['main', 'dev']);
+  assert.deepEqual(multi.multi_repo.repos.map(repo => repo.repository_default), ['trunk', 'trunk']);
+});
+
+test('a chosen base refuses a start with 503 when machine status cannot be read', async () => {
+  await withContext(async (context) => {
+    await thread(context);
+    context.machine.statusOverride = { status: 500, body: { error: 'down' } };
+    const before = startBodies(context).length;
+    await thread(context);
+    assert.equal(startBodies(context).length, before + 1, 'no status check without a chosen base');
+    const refused = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', cli: 'codex', base_choice: { primary: 'dev' } } });
+    assert.equal(refused.status, 503);
+    assert.equal(startBodies(context).length, before + 1);
+  });
+});
+
+test('follow-ups and package parts take their base from the right row of the table', async () => {
+  const { resolveThreadBases } = require('../app/threads.js');
+  const records = new Map();
+  const hub = { state: { settings: async () => ({ project_base_branch: { '/srv/proj': 'setting', '/srv/new': 'other' } }) }, save: async () => {}, thread: async id => records.get(id) };
+  const resolve = async child => { await resolveThreadBases(hub, child); return child; };
+  records.set('p', { project: '/srv/proj', base_branch: 'dev', default_branch: 'dev', repository_default: 'main' });
+  const follow = () => ({ project: '/srv/proj', parent: 'p', parent_round: 1, depends_on_parent: true });
+  assert.equal((await resolve(follow())).base_branch, 'dev');
+  assert.equal((await resolve({ ...follow(), base_choice: { primary: 'picked' } })).base_branch, 'picked');
+  assert.equal((await resolve({ ...follow(), depends_on_parent: false })).base_branch, 'setting');
+  assert.equal((await resolve({ project: '/srv/proj', package_of: 'p' })).base_branch, 'dev');
+  records.set('p', { project: '/srv/proj', default_branch: 'main', repository_default: 'main' });
+  const plain = await resolve(follow());
+  assert.equal(plain.base_branch, undefined);
+  assert.equal(plain.default_branch, undefined);
+  records.set('p', { project: '/srv/proj', default_branch: 'main' });
+  assert.equal((await resolve(follow())).default_branch, undefined);
+  const members = [{ alias: 'one', path: '/srv/proj', base_branch: 'dev', default_branch: 'dev', repository_default: 'main' }];
+  records.set('p', { multi_repo: { primary: 'one', repos: members }, round: { n: 2 }, rounds: [{ n: 1 }] });
+  const child = await resolve({ parent: 'p', parent_round: 1, depends_on_parent: true, default_branch: 'stale',
+    multi_repo: { primary: 'one', repos: [{ ...members[0], base_branch: 'stale', default_branch: 'stale' }, { alias: 'two', path: '/srv/new', base_branch: 'stale' }] } });
+  assert.deepEqual(child.multi_repo.repos.map(repo => repo.base_branch), ['dev', 'other']);
+  assert.equal(child.default_branch, 'dev');
+});

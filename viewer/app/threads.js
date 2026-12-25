@@ -84,27 +84,53 @@ function validateBaseChoice(thread, choice) {
   return parseBases(thread, Object.entries(choice).map(([alias, branch]) => thread.multi_repo ? `${alias}:${branch}` : alias === 'primary' ? branch : `${alias}:${branch}`));
 }
 
+// Spec S1's table. The one place a thread's base is chosen; runs before its first start.
 async function resolveThreadBases(hub, thread) {
-  const settings = await require('./settings.js').load(hub);
-  const members = thread.multi_repo?.repos || [{ alias: 'primary', path: thread.project }];
+  if (thread.assistant || thread.project_lead) return;
+  const settingsStore = require('./settings.js');
+  const settings = await settingsStore.load(hub);
   const choice = validateBaseChoice(thread, thread.base_choice);
+  const sourceId = thread.package_of || (thread.depends_on_parent ? thread.parent : null);
   let source = null, bases = {};
-  if (thread.package_of || (thread.parent && thread.depends_on_parent)) {
-    source = await hub.thread(thread.package_of || thread.parent);
+  if (sourceId) {
+    // A parent that no longer exists has no base to build on.
+    try { source = await hub.thread(sourceId); } catch (error) { if (error.status !== 404) throw error; }
+  }
+  if (source) {
     const rounds = require('./rounds.js');
     bases = rounds.basesOf(source, thread.package_of ? null : rounds.builtOn(source, thread));
   }
-  const sourceMembers = source ? source.multi_repo?.repos || [{ alias: 'primary', path: source.project }] : [];
+  const sourceMembers = !source ? [] : source.multi_repo?.repos || [{ ...source, alias: 'primary', path: source.project }];
+  const members = thread.multi_repo?.repos || [thread];
   for (const member of members) {
-    const matched = sourceMembers.find(repo => normalizeProjectPath(repo.path) === normalizeProjectPath(member.path));
-    const base = choice[member.alias] || (matched && bases[matched.alias]) || require('./settings.js').projectBaseBranchFor(settings, member.path);
-    const target = thread.multi_repo ? member : thread;
-    delete target.default_branch;
-    delete target.base_branch;
-    if (base) { target.base_branch = base; target.default_branch = base; }
+    const alias = thread.multi_repo ? member.alias : 'primary';
+    const repoPath = thread.multi_repo ? member.path : thread.project;
+    const matched = sourceMembers.find(repo => normalizeProjectPath(repo.path) === normalizeProjectPath(repoPath));
+    const inherited = matched ? bases[matched.alias] : null;
+    let base = choice[alias] || null;
+    if (!base && thread.imported) base = member.base_branch || null;
+    if (!base && inherited) {
+      // A parent that merely sat on the repository default chose nothing: start as today.
+      const isDefault = matched.repository_default ? inherited === matched.repository_default : !matched.base_branch;
+      if (!isDefault) base = inherited;
+    } else if (!base) base = settingsStore.projectBaseBranchFor(settings, repoPath);
+    delete member.default_branch;
+    delete member.base_branch;
+    delete member.repository_default;
+    if (base) { member.base_branch = base; member.default_branch = base; }
   }
-  if (thread.multi_repo) thread.default_branch = multi.primaryRepo(thread).default_branch || null;
+  if (thread.multi_repo) {
+    const primary = members.find(repo => repo.alias === thread.multi_repo.primary) || members[0];
+    if (primary.default_branch) thread.default_branch = primary.default_branch;
+    else delete thread.default_branch;
+  }
   await hub.save(thread);
+}
+
+function saveBaseChoice(thread, input) {
+  const choice = validateBaseChoice(thread, input);
+  if (Object.keys(choice).length) thread.base_choice = choice;
+  else delete thread.base_choice;
 }
 
 async function createThread(hub, input) {
@@ -149,7 +175,7 @@ async function createThread(hub, input) {
   }
   const thread = emptyThread({ ...input, project });
   if (snapshot) thread.multi_repo = snapshot;
-  if (input.base_choice != null) thread.base_choice = validateBaseChoice(thread, input.base_choice);
+  saveBaseChoice(thread, input.base_choice);
   thread.verification = input.verification || null;
   // `title` names a thread whose first message comes later (the New thread screen sends it
   // after uploading attachments, which need the thread's id first).
@@ -359,7 +385,7 @@ async function updateStub(hub, id, input) {
   const attachments = latest.attachments;
   const incomingText = input.context.trim();
   if (!incomingText && !attachments.length && !thread.saving_files) throw appError(400, 'a stub needs a message');
-  if (Object.hasOwn(input, 'base_choice')) thread.base_choice = validateBaseChoice(thread, input.base_choice);
+  if (Object.hasOwn(input, 'base_choice')) saveBaseChoice(thread, input.base_choice);
   thread.title = nextTitle;
   thread.context = joinStubContext(incomingText, attachments);
   thread.stub_attachments = attachments;
