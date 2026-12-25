@@ -2373,7 +2373,7 @@ class MachineService {
           || item.token !== input.token)) {
         throw Object.assign(new Error('required native launch identity mismatch'), { status: 409 });
       }
-      return { ...publicSession(item), ...(item.transport === 'native' && item.role === 'lead' && !item.assistant && !item.project_lead ? { round_capable: true } : {}) };
+      return publicSession(item);
     };
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
