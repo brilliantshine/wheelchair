@@ -423,6 +423,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T38 | Remediation 11: the two real gaps from verification attempt 11 | viewer/pages/thread.js; protocol/app lead.md, cards-lead.md; app-merged.spec.js | sub-lead | sub-lead | every Spec command | done |
 | T39 | Remediation 12: the three gaps from verification attempt 12 | viewer/app rounds.js, chat.js, documents.js, cards.js, follow-through-consent.js, threads.js, API.md; viewer/pages thread.js, assistant-popup.js; protocol/app lead.md, assistant.md, project-lead.md; docs/guide/pull-requests.md; their tests | sub-lead | sub-lead | every Spec command | done |
 | T40 | Remediation 13: the three gaps from verification attempt 13 | viewer/app rounds.js, round-start.js, follow-through-consent.js, cards.js; their tests | sub-lead | sub-lead | every Spec command | done |
+| T41 | Remediation 14: the two gaps from verification attempt 14 | viewer/app rounds.js, planning.js, views.js, remote-plan.js; viewer/test/app-slug.test.js; protocol/app/lead.md; README.md | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -586,3 +587,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: Verification attempt 13: both verifiers reported gaps, three after merging, all fixed in T40 (REMEDIATION-13.md). Two of them came from Remediation 12's own fixes.
 - 2026-12-25 — T40 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
 - 2026-12-25 — Choice: T40, follow-through-consent.js: the choice that began a round counts as part of the round it began, so a thread opened under it builds on that round.
+- 2026-12-25: Verification attempt 14: both verifiers reported gaps, two after merging, both fixed in T41 (REMEDIATION-14.md). A third report, a Files button missing from the desktop header, led to no change.
+- 2026-12-25 — T41 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
+- 2026-12-25 — Choice: T41, rounds.js: when a checkout holds a finished round's plan beside the current round's new one, the current round takes the new one. Before, it took neither.
