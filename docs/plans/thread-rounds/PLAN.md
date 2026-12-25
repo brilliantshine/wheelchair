@@ -396,8 +396,9 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T19 | Serve every round's documents and the round labels (S7) | viewer/app/routes.js (documents routes, listThreads), views.js, viewer/app/chat.js (publicThread), viewer/app/API.md and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-23 | `app-documents.test.js app-thread-list.test.js` | in_progress |
 | T20 | Machine route, fences, running git operations and two outcome fixes (tricky) | machine/service.js, machine/lib/thread-round.js and their tests | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-18 | thread-round, thread-branch and char-service-branches tests | in_progress |
 | T21 | Round start command, relay route, fences, startup and sweep recovery, leftover readers in sessions.js and hub.js (tricky) | routes.js, hub.js, sessions.js, threads.js (build mode), wc.js, thread-work.js, round-start.js `start` and their tests | Standard | | `app-round-start.test.js wc-cli.test.js` | pending |
-| T22 | The choice that authorizes a round: scope, consent, evidence, replay (tricky) | follow-through-consent.js, follow-through.js and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-21 | S5 consent command | in_progress |
+| T22 | The choice that authorizes a round: frozen scope and the start check (tricky) | follow-through-consent.js, follow-through.js and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-25 | S5 consent command | in_progress |
 | T23 | Merged-card request and saved-list presses: start, move, leave (C4) (tricky) | threads.js, round-start.js, cards.js and their tests | Standard | | S5 command | pending |
+| T24 | How a round decision completes, what the lead is told, and a finished round's broken Check (tricky) | follow-through-consent.js, follow-through.js and their tests | Standard | | S5 consent command | pending |
 
 ## Log
 
@@ -455,3 +456,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: T14's first worker (worker-19) stopped with no changes and no named error. The brief now names each edit and its test; effort medium to high. It also refuses writing a finished round's plan again, since a new round needs a new slug.
 - 2026-12-25 — T17 accepted (band: scout; no scout available, read by the sub-lead): 268 card, planning, package and rules tests pass on the thread branch. The sub-lead changed two things after the merge: a two-part Done from before lists were saved may still post its follow-up thread, and a list being started stays pinned.
 - 2026-12-25 — Choice: T17, cards.js: a saved list cannot be retracted. (Its report said "none" for choices; I listed 1.)
+- 2026-12-25: T22's first worker (worker-21) stopped with no changes and no named error; the brief was too broad. Split in two: T22 freezes the scope and checks a start, T24 (after it) covers evidence, the delivered instructions and a finished round's broken Check. T21 needs only T22. Effort medium to high, each edit named.
