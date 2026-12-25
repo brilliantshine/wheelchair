@@ -40,3 +40,15 @@ test('Decision Log trims long punctuation runs promptly', () => {
   parseAgreed(input, 'demo');
   assert.ok(Date.now() - start < 1000);
 });
+
+test('finished round mockup reads its frozen primary tip', async () => {
+  const t = require('./helpers/finished-round').finishedRound();
+  t.project = '/repo'; t.machine = 'remote'; t.slug = 'second';
+  let request;
+  const hub = { state: { machines: async () => ({}), resolveMachine: async (_registry, name) => name }, client: { call: async (_machine, _route, _method, input) => { request = input; return { content: 'old round' }; } } };
+  const result = await require('../app/mockup-files').resolveMember(hub, t, 'mockup');
+  assert.equal(result.content, 'old round');
+  assert.equal(request.slug, 'first');
+  assert.equal(request.source, 'commit');
+  assert.equal(request.commit, t.rounds[0].tips.primary);
+});

@@ -90,7 +90,7 @@ async function resolveCard(hub, thread, card, { exact = false } = {}) {
   const repo = primaryRepo(thread);
   const round = rounds.forSlug(thread, card.plan);
   const historical = round && round.n !== rounds.number(thread);
-  const commit = historical ? round.tips?.[repo.alias] : thread.checkout_sha;
+  const commit = historical ? round.tips?.[repo.alias || 'primary'] : thread.checkout_sha;
   const source = historical ? 'commit' : thread.archived ? 'branch' : repo.worktree ? 'worktree' : 'commit';
   const object = `docs/plans/${card.plan}/${dir}/${name}.html`;
   let content;
