@@ -10,7 +10,10 @@ async function renameThreadBranch(service, input, { command, commandAsync, limit
       || (input.multi_repo !== undefined && (!input.multi_repo || typeof input.multi_repo !== 'object' || Array.isArray(input.multi_repo)))) {
     throw Object.assign(new Error('invalid branch rename request'), { status: 400 });
   }
-  return { result: 'later', reason: 'rename not yet available' };
+  return service.withThreadLock(input.thread_id, async () => {
+    if (Date.now() >= deadline) return { result: 'later', reason: 'request expired' };
+    return { result: 'later', reason: 'rename not yet available' };
+  });
 }
 
 module.exports = { renameThreadBranch };
