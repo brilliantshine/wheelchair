@@ -1,6 +1,6 @@
 ---
 slug: unity-editor-reuse
-status: ready-for-review
+status: approved
 created: 2026-12-24
 ---
 
@@ -29,8 +29,26 @@ created: 2026-12-24
 | 11 | Prefer connected tests and wait through normal startup | Existing stop-all instructions and five-minute warnings undermine reuse. | review-round-1 |
 | 12 | Delegate restricted editor operations to the authorized starter for the specific worker copy | Keep the existing sandbox boundary. | review-round-2 |
 | 13 | Use current copy for required batch tests and centralize editor rules | Avoid duplicate imports and conflicting prompts. | review-round-2 |
+| 14 | Restrict handoff to workers, bound waits and check batch permission before quit | Verifiers cannot message starters and blocked tests should leave Unity open. | review-round-3 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[Check the exact project copy] --> B{Editor state}
+  B -->|Absent and authorized| C[Launch once]
+  C --> D[Wait for connection]
+  B -->|Starting| D
+  B -->|Connected| E[Verify copy and reuse]
+  D -->|Connected| E
+  D -->|Still disconnected at ten minutes| F[Ask for help or report blocked]
+  E -->|Session ends on reusable copy| G[Leave open]
+  G --> A
+  E -->|Worker merge or retirement| H[Request normal quit for owned editor]
+  H -->|Still open| I[Pause and preserve files]
+  H -->|Exit confirmed| J[Sync persistent changes and check before proceeding]
+```
+
 
 ### Owners
 
@@ -44,11 +62,11 @@ For Unity-enabled WSL copies expose wc.js win editor with status-only --status a
 
 When absent, launch the project version once using the existing Windows launcher with the exact copy path. Persist launch intent before spawning and reconcile interrupted starts before retry. Return starting, open, absent or blocked with actionable reason and copy path. Route existing direct interactive Unity starts for this copy through the same guard. Preserve batch jobs and unrelated apps.
 
-Tell agents to check first, wait for a starting editor, list connected editors, select and verify the exact copy before other Unity calls. Poll with backoff. At ten minutes report elapsed time and current state, keep waiting without assuming failure or relaunching. Keep Unity open between tasks.
+Tell agents to check first, wait for a starting editor, list connected editors, select and verify the exact copy before other Unity calls. Poll with backoff. If still disconnected at ten minutes, workers ask their starter for help and pause. Verifiers return COULD NOT TRY with the observed state. Other roles report the delay and stop polling. Never relaunch on timeout. Keep Unity open between tasks.
 
-Put shared rules in win-prompt.js. Replace the blanket stop-all and initial launch instructions in worker.md and verifier.md with a Unity exception referring to the injected instructions and role-specific handoff. Prefer connected tests when supported. For mandatory batch-only tests coordinate normal quit on the current copy and wait for confirmed exit before running the batch.
+Inject shared rules from win-prompt.js for WSL Unity projects detected by ProjectSettings/ProjectVersion.txt or loaded Unity tool. Only require MCP selection when that tool is loaded. Replace the blanket stop-all and initial launch instructions in worker.md and verifier.md with a Unity exception referring to the injected instructions and role-specific handoff. Prefer connected tests when supported. Before requesting quit for batch, check execution permission. Restricted agents report the blocked test and leave Unity open. For authorized mandatory batch-only tests coordinate normal quit on the current copy and wait for confirmed exit before running the batch.
 
-Sandboxed agents use status first. For launch or normal quit send their starter the session name and reason. Add wc.js win editor --for-worker <session> for launch or --close only. The service requires an unsandboxed authorized starter, derives the direct worker from the authenticated caller’s live children in this thread, resolves its registered copy server-side and rejects arbitrary paths, stale or unrelated sessions. Apply the same copy guard. A restricted worker preparing an open editor gets needs-owner-close without controlling the editor. After the starter reports exit the worker retries --prepare-merge itself, including sync and dirty checks. If the starter lacks permission or Unity remains open, block and surface the reason. Never delegate preparation or grant new sandbox controls.
+Sandboxed verifiers report COULD NOT TRY with the reason if launch or control is needed. Only sandboxed workers use this handoff after status checks. For launch or normal quit send their starter the session name and reason. Add wc.js win editor --for-worker <session> for launch or --close only. The service requires an unsandboxed authorized starter, derives the direct worker from the authenticated caller’s live children in this thread, resolves its registered copy server-side and rejects arbitrary paths, stale or unrelated sessions. Apply the same copy guard. A restricted worker preparing an open editor gets needs-owner-close without controlling the editor. After the starter reports exit the worker retries --prepare-merge itself, including sync and dirty checks. If the starter lacks permission or Unity remains open, block and surface the reason. Never delegate preparation or grant new sandbox controls.
 
 Update docs/guide Windows apps page and README index. Check rendered instructions together for consistent launch and stop rules.
 
@@ -64,7 +82,7 @@ Before a worker reports completion for a separate copy, run the same quit gate a
 
 ### Validation
 
-Extend machine/test/win-launch.test.js for startup guidance and sandbox behavior, win-args.test.js for flags, win-service.test.js for concurrent launch, different copies, session stop, restart, save prompts, external editors, failed scans and sync ordering. Exercise worker merge refusal and retry at the existing machine Git test boundary. Test restricted preparation, starter close and worker retry plus cross-thread, unrelated and sandboxed starter refusal. Check a ten-minute status update without relaunch. Race direct interactive win start against win editor through the bridge and assert one launch plus unchanged batch behavior. Exercise archive and temporary cleanup through service entry points with a blocked save dialog, both directories retained, retry after exit and final saved persistent contents reconciled before deletion. Extend viewer/test/wc-win.test.js for CLI forwarding. Run targeted commands from repository root.
+Extend machine/test/win-launch.test.js for startup guidance and sandbox behavior, win-args.test.js for flags, win-service.test.js for concurrent launch, different copies, session stop, restart, save prompts, external editors, failed scans and sync ordering. Exercise worker merge refusal and retry at the existing machine Git test boundary. Test role-specific timeout, missing MCP tool, and blocked batch without quit. Test restricted preparation, starter close and worker retry plus cross-thread, unrelated and sandboxed starter refusal. Check a ten-minute status update without relaunch. Race direct interactive win start against win editor through the bridge and assert one launch plus unchanged batch behavior. Exercise archive and temporary cleanup through service entry points with a blocked save dialog, both directories retained, retry after exit and final saved persistent contents reconciled before deletion. Extend viewer/test/wc-win.test.js for CLI forwarding. Run targeted commands from repository root.
 
 ```sh
 node --test machine/test/win-launch.test.js machine/test/win-args.test.js machine/test/win-service.test.js
@@ -119,9 +137,16 @@ On a disposable Windows Unity project check slow startup, two sessions sharing o
 ### Round 3 — 2026-12-24
 
 **Input:** unity-editor-reuse v3
-**State:** reserved
+**Outcome:** clean
 **Changed since Round 2:** Against 81e1a562d review restricted starter handoff and retry, shared instructions, batch, startup status, guide and associated tests only.
 **Lanes:** intent and mechanics
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| mechanics | minor | Blocked batch closes editor | upheld | Check permission first |
+| intent | minor | Verifier cannot delegate | upheld | Worker-only handoff and verifier blocked report |
+| intent | minor | Unlimited wait | upheld | Stop polling at ten minutes and report |
+| intent | minor | Missing prompt without loaded tool | upheld | Detect Unity project independently |
 
 ## Prior Work
 
