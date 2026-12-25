@@ -15,6 +15,10 @@ function fake(options = {}) {
     repo, timeoutMs: 30000,
     clock: { now: () => time, sleep: async ms => { time += ms; } },
     win: async (...args) => {
+      if (args[1] === '--prepare-merge') {
+        if (open) { open = false; return { state: 'blocked', reason: 'editor exiting' }; }
+        return options.committed ? { state: 'ready', head: deps.head(), branch: deps.worker.branch } : { state: 'dirty', paths: deps.changedPaths() };
+      }
       if (args[0] === 'sync') { fs.writeFileSync(path.join(repo, 'Assets', 'Live.unity'), saved); return { to_windows: [], to_linux: [], conflicts: [], unresolved: [], skipped: [] }; }
       if (args[1] === '--close') {
         if (++closes <= options.blocked) return { state: 'blocked', reason: 'Unity refused the quit request; close the editor or resolve its window and retry.' };
@@ -23,12 +27,32 @@ function fake(options = {}) {
       if (args[1] === '--status') return { state: open ? 'open' : 'absent', owned: true, pid: open ? 42 : undefined };
       open = true; calls++; return { state: calls === 1 ? 'starting' : 'open', owned: true, pid: 42 };
     },
+    worker: { name: 'worker', worktree: path.join(repo, 'worker'), branch: 'fixture-worker' },
+    head: () => 'a'.repeat(40),
+    changedPaths: () => ['Assets/Live.unity', 'Assets/Live.unity.meta'],
+    workerGit: async (...args) => {
+      assert.equal(args[0], 'commit');
+      assert.match(args[2], /Live.unity/);
+      options.committed = true;
+      return { ok: true };
+    },
+    parentGit: async (op, arg) => {
+      if (op === 'merge') {
+        if (!options.committed) throw new Error('Send this back to the worker');
+        fs.writeFileSync(path.join(repo, 'Assets', 'Live.unity'), saved);
+      } else {
+        assert.equal(op, 'worktree-remove');
+        assert.equal(arg, 'worker');
+        fs.rmdirSync(deps.copy);
+      }
+      return { ok: true };
+    },
     secondSession: async () => ({ name: 'worker' }),
     restart: async () => { assert.ok(open); },
     lead: 'lead',
-    stopSession: async name => { assert.equal(name, 'lead'); },
+    stopSession: async name => { assert.ok(['lead', 'worker'].includes(name)); },
     otherWin: (...args) => deps.win(...args),
-    copy: repo, thread: 'fixture',
+    copy: path.join(repo, 'copy'), thread: 'fixture',
     requests: () => closes,
     api: async route => {
       assert.equal(route, '/v1/archive');
@@ -50,6 +74,7 @@ function fake(options = {}) {
     },
     seedLibrary: () => { seeded = true; },
   };
+  fs.mkdirSync(deps.copy);
   return { deps, seeded: () => seeded, calls: () => calls };
 }
 test('slow startup uses one editor and seeds after exit', async () => {
@@ -116,4 +141,8 @@ test('cancel keeps the modified scene in the same editor', async () => {
   const f = fake();
   assert.equal(await run('cancel', f.deps), 0);
   assert.equal(f.calls(), 3);
+});
+
+test('worker exit, dirty refusal, commit, preparation, merge and removal', async () => {
+  assert.equal(await run('worker-merge', fake().deps), 0);
 });

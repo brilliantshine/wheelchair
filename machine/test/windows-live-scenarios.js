@@ -206,6 +206,50 @@ async function cancel(deps, ctx) {
   check(!(await sceneCommand(deps, ctx, identity, 'save')).dirty, 'scene saved after cancel');
   await closeEditor(deps, ctx, identity);
 }
+async function prepare(deps, ctx, identity) {
+  const start = deps.clock.now();
+  let result;
+  do {
+    result = await deps.win('editor', '--prepare-merge');
+    ctx.log(`prepare: ${JSON.stringify(result)}`);
+    if (result.state !== 'blocked') break;
+    if (deps.clock.now() - start >= 90000) {
+      if ((await deps.discover()).editor) await deps.prompt(identity);
+      throw new Error(result.reason);
+    }
+    await ctx.sleep(2000, 'worker exit');
+  } while (true);
+  const found = await deps.discover();
+  check(!found.editor && !found.ambiguous && !found.batch.length, 'worker editor exited', found);
+  ctx.log(`worker absent after ${(deps.clock.now() - start) / 1000}s`);
+  return result;
+}
+async function workerMerge(deps, ctx) {
+  const { worker, parentGit, workerGit } = deps;
+  const identity = await openEditor(deps, ctx);
+  const marker = `WorkerLive-${identity.pid}`;
+  await sceneCommand(deps, ctx, identity, 'open');
+  check((await sceneCommand(deps, ctx, identity, 'edit', marker)).dirty, 'worker edit');
+  check(!(await sceneCommand(deps, ctx, identity, 'save')).dirty, 'worker save');
+  const dirty = await prepare(deps, ctx, identity);
+  check(dirty.state === 'dirty' && dirty.paths.includes('Assets/Live.unity'), 'scene requires commit', dirty);
+  let refusal;
+  try { await parentGit('merge', worker.branch); } catch (error) { refusal = error.message; }
+  check(/send this back to the worker/i.test(refusal), 'merge refused until prepared', refusal);
+  ctx.log(refusal);
+  const paths = deps.changedPaths(worker.worktree);
+  const commit = await workerGit('commit', '--paths', paths.join(','), '--message', 'Save live worker scene');
+  check(commit.ok, 'worker commit', commit);
+  const ready = await prepare(deps, ctx, identity);
+  check(ready.state === 'ready' && ready.branch === worker.branch && ready.head === deps.head(), 'receipt matches worker HEAD', ready);
+  check((await parentGit('merge', '--no-edit', ready.branch)).ok, 'worker merged');
+  check(fs.readFileSync(path.join(deps.repo, 'Assets/Live.unity'), 'utf8').includes(marker), 'target contains saved worker object');
+  ctx.log(`merged ${ready.head} with ${marker}`);
+  await deps.stopSession(worker.name);
+  const removal = await parentGit('worktree-remove', worker.name);
+  check(removal.ok && !fs.existsSync(worker.worktree) && !fs.existsSync(deps.copy), 'worker checkout and copy removed', removal);
+  ctx.log('worker checkout and copy gone');
+}
 async function run(name, deps) {
   const ctx = context(deps);
   try {
@@ -215,7 +259,8 @@ async function run(name, deps) {
     else if (name === 'restart') await restart(deps, ctx);
     else if (name === 'dirty-quit') await dirtyQuit(deps, ctx);
     else if (name === 'cancel') await cancel(deps, ctx);
-    else throw new NotCovered('not built yet');
+    else if (name === 'worker-merge') await workerMerge(deps, ctx);
+    else throw new Error(`unknown scenario ${name}`);
     return 0;
   } catch (error) {
     if (error instanceof NotCovered) { ctx.log(`not covered - ${name}: ${error.message}`); return 77; }

@@ -122,6 +122,7 @@ async function client(kind, args, timeout = 660000, sessionToken = token) {
     });
   });
 }
+let cleanupWin;
 const win = (...args) => client('win', args);
 async function commit(paths, message) {
   const result = await client('git', ['commit', '--paths', paths.join(','), '--message', message]);
@@ -245,8 +246,9 @@ async function waitExit(app, timeout = 1200000) {
 async function cleanup() {
   const keep = process.env.WHEELCHAIR_LIVE_KEEP === '1';
   deadline = null;
+  const win = cleanupWin || ((...args) => client('win', args));
   let safeToRemove = true, found;
-  if (env) {
+  if (env && (!copy || fs.existsSync(copy))) {
     try { await win('stop'); } catch (e) { console.error(`stop: ${e.message}`); safeToRemove = false; }
   }
   if (copyWindows) {
@@ -319,6 +321,7 @@ async function main() {
   const secondToken = crypto.randomUUID();
   async function secondSession(extra = { worktree: repo }) {
     const other = await api('/v1/sessions', { role: 'worker', cli: 'claude', thread_id: thread, token: secondToken, ...extra });
+    if (selected[0] === 'shared') cleanupWin = otherWin;
     fs.appendFileSync(sessions, `${other.name}\n`);
     return other;
   }
@@ -328,7 +331,8 @@ async function main() {
     fs.writeFileSync(sessions, live.join('\n') + '\n');
   }
   const otherWin = (...args) => client('win', args, timeoutMs, secondToken);
-  const session = await api('/v1/sessions', { role: 'lead', cli: 'claude', thread_id: thread, token, worktree: repo });
+  const merging = selected[0] === 'worker-merge';
+  const session = await api('/v1/sessions', { role: merging ? 'sub-lead' : 'lead', cli: 'claude', thread_id: thread, token, worktree: repo });
   fs.writeFileSync(sessions, `${session.name}\n`);
   fs.writeFileSync(path.join(repo, 'linux.txt'), 'base linux\n'); fs.writeFileSync(path.join(repo, 'windows.txt'), 'base windows\n');
   await commit(['linux.txt', 'windows.txt'], 'base');
@@ -359,12 +363,25 @@ async function main() {
     const editor = apps.find(app => app.kind === 'editor' && app.pid === pid);
     return editor.events.filter(event => event.type === 'quit-request').length;
   }
-  const info = await win('info'); expect(info.ok && info.ready, 'info reports ready', info); copy = info.copy_linux; copyWindows = info.copy_windows;
+  let worker;
+  if (merging) {
+    const origin = path.join(dir, 'origin.git');
+    command('git', ['clone', '--bare', repo, origin]);
+    command('git', ['-C', repo, 'remote', 'add', 'origin', origin]);
+    worker = await secondSession({ project_dir: repo, base: 'HEAD', started_by: session.name });
+    expect(worker.created_worktree && worker.worktree !== repo && worker.branch, 'service created separate worker checkout', worker.name);
+  }
+  const activeWin = merging ? otherWin : win;
+  cleanupWin = activeWin;
+  const info = await activeWin('info'); expect(info.ok && info.ready, 'info reports ready', info); copy = info.copy_linux; copyWindows = info.copy_windows;
   if (selected[0] !== 'classic') {
-    const sync = await win('sync');
+    const sync = await activeWin('sync');
     expect(!sync.conflicts.length && !sync.unresolved.length, 'fixture sync is clean', sync);
     if (selected[0] !== 'slow-startup') useLibrary();
-    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, restart, requests, thread, copy, timeoutMs: Math.max(1, deadline - Date.now()) });
+    const parentGit = (...args) => client('git', args);
+    const workerGit = (...args) => client('git', args, timeoutMs, secondToken);
+    const head = () => command('git', ['-C', worker.worktree, 'rev-parse', 'HEAD']);
+    return await scenarios.run(selected[0], { win: activeWin, worker, workerGit, parentGit, head, changedPaths, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, restart, requests, thread, copy, timeoutMs: Math.max(1, deadline - Date.now()) });
   }
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');
   expect(fs.readFileSync(path.join(copy, 'linux.txt'), 'utf8') === 'linux edit\n' && fs.readFileSync(path.join(repo, 'windows.txt'), 'utf8') === 'windows edit\n', 'sync round trip');
@@ -410,7 +427,7 @@ async function main() {
     process.exit(code);
   }
   if (!process.env.WHEELCHAIR_UNITY && selected[0] !== 'classic') { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
-  if (!['classic', 'slow-startup', 'clean-quit', 'shared', 'restart', 'dirty-quit', 'cancel'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
+
   let code = 1;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
   deadline = Date.now() + timeoutMs;
