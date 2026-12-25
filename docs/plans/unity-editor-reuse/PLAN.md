@@ -161,8 +161,7 @@ None. Nothing in the Spec exists at the approved commit.
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-10 | win-service, archive, planning and cleanup tests | done |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-12 | win-service, service and native integration tests | done |
 | T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
-| T6 | Live check foundation, slow startup and clean quit on a disposable project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-15 | windows-live.sh run by the sub-lead | in_progress |
-| T7 | Remaining live scenarios: shared, restart, dirty quit, cancel, worker merge | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard | | windows-live.sh run by the sub-lead | pending |
+| T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | heavy, gpt-6.2-sol | wc-4837bb2a19bd-worker-16 | windows-live.sh run by the sub-lead | in_progress |
 
 ## Log
 
@@ -212,3 +211,5 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — Choice: T4, win.js: a sandboxed worker whose copy is open in an outside editor is sent to its starter.
 - 2026-12-24 — T6 attempt 1 (99a4e9c94) sent back: safer cleanup only, none of the seven scenarios built, reported as incomplete. The brief left too much design open; it is now settled step by step. Escalated one step, medium to high effort, same model.
 - 2026-12-24 — T6 attempt 2 (5e46d5933) sent back: again no scenario code, only a report. Two workers stopping the same way means the task was too big, so it is split: T6 keeps the foundation and two scenarios, T7 has the other five. Escalated one step, high to xhigh effort, same model.
+- 2026-12-24 — T6 attempt 3 (edb44c150) works on real Unity 6000.5.0f1 after a one-line fix in a scratch copy: slow startup 18.7 s with one editor throughout, clean save and quit 3.4 s, saved object in the checkout. A probe confirmed that a dirty scene shows Unity's save prompt, that the editor and files are kept, and that cancelling leaves it usable. My probe's editor was closed normally.
+- 2026-12-24 — T6 attempt 3 sent back: the scout and the live run found that the script cannot recognise or cancel the prompt, plus nine smaller faults and one regression. T7 (never started) is folded back into T6. Escalated one step: standard tier's effort is used up, so heavy tier.
