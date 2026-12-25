@@ -518,7 +518,7 @@ class Hub {
       const thread = await this.state.thread(payload.thread_id);
       const session = this.session(thread, payload.session);
       if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
-      if (thread.cards.some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
+      if (require('./rounds.js').currentCards(thread).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
       if (!special(thread)) {
         const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
         const checked = validate('done', input, session.role, { machine: true });
