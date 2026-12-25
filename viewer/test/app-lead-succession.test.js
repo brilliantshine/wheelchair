@@ -1428,3 +1428,37 @@ test('an uncertain automatic restart after exit posts the ended card and a confi
   assert.equal(saved._gated_restart.from, leadName);
   assert.ok(saved._gated_restart.phase);
 });
+
+test('finished switch with an uncertain rename reports its exited lead before manual restart settles it', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  await finishPromotion(f, op);
+  await f.complete(op.candidate);
+  const target = 'wc/readable/t1';
+  await f.change(thread => {
+    thread.branch_unnamed = true;
+    thread.branch_wanted = target;
+    thread.branch_unsure = true;
+  });
+  let attempts = 0;
+  const original = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+    ? (!attempts++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+  f.machine.sessions.get(op.candidate).running = false;
+  let saved = await until(async () => {
+    await f.hub.pollDead();
+    const current = await f.saved();
+    return !inSession(current, op.candidate).live && current;
+  });
+  assert.equal(saved._succession.recovery_required, undefined);
+  assert.equal(saved._gated_restart, undefined);
+  assert.equal(inSession(saved, op.candidate).live, false);
+  assert.equal(saved.cards.filter(card => card.reason === 'sessions_ended').length, 1);
+  await f.hub.restartLead('t1');
+  saved = await f.saved();
+  assert.equal(saved.branch, target);
+  assert.equal(saved._gated_restart.from, op.candidate);
+  assert.ok(saved._gated_restart.phase);
+  await until(() => f.starts.length >= 2);
+  assert.equal(f.starts[1].branch, target);
+});

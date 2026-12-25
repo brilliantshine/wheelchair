@@ -661,6 +661,7 @@ async function confirmPromotedExit(hub, thread, lead) {
 
 async function recordPromotedExit(hub, thread, lead) {
   if (lead.name !== thread.active_lead || lead.init_gate?.stop_decision) return false;
+  if (!gateClosed(lead) && !await require('./branch-name.js').settleForAutomatic(hub, thread)) return false;
   const op = promotedAttempt(thread, lead.restart_attempt);
   recoverInitialization(lead, 'initialization pane exited');
   if (lead.name === op?.candidate) {
