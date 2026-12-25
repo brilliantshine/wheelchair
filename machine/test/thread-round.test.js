@@ -269,3 +269,12 @@ test('release is safe to repeat after session persistence fails', async () => {
   assert.equal(pending({ stateDir: f.service.stateDir }, id), true);
   assert.equal((await f.start()).outcome, 'finished'); assert.equal(attempts, 2);
 });
+
+test('an unenrolled project still releases its existing assignment', async () => {
+  const f = fixture(); const file = assignment(f, {});
+  f.service.options.nativePilotProject = null; delete f.service.sessions.lead.native_project;
+  assert.equal((await f.start()).outcome, 'finished');
+  assert.equal(fs.existsSync(file), false);
+  const released = JSON.parse(fs.readFileSync(file.replace('.json', '.round-1.json'), 'utf8'));
+  assert.equal(released.slug, 'old-plan'); assert.equal(released.operation, 'op');
+});
