@@ -27,6 +27,8 @@ created: 2026-12-24
 | 9 | Use process checks independently of MCP | MAP's unchecked provider timing, server internals and package behavior are unnecessary for launch decisions. Limit feature to WSL Windows copies. Live Windows behavior needs a build check. | defaulted |
 | 10 | Use one worker preparation receipt checked at merge | Avoid an extra sub-lead preparation operation. | review-round-1 |
 | 11 | Prefer connected tests and wait through normal startup | Existing stop-all instructions and five-minute warnings undermine reuse. | review-round-1 |
+| 12 | Delegate restricted editor operations to the authorized starter for the specific worker copy | Keep the existing sandbox boundary. | review-round-2 |
+| 13 | Use current copy for required batch tests and centralize editor rules | Avoid duplicate imports and conflicting prompts. | review-round-2 |
 
 ## Spec
 
@@ -42,13 +44,17 @@ For Unity-enabled WSL copies expose wc.js win editor with status-only --status a
 
 When absent, launch the project version once using the existing Windows launcher with the exact copy path. Persist launch intent before spawning and reconcile interrupted starts before retry. Return starting, open, absent or blocked with actionable reason and copy path. Route existing direct interactive Unity starts for this copy through the same guard. Preserve batch jobs and unrelated apps.
 
-Tell agents to check first, wait for a starting editor, list connected editors, select and verify the exact copy before other Unity calls. Poll with backoff while startup progresses. After ten minutes without progress report the last observed state and allow rechecking without relaunching. Sandboxed agents ask their starter for a launch if absent. Keep Unity open between tasks.
+Tell agents to check first, wait for a starting editor, list connected editors, select and verify the exact copy before other Unity calls. Poll with backoff. At ten minutes report elapsed time and current state, keep waiting without assuming failure or relaunching. Keep Unity open between tasks.
 
-Rewrite the blanket stop-all and first-launch instructions in both worker.md and verifier.md. Prefer tests through the verified connected editor when supported. For required batch-only checks prefer a disposable isolated copy. If the same copy is required, coordinate with other users of the copy, request normal quit and wait for exit before batch work. Update docs/guide Windows apps page and README index. Check rendered instructions together for consistent launch and stop rules.
+Put shared rules in win-prompt.js. Replace the blanket stop-all and initial launch instructions in worker.md and verifier.md with a Unity exception referring to the injected instructions and role-specific handoff. Prefer connected tests when supported. For mandatory batch-only tests coordinate normal quit on the current copy and wait for confirmed exit before running the batch.
+
+Sandboxed agents use status first. For launch or normal quit send their starter the session name and reason. Add wc.js win editor --for-worker <session> for launch or --close only. The service requires an unsandboxed authorized starter, derives the direct worker from the authenticated caller’s live children in this thread, resolves its registered copy server-side and rejects arbitrary paths, stale or unrelated sessions. Apply the same copy guard. A restricted worker preparing an open editor gets needs-owner-close without controlling the editor. After the starter reports exit the worker retries --prepare-merge itself, including sync and dirty checks. If the starter lacks permission or Unity remains open, block and surface the reason. Never delegate preparation or grant new sandbox controls.
+
+Update docs/guide Windows apps page and README index. Check rendered instructions together for consistent launch and stop rules.
 
 ### Lifetime and cleanup
 
-For reusable copies exempt only verified copy-owned editors from session termination, dead-pane sweeps, restart kills and wrapper kill-on-close. Recheck identity after service restart. Scope status, windows and screenshots to this copy and apply normal quit to explicit editor stop. Keep ordinary app isolation. Record launch, reuse, quit request, observed exit and reason separately. Document in the guide that previously session stop, dead-pane cleanup, orphan sweep and startup recovery could kill tracked editors. Stop returned requested IDs before observed close, external launches were untracked and the earlier incidents lack correlated exit evidence.
+For reusable copies exempt only verified copy-owned editors from session termination, dead-pane sweeps, restart kills and wrapper kill-on-close. Recheck identity after service restart. Scope status, windows and screenshots to this copy and apply normal quit to explicit editor stop. Keep ordinary app isolation. Record launch, reuse, quit request, observed exit and reason separately. Explain in the guide that reusable editors survive session end and receive a normal quit request before worker merge or copy retirement. Historical context for this plan only: previously session stop, dead-pane cleanup, orphan sweep and startup recovery could kill tracked editors. Stop returned requested IDs before observed close, external launches were untracked and the earlier incidents lack correlated exit evidence.
 
 Move all retirement checks ahead of destructive worktree operations in machine/service.js, including callers currently notifying the bridge after deletion. Before archive, temporary planning or verification cleanup, and worktree removal, block new launches and ask only the matching owned editor to quit normally via CloseMainWindow. Wait for editor PID and creation time to disappear independently of helpers. On save prompt, external editor, missing window, timeout or uncertainty preserve the copy and checkout, report why and allow retry without repeated prompts. Never force quit. After exit perform existing final sync for persistent copies before deleting either side. Preserve conflict handling and block on failure. Retain disposable copy isolation.
 
@@ -58,7 +64,7 @@ Before a worker reports completion for a separate copy, run the same quit gate a
 
 ### Validation
 
-Extend machine/test/win-launch.test.js for startup guidance and sandbox behavior, win-args.test.js for flags, win-service.test.js for concurrent launch, different copies, session stop, restart, save prompts, external editors, failed scans and sync ordering. Exercise worker merge refusal and retry at the existing machine Git test boundary. Race direct interactive win start against win editor through the bridge and assert one launch plus unchanged batch behavior. Exercise archive and temporary cleanup through service entry points with a blocked save dialog, both directories retained, retry after exit and final saved persistent contents reconciled before deletion. Extend viewer/test/wc-win.test.js for CLI forwarding. Run targeted commands from repository root.
+Extend machine/test/win-launch.test.js for startup guidance and sandbox behavior, win-args.test.js for flags, win-service.test.js for concurrent launch, different copies, session stop, restart, save prompts, external editors, failed scans and sync ordering. Exercise worker merge refusal and retry at the existing machine Git test boundary. Test restricted preparation, starter close and worker retry plus cross-thread, unrelated and sandboxed starter refusal. Check a ten-minute status update without relaunch. Race direct interactive win start against win editor through the bridge and assert one launch plus unchanged batch behavior. Exercise archive and temporary cleanup through service entry points with a blocked save dialog, both directories retained, retry after exit and final saved persistent contents reconciled before deletion. Extend viewer/test/wc-win.test.js for CLI forwarding. Run targeted commands from repository root.
 
 ```sh
 node --test machine/test/win-launch.test.js machine/test/win-args.test.js machine/test/win-service.test.js
@@ -98,8 +104,23 @@ On a disposable Windows Unity project check slow startup, two sessions sharing o
 ### Round 2 — 2026-12-24
 
 **Input:** unity-editor-reuse v2
-**State:** reserved
+**Outcome:** unclean
 **Changed since Round 1:** Against 159dbd4ff, review startup wait and batch guidance, cleanup order and history, worker preparation and merge checks, guide and validation changes only.
+**Lanes:** intent and mechanics
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| mechanics | major | Restricted worker cannot quit | upheld | Exact-copy starter request and worker retry |
+| intent | minor | Unspecified disposable checkout | upheld | Run required batch on current copy after quit |
+| intent | minor | Undefined progress | upheld | Elapsed update only |
+| intent | minor | History in guide | upheld | Keep old behavior in plan |
+| intent | minor | Repeated role instructions | upheld | One injected rule with role exceptions |
+
+### Round 3 — 2026-12-24
+
+**Input:** unity-editor-reuse v3
+**State:** reserved
+**Changed since Round 2:** Against 81e1a562d review restricted starter handoff and retry, shared instructions, batch, startup status, guide and associated tests only.
 **Lanes:** intent and mechanics
 
 ## Prior Work
