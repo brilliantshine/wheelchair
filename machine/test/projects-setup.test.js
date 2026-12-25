@@ -607,6 +607,8 @@ test('create branches from default and selected source and reports refusals', as
   assert.match(rule.reason, /rule-denied/);
   await fs.writeFile(path.join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho permission denied >&2\nexit 1\n', { mode: 0o755 });
   assert.equal((await create(repo, { name: 'no-rights' })).code, 'no_push');
+  await fs.writeFile(path.join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho "ERROR: Permission to owner/repo.git denied to someone." >&2\nexit 1\n', { mode: 0o755 });
+  assert.equal((await create(repo, { name: 'ssh-denied' })).code, 'no_push');
   git('-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'absent.git'));
   assert.equal((await create(repo, { name: 'offline' })).code, 'unreachable');
 });

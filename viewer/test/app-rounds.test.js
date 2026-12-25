@@ -115,3 +115,24 @@ test('pending round fences helper starts and run requests before mutation', asyn
   for (const kind of ['command', 'sudo']) await open(() => acceptCard(hub, { thread_id: thread.id, session: 'lead', kind }));
   assert.notEqual(exportReason(hub, thread), 'a new round is starting');
 });
+
+
+test('round bases freeze per member and preserve old rounds', () => {
+  const thread = { default_branch: 'main', multi_repo: { repos: [{ alias: 'one', default_branch: 'dev' }, { alias: 'two', default_branch: 'main' }] }, rounds: [{ n: 1 }, { n: 2, bases: { one: 'old', two: 'old' } }] };
+  const bases = { one: 'dev', two: 'main' };
+  assert.deepEqual(rounds.freeze(thread, { title: 'Finished' }).bases, bases);
+  assert.deepEqual(rounds.basesOf(thread, thread.rounds[0]), bases);
+  rounds.keepBases(thread);
+  assert.deepEqual(thread.rounds[0].bases, bases);
+  assert.deepEqual(thread.rounds[1].bases, { one: 'old', two: 'old' });
+  assert.deepEqual(rounds.basesOf({ default_branch: 'main' }, {}), { primary: 'main' });
+});
+
+
+test('parseBases validates single and multi-repository branch choices', () => {
+  const { parseBases } = require('../app/threads.js');
+  const members = [{ alias: 'one' }, { alias: 'two' }];
+  assert.deepEqual(parseBases({}, ['dev']), { primary: 'dev' });
+  assert.deepEqual(parseBases(members, ['one:dev', 'two:main']), { one: 'dev', two: 'main' });
+  for (const input of [['missing:dev'], ['dev'], ['one:wc/hidden'], ['one:dev', 'one:main']]) assert.throws(() => parseBases(members, input), { status: 400 });
+});

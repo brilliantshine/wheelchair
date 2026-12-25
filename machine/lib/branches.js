@@ -1,5 +1,5 @@
 'use strict';
-const { execFile } = require('node:child_process');
+const { execFile, spawnSync } = require('node:child_process');
 const { promisify } = require('node:util');
 const exec = promisify(execFile);
 
@@ -10,6 +10,12 @@ function hiddenPrefix(name) {
   return old ? old[0] : null;
 }
 
+function nameProblem(name) {
+  if (typeof name !== 'string' || !name || name.startsWith('-') || spawnSync('git', ['check-ref-format', '--branch', name], { stdio: 'ignore' }).status !== 0) return { code: 'invalid', message: "That isn't a valid branch name." };
+  const hidden = hiddenPrefix(name);
+  return hidden ? { code: 'hidden', message: `Names starting with ${hidden} are used by threads. Pick another.` } : null;
+}
+
 async function list(repo) {
   const { stdout } = await exec('git', ['-C', repo, 'ls-remote', '--symref', 'origin', 'HEAD', 'refs/heads/*'], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 60000 });
   const defaultBranch = /^ref: refs\/heads\/(.+)\s+HEAD$/m.exec(stdout)?.[1];
@@ -17,7 +23,6 @@ async function list(repo) {
   const branches = stdout.split('\n').map(line => /^[0-9a-f]+\s+refs\/heads\/(.+)$/.exec(line)?.[1]).filter(name => name && !hiddenPrefix(name));
   return { default: defaultBranch, branches };
 }
-module.exports = { hiddenPrefix, list };
 
 function missingMessage(base, alias) {
   return `${alias ? `${alias}: ` : ''}${base} no longer exists on GitHub. Pick another branch or create it again.`;
@@ -36,16 +41,12 @@ async function fetchBase(repo, base) {
     return { ok: false, code: 'unreachable', message: "Couldn't reach GitHub." };
   }
 }
-module.exports.fetchBase = fetchBase;
-module.exports.missingMessage = missingMessage;
 
 async function create(repo, { name, from } = {}) {
   const run = (...args) => exec('git', ['-C', repo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 60000 });
   const refused = (code, message, reason) => ({ outcome: 'refused', code, message, ...(reason ? { reason } : {}) });
-  if (typeof name !== 'string' || !name || name.startsWith('-')) return refused('invalid', "That isn't a valid branch name.");
-  try { await run('check-ref-format', '--branch', name); } catch (_) { return refused('invalid', "That isn't a valid branch name."); }
-  const hidden = hiddenPrefix(name);
-  if (hidden) return refused('hidden', `Names starting with ${hidden} are used by threads. Pick another.`);
+  const problem = nameProblem(name);
+  if (problem) return refused(problem.code, problem.message);
   if (!from) {
     try { from = (await list(repo)).default; } catch (_) { return refused('unreachable', "Couldn't reach GitHub. Nothing was created."); }
   }
@@ -63,8 +64,8 @@ async function create(repo, { name, from } = {}) {
     if (actual === source.commit) return { outcome: 'created', name, commit: source.commit };
     if (actual) return refused('exists', `${name} already exists.`);
     const reason = (error.stderr || error.message).trim();
-    if (/permission denied|403|not authorized|access denied|write access/i.test(reason)) return refused('no_push', "This machine's GitHub account can't push to this repository.");
+    if (/permission denied|permission to .+ denied to |403|not authorized|access denied|write access/i.test(reason)) return refused('no_push', "This machine's GitHub account can't push to this repository.");
     return refused('rule', `GitHub's rules don't allow creating ${name}.`, reason);
   }
 }
-module.exports.create = create;
+module.exports = { hiddenPrefix, nameProblem, list, create, fetchBase, missingMessage };

@@ -238,6 +238,20 @@ async function handle(hub, request, response, url, machineAuthenticated) {
       return send(response, 504, { error: error.message === 'machine timeout' ? 'machine timeout' : error.message === 'machine returned invalid JSON' ? error.message : 'machine unavailable' });
     }
   }
+  if (bits.length === 1 && bits[0] === 'branches' && ['GET', 'POST'].includes(request.method)) {
+    const machine = await pickerMachineName(hub, request.method === 'GET' ? url.searchParams.get('machine') || 'hub' : body.machine || 'hub');
+    const raw = request.method === 'GET' ? url.searchParams.get('project') : body.project;
+    if (typeof raw !== 'string' || !raw || !raw.startsWith('/')) throw appError(400, 'invalid project path');
+    const project = normalizeProjectPath(raw), listed = await newThread(hub, machine), value = await settings.load(hub);
+    const canonical = await settings.canonicalMachine(hub, machine);
+    const groups = [];
+    for (const group of value.multi_repo_projects) if (await settings.canonicalMachine(hub, group.machine) === canonical) groups.push(...group.repos.map(repo => repo.path));
+    const paths = [...listed.found.map(item => item.path), ...listed.saved.map(item => item.path), ...listed.previous, ...groups];
+    if (!paths.some(path => normalizeProjectPath(path) === project) || settings.isDisconnected(value, canonical, project)) throw appError(404, 'project not found');
+    const input = request.method === 'GET' ? { project } : { project, name: body.name, from: body.from };
+    const result = await hub.client.passThrough(machine, request.method === 'GET' ? '/v1/branches' : '/v1/branches/create', 'POST', input, 120000);
+    return send(response, result.status, request.method === 'GET' && result.status === 200 ? { ...result.body, setting: settings.projectBaseBranchFor(value, project) } : result.body);
+  }
   if (bits[0] === 'multi-repo-projects') {
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, { multi_repo_projects: await settings.listMultiRepoProjects(hub) });
     if (bits[1] === 'scan' && bits.length === 2 && request.method === 'POST') {
@@ -652,11 +666,8 @@ async function handleSettings(hub, request, response, url, bits, body) {
     const project = normalizeProjectPath(body?.project), branch = body?.branch;
     if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
     if (branch !== null) {
-      if (typeof branch !== 'string' || !branch || branch.startsWith('-')) throw appError(400, "That isn't a valid branch name.");
-      const hidden = require('../../machine/lib/branches.js').hiddenPrefix(branch);
-      if (hidden) throw appError(400, `Names starting with ${hidden} are used by threads. Pick another.`);
-      const { spawnSync } = require('node:child_process');
-      if (spawnSync('git', ['check-ref-format', '--branch', branch], { stdio: 'ignore' }).status !== 0) throw appError(400, "That isn't a valid branch name.");
+      const problem = require('../../machine/lib/branches.js').nameProblem(branch);
+      if (problem) throw appError(400, problem.message);
     }
     const value = await settings.update(hub, current => {
       if (branch === null) delete current.project_base_branch[project];

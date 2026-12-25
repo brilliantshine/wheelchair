@@ -1690,7 +1690,27 @@ async function setVerification(hub, id, level) {
   });
 }
 
+function parseBases(threadOrMembers, base) {
+  if (base == null) return {};
+  if (!Array.isArray(base)) throw appError(400, 'base must be an array');
+  const members = Array.isArray(threadOrMembers) ? threadOrMembers : threadOrMembers?.multi_repo?.repos;
+  const result = Object.create(null);
+  for (const item of base) {
+    if (typeof item !== 'string') throw appError(400, 'invalid base');
+    const separator = item.indexOf(':');
+    const alias = separator < 0 ? 'primary' : item.slice(0, separator);
+    const branch = separator < 0 ? item : item.slice(separator + 1);
+    if (members ? separator < 0 || !members.some(member => member.alias === alias) : separator >= 0) throw appError(400, 'invalid base repository');
+    if (Object.hasOwn(result, alias)) throw appError(400, 'duplicate base repository');
+    const problem = require('../../machine/lib/branches.js').nameProblem(branch);
+    if (problem) throw appError(400, problem.message);
+    Object.defineProperty(result, alias, { value: branch, enumerable: true, writable: true, configurable: true });
+  }
+  return { ...result };
+}
+
 module.exports = {
+  parseBases,
   defaultProjectTools,
   emptyThread,
   archive,
