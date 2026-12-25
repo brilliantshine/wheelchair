@@ -2,7 +2,10 @@
 slug: readable-branch-names
 date: 2026-12-24
 implemented-by: standard workers (gpt-6.1-terra, some at xhigh effort; gpt-6-luna for T1), with small fixes by the sub-lead (claude-opus-5-6)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon
+    checks: standard workers (gpt)
 ---
 
 # Completion Report — Readable branch names
@@ -21,14 +24,14 @@ New threads start on `wc/<id>` as before. The first title card renames the local
 | S3 trigger: after the deciding title, outside its reply | this run | `viewer/app/cards.js:873` | `viewer/test/branch-name.test.js:101`, `:446` |
 | S3 trigger: non-lead session start | this run | `viewer/app/sessions.js:1046` | `viewer/test/branch-name.test.js:158`, `:296`, `:446` |
 | S3 trigger: lead restart | this run | `viewer/app/threads.js:646` | `viewer/test/branch-name.test.js:206` |
-| S3 trigger: automatic lead switch, skipped silently while unsure | this run | `viewer/app/succession.js:195`, `:664`, `:1076` | `viewer/test/app-lead-succession.test.js:1347`, `:1368`, `:1432` |
+| S3 trigger: automatic lead switch, skipped silently while unsure | this run | `viewer/app/succession.js:195`, `:664`, `:1076` | `viewer/test/app-lead-succession.test.js:1364`, `:1385`, `:1449` |
 | S3 trigger: live restart, refused before anything is saved or stopped | this run | `viewer/app/live-restart.js:1989`, `:2064` | `viewer/test/app-live-restart.test.js:3672`, `:3694`, `:3703` |
 | S3 trigger: export | this run | `viewer/app/handoff.js:388` | `viewer/test/app-handoff.test.js:1312` |
 | S3 trigger: `done` | this run | `viewer/app/hub.js:509-511` | `viewer/test/branch-name.test.js:127`, `:331`, `:371` |
 | S3 refusal text while unsure | this run | `viewer/app/branch-name.js:70` | `viewer/test/branch-name.test.js:73` |
 | S4 the machine rename: checks, reply by end state, 6 seconds, rename back, records | this run | `machine/lib/branch-rename.js:7`, `machine/service.js:8364` | Validation 2 (`machine/test/service.test.js:3468`, `:3498`, `:3583`) and 3 (`machine/test/multi-repo-workspace.test.js:347`) |
 | S5 a live lead keeps its access; ID-only digests unchanged | this run | `machine/lib/native/documents.js:15`, `:44`, `:76`, `machine/lib/native/selection.js:51`, `machine/lib/native/shell.js:15` | Validation 4 (`machine/test/native-runner.test.js:3771`) |
-| S6 hub readers use the saved branch | this run | `viewer/app/branch-name.js:6`, `:10`; `viewer/app/handoff.js:130`, `:372`, `:425`; `viewer/app/handoff-ops.js:8`, `:32`; `viewer/app/threads.js:689`; `viewer/app/packages.js:658` | Validation 7 and 9 |
+| S6 hub readers use the saved branch | this run | `viewer/app/branch-name.js:6`, `:10`; `viewer/app/handoff.js:130`, `:372`, `:425`; `viewer/app/handoff-ops.js:8`, `:32`; `viewer/app/threads.js:689`; `viewer/app/packages.js:658`; `viewer/app/succession.js:171` | Validation 7 and 9 |
 | S6 machine starts: worker from `base`, verifier from `verify_ref` | this run | `machine/service.js:1875`, `:1880` | Validation 3 (`multi-repo starts use named base and ID-only fallback`) |
 | S6 `ownsDeferredStub` accepts the saved branch | this run | `viewer/app/cards.js:156` | `viewer/test/app-follow-through-consent.test.js:757` |
 | S6 optional `branch` on plan-files, try and handoff | this run | `machine/service.js:119`, `:131`, `:7702`, `:7790`; `machine/lib/try.js:232`, `:275` | Validation 2 and 5; `viewer/test/branch-name.test.js:506`, `:523` |
@@ -100,4 +103,8 @@ Focused checks on later commits: None.
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1
+
+Verification 1 (gemini-4-neon, on `eb63f210ddf011b2cbd8580eeedd696d431970eb`) found one gap: the lead switch's plan status request left out the saved named branch, so the machine looked up `wc/<id>` on GitHub. The plan status itself was still right, because it is read from the checkout.
+
+Fixed in `viewer/app/succession.js:171`; tested by `viewer/test/app-lead-succession.test.js:1171`, which fails without the change. No other `status`, `known`, plan-files or Try request leaves the branch out. On `d50c2d689a9f05a81e6cf79eb5fb153b673b8dd1`: the lead switch and live restart suites pass, 182 of 182.
