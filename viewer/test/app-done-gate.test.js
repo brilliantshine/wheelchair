@@ -147,3 +147,180 @@ test('done accepts the saved named branch', async () => {
     assert.equal((await f.hub.thread('one')).cards.length, 1);
   } finally { f.restore(); }
 });
+
+test('currentDone uses only the current round and its import', () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const { currentDone } = require('../app/cards.js');
+  const thread = finishedRound({ imported: true });
+  assert.equal(currentDone(thread), undefined);
+  const done = { id: 'new-done', kind: 'done', at: '2026-01-03T00:00:00Z' };
+  thread.cards.push(done);
+  assert.equal(currentDone(thread), done);
+});
+
+test('new singleton cards and approvals leave earlier rounds untouched', () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const { addCard } = require('../app/cards.js');
+  const thread = finishedRound();
+  thread.sessions.push({ name: 'new-sub', role: 'sub-lead', live: true, created_at: '2026-01-03T00:00:00Z' });
+  for (const kind of ['offer', 'idea', 'deferred', 'progress', 'approval']) {
+    const old = thread.cards.find(card => card.kind === kind);
+    old.answered = false;
+    if (kind === 'progress') Object.assign(old, { tasks: [{ id: 'old' }], done: 1, total: 1, machines: [] });
+    const added = addCard(thread, { kind }, { role: 'lead' });
+    assert.equal(old.replaced, undefined, kind);
+    if (kind === 'progress') assert.equal(added.tasks, undefined);
+  }
+});
+
+test('offer admission ignores a finished round offer', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const f = await fixture('exit 1');
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', queues: {}, asides: [], archived: false });
+    await f.hub.save(t);
+    const result = await f.hub.acceptCard({ thread_id: 'one', session: 'lead', kind: 'offer', summary: 'New work' });
+    assert.equal(result.kind, 'offer');
+  } finally { f.restore(); }
+});
+
+test('build handoff uses approval, result and builder from the current round', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const { buildHandoff } = require('../app/cards.js');
+  const remote = require('../app/remote-plan.js');
+  const original = remote.isRemote;
+  const t = finishedRound({ imported: true });
+  const lead = t.sessions[0];
+  let reached = 0;
+  remote.isRemote = async () => { reached++; return true; };
+  try {
+    const stub = { depends_on_parent: true, commits: [], build_handoff: { approval: 'approval', result: 'result' } };
+    assert.equal(await buildHandoff({}, t, lead, stub), false);
+    assert.equal(reached, 0);
+    const approval = { id: 'a2', kind: 'approval', answered: true, answered_action: 'start-building', _build_approved_at: '2026-01-03T00:00:00Z' };
+    const result = { id: 'r2', kind: 'result', session: 'sub2', task: 'build', outcome: 'done', commit: 'a'.repeat(40), created_at: '2026-01-03T00:02:00Z' };
+    t.cards.push(approval, result);
+    t.sessions.push({ name: 'sub2', role: 'sub-lead', started_by: 'lead', created_at: '2026-01-03T00:01:00Z' });
+    stub.build_handoff = { approval: 'a2', result: 'r2' };
+    assert.equal(await buildHandoff({}, t, lead, stub), false);
+    assert.equal(reached, 1, 'current binding reaches the remote repository check');
+    t.sessions.at(-1).created_at = '2026-01-01T00:01:00Z';
+    assert.equal(await buildHandoff({}, t, lead, stub), false);
+    assert.equal(reached, 1, 'earlier builder is rejected');
+  } finally { remote.isRemote = original; }
+});
+
+test('checks and post-verification admission stay within their round', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const f = await fixture('exit 1');
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', queues: {}, asides: [], archived: false });
+    t.cards.find(c => c.id === 'post').state = 'running';
+    t.cards.find(c => c.id === 'post').answered = false;
+    t.cards.push({ ...t.cards.find(c => c.id === 'done'), id: 'done2' });
+    await f.hub.save(t);
+    const check = { thread_id: 'one', session: 'lead', kind: 'check', head: 'a'.repeat(40), update: 'Checked', steps: [{ where: 'app', do: 'Open', see: 'Works', agent: 'matched' }] };
+    assert.equal((await f.hub.acceptCard(check)).kind, 'check');
+    await assert.rejects(f.hub.acceptCard(check), /already has a check/);
+    assert.equal((await f.hub.acceptCard({ thread_id: 'one', session: 'lead', kind: 'post_verify', head: check.head })).kind, 'post_verify');
+    await assert.rejects(f.hub.acceptCard({ thread_id: 'one', session: 'lead', kind: 'post_verify', head: check.head }), /already running/);
+    await assert.rejects(f.hub.acceptCard(payload({ head: check.head })), /still running/);
+  } finally { f.restore(); }
+});
+
+test('reach admission ignores a finished round request', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const peers = require('../app/peers.js');
+  const original = peers.reachTarget;
+  const f = await fixture('exit 1');
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', project: '/one', queues: {}, asides: [], archived: false });
+    t.cards.splice(1, 0, { id: 'old-reach', kind: 'reach', answered: false });
+    await f.hub.save(t);
+    peers.reachTarget = async () => ({ target: { id: 'other', project: '/other', title: 'Other' } });
+    const payload = { thread_id: 'one', session: 'lead', kind: 'reach', thread: 'other', why: 'Discuss' };
+    assert.equal((await f.hub.acceptCard(payload)).kind, 'reach');
+    await assert.rejects(f.hub.acceptCard(payload), /already open/);
+  } finally { peers.reachTarget = original; f.restore(); }
+});
+
+test('permit admission ignores a finished round permit', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const response = { state: 'OPEN', isCrossRepository: false, isDraft: false, headRefName: 'other/fix', baseRefName: 'main', number: 1, title: 'Fix', author: { login: 'author' } };
+  const f = await fixture(`printf '%s' '${JSON.stringify(response)}'`);
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', project: '/one', default_branch: 'main', queues: {}, asides: [], archived: false });
+    t.cards.splice(1, 0, { id: 'old-permit', kind: 'permit', answered: false });
+    await f.hub.save(t);
+    f.hub.machines = async () => ({});
+    f.hub.state.resolveMachine = async () => null;
+    f.hub.pollingThreads = async () => [];
+    const request = { thread_id: 'one', session: 'lead', kind: 'permit', pr_url: 'https://github.com/o/r/pull/1', why: 'Fix it' };
+    assert.equal((await f.hub.acceptCard(request)).kind, 'permit');
+    await assert.rejects(f.hub.acceptCard(request), /permit request is already open/);
+  } finally { f.restore(); }
+});
+
+test('A: first Done saves the locked two-part list', async () => {
+  const { beforeRound2 } = require('./helpers/finished-round.js');
+  const f = await fixture(`printf '%s' '${JSON.stringify(view)}'`);
+  try {
+    const t = beforeRound2();
+    Object.assign(t, { id: 'one', branch: 'wc/one', default_branch: 'main', queues: {}, asides: [], archived: false });
+    t.cards = t.cards.slice(0, t.cards.findIndex(c => c.id === 'done'));
+    await f.hub.save(t);
+    await f.hub.acceptCard(payload());
+    assert.equal((await f.hub.thread('one')).cards.find(c => c.id === 'deferred').saved, 'open');
+  } finally { f.restore(); }
+});
+
+test('B: a later Done does not reset a saved list', async () => {
+  const { beforeRound2 } = require('./helpers/finished-round.js');
+  const f = await fixture(`printf '%s' '${JSON.stringify(view)}'`);
+  try {
+    const t = beforeRound2();
+    Object.assign(t, { id: 'one', branch: 'wc/one', default_branch: 'main', queues: {}, asides: [], archived: false });
+    t.cards.find(c => c.id === 'deferred').saved = 'left';
+    await f.hub.save(t);
+    await f.hub.acceptCard(payload());
+    assert.equal((await f.hub.thread('one')).cards.find(c => c.id === 'deferred').saved, 'left');
+  } finally { f.restore(); }
+});
+
+test('C: two-part follow-up is refused outside packages', async () => {
+  const { beforeRound2 } = require('./helpers/finished-round.js');
+  const f = await fixture('exit 1');
+  try {
+    const t = beforeRound2();
+    Object.assign(t, { id: 'one', branch: 'wc/one', queues: {}, asides: [], archived: false });
+    const stub = { thread_id: 'one', session: 'lead', kind: 'stub', title: 'Later', summary: 'Two-part follow-up for plan first. docs/plans/first/PLAN.md wc/one Later', depends_on_parent: true };
+    // A Done from before lists were saved keeps its follow-up thread, or its items would have no home.
+    await f.hub.save(t);
+    const refusal = await f.hub.acceptCard(stub).then(() => '', error => error.message);
+    assert.equal(refusal, '');
+    const saved = await f.hub.thread('one');
+    saved.cards = saved.cards.filter(c => c.kind !== 'stub');
+    saved.cards.find(c => c.id === 'deferred').saved = 'open';
+    await f.hub.save(saved);
+    await assert.rejects(f.hub.acceptCard(stub), /Keep the two-part list/);
+  } finally { f.restore(); }
+});
+
+test('D: pins include open saved lists from multiple rounds', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const f = await fixture('exit 1');
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', queues: {}, asides: [], archived: false });
+    t.cards.find(c => c.id === 'deferred').saved = 'open';
+    t.cards.push({ id: 'left-list', kind: 'deferred', saved: 'left', locked: true, mode: 'two-part', bullets: [{ id: 'y', text: 'Not now' }] });
+    t.cards.push({ id: 'later-list', kind: 'deferred', saved: 'starting', locked: true, mode: 'two-part', bullets: [{ id: 'x', text: 'More' }] });
+    await f.hub.save(t);
+    const result = await require('../app/chat.js').chat(f.hub, 'one');
+    assert.deepEqual(result.pinned.filter(c => c.saved).map(c => [c.id, c.round_number]), [['deferred', 1], ['later-list', 2]]);
+  } finally { f.restore(); }
+});

@@ -6,6 +6,7 @@ const { appError } = require('./state.js');
 const { primaryRepo, isMultiRepoThread } = require('./multi-repo.js');
 const { validSlug } = require('./documents.js');
 const { resolveCard } = require('./mockup-files.js');
+const rounds = require('./rounds.js');
 const { frozen } = require('./handoff.js');
 
 const digest = content => crypto.createHash('sha256').update(content).digest('hex');
@@ -84,7 +85,7 @@ async function prepare(hub, thread, ref, { primaryCommit, primaryPlan = thread.s
       if (hub.allThreads && (await hub.allThreads()).some(t => t.id !== thread.id && t.cards?.some(card => card.id === ref.id))) throw refuse();
       return unavailable();
     }
-    if (!validCard(member) || hasAssertedConflict(ref, member)) throw refuse();
+    if (!validCard(member) || (thread.round && member.plan !== primaryPlan) || hasAssertedConflict(ref, member)) throw refuse();
     if (member.retracted_at || member.replaced) return unavailable();
     card = cardIdentity(member);
   } else {
@@ -137,7 +138,7 @@ const sinceImport = (thread, at) => !Number.isFinite(Date.parse(thread.imported?
 function activeGroup(thread, group) {
   const run = group.local_run_id ?? thread.comparison_receipts?.find(row => row.receipt?.group_id === group.id)?.local_run_id;
   return !group.retracted_at && !group.replaced && sinceImport(thread, group.shared_at)
-    && (run === undefined || run === thread.local_run_id);
+    && (run === undefined || run === thread.local_run_id || rounds.earlier(thread).some(r => r.local_run_id === run));
 }
 
 function bindingFor(thread, groupId, entryId) {

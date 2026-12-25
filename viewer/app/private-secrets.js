@@ -492,6 +492,7 @@ async function acceptCard(hub, payload) {
       return { admissionId: existing.admission_id, wasReplay: Boolean(existing.card_id) };
     }
 
+    if (require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
     if (!session.local_run_id || !thread.local_run_id || session.local_run_id !== thread.local_run_id) {
       throw appError(422, 'originating session does not belong to the current thread run');
     }

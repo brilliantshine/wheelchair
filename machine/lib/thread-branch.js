@@ -21,6 +21,14 @@ function named(title, id) {
   return name === null ? null : `wc/${name}/${id}`;
 }
 
+function roundName(title, n, id) {
+  const suffix = `-r${n}`;
+  const limit = 42 - suffix.length;
+  if (!Number.isSafeInteger(n) || n < 1 || limit < 1) throw new RangeError('invalid round number');
+  const name = (nameFrom(title) || 'round').slice(0, limit).replace(/-+$/, '') || 'round'.slice(0, limit);
+  return `wc/${name}${suffix}/${id}`;
+}
+
 function matches(branch, id) {
   if (typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id) || typeof branch !== 'string') return false;
   if (branch === idOnly(id)) return true;
@@ -32,4 +40,4 @@ function identity(branch, id) {
   return matches(branch, id) ? idOnly(id) : branch;
 }
 
-module.exports = { idOnly, nameFrom, named, matches, identity };
+module.exports = { idOnly, nameFrom, named, roundName, matches, identity };

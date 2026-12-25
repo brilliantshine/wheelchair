@@ -8,7 +8,7 @@
 
 wheelchair runs coding agents on your machine and lets you steer them from a browser or phone.
 
-Each piece of work is a thread with a lead agent and ends in one pull request per changed repository:
+Work runs in a thread with a lead agent. After it merges, you can keep going in the same thread with another round. Each piece of work ends in one pull request per changed repository:
 
 - **Small fixes**: the lead makes the change, has another agent check it, and opens the
   pull request.
@@ -146,7 +146,7 @@ Windows-side project tools use full `/mnt/c/...` paths to an `.exe`; wrap `.cmd`
    remote the machine can fetch; threads branch from its default branch). Save ones you
    use often under "Saved directories"). Type what you want and press **Start**.
 2. The lead answers in the thread. Each thread gets its own git worktree and branch, and
-   ends in one pull request per changed repository.
+   ends in one pull request per changed repository. A later round in it gets a new branch and pull request.
    - **A small fix** (a couple of files): the lead makes it, has it checked, and opens the
      pull request.
    - **Anything bigger**: it offers "Take it into planning?". Press it, or **Keep talking

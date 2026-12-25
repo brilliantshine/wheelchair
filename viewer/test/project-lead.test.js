@@ -559,6 +559,18 @@ test('outside pull request URLs are removed from recent chat', async () => {
   assert.deepEqual(detail.recent.map((item) => item.text), [own]);
 });
 
+test('pull requests of an outside thread stay removed after it starts another round', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  for (const options of [{}, { multiRepo: true }, { imported: true }, { targetPr: true }]) {
+    const { hub, local, outside, call } = await actionFixture();
+    const { cards, round, rounds, target_pr, imported } = finishedRound(options);
+    Object.assign(outside, { cards, round, rounds, target_pr }, imported && { imported }); await hub.save(outside);
+    const own = 'https://github.com/local/repo/pull/4';
+    hub.chat = async () => ({ items: [...rounds[0].prs.map((pr) => pr.pr_url), own].map((text) => ({ type: 'human', text })) });
+    assert.deepEqual((await call('thread', { thread: local.id })).recent.map((item) => item.text), [own], JSON.stringify(options));
+  }
+});
+
 test('outside PR URLs match whole URLs without hiding local PR prefixes', async () => {
   const { hub, local, outside, call } = await actionFixture();
   const url = 'https://github.com/wheelchair/wheelchair/pull/18';

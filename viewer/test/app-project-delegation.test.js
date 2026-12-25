@@ -2372,3 +2372,10 @@ test('R4a 31. publicForTarget with the caller\'s polling rows matches the scanni
   assert.equal(await compare(src.id), null);
   assert.equal(scans, 0, 'the lookup used the given rows');
 });
+
+test('finished round does not satisfy the new round delegation target', () => {
+  const source = require('./helpers/finished-round.js').finishedRound();
+  assert.equal(projectDelegation.isFinishSatisfied(source, null, 'plan_approved'), false);
+  assert.equal(projectDelegation.isFinishSatisfied(source, null, 'pr_built'), false);
+  assert.equal(projectDelegation.isFinishSatisfied(source, null, 'merged_done'), false);
+});

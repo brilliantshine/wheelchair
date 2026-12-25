@@ -1469,7 +1469,7 @@
   // ---------------------------------------------------------------- Threads
 
   function renderThreadView() {
-    const AUTO_MERGE_HINT = 'When on, a thread merges its own pull request once an agent has seen at least one Check it yourself step work and none broke. A thread where you chose to push something that failed its check, or a thread handed over from another machine, is never merged automatically. It applies to pull requests checked after it is turned on. It never merges past failing checks, conflicts or GitHub\'s rules.';
+    const AUTO_MERGE_HINT = 'When on, a thread merges its own pull request once an agent has seen at least one Check it yourself step work and none broke. A round of work where you chose to push something that failed its check, or that was handed over from another machine, is never merged automatically. It applies to pull requests checked after it is turned on. It never merges past failing checks, conflicts or GitHub\'s rules.';
     const expiry = h('select', { 'aria-label': 'Command card expiry' },
       [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [240, '4 hours'], [1440, '24 hours'], [0, 'Never']]
         .map(([value, text]) => h('option', { value: String(value), text })));

@@ -148,7 +148,9 @@ async function projectPolicy(hub, source) {
   }
   const outside = threads.filter((thread) => !allowed.has(thread.id));
   const forbidden = new Set(outside.flatMap((thread) => [thread.id, thread.project, ...thread.sessions.map((s) => s.name)].filter(Boolean)));
+  // Every round's pull requests stay that thread's own, not only the current round's.
   const outsideUrls = new Set(outside.flatMap((thread) => [thread.pr_url,
+    ...require('./rounds.js').earlier(thread).flatMap((round) => [round.target_pr?.url, ...(round.prs || []).map((pr) => pr.pr_url)]),
     typeof thread.target_pr === 'string' && /^https?:\/\//i.test(thread.target_pr) ? thread.target_pr : thread.target_pr?.url,
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? (thread.cards || []).filter(c => c.kind === 'done').flatMap(c => (c.prs || []).map(p => p.pr_url)) : [require('./handoff.js').donePr(thread)])].filter((url) => typeof url === 'string' && url)));
   // Cross-thread queues and cards can contain the other lead's message without its id.

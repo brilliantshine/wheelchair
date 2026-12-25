@@ -435,9 +435,13 @@ test('10 a scoped classification needs the context and receipt delivered with th
     error => [409, 422].includes(error.status) && pattern.test(error.message));
   await reject(record => { delete record.scope_context; });
   await reject(record => { record.scope_context.proof = 'someone-elses'; });
-  await reject(record => { record.scope_context.option = 'no'; });
+  await reject(record => { record.scope_context.digests = { no: record.scope_context.digests.yes }; });
   await reject(record => { record.scope_context.answer = 'different'; });
-  await reject(record => { record.scope_context.digest = 'stale'; });
+  await reject(record => { record.scope_context.digests.yes = 'stale'; });
+  // The shape saved before a card could carry two scopes.
+  const old = record => { const { digests, ...rest } = record.scope_context; record.scope_context = { ...rest, option: 'yes', digest: digests.yes }; };
+  await reject(record => { old(record); record.scope_context.option = 'no'; });
+  await reject(record => { old(record); record.scope_context.digest = 'stale'; });
   await reject((record, offered) => { offered.scope.stub.title = 'edited'; });
   await reject(record => { record.proof = 'rotated-receipt'; }, /answer context|delivery|proof/);
   await classify(record => { delete record.scope_context; }, 'none');
@@ -502,3 +506,44 @@ test('12 an addition freezes its exact target and text with an eligible stub and
   refused(await f.offer({ option: 'yes', add: { adds_to: f.id, summary: 'x' } }), /no such stub/);
   refused(await f.offer({ option: 'yes', repeat: q.body.id }), /addition has no proposal/);
 }));
+
+test('round card schemas and scoped consent validate their fields and roles', () => {
+  const round = { n: 2, title: 'Next', work: 'fix' };
+  const next = { title: 'Next', work: 'plan', summary: 'Scope', list: 'saved-card' };
+  for (const [kind, card] of [['round', round], ['next_round', next]]) {
+    assert.equal(validate(kind, card).ok, true);
+    for (const role of ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher']) {
+      assert.equal(validate(kind, card, role).ok, false, `${kind} ${role}`);
+    }
+    for (const change of [c => { c.title = ' '; }, c => { c.work = 'other'; }, c => { c.extra = true; }]) {
+      const bad = { ...card }; change(bad); assert.equal(validate(kind, bad).ok, false);
+    }
+  }
+  for (const n of [undefined, 1, 2.5, '2']) assert.equal(validate('round', { ...round, n }).ok, false);
+  for (const change of [c => { delete c.summary; }, c => { c.list = ''; }]) {
+    const bad = { ...next }; change(bad); assert.equal(validate('next_round', bad).ok, false);
+  }
+  assert.equal(validate('disposition', { id: 'r', outcome: 'working', action: 'round', consent: 'round' }, 'lead').ok, true);
+  const base = () => ({ ...offerCard({ id: 'r', proof: 'p' }), consent: { record: 'r', actions: { yes: 'round', no: 'none' } }, round: { option: 'yes', when: 'now', title: 'Next', work: 'fix', summary: 'Scope' } });
+  assert.equal(validate('question', base(), 'lead').ok, true);
+  const later = base(); later.round = { ...later.round, when: 'after-merge', work: 'plan', list: 'saved-card' };
+  assert.equal(validate('question', later, 'lead').ok, true);
+  const bad = change => { const q = base(); change(q); assert.equal(validate('question', q, 'lead').ok, false, JSON.stringify(q)); };
+  for (const key of ['option', 'when', 'title', 'work', 'summary']) bad(q => { delete q.round[key]; });
+  for (const [key, value] of [['option', ' '], ['when', 'later'], ['title', ' '], ['title', 'Two\nlines'], ['work', 'other'], ['summary', ' '], ['list', '']]) bad(q => { q.round[key] = value; });
+  bad(q => { q.round.extra = true; });
+  bad(q => { delete q.round; });
+  bad(q => { delete q.consent; });
+  bad(q => { q.consent.actions.yes = 'plan'; });
+  bad(q => { q.round.option = 'no'; });
+  bad(q => { q.round.option = 'missing'; });
+  bad(q => { q.consent.actions.no = 'round'; });
+  bad(q => { q.options[1].id = 'yes'; });
+  bad(q => { q.options[1].label = q.options[0].label; });
+  bad(q => { q.decision = { record: 'r', proof: 'p' }; });
+  bad(q => { q.mockups = { version: 'v', key: 'k', approve: 'yes' }; });
+  bad(q => { q.review_stub = { type: 'split', option: 'yes', stub: { title: 't', summary: 's', depends_on_parent: false } }; });
+  const both = base(); both.options.push({ id: 'new', label: 'New thread', consequence: 'Open a thread' });
+  both.consent.actions.new = 'follow-up'; both.follow_up = { option: 'new', open: { title: 'New', summary: 'Scope', depends_on_parent: false } };
+  assert.equal(validate('question', both, 'lead').ok, true);
+});

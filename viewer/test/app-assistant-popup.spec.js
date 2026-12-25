@@ -90,7 +90,7 @@ test.describe('assistant pop-up', () => {
       page.context().waitForEvent('page'),
       leadPlan.click({ modifiers: ['ControlOrMeta'] }),
     ]);
-    await expect(leadDoc).toHaveURL(`${ctx.server.url}/app/doc?thread=${lead}&file=PLAN.md`);
+    await expect(leadDoc).toHaveURL(`${ctx.server.url}/app/doc?thread=${lead}&file=PLAN.md&slug=popup-plan`);
     await expect(leadDoc.locator('#content h1')).toHaveText('Project lead conversation draft');
     await leadDoc.close();
     await choices.filter({ hasText: 'Assistant' }).click();
@@ -99,7 +99,7 @@ test.describe('assistant pop-up', () => {
       targetPlan.click(),
     ]);
     expect(binding.status()).toBe(200);
-    await expect(page).toHaveURL(`${ctx.server.url}/app/doc?thread=${project.id}&file=PLAN.md`);
+    await expect(page).toHaveURL(`${ctx.server.url}/app/doc?thread=${project.id}&file=PLAN.md&slug=popup-plan`);
     await expect(page.locator('#content h1')).toHaveText('Project target draft');
   });
 

@@ -324,3 +324,26 @@ test('late old-lead acceptance settles its answer before refreshing replacement 
   await f.hub.withThread(thread.id, async () => require('../app/sessions.js').reconcileLeadThread(f.hub, await f.read()));
   assert.equal((await f.read()).sent.filter((item) => item.submit_id === 's-r1').length, 1);
 });
+
+test('a started round decision transfers and remains available for continuation', async () => {
+  const f = await stored([record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } })], {});
+  const thread = structuredClone(await f.read());
+  thread.round = { n: 2, title: 'Repair', work: 'fix', decision: 'decision' };
+  follow.transfer(thread, 'next');
+  assert.equal(thread.follow_through[0].lead, 'next');
+  const brief = follow.restartContext(thread).unfinished[0];
+  assert.deepEqual(brief.round, { n: 2, title: 'Repair', work: 'fix', started: true });
+  assert.equal(JSON.stringify(brief).includes('wcft-decision'), false);
+  thread.sessions[1].follow_check_at = new Date(0).toISOString();
+  await f.hub.save(thread);
+  await follow.check(f.hub);
+  assert.ok(f.submits.some(text => text.includes('request decision') && text.includes('id: decision')));
+});
+
+test('restart context includes frozen or offered round scope before start', () => {
+  const source = record('source', { offers: { q: { round: { option: 'go', when: 'now', title: 'Offered', work: 'plan' } } } });
+  const thread = base([source, record('direct', { round: { source: 'next_round', title: 'Saved', work: 'fix' } }), record('offered', { card_id: 'q' })]);
+  const unfinished = follow.restartContext(thread).unfinished;
+  assert.deepEqual(unfinished[1].round, { source: 'next_round', title: 'Saved', work: 'fix', started: false });
+  assert.deepEqual(unfinished[2].round, { option: 'go', when: 'now', title: 'Offered', work: 'plan', started: false });
+});

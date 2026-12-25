@@ -90,7 +90,7 @@ function isFinishSatisfied(source, planStatus, target_finish) {
   if (!source) return false;
   if (target_finish === 'custom') return false;
 
-  const cards = source.cards || [];
+  const cards = require('./rounds.js').currentCards(source);
   const hasOpenApproval = cards.some(
     (c) => c.kind === 'approval' && !c.replaced && !c.retracted_at && !c.answered,
   );

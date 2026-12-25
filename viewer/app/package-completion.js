@@ -1,5 +1,6 @@
 'use strict';
 
+const rounds = require('./rounds.js');
 const { createHash } = require('node:crypto');
 const { canonical, isMerged } = require('./completion-merges.js');
 const { doneBoundary, isNewerThanBoundary, activeProgress, progressStage } = require('./status.js');
@@ -22,7 +23,7 @@ function isSameHeadMatch(thread, boundary, pv) {
   }
   if (!pv.commits || typeof pv.commits !== 'object') return false;
   const attachedPv = boundary.card?.post_verify_card
-    ? (thread.cards || []).find((c) => c.id === boundary.card.post_verify_card && c.kind === 'post_verify' && !c.retracted_at)
+    ? rounds.currentCards(thread).find((c) => c.id === boundary.card.post_verify_card && c.kind === 'post_verify' && !c.retracted_at)
     : null;
   const baselineCommits = attachedPv && ['finished', 'skipped'].includes(attachedPv.state) && attachedPv.commits
     ? attachedPv.commits
@@ -42,7 +43,7 @@ function isSameHeadMatch(thread, boundary, pv) {
 function isReopenedForDone(thread, postVerifyCardId) {
   const boundary = doneBoundary(thread);
   if (activeProgress(thread, boundary)) return true;
-  const pv = (thread.cards || []).find((c) => c.id === postVerifyCardId && c.kind === 'post_verify' && !c.retracted_at);
+  const pv = rounds.currentCards(thread).find((c) => c.id === postVerifyCardId && c.kind === 'post_verify' && !c.retracted_at);
   if (!pv) return false;
   return !isSameHeadMatch(thread, boundary, pv);
 }
@@ -55,7 +56,7 @@ function memberCompletion(thread) {
   const underlyingMerged = isMerged(thread, snap);
   const progress = activeProgress(thread, boundary);
   const pStage = progressStage(progress);
-  const postVerifies = (thread.cards || []).filter((c) => (
+  const postVerifies = rounds.currentCards(thread).filter((c) => (
     c.kind === 'post_verify' && !c.retracted_at && !c.replaced && isNewerThanBoundary(thread, c, boundary)
   ));
   const hasRunningPv = postVerifies.some((c) => (

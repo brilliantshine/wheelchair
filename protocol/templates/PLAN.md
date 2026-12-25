@@ -86,7 +86,7 @@ review rounds and stays as review history.
 
 ## Review Rounds
 
-At most eight numbered rounds per thread. Commit `**Input:**` and `**State:** reserved`
+At most eight numbered review rounds per round of work. Commit `**Input:**` and `**State:** reserved`
 before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcome:** unclean`
 with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
 a round's reports for a reopened plan.

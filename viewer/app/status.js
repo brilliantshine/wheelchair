@@ -1,12 +1,13 @@
 'use strict';
 
+const rounds = require('./rounds.js');
 const { currentDone } = require('./cards.js');
 const { special } = require('./assistant.js');
 const { POLLING_FACTS } = require('./polling.js');
 
 function collectNeeds(thread) {
   if (thread[POLLING_FACTS]) return thread[POLLING_FACTS].needs;
-  return (thread.cards || []).filter((card) => {
+  return rounds.currentCards(thread).filter((card) => {
     if (card.replaced || card.answered || card.retracted_at) return false;
     if (['question', 'needs', 'approval', 'reach', 'permit'].includes(card.kind)) return true;
     if (card.kind === 'command') return ['waiting', 'starting'].includes(card.state);
@@ -41,13 +42,13 @@ function isNewerThanBoundary(thread, card, boundary = doneBoundary(thread)) {
 function activePostVerify(thread) {
   if (thread[POLLING_FACTS]) return thread[POLLING_FACTS].postVerify;
   const boundary = doneBoundary(thread);
-  return (thread.cards || []).some((c) => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && isNewerThanBoundary(thread, c, boundary));
+  return rounds.currentCards(thread).some((c) => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at && isNewerThanBoundary(thread, c, boundary));
 }
 
 function isWorking(thread) {
   if (thread[POLLING_FACTS]) return thread[POLLING_FACTS].working;
   return !thread.archived && !thread.handed_off
-    && (activePostVerify(thread) || (thread.sessions || []).some((s) => s.live && s.ready && s.turn_ended === false));
+    && (activePostVerify(thread) || (thread.sessions || []).some((s) => (s.role === 'lead' || rounds.currentSessions(thread).includes(s)) && s.live && s.ready && s.turn_ended === false));
 }
 
 function doneBoundary(thread) {
@@ -59,8 +60,8 @@ function doneBoundary(thread) {
       : typeof card.pr_url === 'string' && card.pr_url.trim() ? card.pr_url : null;
     return { card, at: Date.parse(card.created_at || card.at) || 0, pr_url, prs, head: card.head || null, imported: false };
   }
-  if (thread.imported?.stage === 'done') {
-    const imported = thread.imported;
+  if (rounds.imported(thread)?.stage === 'done') {
+    const imported = rounds.imported(thread);
     return { card: null, at: Date.parse(imported.at) || 0, pr_url: typeof imported.pr_url === 'string' && imported.pr_url.trim() ? imported.pr_url : null, prs: null, head: null, imported: true };
   }
   return null;
@@ -70,8 +71,8 @@ function isMerged(thread) { return require('./completion-merges.js').isMerged(th
 
 function activeProgress(thread, boundary = doneBoundary(thread)) {
   const pinned = thread.pinned?.progress;
-  const progress = pinned && !pinned.replaced && !pinned.retracted_at ? pinned
-    : [...(thread.cards || [])].reverse().find((c) => c.kind === 'progress' && !c.replaced && !c.retracted_at);
+  const progress = pinned && (!thread.round || rounds.currentCards(thread).some(c => c.id === pinned.id)) && !pinned.replaced && !pinned.retracted_at ? pinned
+    : [...rounds.currentCards(thread)].reverse().find((c) => c.kind === 'progress' && !c.replaced && !c.retracted_at);
   if (!progress) return null;
   return isNewerThanBoundary(thread, progress, boundary) ? progress : null;
 }
@@ -111,7 +112,8 @@ function resolveThreadStatus(thread, planStatus) {
   else if (normalizedPlan === 'planning') { key = 'planning'; label = 'Planning'; }
   else if (normalizedPlan === 'approved') { key = 'ready'; label = 'Ready to build'; }
   else if (normalizedPlan === 'ready-for-review' || pStage?.key === 'review') { key = 'review'; label = 'Review'; }
-  else if (thread.slug) { key = 'idea'; label = 'Idea'; }
+  else if (thread.round?.work === 'fix') { key = 'building'; label = 'Building'; }
+  else if (thread.slug || thread.round) { key = 'idea'; label = 'Idea'; }
   const tone = needs_you ? 'amber' : ['done', 'merged'].includes(key) ? 'green' : key ? 'blue' : '';
   return { key, label, group: key, tone, needs_you, needs_count, working, merged, done: Boolean(boundary), plan_status: normalizedPlan };
 }

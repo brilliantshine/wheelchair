@@ -1,4 +1,5 @@
 'use strict';
+const workRounds = require('./rounds.js');
 
 // Private mutations: the adapter authenticates machine evidence, holds the thread
 // lock, and saves the thread before dispatching or acknowledging an event.
@@ -12,8 +13,8 @@ const text = x => typeof x === 'string' && x.length > 0;
 function context(thread, caller, binding, allowSettled = false) {
   const round = thread.comparison_rounds?.find(r => r.id === binding?.round_id);
   const slot = round?.slots?.find(s => s.slot === binding.slot);
-  const predecessor = thread.sessions?.find(s => s.name === binding?.reporter && s.attempt_id === binding.attempt_id);
-  if (!caller || !thread.sessions?.includes(caller) || caller.role !== 'sub-lead' || !caller.live || caller.planning || caller.post_verify_card || thread.archived || thread.frozen || !round || thread.comparison_rounds.at(-1) !== round || round.sealed || !slot || slot.omission || round.starter !== caller.name || round.starter_attempt !== caller.attempt_id || !equal(round.build, thread.comparison_build) || caller.local_run_id !== thread.local_run_id || !equal(caller.comparison_build, thread.comparison_build) || !predecessor || !equal(results.binding(thread, predecessor), binding) || binding.started_by !== caller.name || round.local_run_id !== binding.run_id || round.pass !== binding.pass || !equal(round.revision, binding.revision) || (!allowSettled && (slot.children.at(-1)?.name !== predecessor.name || slot.children.at(-1)?.attempt_id !== predecessor.attempt_id || slot.children.at(-1)?.machine !== thread.machine))) fail('invalid recovery predecessor');
+  const predecessor = workRounds.currentSessions(thread).find(s => s.name === binding?.reporter && s.attempt_id === binding.attempt_id);
+  if (!caller || !workRounds.currentSessions(thread).includes(caller) || caller.role !== 'sub-lead' || !caller.live || caller.planning || caller.post_verify_card || thread.archived || thread.frozen || !round || thread.comparison_rounds.at(-1) !== round || round.sealed || !slot || slot.omission || round.starter !== caller.name || round.starter_attempt !== caller.attempt_id || !equal(round.build, thread.comparison_build) || caller.local_run_id !== thread.local_run_id || !equal(caller.comparison_build, thread.comparison_build) || !predecessor || !equal(results.binding(thread, predecessor), binding) || binding.started_by !== caller.name || round.local_run_id !== binding.run_id || round.pass !== binding.pass || !equal(round.revision, binding.revision) || (!allowSettled && (slot.children.at(-1)?.name !== predecessor.name || slot.children.at(-1)?.attempt_id !== predecessor.attempt_id || slot.children.at(-1)?.machine !== thread.machine))) fail('invalid recovery predecessor');
   return { round, slot, predecessor };
 }
 function selected(thread, binding) {
@@ -50,7 +51,7 @@ function guardLaunch(thread, roundId, slotNumber) {
 function stage(thread, { binding, machine, kind, event }) {
   const slot = thread.comparison_rounds?.find(r => r.id === binding?.round_id)?.slots?.find(s => s.slot === binding.slot);
   const reservation = pending(slot), child = reservation?.child;
-  const session = thread.sessions?.find(s => s.name === child?.name && s.attempt_id === child.attempt_id);
+  const session = workRounds.currentSessions(thread).find(s => s.name === child?.name && s.attempt_id === child.attempt_id);
   if (!reservation || machine !== thread.machine || !session || !equal(results.binding(thread, session), binding) || binding.reporter !== child.name || binding.attempt_id !== child.attempt_id || !['completion', 'unresolved'].includes(kind) || !event || !text(event.delivery_id)) fail('invalid staged recovery event');
   const old = reservation[kind];
   if (old && !equal(old, event)) fail('staged recovery event conflicts');

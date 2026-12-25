@@ -369,7 +369,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
     session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
     if (agentTools === 'lead') config.agentTools += '-docs';
-    if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread. Read each document for its current base before writing.';
+    if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread until this round of work ends; a new round needs a new slug. Read each document for its current base before writing.';
     else first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
       + '/ with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
   }
@@ -444,6 +444,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   }
   if (session.native_plan) {
     config.documentPlan = session.native_plan;
+    if (session.role === 'lead' && service.options.nativePilotDocuments === '@thread') config.documentThread = true;
     config.documentBinding = require('./documents').binding(session);
     if (session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
   }
@@ -481,6 +482,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   Object.assign(session, { status: 'ready', transport: 'native', native_runtime: {
     version: state.version, capabilities: state.capabilities, versionString, ...policy,
   }, ...adapter.nativeIdentity(state.conversation) });
+  // Kept with the launch, so a lead started before rounds existed never claims it.
+  if (session.role === 'lead' && !input.assistant && !input.project_lead) session.round_capable = true;
   if (input.project_lead && config.agentTools === 'project-lead') {
     session.project_lead_consultation = true;
     if (input.prompt_role === 'project-lead') session.follow_update_protocol = 2;

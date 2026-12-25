@@ -1074,7 +1074,7 @@
       eyebrow(card.progress || 'Question');
       box.append(el('h3', '', card.question || ''));
       if (card.fits) box.append(el('p', '', card.fits));
-      if (card.doc && data.thread.slug) { const a = el('a', '', 'Open ' + card.doc); a.href = '/wheelchair/app/doc?thread=' + encodeURIComponent(c.thread) + '&file=' + encodeURIComponent(card.doc); box.append(a); }
+      if (card.doc && card.doc_slug) { const a = el('a', '', 'Open ' + card.doc); a.href = '/wheelchair/app/doc?thread=' + encodeURIComponent(c.thread) + '&file=' + encodeURIComponent(card.doc) + '&slug=' + encodeURIComponent(card.doc_slug); box.append(a); }
       let optionIndex = 0;
       for (const o of card.options || []) {
         const b = el('button', 'wc-asst-opt'); b.type = 'button'; b.disabled = !!card.answered || !!card.retracted_at;

@@ -206,3 +206,18 @@ test('project lead schedule actions parse bodies, reject bad input, and expose c
     conflict = true; assert.deepEqual(await run(['schedule-cancel', 's1']), { ok: false, error: 'changed', schedule: { revision: 2 }, handoffs: [{ delegation_id: 'h' }] });
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('round command validates arguments, sends exact scope and prints replies', async () => {
+  const seen = []; let status = 200, notes = ['new slug'];
+  const server = http.createServer(async (req, res) => { let text = ''; for await (const part of req) text += part; seen.push({ path: req.url, body: JSON.parse(text) }); res.statusCode = status; res.end(JSON.stringify(status === 200 ? { n: 2, title: 'A "quoted" title', branch: 'branch', members: [{ alias: 'primary', base: 'abc' }], notes } : { error: 'cannot start' })); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const run = args => new Promise(resolve => { const child = spawn(process.execPath, [cli, 'round', ...args], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } }); let out = '', err = ''; child.stdout.on('data', c => out += c); child.stderr.on('data', c => err += c); child.on('close', code => resolve({ code, out, err })); });
+  const args = ['start', '--record', 'id', '--proof', 'proof', '--title', 'A "quoted" title', '--work', 'plan', '--list', 'list'];
+  try {
+    let result = await run(args); assert.equal(result.code, 0); assert.equal(result.out, 'Round 2: A "quoted" title\nBranch: branch\nprimary: abc\nnew slug\n');
+    assert.deepEqual(seen[0], { path: '/round', body: { action: 'start', record: 'id', proof: 'proof', title: 'A "quoted" title', work: 'plan', list: 'list' } });
+    notes = []; result = await run(args); assert.doesNotMatch(result.out, /new slug/);
+    status = 422; result = await run(args); assert.equal(result.code, 1); assert.match(result.err, /cannot start/);
+    for (const invalid of [['start'], [...args, '--bad', 'x'], [...args, '--work', 'wat'], ['stop']]) { result = await run(invalid); assert.equal(result.code, 1); assert.match(result.err, /usage: wc.js round start/); }
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});

@@ -124,13 +124,21 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     const lead = positions.at(-1).session;
     const leadNames = new Set(leads.map(s => s.name));
     const visible = sessions.filter(s => s.role !== 'lead' || positions.some(p => p.session === s));
-    const cards = thread.cards || [];
-    const review = {};
-    for (const card of cards) {
-      if (card.kind === 'progress' && card.stage === 'review' && ['fixing', 'clean'].includes(card.phase)) {
-        review[card.pass] = { found: card.found ?? 0, ...(card.phase === 'clean' ? { clean: true } : {}) };
+    const workRounds = require('./rounds.js'), workRound = workRounds.number(thread);
+    const cards = workRounds.currentCards(thread);
+    // Review passes start again at 1 in each round of work.
+    const passes = list => {
+      const review = {};
+      for (const card of list) {
+        if (card.kind === 'progress' && card.stage === 'review' && ['fixing', 'clean'].includes(card.phase)) {
+          review[card.pass] = { found: card.found ?? 0, ...(card.phase === 'clean' ? { clean: true } : {}) };
+        }
       }
-    }
+      return review;
+    };
+    const review = passes(cards);
+    const earlier = Object.fromEntries(workRounds.earlier(thread).map(r => [r.n, passes(workRounds.cardsOf(thread, r.n))]));
+    const currentHelpers = new Set(workRounds.currentSessions(thread));
     const needs = collectNeeds({ ...thread, cards });
     const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: (typeof s.brief === 'string' && !!s.brief) || isValidBriefRef(s.brief_ref) }]));
     const sessionByName = new Map(visible.map((s) => [s.name, s]));
@@ -182,7 +190,9 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       const activeAfterFinish = workingAfterFinish(thread, s);
       node.state = s.role === 'lead' && s !== lead ? 'superseded' : !s.live || (s.finished === true && !activeAfterFinish) ? 'finished' : waitingForRestartSlot ? 'waiting' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
       showActivity(hub, thread, node);
-      const result = [...cards].reverse().find((card) => card.kind === 'result' && card.session === s.name && card.summary);
+      const past = s.role !== 'lead' && !currentHelpers.has(s);
+      if (past) node.work_round = workRounds.at(thread, s.created_at)?.n ?? workRound;
+      const result = [...(past ? thread.cards || [] : cards)].reverse().find((card) => card.kind === 'result' && card.session === s.name && card.summary);
       node.display_title = displayTitle(s, thread);
       if (s.role !== 'lead' && result) node.result_summary = result.summary;
       if (s.role === 'reviewer' && result) {
@@ -203,7 +213,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     const restart = liveRestart.latestOutcome(thread);
     const restartHistory = liveRestart.publicHistory(thread);
     const succession = positions.length > 1 ? positions.map((p, i) => ({ session: nodes.get(p.session.name), superseded_at: i < positions.length - 1 ? (p.session.superseded_at || positions[i + 1].edge?.at || null) : null, account_name: positions[i + 1]?.edge?.from_account?.name || nodes.get(p.session.name).account_name, edge_from_previous: p.edge ? { from_account_name: p.edge.from_account?.name || null, to_account_name: p.edge.to_account?.name || null, at: p.edge.at } : null })) : [];
-    return [{ ...(succession.length ? { succession } : {}), ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), restart_eligible: restartEligible, restart, restart_history: restartHistory, question_paths, rounds: { review }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
+    return [{ ...(succession.length ? { succession } : {}), ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, ...require('./rounds.js').labels(thread), lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), restart_eligible: restartEligible, restart, restart_history: restartHistory, question_paths, rounds: { review, ...(workRound > 1 ? { earlier } : {}) }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
   });
 }
 

@@ -524,7 +524,7 @@ test('remote plan discovery follows a real renamed branch', { timeout: 30000 }, 
     assert.ok(git('show', `${target}:docs/plans/fixture/PLAN.md`).includes('status: approved'));
     await h.runWithStoppedHub(async hub => {
       const result = await require('../app/remote-plan').call(hub, await hub.thread(threadId), 'discover');
-      assert.deepEqual(result, { slug: 'fixture' });
+      assert.deepEqual(result, { slug: 'fixture', slugs: ['fixture'] });
     });
     const request = h.proxy.calls.find(call => call.path === '/v1/plan-files' && call.body.action === 'discover');
     assert.equal(request.body.branch, target);

@@ -1,4 +1,5 @@
 'use strict';
+const workRounds = require('./rounds.js');
 
 // Private state only. Call under the thread lock; the adapter authenticates the
 // machine and supplies the machine's durable result key and report identity.
@@ -66,11 +67,11 @@ function reserveVerifier(thread, session, machine, selected) {
 }
 function resolve(thread, machine, id, sharing, checkpoint) {
   const e = (thread._comparison_results || []).find(x => x.id === id);
-  if (!e || !string(machine) || e.machine !== machine || thread.machine !== machine || !sharing || !thread.sessions?.includes(sharing) || sharing.role !== 'sub-lead' || sharing.local_run_id !== e.binding.run_id || thread.local_run_id !== e.binding.run_id || !equal(sharing.comparison_build, thread.comparison_build) || !checkpoint || checkpoint.machine !== machine || checkpoint.sharing_session !== sharing.name || checkpoint.run_id !== e.binding.run_id || !Array.isArray(checkpoint.result_ids) || !checkpoint.result_ids.includes(id)) reject();
-  const s = (thread.sessions || []).find(x => x.name === e.binding.reporter && x.attempt_id === e.binding.attempt_id);
+  if (!e || !string(machine) || e.machine !== machine || thread.machine !== machine || !sharing || !workRounds.currentSessions(thread).includes(sharing) || sharing.role !== 'sub-lead' || sharing.local_run_id !== e.binding.run_id || thread.local_run_id !== e.binding.run_id || !equal(sharing.comparison_build, thread.comparison_build) || !checkpoint || checkpoint.machine !== machine || checkpoint.sharing_session !== sharing.name || checkpoint.run_id !== e.binding.run_id || !Array.isArray(checkpoint.result_ids) || !checkpoint.result_ids.includes(id)) reject();
+  const s = workRounds.currentSessions(thread).find(x => x.name === e.binding.reporter && x.attempt_id === e.binding.attempt_id);
   if (!s || !equal(binding(thread, s, e.binding.revision), e.binding)) reject();
   if (e.binding.role === 'worker') {
-    const card = thread.cards.find(c => c.id === id && c.kind === 'result' && c.session === s.name);
+    const card = workRounds.currentCards(thread).find(c => c.id === id && c.kind === 'result' && c.session === s.name);
     if (!card || card.outcome !== 'done' || card.task !== e.binding.task || !equal(card.commits ?? card.commit, e.binding.revision) || !Object.entries(e.payload).every(([key, value]) => equal(card[key], value))) reject();
   } else {
     const r = (thread.comparison_rounds || []).find(x => x.id === e.binding.round_id);

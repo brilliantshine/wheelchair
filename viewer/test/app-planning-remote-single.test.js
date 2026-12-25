@@ -99,6 +99,27 @@ test('a remote single checkout with no origin plans, and its approval binds to t
   assert.equal(pressed.body.queued, true, JSON.stringify(pressed.body));
 });
 
+test('round 2 on another machine approves its own plan beside a restored round 1 plan (S2, S4)', async (t) => {
+  const f = await fixture(t);
+  await f.delegate(await f.save('planning'), 'draft');
+  const first = path.join(f.worktree, 'docs', 'plans', 'first', 'PLAN.md');
+  await fs.mkdir(path.dirname(first), { recursive: true });
+  await fs.writeFile(first, '---\nslug: first\nstatus: approved\n---\n');
+  const approved = await f.save('approved');
+  const file = path.join(f.context.state, 'threads', `${f.id}.json`);
+  const read = async () => JSON.parse(await fs.readFile(file, 'utf8'));
+  const saved = await read(), at = saved.created_at;
+  saved.slug = null;
+  saved.cards.push({ id: 'round-2', kind: 'round', at, created_at: at });
+  saved.rounds = [{ n: 1, title: 'First', slug: 'first', started_at: at, ended_at: at, first_card: null, prs: [], tips: {} }];
+  saved.round = { n: 2, title: 'Second', card: 'round-2', started_at: at };
+  await fs.writeFile(file, JSON.stringify(saved));
+  const card = await f.approval();
+  const stored = await read();
+  assert.equal(stored.slug, slug);
+  assert.equal(stored.cards.find((item) => item.id === card)._plan_revision, approved);
+});
+
 test('a PLAN change after the approval card on a remote no-origin checkout refuses the press', async (t) => {
   const f = await fixture(t);
   await f.delegate(await f.save('planning'), 'draft');

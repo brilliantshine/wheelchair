@@ -141,6 +141,38 @@ test('target PR threads never discover a local plan', async () => {
   assert.equal(saves, 0);
 });
 
+test('an approval in round 2 never takes a restored round 1 plan (S2, S4)', async () => {
+  const { work } = await repoWithOldPlans();
+  const plan = async (name) => {
+    await fs.mkdir(path.join(work, 'docs', 'plans', name), { recursive: true });
+    await fs.writeFile(path.join(work, 'docs', 'plans', name, 'PLAN.md'), `---\nslug: ${name}\nstatus: approved\n---\n`);
+    git(work, 'add', '.'); git(work, 'commit', '-q', '-m', name);
+  };
+  await plan('first');
+  const { captureRevision } = require('../app/planning.js');
+  const round2 = (at) => {
+    const thread = require('./helpers/finished-round.js').finishedRound();
+    const drafter = { name: 'drafter', role: 'sub-lead', purpose: 'planning', planning: { launch: 'launched' }, created_at: '2099-01-01T00:00:00Z' };
+    Object.assign(thread, { worktree: work, default_branch: 'main', project: work }, at);
+    thread.sessions.push(drafter);
+    assert.equal(thread.rounds[0].slug, 'first');
+    return thread;
+  };
+  // Another machine names the only new plan directory it finds, or the plan it is asked for.
+  const remote = { state: { machines: async () => ({}), resolveMachine: async (_, name) => name },
+    client: { call: async (_machine, _route, _method, input) => input.action === 'discover' ? { slug: 'first', slugs: ['first'] } : { plan_head: 'a'.repeat(40), status: 'approved', plan_revision: 'b'.repeat(40) } } };
+  const local = { state: { machines: async () => ({}), resolveMachine: async () => 'hub' } };
+  for (const [hub, thread] of [[local, round2()], [remote, round2({ machine: 'elsewhere' })]]) {
+    await assert.rejects(captureRevision(hub, thread), { status: 409, message: /no committed revision to approve/ });
+    assert.equal(thread.slug, null);
+  }
+  // With its own plan beside the restored one, round 2 takes its own.
+  await plan('second');
+  const thread = round2();
+  assert.ok(await captureRevision(local, thread));
+  assert.equal(thread.slug, 'second');
+});
+
 test('open permit appears in Needs you with its PR number', () => {
   const needs = [];
   addNeeds(needs, { id: 'one', cards: [{ id: 'permit', kind: 'permit', pr_number: 42 }, { id: 'answered', kind: 'permit', pr_number: 43, answered: true }] });

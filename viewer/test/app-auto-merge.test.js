@@ -358,3 +358,20 @@ test('reconciliation suppresses a need only for proof of the attempted multi-PR 
     } finally { f.restore(); }
   }
 });
+
+test('auto-merge holds only for imports and unverified Done in the current round', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  for (const importedRound of [null, 1, 2]) {
+    const f = await fixture(script('CLEAN', 'MERGED'));
+    try {
+      const t = finishedRound({ imported: importedRound !== null });
+      t.id = 'one'; t.project = '/tmp/project'; t.machine = 'hub'; t.default_branch = 'main'; t.queues = {}; t.asides = [];
+      t.cards.find(c => c.id === 'done').verified = false;
+      if (t.imported) t.imported.round = importedRound;
+      t.cards.push({ ...done, id: 'new-done', created_at: '2026-01-03T00:00:00Z' }, { ...check, id: 'check' });
+      await f.hub.save(t);
+      const result = await f.run();
+      assert.equal(result.auto_merge_attempts[head].outcome, importedRound === 2 ? 'held' : 'already-merged');
+    } finally { f.restore(); }
+  }
+});

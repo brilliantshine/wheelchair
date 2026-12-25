@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const rounds = require('./rounds.js');
 const privateFields = new Set(['_completion_evidence', '_completion_pending', '_completion_sweeps', '_completion_pr_reports']);
 const valid = url => typeof url === 'string' && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(url);
 const time = item => Date.parse(item?.created_at || item?.at) || 0;
@@ -11,24 +12,22 @@ function snapshot(thread, card, index, imported = false) {
   return { identity, source: imported ? 'import' : 'done', at: time(card), prs, usable: prs.length > 0 && prs.every(p => valid(p.pr_url)) };
 }
 function canonical(thread) {
-  const cards = thread.cards || [];
+  const cards = rounds.currentCards(thread), imported = rounds.imported(thread);
   for (let i = cards.length - 1; i >= 0; i--) {
     const c = cards[i];
-    if (c.kind === 'done' && !c.retracted_at && !c.replaced && (!thread.imported?.at || time(c) > time(thread.imported))) return snapshot(thread, c, i);
+    if (c.kind === 'done' && !c.retracted_at && !c.replaced && (!imported?.at || time(c) > time(imported))) return snapshot(thread, c, (thread.cards || []).indexOf(c));
   }
-  return thread.imported?.stage === 'done' ? snapshot(thread, thread.imported, -1, true) : null;
+  return imported?.stage === 'done' ? snapshot(thread, imported, -1, true) : null;
 }
 function watchers(thread) {
   const current = canonical(thread);
   if (current?.usable) return [current];
-  const cards = thread.cards || [];
-  for (let i = cards.length - 1; i >= 0; i--) if (cards[i].kind === 'done' && !cards[i].retracted_at && !cards[i].replaced && (!thread.imported?.at || time(cards[i]) > time(thread.imported))) {
-    const candidate = snapshot(thread, cards[i], i);
+  const cards = rounds.currentCards(thread), imported = rounds.imported(thread);
+  for (let i = cards.length - 1; i >= 0; i--) if (cards[i].kind === 'done' && !cards[i].retracted_at && !cards[i].replaced && (!imported?.at || time(cards[i]) > time(imported))) {
+    const candidate = snapshot(thread, cards[i], (thread.cards || []).indexOf(cards[i]));
     if (candidate.usable && candidate.identity !== current?.identity) return [candidate];
   }
-  if (thread.imported?.pr_url && (!current || thread.imported.stage == null)) {
-    return [snapshot(thread, thread.imported, -1, true)].filter(s => s.usable);
-  }
+  if (imported?.pr_url && (!current || imported.stage == null)) return [snapshot(thread, imported, -1, true)].filter(s => s.usable);
   return [];
 }
 function pending(thread) { return thread._completion_pending || []; }
@@ -78,6 +77,11 @@ function isMerged(thread, s = canonical(thread)) {
   if (historicalCard(thread, s)) return true;
   return s.prs.length === 1 && thread.merge_noticed_url === s.prs[0].pr_url && attributable(thread, s, Date.parse(thread.merge_noticed_at) || 0);
 }
+// Every pull request merged, at the completion's commit or another one: what starting a round needs.
+function landed(thread, s = canonical(thread)) {
+  const e = evidence(thread, s);
+  return isMerged(thread, s) || Boolean(s?.usable && e && sameSnapshot(e.snapshot, s) && e.allRawMerged);
+}
 function scopedObservations(thread, s, observations = []) {
   const prior = evidence(thread, s);
   const saved = sameSnapshot(prior?.snapshot, s) ? prior.observations || [] : [];
@@ -102,4 +106,4 @@ function record(thread, s, observations) {
   if (queued && (result.merged || result.anyMismatch)) thread._completion_pending = pending(thread).filter(p => !sameSnapshot(p, s));
   return result;
 }
-module.exports = { privateFields, snapshot, canonical, watchers, pending, sameSnapshot, match, scopedObservations, record, historicalCard, evidence, isMerged };
+module.exports = { privateFields, snapshot, canonical, watchers, pending, sameSnapshot, match, scopedObservations, record, historicalCard, evidence, isMerged, landed };

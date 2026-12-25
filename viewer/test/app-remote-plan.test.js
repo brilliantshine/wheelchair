@@ -20,14 +20,21 @@ async function remoteContext(ctx) {
 }
 test('remote document and ZIP use machine for live and archived threads, mapping failures', async () => {
   const { ctx, made, file, stored } = await remoteContext(await shared.setup());
-  ctx.machine.planReplies.list = { files: ['MAP.md'], status: 'implementing' };
+  // An older machine lists MAP.md first; the app keeps its own order.
+  ctx.machine.planReplies.list = { files: ['MAP.md', 'IDEA.md'], status: 'implementing' };
   ctx.machine.planReplies.read = { content: 'remote content' };
   for (const archived of [false, true]) {
     stored.archived = archived; await fs.writeFile(file, JSON.stringify(stored));
     assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).body.content, 'remote content');
     const res = await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`);
     assert.equal(res.status, 200); assert.equal(res.headers.get('content-type'), 'application/zip');
+    const zip = Buffer.from(await res.arrayBuffer()).toString('latin1');
+    assert.ok(zip.includes('MAP.md')); assert.ok(zip.indexOf('IDEA.md') !== -1 && zip.indexOf('IDEA.md') < zip.indexOf('MAP.md'));
   }
+  stored.archived = false; await fs.writeFile(file, JSON.stringify(stored));
+  let listed;
+  for (const end = Date.now() + 5000; !listed?.length && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) listed = (await api(ctx, `/threads/${made.id}/chat`)).body.documents;
+  assert.deepEqual(listed, ['IDEA.md', 'MAP.md']);
   ctx.machine.planReplies.read = { status: 404, body: { error: 'missing' } };
   assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).status, 404);
   assert.equal((await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`)).status, 502);
@@ -80,7 +87,7 @@ test('legacy remote link returns pending before discovery replies and binds the 
       if (!result.body?.pending) break;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.deepEqual(result, { status: 200, body: { thread: made.id, file: 'PLAN.md' } });
+    assert.deepEqual(result, { status: 200, body: { thread: made.id, file: 'PLAN.md', slug: 'example' } });
     assert.equal(discoveries, 1);
     assert.deepEqual(await bind(`${worktree}/${relative}`), result);
     assert.equal((await bind(`${worktree}/docs/plans/wrong/PLAN.md`)).status, 404);
@@ -271,4 +278,55 @@ test('plan calls carry only named branches and a branch change invalidates refre
   current = { ...current, branch: `wc/readable/${id}` }; release();
   await Promise.all([...hub.remotePlanPromises]);
   assert.equal(saves, 0); assert.equal(current.slug, null); assert.deepEqual(remote.cached(hub, current), []);
+});
+
+test('remote discovery rejects earlier slugs and late replies across rounds', async () => {
+  const rounds = require('./helpers/finished-round.js');
+  const remote = require('../app/remote-plan.js');
+  let current = rounds.finishedRound();
+  Object.assign(current, { machine: 'remote', project: '/repo' });
+  let answer = 'first', release;
+  const hub = {
+    state: { machines: async () => ({}), resolveMachine: async (_, name) => name, withListUpdate: async fn => fn() },
+    client: { call: async (_, __, ___, input) => input.action === 'discover' ? { slug: await answer } : { files: ['PLAN.md'] } },
+    withThread: async (_, fn) => fn(), pollingThread: async () => current, thread: async () => current,
+    save: async () => {}, remotePlanPromises: new Set(),
+  };
+  remote.refresh(hub, current); await Promise.all([...hub.remotePlanPromises]);
+  assert.equal(current.slug, null);
+  current.branch += '-changed';
+  answer = new Promise(resolve => { release = resolve; });
+  remote.refresh(hub, current);
+  while (!release) await new Promise(resolve => setImmediate(resolve));
+  current.round = { ...current.round, n: 3 }; current.branch += '-new';
+  release('new-plan'); await Promise.all([...hub.remotePlanPromises]);
+  assert.equal(current.slug, null);
+  answer = 'new-plan'; remote.refresh(hub, current); await Promise.all([...hub.remotePlanPromises]);
+  assert.equal(current.slug, 'new-plan');
+});
+
+test('remote document cache does not carry files into a later round', async () => {
+  const remote = require('../app/remote-plan.js');
+  const current = require('./helpers/finished-round.js').finishedRound();
+  Object.assign(current, { machine: 'remote', project: '/repo', slug: 'second' });
+  const hub = { state: { machines: async () => ({}), resolveMachine: async (_, n) => n, withListUpdate: async fn => fn() }, client: { call: async () => ({ files: ['PLAN.md'] }) }, withThread: async (_, fn) => fn(), pollingThread: async () => current, thread: async () => current, save: async () => {}, remotePlanPromises: new Set() };
+  remote.refresh(hub, current); await Promise.all([...hub.remotePlanPromises]);
+  assert.deepEqual(remote.cached(hub, current), ['PLAN.md']);
+  current.round = { ...current.round, n: 3 }; current.slug = null; current.branch += '-r3';
+  assert.deepEqual(remote.cached(hub, current), []);
+});
+
+test('recordSlug rejects stale and earlier-round discoveries', async () => {
+  const { recordSlug } = require('../app/views.js');
+  const fixtures = require('./helpers/finished-round.js');
+  let current = fixtures.finishedRound(); current.worktree = '/worktree';
+  let saves = 0;
+  const hub = { thread: async () => current, withThread: async (_, fn) => fn(), save: async () => { saves++; } };
+  const old = { ...fixtures.beforeRound2(), worktree: '/worktree' };
+  await recordSlug(hub, old, 'stale');
+  assert.equal(saves, 0); assert.equal(current.slug, null);
+  await recordSlug(hub, { ...current }, 'first');
+  assert.equal(saves, 0); assert.equal(current.slug, null);
+  await recordSlug(hub, { ...current }, 'second');
+  assert.equal(saves, 1); assert.equal(current.slug, 'second');
 });

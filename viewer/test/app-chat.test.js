@@ -3070,3 +3070,16 @@ test('deterministic provider tails redact a marked memory result folded after it
     assert.ok(rows.some(item => item.type === 'assistant' && item.text === 'Visible answer'), cli);
   }
 });
+
+test('round history retains old Done and divider while the new idea pin remains', () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  const idea = { id: 'new-idea', kind: 'idea', at: '2026-01-02T00:00:01.000Z' };
+  thread.cards.find(c => c.id === 'done').replaced = true;
+  thread.cards.push(idea); thread.pinned = { idea }; thread.queues = {}; thread.sent = []; thread.asides = []; thread.taken_back = [];
+  const deps = { thread, sessionParsed: [], items: [], settings: { tool_steps: 'show' }, notices: null, parent: null, isSpecial: false, planStatus: null, board: undefined, documents: [] };
+  const { result } = require('../app/chat.js').assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false });
+  assert.ok(result.pinned.some(c => c.id === idea.id));
+  const compact = require('../app/compact.js').projectChat(result, { mode: 'latest', pending: [], pendingAt: [] });
+  assert.ok(compact.page.rows.some(row => row.card_id === 'done'));
+  assert.ok(compact.page.rows.some(row => row.card_id === 'round-2'));
+});

@@ -77,6 +77,9 @@ test('list matches the captured response without rereading unchanged files', asy
   const hub = await setup(); const expected = JSON.parse(await fs.readFile(path.join(__dirname,'fixtures/thread-list-before.json')));
   // Every row carries its opaque Archive incarnation; the captured response predates it.
   const bare = async () => { const r = await request(hub); for (const row of r.threads) { assert.equal(typeof row.archive_incarnation, 'string'); delete row.archive_incarnation; } return r; };
+  // The captured response also predates rounds: a finished thread's row now carries its round number.
+  const finished = expected.threads.filter(row => row.status.key === 'done');
+  assert.ok(finished.length); for (const row of finished) row.round_number = 1;
   assert.deepEqual(await bare(), expected);
   hub.thread = () => { throw new Error('unexpected mutable read'); };
   const read = fs.readFile; let reads=0; fs.readFile = async (...args) => { if (String(args[0]).startsWith(hub.threadsDir)) reads++; return read(...args); };

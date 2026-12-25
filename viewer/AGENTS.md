@@ -14,6 +14,8 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | File | Role |
 |---|---|
 | `server.js` | The whole server, with no runtime dependencies: routes, token and remember-cookie auth, graph validation, the layout pass, the app-hub glue, the agent-write contract, the lock and registry kept under the cache root. Its header comment is the route and error-code list |
+| `app/rounds.js` | Round boundaries, current cards and sessions, earlier rounds and frozen facts. |
+| `app/round-start.js` | Round admission, saved next rounds and lists, activation and finishing. |
 | `app/branch-name.js` | Decides and settles a new thread’s branch name and keeps its naming state private. |
 | `app/tool-cli.js` | Agent CLI commands to create, list, check and run folder tools. |
 | `app/multi-repo.js` | Shared multi-repo identities, validation and primary-repo helpers. |

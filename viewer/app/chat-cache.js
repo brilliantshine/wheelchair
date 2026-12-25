@@ -361,7 +361,7 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   const parent = thread.parent
     ? await (hub.readSnapshot ? hub.readSnapshot(thread.parent, { locked: false }) : hub.threadSnapshot(thread.parent)).catch(() => null)
     : null;
-  if (parentPrKey(parent) !== entry.deps.parentPrKey) {
+  if (parentPrKey(parent, thread) !== entry.deps.parentPrKey) {
     return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent } };
   }
   const settingsStore = require('./settings.js');
@@ -543,7 +543,7 @@ async function conditionalChat(hub, id, {
       needsSlugCheck: Boolean(!deps.isSpecial && !deps.thread.target_pr && !deps.thread.slug && primaryRepo(deps.thread).worktree),
       isAssistant: Boolean(deps.thread.assistant),
       noticeVersion: deps.noticeVersion,
-      parentPrKey: parentPrKey(deps.parent),
+      parentPrKey: parentPrKey(deps.parent, deps.thread),
       settingsSlice: settingsSliceKey(deps.settings, deps.thread),
       restartCanQueue: sample.restartCanQueue,
       isSpecial: deps.isSpecial,

@@ -6,6 +6,7 @@
 
 const crypto = require('node:crypto');
 const { appError } = require('./state.js');
+const rounds = require('./rounds.js');
 
 const isLive = (t, session) => !!session && session.role === 'lead' && session.live && t.sessions.findLast(s => s.role === 'lead' && s.live) === session;
 const fresh = c => c && !c.retracted_at && !c.replaced;
@@ -42,7 +43,7 @@ function admit(t, card, session) {
   }
   const gallery = t.gallery;
   if (!gallery?.versions?.length) fail(422, 'there is no saved mockup version; publish or recover one first');
-  if (t.cards.some(c => c.kind === 'question' && c.mockups && open(c))) fail(409, 'retire the open mockup approval before presenting another');
+  if (rounds.currentCards(t).some(c => c.kind === 'question' && c.mockups && open(c))) fail(409, 'retire the open mockup approval before presenting another');
   let ids, versionId = null;
   if (input.version !== undefined) {
     const version = gallery.versions.find(v => v.id === input.version);
@@ -125,12 +126,12 @@ async function transition(hub, t, payload, ctx, userMessages) {
     return { ...receiptOf(t, known, version, !restored, false), restored };
   }
   if (known) return receiptOf(t, known, gallery.versions.find(v => v.id === known.version_id), true, false);
-  if (q.retracted_at) fail(409, 'that approval question was withdrawn');
+  if (q.retracted_at || rounds.forCard(t, q) !== rounds.number(t)) fail(409, 'that approval question was withdrawn');
   if (q.replaced) fail(409, 'that approval question was superseded');
   // An accepted newer local proposal permanently supersedes this unpromoted snapshot for every kind of
   // evidence (press, typed or chat), even if an old Approve press already closed this question or the
   // newer proposal is later withdrawn; current never rolls back through it.
-  if (t.cards.slice(t.cards.indexOf(q) + 1).some(c => c.kind === 'question' && c.mockups && !c.mockups.read_only)) fail(409, 'a newer mockup approval supersedes this question');
+  if (t.cards.slice(t.cards.indexOf(q) + 1).some(c => rounds.forCard(t, c) === rounds.forCard(t, q) && c.kind === 'question' && c.mockups && !c.mockups.read_only)) fail(409, 'a newer mockup approval supersedes this question');
   const decision = payload.decision;
   if (typeof decision !== 'string' || !decision.trim() || decision.length > 200 || /[\r\n]/.test(decision)) fail(422, 'decision is required: name the recorded design decision on one line');
   const label = id => q.options.find(o => o.id === id)?.label;

@@ -57,7 +57,11 @@ test('3 active card blocks done before GitHub and inside acceptance', async () =
   const f = fixture(); f.thread.id = 'one'; addCard(f.thread, { kind: 'post_verify', head }); await hub.save(f.thread);
   const done = { kind: 'done', title: 'Done', can_do: ['Use'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1', head, thread_id: 'one', session: 'lead' };
   const gate = require('../app/pr-gate'); const original = gate.checkPr; let called = false; gate.checkPr = async () => { called = true; return { ok: true }; };
-  try { await assert.rejects(hub.acceptCard(done), { status: 422, message: 'post-verification is still running; finish or skip it before posting done' }); assert.equal(called, false); await assert.rejects(f.post(done), { status: 422 }); }
+  try { await assert.rejects(hub.acceptCard(done), { status: 422, message: 'post-verification is still running; finish or skip it before posting done' }); assert.equal(called, false); await assert.rejects(f.post(done), { status: 422 });
+    // An earlier round's card, still marked running, does not hold back this round's Done.
+    const later = await hub.thread('one'); addCard(later, { kind: 'round', n: 2, title: 'Next', work: 'plan' }, { system: true });
+    later.round = { n: 2, card: later.cards.at(-1).id, started_at: later.cards.at(-1).at, title: 'Next', work: 'plan' }; await hub.save(later);
+    await hub.acceptCard(done).catch(error => assert.doesNotMatch(error.message, /post-verification/)); assert.equal(called, true); }
   finally { gate.checkPr = original; }
 });
 test('4 CLI binding and settled waiting session are handled', async () => {

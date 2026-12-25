@@ -454,3 +454,17 @@ test('a live worker running a follow-up turn after a blocked result stays workin
   const afterTurnEnd = buildAgents([record], {}, [], { hub })[0];
   assert.equal(node(afterTurnEnd.session, 'worker-5').state, 'finished');
 });
+
+test('review progress counts only passes in the current work round', () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.cards.splice(thread.cards.length - 1, 0,
+    { id: 'old-review', kind: 'progress', stage: 'review', pass: 8, phase: 'clean', found: 0 });
+  thread.cards.push({ id: 'new-review', kind: 'progress', stage: 'review', pass: 1, phase: 'fixing', found: 2 });
+  thread.sessions.push({ name: 'new-worker', role: 'worker', started_by: 'lead', live: false, status: 'stopped', created_at: '2099-01-01T00:00:00.000Z' });
+  const row = buildAgents([thread])[0];
+  assert.deepEqual(row.rounds, { review: { 1: { found: 2 } }, earlier: { 1: { 8: { found: 0, clean: true } } } });
+  const helpers = []; const walk = n => { helpers.push(n); (n.children || []).forEach(walk); }; walk(row.session);
+  const of = name => helpers.find(n => n.name === name);
+  assert.equal(of('sub').work_round, 1); assert.equal(of('sub').result_summary, 'Built');
+  assert.equal(of('new-worker').work_round, undefined); assert.equal(of('lead').work_round, undefined);
+});

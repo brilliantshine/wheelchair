@@ -1,4 +1,5 @@
 'use strict';
+const workRounds = require('./rounds.js');
 
 // Adapters: authenticate(request) returns the canonical machine identity; resolve(machine,
 // payload) returns trusted {machine, thread_id, local_run_id, checkpoint_id, result_id,
@@ -76,7 +77,7 @@ async function publish(hub, request, p, adapters) {
     if (prior) return prior;
     assertOpen(hub, t, machine, p.local_run_id);
     if (!obj(authority) || ['thread_id','local_run_id','checkpoint_id','result_id','sharing_session'].some(k => authority[k] !== p[k]) || authority.machine !== machine || !text(authority.byline) || adapters.verifyAuthority(t, authority, p) !== true) fail(403, 'comparison authority conflict');
-    const sharer = (t.sessions || []).find(s => s.name === authority.sharing_session);
+    const sharer = workRounds.currentSessions(t).find(s => s.name === authority.sharing_session);
     if (!sharer || sharer.role !== 'sub-lead' || sharer.purpose === 'planning' || sharer.local_run_id !== p.local_run_id) fail(403, 'invalid sharing session');
     const groupId = p.entries.length ? crypto.randomUUID() : null;
     const group = {id:groupId, local_run_id:p.local_run_id, shared_at:sharedTime(p.shared_at), seq:p.sequence, order:p.order, byline:authority.byline, ...(p.summary ? {summary:p.summary} : {}), entries:[]};
