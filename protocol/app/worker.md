@@ -148,3 +148,5 @@ Save a `lesson` card (see `cards.md`) for workers.
   that one instead of adding.
   Each role holds at most 12. Never reword or remove one marked "(edited by the user)"; if you think it is wrong, tell the lead in a `message`.
 - If it conflicts with these rules or should always apply, do not save it; send the lead a `message` suggesting a protocol change.
+
+For switching a running thread’s base, see the lead’s **Switching the base branch** procedure in `lead.md`.

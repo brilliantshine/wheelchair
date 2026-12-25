@@ -375,7 +375,7 @@ test('lead consent policy covers refusal, the card box, inspection and workflow 
   assert.ok(paragraphHas(section, 'authorizes nothing', 'queued messages'));
   assert.match(text, /Give each round of work at most \*\*eight\*\*/);
   assert.match(text, /`MERGED`: offer the choice in \*\*Rounds of work\*\*/);
-  assert.match(read('cards-lead'), /`round` \| `\{option, when, title, work, summary, list\?\}`/);
+  assert.match(read('cards-lead'), /`round` \| `\{option, when, title, work, summary, list\?, base\?\}`/);
 });
 
 
@@ -638,4 +638,13 @@ test('thread branch rules use the current branch and name stub branches', () => 
   assert.match(sub, /`<branch>` \(the output of `git branch --show-current`/);
   assert.ok(read('project-lead').includes("git branch -r --list 'origin/wc/<id>' 'origin/wc/*/<id>'"));
   assert.ok(read('project-lead').includes('<printed-branch>:docs/plans/<slug>/PLAN.md'));
+});
+
+test('thread base rules name command syntax and define the base once', () => {
+  const lead = read('lead');
+  assert.equal((lead.match(/The thread's base branch is/g) || []).length, 1);
+  for (const part of ['--base <branch>', '--base <alias>:<branch>', '`wheelchair_round`', '`base` as an array', 'switch-base --continue', 'switch-base --abort', 'switch-base --finish <commit>', 'session create-branch']) assert.ok(lead.includes(part), part);
+  for (const role of ['mapper', 'sub-lead', 'verifier', 'repo-law']) assert.ok(!read(role).includes('default branch'), role);
+  for (const role of ['assistant', 'project-lead']) assert.ok(read(role).includes('[--base <branch>]'), role);
+  assert.ok(read('cards-lead').includes('list?, base?'));
 });
