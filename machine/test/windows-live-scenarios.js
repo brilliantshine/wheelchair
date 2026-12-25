@@ -18,9 +18,9 @@ function context(deps) {
   const sleep = async (ms, description) => { await clock.sleep(Math.min(ms, remaining(description))); remaining(description); };
   return { log, remaining, sleep };
 }
-async function oneEditor(deps, pid) {
+async function oneEditor(deps, pid, created) {
   const found = await deps.discover();
-  check(!found.ambiguous && found.editor && found.editor.pid === pid && !found.batch.length, 'exactly one matching main editor', found);
+  check(!found.ambiguous && found.editor && found.editor.pid === pid && (!created || found.editor.created === created) && !found.batch.length, 'exactly one matching main editor', found);
   return found.editor;
 }
 async function openEditor(deps, ctx) {
@@ -28,10 +28,12 @@ async function openEditor(deps, ctx) {
   let result = await deps.win('editor');
   check(result.state === 'starting' && result.owned && result.pid, 'editor starts owned', result);
   const pid = result.pid;
+  let original;
   ctx.log(`editor starting, owned, pid ${pid}`);
   while (true) {
     ctx.remaining('editor open and driver ping');
-    const identity = await oneEditor(deps, pid);
+    const identity = await oneEditor(deps, pid, original?.created);
+    original ||= identity;
     if (result.state === 'open') {
       const answer = await deps.drive('ping', '', Math.min(5000, ctx.remaining('driver ping')));
       if (answer) {
@@ -50,7 +52,8 @@ async function openEditor(deps, ctx) {
     check(result.owned && result.pid === pid && ['starting', 'open'].includes(result.state), 'same editor on repeat', result);
   }
 }
-async function closeEditor(deps, ctx, pid) {
+async function closeEditor(deps, ctx, identity) {
+  const pid = identity.pid;
   const started = deps.clock.now();
   const close = await deps.win('editor', '--close');
   check(['starting', 'open', 'absent', 'blocked'].includes(close.state), 'close requested', close);
@@ -59,7 +62,7 @@ async function closeEditor(deps, ctx, pid) {
   while (deps.clock.now() < end) {
     const status = await deps.win('editor', '--status');
     const found = await deps.discover();
-    check(!found.ambiguous && !found.batch.length && (!found.editor || found.editor.pid === pid), 'no duplicate editor while closing', found);
+    check(!found.ambiguous && !found.batch.length && (!found.editor || (found.editor.pid === pid && found.editor.created === identity.created)), 'no duplicate editor while closing', found);
     if (status.state === 'absent' && !found.editor) {
       ctx.log(`editor exited after ${(deps.clock.now() - started) / 1000}s`);
       return;
@@ -72,7 +75,7 @@ async function closeEditor(deps, ctx, pid) {
 async function slowStartup(deps, ctx) {
   ctx.log('slow-startup: open cold editor');
   const identity = await openEditor(deps, ctx);
-  await closeEditor(deps, ctx, identity.pid);
+  await closeEditor(deps, ctx, identity);
   deps.seedLibrary();
   ctx.log('slow-startup: Library seed handled');
 }
@@ -88,7 +91,7 @@ async function cleanQuit(deps, ctx) {
     if (op === 'save') check(!answer.dirty, 'saved scene is clean', answer);
     ctx.log(`${op} succeeded`);
   }
-  await closeEditor(deps, ctx, identity.pid);
+  await closeEditor(deps, ctx, identity);
   const sync = await deps.win('sync');
   check(sync.result && !sync.result.conflicts.length && !sync.result.unresolved.length, 'sync completed without conflicts', sync);
   ctx.log('sync succeeded');

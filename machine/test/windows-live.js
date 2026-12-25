@@ -369,6 +369,7 @@ async function main() {
   const unknown = selected.filter(name => name !== 'all' && !names.includes(name));
   if (selected.includes('all') && selected.length !== 1) unknown.push('all must stand alone');
   if (unknown.length) { console.error(`Unknown scenario: ${unknown.join(', ')}. Choose: ${names.join(', ')}, all`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(2); }
+  if (process.env.WHEELCHAIR_LIVE_PREFLIGHT === '1') process.exit(0);
   if (selected.length > 1 || selected[0] === 'all') {
     const list = selected[0] === 'all' ? names : selected;
     let code = 0;
