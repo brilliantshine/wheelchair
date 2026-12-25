@@ -1,6 +1,6 @@
 ---
 slug: readable-branch-names
-status: ready-for-review
+status: approved
 created: 2026-12-24
 ---
 
@@ -44,6 +44,22 @@ None.
 
 Terms: `<id>` is the 12-hex thread ID. The **ID-only** branch is `wc/<id>`. The **named** branch
 is `wc/<name>/<id>`. Both are valid forever; a thread has exactly one at a time.
+
+```mermaid
+flowchart TD
+  A[New thread starts on its ID-only branch] --> B[Agent gives the thread its first title]
+  B --> C{Title has usable letters or numbers?}
+  C -- no --> K[Keep the ID-only branch for good]
+  C -- yes --> D[Remember the wanted name]
+  D --> E{Safe to rename now?}
+  E -- already on GitHub --> K
+  E -- busy or GitHub unreachable --> F[Carry on and try again at the next start or Done]
+  F --> E
+  E -- no answer --> G[Hold actions that need the branch until a retry confirms it]
+  G --> E
+  E -- yes --> H[Rename the local branch, same folder]
+  H --> I[Everything uses the saved branch: agents, pull request, handoff]
+```
 
 ### S1. One owner of the format
 New `machine/lib/thread-branch.js` (pure, no I/O), required by machine and viewer code:
@@ -98,8 +114,10 @@ Otherwise it saves `branch_unsure = true`, then calls hub-only `POST /v1/thread-
 
 While `branch_unsure` is still set after settling, the saved branch may be wrong, so the start,
 restart, export or `done` that asked is refused with "Couldn't confirm this thread's branch yet;
-try again in a minute", and running it again settles again with the same target. An automatic
-switch or live restart is not reserved this time and is considered again on its next check. In every other
+try again in a minute", and running it again settles again with the same target. A live
+restart the user asked for is a restart: it is refused before anything is saved or stopped. Only an
+automatic switch is skipped silently and considered again on its next check. For both, settling
+comes before any check that compares the saved branch or workspace with the machine's. In every other
 case that caller carries on normally. The title card itself never fails.
 
 ### S4. The machine rename
@@ -120,7 +138,8 @@ The reply depends only on where the members end up, whatever this call did:
   `later`.
 
 The call has 6 seconds in total from its arrival, shorter than the hub's 10. When its turn for a
-lock or queue comes after that, it changes nothing. `git ls-remote` is killed at the limit, which
+lock or queue comes after that, it changes nothing; the hub has by then timed out, keeps
+`branch_unsure`, and its next attempt gets a clear answer. `git ls-remote` is killed at the limit, which
 releases the locks. Both reply by the rule above.
 
 After these checks, in one synchronous stretch with no `await`, each member still on `from`
@@ -199,7 +218,7 @@ Run from the repository root. Extend existing files except for the two new unit 
    and malformed names, and another thread's ID.
 2. `node --test machine/test/service.test.js`: S2 and S4 with real temporary repositories: rename,
    repeat, published, busy, unreachable and hanging remote (short injected limit), in-progress merge,
-   detached checkout, import into the ID-only folder.
+   detached checkout, a repository queue held past the limit (no rename runs afterwards), import into the ID-only folder.
 3. `node --test machine/test/multi-repo-workspace.test.js`: S4 across members, including one failure, a
    failed repeat after a partial rename (`partial`), a completing one (`named`), and a worker and verifier started after the rename.
 4. `node --test machine/test/native-runner.test.js machine/test/native-providers.test.js`: S5, a
@@ -221,6 +240,7 @@ Run from the repository root. Extend existing files except for the two new unit 
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A multi-repo rename fails partway, renaming back also fails, and the leftover branch is then pushed: the thread stays "unsure" until fixed by hand | Three unlikely failures together | review-round-3 |
 | A commit typed directly in a shell at the exact moment of the rename can fail once and need repeating | Millisecond window; nothing is lost; `wc.js git` commits cannot interleave | planning |
 
 ## Check Once Built
@@ -231,6 +251,7 @@ Run from the repository root. Extend existing files except for the two new unit 
 | 2 | After a real rename, remote plan discovery finds the plan, Try selects the named branch's tip, and an exported file imports onto the named branch in the ID-only folder | 1 |
 | 3 | Drop the reply to a real rename, then post `done` for a pull request on the named branch. The saved branch is corrected first and the card is accepted | 2 |
 | 4 | After a real multi-repo rename, restart the native lead through the hub. It is eligible, and the replacement starts on the named branch in the same workspace | 2 |
+| 5 | Drop the reply to a real multi-repo rename, then let an automatic lead switch become due. The hub corrects the branch first and the new lead starts on it | 3 |
 
 ## Review Rounds
 
@@ -280,9 +301,9 @@ S5 covers member branches; S6 adds machine starts, request senders and the packa
 
 ### Round 3 — 2026-12-24
 
-**Lanes:** intent lens; mechanics lens; cross-family: requested.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `1b2a7746df112a617c755d6af2ca413f746ab168`. **State:** reserved.
+**Input:** `1b2a7746df112a617c755d6af2ca413f746ab168`. **Outcome:** clean.
 
 **Changed since Round 2** (`git diff 30825454a 1b2a7746d -- docs/plans/readable-branch-names/PLAN.md`): S3 adds the automatic switch and live restart
 trigger, the exact open-switch checks and wider `later` reasons; S4 has one reply rule based on
@@ -290,6 +311,11 @@ where the members end up and a 6-second total limit; Validation 2, 3, 6; Check O
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| both | minor | A live restart has no later check, so it must be refused, not skipped | upheld | S3 |
+| mechanics | major | Switch and live restart compare the workspace before settling | downgraded | Minor: needs a lost reply and an account switch together, and the next start or `done` corrects it. One-line order rule added to S3 |
+| mechanics | major | A rename queued behind a fetch can answer after 6 seconds | downgraded | Minor: the late turn changes nothing (S4), so the cost is one repeated action. Stated outright, with a held-queue test |
+| intent | minor | Rare path: failed rename, failed rename-back, then a push | accepted-risk | Accepted Risks |
+| mechanics | minor | Automatic switch after a lost real rename reply | check-once-built | Row 5 |
 
 ## Prior Work
 
@@ -301,3 +327,5 @@ None.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-24: Ready check: hub and machine answer, Claude Code 2.1.357 and Codex 0.178.0 installed, Codex preflight passes.
