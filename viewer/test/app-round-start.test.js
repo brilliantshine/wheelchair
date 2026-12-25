@@ -621,6 +621,27 @@ test('chat, Archive and export name the saved round and list, and the raw record
   assert.equal((await listThreads(w.hub)).find(row => row.id === w.id).next_round, undefined);
 });
 
+test('a mockup question still open when the next round starts takes no answer afterwards', async t => {
+  const w = await world(t, { change: saved => {
+    const question = saved.cards.find(c => c.id === 'question');
+    for (const key of ['answered_action', 'answered_value', 'answered_at']) delete question[key];
+    question.answered = false; saved.gallery.agreements = {};
+  } });
+  await w.press('merged', 'next-round', 'Add filters');
+  const record = await w.deliver(entry => entry.follow?.card_id === 'merged');
+  await start.start(w.hub, w.id, LEAD, { record: record.id, proof: record.proof, title: 'Search', work: 'plan' });
+  const before = await w.read();
+  assert.equal(before.round.n, 2);
+  assert.ok(card(before, 'question').retracted_at);
+  await assert.rejects(w.press('question', 'picked', 'Approve'), e => e.status >= 400 && e.status < 500);
+  await assert.rejects(w.press('question', 'answered', 'Looks good'), e => e.status >= 400 && e.status < 500);
+  await w.edit(saved => { saved.slug = 'second'; }); // once the lead has begun round 2's plan
+  await assert.rejects(w.hub.gallery({ thread_id: w.id, session: LEAD, op: 'agree', question_id: 'question', decision: 'D1', message_id: 'card:question' }), e => e.status === 409 && /withdrawn/.test(e.message));
+  const after = await w.read();
+  assert.deepEqual(after.gallery.agreements, {}); assert.equal(after.gallery.current, null);
+  assert.equal(card(after, 'question').answered_action, undefined);
+});
+
 // ---- End to end: a real hub, a real machine service and real repositories -------------------------
 
 const { execFile, execFileSync } = require('node:child_process');
