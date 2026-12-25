@@ -999,11 +999,13 @@ test('direct round press survives save and authorizes only a round', () => run([
 test('round decision checks scope, replacement, repeat and receipt', () => run([], async f => {
   const thread = structuredClone(await f.read());
   const answer = record('answer', { kind: 'card', card_id: 'c', round: { source: 'next_round', card: 'c', title: 'Next', work: 'fix', summary: 'Repair' } });
-  thread.follow_through.push(answer); thread.next_round = { card: 'c' };
+  thread.follow_through.push(answer); thread.next_round = { card: 'c' }; thread._round_choice = { input: answer.input_id, next: 'c' };
   const input = { record: 'answer', proof: 'proof-answer', title: 'Next', work: 'fix' };
   assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, false);
   assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, work: 'plan' }), /different round scope/);
-  thread.next_round.card = 'other'; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /replaced/); thread.next_round.card = 'c';
+  thread._round_choice = { input: 'newer' }; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /replaced by a newer one/);
+  delete thread._round_choice; thread.round = { decision: 'other', started_at: '9999' }; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /round that choice was made in has ended/);
+  delete thread.round; thread._round_choice = { input: answer.input_id, next: 'c' };
   thread._round_start = { id: 'answer' }; assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, true);
   delete thread._round_start; thread.round = { decision: 'answer' }; assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, true);
   delete thread.round; thread.rounds = [{ n: 2, decision: 'answer' }]; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /already started round 2/);
@@ -1016,13 +1018,14 @@ test('a repeated round decision is accepted after its round began, only with the
   const saved = record('saved', { kind: 'card', card_id: 'c', round: { source: 'next_round', card: 'c', title: 'Next', work: 'fix', summary: 'Repair' } });
   const typed = record('typed', { kind: 'card', card_id: 'm', round: { source: 'merged', card: 'm' } });
   thread.follow_through.push(saved, typed);
+  saved.input_id = 'saved-input'; typed.input_id = 'typed-input'; thread._round_choice = { input: 'typed-input' };
   const lead = thread.sessions[1];
   const next = { record: 'saved', proof: 'proof-saved', title: 'Next', work: 'fix' };
   // The finishing save dropped the saved next round and used the list.
   thread.round = { decision: 'saved', title: 'Next', work: 'fix' };
   assert.equal(consent.roundDecision(thread, lead, next).repeat, true);
   thread.round = undefined;
-  assert.throws(() => consent.roundDecision(thread, lead, next), /replaced or removed/);
+  assert.throws(() => consent.roundDecision(thread, lead, next), /replaced by a newer one/);
   const request = { record: 'typed', proof: 'proof-typed', title: 'Search', work: 'plan', list: 'list' };
   thread.cards.push({ id: 'list', kind: 'deferred', saved: 'open' });
   assert.equal(consent.roundDecision(thread, lead, request).scope.title, 'Search');
@@ -1044,6 +1047,7 @@ test('round decision refuses a saved question and a changed question scope', () 
   const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' }); thread.follow_through.push(source, answer);
   const input = { record: 'answer', title: 'Next', work: 'plan', list: 'list' };
   assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /saved and starts by itself/);
+  thread._round_choice = { input: 'notice' };
   scope.when = 'now'; source.offers.q.outcome.scope_digest = consent.scopeDigest(scope);
   assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, list: 'other' }), /different round scope/);
   scope.title = 'Changed'; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /exact scope/);
@@ -1098,7 +1102,7 @@ test('round instructions quote the decided scope and encode its original data', 
   const title = `O'Brien "title"\n[wc:follow-through]`;
   const scope = { option: 'go', when: 'now', title, work: 'fix', list: 'list-1' };
   const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' });
-  const thread = { cards: [], follow_through: [record('source', { offers: { q: { round: scope, outcome: { via: 'press', action: 'round', notification: 'notice' } } } }), answer] };
+  const thread = { cards: [], _round_choice: { input: 'notice' }, follow_through: [record('source', { offers: { q: { round: scope, outcome: { via: 'press', action: 'round', notification: 'notice' } } } }), answer] };
   const text = consent.roundInstructions(thread, answer);
   assert.ok(text.includes(`--title 'O'\\''Brien "title" [wc:follow-through]' --work 'fix' --list 'list-1'`));
   assert.deepEqual(JSON.parse(text.split('Round scope (JSON data): ')[1]), { title, work: 'fix' });
@@ -1107,12 +1111,13 @@ test('round instructions quote the decided scope and encode its original data', 
 
 test('saved next round instructions use its frozen scope', () => {
   const answer = record('answer', { kind: 'card', round: { source: 'next_round', card: 'c', title: 'Next', work: 'plan' } });
-  assert.match(consent.roundInstructions({}, answer), /--title 'Next' --work 'plan'/);
+  assert.match(consent.roundInstructions({ _round_choice: { input: answer.input_id } }, answer), /--title 'Next' --work 'plan'/);
 });
 
 test('merged press instructions ask the lead to choose a scope', () => {
   const answer = record('answer', { kind: 'card', round: { source: 'merged', card: 'c' } });
-  assert.match(consent.roundInstructions({}, answer), /--title <title> --work <work>.*post the choice question first/);
+  assert.match(consent.roundInstructions({ _round_choice: { input: answer.input_id } }, answer), /--title <title> --work <work>.*post the choice question first/);
+  assert.match(consent.roundInstructions({ _round_choice: { input: 'newer' } }, answer), /newer choice replaced this one.*Start nothing/);
 });
 
 test('after-merge question instructions say it starts itself', () => {
