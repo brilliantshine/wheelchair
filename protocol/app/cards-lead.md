@@ -53,8 +53,9 @@ The heading is “Saved for later · N things” in two-part mode outside packag
 The hub refuses `removed` on kinds other than idea, deferred or next_round, or when the text does not match a bullet (400). A locked deferred card refuses it (422); replaced and withdrawn cards refuse presses as usual.
 
 A locked two-part `deferred` card outside packages becomes a saved list with `saved`:
-`open`, `starting`, `started`, `moved` or `left`. Its frozen bullets are identified by the
-card id. `start-saved` approves a planning round for those items; `move-saved` creates a
+`open`, `next`, `starting`, `started`, `moved` or `left`. Its frozen bullets are identified by the
+card id. `start-saved` approves a planning round for those items and arrives as
+`[card <id>] start saved`; `move-saved` creates a
 follow-up; `leave-saved` leaves the list readable. When named by a saved next round it
 reads “In the next round” without buttons; removal reopens it. A stopped decision reopens a
 starting list. Lists remain separately pinned when no merged card is open. Archive names
