@@ -560,7 +560,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T15 | Native agents and their edit tool compare repositories by identity, not by base (S1) | `machine/lib/native/{selection,edit,documents}.js`, `machine/test/{native-runner,native-providers}.test.js` | Standard, Claude | worker-14 | the two suites | done |
 | T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard (gpt-6.1-terra) | worker-3 | Spec Validation rows for its items | done |
 | T9 | Failed-start picker, saved idea edit form and thread header (S5, S9, C1) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/app-edit-stub.spec.js` | Standard, Claude | worker-21 | Spec Validation rows for its items | in_progress |
-| T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude |  | Spec Validation rows for its items | in_progress |
+| T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude | worker-22 | Spec Validation rows for its items | in_progress |
 
 ## Log
 
