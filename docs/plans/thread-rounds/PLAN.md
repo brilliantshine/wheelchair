@@ -424,6 +424,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T39 | Remediation 12: the three gaps from verification attempt 12 | viewer/app rounds.js, chat.js, documents.js, cards.js, follow-through-consent.js, threads.js, API.md; viewer/pages thread.js, assistant-popup.js; protocol/app lead.md, assistant.md, project-lead.md; docs/guide/pull-requests.md; their tests | sub-lead | sub-lead | every Spec command | done |
 | T40 | Remediation 13: the three gaps from verification attempt 13 | viewer/app rounds.js, round-start.js, follow-through-consent.js, cards.js; their tests | sub-lead | sub-lead | every Spec command | done |
 | T41 | Remediation 14: the two gaps from verification attempt 14 | viewer/app rounds.js, planning.js, views.js, remote-plan.js; viewer/test/app-slug.test.js; protocol/app/lead.md; README.md | sub-lead | sub-lead | every Spec command | done |
+| T42 | Remediation 15: the two gaps from verification attempt 15 | machine/service.js, machine/API.md, machine/test/plan-files.test.js; viewer/app remote-plan.js, planning.js; viewer/test app-planning-remote-single, app-slug, branch-name; protocol/app/lead.md | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -590,3 +591,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: Verification attempt 14: both verifiers reported gaps, two after merging, both fixed in T41 (REMEDIATION-14.md). A third report, a Files button missing from the desktop header, led to no change.
 - 2026-12-25 — T41 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
 - 2026-12-25 — Choice: T41, rounds.js: when a checkout holds a finished round's plan beside the current round's new one, the current round takes the new one. Before, it took neither.
+- 2026-12-25: Verification attempt 15: both verifiers reported gaps, two after merging, both fixed in T42 (REMEDIATION-15.md). Both were left by Remediation 14's fixes. A third report, the round's place in the header, led to no change: it is T9's recorded choice.
+- 2026-12-25 — T42 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
+- 2026-12-25 — Choice: T42, machine/service.js: `discover` also returns every new plan directory (`slugs`), so the hub alone decides which is the current round's. This replaces the earlier "no machine change" for plan discovery. An older machine still answers with `slug` only, and then a restored plan beside the new one leaves the round without a plan, as before.
