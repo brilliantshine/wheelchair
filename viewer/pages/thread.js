@@ -5767,7 +5767,7 @@
           } else {
             const next = thread().next_round;
             if (next) actions.appendChild(el('span', 'next-round-line', next.state === 'starting' ? 'Next round: ' + next.title + ' is starting' : 'Next round: ' + next.title + ' \u00b7 ' + nextRoundWords(next)));
-            else if (thread().round_start && thread().round_start.allowed) {
+            if ((!next || next.held) && thread().round_start && thread().round_start.allowed) {
               const going = button('Keep going here', savedLists().some((list) => list.saved === 'open') ? 'small' : 'small primary', () => {
                 if (nextAsk[card.id]) delete nextAsk[card.id];
                 else { nextAsk[card.id] = true; answerFocus = card.id; }
@@ -5785,7 +5785,7 @@
         }
         box.appendChild(actions);
         if (!off && !archiveBusy() && !mergedArchiveAsk[card.id]) {
-          if (!thread().next_round && thread().round_start?.allowed && (nextAsk[card.id] || card.next_text)) {
+          if ((!thread().next_round || thread().next_round.held) && thread().round_start?.allowed && (nextAsk[card.id] || card.next_text)) {
             if (thread().round_start.restart) box.appendChild(el('div', 'hint', sentence(thread().round_start.restart)));
             box.appendChild(ownWords(card, { placeholder: 'What do you want next?', label: 'What do you want next?', sendLabel: 'Send', sendClass: 'small primary', action: 'next-round', initial: card.next_text || '' }));
           }
@@ -6308,7 +6308,7 @@
   const roundName = (round) => 'Round ' + round.n + (round.title ? ': ' + round.title : '');
   const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
   function nextRoundWords(next) {
-    if (next.state === 'waiting') return 'Starts when the pull request merges';
+    if (next.state === 'waiting') return next.reason ? sentence(next.reason) : 'Starts when the pull request merges';
     if (next.state === 'starting') return 'Starting';
     return next.state === 'restart' ? 'Restart the lead to begin' : 'Not started yet: ' + next.reason;
   }
@@ -6325,17 +6325,19 @@
     if (card.saved === 'open') return 'Choose what to do with this list. Nothing starts until you decide.';
     return { next: 'In the next round', starting: 'Starting', started: 'Started as its own round', moved: 'Moved to a new thread', left: 'Left as it is' }[card.saved];
   }
+  // Chosen, but its round has not begun: it can still be chosen again, moved or left.
+  const choosable = (card) => card.saved === 'starting' && thread().round_start?.allowed && thread().next_round?.list !== card.id;
   function savedListActions(into, card) {
     const a = el('div', 'actions');
     if (card.saved === 'moved' && card.moved_to) {
       const link = el('a', 'btn small', 'Open the thread'); link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(card.moved_to); a.appendChild(link);
-    } else if (card.saved === 'open' && !thread().archived && !frozen() && !card.retracted_at) {
+    } else if ((card.saved === 'open' || choosable(card)) && !thread().archived && !frozen() && !card.retracted_at) {
       const t = thread(); const busy = Boolean(pressing[card.id]);
       const send = (action) => press(live(card), action);
-      if (t.next_round) into.appendChild(el('div', 'hint', 'This list can start after \u201c' + t.next_round.title + '\u201d.'));
+      if (t.next_round && !t.next_round.held) into.appendChild(el('div', 'hint', 'This list can start after \u201c' + t.next_round.title + '\u201d.'));
       else if (t.round_start?.allowed && t.round_start.restart) into.appendChild(el('div', 'hint', sentence(t.round_start.restart)));
       else if (t.round_start?.allowed) a.appendChild(button('Start this next', 'primary', () => send('start-saved'), busy));
-      else into.appendChild(el('div', 'hint', t.round_start?.busy ? 'This list can start after the round that is on its way.' : 'This list can start after this round\u2019s pull request merges.'));
+      else into.appendChild(el('div', 'hint', t.round_start?.busy ? 'This list can start after the round that is starting.' : 'This list can start after this round\u2019s pull request merges.'));
       a.appendChild(button('Move to a new thread', '', () => send('move-saved'), busy));
       a.appendChild(button('Leave it', '', () => send('leave-saved'), busy));
     }
