@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1657`, `viewer/pages/new.html:21`, `viewer/pages/new.html:23`, `viewer/pages/new.html:46`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1673`, `viewer/pages/new.html:21`, `viewer/pages/new.html:23`, `viewer/pages/new.html:46`, `protocol/app/repo-law.md:3`
 
 
 ### How do I report a problem?
@@ -121,7 +121,7 @@ For other holds, respond to a prompt or clear or send unfinished text that belon
 
 Separately, a queue watchdog posts **Queued messages are stalled** when a live agent's queued message waits with nothing moving it for about 3 minutes while idle or about 30 minutes while busy with no new transcript activity. Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. Stopped leads keep their existing recovery controls.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3618`, `machine/service.js:1598`, `viewer/app/sessions.js:3523-3524`, `viewer/app/delivery-checks.js:8-9`, `viewer/app/delivery-checks.js:146-163`, `viewer/app/delivery-checks.js:178-190`, `viewer/app/delivery-checks.js:79-88`, `viewer/app/sessions.js:1636-1641`, `viewer/app/sessions.js:1644-1650`, `viewer/app/delivery-checks.js:123-142`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3638`, `machine/service.js:1614`, `viewer/app/sessions.js:3523-3524`, `viewer/app/delivery-checks.js:8-9`, `viewer/app/delivery-checks.js:146-163`, `viewer/app/delivery-checks.js:178-190`, `viewer/app/delivery-checks.js:79-88`, `viewer/app/sessions.js:1636-1641`, `viewer/app/sessions.js:1644-1650`, `viewer/app/delivery-checks.js:123-142`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
 
 ### What happens to messages when a helper stops?
 
@@ -229,7 +229,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/mapper.md:65`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:439`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1929`, `protocol/app/sub-lead.md:338`, `protocol/app/sub-lead.md:344`, `protocol/app/sub-lead.md:465`, `protocol/app/lead.md:443`, `protocol/app/lead.md:461-472`, `protocol/app/lead.md:883-886`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:319`, `protocol/app/lead.md:980-981`, `protocol/app/lead.md:267`, `protocol/app/sub-lead.md:315-319`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/mapper.md:65`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:439`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1929`, `protocol/app/sub-lead.md:340`, `protocol/app/sub-lead.md:346`, `protocol/app/sub-lead.md:467`, `protocol/app/lead.md:443`, `protocol/app/lead.md:461-472`, `protocol/app/lead.md:883-886`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:321`, `protocol/app/lead.md:980-981`, `protocol/app/lead.md:267`, `protocol/app/sub-lead.md:317-321`
 
 ### How do I open a plan document from chat?
 

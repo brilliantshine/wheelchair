@@ -170,6 +170,7 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — T5 attempt 1 (e2433926b) sent back, same tier, corrected brief: conflicting sandboxed batch rule, batch command lost, missing prepare results, choices not reported. Tests passed (3 and 8).
 - 2026-12-24 — T5 accepted (band: scout): attempt 2, 74c059e0e; win-launch 4 and win-service 8 tests pass on my rerun. I then changed one verifier phrase and one shifted guide citation.
 - 2026-12-24 — To do after T4: replace the reusable-editor guide citations with the lines that implement the behaviour.
+- 2026-12-24 — Done: that guide entry cites the implementing lines, and other guide citations shifted by this build are corrected.
 - 2026-12-24 — Choice: T5, win-prompt.js: keep MCP server argument detection beside explicit Unity tool metadata.
 - 2026-12-24 — Choice: T5, service.js: ProjectVersion.txt presence marks a Unity project even when its version cannot be parsed.
 - 2026-12-24 — Choice: T5, win-prompt.js: placeholders stand in for an unknown copy path or editor path.
