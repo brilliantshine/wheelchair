@@ -7308,6 +7308,8 @@ class MachineService {
     if (result.ok) { worker.worktree_removed = true; await this.persistSessions(); }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
+  // Any admitted git write or document commit of this thread that has not returned yet.
+  gitBusy(threadId) { return this.threadGitOperations.has(threadId); }
   async git(session, input) {
     await this.withThreadLock(session.thread_id, () => {
       if (!['read-document', 'read-worker-report', 'authorize-coordinator-shell'].includes(input.operation) && require('./lib/thread-round').pending(this, session.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
