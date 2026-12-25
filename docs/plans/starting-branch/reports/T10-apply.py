@@ -9,7 +9,7 @@ Run once from the repository root:  python3 docs/plans/starting-branch/reports/T
 New references are written as `~path:line` until step 2 is over, so the remap leaves them alone.
 
 After T7 and T9 merge, run over all references:  T10-remap.py 6b8ec269d HEAD
-(if this script was applied after they merged, that run is still the one to make).
+(if this script was applied after they merged, that run is the one to make).
 """
 import importlib.util
 import json
@@ -37,10 +37,6 @@ def sub(path, old, new):
 
 def before(path, heading, block):
     sub(path, heading, block.strip('\n') + '\n\n' + heading)
-
-
-def append(path, block):
-    texts[path] = read(path).rstrip('\n') + '\n\n' + block.strip('\n') + '\n'
 
 
 def cite(path, heading, refs):
@@ -75,7 +71,7 @@ Yes. Choose **Create a branch…** at the bottom of the branch list, give it a n
 
 The form says why when it cannot: the name is not valid or is one wheelchair uses for threads, the branch already exists (with **Use it**), the source branch is gone, this machine's GitHub account cannot push, one of GitHub's rules refuses it, or GitHub cannot be reached, in which case nothing was created.
 
-Source: `~viewer/pages/branch-picker.js:98-139`, `~viewer/pages/branch-picker.js:243-303`, `~machine/lib/branches.js:13-17`, `~machine/lib/branches.js:45-70`
+Source: `~viewer/pages/branch-picker.js:98-137`, `~viewer/pages/branch-picker.js:243-303`, `~machine/lib/branches.js:13-17`, `~machine/lib/branches.js:45-70`
 
 ### What if the branch is gone, or GitHub cannot be reached?
 
@@ -102,7 +98,7 @@ A branch you pick for that thread itself always wins. Without one:
 - An independent follow-up uses the project's setting when you open it.
 - A part of a package uses the coordinating thread's branch.
 
-Source: `~viewer/app/threads.js:86-122`, `~viewer/app/threads.js:125-134`, `~viewer/app/threads.js:489`, `~protocol/app/lead.md:1147-1149`
+Source: `~viewer/app/threads.js:88-122`, `~viewer/app/threads.js:125-134`, `~viewer/app/threads.js:489`, `~protocol/app/lead.md:1147-1149`
 
 ### Can I move a running thread to another branch?
 
@@ -142,7 +138,7 @@ The setting affects only threads started afterwards. Running threads stay as the
 
 Project tools, shared tools and a project lead's own copy keep using the repository's default branch.
 
-Source: `~viewer/pages/projects.html:150-154`, `~viewer/pages/projects.js:894-949`, `~viewer/app/routes.js:665-676`, `~viewer/app/settings.js:84-89`, `~viewer/app/threads.js:119`, `~viewer/app/threads.js:204-206`
+Source: `~viewer/pages/projects.html:150-154`, `~viewer/pages/projects.js:894-949`, `~viewer/app/routes.js:665-676`, `~viewer/app/settings.js:84-89`, `~viewer/app/threads.js:204-205`, `~machine/lib/project-tools.js:66`, `~machine/lib/project-tools.js:205`, `~protocol/tools.md:101`
 """)
 
 # ---- multi-repo.md --------------------------------------------------------------------
@@ -221,7 +217,7 @@ sub(W, '| `pages/message-send.js` |',
 def entry(glob, tests, additive=True):
     # A target that another task of this build has not landed yet would be a stale entry.
     present = [t for t in tests if pathlib.Path(t).exists()]
-    for missing in set(tests) - set(present):
+    for missing in [t for t in tests if t not in present]:
         print(f'NOT MAPPED {glob} -> {missing}: the test is not in this checkout')
     out = {'glob': glob, **({'additive': True} if additive else {}), 'tests': present}
     return json.dumps(out)
