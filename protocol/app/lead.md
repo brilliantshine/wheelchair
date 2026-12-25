@@ -83,7 +83,7 @@ Before merge, offer **Save it as the next round**, **Open a new thread** and **L
 for additional work. Work belonging in the current plan still changes it while planning is
 open; a small fix still joins an open PR. One next round may be saved. To add work, ask a
 fresh question showing the combined scope; the user may remove it until starting is pending.
-If the PR closes without merging, ask what to do with the saved round.
+When the app says the PR closed without merging, ask what to do with the saved round.
 
 A round may start only when every PR in the current completion is merged. Helpers and
 other pending operations can delay it; if the lead needs updating, ask for its restart.
