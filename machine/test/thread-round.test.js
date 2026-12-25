@@ -430,3 +430,36 @@ test('a native lead limited to one fixed plan is refused, a thread-wide one is n
   f.service.options.nativePilotDocuments = '@thread';
   assert.equal((await f.start()).outcome, 'finished');
 });
+
+test('a staged version that differs from the file is saved on its own first', async () => {
+  const f = fixture(), write = text => fs.writeFileSync(path.join(f.repo, 'file'), text);
+  const both = () => { write('staged version'); f.run('add', 'file'); write('version on disk'); };
+  const kept = member => {
+    assert.equal(f.run('show', `${member.staged ?? f.run('rev-parse', `${member.saved}^`)}:file`), 'staged version');
+    assert.equal(f.run('show', `${member.saved}:file`), 'version on disk');
+    assert.deepEqual(f.run('log', '--reverse', '--format=%s', `${f.head}..${from}`).split('\n'), ['Saved before round 2 (staged)', 'Saved before round 2']);
+    assert.equal(member.left_over.length, 2); assert.equal(member.left_over[1], member.saved);
+  };
+  both();
+  // A failed save leaves the staged version staged.
+  const failed = (bin, args, opts) => args.includes('commit') ? { ok: false, stdout: '', stderr: 'failed', status: 1 } : command(bin, args, opts);
+  assert.equal((await f.start({ command: failed })).outcome, 'refused');
+  assert.equal(f.run('show', ':file'), 'staged version'); assert.equal(fs.readFileSync(path.join(f.repo, 'file'), 'utf8'), 'version on disk');
+  // A stop between the two commits carries on with the second.
+  await assert.rejects(f.start({ fault: step => { if (step === 'staged:primary') throw Error('crash'); } }), /crash/);
+  const result = await f.start();
+  assert.equal(result.outcome, 'finished'); kept(result.receipt.members[0]);
+  assert.equal(f.run('rev-parse', 'HEAD'), f.base);
+});
+
+test('a second save that fails keeps both versions, and the retry reports both commits', async () => {
+  const f = fixture(); f.input.heads.primary = 'a'.repeat(40);
+  fs.writeFileSync(path.join(f.repo, 'file'), 'staged version'); f.run('add', 'file'); fs.writeFileSync(path.join(f.repo, 'file'), 'version on disk');
+  const failed = (bin, args, opts) => args.includes('commit') && args.at(-1) === 'Saved before round 2' ? { ok: false, stdout: '', stderr: 'failed', status: 1 } : command(bin, args, opts);
+  assert.equal((await f.start({ command: failed })).outcome, 'refused');
+  assert.equal(f.run('show', 'HEAD:file'), 'staged version');
+  const result = await f.start(), [member] = result.receipt.members;
+  assert.equal(result.outcome, 'finished'); assert.equal(member.unknown_head, true);
+  assert.equal(member.left_over.length, 2);
+  assert.deepEqual(member.left_over.map(sha => f.run('show', `${sha}:file`)), ['staged version', 'version on disk']);
+});
