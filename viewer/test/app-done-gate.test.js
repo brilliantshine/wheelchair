@@ -162,11 +162,14 @@ test('new singleton cards and approvals leave earlier rounds untouched', () => {
   const { finishedRound } = require('./helpers/finished-round.js');
   const { addCard } = require('../app/cards.js');
   const thread = finishedRound();
+  thread.sessions.push({ name: 'new-sub', role: 'sub-lead', live: true, created_at: '2026-01-03T00:00:00Z' });
   for (const kind of ['offer', 'idea', 'deferred', 'progress', 'approval']) {
     const old = thread.cards.find(card => card.kind === kind);
     old.answered = false;
-    addCard(thread, { kind }, { role: 'lead' });
+    if (kind === 'progress') Object.assign(old, { tasks: [{ id: 'old' }], done: 1, total: 1, machines: [] });
+    const added = addCard(thread, { kind }, { role: 'lead' });
     assert.equal(old.replaced, undefined, kind);
+    if (kind === 'progress') assert.equal(added.tasks, undefined);
   }
 });
 
