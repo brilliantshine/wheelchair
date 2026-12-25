@@ -3699,3 +3699,15 @@ test('live restart with no wanted name makes no branch rename call', async () =>
   assert.equal(machine.calls.some(c => c.route === '/v1/thread-branch'), false);
   await hub.close();
 });
+
+test('replaying an existing live restart does not settle a later wanted branch', async () => {
+  const { hub, machine } = await makeFixture();
+  const expected_lead = 'wc-t1-lead', attempt_id = 'previous-restart';
+  const prior = { expected_lead, attempt_id, state: 'failed', error: 'stopped' };
+  await seedLiveThread(hub, { branch_unnamed: true, branch_wanted: 'wc/readable/t1', branch_unsure: true, _live_restart_history: [prior] });
+  const result = await liveRestart.startOrReplay(hub, 't1', { expected_lead, attempt_id });
+  assert.deepEqual(result, prior);
+  assert.equal(machine.calls.length, 0);
+  assert.equal((await hub.thread('t1')).branch_wanted, 'wc/readable/t1');
+  await hub.close();
+});
