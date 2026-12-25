@@ -120,55 +120,51 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           const base = git(m.worktree, 'rev-parse', '--verify', `refs/remotes/origin/${defaultBranch}^{commit}`);
           if (!base.ok) return refuse('default branch unavailable');
           const tip = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
-          const prior = previous[m.alias], saved = prior?.saved === tip ? tip : null;
-          const staged = prior?.staged && [prior.saved, prior.staged].includes(tip) ? prior.staged : null;
-          journal.members[m.alias] = { base: base.stdout.trim(), tip, saved, ...(staged ? { staged } : {}), step: saved ? 'saved' : 'base' };
+          // Work an earlier, refused try already saved.
+          const kept = (previous[m.alias]?.kept || []).filter(sha => git(m.worktree, 'merge-base', '--is-ancestor', sha, tip).ok);
+          journal.members[m.alias] = { base: base.stdout.trim(), tip, kept, step: 'base' };
           write(`base:${m.alias}`);
         }
       }
       for (const m of members) {
         const rec = journal.members[m.alias];
         if (state(m) === input.to) continue;
-        if (rec.step === 'base' || rec.step === 'saving') {
-          if (rec.step === 'base') { rec.step = 'saving'; write(`saving:${m.alias}`); }
-          const head = () => git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
-          const subject = `Saved before round ${input.n}`, stagedSubject = `${subject} (staged)`;
-          // What an earlier try committed before it was stopped: the staged version, the rest, or both.
-          const made = { staged: null, saved: null };
-          if (head() !== rec.tip) {
-            const commits = git(m.worktree, 'log', '--reverse', '--first-parent', '--format=%H %s', `${rec.tip}..HEAD`).stdout.trim().split('\n')
-              .map(line => ({ sha: line.slice(0, line.indexOf(' ')), subject: line.slice(line.indexOf(' ') + 1) }));
-            const ours = [[subject], [stagedSubject], [stagedSubject, subject]].some(list => JSON.stringify(list) === JSON.stringify(commits.map(c => c.subject)));
-            if (!ours || git(m.worktree, 'rev-parse', `HEAD~${commits.length}`).stdout.trim() !== rec.tip) return outcome('incomplete', 'old branch changed');
-            for (const commit of commits) made[commit.subject === subject ? 'saved' : 'staged'] = commit.sha;
-          }
-          if (!made.saved) {
-            const status = git(m.worktree, 'status', '--porcelain', '--untracked-files=all');
-            if (!status.ok) return refuse('status failed');
-            if (status.stdout.trim()) {
-              const args = [];
-              if (!git(m.worktree, 'config', 'user.name').stdout.trim()) args.push('-c', 'user.name=wheelchair');
-              if (!git(m.worktree, 'config', 'user.email').stdout.trim()) args.push('-c', 'user.email=wheelchair@localhost');
-              const commit = message => git(m.worktree, ...args, 'commit', '--no-verify', '-m', message).ok;
-              if (!made.staged) {
-                // `add -A` replaces the index, so a staged version that differs from the file is committed first.
-                const changed = (...options) => git(m.worktree, 'diff', '--no-renames', '--name-only', '-z', ...options);
-                const staged = changed('--cached', '--diff-filter=u'), unstaged = changed();
-                if (!staged.ok || !unstaged.ok) return refuse('status failed');
-                const files = new Set(unstaged.stdout.split('\0').filter(Boolean));
-                if (staged.stdout.split('\0').some(file => files.has(file))) {
-                  if (!commit(stagedSubject)) return refuse('save failed');
-                  made.staged = rec.staged = head(); write(`staged:${m.alias}`);
-                }
-              }
-              if (!git(m.worktree, 'add', '-A').ok || !commit(subject)) return refuse('save failed');
-              made.saved = head();
-            }
-          }
-          if (made.staged) rec.staged = made.staged;
-          if (made.saved) rec.saved = made.saved;
-          rec.tip = head(); rec.step = 'saved'; write(`saved:${m.alias}`);
+        // Every try saves first, however far an earlier one came: files may have changed since.
+        if (rec.step !== 'saving') { rec.step = 'saving'; write(`saving:${m.alias}`); }
+        const head = () => git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
+        const keep = sha => { if (!rec.kept.includes(sha)) rec.kept.push(sha); };
+        const subject = `Saved before round ${input.n}`, stagedSubject = `${subject} (staged)`;
+        if (head() !== rec.tip) {
+          // Commits this step made before it was stopped.
+          const commits = git(m.worktree, 'log', '--reverse', '--first-parent', '--format=%H %s', `${rec.tip}..HEAD`).stdout.trim().split('\n')
+            .map(line => ({ sha: line.slice(0, line.indexOf(' ')), subject: line.slice(line.indexOf(' ') + 1) }));
+          if (!commits.every(commit => [subject, stagedSubject].includes(commit.subject))
+              || git(m.worktree, 'rev-parse', `HEAD~${commits.length}`).stdout.trim() !== rec.tip) return outcome('incomplete', 'old branch changed');
+          for (const commit of commits) keep(commit.sha);
         }
+        const status = git(m.worktree, 'status', '--porcelain', '--untracked-files=all');
+        if (!status.ok) return refuse('status failed');
+        if (status.stdout.trim()) {
+          const args = [];
+          if (!git(m.worktree, 'config', 'user.name').stdout.trim()) args.push('-c', 'user.name=wheelchair');
+          if (!git(m.worktree, 'config', 'user.email').stdout.trim()) args.push('-c', 'user.email=wheelchair@localhost');
+          const commit = message => git(m.worktree, ...args, 'commit', '--no-verify', '-m', message).ok;
+          // `add -A` replaces the index, so a staged version that differs from the file on disk is committed first.
+          const lists = [['diff', '--no-renames', '--name-only', '-z', '--cached', '--diff-filter=u'], ['diff', '--no-renames', '--name-only', '-z'], ['ls-files', '-z', '--others', '--exclude-standard']]
+            .map(list => git(m.worktree, ...list));
+          if (lists.some(list => !list.ok)) return refuse('status failed');
+          const [staged, changed, untracked] = lists.map(list => list.stdout.split('\0').filter(Boolean));
+          const onDisk = new Set([...changed, ...untracked]);
+          if (staged.some(file => onDisk.has(file))) {
+            if (!commit(stagedSubject)) return refuse('save failed');
+            keep(head()); write(`staged:${m.alias}`);
+          }
+          if (!git(m.worktree, 'add', '-A').ok || !commit(subject)) return refuse('save failed');
+          keep(head());
+        }
+        if (head() !== rec.tip) delete rec.left_over;
+        rec.saved = rec.kept.at(-1) || null;
+        rec.tip = head(); rec.step = 'saved'; write(`saved:${m.alias}`);
         if (!rec.left_over) {
           const merged = input.heads[m.alias];
           let known = typeof merged === 'string' && /^[0-9a-f]{40,64}$/.test(merged) && git(m.worktree, 'cat-file', '-e', `${merged}^{commit}`).ok;
@@ -180,8 +176,8 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
             const list = git(m.worktree, 'rev-list', '--reverse', `${merged}..${rec.tip}`);
             if (!list.ok) return refuse('cannot inspect old commits');
             rec.left_over = list.stdout.trim() ? list.stdout.trim().split('\n') : [];
-            for (const sha of [rec.staged, rec.saved]) if (sha && !rec.left_over.includes(sha)) rec.left_over.push(sha);
-          } else { rec.left_over = [rec.staged, rec.saved].filter(Boolean); rec.unknown_head = true; }
+            for (const sha of rec.kept) if (!rec.left_over.includes(sha)) rec.left_over.push(sha);
+          } else { rec.left_over = [...rec.kept]; rec.unknown_head = true; }
           rec.step = 'switching'; write(`switching:${m.alias}`);
         }
         // A crash during rollback can leave our new branch at its original base.
