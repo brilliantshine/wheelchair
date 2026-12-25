@@ -471,6 +471,12 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | mechanics | minor | Archive after phase 1 with GitHub unreachable | check-once-built | C3 |
 | mechanics | minor | Lost reply, then a retry with another base | check-once-built | C4 |
 
+### Round 4 — 2026-12-25
+
+**Input:** `e4e27c681933f0d29ed9712170679732050655fc`. **State:** reserved.
+
+**Changed since Round 3** (`git diff 0e44aae6b e4e27c681 -- docs/plans/starting-branch/PLAN.md`): the round 3 fixes in S1, S7 and S8, C3 and C4; then, after pull request 436 merged, S1 (follow-up uses the base of the parent's round it builds on, `freeze` saves a round's base, `wheelchair_round` option, when the lead passes `--base`, where a round start saves the base), Evidence, Decision 21, the rounds row in Validation.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
