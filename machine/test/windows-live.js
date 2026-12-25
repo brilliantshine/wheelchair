@@ -26,19 +26,7 @@ const psEnv = { ps: async script => {
   return { code: r.status === 0 ? 0 : 1, stdout: r.stdout || '', stderr: r.stderr || String(r.error || '') };
 } };
 async function discover() {
-  const found = await unityDiscovery.discover(psEnv, copyWindows);
-  if (found.ambiguous) {
-    const result = await psEnv.ps(`$ErrorActionPreference='Stop'; $rows=@(Get-CimInstance Win32_Process -Filter "Name = 'Unity.exe'" | ForEach-Object { $p=Get-Process -Id $_.ProcessId -ErrorAction Stop; if ($null -eq $_.CommandLine) { throw 'unreadable command line' }; [pscustomobject]@{pid=[int]$_.ProcessId; created=$p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(); commandLine=[string]$_.CommandLine} }); ConvertTo-Json -InputObject $rows -Compress`);
-    if (result.code) throw new Error(`duplicate process listing: ${result.stderr}`);
-    const rows = JSON.parse(result.stdout);
-    if (!Array.isArray(rows)) throw new Error('duplicate process listing: invalid output');
-    found.editors = rows.filter(row => {
-      const argv = unityDiscovery.commandLineArgs(row.commandLine);
-      const name = argv.findIndex(arg => arg.toLowerCase() === '-name');
-      return unityDiscovery.samePath(unityDiscovery.projectPath(argv), copyWindows) && !argv.some(arg => arg.toLowerCase() === '-batchmode') && !(name >= 0 && /^assetimportworker/i.test(argv[name + 1] || ''));
-    }).map(({ pid, created }) => ({ pid, created }));
-  }
-  return found;
+  return unityDiscovery.discover(psEnv, copyWindows);
 }
 async function drive(op, name = '', timeout = 30000) {
   const folder = path.join(copy, 'Library', 'wheelchair-live'); fs.mkdirSync(folder, { recursive: true });

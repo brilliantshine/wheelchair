@@ -131,7 +131,10 @@ test('Unity discovery matches exact parsed paths, excludes helpers and distingui
   const found = await unity.discover(winEnv, 'c:/my project/');
   assert.equal(found.editor.pid, 1); assert.equal(found.editor.state, 'open');
   assert.deepEqual(found.batch.map(p => p.pid), [3]); assert.equal(found.ambiguous, false);
-  scan([editor, { ...editor, pid: 5 }]); assert.equal((await unity.discover(winEnv, 'C:\\My Project')).ambiguous, true);
+  scan([editor, helper, batch, { ...editor, pid: 5 }]);
+  const multiple = await unity.discover(winEnv, 'C:\\My Project');
+  assert.equal(multiple.ambiguous, true);
+  assert.deepEqual(multiple.editors, [1, 5].map(pid => ({ pid, created: editor.created })));
   scan([{ ...editor, created: null }]); await assert.rejects(unity.discover(winEnv, 'C:\\My Project'), /identity/);
   fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ fail: true })); await assert.rejects(unity.discover(winEnv, 'C:\\My Project'), /scan failed/);
   fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ raw: 'bad' })); await assert.rejects(unity.discover(winEnv, 'C:\\My Project'), /invalid output/);
