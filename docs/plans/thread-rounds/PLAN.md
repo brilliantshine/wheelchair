@@ -427,6 +427,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T41 | Remediation 14: the two gaps from verification attempt 14 | viewer/app rounds.js, planning.js, views.js, remote-plan.js; viewer/test/app-slug.test.js; protocol/app/lead.md; README.md | sub-lead | sub-lead | every Spec command | done |
 | T42 | Remediation 15: the two gaps from verification attempt 15 | machine/service.js, machine/API.md, machine/test/plan-files.test.js; viewer/app remote-plan.js, planning.js; viewer/test app-planning-remote-single, app-slug, branch-name; protocol/app/lead.md | sub-lead | sub-lead | every Spec command | done |
 | T43 | Remediation 16: the gap from verification attempt 16 | docs/guide/pull-requests.md; viewer/pages/settings.js | sub-lead | sub-lead | protocol rules and Settings tests | done |
+| T44 | Remediation 17: the two gaps from verification attempt 17 | viewer/app/handoff.js; viewer/test/app-handoff.test.js; docs/guide/threads.md | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -598,3 +599,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T42, machine/service.js: `discover` also returns every new plan directory (`slugs`), so the hub alone decides which is the current round's. This replaces the earlier "no machine change" for plan discovery. An older machine still answers with `slug` only, and then a restored plan beside the new one leaves the round without a plan, as before.
 - 2026-12-25: Verification attempt 16: the Claude verifier reported PASS and the GPT verifier two gaps. One is fixed in T43 (REMEDIATION-16.md); the other, marked `Rare path:`, is in Accepted Risks.
 - 2026-12-25 — T43 accepted (written by the sub-lead): the protocol rules and Settings tests pass, 147 in Node and 166 in the browser.
+- 2026-12-25: Verification attempt 17: the Claude verifier reported PASS and the GPT verifier three gaps. Two are fixed in T44 (REMEDIATION-17.md); the third, earlier cards leaving the chat after an import, led to no change.
+- 2026-12-25 — T44 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
+- 2026-12-25 — Choice: T44, handoff.js: a round's divider travels in a handoff as a message from the app. A new entry kind would make an app without rounds refuse the whole file, and D9 keeps the existing format. The `round` and `next_round` kinds T8 had allowed in the file are removed: nothing writes them.
