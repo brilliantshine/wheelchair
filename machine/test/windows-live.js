@@ -246,7 +246,7 @@ async function waitExit(app, timeout = 1200000) {
   const item = await poll(async () => { const s = await win('status', app); const a = s.apps.find(x => x.id === app); return a && !a.running ? a : null; }, timeout, `app ${app} exit`);
   expect(item.exit_code === 0, `app ${app} exits 0`, item);
 }
-async function cleanup() {
+async function cleanup(success) {
   deadline = null;
   let safeToRemove = true, found;
   if (copyWindows) {
@@ -268,14 +268,15 @@ async function cleanup() {
       else console.log('remaining Unity processes for this run: none');
     } catch (e) { safeToRemove = false; console.error(`remaining Unity processes for this run: unknown (${e.message}); copy: ${copyWindows}`); }
   } else console.log('remaining Unity processes for this run: none (no copy created)');
-  if (env && safeToRemove) {
+  if (env && safeToRemove && success) {
     try { await win('stop'); await poll(async () => !(await api('/v1/archive', { thread_id: thread })).pending, 120000, 'archive'); }
     catch (e) { console.error(`cleanup: ${e.message}`); safeToRemove = false; }
   }
   spawnSync('systemctl', ['--user', 'stop', `${unit}.service`], { timeout: 15000 });
   if (child) child.kill();
-  if (safeToRemove && copy && path.basename(path.dirname(copy)) === thread && path.basename(path.dirname(path.dirname(copy))) === 'copies' && path.basename(path.dirname(path.dirname(path.dirname(copy)))) === 'Wheelchair' && fs.existsSync(copy)) fs.rmSync(copy, { recursive: true, force: true });
-  if (safeToRemove && dir) fs.rmSync(dir, { recursive: true, force: true });
+  if (safeToRemove && success && copy && path.basename(path.dirname(copy)) === thread && path.basename(path.dirname(path.dirname(copy))) === 'copies' && path.basename(path.dirname(path.dirname(path.dirname(copy)))) === 'Wheelchair' && fs.existsSync(copy)) fs.rmSync(copy, { recursive: true, force: true });
+  if (safeToRemove && success && dir) fs.rmSync(dir, { recursive: true, force: true });
+  if (safeToRemove && !success && dir) console.error(`Preserved run folder: ${dir}; copy: ${copy || 'unknown'}`);
   if (!safeToRemove) { console.error(`Preserved run folder: ${dir}; copy: ${copy || 'unknown'}`); throw new Error('cleanup could not prove the copy is safe to remove'); }
 }
 async function main() {
@@ -386,6 +387,6 @@ async function main() {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
   deadline = Date.now() + timeoutMs;
   try { code = await main(); if (code === 0) console.log(`ok - ${selected[0]}`); } catch (e) { console.error(`not ok - ${selected[0]}: ${e.stack || e}`); }
-  try { await cleanup(); } catch (e) { console.error(`not ok - cleanup: ${e.stack || e}`); code = 1; }
+  try { await cleanup(code === 0); } catch (e) { console.error(`not ok - cleanup: ${e.stack || e}`); code = 1; }
   process.exit(code);
 })();
