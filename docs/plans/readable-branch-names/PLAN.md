@@ -328,13 +328,13 @@ None.
 | T1 | The one owner of the branch format (S1) | `machine/lib/thread-branch.js`, `machine/test/thread-branch.test.js` | light | worker-3 (gpt-6-luna) | 1 | done |
 | T2 | Machine creation and the rename route (S2, S4, S6 machine starts); tricky | `machine/service.js`, `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard | worker-7 (gpt-6.1-terra, xhigh) | 2, 3 | in_progress |
 | T3 | A live native lead keeps its access (S5); tricky | `machine/lib/native/{documents,selection,shell}.js`, native tests | standard | worker-5 (gpt-6.1-terra) | 4 | in_progress |
-| T4 | Handoff uses the saved branch (S6 hub) | `viewer/app/handoff*.js`, `hub.js` status request, their tests | standard | | 7, 9 | pending |
+| T4 | Handoff uses the saved branch (S6 hub) | `viewer/app/handoff*.js`, `hub.js` status request, their tests | standard | worker-8 (gpt-6.1-terra, xhigh) | 7, 9 | in_progress |
 | T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | worker-2 (gpt-6.1-terra) | 8 | done |
 | T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | | 5, 9 | pending |
 | T7 | Deciding and settling the name in the hub (S3, S2 hub), after T4; tricky | `viewer/app/branch-name.js`, its triggers, `viewer/test/branch-name.test.js` | standard | | 6 | pending |
 | T8 | Real hub and real machine around a rename, after T3, T6, T7; Check Once Built 1-5 | existing real-machine viewer tests | standard | | Check Once Built 1-5 | pending |
 | T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | | 8, 10 | pending |
-| T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard |  | 7, 9 | pending |
+| T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | in_progress |
 
 ## Log
 
