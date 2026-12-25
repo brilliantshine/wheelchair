@@ -403,6 +403,14 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | mechanics | minor | Handoff compatibility cases | upheld | Validation |
 | mechanics | minor | Command paths, Chromium flag, guide index | upheld | Validation, Owners |
 
+### Round 2 — 2026-12-25
+
+**Lanes:** claude / opus (intent); second family (mechanics); cross-family: yes.
+
+**Input:** `e8e7f51dd0c9e0966b558f7a0184bff0f1baf1c6`. **State:** reserved.
+
+**Changed since Round 1:** S1 (base fixed at first start, `repository_default`, parent and package matching, `round start --base`), S3 (missing choice marked), S5 (repository names, unreachable versus missing, rounds, running threads), S7 (rewritten), S8 merged row, S9 saved idea, Not doing, Validation, Accepted Risks, Check Once Built.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
