@@ -419,7 +419,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | `create-branch` repeated after a lost reply can say the branch already exists | Needs a lost reply; the branch is there and the next command works | build |
 | A restore interrupted by a crash with new files written before the retry; the thread's branch renamed during a pending switch; a second `--finish` with a newer commit after an earlier push landed unread | Each needs two unlikely events together | build |
 | The old base is rebased on GitHub during the thread and the thread is then switched: old-base commits can come along | Needs a rewritten shared branch and a switch; the answer lists the commits moved and `--abort` undoes it | verification-1 |
-| A file tracked on the old base and ignored on the new one, written after the move and then aborted, is overwritten and not in the backup | Needs different ignore rules for the same path, a new file there and an abort | verification-1 |
+| A file tracked on the old base and ignored on the new one, written after the move and then aborted, is overwritten by the old base's copy: what was written in it is lost for good, since the backup leaves ignored files out | Needs different ignore rules for the same path, a new file there and an abort | verification-1 |
 | A helper started in the seconds a `--finish` is running is not noticed by it | A race of seconds between two commands of the same lead | verification-1 |
 | A follow-up whose parent sat on the repository default, opened after that default changed on GitHub, starts from the new default | Needs a default-branch change between the two threads | verification-1 |
 
@@ -647,3 +647,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: T10, guide: the 'failure on the main branch' line in the verification page now names the thread's starting branch, a page the brief did not list.
 - 2026-12-25 — Integrated checks pass before verification: viewer Node, machine, test-support and browser suites. Rare paths found while building are in Accepted Risks.
 - 2026-12-25 — Verification attempt 1 on f6291e74e: FAIL from both verifiers. Seven gaps go to R1 and R2 (REMEDIATION-1.md), four rare paths to Accepted Risks; the phone header order is with Collin through the lead.
+- 2026-12-25 — The lead confirmed the four rare paths of verification 1 and has asked Collin about the phone header order; the present order stays meanwhile.
