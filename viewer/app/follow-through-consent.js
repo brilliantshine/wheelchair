@@ -5,7 +5,6 @@
 // delivery proof and the scheduling; this module adds `offers`, `consent` and `workflow` to them.
 // Everything runs under the thread lock inside the caller's save, so a throw writes nothing.
 const { appError } = require('./state.js');
-const { readPrView } = require('./pr-gate.js');
 const crypto = require('node:crypto');
 const followThrough = require('./follow-through.js');
 const rounds = require('./rounds.js');
@@ -115,7 +114,7 @@ function prUrls(thread) {
 async function lookupPrs(thread) {
   return Promise.all(prUrls(thread).map(async (url) => {
     try {
-      const view = await readPrView(url, 'state,headRefOid');
+      const view = await require('./pr-gate.js').readPrView(url, 'state,headRefOid');
       if (!['OPEN', 'CLOSED', 'MERGED'].includes(view.state)) throw new Error('invalid pull request state');
       return { url, state: view.state, head: view.headRefOid };
     } catch {
@@ -180,7 +179,9 @@ async function checkAuthority(thread, record, { liveHeads = true } = {}) {
   if (finished) return finished.prs.map((pr) => ({ url: pr.pr_url, state: 'MERGED', head: pr.head }));
   const snapshot = require('./completion-merges.js').canonical(thread);
   const prs = await lookupPrs(thread);
-  if (prs.some((pr) => snapshot?.prs.find((saved) => saved.pr_url === pr.url)?.head !== pr.head)) throw appError(422, 'the pull request changed since this check');
+  // New commits make a check stale only while a fix could still go into the pull request. Once all are
+  // merged only a fix is refused (refuseInPlaceFix): a round or a new thread starts from the merge.
+  if (prs.some((pr) => pr.state !== 'MERGED') && prs.some((pr) => snapshot?.prs.find((saved) => saved.pr_url === pr.url)?.head !== pr.head)) throw appError(422, 'the pull request changed since this check');
   return prs;
 }
 
