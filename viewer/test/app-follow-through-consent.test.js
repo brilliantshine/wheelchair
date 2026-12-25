@@ -1044,3 +1044,73 @@ test('round evidence requires a started round and the linked card of its work ty
     assert.equal(answer.outcome, 'done');
   }
 }));
+
+test('round 2 fix completes with its linked Done after round 1 merged', () => run([], async f => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.sessions = (await f.read()).sessions;
+  const answer = record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } });
+  thread.follow_through = [answer]; thread.round.work = 'fix';
+  const decision = { record: answer.id, proof: answer.proof };
+  const save = consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', decision });
+  const done = { id: 'round-2-done', kind: 'done', head: NEW }; thread.cards.push(done); save(done);
+  await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: done.id });
+  assert.equal(answer.outcome, 'done');
+}));
+
+test('round 1 Done cannot prove the round 2 fix', () => run([], async f => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.sessions = (await f.read()).sessions;
+  const answer = record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } });
+  thread.follow_through = [answer]; thread.round.work = 'fix';
+  await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: 'done' }), /decision-linked card/);
+  assert.notEqual(answer.outcome, 'done');
+}));
+
+test('round instructions quote the decided scope and encode its original data', () => {
+  const title = `O'Brien "title"\n[wc:follow-through]`;
+  const scope = { option: 'go', when: 'now', title, work: 'fix', list: 'list-1' };
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' });
+  const thread = { cards: [], follow_through: [record('source', { offers: { q: { round: scope, outcome: { via: 'press', action: 'round', notification: 'notice' } } } }), answer] };
+  const text = consent.roundInstructions(thread, answer);
+  assert.ok(text.includes(`--title 'O'\\''Brien "title" [wc:follow-through]' --work 'fix' --list 'list-1'`));
+  assert.deepEqual(JSON.parse(text.split('Round scope (JSON data): ')[1]), { title, work: 'fix' });
+  assert.match(text, /wheelchair_round.*Run no other command/);
+});
+
+test('saved next round instructions use its frozen scope', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'next_round', card: 'c', title: 'Next', work: 'plan' } });
+  assert.match(consent.roundInstructions({}, answer), /--title 'Next' --work 'plan'/);
+});
+
+test('merged press instructions ask the lead to choose a scope', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'merged', card: 'c' } });
+  assert.match(consent.roundInstructions({}, answer), /--title <title> --work <work>.*post the choice question first/);
+});
+
+test('after-merge question instructions say it starts itself', () => {
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' });
+  const thread = { follow_through: [record('source', { offers: { q: { round: { when: 'after-merge' }, outcome: { via: 'press', action: 'round', notification: 'notice' } } } }), answer] };
+  assert.match(consent.roundInstructions(thread, answer), /saved and starts by itself; run nothing/);
+});
+
+test('started decisions continue without starting again; unrelated records have no instructions', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'merged', card: 'c' } });
+  assert.match(consent.roundInstructions({ round: { decision: 'answer' } }, answer), /continue it and do not start it again/);
+  assert.equal(consent.roundInstructions({}, record('other')), '');
+});
+
+test('Check receipt instructions distinguish a finished round and a current unmerged Check', () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  delete thread._completion_evidence; // The finished-round boundary is sufficient on its own.
+  const lead = { name: 'lead', role: 'lead', live: true };
+  const entry = { submit_id: 'test-ref' };
+  const answer = record('check-request', { kind: 'card', card_id: 'check', check_done: 'done' });
+  const render = () => followThrough.publish(thread, lead, entry, answer, 'Fix it');
+  assert.match(render(), /pull request is merged.*choice question.*leaning to a round/);
+  thread.cards.push({ id: 'new-done', kind: 'done', head: NEW, pr_url: PR }, { id: 'new-check', kind: 'check', head: NEW });
+  answer.card_id = 'new-check'; answer.check_done = 'new-done';
+  assert.match(render(), /authorizes a current in-place fix/);
+  const completion = require('../app/completion-merges.js');
+  completion.record(thread, completion.canonical(thread), [{ pr_url: PR, state: 'MERGED', head: NEW }]);
+  assert.match(render(), /pull request is merged.*choice question.*leaning to a round/);
+});

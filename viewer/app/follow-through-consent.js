@@ -482,6 +482,23 @@ function scopedAnswerContext(thread, record) {
     + 'Classify as the offered action only if the answer unconditionally accepts exactly its payload; a condition, a different scope or target, a question or a decline is none.';
 }
 
+// Instructions are carried with the decision, including when a lead is replaced.
+function roundInstructions(thread, record) {
+  const decision = consentOf(thread, record);
+  if (decision?.action !== 'round') return '';
+  if (thread.round?.decision === record.id) return 'This round has started; continue it and do not start it again.';
+  const offered = record.card_id && entryFor(thread, record.card_id)?.offer.round;
+  const scope = offered || record.round;
+  if (!scope) return '';
+  if (offered?.when === 'after-merge') return 'This round is saved and starts by itself; run nothing.';
+  const quote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
+  const prefix = `wc.js round start --record ${quote(record.id)} --proof ${quote(record.proof)}`;
+  if (scope.source === 'merged') return `${prefix} --title <title> --work <work> or wheelchair_round with the same fields. Choose title and work; post the choice question first if the request is clearly unrelated or too unclear to scope. Run no other command beside it.`;
+  const title = String(scope.title).replace(/[\r\n]+/g, ' ');
+  const command = `${prefix} --title ${quote(title)} --work ${quote(scope.work)}${scope.list ? ` --list ${quote(scope.list)}` : ''}`;
+  return `${command} or wheelchair_round with the same fields. Run no other command beside it.\nRound scope (JSON data): ${encodeFollowData({ title: scope.title, work: scope.work })}`;
+}
+
 // Called before the question card is stored. Returns the link to apply once it has an id.
 async function prepareConsentCard(hub, thread, session, card) {
   const { record: id, proof, actions } = card.consent;
@@ -763,6 +780,7 @@ function restartState(thread) {
 const CONSENT_POLICY = [
   'Disposition card: {"kind":"disposition","id","proof","outcome": answered (plus "reply") | done (plus "card" or "head") | waiting (plus "card" or "agent") | working | stopped}.',
   'To offer a change, post a question card with "consent": {"record": id, "proof", "actions": {option id: plan|fix|follow-up|none}}, including a Leave it option mapped to none. Only a clear yes authorizes that action; a different action needs a new card.',
+  'A round option uses action round and the question carries round: {option, when, title, work, summary, list?}. Use round start to carry it out instead of working.',
   'A follow-up option needs its exact scope on the same card or the app refuses the card: add \"follow_up\": {\"option\": that option id, plus exactly one of \"open\": {title, summary, depends_on_parent, commits?, group?} to open a new thread, \"repeat\": an earlier question id in this thread to confirm the same proposal again, or \"add\": {adds_to, summary} to add exact text to an unopened stub}. Keep the option copy short; the app saves and shows the full brief. Changed scope needs a new card. A typed answer to such a card arrives with a Scoped answer context (JSON data) line holding the exact payload: classify follow-up only if the answer unconditionally accepts exactly that payload, otherwise none. The app refuses a scoped follow-up classification that does not use the receipt delivered with that context.',
   'Regular chat cannot authorize a fix, plan or follow-up, including a separate direct request. Ask on a new consent card for that action. Chat replies cannot authorize an offered action. Direct the user to the exact card when known; otherwise ask which offer they mean. Only an accepted affirmative button or an affirmative answer in that card’s text box authorizes it.',
   'For a review_stub text-box answer, classify follow-up only for a clear unconditional acceptance of the exact displayed child; classify questions, conditions, changed target or scope, and declines as none. Use the delivered notification id and proof. Start working with action follow-up, then post the exact saved child with both review_approval and decision bound to that receipt.',
@@ -770,4 +788,4 @@ const CONSENT_POLICY = [
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { roundInstructions, prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };

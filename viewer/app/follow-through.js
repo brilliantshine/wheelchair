@@ -132,12 +132,19 @@ function publish(thread, target, entry, record, text, { show = publication(threa
   if (!eligible(thread, target) || (!record && show === 'chat')) return text;
   // A typed answer to a scoped card carries its frozen payload, as data, in the private receipt.
   const scoped = record ? require('./follow-through-consent.js').scopedAnswerContext(thread, record) : '';
+  const round = record ? require('./follow-through-consent.js').roundInstructions(thread, record) : '';
+  const card = record?.check_done && thread.cards?.find(item => item.id === record.card_id);
+  const done = record?.check_done && thread.cards?.find(item => item.id === record.check_done);
+  const rounds = require('./rounds.js');
+  const completion = require('./completion-merges.js');
+  const snapshot = done && completion.snapshot(thread, done, thread.cards.indexOf(done));
+  const mergedCheck = card && (rounds.forCard(thread, card) < rounds.number(thread) || completion.isMerged(thread, snapshot) || completion.evidence(thread, snapshot)?.allRawMerged);
   return appendTrailer(thread, text, {
     show,
     ref: entry.submit_id,
     compact: Boolean(record && target.transport === 'native' && connectors.manifest(target.cli) && connectors.hub(target.cli).compactReceipt),
     // Required here, not at the top: that module requires this one.
-    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}${scoped ? `\n${scoped}` : ''}` } : {}),
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? mergedCheck ? "This Check's pull request is merged, so nothing is fixed in place; post the choice question (Keep going here, Open a new thread, Leave it) with this receipt, leaning to a round." : 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}${scoped ? `\n${scoped}` : ''}${round ? `\n${round}` : ''}` } : {}),
   });
 }
 
@@ -313,11 +320,17 @@ function transfer(thread, name) {
 
 // Informational only: it authorizes nothing.
 function restartContext(thread) {
-  const brief = (record) => ({
+  const brief = (record) => {
+    const started = thread.round?.decision === record.id;
+    const scope = record.round || (record.card_id && require('./follow-through-consent.js').entryFor(thread, record.card_id)?.offer.round);
+    const { proof, ...safeScope } = scope || {};
+    return ({
     id: record.id, kind: record.kind, request: record.text,
     ...(record.card_id ? { card: record.card_id } : {}), ...(record.choice !== undefined ? { choice: record.choice } : {}),
     ...(record.answer_unverified || record.claim ? { answer_unverified: true } : {}),
+    ...(started ? { round: { n: thread.round.n, title: thread.round.title, work: thread.round.work, started: true } } : scope ? { round: { ...safeScope, started: false } } : {}),
   });
+  };
   return {
     unfinished: records(thread).filter(open).map((record) => ({ ...brief(record), waits: record.waits, automatic_attempts_left: record.budget })),
     history: records(thread).filter((record) => record.state === 'settled').slice(-10).map((record) => ({ ...brief(record), outcome: record.outcome })),
