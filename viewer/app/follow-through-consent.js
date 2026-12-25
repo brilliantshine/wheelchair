@@ -485,6 +485,12 @@ function scopedAnswerContext(thread, record) {
     + 'Classify as the offered action only if the answer unconditionally accepts exactly its payload; a condition, a different scope or target, a question or a decline is none.';
 }
 
+// A pressed choice that only saves a next round did all of its work in the press.
+function savedByPress(thread, record) {
+  const outcome = record.card_id && entryFor(thread, record.card_id)?.offer.outcome;
+  return outcome?.next_card && outcome.notification === record.input_id ? { card: outcome.next_card } : null;
+}
+
 // Instructions are carried with the decision, including when a lead is replaced.
 function roundInstructions(thread, record) {
   const decision = consentOf(thread, record);
@@ -493,7 +499,7 @@ function roundInstructions(thread, record) {
   const offered = record.card_id && entryFor(thread, record.card_id)?.offer.round;
   const scope = offered || record.round;
   if (!scope) return '';
-  if (offered?.when === 'after-merge') return 'This round is saved and starts by itself; run nothing.';
+  if (offered?.when === 'after-merge') return 'This round is saved and starts by itself; run nothing. The app has recorded this request as done, so post no disposition for it.';
   const quote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
   const prefix = `wc.js round start --record ${quote(record.id)} --proof ${quote(record.proof)}`;
   if (scope.source === 'merged') return `${prefix} --title <title> --work <work> or wheelchair_round with the same fields. Choose title and work; post the choice question first if the request is clearly unrelated or too unclear to scope. Run no other command beside it.`;
@@ -511,6 +517,7 @@ async function prepareConsentCard(hub, thread, session, card) {
   await checkSource(thread, record);
   const checkPrs = await checkAuthority(thread, record);
   if (Object.values(actions).includes('fix')) refuseInPlaceFix(checkPrs || await lookupPrs(thread));
+  if (card.round?.list && !['open', 'next'].includes(require('./round-start.js').savedList(thread, card.round.list)?.saved)) throw appError(422, 'that saved list is not open');
   // Validated and frozen before anything is stored; a refusal here writes nothing.
   const scope = await freezeOffer(hub, thread, card);
   return (stored) => {
@@ -541,9 +548,16 @@ function pressConsent(thread, card, input) {
       binding = { option: option.id, scope_digest: scopeDigest(scope) };
     } else if (action === 'round') throw appError(409, 'that option is not the scoped action');
   }
+  const scope = action === 'round' ? entry.offer.round : null;
+  const roundStart = require('./round-start.js');
+  // Checked before the card is marked answered: a refused press leaves it open.
+  if (scope && roundStart.pending(thread)) throw appError(409, 'the round has already started, so this changes nothing');
+  if (scope?.list && !['open', 'next'].includes(roundStart.savedList(thread, scope.list)?.saved)) throw appError(422, 'that saved list is no longer open');
   return (message) => {
     entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, ...binding, notification: message.id, at: message.at };
     release(entry.request, card.id);
+    if (scope?.when === 'after-merge') entry.offer.outcome.next_card = roundStart.saveNext(thread, scope).id;
+    else if (scope?.list) roundStart.savedList(thread, scope.list).saved = 'starting';
   };
 }
 
@@ -737,6 +751,13 @@ async function applyDisposition(hub, thread, session, input) {
     }
   }
   delete record.claim;
+  const accepted = input.consent === 'round' && entryFor(thread, record.card_id).offer.round;
+  if (accepted?.when === 'after-merge') {
+    // Accepting it in words does what the press does: the round is saved and the request is complete.
+    record.evidence = { card: require('./round-start.js').saveNext(thread, accepted).id };
+    followThrough.dispose(hub, thread, record, { outcome: 'done' });
+    return;
+  }
   if (input.outcome === 'waiting') {
     const wait = input.card ? { card_id: input.card } : { session: input.agent };
     if (!followThrough.waitActive(thread, wait)) throw appError(422, 'waiting needs an open card or a working agent in this thread');
@@ -751,6 +772,8 @@ async function applyDisposition(hub, thread, session, input) {
     record.evidence = await completed(hub, thread, record, input);
     followThrough.dispose(hub, thread, record, { outcome: 'done' });
   } else followThrough.dispose(hub, thread, record, { outcome: input.outcome, reply: input.reply });
+  // A round decision that was accepted or stopped takes or frees the saved list it names.
+  require('./round-start.js').syncLists(thread);
 }
 
 // Restart context is history and state only; resuming goes through the guarded queue.
@@ -791,4 +814,4 @@ const CONSENT_POLICY = [
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { roundInstructions, prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { savedByPress, roundInstructions, prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
