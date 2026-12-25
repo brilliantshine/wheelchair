@@ -20,14 +20,21 @@ async function remoteContext(ctx) {
 }
 test('remote document and ZIP use machine for live and archived threads, mapping failures', async () => {
   const { ctx, made, file, stored } = await remoteContext(await shared.setup());
-  ctx.machine.planReplies.list = { files: ['MAP.md'], status: 'implementing' };
+  // An older machine lists MAP.md first; the app keeps its own order.
+  ctx.machine.planReplies.list = { files: ['MAP.md', 'IDEA.md'], status: 'implementing' };
   ctx.machine.planReplies.read = { content: 'remote content' };
   for (const archived of [false, true]) {
     stored.archived = archived; await fs.writeFile(file, JSON.stringify(stored));
     assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).body.content, 'remote content');
     const res = await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`);
     assert.equal(res.status, 200); assert.equal(res.headers.get('content-type'), 'application/zip');
+    const zip = Buffer.from(await res.arrayBuffer()).toString('latin1');
+    assert.ok(zip.includes('MAP.md')); assert.ok(zip.indexOf('IDEA.md') !== -1 && zip.indexOf('IDEA.md') < zip.indexOf('MAP.md'));
   }
+  stored.archived = false; await fs.writeFile(file, JSON.stringify(stored));
+  let listed;
+  for (const end = Date.now() + 5000; !listed?.length && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) listed = (await api(ctx, `/threads/${made.id}/chat`)).body.documents;
+  assert.deepEqual(listed, ['IDEA.md', 'MAP.md']);
   ctx.machine.planReplies.read = { status: 404, body: { error: 'missing' } };
   assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).status, 404);
   assert.equal((await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`)).status, 502);
