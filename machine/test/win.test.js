@@ -155,8 +155,8 @@ test('worker merge cleanup deletes its copy and stop does not reconcile', async 
   writeState(bridge.stateDir, ctx.key, state);
   assert.equal(readState(bridge.stateDir, ctx.key).used_since_ok, true);
   let reconciles = 0;
-  const originalSync = bridge.sync.bind(bridge);
-  bridge.sync = async (...args) => { reconciles++; return originalSync(...args); };
+  const originalSync = bridge.syncLocked.bind(bridge);
+  bridge.syncLocked = async (...args) => { reconciles++; return originalSync(...args); };
   bridge.onStop(session);
   await bridge.onWorktreeRemoved(session, { kind: 'merge' });
   assert.equal(reconciles, 0);

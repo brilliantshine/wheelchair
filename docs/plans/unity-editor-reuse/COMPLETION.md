@@ -78,3 +78,22 @@ Earlier failures: shared failed three times before 7f6668ea2 with "fetch failed:
 - After someone cancels a save prompt, automatic cleanup does not ask Unity again. The copy is kept until Unity is closed by hand or by an explicit `--close`.
 
 ## Remediation rounds
+
+### Remediation 1
+
+The full run on a43bc91ea found two tests in `machine/test/connectors-char.test.js` that this build had made outdated. Cause: one faked `sync`, while the bridge now reconciles through `syncLocked` under the copy lock, and one expected the old `win start` instruction. Both were updated in e10b35fe3 (`machine/test/connectors-char.test.js:254`, `:318`) with no product change. A counter in `machine/test/win.test.js:158` watched `sync` for the same reason and now watches `syncLocked`; it fails when ordinary merge cleanup is made to sync.
+
+```text
+connectors-char 16 pass, win-launch and win-service 43 pass, win 28 pass
+```
+
+Other failures in that full run, compared with the code before this build (e94871488):
+
+| Test | On e94871488 |
+|---|---|
+| viewer pi-chat-coordinates, pi-project-lead-delivery | same tests fail |
+| viewer project-lead, "settings: actual Settings Off response..." | same assertion fails |
+| machine folder-tools-launch, private-secret-tools | same tests fail |
+| machine win-relay-live, "listener passes data" | same Windows socket error, 1 of 6 runs |
+| browser app-thread-search:224 | same test fails |
+| browser app-project-board:416 | fails intermittently (1 of 4 runs of both files), at line 425; the full run stopped at line 423, which has not been seen on e94871488 |
