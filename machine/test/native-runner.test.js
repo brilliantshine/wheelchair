@@ -3859,3 +3859,78 @@ test('native lead retains document, shell and restart access across a branch ren
     }
   }
 });
+
+test('released plan permits a new round document', async () => {
+  const root = makeTempSync('native-named-branch-');
+  const id = 'abcdef123456', initial = `wc/${id}`, named = `wc/readable/${id}`;
+  const cp = require('node:child_process');
+  const git = (cwd, ...args) => cp.execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const docs = require('../lib/native/documents');
+  const selection = require('../lib/native/selection');
+  const shell = require('../lib/native/shell');
+  const digest = require('../lib/native/journal').digest;
+  const run = async (cmd, args, opts) => {
+    try { return { ok: true, stdout: cp.execFileSync(cmd, args, { ...opts, encoding: 'utf8' }) }; }
+    catch { return { ok: false, stdout: '' }; }
+  };
+  const author = () => ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.org'];
+  for (const multi of [false, true]) {
+    const dir = path.join(root, multi ? 'multi' : 'single');
+    fs.mkdirSync(dir);
+    const project = path.join(dir, 'source'), worktree = path.join(dir, 'work');
+    git(dir, 'init', '-q', '-b', 'main', project);
+    git(project, ...author(), 'commit', '-qm', 'initial', '--allow-empty');
+    if (multi) fs.mkdirSync(worktree);
+    const cwd = multi ? path.join(worktree, 'main') : worktree;
+    git(project, 'worktree', 'add', '-q', '-b', initial, cwd);
+    const members = [{ alias: 'main', path: project }];
+    const group = { id: 'group', primary: 'main', repos: members };
+    const session = { name: 'lead', role: 'lead', thread_id: id, session_instance: 'one', status: 'ready',
+      cli: 'agy', transport: 'native', permission_mode: 'bypass', native_project: project,
+      native_plan: '@thread', worktree, branch: initial,
+      ...(multi ? { multi_repo: group, primary_worktree: cwd, repos: { main: { path: project, worktree: cwd, branch: initial } } } : {}) };
+    const options = { nativePilotProject: [project], nativePilotProviders: ['agy'], nativePilotDocuments: '@thread', nativePilotChildren: true,
+      nativePilotPlanning: true, nativePilotBuilds: true, nativePilotMembers: members, nativeShellProjects: [project] };
+    const owner = { thread: id, role: 'lead', launch: { name: 'lead' }, restartProject: project };
+    const owners = { owners: new Map([['lead', owner]]), matches: (o, s) => o === owner && s === session };
+    const service = { stateDir: dir, options, sessions: { lead: session }, nativeOwners: owners, archiveFenced: () => false };
+    owner.documentBinding = docs.binding(session);
+    const oldBinding = digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
+      session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
+    assert.equal(owner.documentBinding, oldBinding);
+    const input = { ...session, project_dir: project };
+    if (multi) {
+      owner.restartWorkspace = selection.workspace(input);
+      assert.equal(owner.restartWorkspace, digest([group.id, group.primary, members.map(r => [r.alias, r.path]), worktree, initial]));
+    }
+    const write = async (file, content) => docs.document(service, session, { file, content,
+      base: git(cwd, 'rev-parse', 'HEAD'), message: 'Save document' }, run, author);
+    if (!multi) {
+      session.native_plan = 'one';
+      owner.documentBinding = docs.binding(session);
+      await write('docs/plans/one/IDEA.md', 'Round one');
+      await docs.release(service, session, { slug: 'one', operation: 'op', n: 1 });
+      await assert.rejects(write('docs/plans/one/IDEA.md', 'Old'), /finished round/);
+      await write('docs/plans/two/IDEA.md', 'Round two');
+      await write('docs/plans/two/PLAN.md', 'Plan two');
+      const helper = { ...session, name: 'helper', role: 'mapper', started_by: 'lead', started_by_instance: session.session_instance };
+      assert.equal(await docs.launchPlan(service, helper), 'two');
+      return;
+    }
+  }
+});
+
+test('thread document scope follows the lead, not helpers or fixed plans', async t => {
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }));
+  const args = { file: 'docs/plans/two/IDEA.md', base: '1'.repeat(40), content: 'idea', message: 'Add idea' };
+  for (const [role, thread, accepted] of [['lead', true, true], ['lead', false, false], ['mapper', true, false]]) {
+    const journal = new Journal(makeTempSync('document-thread-'), identity);
+    t.after(() => journal.close());
+    const run = require('../lib/native/tools').create({ agentTools: role + '-docs', role, documentPlan: 'one', documentThread: thread, env: {
+      WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'test',
+    } }, journal, new AbortController().signal);
+    if (accepted) await run('turn', 'one', 'wheelchair_document', args);
+    else await assert.rejects(run('turn', 'one', 'wheelchair_document', args));
+  }
+  assert.equal(fetch.mock.calls.length, 1);
+});

@@ -343,7 +343,7 @@ function request(config, name, args, key) {
     const docs = require('./documents');
     // The initial lead keeps its tool schema for the entire conversation.
     // The machine checks the pinned assignment on every request.
-    const slug = config.documentPlan === '@thread' && config.role === 'lead'
+    const slug = config.role === 'lead' && (config.documentThread || config.documentPlan === '@thread')
       ? docs.planSlug(file) : config.documentPlan;
     if (!/^[a-f0-9]{40}$/.test(base) || !docs.allowed(config.role, slug, file))
       throw Error('invalid document arguments');

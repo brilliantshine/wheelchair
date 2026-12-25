@@ -166,7 +166,7 @@ async function launchPlan(service, session, resumePlan) {
   if (!slug && resumePlan && (isLead || lead.native_plan === scope))
     slug = await resumeAssignment(service, lead, resumePlan);
   if (isLead) return slug || scope;
-  check(slug && [scope, slug].includes(lead.native_plan), 'lead must create the plan first');
+  check(slug && ([scope, slug].includes(lead.native_plan) || (await released(service, session)).includes(lead.native_plan)), 'lead must create the plan first');
   return slug;
 }
 
@@ -188,16 +188,20 @@ async function document(service, session, input, run, identity) {
   const scope = service.options.nativePilotDocuments;
   const dynamic = scope === '@thread';
   const pinned = dynamic ? await assigned(service, session) : null;
+  const old = dynamic ? await released(service, session) : [];
   const slug = dynamic ? pinned || planSlug(file) : scope;
   const idea = 'docs/plans/' + slug + '/IDEA.md';
-  if (dynamic && !pinned) check(role === 'lead' && file === idea, 'document outside assignment');
+  if (dynamic && !pinned) {
+    check(!old.includes(slug), 'that plan belongs to a finished round');
+    check(role === 'lead' && file === idea, 'document outside assignment');
+  }
   const cwd = session.primary_worktree || session.worktree;
   const owners = service.nativeOwners;
   const lead = role === 'lead' ? session : service.sessions[session.started_by];
   const parent = lead && owners.owners.get(lead.name);
   const active = () => scope && service.options.nativePilotDocuments === scope && slug
-    && (session.native_plan === slug || (dynamic && role === 'lead' && session.native_plan === scope))
-    && (!dynamic || lead?.native_plan === scope || lead?.native_plan === slug)
+    && (session.native_plan === slug || (dynamic && role === 'lead' && (session.native_plan === scope || old.includes(session.native_plan))))
+    && (!dynamic || lead?.native_plan === scope || lead?.native_plan === slug || old.includes(lead?.native_plan))
     && (require('../../../connectors').machine(session.cli)?.native?.pilotLead || service.options.nativePilotProviders?.includes(session.cli))
     && service.options.nativePilotChildren === true && !service.options.nativeReadOnlyTools
     && service.sessions[session.name] === session && session.status === 'ready' && owners.owners.get(session.name)?.documentBinding === binding(session)
