@@ -58,9 +58,9 @@ Source: `protocol/app/cards.md:116-121`, `viewer/pages/thread.js:5641`, `viewer/
 
 ### Can I see what verification found?
 
-Verification passes list their gaps and what happened to each: being fixed, fixed, set aside as too rare, saved for the follow-up, waiting on you, or left as is. Open a row to see the checker’s wording. Earlier passes stay in the chat.
+Verification passes list their gaps and what happened to each: being fixed, fixed, set aside as too rare, saved for later (saved for the follow-up in a package part), waiting on you, or left as is. Open a row to see the checker’s wording. Earlier passes stay in the chat.
 
-Source: `protocol/app/cards.md:108`
+Source: `protocol/app/cards.md:108`, `viewer/pages/thread.js:5664`, `viewer/pages/thread.js:6315`
 
 ### What do done check and merged cards tell me?
 
