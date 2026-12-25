@@ -422,6 +422,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T37 | Remediation 10: the five real gaps from verification attempt 10 | viewer/app round-start.js, private-secrets.js, packages.js; viewer/pages/thread.js; app-round-start.test.js, app-private-secret-card.test.js, app-packages.test.js, app-merged.spec.js, helpers/finished-round.js | sub-lead | sub-lead | every Spec command | done |
 | T38 | Remediation 11: the two real gaps from verification attempt 11 | viewer/pages/thread.js; protocol/app lead.md, cards-lead.md; app-merged.spec.js | sub-lead | sub-lead | every Spec command | done |
 | T39 | Remediation 12: the three gaps from verification attempt 12 | viewer/app rounds.js, chat.js, documents.js, cards.js, follow-through-consent.js, threads.js, API.md; viewer/pages thread.js, assistant-popup.js; protocol/app lead.md, assistant.md, project-lead.md; docs/guide/pull-requests.md; their tests | sub-lead | sub-lead | every Spec command | done |
+| T40 | Remediation 13: the three gaps from verification attempt 13 | viewer/app rounds.js, round-start.js, follow-through-consent.js, cards.js; their tests | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -582,3 +583,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — T39 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
 - 2026-12-25 — Choice: T39, thread.js, documents.js: every plan document link the app builds names its plan, also for the current round, so a link opened or kept in one round still opens that plan later. A link without a plan name keeps opening the current round's.
 - 2026-12-25 — Choice: T39, cards.js: a follow-up opened from a chat request, with no card behind it, builds on the round it was asked in.
+- 2026-12-25: Verification attempt 13: both verifiers reported gaps, three after merging, all fixed in T40 (REMEDIATION-13.md). Two of them came from Remediation 12's own fixes.
+- 2026-12-25 — T40 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
+- 2026-12-25 — Choice: T40, follow-through-consent.js: the choice that began a round counts as part of the round it began, so a thread opened under it builds on that round.
