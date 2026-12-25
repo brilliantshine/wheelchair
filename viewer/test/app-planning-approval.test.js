@@ -199,10 +199,12 @@ test('an earlier Done cannot release this round’s accepted build hold', async 
   const settings = require('../app/settings.js');
   t.mock.method(settings, 'projectAdmission', async () => {});
   t.mock.method(remote, 'isRemote', async () => true);
-  t.mock.method(remote, 'call', async () => ({ plan_head: 'b'.repeat(40), status: 'approved', plan_revision: 'revision' }));
+  t.mock.method(remote, 'call', async () => ({ plan_head: 'b'.repeat(40), status: 'ready-for-review', plan_revision: 'revision' }));
   const thread = require('./helpers/finished-round.js').finishedRound();
   thread.slug = 'second';
-  thread.cards.push({ id: 'approval-2', kind: 'approval', answered: true, answered_action: 'start-building', at: '2026-01-02T00:00:01.000Z' });
+  thread.cards.push({ id: 'approval-2', kind: 'approval', answered: true, answered_action: 'start-building', at: '2026-01-02T00:00:01.000Z', answered_at: '2026-01-02T00:00:02.000Z' });
+  // The build began under that press, so a plan back in review still holds the slot.
+  thread.sessions.push({ name: 'sub-2', role: 'sub-lead', started_by: 'lead', live: false, status: 'stopped', launch_confirmed: true, created_at: '2026-01-02T00:00:03.000Z' });
   await assert.rejects(planning.start({}, thread, thread.sessions[0], {
     role: 'sub-lead', attempt_id: 'new-attempt', input_commit: 'a'.repeat(40),
   }), /an approval is open or the build was accepted/);
