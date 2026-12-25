@@ -2212,19 +2212,10 @@
   const pictureHref = (card) => '/wheelchair/app/picture?thread=' + encodeURIComponent(id) + '&card=' + encodeURIComponent(card.id);
   const asideTitle = (a) => 'Aside: ' + String((a.anchor && a.anchor.quote) || '').slice(0, 40);
   // One entry per picture file (the latest card for it wins), then one per saved aside graph.
-  // Artifact cards by the round they were posted in, split where each round's divider sits.
-  function artifactRounds() {
-    const byRound = new Map(); let n = 1;
-    for (const c of data.cards) {
-      if (c.kind === 'round') n = c.n;
-      else if (isArtifact(c)) byRound.set(n, [...(byRound.get(n) || []), c]);
-    }
-    return byRound;
-  }
   // Every round's pictures, or one round's when it is named.
   function pictureList(n) {
     const byFile = new Map();
-    for (const c of n ? artifactRounds().get(n) || [] : data.cards) if (isArtifact(c)) { byFile.delete(window.WCDiagram.fileKey(c)); byFile.set(window.WCDiagram.fileKey(c), c); }
+    for (const c of data.cards) if (isArtifact(c) && (!n || (c.round_number || 1) === n)) { byFile.delete(window.WCDiagram.fileKey(c)); byFile.set(window.WCDiagram.fileKey(c), c); }
     const out = [...byFile.values()].map((c) => ({ title: c.title || window.WCDiagram.artifactName(c), href: pictureHref(c), mockup: c.format === 'mockup' ? c.id : '' }));
     if (n && n !== thread().round?.n) return out; // side chats carry no round, so they stay with the current one
     for (const a of data.asides || []) {
@@ -5767,7 +5758,7 @@
           } else {
             const next = thread().next_round;
             if (next) actions.appendChild(el('span', 'next-round-line', next.state === 'starting' ? 'Next round: ' + next.title + ' is starting' : 'Next round: ' + next.title + ' \u00b7 ' + nextRoundWords(next)));
-            if ((!next || next.held) && thread().round_start && thread().round_start.allowed) {
+            if (next?.state !== 'starting' && thread().round_start && thread().round_start.allowed) {
               const going = button('Keep going here', savedLists().some((list) => list.saved === 'open') ? 'small' : 'small primary', () => {
                 if (nextAsk[card.id]) delete nextAsk[card.id];
                 else { nextAsk[card.id] = true; answerFocus = card.id; }
@@ -5785,7 +5776,7 @@
         }
         box.appendChild(actions);
         if (!off && !archiveBusy() && !mergedArchiveAsk[card.id]) {
-          if ((!thread().next_round || thread().next_round.held) && thread().round_start?.allowed && (nextAsk[card.id] || card.next_text)) {
+          if (thread().next_round?.state !== 'starting' && thread().round_start?.allowed && (nextAsk[card.id] || card.next_text)) {
             if (thread().round_start.restart) box.appendChild(el('div', 'hint', sentence(thread().round_start.restart)));
             box.appendChild(ownWords(card, { placeholder: 'What do you want next?', label: 'What do you want next?', sendLabel: 'Send', sendClass: 'small primary', action: 'next-round', initial: card.next_text || '' }));
           }
@@ -6334,7 +6325,7 @@
     } else if ((card.saved === 'open' || choosable(card)) && !thread().archived && !frozen() && !card.retracted_at) {
       const t = thread(); const busy = Boolean(pressing[card.id]);
       const send = (action) => press(live(card), action);
-      if (t.next_round && !t.next_round.held) into.appendChild(el('div', 'hint', 'This list can start after \u201c' + t.next_round.title + '\u201d.'));
+      if (t.next_round?.state === 'starting') into.appendChild(el('div', 'hint', 'This list can start after \u201c' + t.next_round.title + '\u201d.'));
       else if (t.round_start?.allowed && t.round_start.restart) into.appendChild(el('div', 'hint', sentence(t.round_start.restart)));
       else if (t.round_start?.allowed) a.appendChild(button('Start this next', 'primary', () => send('start-saved'), busy));
       else into.appendChild(el('div', 'hint', t.round_start?.busy ? 'This list can start after the round that is starting.' : 'This list can start after this round\u2019s pull request merges.'));
@@ -6728,7 +6719,7 @@
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), Boolean(followUpdateOf()?.blocks_send_now), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, chatGapProgressOpen, chatGapDetails, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), Boolean(followUpdateOf()?.blocks_send_now), t.imported, t.round_start, t.next_round, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, chatGapProgressOpen, chatGapDetails, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
