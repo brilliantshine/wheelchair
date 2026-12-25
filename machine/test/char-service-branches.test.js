@@ -249,3 +249,20 @@ test('round refuses while a merge waits in the Windows check', async () => {
   } finally { resume(); await merge; }
   assert.equal(m.threadGitOperations.has(id), false);
 });
+
+test('round journal fences writes and helper starts across service restart', async () => {
+  const stateDir = makeTempSync('round-fence-'), id = '0123456789ab';
+  const journal = path.join(stateDir, 'thread-rounds', `${id}.json`);
+  fs.mkdirSync(path.dirname(journal), { recursive: true });
+  fs.writeFileSync(journal, JSON.stringify({ state: 'incomplete' }));
+  const m = new MachineService({ stateDir });
+  const session = { role: 'lead', thread_id: id, worktree: stateDir };
+  for (const operation of ['fetch', 'commit-document', 'merge']) {
+    await assert.rejects(m.git(session, { operation }), { status: 409, message: 'a new round is starting' });
+  }
+  await assert.rejects(m.start({ role: 'worker', thread_id: id, cli: 'codex', token: 'x' }), { status: 409, message: 'a new round is starting' });
+  await assert.rejects(m.git(session, { operation: 'read-document' }), error => error.message !== 'a new round is starting');
+  fs.writeFileSync(journal, JSON.stringify({ state: 'refused' }));
+  await assert.rejects(m.git(session, { operation: 'commit-document' }), error => error.message !== 'a new round is starting');
+  await assert.rejects(m.start({ role: 'worker', thread_id: id, cli: 'bogus', token: 'x' }), error => error.message !== 'a new round is starting');
+});

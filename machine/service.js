@@ -2318,6 +2318,9 @@ class MachineService {
   }
   async start(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
+    if (input.role !== 'lead') await this.withThreadLock(input.thread_id, () => {
+      if (require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+    });
     const comparison = this.comparisonInput(input);
     // Obtain fresh evidence before the synchronous reservation checks. No
     // await between checking for conflicting launches and reserving the name.
@@ -2440,15 +2443,25 @@ class MachineService {
       }
       this.checkPlannedVerifier(input, verifiedStarter);
     }
-    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
+    const { starting } = await this.withThreadLock(input.thread_id, () => {
+      if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+      if (this.startingNames.has(name)) {
+        const meta = this.startingMeta.get(name);
+        checkComparison(meta);
+        if (!sameKind(meta) || !sameAdmission(meta)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        return { starting: this.startingNames.get(name) };
+      }
+      this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
       effort: input.effort || null, quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
       account: input.account?.id || defaultAccount(input.cli), account_dir: input.account?.dir || null,
       started_by: input.started_by, started_by_instance: this.sessions[input.started_by]?.session_instance,
       attempt_id: input.attempt_id, dispatch_attempt_id: input.dispatch_attempt_id, token: input.token, ...(input.comparison_capture_grant !== undefined ? { comparison_capture_grant: structuredClone(input.comparison_capture_grant) } : {}),
       ...(drafting ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
       ...(comparison ? { ...comparison, comparison_launch: 'starting' } : {}) });
-    const starting = this.startNamed(input, name, restartAttempt, prepared);
-    this.startingNames.set(name, starting);
+      const starting = this.startNamed(input, name, restartAttempt, prepared);
+      this.startingNames.set(name, starting);
+      return { starting };
+    });
     try {
       const started = await starting;
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
@@ -7297,6 +7310,7 @@ class MachineService {
   }
   async git(session, input) {
     await this.withThreadLock(session.thread_id, () => {
+      if (!['read-document', 'read-worker-report', 'authorize-coordinator-shell'].includes(input.operation) && require('./lib/thread-round').pending(this, session.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
       this.threadGitOperations.set(session.thread_id, (this.threadGitOperations.get(session.thread_id) || 0) + 1);
     });
     try { return await this.gitOperation(session, input); }
