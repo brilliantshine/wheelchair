@@ -384,7 +384,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T8 | Choice consent, merged-card request, saved next round and saved lists (C4) (tricky) | follow-through*, round-start.js, threads.js, cards.js, routes and their tests | Standard | | S5 command | pending |
 | T9 | Pages: round divider, header, list labels and Files by round | viewer/pages/, browser specs | Standard | | `app-threads.spec.js` | pending |
 | T10 | Pages: merged card box, next round card, saved list and archive wording | viewer/pages/, browser specs | Standard | | `app-merged.spec.js app-threads.spec.js` | pending |
-| T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | in_progress |
+| T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | done |
 | T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Standard | | S3 and S5 command | pending |
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
 | T14 | Machine route and fences; a running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/, service.js, native tests | Standard | | native-runner and thread-round tests | pending |
@@ -400,3 +400,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24: T2 accepted for steps 1 and 2 only (band: self, tricky): branch names and plan release. It stopped before the checkout move, which is now T15; the route and fences moved to T14. `release` has no direct test yet: T15 adds it. T15 starts at effort xhigh, after stops at medium and high.
 - 2026-12-24 — Choice: T2, thread-branch.js: a round number that is not a positive integer is rejected.
 - 2026-12-24 — Choice: T2, documents.js: a release is rejected when that round's record has another operation or slug.
+- 2026-12-24 — T11 accepted (band: scout; no scout available, read by the sub-lead): 94 protocol tests pass on rerun. Its report said "none" for choices; I listed 2.
+- 2026-12-24 — Choice: T11, protocol/templates/PLAN.md: the review cap line now says per round of work.
+- 2026-12-24 — Choice: T11, project-lead.md: the branch lookup wording covers a thread's earlier round branches.
