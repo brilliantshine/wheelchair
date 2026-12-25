@@ -422,7 +422,8 @@ class WinBridge {
         if (this.nativeSharing(ctx)) return keep('Native ownership is unresolved.');
         const state = readState(this.stateDir, ctx.key);
         let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
-        if (state.unity_used || app || fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'))) {
+        const unityCopy = state.unity_used || app || fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'));
+        if (unityCopy) {
           try {
             const found = await unity.discover(this.winEnv, ctx.copy.windows);
             if (found.ambiguous) return keep('Multiple Unity editors match this copy.');
@@ -441,8 +442,11 @@ class WinBridge {
             }
           } catch (err) { return keep(`Could not confirm Unity has exited: ${err.message}.`); }
         }
-        if ((kind === 'merge' || kind === 'other') && this.needsFinal(ctx)) {
-          try { await this.syncLocked(ctx); } catch (err) { return keep(`Final Windows sync failed: ${err.message}.`); }
+        if (kind === 'merge' || kind === 'other') {
+          if (this.needsFinal(ctx)) {
+            try { await this.syncLocked(ctx); } catch (err) { return keep(`Final Windows sync failed: ${err.message}.`); }
+          }
+          if (unityCopy && readState(this.stateDir, ctx.key).last_failed) return keep('The last Windows sync failed.');
         }
         const value = await destroy();
         if (value && value.gone === false) {
