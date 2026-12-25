@@ -359,6 +359,7 @@ function stageFor(thread, status) {
   return 'idea-confirmed';
 }
 function exportReason(hub, thread, status, { pressed = false } = {}) {
+  if (require('./round-start.js').pending(thread)) return 'a new round is starting';
   if (special(thread)) return thread.project_lead ? "a project lead can't be handed off or exported" : "the assistant can't be handed off or exported";
   const saved = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'open');
   if (saved) return `The saved list "${saved.bullets.length} things" is still open: start it, move it or leave it first`;

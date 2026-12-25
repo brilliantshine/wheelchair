@@ -84,3 +84,24 @@ test('round labels follow current completion and survive projection', () => {
   delete second.round.title;
   assert.deepEqual(rounds.labels(projectThread(second)), { round: { n: 2, title: null }, round_number: 2 });
 });
+
+test('pending round fences helper starts and run requests before mutation', async () => {
+  const { startSession } = require('../app/sessions.js');
+  const { press } = require('../app/threads.js');
+  const { exportReason } = require('../app/handoff.js');
+  const { acceptCard } = require('../app/cards.js');
+  const thread = beforeRound2();
+  thread._round_start = { id: 'pending' };
+  thread.cards.push({ id: 'cmd', kind: 'command', state: 'waiting' }, { id: 'approval', kind: 'approval' });
+  const original = structuredClone(thread);
+  let calls = 0;
+  const hub = { thread: async () => thread, updateThread: async (_id, fn) => fn(thread), session: () => ({ role: 'lead', name: 'lead' }), client: new Proxy({}, { get: () => () => { calls++; } }) };
+  const refused = error => error.status === 409 && error.message === 'a new round is starting';
+  await assert.rejects(startSession(hub, thread, { role: 'worker' }), refused);
+  await assert.rejects(press(hub, thread.id, 'cmd', { action: 'run' }), refused);
+  await assert.rejects(press(hub, thread.id, 'approval', { action: 'start-building' }), refused);
+  for (const kind of ['command', 'sudo']) await assert.rejects(acceptCard(hub, { thread_id: thread.id, session: 'lead', kind }), refused);
+  assert.equal(exportReason(hub, thread), 'a new round is starting');
+  assert.equal(calls, 0);
+  assert.deepEqual(thread, original);
+});
