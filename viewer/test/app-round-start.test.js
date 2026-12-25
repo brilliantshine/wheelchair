@@ -106,3 +106,24 @@ test('allowed reads every merged pull request at its current head', async t => {
   imported.cards = imported.cards.filter(c => c.kind !== 'done'); offline = false; open = false;
   result = await start.allowed({}, imported); assert.equal(result.ok, true); assert.equal(result.facts.done_card, null);
 });
+
+test('refusal checks active work without changing the thread', () => {
+  const cases = [
+    ['archived', t => { t.archived = true; }],
+    ['handed off', t => { t.handed_off = true; }],
+    ['new round', t => { t._round_start = { id: 'other' }; }],
+    ['branch naming', t => { t.branch_unsure = true; }],
+    ['agent', t => { t.sessions[1].status = 'waiting'; }],
+    ['lead is still starting', t => { t.sessions[0].unanswered_start = {}; }],
+    ['planning assignment', t => { t.sessions[1].planning = { launch: 'reserved' }; t.sessions[1].purpose = 'planning'; }],
+    ['post-verification', t => { t.cards.push({ kind: 'post_verify', state: 'running' }); }],
+    ['command', t => { t.cards.push({ kind: 'sudo', state: 'starting' }); }],
+    ['restart the lead', t => { t.sessions[0].live = false; }],
+  ];
+  for (const [reason, change] of cases) {
+    const thread = beforeRound2(); thread.active_lead = 'lead'; change(thread);
+    const original = structuredClone(thread);
+    assert.match(start.refusal({}, thread), new RegExp(reason), reason);
+    assert.deepEqual(thread, original);
+  }
+});
