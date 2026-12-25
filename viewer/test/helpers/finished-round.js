@@ -41,6 +41,8 @@ function finishedRound(options = {}) {
   const t = beforeRound2(options);
   const prs = t._completion_evidence['done:done'].snapshot.prs;
   const tips = options.multiRepo ? { primary: head, other: otherHead } : { primary: head };
+  // The round's start closes what round 1 left open.
+  require('../../app/cards.js').resolveCard(t.cards.find(c => c.kind === 'merged'), 'round', 'A new round started');
   t.rounds = [rounds.freeze(t, { title: 'First round', done_card: 'done', prs, tips, ended_at: end })];
   t.cards.push({ id: 'round-2', kind: 'round', n: 2, title: 'Second round', work: 'plan', session: null, at: end, created_at: end, answered: false, system: true });
   t.round = { n: 2, card: 'round-2', started_at: end, title: 'Second round', work: 'plan', decision: 'decision' };
@@ -48,4 +50,14 @@ function finishedRound(options = {}) {
   t.sessions[0].branch = newBranch;
   return t;
 }
-module.exports = { finishedRound, beforeRound2 };
+// Puts a fixture's facts on a thread the app made, keeping that thread's own live lead.
+function onto(thread, fixture) {
+  const lead = thread.sessions[0], keep = { id: thread.id, machine: thread.machine, project: thread.project, worktree: thread.worktree, title: thread.title };
+  const own = (item) => ({ ...item, ...(item.session === 'lead' ? { session: lead.name } : {}) });
+  Object.assign(thread, fixture, keep, {
+    sessions: [{ ...lead, branch: fixture.branch }, ...fixture.sessions.slice(1).map((s) => ({ ...s, ...(s.started_by === 'lead' ? { started_by: lead.name } : {}) }))],
+    cards: fixture.cards.map(own),
+    ...(fixture.rounds ? { rounds: fixture.rounds } : {}),
+  });
+}
+module.exports = { finishedRound, beforeRound2, onto };
