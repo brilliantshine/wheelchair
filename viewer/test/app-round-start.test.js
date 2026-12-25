@@ -516,6 +516,28 @@ test('a pull request closed without merging is told to the lead once, and again 
   assert.equal((await w.decisions()).length, 1, 'it still starts after a merge');
 });
 
+test('a closed pull request is told whichever of the round\'s pull requests it is', async t => {
+  for (const states of [['OPEN', 'CLOSED'], ['CLOSED', 'OPEN'], ['MERGED', 'CLOSED']]) {
+    t.mock.restoreAll();
+    t.mock.method(gate, 'readPrView', async url => ({ state: states[url.endsWith('/2') ? 1 : 0], headRefOid: 'a'.repeat(40) }));
+    const { ok, unmerged, closed } = await start.allowed({}, beforeRound2({ multiRepo: true }));
+    assert.deepEqual([ok, unmerged, closed], [false, true, true], states.join());
+  }
+});
+
+test('a typed request that covers a saved list may name one the saved next round holds', async t => {
+  const w = await world(t);
+  await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work', list: 'deferred' }); });
+  await w.press('merged', 'next-round', 'Do the saved things');
+  assert.equal(card(await w.read(), 'deferred').saved, 'next');
+  const decision = await w.deliver(entry => entry.follow?.round?.source === 'merged');
+  const run = list => start.start(w.hub, w.id, LEAD, { record: decision.id, proof: decision.proof, title: 'Saved things', work: 'plan', list });
+  await assert.rejects(run('nothing'), /no such saved list/);
+  await run('deferred');
+  const saved = await w.read();
+  assert.equal(saved.round.title, 'Saved things'); assert.equal(card(saved, 'deferred').saved, 'started');
+});
+
 test('the saved round says why its last try was refused', async t => {
   const w = await world(t);
   await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
