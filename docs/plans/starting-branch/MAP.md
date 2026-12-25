@@ -17,6 +17,16 @@ Plan discovery validates its supplied default and attempts merge-base against th
 
 Verifier instructions default the comparison commit to `git merge-base origin/<default branch> HEAD` (protocol/app/verifier.md:87); sub-lead briefs include a picker base (protocol/app/sub-lead.md:373). Lead instructions call for merging the default branch before finishing (protocol/app/lead.md:1360).
 
+## Switching a running thread
+
+The CLI and service allow fetch, commit, merge, cherry-pick, revert, push, PR creation and worker-worktree removal; reset and rebase are not offered (viewer/app/wc.js:74, machine/service.js:7309). The service passes cherry-pick arguments to Git in the caller's worktree with identity settings, and returns Git's status and output (machine/service.js:7316, machine/service.js:7332). Push arguments pass through without a force flag filter in this handler (machine/service.js:7334, viewer/app/wc.js:91); the existing-PR finishing protocol separately forbids force pushes in that workflow (protocol/app/lead.md:1472). No offered operation resets the checkout onto another base (machine/service.js:7309).
+
+The PR operation invokes `gh pr create`, not `gh pr edit --base` (machine/service.js:7335). The PR gate rejects a base different from the thread default and does not count checks as matching (viewer/app/pr-gate.js:21, viewer/app/pr-gate.js:52); auto-merge judges each member against its recorded default (viewer/app/auto-merge.js:161).
+
+A title card changes the thread title in the card handler (viewer/app/cards.js:513). The board CLI sends a place action (viewer/app/wc.js:437), routed to the board placement handler (viewer/app/routes.js:1185). A permit instead requires a user allow press, after which the hub checks conflicts and assigns `thread.target_pr` (viewer/app/threads.js:1241); the enclosing card flow saves the thread (viewer/app/threads.js:1269). Machine session records capture default branch, branch, worktree and member repos at start (machine/service.js:2532, machine/service.js:2545), and are persisted (machine/service.js:2665); the hub separately holds member defaults (viewer/app/sessions.js:507).
+
+Comparison media captures the repository default and checkout SHA as evidence (viewer/app/comparison-media.js:100). Live restart saves a default branch field and can carry it into a replacement (viewer/app/live-restart.js:27, viewer/app/live-restart.js:541). Existing session records and worktrees can retain old base-related state (machine/service.js:2545); the complete live-session and evidence inventory and any propagation mechanism remain unchecked.
+
 ## Not checked
 
 Map refresh comparisons against origin/main; New thread controls and creation timing; restart, account switch, lead replacement, worker and verifier paths in full; every default-branch consumer and independent recomputation; complete protocol rules and how agents learn the base; stubs, follow-ups, packages, saved ideas and imports; project settings; branch listing and creation routes, credentials and errors; deleted, renamed and force-pushed base behavior beyond the plan lookup above; relevant tests; hub/machine version mismatch. Further mapping is required before planning.
