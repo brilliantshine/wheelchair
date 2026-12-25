@@ -311,8 +311,7 @@ async function main() {
   fs.writeFileSync(path.join(repo, 'linux.txt'), 'base linux\n'); fs.writeFileSync(path.join(repo, 'windows.txt'), 'base windows\n');
   await commit(['linux.txt', 'windows.txt'], 'base');
   let uvx;
-  if (!process.env.WHEELCHAIR_UNITY) console.log('Unity MCP part skipped: WHEELCHAIR_UNITY unset');
-  else {
+  if (process.env.WHEELCHAIR_UNITY) {
     if (selected[0] === 'classic') {
       const windowsUvx = command('powershell.exe', ['-NoProfile', '-Command', '(Get-Command uvx.exe -ErrorAction SilentlyContinue).Source']);
       if (!windowsUvx) console.log('Unity MCP part skipped: uvx.exe not found');
@@ -383,7 +382,7 @@ async function main() {
     }
     process.exit(code);
   }
-  if (!process.env.WHEELCHAIR_UNITY) { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
+  if (!process.env.WHEELCHAIR_UNITY && selected[0] !== 'classic') { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   if (!['classic', 'slow-startup', 'clean-quit'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   let code = 1;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
