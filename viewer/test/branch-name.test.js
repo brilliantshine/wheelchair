@@ -542,3 +542,42 @@ test('Try switches to the tip of a real renamed branch', { timeout: 30000 }, asy
     assert.ok(h.proxy.calls.some(call => call.path === '/v1/try' && call.body.action === 'try' && call.body.branch === target));
   } finally { await h.close(); }
 });
+
+test('a real exported named branch imports into the ID-only worktree folder', { timeout: 30000 }, async () => {
+  const { createHarness, waitFor } = require('./helpers/hub-machine');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const source = await createHarness();
+  let destination;
+  try {
+    await integrationGithubOrigin(source);
+    const { threadId, target } = await integrationNamedThread(source, 'Import named');
+    await integrationPlan(source, threadId);
+    const exported = await source.api(`/threads/${threadId}/export`, { method: 'POST', body: {} });
+    assert.equal(exported.status, 200, JSON.stringify(exported.body));
+    assert.equal(exported.body.branch, target);
+    destination = await createHarness();
+    const project = path.join(destination.root, 'import-project');
+    const git = (...args) => execFileSync('git', args, { stdio: 'pipe' }).toString().trim();
+    git('clone', path.join(source.root, 'origin.git'), project);
+    git('-C', project, 'config', 'user.name', 'Integration test');
+    git('-C', project, 'config', 'user.email', 'test@example.com');
+    git('-C', project, 'config', 'core.sshCommand', path.join(source.root, 'local-ssh'));
+    git('-C', project, 'remote', 'set-url', 'origin', 'git@github.com:owner/fixture.git');
+    await destination.api('/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    const url = `${destination.server.url}/api/threads/import?machine=hub&project=${encodeURIComponent(project)}`;
+    const response = await fetch(url, { method: 'POST', headers: { 'x-graph-token': destination.server.token, origin: new URL(destination.server.url).origin }, body: JSON.stringify(exported.body) });
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.outcome, 'created', JSON.stringify(result));
+    const thread = await waitFor(async () => {
+      const row = JSON.parse(await fs.readFile(path.join(destination.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+      return row.worktree && row;
+    }, { timeoutMs: 5000, label: 'imported checkout' });
+    assert.equal(thread.branch, target);
+    assert.equal(thread.worktree, path.join(destination.machineStateDir, 'worktrees', path.basename(project), 'wc', threadId));
+    assert.equal(git('-C', thread.worktree, 'branch', '--show-current'), target);
+    assert.ok(destination.proxy.calls.some(call => call.path === '/v1/handoff' && call.body.action === 'known' && call.body.branch === target));
+  } finally { if (destination) await destination.close(); await source.close(); }
+});
