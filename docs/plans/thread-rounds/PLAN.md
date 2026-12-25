@@ -243,6 +243,17 @@ Extend the named files; new files only for the new modules. One shared fixture i
 
 ## Review Rounds
 
+### Round 1 — 2026-12-24
+
+**Lanes:** intent; mechanics (families recorded at triage).
+
+**Input:** `811e9c1bcd630b1e0f3277598608cd2082ed2d4b`. **State:** reserved
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
