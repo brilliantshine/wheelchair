@@ -226,9 +226,40 @@ test('earlier round documents keep their slug through links, downloads and bindi
   await expect(page.locator('#content a', { hasText: 'the map' })).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=MAP.md&slug=first`);
   const download = page.locator('#doc-download');
   await expect(download).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/doc?file=PLAN.md&download=1&slug=first`);
-  const response = await page.request.get(new URL(await download.getAttribute('href'), page.url()).href);
-  expect(await response.text()).toContain('Dark mode plan');
+  const saved = page.waitForEvent('download');
+  await download.click();
+  expect(await fs.readFile(await (await saved).path(), 'utf8')).toContain('Dark mode plan');
   await page.goto(`${ctx.server.url}/app/doc?owner=${made.id}&path=${encodeURIComponent('docs/plans/first/IDEA.md')}`);
   await expect(page).toHaveURL(new RegExp(`file=IDEA.md&slug=first$`));
   await expect(page.locator('#content h1')).toHaveText('The idea');
+});
+
+test('Files lists the current round, then each finished round folded with its own documents', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const repo = await planRepo('first', ['PLAN.md', 'IDEA.md']);
+  git(repo, 'add', '.');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'plan');
+  const { finishedRound, onto } = require('./helpers/finished-round');
+  await ctx.patch(made.id, (t) => {
+    onto(t, finishedRound());
+    t.project = repo; t.worktree = repo; t.rounds[0].tips.primary = git(repo, 'rev-parse', 'HEAD').toString().trim();
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const files = page.locator('#files');
+  await expect(files.locator('.files-round')).toHaveText('Round 2: Second round · Current');
+  await expect(files.locator('.docs-zip')).toHaveCount(0);
+  const earlier = files.locator('.files-earlier');
+  await expect(earlier.locator('summary')).toHaveText('Round 1: First round');
+  await expect(earlier.locator('.file').first()).toBeHidden();
+  await earlier.locator('summary').click();
+  await expect(earlier.locator('.file')).toHaveText(['IDEA.md', 'PLAN.md', 'artifacts/ · 1 artifact', 'Screen']);
+  await expect(files.getByText('Screen')).toHaveCount(1);
+  await expect(earlier.getByRole('link', { name: 'PLAN.md' })).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=PLAN.md&slug=first`);
+  // A redraw for another reason keeps the fold open.
+  await ctx.patch(made.id, (t) => { t.round.title = 'Search filters'; });
+  await expect(files.locator('.files-round')).toHaveText('Round 2: Search filters · Current');
+  await expect(earlier.locator('.file').first()).toBeVisible();
+  await earlier.getByRole('link', { name: 'PLAN.md' }).click();
+  await expect(page.locator('#content h1')).toHaveText('Dark mode plan');
 });
