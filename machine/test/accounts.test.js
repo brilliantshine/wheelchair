@@ -163,6 +163,8 @@ test('Claude idle usage parses windows, resets and rollover', () => {
   const parse = (result, now = '2026-11-16T20:00:00Z', num_turns = 0) => adapters.claude.parseUsage({ result, num_turns }, new Date(now));
   const sample = 'Current session: 42% used · resets Nov 16, 6:59pm (America/Los_Angeles)\nCurrent week (all models): 52% used · resets Nov 21, 2:59am (America/Los_Angeles)';
   assert.deepEqual(parse(sample), { five_hour: { used: 42, resets_at: '2026-11-17T02:59:00.000Z' }, week: { used: 52, resets_at: '2026-11-21T10:59:00.000Z' } });
+  const detailed = 'Current session: 34% used · 3h 56m of 5h · resets Nov 16, 6:59pm (America/Los_Angeles)\nCurrent week (all models): 30% used · day 7 of 7 · resets Nov 21, 2:59am (America/Los_Angeles)\nCurrent week (Fable): 80% used · resets Nov 21, 2:59am (America/Los_Angeles)';
+  assert.deepEqual(parse(detailed), { five_hour: { used: 34, resets_at: '2026-11-17T02:59:00.000Z' }, week: { used: 30, resets_at: '2026-11-21T10:59:00.000Z' } });
   assert.equal(parse('Current session: 100% used · resets Jan 1, 7pm (America/Los_Angeles)', '2026-12-31T23:00:00Z').five_hour.resets_at, '2027-01-02T03:00:00.000Z');
   assert.equal(parse('Current session: 100% used').reached, true);
   assert.equal(parse('Current session: 10% used').five_hour.resets_at, null);

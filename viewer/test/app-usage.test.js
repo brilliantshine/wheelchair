@@ -380,6 +380,17 @@ test('idle poll stores default and named Kimi account readings', async () => {
   } finally { await close(c); }
 });
 
+test('idle poll stores a Claude reading while its session is live', async () => {
+  const { c, hub } = await pollSetup();
+  c.machine.usageReply = { reading: { account: 'default-claude', five_hour: { used: 34, resets_at: null }, week: { used: 30, resets_at: null } } };
+  try {
+    await hub.save({ id: 'claude-live', sessions: [{ live: true, account: 'default-claude' }] });
+    await hub.pollIdle();
+    const saved = (await usage.readings(hub))['default-claude'];
+    assert.equal(saved.five_hour.used, 34); assert.equal(saved.week.used, 30);
+  } finally { await close(c); }
+});
+
 test('idle poll stores a Kimi reading while its session is live', async () => {
   const { c, hub } = await pollSetup(); const g = gate(); c.machine.usageReply = g.respond;
   try {
@@ -432,7 +443,7 @@ test('idle poll tries another machine when a Kimi probe fails', async () => {
 
 test('idle poll drops a reading when the account becomes live', async () => {
   const { c, hub } = await pollSetup(); const g = gate(); c.machine.usageReply = g.respond;
-  try { const poll = hub.pollIdle(); await g.called; await hub.save({ id: 'during', sessions: [{ live: true, account: 'default-claude' }] }); g.release(); await poll; assert.equal((await usage.readings(hub))['default-claude'], undefined); } finally { g.release(); await close(c); }
+  try { await settings.update(hub, s => { s.accounts.find(a => a.id === 'default-claude').paused = true; s.accounts.find(a => a.id === 'default-gpt').paused = false; }); const poll = hub.pollIdle(); await g.called; await hub.save({ id: 'during', sessions: [{ live: true, account: 'default-gpt' }] }); g.release(); await poll; assert.equal((await usage.readings(hub))['default-gpt'], undefined); } finally { g.release(); await close(c); }
 });
 
 test('ordinary Codex recovery sees a live probe without replacing current usage', async () => {
