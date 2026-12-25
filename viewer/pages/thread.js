@@ -5438,7 +5438,7 @@
         const deferred = card.kind === 'deferred';
         const all = card.bullets || [];
         const label = deferredLabel(card);
-        head(box, deferred ? label + ' · ' + all.length + (all.length === 1 ? ' thing' : ' things') : 'Your idea so far · ' + all.length + (all.length === 1 ? ' thing' : ' things') + " you've said", 'blue');
+        head(box, deferred ? (card.saved && inPinned ? savedListTitle(card) : label + ' · ' + things(all.length)) : 'Your idea so far · ' + all.length + (all.length === 1 ? ' thing' : ' things') + " you've said", 'blue');
         // The buttons of a saved list are on its pin or in the open merged card; the chat keeps the record.
         const record = deferred && card.saved && !inPinned;
         if (!(record && card.saved === 'open')) box.appendChild(el('div', 'hint', deferred ? (card.mode === 'two-part' ? (card.saved ? savedListWords(card) : thread().package_of ? 'These go into a new thread when this one is done.' : 'You choose what to do with these when this is done.') : 'These are accepted as risks; nothing will fix them later.') : 'Your words, not the idea doc. Planning writes the doc from these.'));
@@ -6307,8 +6307,10 @@
   }
   const deferredLabel = (card) => (card.mode !== 'two-part' ? 'Skipped for this proof of concept' : thread().package_of ? 'Saved for the follow-up' : 'Saved for later');
   const things = (n) => n + (n === 1 ? ' thing' : ' things');
+  // The newest copy of a pinned card, with what only its pin says (a saved list's round).
+  const pinnedCard = (pin) => ({ ...pin, ...(data.cards.find((c) => c.id === pin.id) || {}) });
   // The open lists, shown inside an open merged card and otherwise as their own pins.
-  const savedLists = () => (data.pinned || []).filter((c) => c.kind === 'deferred' && c.saved).map((c) => ({ ...c, ...(data.cards.find((x) => x.id === c.id) || {}) }));
+  const savedLists = () => (data.pinned || []).filter((c) => c.kind === 'deferred' && c.saved).map(pinnedCard);
   const openMerged = () => !thread().archived && data.cards.some((c) => c.kind === 'merged' && !c.answered && !c.retracted_at);
   function savedListTitle(card) {
     const from = thread().round && card.round_number !== thread().round.n;
@@ -6342,6 +6344,7 @@
     if (card.kind === 'offer') return card.answered ? 'Planning offer' : 'Planning offer: needs you';
     if (card.kind === 'approval') return card.answered ? 'Plan approved' : 'Plan approved: needs you';
     if (card.kind === 'next_round') return 'Next round: ' + card.title;
+    if (card.kind === 'deferred' && card.saved) return savedListTitle(card);
     if (card.kind === 'deferred') return deferredLabel(card) + ' · ' + (card.bullets || []).length + ((card.bullets || []).length === 1 ? ' thing' : ' things');
     if (card.kind === 'idea') {
       const n = (card.bullets || []).length;
@@ -6362,7 +6365,7 @@
     const prevScrollTop = prevList ? prevList.scrollTop : 0;
     pinnedEl.textContent = '';
     const order = Object.fromEntries(PINNED_KINDS.map((kind, i) => [kind, i]));
-    const pins = data.pinned.map((p) => data.cards.find((c) => c.id === p.id) || p)
+    const pins = data.pinned.map(pinnedCard)
       .filter((c) => c.kind in order && sinceImport(c.created_at || c.at) && !(c.saved && openMerged())).sort((a, b) => order[a.kind] - order[b.kind]);
     pinnedEl.classList.toggle('folded', pinsFolded);
     const summary = packageSummaries.find(x => x.id === id);
