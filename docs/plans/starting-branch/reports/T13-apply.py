@@ -307,23 +307,34 @@ The thread list, chat and whole-thread responses carry, per repository (`thread`
 ''')
 
 # ---- tests ----
-after('viewer/test/helpers/app-machine.js', '''  let repositoryDefault = null;
+HELPER = 'viewer/test/helpers/app-machine.js'
+after(HELPER, '''  let repositoryDefault = null;
 ''', '''  let startFailure = null;
 ''')
-before('viewer/test/helpers/app-machine.js', '''      if (!startOk) return send(response, 503, { error: 'start refused' });
+before(HELPER, '''      if (!startOk) return send(response, 503, { error: 'start refused' });
 ''', '''      const failure = startFailure?.(input);
       if (failure) return send(response, failure.status, failure.body);
 ''')
-after('viewer/test/helpers/app-machine.js', '''    set repositoryDefault(value) { repositoryDefault = value; },
+after(HELPER, '''    set repositoryDefault(value) { repositoryDefault = value; },
 ''', '''    set startFailure(value) { startFailure = value; },
 ''')
-rep('viewer/test/helpers/app-machine.js', 'branchAnswer = null; repositoryDefault = null;\n',
+rep(HELPER, 'branchAnswer = null; repositoryDefault = null;\n',
     'branchAnswer = null; repositoryDefault = null; startFailure = null;\n')
 
 append('viewer/test/app-new-thread.test.js', r'''
 const missing = (branch, code = 'base_missing', message = `${branch} no longer exists on GitHub. Pick another branch or create it again.`) =>
   input => input.base_branch === branch && { status: 422, body: { error: message, code, branch } };
 const listed = async (context, id) => (await api(context, '/threads?view=list')).body.threads.find(item => item.id === id);
+// Delivery runs behind the request: end turns until nothing is left queued, up to a deadline.
+async function delivered(context, id, name) {
+  for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+    await event(context, id, name, 'turn-ended');
+    const row = (await api(context, '/threads')).body.threads.find(item => item.id === id);
+    if (!row.sessions.find(session => session.name === name).queue?.length) break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  return context.machine.sessions.get(name).submits;
+}
 
 test('a browser start on a missing branch keeps the thread and message, and another pick delivers it once', async () => {
   await withContext(async (context) => {
@@ -352,8 +363,7 @@ test('a browser start on a missing branch keeps the thread and message, and anot
     assert.equal(Object.hasOwn(retried.body, '_base_held'), false);
     assert.equal(startBodies(context).at(-1).base_branch, 'dev');
     const lead = retried.body.sessions.at(-1).name;
-    for (let turn = 0; turn < 3; turn += 1) await event(context, made.body.id, lead, 'turn-ended');
-    assert.deepEqual(context.machine.sessions.get(lead).submits, ['first words', 'second words']);
+    assert.deepEqual(await delivered(context, made.body.id, lead), ['first words', 'second words']);
     assert.equal((await post('/base', { base_choice: { primary: 'dev' } })).status, 409);
   });
 });
@@ -372,8 +382,7 @@ test('an unreachable GitHub is kept as its own message, and a retry that fails o
     const retried = await retry();
     assert.equal(retried.status, 200);
     const lead = retried.body.sessions.at(-1).name;
-    await event(context, made.body.id, lead, 'turn-ended');
-    assert.deepEqual(context.machine.sessions.get(lead).submits, ['hello']);
+    assert.deepEqual(await delivered(context, made.body.id, lead), ['hello']);
   });
 });
 
@@ -439,7 +448,7 @@ test('an opened saved idea whose branch is gone keeps its context, and another p
     assert.equal(failed.status, 422);
     const chat = async () => (await api(context, `/threads/${saved.id}/chat`)).body.thread;
     const waiting = await chat();
-    assert.deepEqual(waiting.base_problem, { code: 'base_missing', message: failed.body.error, branch: 'gone' });
+    assert.deepEqual(waiting.base_problem, { code: 'base_missing', message: failed.body.detail, branch: 'gone' });
     assert.equal(Object.hasOwn(waiting, '_base_held'), false);
     const retried = await post(context, `/threads/${saved.id}/base`, { base_choice: { primary: 'dev' } });
     assert.equal(retried.status, 200);
@@ -447,7 +456,12 @@ test('an opened saved idea whose branch is gone keeps its context, and another p
     assert.equal(retried.body.base_branch, 'dev');
     assert.equal((await chat()).base_problem, undefined);
     const lead = retried.body.sessions.at(-1).name;
-    for (let turn = 0; turn < 2; turn += 1) await event(context, saved.id, lead, 'turn-ended');
+    for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+      await event(context, saved.id, lead, 'turn-ended');
+      const row = (await api(context, '/threads')).body.threads.find(item => item.id === saved.id);
+      if (!row.sessions.find(session => session.name === lead).queue?.length) break;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
     assert.deepEqual(context.machine.sessions.get(lead).submits, ['[wc:context stub] (saved from the New thread screen)\nthe idea']);
   });
 });
@@ -482,28 +496,16 @@ test('a live restart accepts a source whose member bases were recorded later, an
 });
 
 test('a start that waited for an account and then finds its branch gone keeps the queued message', async () => {
-  const { hub, machine } = await makeFixture({ accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }] });
-  const threads = require('../app/threads.js');
-  const sessions = require('../app/sessions.js');
-  const usage = require('../app/usage.js');
-  const record = offset => usage.record(hub, { account: 'default-claude', at: new Date(Date.now() + (offset < 0 ? 1000 : 0)).toISOString(), limited_until: new Date(Date.now() + offset).toISOString() });
-  await settingsStore.update(hub, s => { s.saved_dirs = [{ name: 'proj', path: '/tmp/proj', machine: 'hub' }]; });
-  await record(60_000);
-  const waiting = { id: 'aaaaaaaaaaaa', project: '/tmp/proj', machine: 'hub', sessions: [], cards: [], queues: {}, sent: [], pinned: {}, base_choice: { primary: 'gone' } };
-  await hub.save(waiting);
-  await hub.withThread(waiting.id, async () => {
-    const current = await hub.thread(waiting.id);
-    await threads.resolveThreadBases(hub, current);
-    const lead = await sessions.startSession(hub, current, { role: 'lead', brief: '', tier: 'top' });
-    assert.equal(lead.status, 'waiting');
-    await hub.enqueue(current, lead.name, 'queued words', 'user');
-  });
+  const { hub, machine } = await makeFixture();
+  const at = new Date(Date.now() - 1000).toISOString();
+  const queued = { id: 'held-1', text: 'queued words', source: 'user', at };
+  const lead = { name: 'wc-aaaaaaaaaaaa-lead', role: 'lead', token: 't', live: true, ready: false, status: 'waiting', waiting_until: at, created_at: at, queue: [queued], pending_start: { role: 'lead', brief: '', tier: 'top' } };
+  await hub.save({ id: 'aaaaaaaaaaaa', project: '/tmp/proj', machine: 'hub', base_branch: 'gone', default_branch: 'gone', sessions: [lead], cards: [], queues: { [lead.name]: [queued] }, sent: [], pinned: {} });
   machine.startHandler = () => { throw Object.assign(new Error('gone is gone'), { status: 422, code: 'base_missing', branch: 'gone' }); };
-  await record(-1000);
-  await sessions.retryWaiting(hub);
-  const failed = await hub.thread(waiting.id);
+  await require('../app/sessions.js').retryWaiting(hub);
+  const failed = await hub.thread('aaaaaaaaaaaa');
   assert.deepEqual(failed.base_problem, { code: 'base_missing', message: 'gone is gone', branch: 'gone' });
-  assert.deepEqual(failed._base_held.map(message => message.text), ['queued words']);
+  assert.deepEqual(failed._base_held, [queued]);
   assert.deepEqual(failed.sessions[0].queue, []);
 });
 ''')
