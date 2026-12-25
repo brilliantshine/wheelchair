@@ -148,8 +148,8 @@ for (const [label, size] of SIZES) {
       await ctx.post(made.id, { kind: 'deferred', mode: 'two-part', bullets: [{ id: 'a', text: 'Later' }] });
       await open(page, made.id);
       const pin = page.locator('#pinned .card-deferred');
-      await expect(pin).toContainText('Saved for the follow-up · 1 thing');
-      await expect(pin).toContainText('These go into a new thread when this one is done.');
+      await expect(pin).toContainText('Saved for later · 1 thing');
+      await expect(pin).toContainText('You choose what to do with these when this is done.');
       await expect(pin).toContainText('Later');
       await expect(pin.getByRole('button', { name: 'Pull back in' })).toBeVisible();
       await ctx.post(made.id, { kind: 'deferred', mode: 'proof-of-concept', bullets: [{ id: 'b', text: 'Risk' }], locked: true });
@@ -164,7 +164,7 @@ for (const [label, size] of SIZES) {
       await expect(pin.getByRole('button', { name: 'Pull back in' })).toHaveCount(0);
       await ctx.post(made.id, { kind: 'deferred', mode: 'two-part', bullets: [] });
       await page.reload();
-      await expect(pin).toContainText('Saved for the follow-up · 0 things');
+      await expect(pin).toContainText('Saved for later · 0 things');
       await expect(pin).toContainText('Nothing deferred yet');
       const bullets = Array.from({ length: 4 }, (_, i) => ({ id: String(i), text: `Deferred ${i}` }));
       const ideas = Array.from({ length: 4 }, (_, i) => ({ id: String(i), text: `Idea ${i}` }));
@@ -1328,7 +1328,7 @@ test.describe('verification gap dropdown', () => {
     await expect(toggle.locator('svg')).toHaveCount(1); expect(await toggle.textContent()).not.toMatch(/[▸▾›→]/);
     await toggle.click(); await expect(list).toBeVisible();
     await expect(list.locator('.progress-gap-summary')).toHaveText(gaps.map(g => g.summary));
-    await expect(list.locator('.progress-gap-status')).toHaveText(['Being fixed', 'Fixed', 'Set aside as too rare', 'Saved for the follow-up', 'Waiting on you', 'Left as is']);
+    await expect(list.locator('.progress-gap-status')).toHaveText(['Being fixed', 'Fixed', 'Set aside as too rare', 'Saved for later', 'Waiting on you', 'Left as is']);
     const buttons = list.locator('.progress-gap-disclosure'); const first = buttons.first();
     await expect(first.locator('svg')).toHaveCount(1); expect(await first.textContent()).not.toMatch(/[▸▾›→]/);
     await expect(first).toHaveAttribute('aria-expanded', 'false'); await expect(first).toHaveText('Show checker’s wording'); await first.click();
