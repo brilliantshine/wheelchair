@@ -11,11 +11,6 @@ the north star this plan serves.
 
 ## Open Questions
 
-### Q1: What does a newly created branch start from?
-- **Context:** `dev` may not exist on GitHub yet; the app creates it there.
-- **Options:** always the repository's default branch; or let the user choose, default preselected.
-- **Recommendation:** always the default branch.
-
 ### Q2: Agree the mockups
 - **Context:** Projects setting, New thread picker, create-branch form, where a thread shows its branch.
 
@@ -26,7 +21,6 @@ the north star this plan serves.
 - **Context:** built, being re-verified, not merged (branch `wc/keep-going-in-a-thread-after-its-pr-is/d33b7dd4b4fe`). After a merge it lets the same thread start another round with a new branch and PR. Its `machine/lib/thread-round.js:119` cuts that branch from the repository default, so round 2 of a `dev` thread would start from `main`. It also edits `machine/service.js`, `sessions.js`, `auto-merge.js`, `threads.js`, `routes.js`, `lead.md`, `cards.md` and `cards-lead.md`; `pr-gate.js`, `sub-lead.md` and `verifier.md` are untouched. Its rules are still changing: read it again before building.
 - **Options:** keep the thread's branch for new rounds and build this after that thread merges; go back to the project setting for new rounds; leave new rounds out of this plan (they start from the repository default).
 - **Recommendation:** keep the thread's branch, and build on that thread once merged.
-- Asked after Q1 is answered.
 
 ## Watch List
 
@@ -49,6 +43,7 @@ the north star this plan serves.
 | 6 | Changing a project's setting affects only threads started afterwards | A running thread should not move without being told to | defaulted |
 | 7 | If the chosen branch is gone when a thread starts, the start fails and says so; it never falls back to another branch | Falling back would send work to `main` unnoticed | defaulted |
 | 8 | A follow-up that depends on its parent starts from the parent's branch; an independent one uses the project setting | The parent's merged work is only on the parent's branch | defaulted |
+| 9 | A new branch starts from the repository's default branch unless the user picks another branch in the create form | "default main. but it should let the user choose as well" | user |
 
 ## Evidence
 
