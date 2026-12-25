@@ -47,6 +47,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       fs.renameSync(temp, file);
       fault?.(step);
     };
+    const previous = journal?.state === 'refused' && journal.operation === input.operation ? journal.members : {};
     const fresh = !journal || journal.state === 'refused' || journal.operation !== input.operation;
     if (fresh) journal = { operation: input.operation, n: input.n, from: input.from, to: input.to, state: 'working', members: {} };
     const outcome = (state, reason) => { journal.state = state; write(state); return { outcome: state, reason }; };
@@ -88,7 +89,9 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           const defaultBranch = await service.defaultBranch(m.path);
           const base = git(m.worktree, 'rev-parse', '--verify', `refs/remotes/origin/${defaultBranch}^{commit}`);
           if (!base.ok) return outcome('incomplete', 'default branch unavailable');
-          journal.members[m.alias] = { base: base.stdout.trim(), tip: git(m.worktree, 'rev-parse', 'HEAD').stdout.trim(), saved: null, step: 'base' };
+          const tip = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
+          const saved = previous[m.alias]?.saved === tip ? tip : null;
+          journal.members[m.alias] = { base: base.stdout.trim(), tip, saved, step: saved ? 'saved' : 'base' };
           write(`base:${m.alias}`);
         }
       }
@@ -132,15 +135,25 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           } else { rec.left_over = rec.saved ? [rec.saved] : []; rec.unknown_head = true; }
           rec.step = 'switching'; write(`switching:${m.alias}`);
         }
+        // A crash during rollback can leave our new branch at its original base.
+        const existing = git(m.worktree, 'rev-parse', '--verify', `refs/heads/${input.to}`);
+        if (existing.ok) {
+          if (existing.stdout.trim() !== rec.base) return outcome('incomplete', 'new branch changed');
+          rec.step = 'removing'; write(`removing:${m.alias}`);
+          if (!git(m.worktree, 'branch', '-D', input.to).ok) return outcome('incomplete', 'cannot remove new branch');
+        }
+        rec.step = 'switching'; write(`checkout:${m.alias}`);
         const moved = git(m.worktree, 'checkout', '--no-overwrite-ignore', '--no-track', '-b', input.to, rec.base);
         if (!moved.ok) {
           let undone = true;
           for (const previous of [...members].reverse()) {
             const saved = journal.members[previous.alias];
             if (!saved || state(previous) !== input.to) continue;
+            saved.step = 'rolling-back'; write(`rolling-back:${previous.alias}`);
             if (!git(previous.worktree, 'checkout', '--no-overwrite-ignore', input.from).ok) { undone = false; continue; }
             const tip = git(previous.worktree, 'rev-parse', '--verify', `refs/heads/${input.to}`).stdout.trim();
-            if (tip === saved.base && !git(previous.worktree, 'branch', '-D', input.to).ok) undone = false;
+            if (tip === saved.base) { saved.step = 'removing'; write(`removing:${previous.alias}`); if (!git(previous.worktree, 'branch', '-D', input.to).ok) undone = false; }
+            else undone = false;
           }
           return outcome(undone ? 'refused' : 'incomplete', 'checkout failed');
         }
