@@ -53,11 +53,11 @@ async function features(hub) {
     }
     if (special(thread)) return { needs };
     if (thread.stub && !thread.sessions.length) return { needs };
-    if (!thread.slug) return { needs };
+    if (!thread.slug && !thread.round) return { needs };
     const planStatus = await currentStatus(hub, thread, { list: true });
     const resolved = resolveThreadStatus(thread, planStatus);
     const group = resolved.group || 'idea';
-    return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null } };
+    return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null, ...require('./rounds.js').labels(thread) } };
   }));
   for (const { needs, group, row } of rows) {
     output.needs.push(...needs);

@@ -62,3 +62,22 @@ test('fixture represents valid posted cards and a merged completion', () => {
   assert.equal(rounds.imported({}), null);
   assert.notEqual(finishedRound().cards, finishedRound().cards);
 });
+
+
+test('round labels follow current completion and survive projection', () => {
+  const { projectThread } = require('../app/polling.js');
+  const first = beforeRound2();
+  const done = first.cards.find(c => c.kind === 'done');
+  done.retracted_at = '2026-01-02T00:00:00Z';
+  assert.deepEqual(rounds.labels(first), {});
+  delete done.retracted_at;
+  assert.deepEqual(rounds.labels(first), { round_number: 1 });
+  assert.deepEqual(rounds.labels(projectThread(first)), { round_number: 1 });
+  const imported = beforeRound2({ imported: true });
+  imported.cards = imported.cards.filter(c => c.kind !== 'done');
+  assert.deepEqual(rounds.labels(imported), { round_number: 1 });
+  const second = finishedRound();
+  assert.deepEqual(rounds.labels(second), { round: { n: 2, title: 'Second round' }, round_number: 2 });
+  delete second.round.title;
+  assert.deepEqual(rounds.labels(projectThread(second)), { round: { n: 2, title: null }, round_number: 2 });
+});

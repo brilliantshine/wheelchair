@@ -183,3 +183,19 @@ test('undated historical records ignore unrelated completions but reject reused 
   assert.equal(c.historicalCard(thread, snap), false);
   assert.equal(c.isMerged(thread, snap), false);
 });
+
+test('finished rounds do not supply current status or merge evidence', () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const status = require('../app/status.js');
+  const completion = require('../app/completion-merges.js');
+  const polling = require('../app/polling.js');
+  const thread = finishedRound({ imported: true });
+  thread.pinned.progress = thread.cards.find(c => c.id === 'progress');
+  assert.equal(completion.canonical(thread), null);
+  assert.equal(status.activeProgress(thread), null);
+  assert.equal(status.resolveThreadStatus(thread, null).key, 'idea');
+  assert.equal(status.resolveThreadStatus(polling.projectThread(thread), null).key, 'idea');
+  thread.round.work = 'fix';
+  assert.equal(status.resolveThreadStatus(thread, null).key, 'building');
+  assert.equal(status.resolveThreadStatus(polling.projectThread(thread), null).key, 'building');
+});

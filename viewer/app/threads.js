@@ -196,6 +196,7 @@ async function createStub(hub, parent, card, reservation = null) {
     title: card.title,
     context: card.summary,
     parent: parent.id,
+    parent_round: require('./rounds.js').number(parent),
     parent_title: parent.title || parent.id,
     depends_on_parent: card.depends_on_parent,
     commits: card.commits || [],
@@ -378,6 +379,8 @@ function isFirstImport(thread) {
 const UNCERTAIN_FIRST = 'Information only, not a request or permission: the app cannot tell whether the lead before you received or acted on this first message. Handle queued messages first. Look read-only at your checkout, the cards and any pull request. If that does not settle the next step, ask with a question card whether to continue, unless the cards or later messages already answer that. Never repeat anything that may already have been done.';
 
 function restartContextState(thread, by, queued = []) {
+  const rounds = require('./rounds.js');
+  const currentCards = rounds.currentCards(thread);
   const tracked = special(thread) ? {} : require('./follow-through-consent.js').restartState(thread);
   // A tracked first message is the authority on a saved idea: only without one is its summary a request.
   const first = special(thread) ? null : require('./follow-through.js').firstState(thread, queued);
@@ -395,21 +398,22 @@ function restartContextState(thread, by, queued = []) {
     ...(thread.project_lead ? { project_lead: true } : { assistant: true }),
   } : {
     slug: thread.slug,
-    cards: thread.cards.filter((card) => !card.replaced).map(hidePrivateCode),
-    pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card).map(([kind, card]) => [kind, hidePrivateCode(card)])),
+    ...(thread.round ? { round: thread.round, earlier_rounds: rounds.earlier(thread).map(({n,title,slug,prs}) => ({n,title,slug,prs})) } : {}),
+    cards: currentCards.filter((card) => !card.replaced).map(hidePrivateCode),
+    pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card && (!thread.round || currentCards.some(c => c.id === card.id))).map(([kind, card]) => [kind, hidePrivateCode(card)])),
     gallery: { current: thread.gallery?.current || null, versions: (thread.gallery?.versions || []).map(({id,label,members}) => ({id,label,members})),
       replies: (thread.gallery?.replies || []).map(({id,version_id,caption,reply_to}) => ({id,version_id,caption,reply_to})),
       agreements: Object.values(thread.gallery?.agreements || {}).map(({question_id,group_id,version_id,decision}) => ({question_id,group_id,version_id,decision})),
-      open_approvals: thread.cards.filter(card => card.kind === 'question' && card.mockups && !card.answered && !card.retracted_at && !card.replaced).map(card => ({question_id: card.id, group_id: card.mockups.group_id, version_id: card.mockups.version_id, members: card.mockups.members.map(m => m.id)})) },
+      open_approvals: currentCards.filter(card => card.kind === 'question' && card.mockups && !card.answered && !card.retracted_at && !card.replaced).map(card => ({question_id: card.id, group_id: card.mockups.group_id, version_id: card.mockups.version_id, members: card.mockups.members.map(m => m.id)})) },
     accepted_publications: Object.keys(thread.gallery?.publications || {}),
-    unpublished_mockup_results: thread.cards.filter(card => card.kind === 'result' && card.task === 'mockups' && card.outcome === 'done' && Array.isArray(card.manifest) && !thread.gallery?.publications?.[card.id] && thread.sessions.some(s => s.name === card.session && s.role === 'designer')).map(({id,session,manifest}) => ({id,session,manifest})),
-    build_result_cards: thread.cards.filter((card) => {
+    unpublished_mockup_results: currentCards.filter(card => card.kind === 'result' && card.task === 'mockups' && card.outcome === 'done' && Array.isArray(card.manifest) && !thread.gallery?.publications?.[card.id] && thread.sessions.some(s => s.name === card.session && s.role === 'designer')).map(({id,session,manifest}) => ({id,session,manifest})),
+    build_result_cards: currentCards.filter((card) => {
       const author = thread.sessions.find((session) => session.name === card.session);
       const starter = thread.sessions.find((session) => session.name === author?.started_by);
       return card.kind === 'result' && card.task === 'build' && card.outcome === 'done' && (card.commit || card.commits)
         && author?.role === 'sub-lead' && author.purpose !== 'planning' && starter?.role === 'lead';
     }).map((card) => ({ id: card.id, ...(card.commit ? { commit: card.commit } : {}), ...(card.commits ? { commits: card.commits } : {}) })),
-    card_kinds: Object.fromEntries(thread.cards.map((card) => [card.id, card.kind])),
+    card_kinds: Object.fromEntries(currentCards.map((card) => [card.id, card.kind])),
     ...(thread.context ? summary : {}),
     // Metadata only: a draft is read after inherited messages, never from this context.
     ...(require('./planning.js').assignments(thread).length ? { planning_assignments: require('./planning.js').assignments(thread) } : {}),
@@ -429,7 +433,7 @@ function restartContextState(thread, by, queued = []) {
   }
   const peerMessages = (thread.peer_log || []).filter(item => ['sent', 'received'].includes(item.direction) && (!thread.imported || Date.parse(item.at) > Date.parse(thread.imported.at))).slice(-20);
   if (!special(thread) && peerMessages.length) state.cross_thread_messages = peerMessages;
-  if (thread.imported) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
+  if (rounds.imported(thread)) state.import = { stage: thread.imported.stage, exported_at: thread.imported.exported_at, pr_url: thread.imported.pr_url, history: (thread.imported.history || []).slice(-50) };
   if (thread.lead_succession?.length) state.children = require('./succession.js').childrenContext(thread);
   return state;
 }
@@ -1316,7 +1320,7 @@ async function press(hub, id, cardId, input, by) {
     // On a delegated thread the press accepts only the plan revision this card was posted on.
     pressedRevision = await require('./planning.js').bindPress(hub, thread, card);
     thread.local_run_id ||= crypto.randomUUID();
-    const previousStandalone = (thread.sessions || []).some(session => session.role === 'sub-lead'
+    const previousStandalone = require('./rounds.js').currentSessions(thread).some(session => session.role === 'sub-lead'
       && !require('./planning.js').is(session) && (!session.local_run_id || session.local_run_id === thread.local_run_id)
       && session.comparison_build?.mode !== 'comparison'
       && (session.launch_confirmed || session.worktree || session.unanswered_start || session.status === 'waiting'));
@@ -1472,7 +1476,8 @@ async function observeMergeSnapshots(hub, thread, selected, pending) {
 function applyCurrentMergeEffects(current, selected) {
   if (!status.activeProgress(current) && !status.activePostVerify(current) && current.pinned) delete current.pinned.progress;
   const boundary = status.doneBoundary(current);
-  for (const [i, card] of current.cards.entries()) {
+  for (const card of require('./rounds.js').currentCards(current)) {
+    const i = current.cards.indexOf(card);
     if (card.kind !== 'needs' || !card.auto_merge || card.answered || card.replaced || card.retracted_at) continue;
     const ownHead = boundary?.head || selected.prs[0]?.head;
     const headMatch = card.auto_merge_head && ownHead && card.auto_merge_head === ownHead;
@@ -1608,6 +1613,12 @@ async function pollWaiting(hub) {
     if (!thread.depends_on_parent || thread.ready || thread.archived || thread.sessions.length || !thread.parent) return;
     const parent = await hub.thread(thread.parent).catch(() => null);
     if (!parent?.branch) return;
+    const rounds = require('./rounds.js');
+    const parentRound = thread.parent_round != null ? [...rounds.earlier(parent)].find(r => r.n === thread.parent_round) : rounds.at(parent, thread.created_at);
+    if (parentRound && parentRound.n !== rounds.number(parent)) {
+      if (parentRound.prs?.length) { thread.waiting_on_parent = false; thread.ready = true; await hub.save(thread); }
+      return;
+    }
     try {
       if (multi.isMultiRepoThread(parent)) {
         const urls = require('./handoff.js').donePrs(parent);
