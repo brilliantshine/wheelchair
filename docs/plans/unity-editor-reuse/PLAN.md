@@ -162,7 +162,7 @@ None. Nothing in the Spec exists at the approved commit.
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-12 | win-service, service and native integration tests | done |
 | T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
 | T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | heavy, gpt-6.2-sol | wc-4837bb2a19bd-worker-16 | windows-live.sh run by the sub-lead | done |
-| R1 | Bring the two connector tests in line with the reusable editor | machine/test/connectors-char.test.js | standard | | connectors-char, win-launch, win-service tests | pending |
+| R1 | Bring the two connector tests in line with the reusable editor | machine/test/connectors-char.test.js | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-17 | connectors-char, win-launch, win-service tests | in_progress |
 
 ## Log
 
