@@ -5779,7 +5779,8 @@
         }
         box.appendChild(actions);
         if (!off && !archiveBusy() && !mergedArchiveAsk[card.id]) {
-          if (thread().next_round?.state !== 'starting' && thread().round_start?.allowed && (nextAsk[card.id] || card.next_text)) {
+          // A box already open stays until a round really begins, also once the lead has the saved one.
+          if (thread().round_start?.allowed && (nextAsk[card.id] || card.next_text)) {
             if (thread().round_start.restart) box.appendChild(el('div', 'hint', sentence(thread().round_start.restart)));
             box.appendChild(ownWords(card, { placeholder: 'What do you want next?', label: 'What do you want next?', sendLabel: 'Send', sendClass: 'small primary', action: 'next-round', initial: card.next_text || '' }));
           }
