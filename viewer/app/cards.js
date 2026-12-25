@@ -618,7 +618,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const admitted = require('./gallery-approval.js').admit(thread, checked.card, session);
       if (admitted) return admitted;
     }
-    let reviewApproval = null;
+    let reviewApproval = null, pressedDone = null;
     if (checked.card.kind === 'stub' && checked.card.review_approval) {
       const question = thread.cards.find(item => item.id === checked.card.review_approval && item.kind === 'question');
       const approval = question?.review_stub;
@@ -689,6 +689,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
           (thread._done_row_presses ||= []).push(press);
         }
         press.used = true;
+        pressedDone = press.card;
         delete stub.done_row;
       } else {
         const done = currentDone(thread);
@@ -762,6 +763,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     // An approval on a delegated thread is bound to the committed plan revision shown with it.
     const planRevision = checked.card.kind === 'approval' ? await planning.captureRevision(hub, thread) : null;
+    // A follow-up builds on the round of the card it came from, which may have ended since.
+    if (checked.card.kind === 'stub' && !checked.card.adds_to) {
+      const about = pressedDone ? thread.cards.find(item => item.id === pressedDone) : reviewApproval
+        || (workflowDecision && require('./follow-through-consent.js').originOf(thread, require('./follow-through.js').find(thread, workflowDecision.record)));
+      const n = about && rounds.forCard(thread, about);
+      if (n && n !== rounds.number(thread)) checked.card.parent_round = n;
+    }
     // A separately approved repeat links the original effect, never a second public card.
     if (checked.card.kind === 'stub' && workflowDecision && !checked.card.adds_to) {
       const consent = require('./follow-through-consent.js');
