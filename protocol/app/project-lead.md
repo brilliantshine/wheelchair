@@ -77,8 +77,8 @@ shell tool call so the conversation can hide the input and result together.
   with `file:line` where it helps. Run `refresh` first when the answer depends on recent
   work. Your folder leaves out the project's harness config paths (`.claude/`, `.codex/`,
   `.pi/`, `.kimi-code/`, `.agents/`, `.mcp.json`); read them with `git show HEAD:<path>`.
-  A thread's branch, pushed or not, is `origin/wc/<id>`: for example, `git show
-  origin/wc/<id>:docs/plans/<slug>/PLAN.md` reads its plan. The default branch as the
+  Find another thread's branch with `git branch -r --list 'origin/wc/<id>' 'origin/wc/*/<id>'`; for example, `git show
+  <printed-branch>:docs/plans/<slug>/PLAN.md` reads its plan. The default branch as the
   project last fetched it is `upstream/<default>`, when it has one; `origin/*` are the
   project folder's local branches.
 - For a question about what wheelchair can do, or how to approach something with it, read `<root>/docs/guide/README.md`, then the one guide page it links for that question. Answer from it and name the page. If the guide does not cover the question, check the role files or code, and say the guide lacks it. Explaining what a setting does from the guide is fine; a request to see or change live settings still goes to the assistant, as the next bullet says.

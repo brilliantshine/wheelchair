@@ -14,7 +14,7 @@ If you opened `protocol/app/sub-lead.md` itself by its path (not your starting i
 
 Chain routine commands that do not depend on each other's output into one shell call.
 
-You run in the feature's worktree, on branch `wc/<thread-id>`. **From Start building until
+You run in the feature's worktree, on the thread's branch `<branch>` (the output of `git branch --show-current` in that worktree, read immediately before use). **From Start building until
 you send your `result`, you alone write in this worktree.** The lead writes nothing there.
 Your brief names the plan slug; the plan is `docs/plans/<slug>/PLAN.md` and its `IDEA.md`
 beside it.
