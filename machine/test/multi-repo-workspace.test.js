@@ -387,10 +387,10 @@ test('multi-repo starts use named base and ID-only fallback', async () => {
       git(dir, 'branch', named);
     }
     for (const [role, name, extra, ref] of [
-      ['worker', 'worker-named', { base: named }, named],
-      ['verifier', 'verifier-named', { verify_ref: named }, named],
-      ['worker', 'worker-plain', {}, plain],
-      ['verifier', 'verifier-plain', {}, plain],
+      ['worker', 'wc-test-worker-named', { base: named }, named],
+      ['verifier', 'wc-test-verifier-named', { verify_ref: named }, named],
+      ['worker', 'wc-test-worker-plain', {}, plain],
+      ['verifier', 'wc-test-verifier-plain', {}, plain],
     ]) {
       const result = await f.start(role, name, extra);
       assert.equal(result.status, 201, JSON.stringify(result.body));

@@ -83,6 +83,7 @@ async function renameThreadBranch(service, input, { command, commandAsync, limit
         const remoteRef = git(member.worktree, 'show-ref', '--verify', '--quiet', `refs/remotes/origin/${input.from}`);
         if (remoteRef.ok) { keep = true; reason = 'branch is published'; break; }
         if (remoteRef.status !== 1) { reason = 'could not inspect remote ref'; break; }
+        if (expired()) { reason = 'request expired'; break; }
         const result = git(member.worktree, 'branch', '-m', input.from, input.to);
         if (!result.ok) {
           keep = /already exists|cannot lock ref|not a valid branch name|invalid branch name|exists; cannot create/i.test(result.stderr);

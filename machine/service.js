@@ -116,6 +116,7 @@ async function planFiles(input, sessions = {}) {
   const { thread_id, project, default_branch, slug, action, file } = input;
   const validReadFile = PLAN_FILES.includes(file) || file === 'COMPLETION.md' || (typeof file === 'string' && ARCHIVED_ARTIFACT.test(file) && !file.includes('..'));
   if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || !['discover', 'list', 'read', 'check-mockups', 'read-mockup', 'read-worktree-plan'].includes(action)) die('invalid plan request');
+  if (input.branch !== undefined && !matches(input.branch, thread_id)) die('invalid plan request');
   if (action === 'discover' && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (default_branch !== undefined && default_branch !== null && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (action !== 'discover' && !validSlug(slug)) die('invalid slug');
@@ -127,7 +128,7 @@ async function planFiles(input, sessions = {}) {
   if (action === 'read-mockup' && (!mockupName(file) || !['worktree', 'commit', 'branch'].includes(input.source))) die('invalid file or source');
   if (action === 'check-mockups') for (const name of input.files) if (!mockupName(name)) die(`invalid file: ${name}`);
   try { if (!(await fsp.stat(project)).isDirectory()) die('invalid project'); await fsp.stat(path.join(project, '.git')); } catch (error) { if (error.status) throw error; die('invalid project'); }
-  const branch = `wc/${thread_id}`;
+  const branch = input.branch === undefined ? idOnly(thread_id) : input.branch;
   const git = async (...args) => (await gitAsync('git', ['-C', project, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
   const missing = () => Object.assign(new Error('not found'), { status: 404 });
   try { await git('rev-parse', '--git-dir'); if (default_branch) await git('check-ref-format', '--branch', default_branch); } catch { die('invalid project or default branch'); }
@@ -7698,7 +7699,7 @@ class MachineService {
     };
     if (!Object.hasOwn(fields, action)) invalid('invalid action');
     for (const field of fields[action]) if (input[field] === undefined || input[field] === null) invalid(`${field} required`);
-    for (const field of ['branch']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^wc\/[0-9a-f]{12}$/.test(input[field]))) invalid(`invalid ${field}`);
+    if (input.branch !== undefined && !matches(input.branch, id)) invalid('invalid branch');
     for (const field of ['sha', 'parent', 'head', 'fallback_head']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^[0-9a-f]{40}$/.test(input[field]))) invalid(`invalid ${field}`);
     if (input.slug !== undefined && (typeof input.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.slug))) invalid('invalid slug');
     if (input.message !== undefined && (typeof input.message !== 'string' || !input.message.trim())) invalid('invalid message');
@@ -7785,7 +7786,8 @@ class MachineService {
       const status = result => result.ok ? (result.stdout.match(/^status:\s*([^\s#]+)/m)?.[1] || null) : null;
       return { idea_status: status(idea), plan_status: status(plan), map_committed: map.ok };
     };
-    const { action, branch, head, worktree, slug } = input;
+    const { action, head, worktree, slug } = input;
+    const branch = input.branch === undefined ? idOnly(input.thread_id) : input.branch;
     // Every push is written to the writer ledger before it starts and is told apart from a
     // survivor of an earlier run by the child it recorded.
     const guardedPush = async (args, where) => {
@@ -7864,7 +7866,7 @@ class MachineService {
       return { result: 'ok' };
     }
     if (action === 'known') {
-      const name = `wc/${input.thread_id}`;
+      const name = branch;
       const local = await git('rev-parse', '--verify', `refs/heads/${name}`);
       const listed = await run('worktree', 'list', '--porcelain', '-z');
       const checked_out = []; let current = null;
@@ -7921,7 +7923,7 @@ class MachineService {
       const current = symbolic.ok ? symbolic.stdout.trim() : null;
       const actualHead = await run('-C', worktree, 'rev-parse', 'HEAD');
       const dirty = !!(await run('-C', worktree, 'status', '--porcelain'));
-      const remote = await this.fetchHandoffBranch(repo, `wc/${input.thread_id}`);
+      const remote = await this.fetchHandoffBranch(repo, branch);
       let pr_state = null; let pr_error;
       if (input.pr_url) {
         const gh = await commandAsync('gh', ['pr', 'view', '--json', 'state', '--', input.pr_url], { cwd: repo });
