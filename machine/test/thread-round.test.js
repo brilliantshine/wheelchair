@@ -435,7 +435,7 @@ test('a staged version that differs from the file is saved on its own first', as
   const f = fixture(), write = text => fs.writeFileSync(path.join(f.repo, 'file'), text);
   const both = () => { write('staged version'); f.run('add', 'file'); write('version on disk'); };
   const kept = member => {
-    assert.equal(f.run('show', `${member.staged ?? f.run('rev-parse', `${member.saved}^`)}:file`), 'staged version');
+    assert.equal(f.run('show', `${member.saved}^:file`), 'staged version');
     assert.equal(f.run('show', `${member.saved}:file`), 'version on disk');
     assert.deepEqual(f.run('log', '--reverse', '--format=%s', `${f.head}..${from}`).split('\n'), ['Saved before round 2 (staged)', 'Saved before round 2']);
     assert.equal(member.left_over.length, 2); assert.equal(member.left_over[1], member.saved);
@@ -462,4 +462,28 @@ test('a second save that fails keeps both versions, and the retry reports both c
   assert.equal(result.outcome, 'finished'); assert.equal(member.unknown_head, true);
   assert.equal(member.left_over.length, 2);
   assert.deepEqual(member.left_over.map(sha => f.run('show', `${sha}:file`)), ['staged version', 'version on disk']);
+});
+
+test('a staged deletion is saved before the file recreated in its place', async () => {
+  const f = fixture();
+  f.run('rm', 'file'); fs.writeFileSync(path.join(f.repo, 'file'), 'recreated');
+  const [member] = (await f.start()).receipt.members;
+  assert.equal(command('git', ['-C', f.repo, 'cat-file', '-e', `${member.saved}^:file`]).status, 128, 'the deletion has its own commit');
+  assert.equal(f.run('show', `${member.saved}:file`), 'recreated');
+});
+
+test('edits made after a refused or stopped try stay on the old branch', async () => {
+  for (const stop of ['refused', 'saved:primary', 'switching:primary', 'checkout:primary']) {
+    const f = fixture(); fs.writeFileSync(path.join(f.repo, 'file'), 'first edit');
+    if (stop === 'refused') {
+      const failing = (bin, args, opts) => args.includes('checkout') && args.includes('-b') ? { ok: false, stdout: '', stderr: 'failed', status: 1 } : command(bin, args, opts);
+      assert.equal((await f.start({ command: failing })).outcome, 'refused');
+    } else await assert.rejects(f.start({ fault: step => { if (step === stop) throw Error('stopped'); } }), /stopped/);
+    fs.writeFileSync(path.join(f.repo, 'file'), 'second edit');
+    const result = await f.start(), [member] = result.receipt.members;
+    assert.equal(result.outcome, 'finished', stop);
+    assert.equal(f.run('status', '--porcelain'), '', stop); assert.equal(f.run('rev-parse', 'HEAD'), f.base);
+    assert.deepEqual(member.left_over.map(sha => f.run('show', `${sha}:file`)), ['first edit', 'second edit'], stop);
+    assert.equal(member.tip, f.run('rev-parse', from));
+  }
 });
