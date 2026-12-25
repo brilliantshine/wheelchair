@@ -546,13 +546,13 @@ test('native steering sends consecutive messages on the active turn without a qu
   await expect(page.locator('.human.pending')).toHaveCount(0);
 });
 
-for (const replace of [false, true]) {
-  test('native ' + (replace ? 'Stop and send' : 'Stop') + ' binds the displayed turn and disables repeat clicks', async ({ page }) => {
+for (const phone of [false, true]) {
+  test('native Stop sits in the header menu on ' + (phone ? 'a phone' : 'desktop') + ', binds the displayed turn and disables repeat clicks', async ({ page }) => {
     const { made } = await open(page, '', 0);
-    if (replace) await page.setViewportSize({ width: 375, height: 780 });
-    await expect(page.locator('#native-controls')).toBeHidden();
-    const height = () => page.locator('.composer-box').evaluate(box => box.offsetHeight);
-    const idleHeight = await height();
+    if (phone) await page.setViewportSize({ width: 375, height: 780 });
+    const stop = page.locator('#head-menu #stop-turn');
+    await expect(page.locator('#head-menu-toggle')).toBeVisible();
+    await expect(stop).toHaveCount(0);
     await ctx.patch(made.id, thread => {
       const lead = thread.sessions[0];
       Object.assign(lead, {
@@ -561,22 +561,24 @@ for (const replace of [false, true]) {
       });
     });
     await page.reload();
-    await expect(page.locator('#native-controls')).toBeVisible();
-    await expect.poll(height).toBe(idleHeight);
-    expect(await page.locator('.send-row').evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
-    const key = await page.locator('#native-controls').getAttribute('data-turn');
-    expect(key).toMatch(/^[a-f0-9]{64}$/);
+    await expect(stop).toBeHidden();
+    await expect(page.locator('#composer').getByRole('button', { name: /stop/i })).toHaveCount(0);
     const input = page.locator('#msg');
     await input.fill('another thought');
-    const response = page.waitForResponse(r => r.url().endsWith(replace ? '/messages' : '/stop-turn'));
-    await page.locator(replace ? '#replace-turn' : '#stop-turn').click();
+    await page.locator('#head-menu-toggle').click();
+    await expect(stop).toHaveText('Stop the lead');
+    const response = page.waitForResponse(r => r.url().endsWith('/stop-turn'));
+    await stop.click();
     const result = await response;
-    expect(result.request().postDataJSON()).toMatchObject({ turn_key: key, ...(replace ? { intent: 'replace', text: 'another thought' } : {}) });
+    expect(result.request().postDataJSON().turn_key).toMatch(/^[a-f0-9]{64}$/);
     expect(result.status()).toBe(202);
-    await expect(input).toHaveValue(replace ? '' : 'another thought');
-    await expect(page.locator('#stop-turn')).toHaveText('Stopping…');
-    await expect(page.locator('#stop-turn')).toBeDisabled();
-    await expect(page.locator('#replace-turn')).toBeDisabled();
+    await expect(input).toHaveValue('another thought');
+    await expect(stop).toHaveText('Stopping…');
+    await expect(stop).toBeDisabled();
+    // The turn ending takes Stop away without closing the menu.
+    await ctx.patch(made.id, thread => { thread.sessions[0].turn_ended = true; delete thread.sessions[0].active_completion_hold; });
+    await expect(stop).toHaveCount(0);
+    await expect(page.locator('#head-menu')).toBeVisible();
   });
 }
 
