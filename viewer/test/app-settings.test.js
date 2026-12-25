@@ -1267,7 +1267,13 @@ test('branch routes accept known projects and pass through machine answers', asy
     assert.deepEqual(calls, [{ route: '/v1/branches', input: { project: '/tmp/branch-project' } }, { route: '/v1/branches/create', input: { project: '/tmp/branch-project', name: 'dev', from: 'main' } }]);
     for (const answer of [
       { outcome: 'created', name: 'dev', commit: '0123456789012345678901234567890123456789' },
-      ...['invalid', 'hidden', 'exists', 'source_missing', 'no_push', 'rule', 'unreachable'].map(code => ({ outcome: 'refused', code, message: 'refused', ...(code === 'rule' ? { reason: 'rule denied' } : {}) })),
+      { outcome: 'refused', code: 'invalid', message: "That isn't a valid branch name." },
+      { outcome: 'refused', code: 'hidden', message: 'Names starting with wc/ are used by threads. Pick another.' },
+      { outcome: 'refused', code: 'exists', message: 'dev already exists.' },
+      { outcome: 'refused', code: 'source_missing', message: 'main no longer exists on GitHub.' },
+      { outcome: 'refused', code: 'no_push', message: "This machine's GitHub account can't push to this repository." },
+      { outcome: 'refused', code: 'rule', message: "GitHub's rules don't allow creating dev.", reason: 'remote: error: GH013: Repository rule violations found' },
+      { outcome: 'refused', code: 'unreachable', message: "Couldn't reach GitHub. Nothing was created." },
     ]) {
       context.machine.branchAnswer = () => ({ status: 200, body: answer });
       assert.deepEqual((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/branch-project', name: 'dev', from: 'main' } })).body, answer);
