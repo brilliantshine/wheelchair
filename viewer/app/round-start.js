@@ -262,6 +262,8 @@ const findRecord = (thread, id) => (thread.follow_through || []).find(record => 
 // (an answer in words is often accepted later than that), `next` the saved round's card when the app
 // made the choice itself. A new choice takes the slot, and a round that starts empties it.
 // Whether the lead is still acting on a choice is never asked, so none can block another.
+// `thread._round_newest = {now?, 'after-merge'?}` keeps when the user made the newest choice of each kind.
+// It outlives that choice: stopping or removing it does not bring back the one it replaced.
 
 const choiceRecord = thread => thread._round_choice && (thread.follow_through || []).find(record => record.input_id === thread._round_choice.input);
 // Stopped, or its turns are used up: it still counts, but nothing says it is starting.
@@ -273,6 +275,7 @@ function choose(thread, { id: input, at }, { list, next } = {}) {
   if (old && old.input_id !== input && old.state !== 'settled') require('./follow-through.js').settle(old, 'superseded');
   if (!next) hold(thread, 'passed');
   thread._round_choice = { input, at, ...(list ? { list } : {}), ...(next ? { next } : {}) };
+  if (!next) (thread._round_newest ||= {}).now = at;
   syncChoices(thread);
 }
 
@@ -288,8 +291,7 @@ const chosen = (thread, record) => Boolean(thread._round_choice) && thread._roun
 
 // Before an answer in words is accepted: nothing the user chose after sending it has taken its place.
 function assertNewest(thread, { when }, at) {
-  const now = when === 'now' ? !thread._round_choice?.next && thread._round_choice : thread.next_round;
-  if (now && now.at > at) throw appError(409, 'a newer choice replaced that answer, so it changes nothing');
+  if (thread._round_newest?.[when] > at) throw appError(409, 'a newer choice replaced that answer, so it changes nothing');
 }
 
 // Before a decision starts a round for the first time.
@@ -439,7 +441,8 @@ function saveNext(thread, { title, work, summary, list }, at = new Date().toISOS
   dropNext(thread);
   if (old) old.replaced = true;
   const card = addCard(thread, { kind: 'next_round', title, work, summary, ...(list ? { list } : {}) }, { system: true });
-  thread.next_round = { card: card.id, at, title, work, summary, ...(list ? { list } : {}) };
+  (thread._round_newest ||= {})['after-merge'] = at;
+  thread.next_round = { card: card.id, title, work, summary, ...(list ? { list } : {}) };
   thread.pinned.next_round = card;
   // It never replaces a choice the user made.
   if (thread._round_choice) hold(thread, 'passed');
@@ -466,11 +469,13 @@ async function noteRefusal(hub, thread, card, reason, { save = true } = {}) {
   if (save) await hub.save(thread);
 }
 
-// Its decision went to a lead that is gone, and no queue will carry it on. The app made that decision,
+// Its decision went to a lead that is gone, and no queue will carry it on: the record still names that
+// lead, or names the new one without having reached it. The app made that decision,
 // so it makes it again for the lead that is there now; the old one no longer counts.
 function orphaned(thread) {
   const record = findRecord(thread, thread.next_round.record), sessions = thread.sessions || [];
-  return Boolean(record && record.state !== 'settled' && !sessions.some(s => s.name === record.lead && s.live)
+  const gone = record && (!sessions.some(s => s.name === record.lead && s.live) || record.awaiting_recovery && !require('./follow-through.js').withLead(record));
+  return Boolean(gone && record.state !== 'settled'
     && !sessions.some(s => s.queue?.some(entry => entry.follow_id === record.id)));
 }
 const due = thread => Boolean(thread?.next_round && (!thread.next_round.record || orphaned(thread)) && !held(thread) && !thread.archived);
@@ -511,10 +516,13 @@ function nextState(hub, thread) {
   const record = next.record && findRecord(thread, next.record);
   if (held(thread)) return say('waiting', `${next.held.why === 'stopped' ? 'it was stopped' : 'another round was chosen first'}; it starts after the next merge`);
   const fresh = !next.record || orphaned(thread);
-  if (!fresh && record && !next.waiting) return over(record) ? say('blocked', 'the lead stopped before starting it') : say('starting');
+  if (!fresh && record && !next.waiting) {
+    if (over(record)) return say('blocked', 'the lead stopped before starting it');
+    if (require('./follow-through.js').withLead(record)) return say('starting');
+  }
   if (fresh && !require('./completion-merges.js').landed(thread)) return say('waiting');
   if (!require('./lead-recipient.js').currentLiveLead(thread)) return say('restart', 'restart the lead to begin');
   const reason = next.waiting || refusal(hub, thread);
-  return reason ? say('blocked', reason) : say('waiting');
+  return reason ? say('blocked', reason) : say('waiting', fresh ? null : 'the lead gets it next');
 }
 module.exports = { assertOffer, assertOpen, assertChosen, assertNewest, choose, chosen, wake, pressList, pressNext, saveNext, removeNext, due, activate, nextState, syncChoices, savedList, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
