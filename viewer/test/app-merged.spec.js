@@ -223,10 +223,19 @@ test.describe('next round', () => {
     const later = page.locator('#chat .card-merged .saved-later');
     await later.getByRole('button', { name: 'Start this next' }).click();
     await slow.poll(async () => JSON.stringify(await saved(made.id)).includes('start saved')).toBe(true);
-    await slow(page.getByRole('button', { name: 'Start this next' })).toHaveCount(0);
-    // One round choice at a time: the merged card stops offering its own.
-    await slow(page.getByRole('button', { name: 'Keep going here' })).toHaveCount(0);
-    await expect(page.locator('#chat .card-merged').getByRole('button', { name: 'Keep it' })).toBeVisible();
+    await slow.poll(async () => list(await saved(made.id)).saved).toBe('starting');
+    const card = page.locator('#chat .card-merged'), pin = page.locator('#pinned .card-deferred');
+    // The newest choice wins: until the round begins, every button still works.
+    await card.getByRole('button', { name: 'Keep going here' }).click();
+    await card.getByPlaceholder('What do you want next?').fill('Add filters');
+    await card.getByRole('button', { name: 'Send', exact: true }).click();
+    await slow.poll(async () => list(await saved(made.id)).saved).toBe('open');
+    await slow(pin.getByRole('button', { name: 'Start this next' })).toBeVisible();
+    await pin.getByRole('button', { name: 'Start this next' }).click();
+    await slow(pin).toContainText('Starting');
+    await slow(pin.getByRole('button')).toHaveText(['Start this next', 'Move to a new thread', 'Leave it']);
+    await ctx.patch(made.id, (t) => { t._round_start = { id: 'x', list: 'deferred' }; });
+    await slow(pin.getByRole('button')).toHaveCount(0);
   });
 
   test('once the merged card is answered the list is pinned, and it can move to a new thread', async ({ page }) => {
@@ -257,6 +266,21 @@ test.describe('next round', () => {
     await pin.getByRole('button', { name: 'Remove' }).click();
     await slow(card.getByRole('button', { name: 'Keep going here' })).toBeVisible();
     expect((await saved(made.id)).next_round).toBeFalsy();
+  });
+
+  test('a saved round that was passed over says why and gives the buttons back', async ({ page }) => {
+    await seed(page, (t) => {
+      t.cards.push({ id: 'next-1', kind: 'next_round', title: 'Search filters', work: 'plan', summary: 'Filters', at: '2026-01-02T00:00:00.000Z', created_at: '2026-01-02T00:00:00.000Z', session: null, answered: false, system: true });
+      t.pinned.next_round = t.cards.at(-1);
+      t.next_round = { card: 'next-1', title: 'Search filters', work: 'plan', summary: 'Filters', held: { round: 1, why: 'stopped' } };
+    });
+    const card = page.locator('#chat .card-merged');
+    await slow(card.locator('.next-round-line')).toHaveText('Next round: Search filters \u00b7 It was stopped; it starts after the next merge');
+    await expect(page.locator('#pinned .card-next_round')).toContainText('It was stopped; it starts after the next merge');
+    await expect(card.getByRole('button', { name: 'Start this next' })).toBeVisible();
+    await card.getByRole('button', { name: 'Keep going here' }).click();
+    await slow(card.getByPlaceholder('What do you want next?')).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
   test('a round 1 merged card offers nothing in round 2', async ({ page }) => {
