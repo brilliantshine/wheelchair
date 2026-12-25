@@ -46,8 +46,8 @@ function finishedRound(options = {}) {
   t.rounds = [rounds.freeze(t, { title: 'First round', done_card: 'done', prs, tips, ended_at: end })];
   t.cards.push({ id: 'round-2', kind: 'round', n: 2, title: 'Second round', work: 'plan', session: null, at: end, created_at: end, answered: false, system: true });
   t.round = { n: 2, card: 'round-2', started_at: end, title: 'Second round', work: 'plan', decision: 'decision' };
-  t.slug = null; t.branch = newBranch; t.target_pr = null; t.last_status = null; delete t.local_run_id; t.gallery.current = null; t.pinned = {};
-  t.sessions[0].branch = newBranch;
+  t.slug = null; t.branch = newBranch; t.target_pr = null; t.last_status = null; t.local_run_id = 'run-2'; t.gallery.current = null; t.pinned = {};
+  t.sessions[0].branch = newBranch; t.sessions[0].local_run_id = 'run-2';
   return t;
 }
 // Puts a fixture's facts on a thread the app made, keeping that thread's own live lead.
