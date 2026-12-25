@@ -81,7 +81,7 @@ function addCard(thread, card, meta = {}) {
   };
   if (card.kind === 'post_verify') record.state = 'running';
   if (SINGLETONS.has(card.kind)) {
-    const old = [...thread.cards].reverse().find((item) => item.kind === card.kind && !item.replaced && !item.retracted_at);
+    const old = [...rounds.currentCards(thread)].reverse().find((item) => item.kind === card.kind && !item.replaced && !item.retracted_at);
     const leadWithSublead = (meta.role === 'lead' || (thread.sessions || []).some((session) => session.name === meta.session && session.role === 'lead'))
       && (thread.sessions || []).some((session) => session.role === 'sub-lead' && session.live && session.purpose !== 'planning');
     if (card.kind === 'progress' && (card.stage === undefined || card.stage === 'build')
@@ -103,7 +103,7 @@ function addCard(thread, card, meta = {}) {
     thread.pinned[card.kind] = record;
   }
   if (card.kind === 'approval') {
-    const old = [...thread.cards].reverse().find((item) => item.kind === 'approval' && !item.replaced && !item.answered && !item.retracted_at);
+    const old = [...rounds.currentCards(thread)].reverse().find((item) => item.kind === 'approval' && !item.replaced && !item.answered && !item.retracted_at);
     if (old) old.replaced = true;
     thread.pinned.approval = record;
   }

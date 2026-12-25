@@ -157,3 +157,15 @@ test('currentDone uses only the current round and its import', () => {
   thread.cards.push(done);
   assert.equal(currentDone(thread), done);
 });
+
+test('new singleton cards and approvals leave earlier rounds untouched', () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const { addCard } = require('../app/cards.js');
+  const thread = finishedRound();
+  for (const kind of ['offer', 'idea', 'deferred', 'progress', 'approval']) {
+    const old = thread.cards.find(card => card.kind === kind);
+    old.answered = false;
+    addCard(thread, { kind }, { role: 'lead' });
+    assert.equal(old.replaced, undefined, kind);
+  }
+});
