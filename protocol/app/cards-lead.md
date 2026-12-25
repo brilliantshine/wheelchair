@@ -553,7 +553,7 @@ The hub copies `pr_number`, `pr_title`, `pr_author` (login) and `head_branch` on
 
 What reaches you, once per card:
 
-- `[card <id>] picked: allow`: the hub recorded the target on this thread. It holds for the life of the thread; go on as the lead.md section says.
+- `[card <id>] picked: allow`: the hub recorded the target on this thread. It holds until a new round starts; go on as the lead.md section says.
 - `[card <id>] picked: don't allow`: nothing changed. Offer the replacement pull request in a `question` card.
 - `[card <id>] allow failed: <reason>`: another thread claimed the branch before the press (reasons as 7 and 8 above); nothing is recorded. Offer the replacement pull request in a `question` card.
 
