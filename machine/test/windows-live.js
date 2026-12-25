@@ -15,7 +15,74 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const id = crypto.randomBytes(6).toString('hex');
 const unit = `wc-win-live-${id}`;
 const token = `live-${id}`, secret = `secret-${id}`, thread = `winlive${id}`;
-let dir, copy, copyWindows, child, env;
+let dir, copy, copyWindows, child, env, repo, version;
+const names = ['classic', 'slow-startup', 'shared', 'restart', 'clean-quit', 'dirty-quit', 'cancel', 'worker-merge'];
+const selected = process.env.WHEELCHAIR_UNITY_ONLY ? process.env.WHEELCHAIR_UNITY_ONLY.split(',') : ['classic'];
+const timeoutMs = Number(process.env.WHEELCHAIR_LIVE_TIMEOUT_MS || 540000);
+const clock = { now: () => Date.now(), sleep: delay };
+const psEnv = { ps: async script => {
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 30000 });
+  return { code: r.status === 0 ? 0 : 1, stdout: r.stdout || '', stderr: r.stderr || String(r.error || '') };
+} };
+const discover = () => unityDiscovery.discover(psEnv, copyWindows);
+async function drive(op, name = '', timeout = 5000) {
+  const folder = path.join(copy, 'Library', 'wheelchair-live'); fs.mkdirSync(folder, { recursive: true });
+  const commandId = crypto.randomBytes(12).toString('hex');
+  const temporary = path.join(folder, `cmd-${commandId}.tmp`);
+  fs.writeFileSync(temporary, JSON.stringify({ id: commandId, op, name }));
+  fs.renameSync(temporary, path.join(folder, 'cmd.json'));
+  const output = path.join(folder, `out-${commandId}.json`), until = Date.now() + timeout;
+  while (Date.now() < until) {
+    if (fs.existsSync(output)) { const answer = JSON.parse(fs.readFileSync(output, 'utf8')); if (!answer.ok) throw new Error(`driver ${op}: ${answer.error}`); return answer; }
+    await delay(200);
+  }
+  return null;
+}
+async function prompt(identity, cancel = false) {
+  const args = Buffer.from(JSON.stringify({ pid: identity.pid, created: identity.created, cancel })).toString('base64');
+  const script = `
+$ErrorActionPreference='Stop'
+$a=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${args}')) | ConvertFrom-Json
+$p=Get-Process -Id $a.pid -ErrorAction SilentlyContinue
+if ($null -eq $p -or $p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString() -ne [string]$a.created) { throw 'Unity identity changed' }
+Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class LiveWindows {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+}
+'@
+function Windows { $list=[Collections.Generic.List[object]]::new(); [LiveWindows]::EnumWindows({ param($h,$l) $owner=0; [void][LiveWindows]::GetWindowThreadProcessId($h,[ref]$owner); if ($owner -eq $a.pid -and [LiveWindows]::IsWindowVisible($h)) { $c=[Text.StringBuilder]::new(256); $t=[Text.StringBuilder]::new(1024); [void][LiveWindows]::GetClassName($h,$c,$c.Capacity); [void][LiveWindows]::GetWindowText($h,$t,$t.Capacity); $list.Add([pscustomobject]@{handle=$h.ToInt64().ToString(); class=$c.ToString(); title=$t.ToString(); enabled=[LiveWindows]::IsWindowEnabled($h)}) }; return $true },[IntPtr]::Zero) | Out-Null; return ,$list.ToArray() }
+$before=@(Windows)
+if ($a.cancel) { foreach ($w in $before) { if ($w.class -eq '#32770' -and $w.handle -ne $p.MainWindowHandle.ToInt64().ToString()) { [void][LiveWindows]::SendMessage([IntPtr]::new([long]$w.handle),0x111,[IntPtr]::new(2),[IntPtr]::Zero) } } }
+$after=@(Windows)
+ConvertTo-Json -InputObject @{before=$before; windows=$after} -Depth 4 -Compress`;
+  const result = await psEnv.ps(script); if (result.code) throw new Error(`window listing: ${result.stderr}`);
+  const data = JSON.parse(result.stdout); console.log(`[${new Date().toISOString()}] windows${cancel ? ' after cancel' : ''}: ${JSON.stringify(data)}`); return data;
+}
+function seedLibrary() {
+  const target = process.env.WHEELCHAIR_UNITY_LIBRARY;
+  if (!target) return;
+  if (!fs.existsSync(target)) {
+    fs.cpSync(path.join(copy, 'Library'), target, { recursive: true, errorOnExist: true });
+    fs.writeFileSync(path.join(target, 'wheelchair-live-version.txt'), `${version}\n`, { flag: 'wx' });
+    console.log(`Library seed saved: ${target}`);
+  } else console.log(`Library seed already exists: ${target}`);
+}
+function useLibrary() {
+  const source = process.env.WHEELCHAIR_UNITY_LIBRARY;
+  if (source && fs.existsSync(path.join(source, 'wheelchair-live-version.txt')) && fs.readFileSync(path.join(source, 'wheelchair-live-version.txt'), 'utf8').trim() === version) {
+    fs.cpSync(source, path.join(copy, 'Library'), { recursive: true });
+    fs.rmSync(path.join(copy, 'Library', 'wheelchair-live'), { recursive: true, force: true });
+    console.log(`Library seed used: ${source}`);
+  } else console.log('Library seed unavailable or version mismatch; starting cold');
+}
 
 function command(program, args, options = {}) {
   const r = spawnSync(program, args, { encoding: 'utf8', timeout: 30000, ...options });
@@ -165,34 +232,43 @@ async function waitExit(app, timeout = 1200000) {
   expect(item.exit_code === 0, `app ${app} exits 0`, item);
 }
 async function cleanup() {
-  let safeToRemove = true;
-  if (env) {
-    try { await win('stop'); } catch (e) { console.error(`cleanup stop: ${e.message}`); safeToRemove = false; }
-    try { await poll(async () => !(await api('/v1/archive', { thread_id: thread })).pending, 120000, 'archive'); } catch (e) { console.error(`cleanup archive: ${e.message}`); safeToRemove = false; }
+  let safeToRemove = true, found;
+  if (copyWindows) {
+    try {
+      found = await discover();
+      if (found.editor && !found.ambiguous && env) {
+        const windows = await prompt(found.editor);
+        if (windows.windows.some(w => w.class === '#32770')) {
+          await prompt(found.editor, true);
+          const saved = await drive('save', '', 5000);
+          if (!saved) console.error('cleanup: driver did not answer save');
+        }
+        await win('editor', '--close');
+        const deadline = Date.now() + 90000;
+        while (Date.now() < deadline) { found = await discover(); if (!found.editor && !found.ambiguous && !found.batch.length) break; await delay(1000); }
+      }
+      found = await discover();
+      if (found.ambiguous || found.editor || found.batch.length) { safeToRemove = false; console.error(`remaining Unity processes for this run: ${JSON.stringify(found)}; copy: ${copyWindows}`); }
+      else console.log('remaining Unity processes for this run: none');
+    } catch (e) { safeToRemove = false; console.error(`remaining Unity processes for this run: unknown (${e.message}); copy: ${copyWindows}`); }
+  } else console.log('remaining Unity processes for this run: none (no copy created)');
+  if (env && safeToRemove) {
+    try { await win('stop'); await poll(async () => !(await api('/v1/archive', { thread_id: thread })).pending, 120000, 'archive'); }
+    catch (e) { console.error(`cleanup: ${e.message}`); safeToRemove = false; }
   }
   spawnSync('systemctl', ['--user', 'stop', `${unit}.service`], { timeout: 15000 });
   if (child) child.kill();
-  if (copyWindows) {
-    try {
-      const winEnv = { ps: async script => {
-        const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 30000 });
-        return { code: r.status === 0 ? 0 : 1, stdout: r.stdout || '', stderr: r.stderr || String(r.error || '') };
-      } };
-      const found = await unityDiscovery.discover(winEnv, copyWindows);
-      if (found.ambiguous || found.editor || found.batch.length) {
-        safeToRemove = false;
-        console.error(`Unity remains for ${copyWindows}: ${JSON.stringify(found)}`);
-      } else console.log(`No Unity process remains for ${copyWindows}`);
-    } catch (e) { safeToRemove = false; console.error(`Cannot verify Unity exit for ${copyWindows}: ${e.message}`); }
-  }
   if (safeToRemove && copy && path.basename(path.dirname(copy)) === thread && path.basename(path.dirname(path.dirname(copy))) === 'copies' && path.basename(path.dirname(path.dirname(path.dirname(copy)))) === 'Wheelchair' && fs.existsSync(copy)) fs.rmSync(copy, { recursive: true, force: true });
   if (safeToRemove && dir) fs.rmSync(dir, { recursive: true, force: true });
-  if (!safeToRemove) { console.error(`Preserved checkout and state: ${dir}; copy: ${copy || 'unknown'}`); throw new Error('cleanup could not prove the copy is safe to remove'); }
+  if (!safeToRemove) { console.error(`Preserved run folder: ${dir}; copy: ${copy || 'unknown'}`); throw new Error('cleanup could not prove the copy is safe to remove'); }
 }
 async function main() {
   // This folder must survive the process when an editor or an uncertain scan remains.
-  dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'wheelchair-windows-live-'));
-  const bin = path.join(dir, 'bin'), state = path.join(dir, 'state'), repo = path.join(dir, 'repo'), sessions = path.join(dir, 'sessions');
+  const liveRoot = path.resolve(process.env.WHEELCHAIR_LIVE_ROOT || path.join(process.env.HOME, '.local/state/wheelchair-windows-live'));
+  const forbidden = path.resolve(process.env.HOME, '.local/state/wheelchair');
+  if (liveRoot === forbidden || liveRoot.startsWith(`${forbidden}${path.sep}`)) throw new Error('WHEELCHAIR_LIVE_ROOT must be outside wheelchair state');
+  fs.mkdirSync(liveRoot, { recursive: true }); dir = path.join(liveRoot, id); fs.mkdirSync(dir);
+  const bin = path.join(dir, 'bin'), state = path.join(dir, 'state'), sessions = path.join(dir, 'sessions'); repo = path.join(dir, 'repo');
   fs.mkdirSync(bin); fs.mkdirSync(state); fs.mkdirSync(repo); fs.writeFileSync(sessions, '');
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\ncase "$1" in\n list-sessions) cat '${sessions}' ;;\n capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;\nesac\nexit 0\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\ncase "$1" in --version) echo claude-test ;; auth) echo \'{"loggedIn":true}\' ;; esac\n', { mode: 0o755 });
@@ -211,11 +287,13 @@ async function main() {
   let uvx;
   if (!process.env.WHEELCHAIR_UNITY) console.log('Unity MCP part skipped: WHEELCHAIR_UNITY unset');
   else {
-    const windowsUvx = command('powershell.exe', ['-NoProfile', '-Command', '(Get-Command uvx.exe -ErrorAction SilentlyContinue).Source']);
-    if (!windowsUvx) console.log('Unity MCP part skipped: uvx.exe not found');
-    else uvx = command('wslpath', ['-u', windowsUvx]);
+    if (selected[0] === 'classic') {
+      const windowsUvx = command('powershell.exe', ['-NoProfile', '-Command', '(Get-Command uvx.exe -ErrorAction SilentlyContinue).Source']);
+      if (!windowsUvx) console.log('Unity MCP part skipped: uvx.exe not found');
+      else uvx = command('wslpath', ['-u', windowsUvx]);
+    }
     fs.cpSync(path.join(__dirname, 'fixtures/unity-min'), repo, { recursive: true });
-    const version = process.env.WHEELCHAIR_UNITY_VERSION || process.env.WHEELCHAIR_UNITY.match(/[\\/]Editor[\\/]([^\\/]+)[\\/]Editor[\\/]Unity\.exe$/i)?.[1];
+    version = process.env.WHEELCHAIR_UNITY_VERSION || process.env.WHEELCHAIR_UNITY.match(/[\\/]Editor[\\/]([^\\/]+)[\\/]Editor[\\/]Unity\.exe$/i)?.[1];
     if (!version || !/^[\w.-]+$/.test(version)) throw new Error('Set WHEELCHAIR_UNITY_VERSION to the version of WHEELCHAIR_UNITY');
     fs.mkdirSync(path.join(repo, 'ProjectSettings'), { recursive: true });
     fs.writeFileSync(path.join(repo, 'ProjectSettings/ProjectVersion.txt'), `m_EditorVersion: ${version}\n`);
@@ -230,6 +308,12 @@ async function main() {
     await commit(['.gitignore', 'Packages', 'Assets', 'ProjectSettings'], 'Unity fixture');
   }
   const info = await win('info'); expect(info.ok && info.ready, 'info reports ready', info); copy = info.copy_linux; copyWindows = info.copy_windows;
+  if (selected[0] !== 'classic') {
+    await win('sync');
+    if (selected[0] !== 'slow-startup') useLibrary();
+    const scenarios = require('./windows-live-scenarios');
+    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, timeoutMs });
+  }
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');
   expect(fs.readFileSync(path.join(copy, 'linux.txt'), 'utf8') === 'linux edit\n' && fs.readFileSync(path.join(repo, 'windows.txt'), 'utf8') === 'windows edit\n', 'sync round trip');
   const run = await win('run', '--', 'cmd.exe', '/c', 'echo', 'hi'); expect(run.exit_code === 0 && /^hi\s*$/m.test(run.output), 'cmd.exe echo hi exits 0', run);
@@ -259,8 +343,22 @@ async function main() {
   return 0;
 }
 (async () => {
+  const unknown = selected.filter(name => name !== 'all' && !names.includes(name));
+  if (unknown.length) { console.error(`Unknown scenario: ${unknown.join(', ')}. Choose: ${names.join(', ')}, all`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(2); }
+  if (selected.length > 1 || selected[0] === 'all') {
+    const list = selected[0] === 'all' ? names : selected;
+    let code = 0;
+    for (const name of list) {
+      const result = spawnSync(process.execPath, [__filename], { env: { ...process.env, WHEELCHAIR_UNITY_ONLY: name }, stdio: 'inherit' });
+      if (result.status === 1 || result.status == null || result.status === 2) { code = result.status || 1; break; }
+      if (result.status === 77) code = 77;
+    }
+    process.exit(code);
+  }
+  if (!process.env.WHEELCHAIR_UNITY) { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
+  if (!['classic', 'slow-startup', 'clean-quit'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   let code = 1;
-  try { code = await main(); } catch (e) { console.error(`not ok - ${e.stack || e}`); }
+  try { code = await main(); if (code === 0) console.log(`ok - ${selected[0]}`); } catch (e) { console.error(`not ok - ${selected[0]}: ${e.stack || e}`); }
   try { await cleanup(); } catch (e) { console.error(`not ok - cleanup: ${e.stack || e}`); code = 1; }
   process.exit(code);
 })();
