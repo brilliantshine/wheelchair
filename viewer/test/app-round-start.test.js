@@ -167,3 +167,63 @@ test('the pages learn whether a round may start without asking GitHub or the mac
   assert.deepEqual(start.publicState(hub, busy), { allowed: false, reason: 'an agent is still working or starting' });
   assert.equal(start.publicState(hub, finishedRound()).allowed, false);
 });
+
+// Startup and the timed sweep finish what an earlier hub left behind.
+async function leftBehind(t, count = 1) {
+  const dir = makeTempSync('round-sweep-'), stateDir = path.join(dir, 'state');
+  const { Hub } = require('../app/hub.js');
+  const first = new Hub({ stateDir, codeVersion: '' }); await first.state.init();
+  first.call = async () => ({ thread_rounds: 1 });
+  const ids = [];
+  for (let i = 0; i < count; i++) {
+    const thread = beforeRound2();
+    thread.id = 'abcdef12345' + i; thread.branch = `wc/first/${thread.id}`; thread.sessions[0].branch = thread.branch;
+    await first.save(thread);
+    await first.withThread(thread.id, async () => start.begin(first, await first.thread(thread.id), input));
+    const saved = await first.thread(thread.id);
+    for (const session of saved.sessions) session.live = false;
+    await first.save(saved);
+    ids.push(thread.id);
+  }
+  await first.close();
+  const hub = new Hub({ stateDir, codeVersion: '' });
+  t.after(() => hub.close());
+  return { hub, ids };
+}
+async function until(check, label) {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) { if (await check()) return; await new Promise(r => setTimeout(r, 15)); }
+  assert.fail(`${label} was not reached in time`);
+}
+test('a new hub finishes a pending start at startup without a live lead', async t => {
+  const { hub, ids: [id] } = await leftBehind(t);
+  const calls = [];
+  hub.call = async (machine, route, method, body) => { if (route !== '/v1/thread-round') throw Error('offline'); calls.push(body); return finished(body); };
+  await hub.init();
+  await until(async () => (await hub.thread(id)).round?.n === 2, 'round 2');
+  const saved = await hub.thread(id);
+  assert.equal(calls.length, 1); assert.equal(start.pending(saved), false);
+  assert.equal(saved.cards.filter(c => c.kind === 'round').length, 1);
+  assert.deepEqual(hub.threadWork.ids('round_start'), []);
+});
+test('startup does not wait for a silent machine, and the next sweep finishes the start', async t => {
+  const { hub, ids: [id] } = await leftBehind(t);
+  let release, calls = 0; const silent = new Promise((resolve, reject) => { release = () => reject(Error('offline')); });
+  hub.call = async (machine, route, method, body) => { if (route !== '/v1/thread-round') throw Error('offline'); return calls++ ? finished(body) : silent; };
+  await hub.init();
+  await until(() => calls === 1, 'the first call');
+  assert.equal(start.pending(await hub.thread(id)), true);
+  release(); await hub.roundStartPromise;
+  assert.equal(start.pending(await hub.thread(id)), true);
+  hub.waitTimer._onTimeout(); await hub.roundStartPromise;
+  assert.equal(calls, 2); assert.equal((await hub.thread(id)).round.n, 2);
+});
+test('one failing start does not stop another, archived threads included', async t => {
+  const { hub, ids } = await leftBehind(t, 2);
+  await hub.state.init();
+  const other = await hub.thread(ids[1]); other.archived = true; await hub.save(other);
+  hub.call = async (machine, route, method, body) => { if (body.thread_id === ids[0]) throw Error('offline'); return finished(body); };
+  await start.sweep(hub);
+  assert.equal(start.pending(await hub.thread(ids[0])), true);
+  assert.equal((await hub.thread(ids[1])).round.n, 2);
+});
