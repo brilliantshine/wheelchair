@@ -108,7 +108,6 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     return false;
   };
   const dirty = async () => Boolean(await here('status', '--porcelain', '--untracked-files=all'));
-  const unmerged = async () => (await here('diff', '--name-only', '-z', '--diff-filter=U')).split('\0').filter(Boolean);
   const identity = () => gitIdentityArgs(rec.worktree);
   const dates = () => ({ GIT_AUTHOR_DATE: rec.date, GIT_COMMITTER_DATE: rec.date });
   const backup = leaf => `refs/wheelchair/base-switch/${id}/${input.operation}/${leaf}`;
@@ -116,6 +115,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   // The tree of everything in the checkout, staged or not, without touching its index.
   async function snapshot() {
     const file = path.join(path.dirname(journalFile(service, id)), `${randomUUID()}.index`);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const scratch = args => git(rec.worktree, args, { GIT_INDEX_FILE: file });
     try {
       await scratch(['read-tree', 'HEAD']);
@@ -163,9 +163,10 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       return refused('live_session', 'another session of this thread is still running');
     const held = await busy();
     if (held) return held;
+    // Before the branch check: a rebase leaves HEAD detached.
+    if (await inProgress()) return refused('operation_in_progress', 'a merge, cherry-pick, revert or rebase is in progress');
     const branch = await onBranch();
     if (!branch || branch !== member.branch || !matches(branch, id)) return refused('workspace', "the checkout is not on the thread's branch");
-    if (await inProgress()) return refused('operation_in_progress', 'a merge, cherry-pick, revert or rebase is in progress');
     if (await dirty()) return refused('uncommitted', 'the checkout has uncommitted changes');
     if (!(await tryGit(rec.worktree, ['check-ref-format', '--branch', input.to_base])).ok) return refused('base_missing', branches.missingMessage(input.to_base, input.alias));
 
@@ -187,6 +188,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     const commits = (await here('log', '--reverse', '--no-merges', '--format=%H%x09%s', `${found.old}..${before}`)).split('\n').filter(Boolean)
       .map(line => ({ sha: line.slice(0, line.indexOf('\t')), subject: line.slice(line.indexOf('\t') + 1) }));
     Object.assign(rec, { branch, before, remote_tip: found.remote, base: found.target, common, commits,
+      message: [`Move this thread's changes onto ${input.to_base}`, '', ...commits.map(c => `- ${c.subject}`)].join('\n'),
       nothing: await tree(common) === await tree(before), date: `${Math.floor(Date.now() / 1000)} +0000`, files: [], sent: [] });
     return null;
   }
@@ -205,28 +207,23 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
         await tryGit(rec.worktree, ['cherry-pick', '--quit']);
         await here('reset', '-q', '--hard', 'HEAD');
       }
-      if (rec.nothing) {
-        rec.tip = rec.base;
-        const detached = await tryGit(rec.worktree, ['checkout', '-q', '--no-overwrite-ignore', '--detach', rec.base]);
-        if (!detached.ok) return abandon(detached.stderr.trim());
-        save('move');
-      } else {
-        const message = [`Move this thread's changes onto ${input.to_base}`, '', ...rec.commits.map(c => `- ${c.subject}`)].join('\n');
-        const pick = await git(rec.worktree, [...identity(), 'commit-tree', await tree(rec.before), '-p', rec.common, '-m', message], dates());
-        const detached = await tryGit(rec.worktree, ['checkout', '-q', '--no-overwrite-ignore', '--detach', rec.base]);
-        if (!detached.ok) return abandon(detached.stderr.trim());
+      const pick = rec.nothing ? null
+        : await git(rec.worktree, [...identity(), 'commit-tree', await tree(rec.before), '-p', rec.common, '-m', rec.message], dates());
+      const detached = await tryGit(rec.worktree, ['checkout', '-q', '--no-overwrite-ignore', '--detach', rec.base]);
+      if (!detached.ok) return abandon(detached.stderr.trim());
+      if (pick) {
         const picked = await tryGit(rec.worktree, [...identity(), 'cherry-pick', '--keep-redundant-commits', pick], dates());
         if (!picked.ok) {
-          rec.files = await unmerged();
+          rec.files = (await here('diff', '--name-only', '-z', '--diff-filter=U')).split('\0').filter(Boolean);
           if (!rec.files.length) return abandon(picked.stderr.trim());
           rec.conflict_tree = await snapshot();
           save('conflicts');
           return conflicts();
         }
-        if (await tree('HEAD') === await tree(rec.base)) return contained();
-        rec.tip = await rev('HEAD');
-        save('move');
+        if (await tree('HEAD') === await tree(rec.base)) return restore('contained');
       }
+      rec.tip = await rev('HEAD');
+      save('move');
     }
     if (rec.step === 'conflicts') return conflicts();
     if (rec.step === 'move') {
@@ -250,15 +247,16 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (rec.step !== 'restoring') {
       const head = await rev('HEAD');
       const after = await snapshot();
-      let kept = head;
-      if (after !== await tree(head)) kept = await git(rec.worktree, [...identity(), 'commit-tree', after, '-p', head, '-m', 'Uncommitted edits kept when the base switch was undone']);
-      const baseline = rec.step === 'conflicts' ? { head: rec.base, tree: rec.conflict_tree }
-        : ['move', 'record', ...MOVED].includes(rec.step) ? { head: rec.tip, tree: await tree(rec.tip) }
-          // An interrupted replay left only its own work while detached.
-          : rec.step === 'replay' && !await onBranch() ? { head, tree: after }
-            : { head: rec.before, tree: await tree(rec.before) };
+      const kept = after === await tree(head) ? head
+        : await git(rec.worktree, [...identity(), 'commit-tree', after, '-p', head, '-m', 'Uncommitted edits kept when the base switch was undone']);
+      // What the switch itself left there, so anything else is new work.
+      let heads = [rec.before], trees = [await tree(rec.before)];
+      if (rec.step === 'conflicts') { heads = [rec.base]; trees = [rec.conflict_tree, await tree(rec.base)]; }
+      else if (['move', 'record', ...MOVED].includes(rec.step)) { heads = [rec.tip]; trees = [await tree(rec.tip)]; }
+      // An interrupted replay left only its own work while detached.
+      else if (rec.step === 'replay' && !await onBranch()) { heads = [head]; trees = [after]; }
       await here('update-ref', backup('after'), kept);
-      rec.answer = { new_work: head !== baseline.head || after !== baseline.tree, ref: backup('after') };
+      rec.answer = { new_work: !heads.includes(head) || !trees.includes(after), ref: backup('after') };
       rec.end = end;
       save('restoring');
     }
@@ -273,26 +271,27 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     save(rec.end);
     return answer;
   }
-  async function contained() {
-    return restore('contained');
-  }
   // The replay could not run at all: nothing was shown to the lead, so the switch is dropped.
   async function abandon(reason) {
     await restore('aborted');
     return refused('replay_failed', reason || 'the change could not be replayed');
   }
 
-  async function resume() {
-    const answer = await finishRestore();
-    if (answer) return answer;
-    return forward();
-  }
-  async function finishRestore() {
+  async function finished() {
     if (rec.step === 'restoring') return restore(rec.end);
     if (rec.step === 'contained') return { outcome: 'contained', ...rec.answer };
     if (rec.step === 'aborted') return { outcome: 'aborted', ...rec.answer };
     if (rec.step === 'cleared') return { outcome: 'cleared' };
     return null;
+  }
+  async function resume() {
+    const answer = await finished();
+    if (answer) return answer;
+    if (!MOVED.includes(rec.step) && rec.step !== 'conflicts') {
+      const held = await busy();
+      if (held) return held;
+    }
+    return forward();
   }
 
   async function proceed() {
@@ -306,9 +305,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     const check = await tryGit(rec.worktree, ['--literal-pathspecs', 'diff', '--check', rec.base, resolved, '--', ...rec.files]);
     const marked = [...new Set(check.stdout.split('\n').map(line => /^(.+):\d+: leftover conflict marker$/.exec(line)?.[1]).filter(Boolean))];
     if (marked.length) return refused('conflict_markers', `conflict markers are left in ${marked.join(', ')}`, { files: marked });
-    if (resolved === await tree(rec.base)) return contained();
-    const message = await here('log', '-1', '--format=%B', await rev('CHERRY_PICK_HEAD') || rec.pick);
-    rec.tip = await git(rec.worktree, [...identity(), 'commit-tree', resolved, '-p', rec.base, '-m', message], dates());
+    if (resolved === await tree(rec.base)) return restore('contained');
+    rec.tip = await git(rec.worktree, [...identity(), 'commit-tree', resolved, '-p', rec.base, '-m', rec.message], dates());
     save('move');
     return forward();
   }
@@ -326,11 +324,15 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (!MOVED.includes(rec.step)) return refused('not_moved', 'phase 1 of the switch is not complete');
     const first = await remoteBranch();
     if (!first.ok) return { outcome: 'not_pushed', remote: 'unreadable', reason: first.reason };
-    if (first.sha === input.commit) { if (rec.step !== 'pushed') save('pushed'); return { outcome: 'pushed' }; }
+    // Only a commit this switch sent counts: the old tip is on GitHub already.
+    if (rec.sent.includes(input.commit) && first.sha === input.commit) {
+      if (rec.step !== 'pushed') save('pushed');
+      return { outcome: 'pushed' };
+    }
     const held = await busy();
     if (held) return held;
     if (await onBranch() !== rec.branch || await rev('HEAD') !== input.commit) return refused('not_tip', "that commit is not the tip of the thread's branch");
-    if (await dirty() || await inProgress()) return refused('uncommitted', 'the checkout has uncommitted changes');
+    if (await inProgress() || await dirty()) return refused('uncommitted', 'the checkout has uncommitted changes');
     if (!rec.sent.includes(input.commit)) rec.sent.push(input.commit);
     save('pushing');
     const ref = `refs/heads/${rec.branch}`;
@@ -360,16 +362,17 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   }
 
   async function abort() {
-    const answer = await finishRestore();
+    const answer = await finished();
     if (answer) return answer.outcome === 'cleared'
       ? refused('pushed', 'the switch is already finished')
       : { ...answer, outcome: 'aborted' };
-    if (rec.step === 'pushed') return refused('pushed', 'GitHub has the moved branch; only finishing is possible');
+    const onlyFinish = () => refused('pushed', 'GitHub has the moved branch; only finishing is possible');
+    if (rec.step === 'pushed') return onlyFinish();
     // offline_ok says finishing never began; a saved push says it did.
     if (!(input.offline_ok === true && !rec.sent.length)) {
       const remote = await remoteBranch();
       if (!remote.ok) return refused('unreachable', "Couldn't reach GitHub.");
-      if (await onGitHub(remote.sha)) return refused('pushed', 'GitHub has the moved branch; only finishing is possible');
+      if (await onGitHub(remote.sha)) return onlyFinish();
     }
     const held = await busy();
     if (held) return held;
@@ -380,8 +383,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   async function status() {
     if (!rec) return { outcome: 'status', step: null, pending: false };
     const saved = { outcome: 'status', step: rec.step, pending: !DONE.includes(rec.step), from_base: rec.from, to_base: rec.to,
-      before: rec.before, tip: rec.tip || null, remote_tip: rec.remote_tip, files: rec.files || [] };
-    if (!rec.worktree || !fs.existsSync(rec.worktree)) return saved;
+      before: rec.before || null, tip: rec.tip || null, remote_tip: rec.remote_tip || null, files: rec.files || [] };
+    if (!fs.existsSync(rec.worktree)) return saved;
     return { ...saved, head: await rev('HEAD'), branch: await onBranch(), branch_tip: rec.branch ? await rev(`refs/heads/${rec.branch}`) : null, clean: !await dirty() };
   }
 
@@ -390,10 +393,9 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     const slot = member ? key : input.alias || 'primary';
     const saved = journal.members[slot] || null;
     rec = saved?.operation === input.operation ? saved : null;
-    const unfinished = saved && !rec && !DONE.includes(saved.step);
     if (input.action === 'status') return status();
     if (rec && (rec.from !== input.from_base || rec.to !== input.to_base)) throw Object.assign(new Error('base switch operation changed'), { status: 409 });
-    if (unfinished) return refused('pending', 'another base switch of this repository is unfinished');
+    if (!rec && saved && !DONE.includes(saved.step)) return refused('pending', 'another base switch of this repository is unfinished');
     if (input.action === 'clear') {
       if (!rec || DONE.includes(rec.step)) return { outcome: 'cleared' };
       if (!MOVED.includes(rec.step)) return refused('not_moved', 'phase 1 of the switch is not complete');
