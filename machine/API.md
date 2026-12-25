@@ -525,3 +525,7 @@ On startup, a stopped Antigravity lead can recover a shortened initialization re
 Antigravity and Kimi use the session's `permission_mode` for scoped Wheelchair tools. Auto (the default) accepts routine reads and internal receipts. Bypass accepts every tool already granted to the role. Both select a single use after matching the active call. Role checks and workflow decisions still apply.
 
 The hub can query `GET /v1/native-helper-reviews/:thread` with machine authentication. It lists outstanding one-time requests for verified native helpers on that thread. The hub matches the name, account, launch instance, generation and active turn before displaying a request. An approval still goes to the individual session with its permission ID. The scheduled event poll supplies a hint to skip idle runners. That hint never authorizes a decision.
+
+### Branches (hub only)
+
+`POST /v1/branches` takes `{project}` (an absolute repository path) and returns `{default, branches}`. `POST /v1/branches/create` takes `{project, name, from}` and returns `{outcome: "created", name, commit}` or `{outcome: "refused", code, message, reason?}`. Refusal codes are `invalid`, `hidden`, `exists`, `source_missing`, `no_push`, `rule`, and `unreachable`.

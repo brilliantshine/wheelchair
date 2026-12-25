@@ -533,3 +533,127 @@ test('clone prunes created parents and refuses an occupied different repository'
     (e) => e.status === 409,
   );
 });
+
+test('branch listing reads default and hides wheelchair branches', async () => {
+  const { execFileSync } = require('node:child_process');
+  const branches = require('../lib/branches');
+  const root = await makeTemp('branches-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe' });
+  git('init', '--bare', '--initial-branch=main', remote);
+  git('init', '--initial-branch=main', repo);
+  git('-C', repo, 'config', 'user.email', 'test@example.com');
+  git('-C', repo, 'config', 'user.name', 'Test');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
+  git('-C', repo, 'remote', 'add', 'origin', remote);
+  for (const name of ['main', 'dev', 'wc/thread', 'wc-tools/keys', 'wc-abc123-w2']) git('-C', repo, 'push', 'origin', `HEAD:refs/heads/${name}`);
+  assert.deepEqual(await branches.list(repo), { default: 'main', branches: ['dev', 'main'] });
+  assert.equal(branches.hiddenPrefix('wc/thread'), 'wc/');
+  assert.equal(branches.hiddenPrefix('wc-tools/keys'), 'wc-tools/');
+  assert.equal(branches.hiddenPrefix('wc-abc123-w2'), 'wc-abc123-w2');
+  assert.equal(branches.hiddenPrefix('ordinary'), null);
+});
+
+test('fetchBase refreshes a branch and distinguishes deletion from offline', async () => {
+  const { execFileSync } = require('node:child_process');
+  const { fetchBase } = require('../lib/branches');
+  const root = await makeTemp('fetch-base-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
+  git('init', '--bare', '--initial-branch=main', remote);
+  git('init', '--initial-branch=main', repo);
+  git('-C', repo, 'config', 'user.email', 'test@example.com');
+  git('-C', repo, 'config', 'user.name', 'Test');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'first');
+  git('-C', repo, 'remote', 'add', 'origin', remote);
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/dev');
+  await fetchBase(repo, 'dev');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'second');
+  const commit = git('-C', repo, 'rev-parse', 'HEAD');
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/dev');
+  assert.deepEqual(await fetchBase(repo, 'dev'), { ok: true, commit });
+  git('-C', repo, 'push', 'origin', ':refs/heads/dev');
+  assert.equal((await fetchBase(repo, 'dev')).code, 'base_missing');
+  git('-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'absent.git'));
+  assert.equal((await fetchBase(repo, 'dev')).code, 'unreachable');
+});
+
+test('create branches from default and selected source and reports refusals', async () => {
+  const { execFileSync } = require('node:child_process');
+  const { create } = require('../lib/branches');
+  const root = await makeTemp('create-branch-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
+  git('init', '--bare', '--initial-branch=main', remote);
+  git('init', '--initial-branch=main', repo);
+  git('-C', repo, 'config', 'user.email', 'test@example.com');
+  git('-C', repo, 'config', 'user.name', 'Test');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'first');
+  git('-C', repo, 'remote', 'add', 'origin', remote);
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  const first = git('-C', repo, 'rev-parse', 'HEAD');
+  assert.deepEqual(await create(repo, { name: 'dev' }), { outcome: 'created', name: 'dev', commit: first });
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'second');
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/other');
+  const second = git('-C', repo, 'rev-parse', 'HEAD');
+  assert.deepEqual(await create(repo, { name: 'new', from: 'other' }), { outcome: 'created', name: 'new', commit: second });
+  assert.equal((await create(repo, { name: 'bad name' })).code, 'invalid');
+  assert.equal((await create(repo, { name: 'wc/test' })).code, 'hidden');
+  assert.equal((await create(repo, { name: 'dev' })).code, 'exists');
+  assert.equal((await create(repo, { name: 'test', from: 'gone' })).code, 'source_missing');
+  await fs.writeFile(path.join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho rule-denied >&2\nexit 1\n', { mode: 0o755 });
+  const rule = await create(repo, { name: 'blocked' });
+  assert.equal(rule.code, 'rule');
+  assert.match(rule.reason, /rule-denied/);
+  await fs.writeFile(path.join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho permission denied >&2\nexit 1\n', { mode: 0o755 });
+  assert.equal((await create(repo, { name: 'no-rights' })).code, 'no_push');
+  git('-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'absent.git'));
+  assert.equal((await create(repo, { name: 'offline' })).code, 'unreachable');
+});
+
+test('create reads back a push whose reply was lost', async () => {
+  const { execFileSync } = require('node:child_process');
+  const { create } = require('../lib/branches');
+  const root = await makeTemp('lost-reply-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo'), bin = path.join(root, 'bin');
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  git('init', '--bare', '--initial-branch=main', remote);
+  git('init', '--initial-branch=main', repo);
+  git('-C', repo, 'config', 'user.email', 'test@example.com');
+  git('-C', repo, 'config', 'user.name', 'Test');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
+  git('-C', repo, 'remote', 'add', 'origin', remote);
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  const commit = git('-C', repo, 'rev-parse', 'HEAD');
+  await fs.mkdir(bin);
+  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\n"${realGit}" "$@"\nstatus=$?\nif [ "$3" = push ] && [ "$status" = 0 ]; then exit 1; fi\nexit "$status"\n`, { mode: 0o755 });
+  const previous = process.env.PATH;
+  try {
+    process.env.PATH = `${bin}:${previous}`;
+    assert.deepEqual(await create(repo, { name: 'lost' }), { outcome: 'created', name: 'lost', commit });
+  } finally { process.env.PATH = previous; }
+});
+
+test('branch routes require hub authorization and serve the repository', async () => {
+  const { execFileSync } = require('node:child_process');
+  const { service, temp, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await makeTemp('branch-routes-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe' });
+  git('init', '--bare', '--initial-branch=main', remote);
+  git('init', '--initial-branch=main', repo);
+  git('-C', repo, 'config', 'user.email', 'test@example.com');
+  git('-C', repo, 'config', 'user.name', 'Test');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
+  git('-C', repo, 'remote', 'add', 'origin', remote);
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  const env = await service(await temp(), { realGit: true });
+  try {
+    assert.equal((await api(env, 'POST', '/v1/branches', { project: repo })).status, 401);
+    assert.equal((await api(env, 'POST', '/v1/branches/create', { project: repo, name: 'dev' })).status, 401);
+    assert.deepEqual((await api(env, 'POST', '/v1/branches', { project: repo }, hubHeader)).body, { default: 'main', branches: ['main'] });
+    assert.equal((await api(env, 'POST', '/v1/branches/create', { project: repo, name: 'dev' }, hubHeader)).body.outcome, 'created');
+    assert.equal((await api(env, 'POST', '/v1/branches', { project: 'relative' }, hubHeader)).status, 400);
+  } finally { await env.close(); }
+});
