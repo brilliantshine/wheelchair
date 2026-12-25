@@ -558,8 +558,10 @@ function pressConsent(thread, card, input) {
   return (message) => {
     entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, ...binding, notification: message.id, at: message.at };
     release(entry.request, card.id);
-    if (scope?.when === 'after-merge') entry.offer.outcome.next_card = roundStart.saveNext(thread, scope).id;
-    else if (scope) roundStart.choose(thread, message.id, scope);
+    // The request asked about no longer counts by itself, whatever the answer is.
+    roundStart.syncChoices(thread);
+    if (scope?.when === 'after-merge') entry.offer.outcome.next_card = roundStart.saveNext(thread, scope, message.at).id;
+    else if (scope) roundStart.choose(thread, message, scope);
   };
 }
 
@@ -741,7 +743,10 @@ async function applyDisposition(hub, thread, session, input) {
       const scope = input.consent === 'follow-up' ? entry.offer.scope : input.consent === 'round' ? entry.offer.round : null;
       if (input.consent === 'round' && !scope) throw appError(422, 'a round needs its saved scope');
       // Accepting it in words follows the button's rule.
-      if (input.consent === 'round') require('./round-start.js').assertOpen(thread, findCard(thread, record.card_id));
+      if (input.consent === 'round') {
+        require('./round-start.js').assertOpen(thread, findCard(thread, record.card_id));
+        require('./round-start.js').assertNewest(thread, scope, outcome.at);
+      }
       if (scope) {
         // Only the exact receipt of the lead that was given this answer and its saved scope can classify it.
         const context = record.scope_context;
@@ -756,10 +761,11 @@ async function applyDisposition(hub, thread, session, input) {
   }
   delete record.claim;
   const accepted = input.consent === 'round' && entryFor(thread, record.card_id).offer.round;
-  if (accepted?.when === 'now') require('./round-start.js').choose(thread, record.input_id, accepted);
+  const sent = accepted && entryFor(thread, record.card_id).offer.outcome.at;
+  if (accepted?.when === 'now') require('./round-start.js').choose(thread, { id: record.input_id, at: sent }, accepted);
   if (accepted?.when === 'after-merge') {
     // Accepting it in words does what the press does: the round is saved and the request is complete.
-    record.evidence = { card: require('./round-start.js').saveNext(thread, accepted).id };
+    record.evidence = { card: require('./round-start.js').saveNext(thread, accepted, sent).id };
     followThrough.dispose(hub, thread, record, { outcome: 'done' });
     return;
   }
