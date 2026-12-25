@@ -285,6 +285,8 @@ The press forms, in full:
 - `[card <id>] picked: <option label>`, `[card <id>] picked: take it into planning`, `[card <id>] picked: take it on as a package` and `[card <id>] picked: keep talking first`
 - `[card <id>] answered: <text>`, their own words in a question card's box
 - `[card <id>] removed: <bullet text>`
+- `[card <id>] next round: <text>`, on the `merged` card with the user's own words, or on a saved `next_round` card with its title once it may begin
+- `[card <id>] removed: next round`, on the `next_round` card, and `[card <id>] start saved`, on a saved list
 - `[card <id>] talk about: <finding>`
 - `[card <id>] skipped post-verification`
 - `[card <id>] fix what the check found` and `[card <id>] leave it`
