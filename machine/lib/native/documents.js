@@ -1,5 +1,7 @@
 'use strict';
 
+const { identity, matches } = require('../thread-branch');
+
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -10,7 +12,8 @@ function check(value, message) {
 
 function binding(session) {
   return require('./journal').digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
-    session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
+    session.native_plan, session.worktree, identity(session.branch, session.thread_id), session.multi_repo, session.primary_worktree,
+    session.repos && Object.fromEntries(Object.entries(session.repos).map(([alias, repo]) => [alias, Object.hasOwn(repo, 'branch') ? { ...repo, branch: identity(repo.branch, session.thread_id) } : repo]))]);
 }
 
 function workspace(options, lead, session) {
@@ -38,7 +41,7 @@ function assignmentFile(service, session) {
 }
 
 function checkout(session) {
-  return require('./journal').digest([session.worktree, session.branch, session.primary_worktree, session.multi_repo]);
+  return require('./journal').digest([session.worktree, identity(session.branch, session.thread_id), session.primary_worktree, session.multi_repo]);
 }
 
 async function assigned(service, session) {
@@ -70,7 +73,7 @@ function planSlug(file) {
 // slug on the original legacy lead's checkout, never a model-supplied path.
 async function resumeAssignment(service, lead, slug) {
   if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || lead.multi_repo
-      || lead.assistant || lead.project_lead || lead.branch !== 'wc/' + lead.thread_id
+      || lead.assistant || lead.project_lead || !matches(lead.branch, lead.thread_id)
       || !Object.values(service.sessions).some(old => old.role === 'lead' && old.status === 'stopped'
         && old.transport !== 'native' && old.thread_id === lead.thread_id && checkout(old) === checkout(lead))) return null;
   const exec = require('node:util').promisify(require('node:child_process').execFile);
