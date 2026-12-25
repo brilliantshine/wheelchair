@@ -1,6 +1,6 @@
 ---
 slug: unity-editor-reuse
-status: implementing
+status: verifying
 created: 2026-12-24
 ---
 
@@ -161,7 +161,7 @@ None. Nothing in the Spec exists at the approved commit.
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-10 | win-service, archive, planning and cleanup tests | done |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-12 | win-service, service and native integration tests | done |
 | T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
-| T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | heavy, gpt-6.2-sol | wc-4837bb2a19bd-worker-16 | windows-live.sh run by the sub-lead | in_progress |
+| T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | heavy, gpt-6.2-sol | wc-4837bb2a19bd-worker-16 | windows-live.sh run by the sub-lead | done |
 
 ## Log
 
@@ -213,3 +213,11 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — T6 attempt 2 (5e46d5933) sent back: again no scenario code, only a report. Two workers stopping the same way means the task was too big, so it is split: T6 keeps the foundation and two scenarios, T7 has the other five. Escalated one step, high to xhigh effort, same model.
 - 2026-12-24 — T6 attempt 3 (edb44c150) works on real Unity 6000.5.0f1 after a one-line fix in a scratch copy: slow startup 18.7 s with one editor throughout, clean save and quit 3.4 s, saved object in the checkout. A probe confirmed that a dirty scene shows Unity's save prompt, that the editor and files are kept, and that cancelling leaves it usable. My probe's editor was closed normally.
 - 2026-12-24 — T6 attempt 3 sent back: the scout and the live run found that the script cannot recognise or cancel the prompt, plus nine smaller faults and one regression. T7 (never started) is folded back into T6. Escalated one step: standard tier's effort is used up, so heavy tier.
+- 2026-12-24 — T6 accepted (band: self): attempt 4, 08e802d6f, plus my fix 7f6668ea2 (a blocking Library copy left a dead service connection in the shared scenario). All seven live scenarios pass on Unity 6000.5.0f1.
+- 2026-12-24 — Choice: T6, windows-live.js: several scenarios in one command run as separate processes, each with its own ids, service and copy.
+- 2026-12-24 — Choice: T6, windows-live.js: the shared scenario uses the lead and a worker on the lead's checkout.
+- 2026-12-24 — Choice: T6, windows-live.js: a local bare origin in the run folder lets the service create the worker's checkout.
+- 2026-12-24 — Choice: T6, windows-live-scenarios.js: worker-merge first makes a marker commit, because merging an unchanged branch would not test the refusal.
+- 2026-12-24 — Choice: T6, windows-live-scenarios.js: dirty-quit finally closes the editor through its window, because archive already stopped the session.
+- 2026-12-24 — Choice: T6, win-unity.js: discovery also returns every matching editor's pid and creation time.
+- 2026-12-24 — Not covered live: the MCP for Unity connection. The last step of the older classic check fails, on this build (no matching instance; it asks for the Stdio transport setting) and twice on the code before it (helper start timed out).
