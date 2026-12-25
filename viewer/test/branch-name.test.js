@@ -367,3 +367,217 @@ test('a confirmed rename updates saved session and member branches without touch
   assert.deepEqual(thread.sessions.map(s => s.branch), [target, 'other']);
   assert.deepEqual(Object.values(thread.sessions[0].repos).map(r => r.branch), [target, 'main']);
 });
+
+test('real machine lost rename reply is reconciled before Done checks the named PR', { timeout: 30000 }, async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const { createHarness, startBoundCodexThread, waitFor } = require('./helpers/hub-machine');
+  const h = await createHarness();
+  try {
+    const { threadId, leadName } = await startBoundCodexThread(h);
+    const target = `wc/lost-reply/${threadId}`;
+    const state = async () => JSON.parse(await fs.readFile(path.join(h.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+    const initial = await state();
+    assert.equal(initial.branch, `wc/${threadId}`);
+    let dropped = false;
+    await h.installProxy(async ({ req, res, forward }) => {
+      if (req.url === '/v1/thread-branch' && !dropped) {
+        const result = await forward();
+        assert.deepEqual(JSON.parse(result.body), { result: 'named', branch: target });
+        dropped = true;
+        res.destroy();
+        return true;
+      }
+      return false;
+    });
+    const title = await h.api('/machine/cards', { method: 'POST', secret: h.secret,
+      body: { thread_id: threadId, session: leadName, kind: 'title', title: 'Lost reply' } });
+    assert.equal(title.status, 202, JSON.stringify(title.body));
+    const unsure = await waitFor(async () => { const row = await state(); return dropped && row.branch_unsure && row; }, { timeoutMs: 5000, label: 'lost rename' });
+    assert.equal(unsure.branch, `wc/${threadId}`);
+    assert.equal(execFileSync('git', ['-C', unsure.worktree, 'branch', '--show-current'], { encoding: 'utf8' }).trim(), target);
+    const head = execFileSync('git', ['-C', unsure.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const gh = path.join(process.env.PATH.split(path.delimiter)[0], 'gh');
+    const oldGh = await fs.readFile(gh);
+    const pr = { state: 'OPEN', mergeStateStatus: 'CLEAN', headRefName: target, baseRefName: 'main', headRefOid: head, statusCheckRollup: [] };
+    await fs.writeFile(gh, `#!/bin/sh\nprintf '%s' '${JSON.stringify(pr)}'\n`, { mode: 0o755 });
+    try {
+      const done = await h.api('/machine/cards', { method: 'POST', secret: h.secret,
+        body: { thread_id: threadId, session: leadName, kind: 'done', title: 'Done', can_do: ['Use'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1', head } });
+      assert.equal(done.status, 202, JSON.stringify(done.body));
+      const saved = await state();
+      assert.equal(saved.branch, target);
+      assert.equal(saved.branch_unsure, undefined);
+      assert.ok(saved.cards.some(card => card.kind === 'done'));
+      assert.equal(h.proxy.calls.filter(call => call.path === '/v1/thread-branch').length, 2);
+    } finally { await fs.writeFile(gh, oldGh, { mode: 0o755 }); }
+  } finally { await h.close(); }
+});
+
+async function integrationPlan(h, id) {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const read = async () => JSON.parse(await fs.readFile(path.join(h.hubStateDir, 'threads', `${id}.json`), 'utf8'));
+  const row = await read();
+  const dir = path.join(row.worktree, 'docs/plans/fixture');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'PLAN.md'), '---\nstatus: approved\n---\n');
+  const git = (...args) => execFileSync('git', ['-C', row.worktree, ...args], { stdio: 'pipe' }).toString().trim();
+  git('add', 'docs/plans/fixture/PLAN.md');
+  git('commit', '-m', 'fixture plan');
+  await h.runWithStoppedHub(async hub => { const thread = await hub.thread(id); thread.slug = 'fixture'; await hub.save(thread); });
+  return { read, git };
+}
+
+async function integrationGithubOrigin(h) {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const ssh = path.join(h.root, 'local-ssh');
+  const origin = path.join(h.root, 'origin.git');
+  await fs.writeFile(ssh, `#!/bin/sh\ncase "$*" in\n  *git-upload-pack*) exec git-upload-pack '${origin}' ;;\n  *git-receive-pack*) exec git-receive-pack '${origin}' ;;\n  *) exit 1 ;;\nesac\n`, { mode: 0o755 });
+  const git = (...args) => execFileSync('git', ['-C', h.worktree, ...args], { stdio: 'pipe' });
+  git('config', 'core.sshCommand', ssh);
+  git('remote', 'set-url', 'origin', 'git@github.com:owner/fixture.git');
+}
+
+for (const action of ['child', 'export']) test(`real ${action} waits for the real title rename and uses its reply`, { timeout: 30000 }, async () => {
+  const { createHarness, startBoundCodexThread } = require('./helpers/hub-machine');
+  const h = await createHarness();
+  let release;
+  try {
+    await integrationGithubOrigin(h);
+    const { threadId, leadName } = await startBoundCodexThread(h);
+    const { read } = await integrationPlan(h, threadId);
+    assert.equal((await read()).branch, `wc/${threadId}`);
+    let reply;
+    const entered = new Promise(resolve => { reply = resolve; });
+    const held = new Promise(resolve => { release = resolve; });
+    await h.installProxy(async ({ req, res, forward }) => {
+      if (req.url !== '/v1/thread-branch') return false;
+      const result = await forward();
+      const body = JSON.parse(result.body);
+      reply(body);
+      await held;
+      res.writeHead(result.status, result.headers); res.end(result.body);
+      return true;
+    });
+    const title = await h.api('/machine/cards', { method: 'POST', secret: h.secret,
+      body: { thread_id: threadId, session: leadName, kind: 'title', title: 'Held rename' } });
+    assert.equal(title.status, 202, JSON.stringify(title.body));
+    const named = await entered;
+    assert.deepEqual(named, { result: 'named', branch: `wc/held-rename/${threadId}` });
+    let finished = false;
+    const pending = (action === 'child'
+      ? h.api('/machine/session', { method: 'POST', secret: h.secret, body: { calling_session: leadName, action: 'start', role: 'verifier', cli: 'codex', attempt_id: 'held-rename' } })
+      : h.api(`/threads/${threadId}/export`, { method: 'POST', body: {} })).finally(() => { finished = true; });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(finished, false);
+    release();
+    let timer;
+    const result = await Promise.race([pending, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${action} hung`)), 5000); })]).finally(() => clearTimeout(timer));
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    if (action === 'child') {
+      const child = h.machine.sessions[result.body.session.name];
+      assert.ok(child);
+      const { execFileSync } = require('node:child_process');
+      assert.equal(execFileSync('git', ['-C', child.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), execFileSync('git', ['-C', h.worktree, 'rev-parse', named.branch], { encoding: 'utf8' }).trim());
+      assert.ok(h.proxy.calls.some(call => call.path === '/v1/sessions' && call.body.verify_ref === named.branch));
+    } else assert.equal(result.body.branch, named.branch);
+  } finally { release?.(); await h.close(); }
+});
+
+async function integrationNamedThread(h, title) {
+  const { startBoundCodexThread, waitFor } = require('./helpers/hub-machine');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { threadId, leadName } = await startBoundCodexThread(h);
+  const read = async () => JSON.parse(await fs.readFile(path.join(h.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+  assert.equal((await read()).branch, `wc/${threadId}`);
+  const posted = await h.api('/machine/cards', { method: 'POST', secret: h.secret, body: { thread_id: threadId, session: leadName, kind: 'title', title } });
+  assert.equal(posted.status, 202, JSON.stringify(posted.body));
+  const target = require('../../machine/lib/thread-branch').named(title, threadId);
+  await waitFor(async () => (await read()).branch === target, { timeoutMs: 5000, label: 'real rename' });
+  return { threadId, leadName, target, read };
+}
+
+test('remote plan discovery follows a real renamed branch', { timeout: 30000 }, async () => {
+  const { createHarness } = require('./helpers/hub-machine');
+  const h = await createHarness();
+  try {
+    const { threadId, target } = await integrationNamedThread(h, 'Remote plan');
+    const { git } = await integrationPlan(h, threadId);
+    assert.throws(() => git('rev-parse', '--verify', `wc/${threadId}`));
+    assert.ok(git('show', `${target}:docs/plans/fixture/PLAN.md`).includes('status: approved'));
+    await h.runWithStoppedHub(async hub => {
+      const result = await require('../app/remote-plan').call(hub, await hub.thread(threadId), 'discover');
+      assert.deepEqual(result, { slug: 'fixture' });
+    });
+    const request = h.proxy.calls.find(call => call.path === '/v1/plan-files' && call.body.action === 'discover');
+    assert.equal(request.body.branch, target);
+  } finally { await h.close(); }
+});
+
+test('Try switches to the tip of a real renamed branch', { timeout: 30000 }, async () => {
+  const { createHarness, waitFor } = require('./helpers/hub-machine');
+  const { execFileSync } = require('node:child_process');
+  const h = await createHarness();
+  try {
+    const { threadId, target } = await integrationNamedThread(h, 'Try named');
+    const { git } = await integrationPlan(h, threadId);
+    const tip = git('rev-parse', 'HEAD');
+    const current = () => execFileSync('git', ['-C', h.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    assert.notEqual(current(), tip);
+    const status = await h.api(`/threads/${threadId}/try`);
+    assert.equal(status.status, 200, JSON.stringify(status.body));
+    assert.equal(status.body.target_available, true);
+    const started = await h.api(`/threads/${threadId}/try`, { method: 'POST', body: { action: 'try' } });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    assert.equal(started.body.accepted, true, JSON.stringify(started.body));
+    const settled = await waitFor(async () => { const r = await h.api(`/threads/${threadId}/try`); return r.body.state === 'trying-this' && r.body; }, { timeoutMs: 5000, label: 'Try switch' });
+    assert.equal(settled.active_commit, tip);
+    assert.equal(current(), tip);
+    assert.ok(h.proxy.calls.some(call => call.path === '/v1/try' && call.body.action === 'try' && call.body.branch === target));
+  } finally { await h.close(); }
+});
+
+test('a real exported named branch imports into the ID-only worktree folder', { timeout: 30000 }, async () => {
+  const { createHarness, waitFor } = require('./helpers/hub-machine');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const source = await createHarness();
+  let destination;
+  try {
+    await integrationGithubOrigin(source);
+    const { threadId, target } = await integrationNamedThread(source, 'Import named');
+    await integrationPlan(source, threadId);
+    const exported = await source.api(`/threads/${threadId}/export`, { method: 'POST', body: {} });
+    assert.equal(exported.status, 200, JSON.stringify(exported.body));
+    assert.equal(exported.body.branch, target);
+    destination = await createHarness();
+    const project = path.join(destination.root, 'import-project');
+    const git = (...args) => execFileSync('git', args, { stdio: 'pipe' }).toString().trim();
+    git('clone', path.join(source.root, 'origin.git'), project);
+    git('-C', project, 'config', 'user.name', 'Integration test');
+    git('-C', project, 'config', 'user.email', 'test@example.com');
+    git('-C', project, 'config', 'core.sshCommand', path.join(source.root, 'local-ssh'));
+    git('-C', project, 'remote', 'set-url', 'origin', 'git@github.com:owner/fixture.git');
+    await destination.api('/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    const url = `${destination.server.url}/api/threads/import?machine=hub&project=${encodeURIComponent(project)}`;
+    const response = await fetch(url, { method: 'POST', headers: { 'x-graph-token': destination.server.token, origin: new URL(destination.server.url).origin }, body: JSON.stringify(exported.body) });
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.outcome, 'created', JSON.stringify(result));
+    const thread = await waitFor(async () => {
+      const row = JSON.parse(await fs.readFile(path.join(destination.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+      return row.worktree && row;
+    }, { timeoutMs: 5000, label: 'imported checkout' });
+    assert.equal(thread.branch, target);
+    assert.equal(thread.worktree, path.join(destination.machineStateDir, 'worktrees', path.basename(project), 'wc', threadId));
+    assert.equal(git('-C', thread.worktree, 'branch', '--show-current'), target);
+    assert.ok(destination.proxy.calls.some(call => call.path === '/v1/handoff' && call.body.action === 'known' && call.body.branch === target));
+  } finally { if (destination) await destination.close(); await source.close(); }
+});
