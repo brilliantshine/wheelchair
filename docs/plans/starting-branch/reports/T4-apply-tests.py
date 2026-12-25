@@ -158,7 +158,7 @@ test('C4: a lost reply, then the same decision with another base, is refused and
   assert.equal((await f.read()).default_branch, 'dev');
 });
 
-// The lead's idea document is written on the new branch, cut from `bases`.
+// The lead's idea document is written on the new branch, cut from each member's `tip`.
 async function nativeRound(f, members) {
   const fs = require('node:fs'), marker = name => path.join(f.context.root, 'bin', name);
   fs.writeFileSync(marker('next-idea'), '---\nslug: second\nstatus: draft\n---\n\nSearch filters.\n');
@@ -327,7 +327,8 @@ test('S1: a follow-up of round 1 keeps its base after a later round moves', asyn
     const next = async (id, base) => {
       const question = await w.ask({ when: 'now', ...(base ? { base } : {}) }, id);
       await w.press(question.id, 'picked', 'Keep it');
-      await w.command(await w.deliver(entry => entry.follow?.card_id === question.id));
+      const record = await w.deliver(entry => entry.follow?.card_id === question.id);
+      await start.start(w.hub, w.id, LEAD, { record: record.id, proof: record.proof, title: 'Search', work: 'plan' });
     };
     if (legacy) {
       // Round 1 finished before rounds saved their bases.
@@ -354,7 +355,7 @@ test('S1: a follow-up of round 1 keeps its base after a later round moves', asyn
 
 F = 'viewer/test/app-follow-through-consent.test.js'
 append(F, r'''
-test('a round base is checked on its question, shown with its option, delivered, and replaced only when missing', () => run([], async f => {
+test('a round base is checked on its question, delivered, and replaced only when missing', () => run([], async f => {
   const { validate } = require('../app/card.js');
   const scope = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair', base: ['dev'] };
   const question = round => ({ kind: 'question', fits: 'Next', question: 'Where?', why: 'Close', leaning: 'go', round,
