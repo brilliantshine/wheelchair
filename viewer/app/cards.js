@@ -765,9 +765,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     const planRevision = checked.card.kind === 'approval' ? await planning.captureRevision(hub, thread) : null;
     // A follow-up builds on the round of the card it came from, which may have ended since.
     if (checked.card.kind === 'stub' && !checked.card.adds_to) {
-      const about = pressedDone ? thread.cards.find(item => item.id === pressedDone) : reviewApproval
-        || (workflowDecision && require('./follow-through-consent.js').originOf(thread, require('./follow-through.js').find(thread, workflowDecision.record)));
-      const n = about && rounds.forCard(thread, about);
+      const about = pressedDone ? { id: pressedDone } : reviewApproval;
+      const n = about ? rounds.forCard(thread, about)
+        : workflowDecision && require('./follow-through-consent.js').originRound(thread, require('./follow-through.js').find(thread, workflowDecision.record));
       if (n && n !== rounds.number(thread)) checked.card.parent_round = n;
     }
     // A separately approved repeat links the original effect, never a second public card.
