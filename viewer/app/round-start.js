@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const rounds = require('./rounds.js');
 const { savedBranch } = require('./branch-name.js');
 const { roundName } = require('../../machine/lib/thread-branch.js');
@@ -64,6 +65,7 @@ function refusal(hub, thread) {
   if (sessions.some(require('./planning.js').unsettled)) return 'a planning assignment is unsettled';
   if (cards.some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered)) return 'post-verification is still running';
   if (cards.some(c => ['command', 'sudo'].includes(c.kind) && ['waiting', 'starting', 'running'].includes(c.state))) return 'a command is still running or waiting';
+  if (require('./private-secrets.js').hasUnresolvedRequest(thread)) return 'a private credential request is still open';
   return leadProblem(thread);
 }
 
@@ -138,13 +140,16 @@ async function finish(hub, thread, start, receipt) {
   }
   thread.pinned = {};
   thread.slug = null; thread.target_pr = null; thread.last_status = null;
-  for (const key of ['local_run_id', 'comparison_build', 'checkout_sha', 'pr_states', 'pr_states_head', 'branch_unnamed', 'branch_wanted', 'branch_unsure']) delete thread[key];
+  // A round is a new run, and the live lead below carries on in it.
+  thread.local_run_id = crypto.randomUUID();
+  for (const key of ['comparison_build', 'checkout_sha', 'pr_states', 'pr_states_head', 'branch_unnamed', 'branch_wanted', 'branch_unsure']) delete thread[key];
   if (thread.gallery) thread.gallery.current = null;
   const card = addCard(thread, { kind: 'round', n: start.n, title: start.title, work: start.work }, { system: true });
   thread.round = { n: start.n, card: card.id, started_at: card.at, decision: start.id, title: start.title, work: start.work, receipt };
   thread.branch = start.to;
   for (const session of thread.sessions || []) {
     if (session.role !== 'lead' || !session.live) continue;
+    session.local_run_id = thread.local_run_id;
     if (session.branch === start.from) session.branch = start.to;
     for (const repo of Object.values(session.repos || {})) if (repo.branch === start.from) repo.branch = start.to;
   }
