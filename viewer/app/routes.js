@@ -1542,11 +1542,19 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const file = url.searchParams.get('file');
     const thread = await hub.thread(id);
     const documents = require('./documents.js');
-    if (!documents.validSlug(thread.slug) || !documents.FILES.includes(file)) throw appError(404, 'document not found');
-    const remote = require('./remote-plan.js');
-    const content = await remote.isRemote(hub, thread) ? await remote.read(hub, thread, file) : thread.archived ? await hub.archivedDocument(id, file) : await documents.readLive(thread, file);
+    const slug = url.searchParams.get('slug');
+    let content;
+    if (slug && slug !== thread.slug) {
+      const round = documents.validSlug(slug) && require('./rounds.js').forSlug(thread, slug);
+      if (!round?.ended_at || !documents.FILES.includes(file)) throw appError(404, 'document not found');
+      content = await documents.readRound(hub, thread, slug, file);
+    } else {
+      if (!documents.validSlug(thread.slug) || !documents.FILES.includes(file)) throw appError(404, 'document not found');
+      const remote = require('./remote-plan.js');
+      content = await remote.isRemote(hub, thread) ? await remote.read(hub, thread, file) : thread.archived ? await hub.archivedDocument(id, file) : await documents.readLive(thread, file);
+    }
     if (url.searchParams.get('download') === '1') {
-      response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="${thread.slug}-${file}"`, 'cache-control': 'no-store' });
+      response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="${slug || thread.slug}-${file}"`, 'cache-control': 'no-store' });
       return response.end(content);
     }
     return send(response, 200, { content: content.toString('utf8') });

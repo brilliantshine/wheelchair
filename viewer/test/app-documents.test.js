@@ -245,3 +245,25 @@ test('frozen listing marks an unreachable machine unavailable', async () => {
   online = true;
   assert.deepEqual((await docs.earlierRounds(t, hub))[0].documents, ['PLAN.md']);
 });
+
+test('document routes serve frozen round slugs and preserve current links', async () => {
+  const c = await shared.setup();
+  const t = await thread(c);
+  const dir = await makeTemp('round-route-');
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
+  await fs.mkdir(path.join(dir, 'docs/plans/first'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/first/PLAN.md'), 'frozen');
+  git('add', '.'); git('commit', '-qm', 'plan');
+  const round = require('./helpers/finished-round.js').finishedRound();
+  round.rounds[0].tips = { primary: git('rev-parse', 'HEAD') };
+  await update(c, t.id, { project: dir, worktree: dir, slug: null, rounds: round.rounds, round: round.round });
+  assert.equal((await api(c, `/threads/${t.id}/doc?file=PLAN.md&slug=first`)).body.content, 'frozen');
+  const response = await fetch(`${c.server.url}/api/threads/${t.id}/doc?file=PLAN.md&slug=first&download=1&token=${c.server.token}`);
+  assert.equal(await response.text(), 'frozen');
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="first-PLAN.md"');
+  assert.equal((await api(c, `/threads/${t.id}/doc?file=PLAN.md&slug=unknown`)).status, 404);
+  assert.deepEqual((await api(c, linkRoute(t.id, 'docs/plans/first/PLAN.md'))).body, { thread: t.id, file: 'PLAN.md', slug: 'first' });
+  await update(c, t.id, { slug: 'first' });
+  assert.deepEqual(await api(c, `/threads/${t.id}/doc?file=PLAN.md&slug=first`), await api(c, `/threads/${t.id}/doc?file=PLAN.md`));
+});
