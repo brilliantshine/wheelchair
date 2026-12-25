@@ -7327,8 +7327,11 @@ class MachineService {
     if (operation === 'worker-edit') return this.withThreadLock(session.thread_id, () =>
       require('./lib/native/edit').edit(this, session, input, commandAsync, gitIdentityArgs));
     if (operation === 'commit-document' || operation === 'read-document')
-      return this.withThreadLock(session.thread_id, () => require('./lib/native/documents').document(
-        this, session, input, commandAsync, gitIdentityArgs));
+      return this.withThreadLock(session.thread_id, () => {
+        if (operation === 'commit-document' && require('./lib/thread-round').pending(this, session.thread_id))
+          throw Object.assign(new Error('a new round is starting'), { status: 409 });
+        return require('./lib/native/documents').document(this, session, input, commandAsync, gitIdentityArgs);
+      });
     if (['read-worker-report', 'merge-worker', 'cleanup-worker'].includes(operation))
       return this.withThreadLock(session.thread_id, () => require('./lib/native/integration').integrate(
         this, session, input, commandAsync, gitIdentityArgs));

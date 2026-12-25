@@ -322,3 +322,70 @@ test('changed old or new branch stays incomplete on recovery', async () => {
     assert.equal(pending(f.service, id), true);
   }
 });
+
+test('document commits and round switches serialize in both orders', async () => {
+  const { MachineService } = require('../service');
+  const documents = require('../lib/native/documents'), original = documents.document;
+  const gate = () => { let open, entered; const wait = new Promise(r => { open = r; }); const reached = new Promise(r => { entered = r; }); return { wait, reached, open, entered }; };
+  const setup = () => {
+    const f = fixture(), m = new MachineService({ stateDir: f.service.stateDir });
+    m.sessions = f.service.sessions; m.options.nativePilotProject = f.repo;
+    m.inRepoQueue = f.service.inRepoQueue; m.archiveFenced = f.service.archiveFenced;
+    m.liveTmux = f.service.liveTmux; m.isAgentLive = f.service.isAgentLive;
+    m.pushesDrained = f.service.pushesDrained; m.defaultBranch = f.service.defaultBranch;
+    m.persistSessions = f.service.persistSessions;
+    return { f, m, lead: m.sessions.lead };
+  };
+  try {
+    {
+      const { f, m, lead } = setup(), write = gate();
+      documents.document = async () => {
+        write.entered(); await write.wait;
+        fs.writeFileSync(path.join(f.repo, 'document'), 'before switch');
+        f.run('add', 'document'); f.run('commit', '-m', 'document');
+        return { commit: f.run('rev-parse', 'HEAD') };
+      };
+      const doc = m.git(lead, { operation: 'commit-document' });
+      await write.reached;
+      const round = startRound(m, f.input, { command, commandAsync });
+      write.open(); const saved = await doc; const result = await round;
+      assert.ok(['refused', 'finished'].includes(result.outcome));
+      assert.equal(f.run('show', `${from}:document`), 'before switch');
+      assert.equal(f.run('rev-parse', from), saved.commit);
+      if (result.outcome === 'finished') assert.notEqual(f.run('rev-parse', to), saved.commit);
+    }
+    {
+      const { f, m, lead } = setup(), fetch = gate();
+      documents.document = async () => { throw Error('document must not run'); };
+      const round = startRound(m, f.input, { command, commandAsync: async (...args) => {
+        if (args[1].includes('fetch')) { fetch.entered(); await fetch.wait; }
+        return commandAsync(...args);
+      }, fault: step => { if (step === 'switched:primary') throw Error('round interrupted'); } });
+      const stopped = assert.rejects(round, /round interrupted/);
+      await fetch.reached;
+      const doc = m.git(lead, { operation: 'commit-document' });
+      const refused = assert.rejects(doc, { status: 409, message: 'a new round is starting' });
+      fetch.open(); await stopped; await refused;
+      assert.equal(f.run('branch', '--show-current'), to);
+      assert.notEqual(command('git', ['-C', f.repo, 'cat-file', '-e', `${to}:document`]).status, 0);
+    }
+    {
+      // Force a journal to appear in the gap after admission to exercise the second check.
+      const { f, m, lead } = setup(), gap = gate();
+      const gitOperation = m.gitOperation.bind(m);
+      m.gitOperation = async (...args) => { gap.entered(); await gap.wait; return gitOperation(...args); };
+      documents.document = async () => { throw Error('document must not run'); };
+      const doc = m.git(lead, { operation: 'commit-document' });
+      const refused = assert.rejects(doc, { status: 409, message: 'a new round is starting' });
+      await gap.reached;
+      await m.withThreadLock(id, () => {
+        const dir = path.join(m.stateDir, 'thread-rounds'); fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ state: 'working' }));
+        f.run('checkout', '-b', to, f.base);
+      });
+      gap.open(); await refused;
+      assert.equal(f.run('branch', '--show-current'), to);
+      assert.notEqual(command('git', ['-C', f.repo, 'cat-file', '-e', `${to}:document`]).status, 0);
+    }
+  } finally { documents.document = original; }
+});
