@@ -3497,7 +3497,7 @@ test('thread branch rename preserves work and completes a lost reply (1, 2)', as
 
 test('thread branch rename refuses unsafe states (3, 4, 5, 6, 7, 8, 9, 10)', async () => {
   const root = await temp();
-  const env = await service(root, { realGit: true, serviceOptions: { branchRenameLimitMs: 150 } });
+  const env = await service(root, { realGit: true });
   try {
     const id = '123456789abc';
     const { repo, session, worktree } = await startedWorktree(env, root, id);
@@ -3544,6 +3544,8 @@ test('thread branch rename refuses unsafe states (3, 4, 5, 6, 7, 8, 9, 10)', asy
     record.worktree = path.join(root, 'missing-checkout');
     assert.equal((await rename()).body.result, 'later');
     record.worktree = worktree;
+    // Only the held-queue cases below may run out of time; the ones above must be refused for their own reason.
+    env.instance.branchRenameLimitMs = 150;
     let releaseQueue;
     let entered;
     const acquired = new Promise(resolve => { entered = resolve; });
