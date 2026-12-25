@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt-6.2-sol (FAIL)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 2
+    lane: claude opus (BLOCKED, not a pass)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 2
+    lane: gpt-6.2-sol (FAIL)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -17,9 +23,9 @@ verified-by:
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 the hub record owns the base; `base_branch` beside `default_branch` | this run | `viewer/app/threads.js:210` (`resolveThreadBases`), `:232` (`saveBaseChoice`), `viewer/app/sessions.js:491` (`adoptLeadReceipt`) | `viewer/test/app-new-thread.test.js:328`, `:366` |
+| S1 the hub record owns the base; `base_branch` beside `default_branch` | this run | `viewer/app/threads.js:210` (`resolveThreadBases`), `:232` (`saveBaseChoice`), `viewer/app/sessions.js:492` (`adoptLeadReceipt`) | `viewer/test/app-new-thread.test.js:328`, `:366` |
 | S1 one resolver: pick, else setting, else none; the fallback table | this run | `viewer/app/threads.js:97` (`baseDefaults`), `:210` | `viewer/test/app-new-thread.test.js:346`, `:396`, `:524` |
-| S1 fixed at the first start; later starts send the recorded base; `repository_default` | this run | `viewer/app/sessions.js:491-516`, `machine/service.js:303` (`sentBase`), `machine/lib/multi-repo.js:39` | `viewer/test/app-new-thread.test.js:366`, `machine/test/char-service-branches.test.js:354`, `machine/test/multi-repo-workspace.test.js:410` |
+| S1 fixed at the first start; later starts send the recorded base; `repository_default` | this run | `viewer/app/sessions.js:492-516`, `machine/service.js:303` (`sentBase`), `machine/lib/multi-repo.js:39` | `viewer/test/app-new-thread.test.js:366`, `machine/test/char-service-branches.test.js:354`, `machine/test/multi-repo-workspace.test.js:410` |
 | S1 checkouts cut from the freshly fetched base, reported on every return path | this run | `machine/service.js:1774`, `:1885`, `:1957` | `machine/test/char-service-branches.test.js:333`, `:354`, `machine/test/multi-repo-workspace.test.js:410` |
 | S1 finished rounds keep their base; copied bases ignored in follow-ups | this run | `viewer/app/rounds.js:68-76`, `viewer/app/threads.js:210-230` | `viewer/test/app-round-start.test.js:1748`, `viewer/test/app-new-thread.test.js:510`, `:524` |
 | S1 new rounds start from the thread's base or another one (`--base`, `wheelchair_round`, saved scope) | this run | `machine/lib/thread-round.js:118-140`, `viewer/app/round-start.js:110-126`, `viewer/app/follow-through-consent.js:88` | `viewer/test/app-round-start.test.js:1523`, `:1553`, `:1606`, `:1665`, `:1697`, `:1715`, `:1736` |
@@ -27,8 +33,8 @@ verified-by:
 | S1 handoff carries a chosen base under a new version only | this run | `viewer/app/handoff.js:161`, `:22-28` | `viewer/test/app-handoff.test.js:1374`, `:1387`, `viewer/test/app-handoff-import.test.js:610`, `:626` |
 | S1 restart, account switch, live restart and native agents compare repositories without the base | this run | `machine/lib/native/selection.js`, `documents.js`, `edit.js` (`sameRepositories`), `viewer/app/live-restart.js`, `viewer/app/lead-recovery.js` | `machine/test/native-runner.test.js`, `machine/test/native-providers.test.js`, `viewer/test/app-live-restart.test.js` |
 | S2 project setting | this run | `viewer/app/settings.js:84`, `:447`, `viewer/app/routes.js:676`, `viewer/pages/projects.js:894-949` | `viewer/test/app-settings.test.js`, `viewer/test/app-repo-law.spec.js` |
-| S3 listing branches | this run | `machine/lib/branches.js:19`, `viewer/app/routes.js:241`, `viewer/pages/branch-picker.js:169`, `:312` | `machine/test/projects-setup.test.js:537`, `:640`, `viewer/test/app-settings.test.js:1256`, `viewer/test/app-new-thread.spec.js` |
-| S4 creating a branch | this run | `machine/lib/branches.js:45`, `viewer/pages/branch-picker.js:247-307` | `machine/test/projects-setup.test.js:581`, `viewer/test/app-new-thread.spec.js` |
+| S3 listing branches | this run | `machine/lib/branches.js:19`, `viewer/app/routes.js:241`, `viewer/pages/branch-picker.js:169`, `:315` | `machine/test/projects-setup.test.js:563`, `:633`, `viewer/test/app-settings.test.js:1256`, `viewer/test/app-new-thread.spec.js` |
+| S4 creating a branch | this run | `machine/lib/branches.js:45`, `viewer/pages/branch-picker.js:250-310` | `machine/test/projects-setup.test.js:589`, `viewer/test/app-new-thread.spec.js` |
 | S5 a start on a missing or unreachable branch; retry with another; message kept | this run | `machine/lib/branches.js:27-43`, `machine/service.js:1953-1959`, `viewer/app/threads.js:148-207`, `viewer/app/routes.js:1822`, `viewer/pages/thread.js:2540-2580` | `machine/test/char-service-branches.test.js:343`, `machine/test/multi-repo-workspace.test.js:428`, `viewer/test/app-new-thread.test.js:435`, `:533`, `:616`, `viewer/test/app-new-stub.test.js:434`, `viewer/test/app-thread-header-menu.spec.js` |
 | S5 503 when a base is set and the machine's status cannot be read | this run | `viewer/app/sessions.js` (`startSession`) | `viewer/test/app-new-thread.test.js:383` |
 | S5 rounds refuse a missing base or an out-of-date machine before moving | this run | `machine/lib/thread-round.js:118-134`, `viewer/app/round-start.js:90` | `viewer/test/app-round-start.test.js:1534` |
@@ -54,7 +60,8 @@ verified-by:
 ## Deviations from plan
 
 - On phones the header shows "on <branch>" before the project name; the mockup shows it after. The
-  line's end is cut off on a phone, so with the mockup's order the branch disappeared. The lead has asked Collin.
+  line's end is cut off on a phone, so with the mockup's order the branch disappeared. Collin chose "Branch first on phones"
+  (source: user, card 17141d9c-fc12-6896-fca6-35a9f575015f). Desktop follows the mockup.
 - The failed-start card and the saved idea form have no mockup; they use the shared picker.
 - Task splits, retries and every choice a worker made are in PLAN.md's Log.
 
@@ -116,3 +123,39 @@ After the fixes:
 [cache] test-support: 3 passed, 0 failed, 7 cached
 app-new-thread, app-repo-law and app-edit-stub specs in Chromium: 62 passed
 ```
+
+### Remediation 2
+
+Attempt 2 checked `c70594390`. GPT: FAIL. Claude: BLOCKED, not a pass: its sandbox had only the pinned commit,
+without git history, `viewer/node_modules` or a browser. `REMEDIATION-2.md` has the gaps, the two rare paths and
+what was judged not a gap.
+
+| Gap | Fixed at | Test |
+|-----|----------|------|
+| create-tags | `machine/lib/branches.js` (`create`) | `machine/test/projects-setup.test.js` "create branches from default and selected source" |
+| picker-alignment | `viewer/pages/branch-picker.js` (`renderList`) | `viewer/test/app-new-thread.spec.js` (one mark, names start where it does) |
+| settings-footer | `viewer/pages/branch-picker.css` (`.base-branch-default`) | `viewer/test/app-repo-law.spec.js` (hides with the form, returns after Cancel) |
+| test-repositories | `machine/test/base-switch.test.js` (`template`), `machine/test/projects-setup.test.js` (`branchRepository`), `viewer/test/helpers/real-machine.js` (`buildTemplate`) | the same files |
+
+The repositories are copied from a template built once per process. Each test still has its own copy, because
+these tests push, break and move their remotes. The hub's switch tests keep a real machine and hub each: the
+resettable harness (`allowReset`) drives a fake machine, and these tests stop the server, move its remote away
+and reopen its state.
+
+After the fixes:
+
+```
+app-new-thread, app-repo-law, app-thread-header-menu and app-edit-stub specs in Chromium: 160 passed
+base-switch and projects-setup (machine): 52 passed
+app-planning-remote-single and app-base-switch (viewer): 46 passed
+[cache] viewer-node: 17 passed, 0 failed, 197 cached
+[cache] machine: 4 passed, 0 failed, 135 cached
+[cache] test-support: 2 passed, 0 failed, 8 cached
+```
+
+### How attempt 3 is split
+
+The GPT verifier checks everything: the whole Spec, every Validation command, Check Once Built, the 11 screens,
+the diff and repo law. The Claude verifier is an extra check of the hub, the machine service, switching and C1
+to C4 as far as its sandbox can run them. So the browser specs, the screens, the diff and repo law are checked
+by one verifier.
