@@ -111,7 +111,7 @@ const privateSecretFields = {
   replaces_exposed_key: (value) => value === undefined || typeof value === 'boolean',
 };
 
-const consentActions = ['plan', 'fix', 'follow-up', 'none'];
+const consentActions = ['plan', 'fix', 'follow-up', 'round', 'none'];
 const REVIEW_LABELS = { split: 'Split it off', replacement: 'Open a replacement thread', proposal: 'Open a follow-up' };
 const optionalText = (value) => value === undefined || text(value);
 const decision = (value) => value === undefined || (object(value)
@@ -279,7 +279,7 @@ const fields = {
     reply: optionalText,
     card: optionalText,
     agent: optionalText,
-    action: (value) => value === undefined || ['plan', 'fix', 'follow-up'].includes(value),
+    action: (value) => value === undefined || ['plan', 'fix', 'follow-up', 'round'].includes(value),
     consent: (value) => value === undefined || consentActions.includes(value),
     head: (value) => value === undefined || (typeof value === 'string' && /^[0-9a-f]{40}$/.test(value)),
   },
