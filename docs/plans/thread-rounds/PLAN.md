@@ -375,7 +375,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Round boundary module, shared fixture and inventory of current-state readers | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker | `app-rounds.test.js` | in_progress |
-| T2 | Machine side of a round start: checkout move, journal, plan release, fences, native tool (C2 machine half) (tricky) | machine/ | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-2 | S3 machine and S4 command | in_progress |
+| T2 | Machine side of a round start: checkout move, journal, plan release and fences (tricky) | machine/lib/thread-round.js, thread-branch.js, native/documents.js (release), service.js and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-5 | thread-round and thread-branch tests | in_progress |
 | T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard | | S1, S2, S8 command | pending |
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard | | S2 approvals command | pending |
 | T5 | Round-scoped handoff, documents, mockups and comparison builds | handoff*, peers, documents, views, remote-plan, gallery*, comparison-* and their tests | Standard | | S7, S9 command; mockup and comparison tests | pending |
@@ -387,8 +387,10 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | in_progress |
 | T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Standard | | S3 and S5 command | pending |
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
+| T14 | A running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/, service.js, native tests | Standard | | native-runner and thread-round tests | pending |
 
 ## Log
 
 - 2026-12-24: plan review clean at round 3. Diagram added and approved for the approval card.
 - 2026-12-24: build started. Decomposed into T1 to T13. Order: T1, T2, T11; then T3 to T6 on the fixture; T7; T8 with T9; T10; T12; T13. C1 and C3 go to T12, C2 to T2 (machine half) and T12, C4 to T8.
+- 2026-12-24: T2 first attempt (worker-2) came back blocked with no changes and no named error. Brief rewritten and split: the native lead part is now T14, after T2. Effort raised one level, medium to high. worker-4 was started at xhigh by mistake and stopped before it changed anything; worker-5 replaced it.
