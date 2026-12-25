@@ -313,11 +313,17 @@ function transfer(thread, name) {
 
 // Informational only: it authorizes nothing.
 function restartContext(thread) {
-  const brief = (record) => ({
+  const brief = (record) => {
+    const started = thread.round?.decision === record.id;
+    const scope = record.round || (record.card_id && require('./follow-through-consent.js').entryFor(thread, record.card_id)?.offer.round);
+    const { proof, ...safeScope } = scope || {};
+    return ({
     id: record.id, kind: record.kind, request: record.text,
     ...(record.card_id ? { card: record.card_id } : {}), ...(record.choice !== undefined ? { choice: record.choice } : {}),
     ...(record.answer_unverified || record.claim ? { answer_unverified: true } : {}),
+    ...(started ? { round: { n: thread.round.n, title: thread.round.title, work: thread.round.work, started: true } } : scope ? { round: { ...safeScope, started: false } } : {}),
   });
+  };
   return {
     unfinished: records(thread).filter(open).map((record) => ({ ...brief(record), waits: record.waits, automatic_attempts_left: record.budget })),
     history: records(thread).filter((record) => record.state === 'settled').slice(-10).map((record) => ({ ...brief(record), outcome: record.outcome })),
