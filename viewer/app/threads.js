@@ -1,4 +1,6 @@
 'use strict';
+const { savedBranch, branchField } = require('./branch-name.js');
+const { matches } = require('../../machine/lib/thread-branch.js');
 
 const COMMAND_STARTING_CUTOFF_MS = 11 * 60 * 1000;
 
@@ -683,7 +685,7 @@ async function restartLead(hub, id, by, options = {}) {
   if (inheritedPermissionHolds.length) await hub.save(thread);
   if (thread.checkout_sha && thread.worktree) {
     try {
-      const inspected = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.checkout_sha, slug: thread.slug, worktree: thread.worktree });
+      const inspected = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: savedBranch(thread), head: thread.checkout_sha, slug: thread.slug, worktree: thread.worktree });
       if (inspected.worktree_exists === false) { thread.worktree = null; await hub.save(thread); }
     } catch {}
   }
@@ -736,7 +738,7 @@ async function restartLead(hub, id, by, options = {}) {
   const queuedPreview = mergeQueuesByHead(endedLeadsPreview.map((session) => endedLeadQueueItems(thread, session)));
   const context = buildRestartContext(thread, by, queuedPreview);
   // The thread keeps its worktree across leads; asking for a new one would fail on the
-  // existing wc/<thread-id> branch.
+  // existing saved branch.
   const lead = await startSession(hub, thread, {
     role: 'lead', cli: thread.cli, ...restartAntigravityInput, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
     ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
@@ -957,7 +959,7 @@ async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cance
 
 async function archivedMulti(hub, thread, file, error) {
   const primary = multi.primaryRepo(thread);
-  try { const result = await hub.call(thread.machine, '/v1/plan-files', 'POST', { thread_id: thread.id, project: primary.path, default_branch: primary.default_branch || 'main', slug: thread.slug, action: 'read', file }); return result.content; }
+  try { const result = await hub.call(thread.machine, '/v1/plan-files', 'POST', { thread_id: thread.id, ...branchField(thread), project: primary.path, default_branch: primary.default_branch || 'main', slug: thread.slug, action: 'read', file }); return result.content; }
   catch { throw appError(404, error); }
 }
 
@@ -1571,10 +1573,14 @@ async function pollMerged(hub) {
       const member = hub.pollingThread ? await hub.pollingThread(i.thread).catch(() => null) : await hub.thread(i.thread).catch(() => null);
       if (!packages.ownedHere(member)) unmerged.push(i);
     }
-    for (const item of unmerged) {
-      try {
-        const result = await execFileAsync('gh', ['pr', 'list', '--repo', repository, '--head', `wc/${item.thread}`, '--state', 'merged', '--json', 'url'], { timeout: 15000 });
-        const url = JSON.parse(result.stdout)[0]?.url;
+    if (!unmerged.length) continue;
+    try {
+      const date = (coordinator.package.created_at || coordinator.created_at).slice(0, 10);
+      const result = await execFileAsync('gh', ['pr', 'list', '--repo', repository, '--state', 'merged', '--search', `merged:>=${date}`, '--limit', '1000', '--json', 'url,headRefName'], { timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
+      const rows = JSON.parse(result.stdout);
+      for (const item of unmerged) {
+        try {
+        const url = rows.find(row => matches(row.headRefName, item.thread))?.url;
         if (!url) continue;
         await hub.withThread(coordinator.id, async () => {
           const current = await hub.thread(coordinator.id);
@@ -1586,8 +1592,9 @@ async function pollMerged(hub) {
           await packages.notify(hub, current, `${currentItem.title} merged`);
           await packages.recompute(hub, current);
         });
-      } catch { /* Retry unavailable GitHub or changed records on the next sweep. */ }
-    }
+        } catch { /* Retry changed records on the next sweep. */ }
+      }
+    } catch { /* Retry unavailable GitHub or changed records on the next sweep. */ }
   }
 }
 

@@ -1,4 +1,5 @@
 'use strict';
+const { savedBranch } = require('./branch-name.js');
 
 const crypto = require('node:crypto');
 const { appError } = require('./state.js');
@@ -654,7 +655,7 @@ async function dispatch(hub, input) {
       const blocked = item.needs.filter(id => states.find(i => i.item_id === id)?.state !== 'merged');
       if (blocked.length) throw appError(422, `waiting on: ${blocked.join(', ')}`);
       // Provisional stubs can predate edits to this roadmap item. Prepare from the confirmed revision.
-      const summary = `Package: ${coordinator.title || coordinator.id}\nPart: ${item.title}\n${item.scope}\nCoordinator: ${input.calling_session}\nRoadmap:\n${states.map((i, n) => `${n + 1}. ${i.title}: ${i.scope} (${i.state})`).join('\n')}\nBuilds on: ${item.needs.map(id => { const need = pkg.items.find(i => i.id === id); return `${need.title} (${need.thread})`; }).join(', ') || 'none'}${coordinator.slug ? `\nNotes: git show wc/${coordinator.id}:docs/plans/${coordinator.slug}/` : ''}`;
+      const summary = `Package: ${coordinator.title || coordinator.id}\nPart: ${item.title}\n${item.scope}\nCoordinator: ${input.calling_session}\nRoadmap:\n${states.map((i, n) => `${n + 1}. ${i.title}: ${i.scope} (${i.state})`).join('\n')}\nBuilds on: ${item.needs.map(id => { const need = pkg.items.find(i => i.id === id); return `${need.title} (${need.thread})`; }).join(', ') || 'none'}${coordinator.slug ? `\nNotes: git show ${savedBranch(coordinator)}:docs/plans/${coordinator.slug}/` : ''}`;
       const card = { title: item.title, summary, depends_on_parent: false, package_of: coordinator.id, package_item: item.id };
       member = await require('./threads.js').createStub(hub, coordinator, card);
       await hub.updateThread(coordinator.id, (fresh) => {

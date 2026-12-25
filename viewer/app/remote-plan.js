@@ -1,4 +1,5 @@
 'use strict';
+const { branchField } = require('./branch-name.js');
 const { primaryRepo } = require('./multi-repo.js');
 const { appError } = require('./state.js');
 const documents = require('./documents.js');
@@ -13,7 +14,7 @@ async function isRemote(hub, thread) {
 }
 function cached(hub, thread) { return state(hub).files.get(thread.id) || []; }
 async function call(hub, thread, action, extra = {}) {
-  const input = { thread_id: thread.id, project: primaryRepo(thread).path, default_branch: primaryRepo(thread).default_branch || 'main', action, ...extra };
+  const input = { thread_id: thread.id, ...branchField(thread), project: primaryRepo(thread).path, default_branch: primaryRepo(thread).default_branch || 'main', action, ...extra };
   let timer;
   try { return await Promise.race([hub.client.call(thread.machine, '/v1/plan-files', 'POST', input, 10000), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('machine timeout')), 10000); })]); }
   finally { clearTimeout(timer); }
@@ -24,7 +25,7 @@ async function read(hub, thread, file) {
 }
 function refresh(hub, snapshot) {
   if (snapshot.target_pr) return;
-  snapshot = { id: snapshot.id, machine: snapshot.machine, project: snapshot.project, slug: snapshot.slug, default_branch: snapshot.default_branch, target_pr: snapshot.target_pr, multi_repo: snapshot.multi_repo };
+  snapshot = { id: snapshot.id, branch: snapshot.branch, machine: snapshot.machine, project: snapshot.project, slug: snapshot.slug, default_branch: snapshot.default_branch, target_pr: snapshot.target_pr, multi_repo: snapshot.multi_repo };
   const repo = primaryRepo(snapshot);
   const expectedPath = repo.path, expectedBranch = repo.default_branch || 'main';
   const s = state(hub), now = Date.now();
@@ -37,7 +38,7 @@ function refresh(hub, snapshot) {
     if (!documents.validSlug(slug)) return;
     const result = await call(hub, snapshot, 'list', { slug });
     await hub.withThread(snapshot.id, async () => {
-      const matches = current => !current.target_pr && current.machine === snapshot.machine && current.project === snapshot.project && current.slug === snapshot.slug && current.default_branch === snapshot.default_branch && primaryRepo(current).path === expectedPath && (primaryRepo(current).default_branch || 'main') === expectedBranch;
+      const matches = current => !current.target_pr && current.branch === snapshot.branch && current.machine === snapshot.machine && current.project === snapshot.project && current.slug === snapshot.slug && current.default_branch === snapshot.default_branch && primaryRepo(current).path === expectedPath && (primaryRepo(current).default_branch || 'main') === expectedBranch;
       const current = await hub.pollingThread(snapshot.id);
       if (!matches(current)) return;
       const changed = !current.slug || (result.status != null && current.last_status !== result.status);

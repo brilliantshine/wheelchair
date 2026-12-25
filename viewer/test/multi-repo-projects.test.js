@@ -600,3 +600,23 @@ test('partial outage preserves a wrong merged head without contaminating a repla
     assert.equal(saved._completion_evidence[`done:${replacement.id}`].merged, false);
   } finally { f.restore(); }
 });
+
+
+test('lead start adopts a matching receipt branch and rejects absent or foreign branches', async t => {
+  const helpers = require('./helpers/app'); const c = await helpers.setup(); t.after(() => helpers.close(c));
+  const hub = new Hub({ stateDir: await makeTemp('branch-receipt-') }); await hub.state.init();
+  await fs.copyFile(path.join(c.state, 'machines.json'), path.join(hub.stateDir, 'machines.json'));
+  const originalCall = hub.call.bind(hub);
+  let receipt;
+  hub.call = async (machineName, route, method, body, ...rest) => {
+    if (route !== '/v1/sessions' || method !== 'POST') return originalCall(machineName, route, method, body, ...rest);
+    return { name: body.name, status: 'ready', worktree: '/tmp/receipt', default_branch: 'main', ...receipt };
+  };
+  for (const branch of ['named', 'missing', 'foreign']) {
+    const current = threads.emptyThread({ project: '/tmp/project', machine: 'hub' });
+    receipt = branch === 'named' ? { branch: `wc/readable/${current.id}` } : branch === 'foreign' ? { branch: 'wc/readable/ffffffffffff' } : {};
+    await hub.save(current);
+    await require('../app/sessions').startSession(hub, current, { role: 'lead', brief: '', tier: 'top' });
+    assert.equal((await hub.thread(current.id)).branch, branch === 'named' ? receipt.branch : `wc/${current.id}`);
+  }
+});

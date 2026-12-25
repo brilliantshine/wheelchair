@@ -38,6 +38,12 @@ test('try routes forward recorded identity, preserve fields, allow archive and e
   r = await api(c, `/threads/${id}/try`, { method: 'POST', body: { action: 'forget', version: 'v1', kept: 'refs/kept', project: '/evil', machine: 'hub', thread_id: other } });
   assert.equal(r.body.status.active_thread_title, 'Other thread');
   assert.deepEqual(calls.at(-1).body, { action: 'forget', thread_id: id, project: '/tmp/project', version: 'v1', kept: 'refs/kept' });
+  await hub.save({ ...saved, branch: `wc/readable/${id}` });
+  await api(c, `/threads/${id}/try`);
+  assert.equal(calls.at(-1).body.branch, `wc/readable/${id}`);
+  await api(c, `/threads/${id}/try`, { method: 'POST', body: { action: 'try' } });
+  assert.equal(calls.at(-1).body.branch, `wc/readable/${id}`);
+  await hub.save(saved);
   active = 'cccccccccccc';
   r = await api(c, `/threads/${id}/try`, { method: 'POST', body: { action: 'try' } });
   assert.equal(r.body.status.active_thread_title, null);

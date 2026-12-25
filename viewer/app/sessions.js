@@ -1,4 +1,5 @@
 'use strict';
+const { matches, idOnly } = require('../../machine/lib/thread-branch.js');
 
 // Spec "Agents start and stop sessions", "Prompts mid-run", and Edge cases.
 const crypto = require('node:crypto');
@@ -491,13 +492,13 @@ const UNANSWERED = 'the machine did not answer the start; run the same command a
 function adoptLeadReceipt(thread, role, started) {
   if (thread.project_lead === true) return;
   if (!isMultiRepoThread(thread)) {
-    if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) thread.branch = `wc/${thread.id}`; }
+    if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) thread.branch = (matches(started.branch, thread.id) ? started.branch : idOnly(thread.id)); }
     if (started.default_branch) thread.default_branch = started.default_branch;
     return;
   }
   if (role !== 'lead' || thread.worktree || !started.worktree) return;
   thread.worktree = started.worktree;
-  if (!special(thread)) thread.branch = `wc/${thread.id}`;
+  if (!special(thread)) thread.branch = (matches(started.branch, thread.id) ? started.branch : idOnly(thread.id));
   if (isMultiRepoThread(thread)) {
     thread.primary_worktree = started.primary_worktree;
     for (const repo of thread.multi_repo.repos) {
