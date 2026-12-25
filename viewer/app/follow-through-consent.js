@@ -83,6 +83,24 @@ function assertWorkflowConsent(thread, record, action) {
   }
 }
 
+function roundDecision(thread, session, input) {
+  const record = claim(thread, session, input.record, input.proof);
+  const earlier = (thread.rounds || []).find(round => round.decision === record.id);
+  const repeat = thread._round_start?.id === record.id || thread.round?.decision === record.id || Boolean(earlier);
+  followThrough.assertCurrentReceipt(thread, session.name, record, input.proof);
+  assertWorkflowConsent(thread, record, 'round');
+  const offered = record.card_id && entryFor(thread, record.card_id)?.offer.round;
+  const frozen = offered || record.round;
+  if (!frozen) throw appError(422, 'that decision has no round scope');
+  if (offered?.when === 'after-merge') throw appError(422, 'that round is saved and starts by itself');
+  const source = offered ? 'question' : frozen.source;
+  if (source === 'next_round' && frozen.card !== thread.next_round?.card) throw appError(409, 'that next round was replaced or removed');
+  if (source !== 'merged' && (input.title !== frozen.title || input.work !== frozen.work || (input.list ?? null) !== (frozen.list ?? null))) throw appError(422, 'that decision approved a different round scope');
+  if (source === 'merged' && input.list && !thread.cards?.some(card => card.id === input.list && card.kind === 'deferred' && card.saved === 'open')) throw appError(422, 'that saved list is not open');
+  if (earlier && thread._round_start?.id !== record.id && thread.round?.decision !== record.id) throw appError(409, `that decision already started round ${earlier.n}`);
+  return { record, scope: { title: source === 'merged' ? input.title : frozen.title, work: source === 'merged' ? input.work : frozen.work, summary: frozen.summary, list: source === 'merged' ? input.list : frozen.list, source, card: offered ? record.card_id : frozen.card }, repeat };
+}
+
 function prUrls(thread) {
   const completion = require('./completion-merges.js').canonical(thread);
   const recorded = (completion?.prs || []).map((entry) => entry.pr_url).filter(Boolean);
@@ -725,4 +743,4 @@ const CONSENT_POLICY = [
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };

@@ -966,3 +966,30 @@ test('direct round press survives save and authorizes only a round', () => run([
   assert.deepEqual(consent.consentOf(await f.read(), saved), { card: 'c', action: 'round', via: 'press' });
   assert.throws(() => consent.assertWorkflowConsent(thread, saved, 'fix'), /allows round/);
 }));
+
+test('round decision checks scope, replacement, repeat and receipt', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  const answer = record('answer', { kind: 'card', card_id: 'c', round: { source: 'next_round', card: 'c', title: 'Next', work: 'fix', summary: 'Repair' } });
+  thread.follow_through.push(answer); thread.next_round = { card: 'c' };
+  const input = { record: 'answer', proof: 'proof-answer', title: 'Next', work: 'fix' };
+  assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, false);
+  assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, work: 'plan' }), /different round scope/);
+  thread.next_round.card = 'other'; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /replaced/); thread.next_round.card = 'c';
+  thread._round_start = { id: 'answer' }; assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, true);
+  delete thread._round_start; thread.round = { decision: 'answer' }; assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, true);
+  delete thread.round; thread.rounds = [{ n: 2, decision: 'answer' }]; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /already started round 2/);
+  thread.rounds = []; answer.awaiting_recovery = true; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, proof: 'old' }), /handed over/);
+  assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, false);
+}));
+
+test('round decision refuses a saved question and a changed question scope', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  const scope = { option: 'go', when: 'after-merge', title: 'Next', work: 'plan', summary: 'More', list: 'list' };
+  const source = record('source', { offers: { q: { actions: { go: 'round' }, round: scope, outcome: { via: 'press', action: 'round', option: 'go', scope_digest: consent.scopeDigest(scope), notification: 'notice' } } } });
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' }); thread.follow_through.push(source, answer);
+  const input = { record: 'answer', title: 'Next', work: 'plan', list: 'list' };
+  assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /saved and starts by itself/);
+  scope.when = 'now'; source.offers.q.outcome.scope_digest = consent.scopeDigest(scope);
+  assert.throws(() => consent.roundDecision(thread, thread.sessions[1], { ...input, list: 'other' }), /different round scope/);
+  scope.title = 'Changed'; assert.throws(() => consent.roundDecision(thread, thread.sessions[1], input), /exact scope/);
+}));
