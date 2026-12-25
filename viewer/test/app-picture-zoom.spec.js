@@ -1077,7 +1077,10 @@ test.describe('mockups popup: a bound comparison original that goes 404', () => 
     expect(world.chat.slice(-2).every((c) => c === 304)).toBe(true);
     await expect.poll(() => world.inflight).toBe(0); // no earlier check is still on its way
     const from = world.chat.length; world.status = 404;
+    // The route handler records a poll before it fulfills it. Arm on a poll request sent from here on (a response could be an earlier poll's, already counted in `from`), then wait for its response.
+    const polled = page.waitForRequest((r) => isChatPoll(new URL(r.url()), world.made.id)).then((r) => r.response());
     expect(await nextExact(page, world)).toBe(404);
+    await polled;
     expect(world.chat.length).toBeGreaterThan(from); expect(world.chat.slice(from).every((c) => c === 304)).toBe(true);
     await expect(o.locator('.mp-veil')).toBeVisible();
     await expect(o.locator('.spot-text')).toHaveValue('Comparison draft');
