@@ -411,8 +411,7 @@ test('abort with offline_ok works with the remote gone', async () => {
 });
 
 for (const multi of [false, true]) {
-  // Multi-repo needs T15: documents.js still compares members by base. Drop the todo once it is merged.
-  test(`the document tool of a live native lead accepts the moved ${multi ? 'multi' : 'single'}-repo base`, { todo: multi && 'needs T15' }, async () => {
+  test(`the document tool of a live native lead accepts the moved ${multi ? 'multi' : 'single'}-repo base`, async () => {
     const f = fixture(), docs = require('../lib/native/documents');
     const members = [{ alias: 'main', path: f.repo, default_branch: 'dev' }];
     Object.assign(f.lead, { session_instance: 'one', cli: 'agy', transport: 'native', permission_mode: 'bypass', native_project: f.repo, native_plan: '@thread' });

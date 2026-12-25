@@ -10,6 +10,7 @@ agents own neither tmux nor the machine secret.
 | `lib/branches.js` | Lists and creates remote branches and fetches a named base. |
 | `lib/thread-branch.js` | The single owner of thread branch format and identity. |
 | `lib/branch-rename.js` | Checked rename of every member checkout. |
+| `lib/base-switch.js` | Journaled Git half of switching a running thread to another base: replay, conflicts, push, abort and the pending mark. Tests in `test/base-switch.test.js`. |
 | `lib/thread-round.js` | Journaled move of a thread’s checkouts to a new round. |
 | `lib/archive-confirmed.js` | Confirmed Archive: durable fence, drain for legacy handlers and scoped cleanup admitted before the fence, stop and preserve steps (preserve needs durable stop evidence), cumulative receipt, custody manifest, reopen preflight and exact reopen retirement. Tests live in `test/service.test.js`, `sudo.test.js`, `commands.test.js`, `lead-input.test.js`, `planning-sub-lead.test.js` and `multi-repo-workspace.test.js`. |
 | `lib/writer-ledger.js` | Durable ownership of legacy Archive handlers and handoff pushes (`writer-ledger.json`), and the process-table scanner that decides whether a previous run's Git child still writes. |

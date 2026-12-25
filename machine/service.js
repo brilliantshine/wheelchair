@@ -2362,6 +2362,7 @@ class MachineService {
   async start(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
     if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+    if (input.role !== 'lead' && require('./lib/base-switch').preparing(this, input.thread_id)) throw Object.assign(new Error('a base switch is under way'), { status: 409 });
     const comparison = this.comparisonInput(input);
     // Obtain fresh evidence before the synchronous reservation checks. No
     // await between checking for conflicting launches and reserving the name.
@@ -2486,6 +2487,7 @@ class MachineService {
     }
     const reserveStart = () => {
       if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+      if (input.role !== 'lead' && require('./lib/base-switch').preparing(this, input.thread_id)) throw Object.assign(new Error('a base switch is under way'), { status: 409 });
       if (this.startingNames.has(name)) {
         const meta = this.startingMeta.get(name);
         checkComparison(meta);
@@ -7362,6 +7364,7 @@ class MachineService {
   async git(session, input) {
     await this.withThreadLock(session.thread_id, () => {
       if (!['read-document', 'read-worker-report', 'authorize-coordinator-shell'].includes(input.operation) && require('./lib/thread-round').pending(this, session.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+      if (['push', 'pr'].includes(input.operation) && require('./lib/base-switch').pending(this, session.thread_id)) throw Object.assign(new Error('a base switch is pending'), { status: 409 });
       this.threadGitOperations.set(session.thread_id, (this.threadGitOperations.get(session.thread_id) || 0) + 1);
     });
     try { return await this.gitOperation(session, input); }
@@ -8491,7 +8494,8 @@ class MachineService {
         if (typeof input.project !== 'string' || !path.isAbsolute(input.project)) die('invalid project');
         return send(response, 200, url.pathname === '/v1/branches' ? await branches.list(input.project) : await this.inRepoQueue(path.resolve(input.project), () => branches.create(input.project, input)));
       }
-      if (request.method === 'POST' && url.pathname === '/v1/thread-round') { await this.authorize(request, 'hub'); return send(response, 200, await require('./lib/thread-round').startRound(this, await bodyOf(request), { command, commandAsync })); }
+      if (request.method === 'POST' && url.pathname === '/v1/thread-round') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await require('./lib/base-switch').guardRound(this, input, () => require('./lib/thread-round').startRound(this, input, { command, commandAsync }))); }
+      if (request.method === 'POST' && url.pathname === '/v1/base-switch') { await this.authorize(request, 'hub'); return send(response, 200, await require('./lib/base-switch').run(this, await bodyOf(request), { commandAsync, gitIdentityArgs })); }
       if (request.method === 'POST' && url.pathname === '/v1/thread-branch') { const arrived = Date.now(); await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await require('./lib/branch-rename').renameThreadBranch(this, input, { command, commandAsync, limitMs: this.branchRenameLimitMs - (Date.now() - arrived) })); }
       if (request.method === 'POST' && url.pathname === '/v1/handoff') {
         await this.authorize(request, 'hub');
