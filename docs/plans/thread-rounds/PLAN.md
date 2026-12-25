@@ -375,7 +375,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Round boundary module and shared fixture | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-6 | `app-rounds.test.js` | in_progress |
-| T2 | Machine side of a round start: checkout move, journal, plan release and fences (tricky) | machine/lib/thread-round.js, thread-branch.js, native/documents.js (release), service.js and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-5 | thread-round and thread-branch tests | in_progress |
+| T2 | Round branch names and plan assignment release | machine/lib/thread-branch.js, machine/lib/native/documents.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-5 | thread-branch tests | done |
 | T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard | | S1, S2, S8 command | pending |
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard | | S2 approvals command | pending |
 | T5 | Round-scoped handoff, documents, mockups and comparison builds | handoff*, peers, documents, views, remote-plan, gallery*, comparison-* and their tests | Standard | | S7, S9 command; mockup and comparison tests | pending |
@@ -387,7 +387,8 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | in_progress |
 | T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Standard | | S3 and S5 command | pending |
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
-| T14 | A running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/, service.js, native tests | Standard | | native-runner and thread-round tests | pending |
+| T14 | Machine route and fences; a running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/, service.js, native tests | Standard | | native-runner and thread-round tests | pending |
+| T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | | thread-round tests | pending |
 
 ## Log
 
@@ -396,3 +397,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24: T2 first attempt (worker-2) came back blocked with no changes and no named error. Brief rewritten and split: the native lead part is now T14, after T2. Effort raised one level, medium to high. worker-4 was started at xhigh by mistake and stopped before it changed anything; worker-5 replaced it.
 - 2026-12-24: Lead settled for T1: `forSlug` and `at` return a round record (current round has `ended_at` null), null when unknown or invalid; `at` is only for follow-ups saved without `parent_round`.
 - 2026-12-24: T1 first attempt sent back: module good, fixture kept round 1 values in round 2 and lacked real card shapes. Fresh attempt restores its files, effort medium to high. The reader inventory is now split among T3 to T7, each for its own files.
+- 2026-12-24: T2 accepted for steps 1 and 2 only (band: self, tricky): branch names and plan release. It stopped before the checkout move, which is now T15; the route and fences moved to T14. `release` has no direct test yet: T15 adds it. T15 starts at effort xhigh, after stops at medium and high.
+- 2026-12-24 — Choice: T2, thread-branch.js: a round number that is not a positive integer is rejected.
+- 2026-12-24 — Choice: T2, documents.js: a release is rejected when that round's record has another operation or slug.
