@@ -82,7 +82,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 After a merge, start [a new round from another branch](#can-a-new-round-start-from-another-branch) instead.
 
-Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:222-263`, `machine/lib/base-switch.js:316-350`, `machine/lib/base-switch.js:374-402`, `machine/lib/base-switch.js:472-476`, `machine/service.js:7367`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:224-236`, `viewer/app/base-switch.js:417-435`
+Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:254-295`, `machine/lib/base-switch.js:348-382`, `machine/lib/base-switch.js:406-434`, `machine/lib/base-switch.js:504-508`, `machine/service.js:7367`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:224-236`, `viewer/app/base-switch.js:417-435`
 
 ### Can a new round start from another branch?
 
