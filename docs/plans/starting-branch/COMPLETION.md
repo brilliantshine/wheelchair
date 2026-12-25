@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: gpt-6.2-sol (FAIL)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 3
+    lane: claude opus (FAIL; an extra check without browser specs, screens, diff or repo law)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 3
+    lane: gpt-6.2-sol (FAIL; the complete check)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -42,8 +48,8 @@ verified-by:
 | S6 `--base` on pull requests; another base refused | this run | `machine/service.js:309-322`, `:7428` | `machine/test/multi-repo-workspace.test.js:444`, `machine/test/char-service-branches.test.js` |
 | S6 session list and restart context | this run | `viewer/app/threads.js:551` | `viewer/test/wc-cli.test.js:225`, `:236` |
 | S6 agent rules | this run | `protocol/app/lead.md:12`, `:114-129`; `sub-lead.md`, `verifier.md`, `mapper.md`, `reviewer.md`, `repo-law.md`, `cards-lead.md` | `viewer/test/protocol-rules.test.js` |
-| S7 command, refusals, pending mark, base and pull request (hub half) | this run | `viewer/app/base-switch.js:32`, `:129-155`, `:177`, `:219`, `:272`, `:352`, `:408`, `:429`, `:437`; callers in `round-start.js`, `auto-merge.js`, `sessions.js`, `cards.js`, `handoff.js`, `hub.js`, `archive-confirmed.js`, `wc.js` | `viewer/test/app-base-switch.test.js` (23 tests: real hub, machine and temporary repositories) |
-| S7 Git half | this run | `machine/lib/base-switch.js:156`, `:198`, `:247`, `:298`, `:392`; pending push and pull request refusal `machine/service.js:7367` | `machine/test/base-switch.test.js` |
+| S7 command, refusals, pending mark, base and pull request (hub half) | this run | `viewer/app/base-switch.js:32`, `:129-155`, `:182`, `:224`, `:277`, `:361`, `:417`, `:438`, `:446`; callers in `round-start.js`, `auto-merge.js`, `sessions.js`, `cards.js`, `handoff.js`, `hub.js`, `archive-confirmed.js`, `wc.js` | `viewer/test/app-base-switch.test.js` (27 tests: real hub, machine and temporary repositories) |
+| S7 Git half | this run | `machine/lib/base-switch.js:222`, `:266`, `:316`, `:374`, `:472`; files not plainly committed `:113-132`; pending push and pull request refusal `machine/service.js:7367` | `machine/test/base-switch.test.js` |
 | S8 what a switch means for the work | this run | `protocol/app/lead.md:114-129` | `viewer/test/protocol-rules.test.js`; read by the sub-lead |
 | S9 New thread, Projects settings, header, saved idea form, failed-start card; drawn arrows | this run | `viewer/pages/branch-picker.{js,css}`, `viewer/pages/new.js:383-422`, `viewer/pages/projects.js:894`, `viewer/pages/thread.js:1772`, `:2540`, icons `viewer/pages/branch-picker.js:23` | `viewer/test/app-new-thread.spec.js`, `app-repo-law.spec.js`, `app-edit-stub.spec.js`, `app-thread-header-menu.spec.js`; the 11 mockups compared with real screenshots |
 | Owners: API docs, routers, guide | this run | `viewer/app/API.md`, `machine/API.md`, `viewer/AGENTS.md`, `machine/AGENTS.md`, `docs/guide/` | every guide `Source:` line checked to exist; moved ones remapped from the merge-base |
@@ -53,8 +59,8 @@ verified-by:
 | # | Result | Evidence |
 |---|--------|----------|
 | C1 | pass | `viewer/test/app-new-thread.test.js:533` (browser start and saved idea) and `:616` (several repositories) through the real hub, machine and Git; the page's side in `viewer/test/app-thread-header-menu.spec.js` |
-| C2 | pass | `viewer/test/app-base-switch.test.js:351`. Handoff is asserted in the single-repository test 10 (`:323`), because handoff of a multi-repository thread is refused with or without a switch |
-| C3 | pass | `viewer/test/app-base-switch.test.js:385` |
+| C2 | pass | `viewer/test/app-base-switch.test.js:352`. Handoff is asserted in the single-repository test 10 (`:324`), because handoff of a multi-repository thread is refused with or without a switch |
+| C3 | pass | `viewer/test/app-base-switch.test.js:386` |
 | C4 | pass | `viewer/test/app-round-start.test.js:1565` |
 
 ## Deviations from plan
@@ -153,9 +159,37 @@ app-planning-remote-single and app-base-switch (viewer): 46 passed
 [cache] test-support: 2 passed, 0 failed, 8 cached
 ```
 
-### How attempt 3 is split
+### How attempts 3 and 4 are split
 
 The GPT verifier checks everything: the whole Spec, every Validation command, Check Once Built, the 11 screens,
 the diff and repo law. The Claude verifier is an extra check of the hub, the machine service, switching and C1
 to C4 as far as its sandbox can run them. So the browser specs, the screens, the diff and repo law are checked
 by one verifier.
+
+### Remediation 3
+
+Attempt 3 checked `b5fe5c308`: FAIL from both verifiers, only on switching. `REMEDIATION-3.md` has the gaps, the
+rare path and the one rule the lead asked for. R4 fixed the four gaps, R5 completed the rule and its table.
+
+| Gap | Fixed at | Test |
+|-----|----------|------|
+| continue-stages-everything | `machine/lib/base-switch.js` (`proceed`, `unstageIgnored`) | `machine/test/base-switch.test.js` "table, --continue"; `viewer/test/app-base-switch.test.js` "a file only the old base ignores is never published" |
+| abort-deletes-ignored | `machine/lib/base-switch.js` (`keepingIgnored`, `restore`) | "table, --abort from a conflict", "table, --abort after a clean move", "a change the new base already has" |
+| abort-loses-staged | `machine/lib/base-switch.js` (`snapshot`, `restore`) | the same tables, "an abort with unmerged paths" |
+| merged-branch-deleted | `viewer/app/base-switch.js` (`finish`) | `viewer/test/app-base-switch.test.js` "a merged pull request whose branch was deleted" |
+
+The table: a file that is staged; staged then changed; staged then deleted; untracked; ignored only by the old
+base (alone, in an ignored folder, beside tracked files, staged during the switch); ignored only by the new base
+(tracked by the old tip or not); against `--continue`, `--abort` from a conflict and after a move, and
+`--finish`. It proves two accepted risks closed, so their rows are gone from PLAN.md: a staged new file deleted
+from disk, and a file tracked on the old base and ignored on the new one.
+
+After the fixes:
+
+```
+base-switch and thread-round (machine): 73 passed
+app-base-switch (viewer): 27 passed
+[cache] viewer-node: 110 passed, 0 failed, 104 cached
+[cache] machine: 34 passed, 0 failed, 105 cached
+[cache] test-support: 3 passed, 0 failed, 7 cached
+```
