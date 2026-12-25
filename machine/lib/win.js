@@ -177,6 +177,7 @@ class WinBridge {
       try {
         const result = await reconcile(ctx);
         succeeded = true;
+        if (result.to_windows.length || result.to_linux.length || result.conflicts.length) this.clearMergeReady(ctx);
         await this.publishReady(ctx, 'ready', { copy: ctx.copy.windows });
         return result;
       } finally {
@@ -200,6 +201,11 @@ class WinBridge {
     const task = prior.catch(() => {}).then(operation);
     this.copyLocks.set(key, task);
     try { return await task; } finally { if (this.copyLocks.get(key) === task) this.copyLocks.delete(key); }
+  }
+
+  clearMergeReady(ctx) {
+    const state = readState(this.stateDir, ctx.key);
+    if (state.merge_ready) { delete state.merge_ready; writeState(this.stateDir, ctx.key, state); }
   }
 
   markUnity(ctx) {
@@ -261,6 +267,7 @@ class WinBridge {
         this.markUnity(ctx);
         app = await this.apps.launchEditor(session, { copyKey: ctx.key, projectPath: ctx.copy.windows, cwd: ctx.copy.windows, program, ...(launchOptions || {}) });
         this.markUnity(ctx);
+        this.clearMergeReady(ctx);
         return result('starting', 'Unity editor launched.', { owned: true, pid: app.pid });
       } catch (err) {
         return result('blocked', `${err.message}; resolve the issue and retry.`);
@@ -395,6 +402,110 @@ class WinBridge {
     return null;
   }
 
+  // Caller holds the copy lock. Preparation may explicitly retry a cancelled quit.
+  async quitGate(ctx, { prepare = false, restricted = false, observeOnly = false } = {}) {
+    const blocked = (reason, action) => ({ reason, action });
+    if (this.nativeSharing(ctx)) return blocked('Native ownership is unresolved.', 'Wait for the native owner to stop or resolve its ownership.');
+    try {
+      const found = await unity.discover(this.winEnv, ctx.copy.windows);
+      if (found.ambiguous) return blocked('Multiple Unity editors match this copy.', 'Close the editors by hand and retry.');
+      if (found.batch.length) return blocked('A Unity batch job is using this copy.', 'Wait for the batch job to finish and retry.');
+      let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
+      const editorState = app && await this.apps.reconcileEditor(app, found);
+      if (editorState?.state === 'gone') app = null;
+      if (editorState?.state === 'intent') return blocked('A Unity launch is unresolved.', 'Check Windows and retry.');
+      if (found.editor && !app && restricted) return { ...blocked('An external Unity editor is using this copy.', 'Ask your starter to arrange its closure and retry preparation.'), needsOwner: true };
+      if (found.editor && !app) return blocked('An external Unity editor is using this copy.', quitBlockedReason('blocked: opened outside Wheelchair; close it by hand'));
+      if (app) {
+        if (restricted) return { ...blocked('Unity is open.', 'Ask your starter to close the editor and retry preparation.'), needsOwner: true };
+        if (observeOnly) return blocked('Unity is open.', '');
+        const quit = await this.apps.quitEditor(app, prepare ? 'worker merge preparation' : 'copy retirement', { state: editorState, explicit: prepare });
+        if (quit === 'requested') {
+          if (!await this.apps.waitForExit(app, { timeout: this.retireTimeoutMs })) return blocked('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
+        } else if (quit === 'outstanding') {
+          if (!await this.apps.waitForExit(app, { timeout: 0 })) return blocked('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
+        } else if (quit !== 'gone') return blocked(quitBlockedReason(quit) || `Unity quit returned ${quit}. Check Windows and retry.`, '');
+      }
+      return null;
+    } catch (err) { return blocked(`Could not confirm Unity has exited: ${err.message}.`, 'Check Windows and retry.'); }
+  }
+
+  gitValue(cwd, ...args) {
+    const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(result.stderr.trim() || 'Git check failed');
+    return result.stdout.trim();
+  }
+
+  async prepareMerge(session, ctx) {
+    const ownsCheckout = session.worktree && Object.values(this.service.sessions).some(worker => worker.role === 'worker' && worker.thread_id === session.thread_id && worker.created_worktree && !worker.repos && worker.worktree && path.resolve(worker.worktree) === path.resolve(session.worktree));
+    if (session.role !== 'worker' || session.repos || !ownsCheckout) throw error(403, 'only a worker in its own separate checkout may prepare a merge');
+    if (!this.exists(ctx)) return { state: 'ready' };
+    return this.withCopyLock(ctx.key, async () => {
+      this.clearMergeReady(ctx);
+      const state = readState(this.stateDir, ctx.key);
+      if (!state.unity_used) return { state: 'ready' };
+      const blocked = await this.quitGate(ctx, { prepare: true, restricted: sandboxed(session) });
+      if (blocked) return { state: blocked.needsOwner ? 'needs-owner-close' : 'blocked', reason: `${blocked.reason} ${blocked.action}` };
+      try {
+        const sync = await this.syncLocked(ctx);
+        const status = spawnSync('git', ['status', '--porcelain', '-z'], { cwd: ctx.worktree, encoding: 'utf8' });
+        if (status.status !== 0) throw new Error(status.stderr.trim() || 'Git status failed');
+        const entries = status.stdout.split('\0').filter(Boolean);
+        const paths = [];
+        for (let i = 0; i < entries.length; i++) { paths.push(entries[i].slice(3)); if (/[RC]/.test(entries[i].slice(0, 2)) && entries[i + 1]) paths.push(entries[++i]); }
+        if (paths.length || sync.conflicts.length || sync.unresolved.length) return { state: 'dirty', paths: [...new Set([...paths, ...sync.conflicts.map(item => item.path), ...sync.unresolved])] };
+        const branch = this.gitValue(ctx.worktree, 'branch', '--show-current');
+        if (!branch) throw new Error('Worker branch cannot be determined');
+        const head = this.gitValue(ctx.worktree, 'rev-parse', 'HEAD');
+        const ready = { thread: session.thread_id, copy: ctx.key, branch, head };
+        const latest = readState(this.stateDir, ctx.key); latest.merge_ready = ready; writeState(this.stateDir, ctx.key, latest);
+        return { state: 'ready', ...ready };
+      } catch (err) { return { state: 'blocked', reason: `${err.message}; resolve the issue and retry preparation.` }; }
+    });
+  }
+
+  async withMergeCheck(caller, cwd, args, merge) {
+    if (!this.detected.wsl || caller.repos || args.includes('--abort') || args.includes('--continue')) return merge();
+    const commits = [];
+    for (const arg of args) {
+      if (arg.startsWith('-')) continue;
+      const resolved = spawnSync('git', ['rev-parse', '--verify', `${arg}^{commit}`], { cwd, encoding: 'utf8' });
+      if (resolved.status === 0) commits.push(resolved.stdout.trim());
+    }
+    const candidates = [];
+    for (const worker of Object.values(this.service.sessions)) {
+      if (worker.role !== 'worker' || worker.thread_id !== caller.thread_id || !worker.created_worktree || worker.worktree_removed || !worker.worktree || !fs.existsSync(worker.worktree)) continue;
+      const ctx = await this.context(worker);
+      if (!this.exists(ctx) || !readState(this.stateDir, ctx.key).unity_used) continue;
+      let tip;
+      try { tip = this.gitValue(worker.worktree, 'rev-parse', 'HEAD'); } catch { continue; }
+      const matched = commits.filter(commit => spawnSync('git', ['merge-base', '--is-ancestor', commit, tip], { cwd }).status === 0 && spawnSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd }).status !== 0);
+      if (matched.length) candidates.push({ ctx, worker, matched });
+    }
+    candidates.sort((a, b) => a.ctx.key.localeCompare(b.ctx.key));
+    const check = async index => {
+      if (index === candidates.length) return merge();
+      const { ctx, worker, matched } = candidates[index];
+      return this.withCopyLock(ctx.key, async () => {
+        const refuse = reason => { throw error(409, `${reason} Send this back to the worker to prepare the merge again.`); };
+        let tip, branch;
+        try { tip = this.gitValue(ctx.worktree, 'rev-parse', 'HEAD'); branch = this.gitValue(ctx.worktree, 'branch', '--show-current'); } catch { return refuse('Worker checkout cannot be checked.'); }
+        const ready = readState(this.stateDir, ctx.key).merge_ready;
+        if (!ready || ready.thread !== worker.thread_id || ready.copy !== ctx.key || ready.branch !== branch || ready.head !== tip || matched.some(sha => sha !== tip)) return refuse('Worker merge readiness is missing or stale.');
+        const blocked = await this.quitGate(ctx, { observeOnly: true });
+        if (blocked) return refuse(blocked.reason);
+        let changed;
+        try {
+          const sync = await this.syncLocked(ctx);
+          changed = sync.conflicts.length || sync.unresolved.length || this.gitValue(ctx.worktree, 'status', '--porcelain') || this.gitValue(ctx.worktree, 'rev-parse', 'HEAD') !== tip || !readState(this.stateDir, ctx.key).merge_ready;
+        } catch (err) { return refuse(`Worker copy could not be checked: ${err.message}.`); }
+        if (changed) return refuse('Worker copy changed after preparation.');
+        return check(index + 1);
+      });
+    };
+    return check(0);
+  }
+
   // The caller holds any thread and session locks before entering this gate.
   async retire(session, { kind, destroy }) {
     if (!this.detected.wsl || session.repos || !session.worktree) return { kept: false, value: await destroy() };
@@ -421,27 +532,10 @@ class WinBridge {
           return { kept: true, reason: message };
         };
         const state = readState(this.stateDir, ctx.key);
-        let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
-        const unityCopy = state.unity_used || app || fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'));
+        const unityCopy = state.unity_used || (this.apps.apps || []).some(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running) || fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'));
         if (unityCopy) {
-          if (this.nativeSharing(ctx)) return keep('Native ownership is unresolved.', 'Wait for the native owner to stop or resolve its ownership.');
-          try {
-            const found = await unity.discover(this.winEnv, ctx.copy.windows);
-            if (found.ambiguous) return keep('Multiple Unity editors match this copy.', 'Close the editors by hand and retry.');
-            if (found.batch.length) return keep('A Unity batch job is using this copy.', 'Wait for the batch job to finish.');
-            let editorState = app && await this.apps.reconcileEditor(app, found);
-            if (editorState?.state === 'gone') app = null;
-            if (editorState?.state === 'intent') return keep('A Unity launch is unresolved.', 'Check Windows and retry.');
-            if (found.editor && !app) return keep('An external Unity editor is using this copy.', quitBlockedReason('blocked: opened outside Wheelchair; close it by hand'));
-            if (app) {
-              const quit = await this.apps.quitEditor(app, 'copy retirement', { state: editorState });
-              if (quit === 'requested') {
-                if (!await this.apps.waitForExit(app, { timeout: this.retireTimeoutMs })) return keep('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
-              } else if (quit === 'outstanding') {
-                if (!await this.apps.waitForExit(app, { timeout: 0 })) return keep('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
-              } else if (quit !== 'gone') return keep(quitBlockedReason(quit) || `Unity quit returned ${quit}.`, 'Check Windows and retry.');
-            }
-          } catch (err) { return keep(`Could not confirm Unity has exited: ${err.message}.`, 'Check Windows and retry.'); }
+          const blocked = await this.quitGate(ctx);
+          if (blocked) return keep(blocked.reason, blocked.action);
         }
         if (kind === 'other' || (kind === 'merge' && unityCopy)) {
           if (this.needsFinal(ctx)) {
@@ -658,7 +752,7 @@ class WinBridge {
     const op = body?.op;
     const args = parseWinOp(op, body?.args);
     if (args.env?.some(([key]) => key.toUpperCase() === 'WHEELCHAIR_SESSION_TOKEN')) throw error(400, 'invalid environment variable');
-    if ((op === 'run' || op === 'start' || (op === 'editor' && !args.status)) && sandboxed(session)) throw error(403, SANDBOX);
+    if ((op === 'run' || op === 'start' || (op === 'editor' && !args.status && !args.prepare)) && sandboxed(session)) throw error(403, SANDBOX);
     let target = session;
     if (op === 'editor' && args.worker) {
       target = this.service.sessions[args.worker];
@@ -683,6 +777,7 @@ class WinBridge {
       if (op === 'info') return await this.info(session, ctx);
       if (this.readying.has(ctx.key)) await this.readying.get(ctx.key).catch(() => {});
       this.check(session);
+      if (op === 'editor' && args.prepare) return await this.prepareMerge(session, ctx);
       if (op === 'editor') return await this.editor(target, ctx, args);
       if (op === 'path') return { path: /^[a-z]:[\\/]|^\\\\/i.test(args.path) ? this.winEnv.toLinux(args.path) : this.winEnv.toWindows(args.path) };
       const projectArg = ['run', 'start'].includes(op) ? unity.projectPath(args.argv) : null;

@@ -7325,7 +7325,7 @@ class MachineService {
       result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);
     }
     if (operation === 'fetch') result = run('git', ['fetch', ...args]);
-    if (operation === 'merge') result = run('git', [...gitIdentityArgs(cwd), 'merge', ...args]);
+    if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
     if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
     if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
     if (operation === 'push') result = run('git', ['push', ...args]);
