@@ -124,7 +124,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     const lead = positions.at(-1).session;
     const leadNames = new Set(leads.map(s => s.name));
     const visible = sessions.filter(s => s.role !== 'lead' || positions.some(p => p.session === s));
-    const cards = thread.cards || [];
+    const cards = require('./rounds.js').currentCards(thread);
     const review = {};
     for (const card of cards) {
       if (card.kind === 'progress' && card.stage === 'review' && ['fixing', 'clean'].includes(card.phase)) {
