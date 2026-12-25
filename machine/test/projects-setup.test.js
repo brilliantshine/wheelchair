@@ -553,3 +553,27 @@ test('branch listing reads default and hides wheelchair branches', async () => {
   assert.equal(branches.hiddenPrefix('wc-abc123-w2'), 'wc-abc123-w2');
   assert.equal(branches.hiddenPrefix('ordinary'), null);
 });
+
+test('fetchBase refreshes a branch and distinguishes deletion from offline', async () => {
+  const { execFileSync } = require('node:child_process');
+  const { fetchBase } = require('../lib/branches');
+  const root = await makeTemp('fetch-base-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
+  git('init', '--bare', '--initial-branch=main', remote);
+  git('init', '--initial-branch=main', repo);
+  git('-C', repo, 'config', 'user.email', 'test@example.com');
+  git('-C', repo, 'config', 'user.name', 'Test');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'first');
+  git('-C', repo, 'remote', 'add', 'origin', remote);
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/dev');
+  await fetchBase(repo, 'dev');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'second');
+  const commit = git('-C', repo, 'rev-parse', 'HEAD');
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/dev');
+  assert.deepEqual(await fetchBase(repo, 'dev'), { ok: true, commit });
+  git('-C', repo, 'push', 'origin', ':refs/heads/dev');
+  assert.equal((await fetchBase(repo, 'dev')).code, 'base_missing');
+  git('-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'absent.git'));
+  assert.equal((await fetchBase(repo, 'dev')).code, 'unreachable');
+});
