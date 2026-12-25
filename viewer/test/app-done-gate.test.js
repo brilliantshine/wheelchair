@@ -243,3 +243,21 @@ test('reach admission ignores a finished round request', async () => {
     await assert.rejects(f.hub.acceptCard(payload), /already open/);
   } finally { peers.reachTarget = original; f.restore(); }
 });
+
+test('permit admission ignores a finished round permit', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const response = { state: 'OPEN', isCrossRepository: false, isDraft: false, headRefName: 'other/fix', baseRefName: 'main', number: 1, title: 'Fix', author: { login: 'author' } };
+  const f = await fixture(`printf '%s' '${JSON.stringify(response)}'`);
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', project: '/one', default_branch: 'main', queues: {}, asides: [], archived: false });
+    t.cards.splice(1, 0, { id: 'old-permit', kind: 'permit', answered: false });
+    await f.hub.save(t);
+    f.hub.machines = async () => ({});
+    f.hub.state.resolveMachine = async () => null;
+    f.hub.pollingThreads = async () => [];
+    const request = { thread_id: 'one', session: 'lead', kind: 'permit', pr_url: 'https://github.com/o/r/pull/1', why: 'Fix it' };
+    assert.equal((await f.hub.acceptCard(request)).kind, 'permit');
+    await assert.rejects(f.hub.acceptCard(request), /permit request is already open/);
+  } finally { f.restore(); }
+});
