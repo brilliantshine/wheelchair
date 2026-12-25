@@ -388,7 +388,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | done |
 | T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Standard | | S3 and S5 command | pending |
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
-| T14 | A running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/ and native tests | Standard | wc-d33b7dd4b4fe-worker-19 | native-runner and thread-round tests | in_progress |
+| T14 | A running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/ and native tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-24 | native-runner and thread-round tests | in_progress |
 | T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | done |
 | T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | done |
 | T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-17 | `app-hub.test.js app-done-gate.test.js` | in_progress |
@@ -452,3 +452,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T18, comparison-*.js: an earlier round's helpers cannot publish, recover or replace comparison evidence once a new round has started. (Its report said "none" for choices; I listed 2.)
 - 2026-12-25: T12 also covers a round 1 mockup question left open when round 2 starts: a press, a typed answer and agree-mockups are each refused.
 - 2026-12-25: Two undelivered lead messages to worker-7 leave work for the sub-lead once T14 and T20 merge: `service.gitBusy(threadId)`, called by thread-round.js without a fallback; and the assignment file found by the project in the round request, refused if the lead's record names another project, with tests for older leads that record none.
+- 2026-12-25: T14's first worker (worker-19) stopped with no changes and no named error. The brief now names each edit and its test; effort medium to high. It also refuses writing a finished round's plan again, since a new round needs a new slug.
