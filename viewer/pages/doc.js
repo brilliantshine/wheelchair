@@ -10,6 +10,8 @@
   const owner = params.get('owner') || '';
   const id = legacy ? '' : params.get('thread') || '';
   const file = legacy ? '' : params.get('file') || '';
+  const slug = params.get('slug') || '';
+  const slugQuery = (value) => value ? '&slug=' + encodeURIComponent(value) : '';
 
   const $ = (x) => document.getElementById(x);
   const messageEl = $('message'); const contentEl = $('content');
@@ -18,7 +20,7 @@
   if (backThread) $('back').href = '/wheelchair/app/thread?id=' + encodeURIComponent(backThread);
   const dl = $('doc-download');
   if (id && FILES.includes(file)) {
-    dl.href = API + '/threads/' + encodeURIComponent(id) + '/doc?file=' + encodeURIComponent(file) + '&download=1';
+    dl.href = API + '/threads/' + encodeURIComponent(id) + '/doc?file=' + encodeURIComponent(file) + '&download=1' + slugQuery(slug);
     dl.hidden = false;
   }
   document.title = (file || 'Plan document') + ' · wheelchair';
@@ -50,11 +52,11 @@
     }
     const name = stack.join('/');
     if (!FILES.includes(name)) return null;
-    return { href: docHref(id, name), external: false };
+    return { href: docHref(id, name, slug), external: false };
   }
 
-  function docHref(thread, name) {
-    return '/wheelchair/app/doc?thread=' + encodeURIComponent(thread) + '&file=' + encodeURIComponent(name);
+  function docHref(thread, name, roundSlug) {
+    return '/wheelchair/app/doc?thread=' + encodeURIComponent(thread) + '&file=' + encodeURIComponent(name) + slugQuery(roundSlug);
   }
 
   async function bind() {
@@ -65,7 +67,7 @@
       const result = await res.json();
       if (result.pending === true) return say(unavailable, true);
       if (!result.thread || !FILES.includes(result.file)) return say(unavailable);
-      location.replace(docHref(result.thread, result.file));
+      location.replace(docHref(result.thread, result.file, result.slug));
     } catch { say(unavailable); }
   }
 
@@ -83,10 +85,10 @@
 
     let raw;
     try {
-      if (!thread.slug) {
+      if (!slug && !thread.slug) {
         return thread.plan_discovery_pending === true ? say(unavailable, true) : say(missing);
       }
-      const res = await fetch(API + '/threads/' + encodeURIComponent(id) + '/doc?file=' + encodeURIComponent(file));
+      const res = await fetch(API + '/threads/' + encodeURIComponent(id) + '/doc?file=' + encodeURIComponent(file) + slugQuery(slug));
       if (res.status === 404 || res.status === 403) return say(missing);
       if (!res.ok) return say('Could not load ' + file + ' (status ' + res.status + ').');
       raw = (await res.json()).content;

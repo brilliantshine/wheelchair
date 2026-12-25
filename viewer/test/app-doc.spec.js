@@ -211,3 +211,24 @@ test('standalone Retry opens the remote plan after discovery without reopening c
     release();
   }
 });
+
+
+test('earlier round documents keep their slug through links, downloads and binding', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const repo = await planRepo('first', ['PLAN.md', 'IDEA.md']);
+  git(repo, 'add', '.');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'plan');
+  const round = require('./helpers/finished-round').finishedRound();
+  round.rounds[0].tips.primary = git(repo, 'rev-parse', 'HEAD').toString().trim();
+  await ctx.patch(made.id, t => { t.project = repo; t.worktree = repo; t.slug = null; t.rounds = round.rounds; t.round = round.round; t.cards = round.cards; });
+  await page.goto(`${ctx.server.url}/app/doc?thread=${made.id}&file=PLAN.md&slug=first`);
+  await expect(page.locator('#content h1')).toHaveText('Dark mode plan');
+  await expect(page.locator('#content a', { hasText: 'the map' })).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=MAP.md&slug=first`);
+  const download = page.locator('#doc-download');
+  await expect(download).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/doc?file=PLAN.md&download=1&slug=first`);
+  const response = await page.request.get(new URL(await download.getAttribute('href'), page.url()).href);
+  expect(await response.text()).toContain('Dark mode plan');
+  await page.goto(`${ctx.server.url}/app/doc?owner=${made.id}&path=${encodeURIComponent('docs/plans/first/IDEA.md')}`);
+  await expect(page).toHaveURL(new RegExp(`file=IDEA.md&slug=first$`));
+  await expect(page.locator('#content h1')).toHaveText('The idea');
+});
