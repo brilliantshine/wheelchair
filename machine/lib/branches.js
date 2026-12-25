@@ -64,7 +64,7 @@ async function create(repo, { name, from } = {}) {
     if (actual === source.commit) return { outcome: 'created', name, commit: source.commit };
     if (actual) return refused('exists', `${name} already exists.`);
     const reason = (error.stderr || error.message).trim();
-    if (/permission denied|permission to .+ denied to |403|not authorized|access denied|write access/i.test(reason)) return refused('no_push', "This machine's GitHub account can't push to this repository.");
+    if (/permission denied|permission to .+ denied to |returned error: 403|not authorized|access denied|write access/i.test(reason)) return refused('no_push', "This machine's GitHub account can't push to this repository.");
     return refused('rule', `GitHub's rules don't allow creating ${name}.`, reason);
   }
 }
