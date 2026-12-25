@@ -414,6 +414,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T30 | Remediation 3: the newest round choice wins (D21), which closes the three real gaps from verification attempt 3 (tricky) | viewer/app round-start.js, follow-through-consent.js, follow-through.js, chat.js, routes.js; viewer/pages/thread.js; lead.md, cards-lead.md, docs/guide; their tests | sub-lead | sub-lead | every Spec command | done |
 | T31 | Remediation 4: the eight real gaps from verification attempt 4 (tricky) | viewer/app round-start.js, follow-through-consent.js, thread-work.js, chat.js; viewer/pages/thread.js; their tests | sub-lead | sub-lead | every Spec command | done |
 | T32 | Remediation 5: the three real gaps from verification attempt 5 (tricky) | viewer/app round-start.js, follow-through.js, chat.js, routes.js; their tests | sub-lead | sub-lead | every Spec command | done |
+| T33 | Remediation 6: the three real gaps from verification attempt 6 (tricky) | machine/lib/thread-round.js; viewer/app round-start.js, follow-through-consent.js, cards.js; lead.md; their tests | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -549,3 +550,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T32, round-start.js: a saved round's decision handed to a new lead is made again by the app instead of waiting for the ordinary follow-up, unless that follow-up is already queued. The old decision then starts nothing.
 - 2026-12-25 — Choice: T32, round-start.js: removing or stopping a choice does not bring back an older answer it had replaced. The user can choose again.
 - 2026-12-25 — Choice: T32, round-start.js: between the merge and the delivery the saved round's card reads "The lead gets it next".
+- 2026-12-25: Verification attempt 6 failed with four gaps after merging. One led to no change; the other three are T33 (REMEDIATION-6.md).
+- 2026-12-25 — T33 accepted (written by the sub-lead): every Spec command, the follow-through tests and 274 browser tests pass.
+- 2026-12-25 — Choice: T33, round-start.js: when the pull request closes without merging, the app tells the lead once, and again only if it is reopened and closed. The saved round's card says so until then.
+- 2026-12-25 — Choice: T33, thread.js: the build's progress stays in the chat as well as in the pinned strip, as in every thread, though the building mockups show only the strip.
