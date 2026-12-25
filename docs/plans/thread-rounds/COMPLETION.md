@@ -334,3 +334,31 @@ app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
 app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
 browser: the same five specs                       exit 0  276 passed, 5 skipped (3.1m)
 ```
+
+### Remediation 8
+
+Attempt 8 checked `eab9b3b0b`: the Claude verifier reported PASS and the GPT verifier FAIL with 3 gaps. The list, the causes and the judgment of each are in `REMEDIATION-8.md`; the fix commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `check-newer-merge` | Fixed; "Fix it now on a Check leads to a round when its pull request merged with newer commits", which also holds the refusal while the pull request is open |
+| `divider-firefox` | Fixed; both layout tests run in Chromium and Firefox |
+| `older-save-kept` | No change, recorded choice |
+
+With the old guard put back, the first test fails.
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          exit 0  # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          exit 0  # pass 218  # fail 0
+app-round-start ... wc-cli                         exit 0  # pass 213  # fail 0
+thread-round, thread-branch, native-runner         exit 0  # pass 137  # fail 0
+app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
+app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
+browser: the same five specs                       exit 0  278 passed, 5 skipped (3.1m)
+```
+
+The third line is from a second run: in the first, the new test itself was wrong (212 passed, 1 failed). Only that test changed between them.
