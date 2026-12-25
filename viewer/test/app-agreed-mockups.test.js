@@ -52,3 +52,22 @@ test('finished round mockup reads its frozen primary tip', async () => {
   assert.equal(request.source, 'commit');
   assert.equal(request.commit, t.rounds[0].tips.primary);
 });
+
+test('finished round mockup opens from its frozen commit when the new checkout lacks it', async () => {
+  const { execFileSync } = require('node:child_process');
+  const repo = require('../../test-support/run-dir.js').makeTempSync('round-mockup-');
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim();
+  const t = require('./helpers/finished-round').finishedRound();
+  const dir = path.join(repo, 'docs/plans', t.rounds[0].slug, 'artifacts');
+  const card = t.cards.find(c => c.id === 'mockup');
+  git('init', '-q');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${card.artifact}.html`), 'old round');
+  git('add', '-A'); git('commit', '-qm', 'round 1');
+  t.rounds[0].tips.primary = git('rev-parse', 'HEAD');
+  git('rm', '-qr', 'docs'); git('commit', '-qm', 'gone');
+  t.project = repo; t.worktree = repo; t.machine = 'local'; t.slug = 'second';
+  const hub = { state: { machines: async () => ({}), resolveMachine: async () => 'local' } };
+  const result = await require('../app/mockup-files').resolveMember(hub, t, 'mockup');
+  assert.equal(result.content, 'old round');
+});
