@@ -173,7 +173,7 @@ function available(mode, repos, shell = false) {
     tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and write that answer verbatim as visible text before your next tool call. For waiting, name a card or agent.',
       { id: string, proof: string, outcome: { ...string, enum: ['answered', 'done', 'waiting', 'working', 'stopped'] },
         reply: string, card: string, agent: string, head: string,
-        action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } },
+        action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'round', 'none'] } },
       ['id', 'proof', 'outcome']),
     tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID, caption, and optional reply_to/notes.',
       { result_id: string, caption: string, reply_to: string, notes: { type: 'object' } }, ['result_id', 'caption']),
