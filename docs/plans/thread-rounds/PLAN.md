@@ -390,7 +390,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T14 | Machine route and fences; a running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/, service.js, native tests | Standard | | native-runner and thread-round tests | pending |
 | T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | in_progress |
 | T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | done |
-| T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard | | `app-hub.test.js app-done-gate.test.js` | pending |
+| T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-17 | `app-hub.test.js app-done-gate.test.js` | in_progress |
 | T18 | Round-scoped mockups and comparison builds | gallery*, agreed-mockups, mockup-files, chat-mockups, chat-comparisons, comparison-* and their tests | Standard | wc-d33b7dd4b4fe-worker-15 | mockup and comparison tests | in_progress |
 | T19 | Serve every round's documents and the round labels (S7) | viewer/app/routes.js (documents routes, listThreads), viewer/app/chat.js (publicThread), viewer/app/API.md and their tests | Standard | | `app-documents.test.js app-thread-list.test.js` | pending |
 
