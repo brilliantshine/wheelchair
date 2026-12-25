@@ -87,3 +87,43 @@ test('machine request carries multi-repo identity and 404 is refused', async () 
   const hub = harness(t, body => { assert.deepEqual(body.multi_repo, { id: 'group', primary: 'primary', repos: [{ alias: 'primary', path: '/a' }, { alias: 'other', path: '/b' }] }); throw Object.assign(Error('not found'), { status: 404 }); });
   await open(t, hub); assert.deepEqual(await start.settle(hub, t.id), { outcome: 'refused', reason: 'this machine needs updating' });
 });
+
+test('allowed reads every merged pull request at its current head', async t => {
+  const gate = require('../app/pr-gate.js');
+  let open = false, offline = false;
+  t.mock.method(gate, 'readPrView', async (url, fields) => {
+    assert.equal(fields, 'state,headRefOid');
+    if (offline) throw Error('offline');
+    return { state: open && url.endsWith('/2') ? 'OPEN' : 'MERGED', headRefOid: url.endsWith('/2') ? 'b'.repeat(40) : 'c'.repeat(40) };
+  });
+  const thread = beforeRound2({ multiRepo: true });
+  let result = await start.allowed({}, thread);
+  assert.equal(result.ok, true);
+  assert.equal(result.facts.heads.primary, 'c'.repeat(40));
+  open = true; result = await start.allowed({}, thread); assert.equal(result.ok, false);
+  offline = true; result = await start.allowed({}, thread); assert.match(result.reason, /couldn't reach GitHub/);
+  const imported = beforeRound2({ imported: true });
+  imported.cards = imported.cards.filter(c => c.kind !== 'done'); offline = false; open = false;
+  result = await start.allowed({}, imported); assert.equal(result.ok, true); assert.equal(result.facts.done_card, null);
+});
+
+test('refusal checks active work without changing the thread', () => {
+  const cases = [
+    ['archived', t => { t.archived = true; }],
+    ['handed off', t => { t.handed_off = true; }],
+    ['new round', t => { t._round_start = { id: 'other' }; }],
+    ['branch naming', t => { t.branch_unsure = true; }],
+    ['agent', t => { t.sessions[1].status = 'waiting'; }],
+    ['lead is still starting', t => { t.sessions[0].unanswered_start = {}; }],
+    ['planning assignment', t => { t.sessions[1].planning = { launch: 'reserved' }; t.sessions[1].purpose = 'planning'; }],
+    ['post-verification', t => { t.cards.push({ kind: 'post_verify', state: 'running' }); }],
+    ['command', t => { t.cards.push({ kind: 'sudo', state: 'starting' }); }],
+    ['restart the lead', t => { t.sessions[0].live = false; }],
+  ];
+  for (const [reason, change] of cases) {
+    const thread = beforeRound2(); thread.active_lead = 'lead'; change(thread);
+    const original = structuredClone(thread);
+    assert.match(start.refusal({}, thread), new RegExp(reason), reason);
+    assert.deepEqual(thread, original);
+  }
+});
