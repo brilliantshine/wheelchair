@@ -567,6 +567,15 @@ for (const phone of [false, true]) {
     await input.fill('another thought');
     await page.locator('#head-menu-toggle').click();
     await expect(stop).toHaveText('Stop the lead');
+    // A refusal stays readable in the menu across later polls, and Stop can be tried again.
+    await page.route('**/stop-turn', route => route.fulfill({ status: 409, json: { error: 'This turn is no longer available to stop' } }), { times: 1 });
+    await stop.click();
+    const refusal = page.locator('#head-menu [role=alert]');
+    await expect(refusal).toHaveText('Not stopped: This turn is no longer available to stop');
+    await page.waitForResponse(r => r.url().includes('/chat'));
+    await page.waitForResponse(r => r.url().includes('/chat'));
+    await expect(refusal).toBeVisible();
+    await expect(stop).toBeEnabled();
     const response = page.waitForResponse(r => r.url().endsWith('/stop-turn'));
     await stop.click();
     const result = await response;
@@ -575,6 +584,7 @@ for (const phone of [false, true]) {
     await expect(input).toHaveValue('another thought');
     await expect(stop).toHaveText('Stopping…');
     await expect(stop).toBeDisabled();
+    await expect(refusal).toHaveCount(0);
     // The turn ending takes Stop away without closing the menu.
     await ctx.patch(made.id, thread => { thread.sessions[0].turn_ended = true; delete thread.sessions[0].active_completion_hold; });
     await expect(stop).toHaveCount(0);

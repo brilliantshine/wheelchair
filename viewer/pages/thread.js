@@ -1017,6 +1017,7 @@
   let verifyError = '';
   let menuOpen = false;      // the header's action menu
   let stoppingTurn = '';     // key of the lead turn whose Stop request is on its way
+  let stopError = null;      // {key, text}: why Stop was refused for that turn, shown in the menu
   let headDirty = false;     // a header redraw waiting for the Verification picker to lose focus
   let pointerDownInHead = false;
   let pressedMenuAction = false; // that pointer went down on ⋯, a menu action, or outside the open menu
@@ -1307,9 +1308,9 @@
   // The lead turn Stop can end, for leads that support it.
   function activeTurn() { return leads().find((s) => s.live && s.native_turn)?.native_turn || null; }
   async function stopTurn(key) {
-    stoppingTurn = key; renderHead();
+    stoppingTurn = key; stopError = null; renderHead();
     try { await post(T + '/stop-turn', { turn_key: key }); }
-    catch (error) { setMenuOpen(false); showError(error.message); }
+    catch (error) { stopError = { key, text: 'Not stopped: ' + error.message }; setMenuOpen(true); }
     await poll(true);
     if (stoppingTurn === key) { stoppingTurn = ''; render(); }
   }
@@ -1810,6 +1811,11 @@
       const stop = headControl(button(label, 'danger small', () => stopTurn(turn.key), stopping), 'stop-turn');
       stop.id = 'stop-turn';
       line.appendChild(stop);
+      if (stopError?.key === turn.key) {
+        const error = el('span', 'verify-error', stopError.text);
+        error.setAttribute('role', 'alert');
+        line.appendChild(error);
+      }
     }
     if (!wide && !special(t)) {
       const action = headControl(button('Search this thread', 'small head-search-action', openSearch), 'search-action');
@@ -6387,7 +6393,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], canSendNow() && activeTurn(), stoppingTurn, packageSummariesLoaded, Boolean(data.gallery)]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], canSendNow() && activeTurn(), stoppingTurn, stopError, packageSummariesLoaded, Boolean(data.gallery)]);
   }
 
   let noticeOpening = true;
