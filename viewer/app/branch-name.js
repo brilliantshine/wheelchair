@@ -43,7 +43,12 @@ async function settleLocked(hub, thread, timeout = 10000) {
     reply = { result: 'keep' };
   } finally { clearTimeout(timer); }
   if (reply?.result === 'named' && reply.branch === thread.branch_wanted) {
+    const previous = threadBranch.idOnly(thread.id);
     thread.branch = reply.branch;
+    for (const session of thread.sessions || []) {
+      if (session.branch === previous) session.branch = reply.branch;
+      for (const repo of Object.values(session.repos || {})) if (repo.branch === previous) repo.branch = reply.branch;
+    }
     delete thread.branch_unnamed; delete thread.branch_wanted; delete thread.branch_unsure;
   } else if (reply?.result === 'keep') {
     delete thread.branch_unnamed; delete thread.branch_wanted; delete thread.branch_unsure;
