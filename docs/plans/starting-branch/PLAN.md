@@ -418,7 +418,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | A switch started between Archive settling the last one and its cleanup | Two actors in a window of moments | build |
 | `create-branch` repeated after a lost reply can say the branch already exists | Needs a lost reply; the branch is there and the next command works | build |
 | A restore interrupted by a crash with new files written before the retry; the thread's branch renamed during a pending switch; a second `--finish` with a newer commit after an earlier push landed unread | Each needs two unlikely events together | build |
-| The old base is rebased on GitHub during the thread and the thread is then switched: old-base commits can come along | Needs a rewritten shared branch and a switch; the answer lists the commits moved and `--abort` undoes it | verification-1 |
+| The old base is rebased on GitHub during the thread and the thread is then switched: old-base commits can come along | Needs a rewritten shared branch and a switch; the moved commit's message lists the commits it holds and `--abort` undoes it | verification-1 |
 | A helper started in the seconds a `--finish` is running is not noticed by it | A race of seconds between two commands of the same lead | verification-1 |
 | A follow-up whose parent sat on the repository default, opened after that default changed on GitHub, starts from the new default | Needs a default-branch change between the two threads | verification-1 |
 | After an interrupted push that did land and a collaborator’s push on top of it, an abort goes ahead when GitHub lists the branch but the fetch right after fails; the thread and the pull request go back to the old base while GitHub keeps the moved branch | Needs a lost push reply, someone else’s push and a failed fetch together | verification-2 |
@@ -578,6 +578,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | worker-25 | REMEDIATION-2.md | done |
 | R4 | A switch never publishes, deletes or loses files that are not the thread’s change (remediation 3); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js`, their two test files, `machine/API.md` | Standard, Claude | worker-26 | REMEDIATION-3.md | done |
 | R5 | One rule for files that are not plainly committed in a switch, tested as a table (remediation 3); tricky | as R4 | Standard, Claude | worker-27 | REMEDIATION-3.md | done |
+| R6 | The commit command leaves out files ignored before a switch (remediation 4) | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`, commit), `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | — | REMEDIATION-4.md | pending |
 
 ## Log
 
@@ -676,3 +677,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — R5 accepted (band: self, tricky): script, source and table read by the sub-lead; 73 machine and 27 hub tests pass, then the whole viewer Node, machine and test-support suites. Two accepted risks are proven closed and removed; one row of rarer cases added.
 - 2026-12-25 — Choice: R5: conflict markers are checked before unstaging; a staged file that was ignored before does not count as uncommitted; a folder standing where the old tip has a file is not backed up when ignored.
 - 2026-12-25 — Choice: sub-lead, R5: files left out because they were ignored before the switch have their own list and sentence, so the message never suggests committing a .env.
+- 2026-12-25 — Verification attempt 4 on b0d61c0e7: the Claude verifier's extra check PASS; the GPT verifier's complete check FAIL with two gaps. One goes to R6 (REMEDIATION-4.md); a file staged and then deleted from disk not being committed by `--continue` is judged not a gap.
