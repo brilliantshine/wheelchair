@@ -300,7 +300,7 @@ async function main() {
   dir = path.join(actualRoot, id); fs.mkdirSync(dir);
   const bin = path.join(dir, 'bin'), state = path.join(dir, 'state'), sessions = path.join(dir, 'sessions'); repo = path.join(dir, 'repo');
   fs.mkdirSync(bin); fs.mkdirSync(state); fs.mkdirSync(repo); fs.writeFileSync(sessions, '');
-  fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\ncase "$1" in\n list-sessions) cat '${sessions}' ;;\n capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;\nesac\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\ncase "$1" in\n list-sessions) cat '${sessions}' ;;\n kill-session) sed -i "/^\${3#=}$/d" '${sessions}' ;;\n capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;\nesac\nexit 0\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\ncase "$1" in --version) echo claude-test ;; auth) echo \'{"loggedIn":true}\' ;; esac\n', { mode: 0o755 });
   const secretFile = path.join(dir, 'secret'); fs.writeFileSync(secretFile, secret, { mode: 0o600 });
   command('git', ['init', '-q', repo]); command('git', ['-C', repo, 'config', 'user.name', 'Live Test']); command('git', ['-C', repo, 'config', 'user.email', 'live@example.invalid']);
@@ -327,9 +327,7 @@ async function main() {
     return other;
   }
   async function stopSession(name) {
-    await api(`/v1/sessions/${name}`, undefined, 'DELETE');
-    const live = fs.readFileSync(sessions, 'utf8').split('\n').filter(item => item && item !== name);
-    fs.writeFileSync(sessions, live.join('\n') + '\n');
+    await poll(async () => !(await api(`/v1/sessions/${name}`, undefined, 'DELETE')).pending, 30000, `stop ${name}`);
   }
   const otherWin = (...args) => client('win', args, timeoutMs, secondToken);
   const merging = selected[0] === 'worker-merge';
