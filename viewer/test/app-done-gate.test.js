@@ -181,3 +181,29 @@ test('offer admission ignores a finished round offer', async () => {
     assert.equal(result.kind, 'offer');
   } finally { f.restore(); }
 });
+
+test('build handoff uses approval, result and builder from the current round', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const { buildHandoff } = require('../app/cards.js');
+  const remote = require('../app/remote-plan.js');
+  const original = remote.isRemote;
+  const t = finishedRound({ imported: true });
+  const lead = t.sessions[0];
+  let reached = 0;
+  remote.isRemote = async () => { reached++; return true; };
+  try {
+    const stub = { depends_on_parent: true, commits: [], build_handoff: { approval: 'approval', result: 'result' } };
+    assert.equal(await buildHandoff({}, t, lead, stub), false);
+    assert.equal(reached, 0);
+    const approval = { id: 'a2', kind: 'approval', answered: true, answered_action: 'start-building', _build_approved_at: '2026-01-03T00:00:00Z' };
+    const result = { id: 'r2', kind: 'result', session: 'sub2', task: 'build', outcome: 'done', commit: 'a'.repeat(40), created_at: '2026-01-03T00:02:00Z' };
+    t.cards.push(approval, result);
+    t.sessions.push({ name: 'sub2', role: 'sub-lead', started_by: 'lead', created_at: '2026-01-03T00:01:00Z' });
+    stub.build_handoff = { approval: 'a2', result: 'r2' };
+    assert.equal(await buildHandoff({}, t, lead, stub), false);
+    assert.equal(reached, 1, 'current binding reaches the remote repository check');
+    t.sessions.at(-1).created_at = '2026-01-01T00:01:00Z';
+    assert.equal(await buildHandoff({}, t, lead, stub), false);
+    assert.equal(reached, 1, 'earlier builder is rejected');
+  } finally { remote.isRemote = original; }
+});

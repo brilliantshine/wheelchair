@@ -222,11 +222,11 @@ function doneRowPress(thread, done, text, legacyPress) {
 // missed commits to it and to the approval under which the lead started that build.
 async function buildHandoff(hub, thread, session, stub) {
   const binding = stub.build_handoff;
-  const cards = thread.cards || [];
+  const cards = rounds.currentCards(thread);
   const approval = cards.find(c => c.id === binding.approval && c.kind === 'approval'
     && c.answered === true && c.answered_action === 'start-building' && !c.answered_by && !c.retracted_at && !c.replaced);
   const result = cards.find(c => c.id === binding.result && c.kind === 'result' && c.task === 'build' && c.outcome === 'done');
-  const builder = result && (thread.sessions || []).find(s => s.name === result.session && s.role === 'sub-lead' && s.purpose !== 'planning');
+  const builder = result && rounds.currentSessions(thread).find(s => s.name === result.session && s.role === 'sub-lead' && s.purpose !== 'planning');
   const starter = builder && (thread.sessions || []).find(s => s.name === builder.started_by && s.role === 'lead');
   const approvalTime = card => Date.parse(card._build_approved_at || (thread.sent || []).find(item =>
     item.to === starter?.name && item.source === 'card' && item.text?.endsWith(`[card ${card.id}] start building`))?.at);
@@ -234,7 +234,7 @@ async function buildHandoff(hub, thread, session, stub) {
   const startAt = Date.parse(builder?.created_at), resultAt = Date.parse(result?.created_at || result?.at);
   if (!approval || !result || !builder || !starter || !Number.isFinite(approvedAt) || !Number.isFinite(startAt)
     || !Number.isFinite(resultAt) || approvedAt > startAt || startAt > resultAt || cards.indexOf(approval) >= cards.indexOf(result)
-    || currentDone(thread) || thread.imported?.stage === 'done'
+    || currentDone(thread) || rounds.imported(thread)?.stage === 'done'
     || thread.sessions.findLast(s => s.live && s.role === 'lead') !== session
     || (thread._build_handoffs || []).some(item => item.approval === approval.id || item.result === result.id)) return false;
   // Do not attach an old approval to a build started under a newer accepted one.
@@ -1027,4 +1027,4 @@ async function commandOutcome(hub, body) {
   });
 }
 
-module.exports = { permitConflict, permitContext, REPLAY, currentDone, legacyDoneRowLookup, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
+module.exports = { buildHandoff, permitConflict, permitContext, REPLAY, currentDone, legacyDoneRowLookup, SINGLETONS, addCard, acceptCard, isCommandExpired, applyCommandState, commandOutcome, terminalSafe, validCommandStatus, applySudoState, resolveCard, retractCard, sudoOutcome, validSudoStatus };
