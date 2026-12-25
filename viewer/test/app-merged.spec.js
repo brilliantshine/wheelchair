@@ -298,6 +298,28 @@ test.describe('next round', () => {
     expect((await saved(made.id)).next_round).toBeFalsy();
   });
 
+  test('a box opened before the lead has the saved round keeps its words and still sends', async ({ page }) => {
+    const next = { card: 'next-1', title: 'Search filters', work: 'plan', summary: 'Filters' };
+    const made = await seed(page, (t) => {
+      t.cards.push({ id: 'next-1', kind: 'next_round', title: 'Search filters', work: 'plan', summary: 'Filters', at: '2026-01-02T00:00:00.000Z', created_at: '2026-01-02T00:00:00.000Z', session: null, answered: false, system: true });
+      t.pinned.next_round = t.cards.at(-1); t.next_round = { ...next, waiting: 'a helper is still working' };
+      Object.assign(t.sessions[1], { status: 'ready', live: true });
+    });
+    const card = page.locator('#chat .card-merged');
+    await card.getByRole('button', { name: 'Keep going here' }).click();
+    const box = card.getByPlaceholder('What do you want next?');
+    await box.fill('Fix the typo first');
+    await ctx.patch(made.id, (t) => {
+      delete t.next_round.waiting; t.next_round.record = 'r1';
+      (t.follow_through ||= []).push({ id: 'r1', kind: 'card', card_id: 'next-1', input_id: 'i1', at: new Date().toISOString(), lead: t.sessions[0].name, state: 'confirmed', budget: 1, waits: [], receipts: [], delivered_at: new Date().toISOString(), round: { ...next, source: 'next_round' } });
+    });
+    await slow(card.locator('.next-round-line')).toHaveText('Next round: Search filters is starting');
+    await expect(box).toHaveValue('Fix the typo first');
+    await card.getByRole('button', { name: 'Send' }).click();
+    // The newest choice wins: the saved round waits for the next merge.
+    await slow.poll(async () => (await saved(made.id)).next_round?.held?.why).toBe('passed');
+  });
+
   test('a saved round that was passed over says why and gives the buttons back', { tag: '@firefox' }, async ({ page }) => {
     await seed(page, (t) => {
       t.cards.push({ id: 'next-1', kind: 'next_round', title: 'Search filters', work: 'plan', summary: 'Filters', at: '2026-01-02T00:00:00.000Z', created_at: '2026-01-02T00:00:00.000Z', session: null, answered: false, system: true });
