@@ -505,10 +505,12 @@ class Hub {
     }
     let head, deadline, observations;
     if (payload.kind === 'done') {
-      await this.withThread(payload.thread_id, async () => {
-        const thread = await this.thread(payload.thread_id);
-        await require('./branch-name.js').requireSettled(this, thread);
-      });
+      // Only a thread with a name still to settle waits for its lock before the pull request check.
+      if ((await this.state.thread(payload.thread_id)).branch_wanted) {
+        await this.withThread(payload.thread_id, async () => {
+          await require('./branch-name.js').requireSettled(this, await this.thread(payload.thread_id));
+        });
+      }
       const thread = await this.state.thread(payload.thread_id);
       const session = this.session(thread, payload.session);
       if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
