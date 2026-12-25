@@ -170,7 +170,7 @@ test('the pages learn whether a round may start without asking GitHub or the mac
   busy.sessions[0].live = false;
   assert.deepEqual(start.publicState(hub, busy), { allowed: true, reason: null, restart: 'restart the lead to begin' });
   busy._round_start = { id: 'x' };
-  assert.deepEqual(start.publicState(hub, busy), { allowed: false, reason: 'a new round is starting' });
+  assert.deepEqual(start.publicState(hub, busy), { allowed: false, reason: 'a new round is starting', busy: true });
   assert.equal(start.publicState(hub, finishedRound()).allowed, false);
 });
 
@@ -371,7 +371,7 @@ test('pressing Save it as the next round saves it once and leaves nothing waitin
   assert.equal(saved.follow_through.find(r => r.id === 'request').state, 'settled');
   const answer = await w.deliver(entry => entry.follow?.card_id === question.id);
   assert.equal(answer.state, 'settled'); assert.deepEqual(answer.evidence, { card: next.id });
-  assert.deepEqual(start.nextState(w.hub, await w.read()), { card: next.id, title: 'Search', work: 'plan', list: 'deferred', state: 'waiting', reason: null });
+  assert.deepEqual(start.nextState(w.hub, await w.read()), { card: next.id, title: 'Search', work: 'plan', list: 'deferred', state: 'waiting', reason: null, removable: true });
   await assert.rejects(w.press(question.id, 'picked', 'Keep it'), /already answered/);
 });
 
@@ -473,7 +473,13 @@ test('a saved round waits for a lead, and a closed pull request keeps it', async
   await w.edit(saved => { saved.sessions[0].live = true; });
   start.wake(w.hub, w.id); await Promise.all(w.hub.deliveryJobs);
   assert.equal((await w.decisions()).length, 1);
-  assert.equal(start.nextState(w.hub, await w.read()).state, 'starting');
+  // Starting only once the lead has the decision; Remove works until the start itself is pending.
+  const stands = async () => { const { state, removable } = start.nextState(w.hub, await w.read()); return [state, removable]; };
+  assert.deepEqual(await stands(), ['waiting', true]);
+  await w.deliver(entry => entry.follow?.round);
+  assert.deepEqual(await stands(), ['starting', true]);
+  await w.edit(saved => { saved._round_start = { id: 'x', next: saved.next_round.card }; });
+  assert.deepEqual(await stands(), ['starting', false]);
 
   const closed = await world(t, { pr: 'CLOSED' });
   await closed.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
@@ -537,6 +543,81 @@ test('Start this next plans exactly the saved items and uses the list', async t 
   await w.command(decision);
   assert.equal(card(await w.read(), 'deferred').saved, 'started');
   assert.equal((await w.read()).round.work, 'plan');
+});
+
+test('a pull request merged at another commit than the Done still lets a round start', async t => {
+  const completion = require('../app/completion-merges.js');
+  const w = await world(t, { change: thread => {
+    delete thread._completion_evidence; thread.cards = thread.cards.filter(c => c.kind !== 'merged');
+    completion.record(thread, completion.canonical(thread), [{ pr_url: 'https://github.com/example/repo/pull/1', state: 'MERGED', head: 'c'.repeat(40) }]);
+  } });
+  assert.equal(completion.isMerged(await w.read()), false);
+  assert.equal(start.publicState(w.hub, await w.read()).allowed, true);
+  await w.press('deferred', 'start-saved');
+  await w.command(await w.deliver(entry => entry.follow?.round));
+  assert.equal((await w.read()).round.n, 2);
+});
+
+test('only one round choice can be on its way', async t => {
+  const second = thread => thread.cards.push({ ...structuredClone(thread.cards.find(c => c.id === 'deferred')), id: 'list-2' });
+  for (const [first, ...others] of [
+    [['deferred', 'start-saved'], ['merged', 'next-round', 'Add search'], ['list-2', 'start-saved']],
+    [['merged', 'next-round', 'Add search'], ['deferred', 'start-saved']],
+  ]) {
+    const w = await world(t, { change: second });
+    const question = await w.ask({ when: 'now' });
+    await w.press(...first);
+    const refused = async () => {
+      for (const press of [...others, [question.id, 'picked', 'Keep it']]) await assert.rejects(w.press(...press), /already on its way/);
+      const state = start.publicState(w.hub, await w.read());
+      assert.deepEqual([state.allowed, state.busy], [false, true]);
+      assert.equal(card(await w.read(), 'list-2').saved, 'open');
+    };
+    await refused();
+    const decision = await w.deliver(entry => entry.follow?.round);
+    await refused();
+    await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: decision.id, proof: decision.proof, outcome: 'stopped' });
+    assert.equal(start.publicState(w.hub, await w.read()).allowed, true);
+    assert.equal(card(await w.read(), 'deferred').saved, 'open');
+  }
+});
+
+test('a typed request the lead asks about first can still be answered with a round', async t => {
+  const w = await world(t);
+  await w.press('merged', 'next-round', 'Redesign billing');
+  const typed = await w.deliver(entry => entry.follow?.round);
+  const question = await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'question', fits: 'Next', question: 'Where?', why: 'Unrelated', leaning: 'leave',
+    options: [{ id: 'keep', label: 'Keep it', consequence: 'Same thread' }, { id: 'leave', label: 'Leave it', consequence: 'Nothing' }],
+    consent: { record: typed.id, proof: typed.proof, actions: { keep: 'round', leave: 'none' } },
+    round: { option: 'keep', when: 'now', title: 'Billing', work: 'plan', summary: 'Redesign billing' } });
+  await w.press(question.id, 'picked', 'Keep it');
+  const answer = await w.deliver(entry => entry.follow?.card_id === question.id);
+  await start.start(w.hub, w.id, LEAD, { record: answer.id, proof: answer.proof, title: 'Billing', work: 'plan' });
+  assert.equal((await w.read()).round.title, 'Billing');
+});
+
+test('a question offers a round only when one is allowed', async t => {
+  const open = await world(t, { pr: 'OPEN' });
+  await assert.rejects(open.ask({ when: 'now' }), e => e.status === 422 && /must be merged before a round can start now/.test(e.message));
+  assert.equal((await open.read()).cards.filter(c => c.question === 'Where?').length, 0);
+  await open.ask({ when: 'after-merge' }, 'later');
+  const member = await world(t, { change: thread => { thread.package_of = 'parent'; } });
+  for (const when of ['now', 'after-merge']) await assert.rejects(member.ask({ when }, when), /package member cannot start a new round/);
+});
+
+test('a helper already waiting to start is not launched while a round start is pending', async t => {
+  const { retryWaiting } = require('../app/sessions.js');
+  const w = await world(t, { change: thread => {
+    Object.assign(thread.sessions[1], { live: true, status: 'waiting', pending_start: { role: 'worker' } });
+    thread._round_start = { id: 'x' };
+  } });
+  const lock = t.mock.method(w.hub, 'withThread');
+  await retryWaiting(w.hub);
+  assert.equal(lock.mock.callCount(), 0);
+  await w.edit(saved => { delete saved._round_start; });
+  lock.mock.resetCalls();
+  await retryWaiting(w.hub);
+  assert.ok(lock.mock.callCount() > 0, 'it launches once the start is over');
 });
 
 test('a stopped decision gives the list back; a blocked or second round does not take it', async t => {
@@ -615,7 +696,7 @@ test('chat, Archive and export name the saved round and list, and the raw record
   await w.press('deferred', 'leave-saved');
   assert.match(handoff.exportReason(w.hub, await w.read()), /next round "Next" is saved/);
   const chat = await w.hub.chat(w.id);
-  assert.deepEqual(Object.keys(chat.thread.next_round).sort(), ['card', 'reason', 'state', 'title', 'work']);
+  assert.deepEqual(Object.keys(chat.thread.next_round).sort(), ['card', 'reason', 'removable', 'state', 'title', 'work']);
   assert.equal(chat.thread.round_start.allowed, true);
   const { listThreads } = require('../app/routes.js');
   assert.equal((await listThreads(w.hub)).find(row => row.id === w.id).next_round, undefined);
