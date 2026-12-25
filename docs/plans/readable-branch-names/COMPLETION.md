@@ -92,7 +92,8 @@ Also run on earlier commits of this branch: 849 tests in the chat, polling, rest
 
 ### Full run and later checks
 
-- Full run: not run yet; it follows a passing verification.
+- Full run 1, on `9ca1656d604eed50d61544e2a4092572a5a104cd`: **failed** (see Remediation 2). Four files failed: `viewer/test/app-hub-delivery.test.js` (caused by this build, fixed), and `machine/test/service-live-restart.test.js`, `machine/test/switch-http.test.js` and `viewer/test/app-diagrams-uploads.spec.js`, which passed when run alone.
+- A passing full run: not yet; it follows a passing verification.
 
 Focused checks on later commits: None.
 
@@ -108,3 +109,11 @@ Focused checks on later commits: None.
 Verification 1 (gemini-4-neon, on `eb63f210ddf011b2cbd8580eeedd696d431970eb`) found one gap: the lead switch's plan status request left out the saved named branch, so the machine looked up `wc/<id>` on GitHub. The plan status itself was still right, because it is read from the checkout.
 
 Fixed in `viewer/app/succession.js:171`; tested by `viewer/test/app-lead-succession.test.js:1171`, which fails without the change. No other `status`, `known`, plan-files or Try request leaves the branch out. On `d50c2d689a9f05a81e6cf79eb5fb153b673b8dd1`: the lead switch and live restart suites pass, 182 of 182.
+
+### Remediation 2
+
+Verification 2 (gemini-4-neon, on `9ca1656d604eed50d61544e2a4092572a5a104cd`) passed with no gaps. The full run on that commit then found one: a worker started to replace a dead one was launched on the thread's branch instead of the dead worker's own, because `startSession` replaced every branch value of a non-lead start.
+
+Fixed in `viewer/app/sessions.js:1051` and `:1055`: only a value that is the thread's own branch is refreshed. Tested by `viewer/test/app-hub-delivery.test.js:579` (unchanged) and `viewer/test/branch-name.test.js:328`, which fails without the change. On `32cae43ef2614a89ac45c350e5526fc7f8845565`: hub delivery, branch name, lead switch and live restart suites pass, 282 of 282; `service-live-restart` and `switch-http` pass, 60 of 60.
+
+The other three failures do not go through code this build changed. Under load (12 runs of each machine file per commit), `switch-http.test.js` failed once on the comparison commit `b3540242671b38c65677952500e25091d4c6177c` and once here, each time in a different test from the full run's. That shows the file is unsteady under load; it does not confirm the full run's own failures on the comparison commit. `app-diagrams-uploads.spec.js` passed 3 of 3 alone here.
