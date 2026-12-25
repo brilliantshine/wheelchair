@@ -48,6 +48,7 @@ edit('viewer/app/assistant-actions.js', """        ...(input.verification !== un
 """, """        ...(input.verification !== undefined ? { verification: input.verification } : {}),
         ...choice,
 """)
+edit('viewer/app/assistant-actions.js', 'module.exports = { dispatch, run,', 'module.exports = { baseChoice, dispatch, run,')
 
 edit('viewer/app/project-lead-actions.js', "...(input.verification !== undefined ? { verification: input.verification } : {}) });\n    const url =", "...(input.verification !== undefined ? { verification: input.verification } : {}), ...(await require('./assistant-actions.js').baseChoice(hub, scope.project, input.base)) });\n    const url =")
 
@@ -115,7 +116,8 @@ test('a handoff without a chosen base keeps the earlier version and shape, plain
   const { thread, a, b, version } = galleryFixture();
   const file = buildHandoffFile({ ...thread, default_branch: 'main' }, baseOptions);
   const member = ({ id: card, kind, plan, artifact, title, width, height }) => ({ id: card, kind, plan, artifact, title, format: 'mockup', width, height, at });
-  assert.equal(JSON.stringify({ ...file, exported_at: at }), JSON.stringify({ ...head, thread: { id, title: 'Gallery', slug: 'plan' }, ...rest, gallery: { members: [member(a), member(b)], versions: [version], current: 'A' } }));
+  const shown = ['a', 'b'].map(text => ({ at, who: 'lead', kind: 'artifact', text }));
+  assert.equal(JSON.stringify({ ...file, exported_at: at }), JSON.stringify({ ...head, thread: { id, title: 'Gallery', slug: 'plan' }, ...rest, history: shown, gallery: { members: [member(a), member(b)], versions: [version], current: 'A' } }));
 });
 
 test('a chosen base travels in a new handoff version that only that version may carry', () => {
