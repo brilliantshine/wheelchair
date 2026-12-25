@@ -1048,11 +1048,11 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
       const branch = require('./branch-name.js').savedBranch(thread);
       input = { ...input };
       for (const key of ['branch', 'base', 'verify_ref']) {
-        if (input[key] !== undefined) input[key] = branch;
+        if (matches(input[key], thread.id)) input[key] = branch;
       }
       if (input._waiting?.pending_start) {
         for (const key of ['branch', 'base', 'verify_ref']) {
-          if (input._waiting.pending_start[key] !== undefined) input._waiting.pending_start[key] = branch;
+          if (matches(input._waiting.pending_start[key], thread.id)) input._waiting.pending_start[key] = branch;
         }
       }
     }

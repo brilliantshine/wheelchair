@@ -325,6 +325,17 @@ test('a waiting child is retained on uncertainty and starts with the settled ref
     const started = await dispatch();
     assert.equal(machine.sessions.get(started.name).verify_ref, target);
     assert.equal((await hub.state.thread(id)).branch, target);
+    const current = await hub.thread(id);
+    const workerBranch = `wc-${id}-w1`;
+    const worker = { name: `wc-${id}-worker-wait`, role: 'worker', started_by: made.sessions[0].name, token: 'worker-token', queue: [], live: true, status: 'waiting', ready: false, created_at: new Date().toISOString(), pending_start: { role: 'worker', cli: 'codex', started_by: made.sessions[0].name, branch: workerBranch, base: oldBranch } };
+    current.sessions.push(worker);
+    await hub.save(current);
+    const replacement = await hub.withThread(id, async () => {
+      const fresh = await hub.thread(id), waiting = fresh.sessions.find(s => s.name === worker.name);
+      return startSession(hub, fresh, { ...waiting.pending_start, _waiting: waiting });
+    });
+    assert.equal(machine.sessions.get(replacement.name).branch, workerBranch);
+    assert.equal(machine.sessions.get(replacement.name).base, target);
   } finally { await hub.close(); await machine.stop(); }
 });
 
