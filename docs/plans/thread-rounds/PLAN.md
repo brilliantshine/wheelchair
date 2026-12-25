@@ -387,13 +387,13 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | done |
 | T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Standard | | S3 and S5 command | pending |
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
-| T14 | A running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/ and native tests | Standard | | native-runner and thread-round tests | pending |
+| T14 | A running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/ and native tests | Standard | wc-d33b7dd4b4fe-worker-19 | native-runner and thread-round tests | in_progress |
 | T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | done |
 | T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | done |
 | T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-17 | `app-hub.test.js app-done-gate.test.js` | in_progress |
 | T18 | Round-scoped mockups and comparison builds | gallery*, agreed-mockups, mockup-files, chat-mockups, chat-comparisons, comparison-* and their tests | Standard | wc-d33b7dd4b4fe-worker-15 | mockup and comparison tests | in_progress |
 | T19 | Serve every round's documents and the round labels (S7) | viewer/app/routes.js (documents routes, listThreads), viewer/app/chat.js (publicThread), viewer/app/API.md and their tests | Standard | | `app-documents.test.js app-thread-list.test.js` | pending |
-| T20 | Machine route, fences, running git operations and two outcome fixes (tricky) | machine/service.js, machine/lib/thread-round.js and their tests | Standard (gpt-6.1-terra), effort xhigh | | thread-round, thread-branch and char-service-branches tests | pending |
+| T20 | Machine route, fences, running git operations and two outcome fixes (tricky) | machine/service.js, machine/lib/thread-round.js and their tests | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-18 | thread-round, thread-branch and char-service-branches tests | in_progress |
 
 ## Log
 
