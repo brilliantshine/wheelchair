@@ -91,7 +91,12 @@ References to `thread-round.js` are to that work at `ca05c1655`; reread it befor
 - The hub thread record owns it. `thread.default_branch` and each `multi_repo.repos[].default_branch`
   keep their present meaning, the effective base, and every existing reader stays unchanged. A new
   optional `base_branch` beside each is set only when a branch was chosen or a project setting supplied
-  one. Absent means the repository default, detected as today.
+  one. Absent means the repository default, detected at the first start.
+- The base is fixed at the lead's first start. Later starts send every member's recorded base, chosen or
+  not, the machine reports that value back, and `adoptLeadReceipt` fills an empty base but never changes a
+  recorded one. Only a new round (below) and a switch (S7) change it.
+- The machine also reports the repository's own default as `repository_default`, saved per member, for the
+  header (S9).
 - One function in `viewer/app/threads.js` resolves the choice once, before the lead's first start: the
   branch picked for this thread, else the project setting for that repository path, else none. It saves
   the result. Later setting changes do not touch it. Picking the repository default by name is a choice
@@ -109,10 +114,10 @@ References to `thread-round.js` are to that work at `ca05c1655`; reread it befor
 |---|---|
 | New thread | The picker's choice, else the setting |
 | Saved idea | A branch picked when saving is kept; otherwise the setting when it is opened |
-| Follow-up that depends on its parent | The parent's effective base, read when it is opened |
+| Follow-up that depends on its parent | The parent's effective base, matched by repository path and read when it is opened; the setting for a repository the parent lacks |
 | Independent follow-up | The setting when it is opened |
-| Package part | The coordinator's effective base, read when it is opened |
-| New round of the same thread | The thread's effective base, per member, in place of `service.defaultBranch` in `machine/lib/thread-round.js` |
+| Package part | The coordinator's effective base, matched the same way |
+| New round of the same thread | The thread's effective base, per member, in place of `service.defaultBranch` in `machine/lib/thread-round.js`. `wc.js round start` takes an optional `--base <branch>` (`<alias>:<branch>` for multi-repo, repeatable) that replaces it for this and later rounds |
 | Assistant or project lead `start` and `save-idea` | An optional `--base <branch>`, passed like `--verification`; else the setting |
 | Imported handoff | The base in the file |
 
@@ -140,6 +145,8 @@ project. It affects only threads started afterwards and sends no notice to runni
   selected and usable, says other branches couldn't be loaded, and offers Try again. Starting is still
   allowed; the machine checks the branch then (S5).
 - The picker searches the full list and shows a count when it is cut.
+- When the list loads without the saved or default choice, that choice stays visible, marked "no longer
+  on GitHub".
 
 ### S4. Creating a branch
 
@@ -164,13 +171,21 @@ project. It affects only threads started afterwards and sends no notice to runni
 - Before cutting a lead's checkout with a chosen base, the machine fetches that branch by name
   (`+refs/heads/<base>:refs/remotes/origin/<base>`), because a plain fetch keeps a stale copy of a
   deleted branch. If GitHub does not have it, the start fails: "`dev` no longer exists on GitHub. Pick
-  another branch or create it again." No other branch is tried. The thread and the first message are
+  another branch or create it again." A multi-repo message starts with the repository's name. Being unable
+  to reach GitHub is a different message and never reported as a missing branch. No other branch is tried.
+  The thread and the first message are
   kept. The thread page shows the message with the same picker, and choosing a branch retries the start.
 - With any `base_branch` set, a start is refused with 503 when the machine's status cannot be read.
   A machine on another version is already refused, so an old one never ignores the field.
-- A running thread whose base disappears keeps its checkout and work. When a step needs the base, it
-  fails with the same message and the lead posts a `question`: create it again, or switch (S7). If
-  GitHub closed the pull request, the lead reopens it or opens a new one after the choice.
+- A round start fetches the base the same way before it moves the checkout, and refuses an out-of-date
+  machine (`outOfDate` in `viewer/app/ready.js`) as well as one without `thread_rounds`. If the base is
+  gone, the round does not start and the lead asks in a `question`: create it again, or pick another with
+  `--base`. A round saved to start by itself takes the existing refusal path and is asked the same way.
+- A running thread whose base disappears keeps its checkout and work. `wc.js git fetch` without arguments,
+  `wc.js git pr` and a switch fetch the base by name, and report it missing with the same message. The
+  finishing rules already fetch before merging the base in. The lead then posts a `question`: create it
+  again, or switch (S7). If GitHub closed the pull request, the lead reopens it or opens a new one after
+  the choice.
 
 ### S6. Pull requests and what agents know
 
@@ -187,49 +202,69 @@ project. It affects only threads started afterwards and sends no notice to runni
 
 ### S7. Switching a running thread
 
-**Command.** `wc.js session switch-base <branch> [--repo <alias>]`, with `--continue`, `--abort` and
-`--finish`. Only the thread's live lead may run it. The hub (`viewer/app/base-switch.js`) owns the
-pending switch and the base; the machine (`machine/lib/base-switch.js`) does the git work. If the
-branch does not exist, the lead asks in a `question` whether to create it, then uses S4 through
-`wc.js session create-branch <name> [--from <branch>] [--repo <alias>]`.
+**Command.** `wc.js session switch-base <branch> [--repo <alias>]`, then `--continue`, `--abort` or
+`--finish <commit>`. Only the thread's live lead may run it. The hub (`viewer/app/base-switch.js`) owns
+the pending switch and the base, and saves each step before it happens, as `round-start.js` does for a
+round. The machine (`machine/lib/base-switch.js`) does the git work. If the branch does not exist, the
+lead asks in a `question` whether to create it, then runs
+`wc.js session create-branch <name> [--from <branch>] [--repo <alias>]` (S4).
 
-**Refused, changing nothing, when:** that member's pull request is merged; the thread fixes someone
-else's pull request; the branch is missing, hidden or already the base; a session other than the lead is
-live; the checkout has uncommitted changes; a merge, cherry-pick, revert or rebase is in progress; or a
-new round is starting.
+**Refused, changing nothing, when:**
+- anything `refusal` in `viewer/app/round-start.js` covers is unsettled: a helper live, waiting,
+  starting or with an unanswered start; a lead restart or replacement; a pending round; an open handoff
+  or export; a running command or post-verification;
+- an automatic merge attempt for the current `done` has started and has no outcome yet;
+- that member's pull request is merged, or the thread fixes someone else's pull request;
+- the thread is a package coordinator with an opened part, since later parts build on merged earlier ones;
+- the branch is missing, hidden (S3) or already the base;
+- the checkout has uncommitted changes, or a merge, cherry-pick, revert or rebase is in progress.
+
+**While a switch is pending**, a round start, handoff, `done` and automatic merging are refused. The
+automatic merge checks for a pending switch again immediately before it asks GitHub to merge. The machine
+keeps the pending mark with the thread, and its `git()` handler refuses `push` and `pr` for every session
+of the thread, so the direct route is covered too. No session but the lead starts until phase 1 is
+complete.
 
 **Phase 1, local.**
-1. Save the pending switch: member, old base, new base, old tip.
-2. Fetch the new base by name, and the old base; if the old base is gone, use its last fetched copy.
-3. Keep the old tip at `refs/wheelchair/base-switch/<thread>/<operation>`.
-4. Take the thread's own change: the difference between `merge-base(HEAD, origin/<old base>)` and HEAD's
+1. Fetch the new base by name, and the old base; if the old base is gone, use its last fetched copy.
+2. Keep the old tip at `refs/wheelchair/base-switch/<thread>/<operation>/before`.
+3. Take the thread's own change: the difference between `merge-base(HEAD, origin/<old base>)` and HEAD's
    files. Detach at `origin/<new base>` and replay it as one commit whose message lists the original
    commits' subjects. The thread's branch does not move yet. With no change of its own, there is nothing
    to replay.
-5. When clean, move the thread's branch to the result, and save the new base on the hub thread, the
-   machine's session records and their saved `multi_repo`.
+4. When clean, move the thread's branch to the result, and save the new base on the hub thread and the
+   machine's session records.
 
 A thread whose branch was never pushed is finished here. Otherwise helpers may start again, so the lead
-can verify, but pushes, handoff, `done` and automatic merging are refused until `--finish` or `--abort`.
+can verify and commit fixes on the moved branch.
 
 **Conflicts.** The command lists the files. The lead edits them and runs `--continue`, which stages
-them, refuses leftover conflict markers and commits. `--abort` restores the old branch and base; it is
-available until `--finish` starts. If the new base already contains the whole change, the command says
-so and aborts.
+them, refuses leftover conflict markers and commits. If the new base already contains the whole change,
+the command says so and aborts.
 
-**Phase 2, `--finish`,** after the moved commit has the checks S8 requires:
-1. Change an open pull request's base on GitHub. If it has merged meanwhile, stop before any push; the
-   lead aborts and follows the merged path.
-2. Push only the thread's branch, with `--force-with-lease` naming the last known remote tip. If that
-   fails, put the pull request's base back.
-3. Clear the pending switch.
+**Phase 2, `--finish <commit>`,** once that commit has the checks S8 requires. It is refused unless the
+commit is the branch's tip and the same conditions as for starting a switch hold.
+1. Save the commit, the last known remote tip and the pull request's current base.
+2. Change an open pull request's base on GitHub. If it has merged meanwhile, stop.
+3. Push only the thread's branch at that commit, with `--force-with-lease` naming the saved remote tip.
+4. Clear the pending switch.
 
-**Repeats and restarts.** Repeating the same command joins the running one. After a crash, the same
-command resumes by reading what already happened: branch tip, remote tip, pull request base. The restart
-context names a pending switch. Archiving during one runs the abort first, so cleanup finds the
-thread's branch checked out as usual; the backup ref stays.
+If step 3 fails or its reply is lost, read the remote branch before anything else. At the saved commit:
+the push worked, carry on. At the old tip: put the pull request's base back and stay pending. Unreadable,
+moved by someone else, or the base could not be put back: change nothing more, stay pending and say
+which. Running `--finish` again starts from this same reading.
 
-**Multi-repo.** Each member switches on its own. Merged members keep their base.
+**`--abort`** is available whenever GitHub does not have the moved branch, including after a `--finish`
+that stopped. It puts back the pull request's base if that changed, saves the present tip and any
+uncommitted edits at `.../after`, restores the old branch and base, and names that ref when it holds
+anything new. Once GitHub has the moved branch, only finishing is possible.
+
+**Restarts and Archive.** Repeating a command joins the running one or resumes it from the saved step and
+what git and GitHub show. The restart context names a pending switch. Archive settles it first: abort when
+GitHub does not have the moved branch, finish the bookkeeping when it does, and keep cleanup pending when
+GitHub cannot be read.
+
+**Multi-repo.** One member switches at a time. Merged members keep their base.
 
 ### S8. What a switch means for the thread's work
 
@@ -240,7 +275,7 @@ thread's branch checked out as usual; the backup ref stays.
 | Approved, not started | Retract the approval, switch, recheck the Spec, post a new approval |
 | Building | The sub-lead stops at a task boundary with workers merged and is stopped; switch; a fresh sub-lead continues from PLAN.md |
 | Verifying, or done but not merged | Switch, verify again, post a new `done` |
-| Merged | Refused; a new round can start elsewhere only by switching once it has begun |
+| Merged | Refused; a new round can start from another branch with `--base` |
 
 After a switch, earlier full runs, verifier results, comparison captures and `done` heads count as
 history, never as evidence for the moved commit. `full` threads need a fresh verifier and a full run of
@@ -251,7 +286,7 @@ new merge-base. The lead tells the user what moved, any conflicts and what was c
 
 The agreed mockups below. The New thread field is **Start from**, between Project and Group; Projects
 settings has **Starting branch**. The thread header shows "on <branch>" only when the base differs from
-the repository default. Changing machine or project reloads the choice. Every dropdown arrow is a drawn
+`repository_default`. An unopened saved idea shows its branch with the same picker in its edit form. Changing machine or project reloads the choice. Every dropdown arrow is a drawn
 SVG icon. The list works by keyboard and screen reader like the page's other controls.
 
 ### Mockups
@@ -287,16 +322,17 @@ The build matches these, except that every dropdown arrow is a drawn SVG icon, n
 | Switch procedure for agents | `protocol/app/lead.md` | the other role files point to it |
 
 Update `viewer/app/API.md`, `machine/API.md`, the machine and viewer routers, and the guide pages
-`threads.md`, `projects-and-tools.md`, `multi-repo.md` and `pull-requests.md`.
+`README.md` (index), `threads.md`, `projects-and-tools.md`, `multi-repo.md` and `pull-requests.md`.
 
 ### Not doing
 
-Moving merged work; merging `dev` into `main`; switching a fix to someone else's pull request; deleting
+Moving merged work; merging `dev` into `main`; switching a fix to someone else's pull request; switching a package once a part is open; deleting
 or renaming branches; a branch choice for project tools or shared tools.
 
 ### Validation
 
-Run with `node test-support/supervised-run.js --timeout-ms 600000 --label <name> -- node --test <files>`
+Viewer paths below are given from the repository root; drop the `viewer/` prefix in `npm --prefix viewer`
+commands. Browser runs add `--project=chromium`. Run with `node test-support/supervised-run.js --timeout-ms 600000 --label <name> -- node --test <files>`
 for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer run test:browser -- <file>`.
 
 | Item | Extend |
@@ -305,12 +341,14 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | S1 multi-repo | `machine/test/multi-repo-workspace.test.js`, `viewer/test/multi-repo-projects.test.js` |
 | S1 planning checkout, restart | `machine/test/planning-sub-lead.test.js`, `machine/test/service-live-restart.test.js`, `viewer/test/app-live-restart.test.js` |
 | S1 new, saved, follow-up, package, assistant, project lead | `viewer/test/app-new-thread.test.js`, `app-new-stub.test.js`, `app-packages.test.js`, `assistant.test.js`, `app-project-lead-parity.test.js` |
-| S1 rounds | that thread's round tests, with a `dev` thread starting round 2 from `dev` |
-| S1 handoff | `viewer/test/app-handoff.test.js`, `app-handoff-import.test.js` |
+| S1, S5 rounds | that thread's `viewer/test/app-round-start.test.js` real hub and machine fixture: a `dev` thread starts round 2 at freshly fetched `dev`; an out-of-date machine and a missing base refuse before the checkout moves; `--base` works |
+| S1 base stays put | `viewer/test/app-new-thread.test.js`: a later start after the repository default is renamed keeps the recorded base, single and multi-repo |
+| S5 failed start | `viewer/test/app-new-thread.test.js`, `app-new-stub.test.js`: message shown, another branch picked, the first message delivered once |
+| S1 handoff | `viewer/test/app-handoff.test.js`, `app-handoff-import.test.js`: files without a choice (plain and with a gallery) keep today's version and shape; a file with one uses the new version and survives import |
 | S2 | `viewer/test/app-settings.test.js` |
 | S3, S4 against a local bare remote | `machine/test/projects-setup.test.js` |
 | S6 agent-facing text and list output | `viewer/test/protocol-rules.test.js`, `wc-cli.test.js` |
-| S7 git half | new `machine/test/base-switch.test.js`, real temporary repositories: `dev` to `main` leaves out `dev`'s other commits; old-base merges, a worker merge and a conflict fix keep exactly the thread's change; conflict then continue; conflict then abort; a killed process resumes; a moved remote branch is not overwritten |
+| S7 git half | new `machine/test/base-switch.test.js`, real temporary repositories: `dev` to `main` leaves out `dev`'s other commits; old-base merges, a worker merge and a conflict fix keep exactly the thread's change; conflict then continue; conflict then abort; a killed process resumes; a moved remote branch is not overwritten; abort after new commits keeps them at `after`; a lost push reply is read back |
 | S7 hub half | `viewer/test/app-done-gate.test.js`, `app-auto-merge.test.js`, plus a hub test file for the new module |
 | S9 | `viewer/test/app-new-thread.spec.js`, `app-repo-law.spec.js`, `app-thread-header-menu.spec.js`, Chromium only |
 
@@ -318,12 +356,15 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A thread handed to another machine, switched there and handed back is not imported over the copy left behind; the import says both moved on and changes nothing | Needs a handoff, a switch after it and a handoff back; nothing is lost and importing elsewhere still works (`viewer/app/handoff-import.js:58`) | review-round-1 |
 | Someone merges on GitHub in the seconds between a switch changing the pull request's base and its push | Two actors inside a few seconds; no order of the two steps removes it both ways | planning |
 
 ## Check Once Built
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | Start a browser thread and open a saved idea on a deleted branch, then pick another in the recovery picker: the same thread opens on the new branch and the first message arrives exactly once | review-round-1 |
+| C2 | Run a switch through a real hub and machine against a temporary remote, with a two-member thread that has one merged member: only the chosen member's branch and base move, a new helper gets that base, push, handoff, `done` and automatic merging are refused while pending, and an interrupted `--finish` resumes at the checked commit | review-round-1 |
 
 ## Review Rounds
 
@@ -334,6 +375,33 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 **Input:** `412016f18052b1f61a9a7872a3c22589dc5f9410`. **State:** reserved.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
+
+**Outcome:** unclean.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | A new round on a deleted base has no way to pick another | upheld | S1, S5: `round start --base`; the lead asks |
+| intent | major | Switching a coordinator splits a package | upheld | S7 refuses once a part is open |
+| intent | minor | Parent base undefined for a different repository set | upheld | S1: matched by path, else the setting |
+| intent | minor | Header has no field for the real default | upheld | S1 `repository_default`, S9 |
+| intent | minor | Opening a saved idea does not show its branch | upheld | S9: picker in the edit form |
+| intent | minor | A loaded list hides that the saved branch is gone | upheld | S3 marks it |
+| intent | minor | Multi-repo message does not name the repository | upheld | S5 |
+| intent | minor | Abort contradicts a merge during finish | upheld | S7 abort rule rewritten |
+| intent | minor | No test for failed-start recovery | upheld | Validation |
+| mechanics | blocking | Abort is disabled when finish needs it; Archive during finish | upheld | Same rewrite; Archive rule in S7 (counted once with the intent finding) |
+| mechanics | blocking | Abort can lose work done after phase 1; finish must push the checked commit | upheld | `after` ref; `--finish <commit>` |
+| mechanics | major | A lost push reply can roll back a push that worked | upheld | S7 reads the remote first |
+| mechanics | major | Unsettled starts are not covered; round start both ways | upheld | S7 reuses `refusal`; rounds refused while pending |
+| mechanics | major | Automatic merge and exports under way; machine push refusal | upheld | S7 |
+| mechanics | major | A later start can still overwrite an unchosen base | upheld | S1: fixed at first start |
+| mechanics | major | Rounds have their own compatibility gate | upheld | S5, Validation |
+| mechanics | major | Handoff out, switch there, handoff back fails | accepted-risk | Rare path; refused without loss |
+| mechanics | major | Running threads can use a stale base | upheld | S5 names the operations that fetch it by name |
+| mechanics | minor | Recovery picker opens the thread once | check-once-built | C1 |
+| mechanics | minor | Switch through both halves | check-once-built | C2 |
+| mechanics | minor | Handoff compatibility cases | upheld | Validation |
+| mechanics | minor | Command paths, Chromium flag, guide index | upheld | Validation, Owners |
 
 ## Implementation Tasks
 
