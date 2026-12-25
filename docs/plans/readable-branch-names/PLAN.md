@@ -325,7 +325,7 @@ None.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | The one owner of the branch format (S1) | `machine/lib/thread-branch.js`, `machine/test/thread-branch.test.js` | light | worker (gpt-6-luna) | 1 | in_progress |
+| T1 | The one owner of the branch format (S1) | `machine/lib/thread-branch.js`, `machine/test/thread-branch.test.js` | light | worker-3 (gpt-6-luna) | 1 | in_progress |
 | T2 | Machine creation and the rename route (S2, S4, S6 machine starts); tricky | `machine/service.js`, `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard | | 2, 3 | pending |
 | T3 | A live native lead keeps its access (S5); tricky | `machine/lib/native/{documents,selection,shell}.js`, native tests | standard | | 4 | pending |
 | T4 | Hub readers use the saved branch (S6 hub) | `viewer/app/` readers and their tests | standard | | 7, 9 | pending |
@@ -341,3 +341,4 @@ None.
 - 2026-12-24: Build started. Decomposed into T1-T9; Check Once Built 1-5 are owned by T8.
 - 2026-12-24 — T5 accepted (band: scout, read by the sub-lead because no scout is available): agent rules use <branch>.
 - 2026-12-24 — Choice: T5, sub-lead.md: the short meaning of <branch> is written inline there too; worker reported none, I listed 1.
+- 2026-12-24 — T1 first attempt reviewed at da243e86c, but it sent two results and the merge tool refuses that; worker-3 lands the same files. Its old worktree wc-bd6509c3592d-w1 stays unmerged.
