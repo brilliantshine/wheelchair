@@ -428,6 +428,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T42 | Remediation 15: the two gaps from verification attempt 15 | machine/service.js, machine/API.md, machine/test/plan-files.test.js; viewer/app remote-plan.js, planning.js; viewer/test app-planning-remote-single, app-slug, branch-name; protocol/app/lead.md | sub-lead | sub-lead | every Spec command | done |
 | T43 | Remediation 16: the gap from verification attempt 16 | docs/guide/pull-requests.md; viewer/pages/settings.js | sub-lead | sub-lead | protocol rules and Settings tests | done |
 | T44 | Remediation 17: the two gaps from verification attempt 17 | viewer/app/handoff.js; viewer/test/app-handoff.test.js; docs/guide/threads.md | sub-lead | sub-lead | every Spec command | done |
+| T45 | Remediation 18: the three gaps from verification attempt 18 | viewer/pages/thread.js; viewer/test/app-merged.spec.js; protocol/app/lead.md; docs/guide/handoffs.md | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -602,3 +603,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: Verification attempt 17: the Claude verifier reported PASS and the GPT verifier three gaps. Two are fixed in T44 (REMEDIATION-17.md); the third, earlier cards leaving the chat after an import, led to no change.
 - 2026-12-25 — T44 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
 - 2026-12-25 — Choice: T44, handoff.js: a round's divider travels in a handoff as a message from the app. A new entry kind would make an app without rounds refuse the whole file, and D9 keeps the existing format. The `round` and `next_round` kinds T8 had allowed in the file are removed: nothing writes them.
+- 2026-12-25: Verification attempt 18: the Claude verifier reported PASS and the GPT verifier four gaps. Three are fixed in T45 (REMEDIATION-18.md); the fourth, the pinned strip's Hide link, led to no change.
+- 2026-12-25 — T45 accepted (written by the sub-lead): every Spec command and 284 browser tests pass.
+- 2026-12-25 — Choice: T45, thread.js: once the lead has the saved round, its line still takes the place of the Keep going here button (S5b), but a box the user already opened, or text the card kept, stays and can be sent until the round begins (D21).
