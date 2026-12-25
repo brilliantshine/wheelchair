@@ -577,7 +577,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R1 | Check a switch before touching the pull request, and four smaller switch fixes (remediation 1) | `viewer/app/base-switch.js`, `machine/lib/base-switch.js`, `machine/API.md`, their two test files | Standard, Claude | worker-23 | REMEDIATION-1.md | done |
 | R2 | One owner for the project setting in the picker; Projects settings order (remediation 1) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/{branch-picker.js,projects.html}`, `viewer/test/{app-settings.test.js,app-new-thread.spec.js,app-repo-law.spec.js}` | Standard, Claude | worker-24 | REMEDIATION-1.md | done |
 | R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | worker-25 | REMEDIATION-2.md | done |
-| R4 | A switch never publishes, deletes or loses files that are not the thread’s change (remediation 3); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js`, their two test files, `machine/API.md` | Standard, Claude | worker-26 | REMEDIATION-3.md | in_progress |
+| R4 | A switch never publishes, deletes or loses files that are not the thread’s change (remediation 3); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js`, their two test files, `machine/API.md` | Standard, Claude | worker-26 | REMEDIATION-3.md | done |
+| R5 | One rule for files that are not plainly committed in a switch, tested as a table (remediation 3); tricky | as R4 | Standard, Claude | — | REMEDIATION-3.md | pending |
 
 ## Log
 
@@ -669,3 +670,6 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Verification attempt 3 on b5fe5c308: FAIL from both verifiers, only on switching. Four gaps go to R4 (REMEDIATION-3.md), one rare path to Accepted Risks. The GPT verifier had history and a browser, so its check was complete; the fixes of attempt 2 held.
 - 2026-12-25 — R4 started: worker-26, Standard, Claude.
 - 2026-12-25 — The lead asked for gaps 1 to 3 to be fixed as one rule about files that are not plainly committed, tested as a table; sent to worker-26 before it had changed anything (REMEDIATION-3.md).
+- 2026-12-25 — R4 accepted against its brief (band: self, tricky): script, source and tests read by the sub-lead; 70 machine and 91 hub tests pass. It finished before the lead's rule reached it; R5 completes the rule and adds the table.
+- 2026-12-25 — Choice: R4, restore: cleans under the current ignore rules, unstages force-added ignored files, then resets a detached HEAD to the old tip.
+- 2026-12-25 — Choice: R4, journal and hub: the staged tree at a conflict and the uncommitted names are saved, so repeats answer the same; a landed push whose pull request merged finishes without a second push.
