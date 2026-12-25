@@ -578,7 +578,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | worker-25 | REMEDIATION-2.md | done |
 | R4 | A switch never publishes, deletes or loses files that are not the thread’s change (remediation 3); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js`, their two test files, `machine/API.md` | Standard, Claude | worker-26 | REMEDIATION-3.md | done |
 | R5 | One rule for files that are not plainly committed in a switch, tested as a table (remediation 3); tricky | as R4 | Standard, Claude | worker-27 | REMEDIATION-3.md | done |
-| R6 | The commit command leaves out files ignored before a switch (remediation 4) | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`, commit), `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | — | REMEDIATION-4.md | pending |
+| R6 | The commit command leaves out files ignored before a switch (remediation 4) | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`, commit), `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | worker-28 | REMEDIATION-4.md | in_progress |
 
 ## Log
 
@@ -678,3 +678,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R5: conflict markers are checked before unstaging; a staged file that was ignored before does not count as uncommitted; a folder standing where the old tip has a file is not backed up when ignored.
 - 2026-12-25 — Choice: sub-lead, R5: files left out because they were ignored before the switch have their own list and sentence, so the message never suggests committing a .env.
 - 2026-12-25 — Verification attempt 4 on b0d61c0e7: the Claude verifier's extra check PASS; the GPT verifier's complete check FAIL with two gaps. One goes to R6 (REMEDIATION-4.md); a file staged and then deleted from disk not being committed by `--continue` is judged not a gap.
+- 2026-12-25 — R6 started: worker-28, Standard, Claude.
