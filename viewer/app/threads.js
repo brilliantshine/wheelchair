@@ -196,7 +196,7 @@ async function createStub(hub, parent, card, reservation = null) {
     title: card.title,
     context: card.summary,
     parent: parent.id,
-    // A saved list's follow-up waits on the round the list came from.
+    // A follow-up from an earlier round's card or saved list waits on that round.
     parent_round: card.parent_round ?? require('./rounds.js').number(parent),
     parent_title: parent.title || parent.id,
     depends_on_parent: card.depends_on_parent,
