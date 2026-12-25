@@ -298,3 +298,19 @@ test('chat exposes round labels without private round records', async () => {
     assert.equal('rounds' in result, false); assert.equal('_round_start' in result, false);
   }
 });
+
+test('chat loads when an earlier round machine is unreachable', async () => {
+  const c = await setup();
+  try {
+    const t = await thread(c);
+    const file = path.join(c.state, 'machines.json');
+    const machines = JSON.parse(await fs.readFile(file));
+    machines.remote = { ...machines.hub, name: 'remote', port: 1 };
+    await fs.writeFile(file, JSON.stringify(machines));
+    const fixture = require('./helpers/finished-round.js').finishedRound();
+    await update(c, t.id, { machine: 'remote', project: '/unreachable', slug: null, rounds: fixture.rounds, round: fixture.round });
+    const chat = await api(c, `/threads/${t.id}/chat`);
+    assert.equal(chat.status, 200);
+    assert.equal(chat.body.earlier_rounds[0].unavailable, true);
+  } finally { await close(c); }
+});
