@@ -8,12 +8,14 @@ const oldBranch = `wc/first/${id}`;
 const newBranch = `wc/second-round-r2/${id}`;
 const head = 'a'.repeat(40);
 const otherHead = 'b'.repeat(40);
-function beforeRound2({ multiRepo = false, imported = false } = {}) {
+function beforeRound2({ multiRepo = false, imported = false, targetPr = false } = {}) {
   const prs = [{ ...(multiRepo ? { repo: 'primary' } : {}), pr_url: 'https://github.com/example/repo/pull/1', head }, ...(multiRepo ? [{ repo: 'other', pr_url: 'https://github.com/example/other/pull/2', head: otherHead }] : [])];
   let tick = 0;
   const time = () => new Date(Date.parse(start) + ++tick * 1000).toISOString();
-  const session = (name, role, live, purpose) => ({ name, role, started_by: 'lead', ...(purpose ? { purpose } : {}), status: live ? 'running' : 'ended', live, branch: oldBranch, worktree: `/worktrees/${name}`, created_at: time() });
-  const sessions = [session('lead', 'lead', true), session('sub', 'sub-lead', false, 'build'), session('worker', 'worker', false, 'build')];
+  const session = (name, role, live, purpose) => ({ name, role, started_by: 'lead', ...(purpose ? { purpose } : {}), status: live ? 'ready' : 'stopped', live, branch: oldBranch, worktree: `/worktrees/${name}`, created_at: time() });
+  const sessions = [session('lead', 'lead', true)];
+  // Helpers start after the approval, as buildHandoff requires.
+  const startHelpers = () => { sessions.push(session('sub', 'sub-lead', false), { ...session('worker', 'worker', false), started_by: 'sub' }); return []; };
   const card = (id, kind, extra = {}) => { const at = time(); return { id, kind, session: 'lead', at, created_at: at, answered: false, system: false, ...extra }; };
   const pv = multiRepo ? { commits: { primary: head, other: otherHead } } : { head };
   const cards = [
@@ -21,16 +23,17 @@ function beforeRound2({ multiRepo = false, imported = false } = {}) {
     card('idea', 'idea', { bullets: [{ id: 'i1', text: 'Build it' }] }),
     card('deferred', 'deferred', { mode: 'two-part', bullets: [{ id: 'd1', text: 'Later' }], locked: true }),
     card('approval', 'approval', { objections: [], ready: { ok: true, missing: [] }, answered: true, answered_action: 'start-building' }),
-    card('result', 'result', { session: 'worker', task: 'build', outcome: 'done', summary: 'Built', report: 'report.md', commit: head }),
+    ...startHelpers(),
+    card('result', 'result', { session: 'sub', task: 'build', outcome: 'done', summary: 'Built', report: 'report.md', commit: head }),
     card('progress', 'progress', { stage: 'build', done: 1, total: 1, machines: [], choice_waiting: false }),
     card('mockup', 'artifact', { format: 'mockup', plan: 'first', artifact: 'screen', title: 'Screen', width: 390, height: 844 }),
     card('question', 'question', { fits: 'The design', question: 'Approve?', options: [{ id: 'approve', label: 'Approve', consequence: 'Agree' }, { id: 'swap', label: 'Change', consequence: 'Revise' }], leaning: 'approve', why: 'Ready', answered: true, answered_action: 'picked', answered_value: 'Approve', mockups: { group_id: 'ga-1', retry_key: 'approval-1', mode: 'version', version_id: 'gv-1', current_at: 'gv-1', approve: 'approve', swap: 'swap', members: [{ id: 'mockup', version_id: 'gv-1' }], proposed_at: start, request: { version: 'gv-1', key: 'approval-1', approve: 'approve', swap: 'swap' }, files: [] } }),
-    card('check', 'check', { head, update: 'Checked', steps: [{ where: 'app', do: 'Open it', see: 'It works', agent: 'matched' }] }),
     card('post', 'post_verify', { ...pv, state: 'finished', answered: true }),
     card('done', 'done', { title: 'Shipped', can_do: ['Use it'], left_as_is: [], ...(multiRepo ? { prs } : prs[0]), post_verify_card: 'post', post_verify_state: 'finished' }),
+    card('check', 'check', { head, update: 'Checked', steps: [{ where: 'app', do: 'Open it', see: 'It works', agent: 'matched' }] }),
     card('merged', 'merged', { pr_url: prs[0].pr_url, ...(multiRepo ? { prs } : {}), completion_identity: 'done:done', system: true }),
   ];
-  const t = { id, title: 'First round', slug: 'first', branch: oldBranch, target_pr: prs[0].pr_url, created_at: start, last_status: 'merged', local_run_id: 'run-1', cards, pinned: { done: true }, sessions, merge_noticed_url: prs[0].pr_url, merge_noticed_at: cards.at(-1).at, ...(imported ? { imported: { at: '2025-12-31T00:00:00.000Z', stage: 'done', pr_url: prs[0].pr_url } } : {}), gallery: { current: 'gv-1', versions: [{ id: 'gv-1', label: null, origin: 'publication', result_id: 'result', members: ['mockup'], created_at: cards[6].at, prev_version_id: null, baseline: 'initial', delta: { added: ['mockup'], removed: [], reordered: false, order: ['mockup'] }, reply_id: 'gr-1', publication_meta: { caption: null, reply_to: null, notes: {} } }], publications: { result: 'gv-1' }, recoveries: {}, warning: null, seq: 1, replies: [{ id: 'gr-1', version_id: 'gv-1', result_id: 'result', accepted_at: cards[6].at, seq: 1, kind: 'initial', caption: null, reply_to: null, notes: {} }], agreements: { question: { question_id: 'question', group_id: 'ga-1', version_id: 'gv-1', decision: null, evidence: { type: 'press', message_id: null }, at: cards[7].at, promoted: false } } } };
+  const t = { id, title: 'First round', slug: 'first', branch: oldBranch, target_pr: targetPr ? { url: prs[0].pr_url, number: 1, head_branch: 'someone/fix' } : null, created_at: start, last_status: 'merged', local_run_id: 'run-1', cards, pinned: {}, sessions, merge_noticed_url: prs[0].pr_url, merge_noticed_at: cards.at(-1).at, ...(imported ? { imported: { at: '2025-12-31T00:00:00.000Z', stage: 'done', pr_url: prs[0].pr_url } } : {}), gallery: { current: 'gv-1', versions: [{ id: 'gv-1', label: null, origin: 'publication', result_id: 'result', members: ['mockup'], created_at: cards[6].at, prev_version_id: null, baseline: 'initial', delta: { added: ['mockup'], removed: [], reordered: false, order: ['mockup'] }, reply_id: 'gr-1', publication_meta: { caption: null, reply_to: null, notes: {} } }], publications: { result: 'gv-1' }, recoveries: {}, warning: null, seq: 1, replies: [{ id: 'gr-1', version_id: 'gv-1', result_id: 'result', accepted_at: cards[6].at, seq: 1, kind: 'initial', caption: null, reply_to: null, notes: {} }], agreements: { question: { question_id: 'question', group_id: 'ga-1', version_id: 'gv-1', decision: null, evidence: { type: 'press', message_id: null }, at: cards[7].at, promoted: false } } } };
   completion.record(t, completion.canonical(t), prs.map(p => ({ pr_url: p.pr_url, head: p.head, state: 'MERGED' })));
   return t;
 }
