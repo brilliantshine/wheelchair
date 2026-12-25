@@ -95,8 +95,7 @@ function roundDecision(thread, session, input) {
   if (!frozen) throw appError(422, 'that decision has no round scope');
   if (offered?.when === 'after-merge') throw appError(422, 'that round is saved and starts by itself');
   const source = offered ? 'question' : frozen.source;
-  if (source === 'next_round' && !repeat && frozen.card !== thread.next_round?.card) throw appError(409, 'that next round was replaced or removed');
-  if (!repeat && record.state === 'settled') throw appError(409, `that request is already ${record.outcome}; it cannot start a round`);
+  if (!repeat) require('./round-start.js').assertChosen(thread, record);
   if (source !== 'merged' && (input.title !== frozen.title || input.work !== frozen.work || (input.list ?? null) !== (frozen.list ?? null))) throw appError(422, 'that decision approved a different round scope');
   // A typed request has no frozen title: a repeat must name the round it already began.
   const begun = thread._round_start?.id === record.id ? thread._round_start : thread.round?.decision === record.id ? thread.round : null;
@@ -501,6 +500,7 @@ function roundInstructions(thread, record) {
   const scope = offered || record.round;
   if (!scope) return '';
   if (offered?.when === 'after-merge') return 'This round is saved and starts by itself; run nothing. The app has recorded this request as done, so post no disposition for it.';
+  if (!require('./round-start.js').chosen(thread, record)) return 'A newer choice replaced this one, or its round has ended. Start nothing, and record it as stopped.';
   const quote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
   const prefix = `wc.js round start --record ${quote(record.id)} --proof ${quote(record.proof)}`;
   if (scope.source === 'merged') return `${prefix} --title <title> --work <work> or wheelchair_round with the same fields. Choose title and work; post the choice question first if the request is clearly unrelated or too unclear to scope. Run no other command beside it.`;
@@ -519,7 +519,7 @@ async function prepareConsentCard(hub, thread, session, card) {
   const checkPrs = await checkAuthority(thread, record);
   if (Object.values(actions).includes('fix')) refuseInPlaceFix(checkPrs || await lookupPrs(thread));
   if (card.round) await require('./round-start.js').assertOffer(hub, thread, card.round.when);
-  if (card.round?.list && !['open', 'next'].includes(require('./round-start.js').savedList(thread, card.round.list)?.saved)) throw appError(422, 'that saved list is not open');
+  if (card.round?.list && !['open', 'next', 'starting'].includes(require('./round-start.js').savedList(thread, card.round.list)?.saved)) throw appError(422, 'that saved list is not open');
   // Validated and frozen before anything is stored; a refusal here writes nothing.
   const scope = await freezeOffer(hub, thread, card);
   return (stored) => {
@@ -553,15 +553,13 @@ function pressConsent(thread, card, input) {
   const scope = action === 'round' ? entry.offer.round : null;
   const roundStart = require('./round-start.js');
   // Checked before the card is marked answered: a refused press leaves it open.
-  if (scope?.when === 'now') roundStart.assertFree(thread, entry.request);
-  else if (scope && roundStart.pending(thread)) throw appError(409, 'the round has already started, so this changes nothing');
-  if (scope?.list && !['open', 'next'].includes(roundStart.savedList(thread, scope.list)?.saved)) throw appError(422, 'that saved list is no longer open');
+  if (scope) roundStart.assertOpen(thread, card);
+  if (scope?.list && !['open', 'next', 'starting'].includes(roundStart.savedList(thread, scope.list)?.saved)) throw appError(422, 'that saved list is no longer open');
   return (message) => {
-    if (scope?.when === 'now') roundStart.replaceDropped(thread, entry.request);
     entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, ...binding, notification: message.id, at: message.at };
     release(entry.request, card.id);
     if (scope?.when === 'after-merge') entry.offer.outcome.next_card = roundStart.saveNext(thread, scope).id;
-    else if (scope?.list) roundStart.savedList(thread, scope.list).saved = 'starting';
+    else if (scope) roundStart.choose(thread, message.id, scope);
   };
 }
 
@@ -743,7 +741,7 @@ async function applyDisposition(hub, thread, session, input) {
       const scope = input.consent === 'follow-up' ? entry.offer.scope : input.consent === 'round' ? entry.offer.round : null;
       if (input.consent === 'round' && !scope) throw appError(422, 'a round needs its saved scope');
       // Accepting it in words follows the button's rule.
-      if (input.consent === 'round' && scope.when === 'now') require('./round-start.js').assertFree(thread, entry.request);
+      if (input.consent === 'round') require('./round-start.js').assertOpen(thread, findCard(thread, record.card_id));
       if (scope) {
         // Only the exact receipt of the lead that was given this answer and its saved scope can classify it.
         const context = record.scope_context;
@@ -758,7 +756,7 @@ async function applyDisposition(hub, thread, session, input) {
   }
   delete record.claim;
   const accepted = input.consent === 'round' && entryFor(thread, record.card_id).offer.round;
-  if (accepted?.when === 'now') require('./round-start.js').replaceDropped(thread, record);
+  if (accepted?.when === 'now') require('./round-start.js').choose(thread, record.input_id, accepted);
   if (accepted?.when === 'after-merge') {
     // Accepting it in words does what the press does: the round is saved and the request is complete.
     record.evidence = { card: require('./round-start.js').saveNext(thread, accepted).id };
@@ -780,7 +778,7 @@ async function applyDisposition(hub, thread, session, input) {
     followThrough.dispose(hub, thread, record, { outcome: 'done' });
   } else followThrough.dispose(hub, thread, record, { outcome: input.outcome, reply: input.reply });
   // A round decision that was accepted or stopped takes or frees the saved list it names.
-  require('./round-start.js').syncLists(thread);
+  require('./round-start.js').syncChoices(thread);
 }
 
 // Restart context is history and state only; resuming goes through the guarded queue.
