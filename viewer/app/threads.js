@@ -718,7 +718,10 @@ async function restartLead(hub, id, by, options = {}) {
     const importContext = buildRestartContext(thread, by, queued);
     const firstImport = isFirstImport(thread);
     thread.queues ||= {};
-    for (const session of ended) clearMigratedLeadQueue(thread, session, { preserveUntracked: true });
+    for (const session of ended) {
+      delete session.handoff_hold;
+      clearMigratedLeadQueue(thread, session, { preserveUntracked: true });
+    }
     for (const name of extraQueueNames) delete thread.queues[name];
     const contextEntry = {
       id: crypto.randomUUID(),
@@ -760,6 +763,7 @@ async function restartLead(hub, id, by, options = {}) {
     .filter((entry) => !(isFollowUpdateRecovery ? leadInput.shouldPreserveOnEndedLead(entry, session) : (entry._lead_input && leadInput.shouldPreserveOnEndedLead(entry, session)))))));
   require('./follow-through.js').transfer(thread, lead.name);
   for (const session of endedLeads) {
+    delete session.handoff_hold;
     clearMigratedLeadQueue(thread, session, { followUpdateRecovery: isFollowUpdateRecovery });
   }
   // The restart is the answer to every "Sessions ended" card the dead leads left open.
@@ -956,7 +960,11 @@ async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cance
   for (const card of thread.cards) {
     if (card.kind === 'merged' && !card.answered) require('./cards.js').resolveCard(card, 'user', 'Archived');
   }
-  for (const session of thread.sessions) { session.live = false; session.ended_at ||= new Date().toISOString(); }
+  for (const session of thread.sessions) {
+    session.live = false;
+    session.ended_at ||= new Date().toISOString();
+    delete session.handoff_hold;
+  }
   require('./sessions.js').refreshProjectTools(thread);
   require('./peer-log.js').dropHeld(thread);
   if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);

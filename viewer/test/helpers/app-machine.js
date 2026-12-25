@@ -57,8 +57,13 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }, { id: 'default-gpt', cli: 'codex', logged_in: true }],
   };
   const initialStatus = structuredClone(status);
+  // The handoff-aware lead-input shapes are opt-in so older fixtures keep modeling
+  // machines that predate the startup handoff contract.
+  const leadInputHandoff = options.leadInputHandoff === true;
+  let leadInputStatusUnavailable = false;
   const projectSetupReplies = {};
   const handoffReplies = {};
+  const leadInputSubmitReplies = {};
   const planReplies = {};
   let keptUploads;
   const projectToolsReplies = {};
@@ -261,7 +266,10 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       const session = sessions.get(name);
       const leadInput = leadInputs.get(name);
       if (!session || !leadInput) return send(response, 404, { error: 'not found' });
-      if (request.method === 'GET' && action === undefined) return send(response, 200, leadInput.status);
+      if (request.method === 'GET' && action === undefined && leadInputStatusUnavailable) return send(response, 503, { error: 'lead-input status unavailable' });
+      if (request.method === 'GET' && action === undefined) return send(response, 200, {
+          ...leadInput.status, ...(leadInputHandoff ? { handoff: 1 } : {}),
+        });
       if (request.method === 'GET' && action === 'receipts') {
         const receipt = leadInput.receipts.get(decodeURIComponent(inputId));
         return receipt ? send(response, 200, receipt) : send(response, 404, { error: 'receipt not found' });
@@ -269,6 +277,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       if (request.method === 'POST' && action === 'submit') {
         const prior = leadInput.receipts.get(input.id);
         if (prior) return send(response, 200, prior);
+        if (leadInputSubmitReplies[input.id]) return send(response, 200, leadInputSubmitReplies[input.id]);
         if (leadInput.refuseBeforeInput) return send(response, 200, { id: input.id, disposition: 'no_effect', reason: 'composer_unfocused' });
         if (!submitOk) return send(response, 503, { error: 'temporarily unavailable' });
         session.submits ||= [];
@@ -280,6 +289,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         const receipt = {
           id: input.id,
           disposition: leadInput.pendingContinue && input.text.startsWith('Continue.') ? 'pending' : 'accepted',
+          ...(input.handoff === 1 && leadInputHandoff ? { handoff: { id: input.id, state: 'unread' } } : {}),
           turn_id: turnId,
           turn_state: 'active',
           transcript_record: { uuid: `input-${session.submits.length}` },
@@ -364,6 +374,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     calls,
     archiveConfirmed,
     handoffReplies,
+    leadInputSubmitReplies,
     planReplies,
     get keptUploads() { return keptUploads; },
     set keptUploads(value) { keptUploads = value; },
@@ -396,9 +407,11 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set projectsAvailable(value) { projectsAvailable = Boolean(value); },
     get preview() { return preview; },
     set preview(value) { preview = { ...preview, ...value }; },
+    get leadInputStatusUnavailable() { return leadInputStatusUnavailable; },
+    set leadInputStatusUnavailable(value) { leadInputStatusUnavailable = Boolean(value); },
     reset() {
       sessions.clear(); leadInputs.clear(); calls.length = 0; uploads.clear();
-      for (const object of [status, handoffReplies, planReplies, projectToolsReplies, sharedKeysReplies, projectSetupReplies]) {
+      for (const object of [status, handoffReplies, leadInputSubmitReplies, planReplies, projectToolsReplies, sharedKeysReplies, projectSetupReplies]) {
         for (const key of Object.keys(object)) delete object[key];
       }
       Object.assign(status, structuredClone(initialStatus));
@@ -408,6 +421,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
       projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true;
       preview = { ok: true, text: 'Previewed message.' };
+      leadInputStatusUnavailable = false;
       archiveConfirmed.calls.length = 0; archiveConfirmed.revisions.clear(); archiveConfirmed.override = null; archiveConfirmed.enabled = options.archiveConfirmed === true; archiveConfirmed.ownershipPending = false;
     },
     async stop() {

@@ -7,6 +7,7 @@ agents own neither tmux nor the machine secret.
 | File | Role |
 |---|---|
 | `service.js` | Dependency-free Node HTTP service, session registry, tmux/git boundary, worktrees (each new one links the clone's installed `node_modules` and lists the links in git's exclude file; `from_remote_branch` builds one at an exact pushed commit), `/v1/agent/{assistant,project-lead,package,board,gallery}` relays, role prompt composition including the package coordinator layer, the hub-only `/v1/handoff` actions (claims, branch inspection, kill/running) and durable archive markers, readiness, staged legacy submission and private attempt custody after Stop, serialized transcript copies and append-proven range reads, durable spools, and lead succession (idle candidate starts, the per-attempt fence/release/activate/abort route, and Archive cancellation of gated launches). |
+| `lib/handoff-file.js`, `lib/lead-input.js` | Private context handoff files, bounded essentials and pointer composition, receipt persistence, read confirmation and completion read-state settlement for enrolled lead input. |
 | `lib/thread-branch.js` | The single owner of thread branch format and identity. |
 | `lib/branch-rename.js` | Checked rename of every member checkout. |
 | `lib/thread-round.js` | Journaled move of a thread’s checkouts to a new round. |

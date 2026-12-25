@@ -396,6 +396,7 @@ test('enrolled completion atomic snapshot, delayed predecessor non-invalidation,
       id: 'rec-old-1', kind: 'user', initial_intent: 'ordinary', intent: 'ordinary',
       session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
       disposition: 'accepted', turn_id: 'turn-old', turn_state: 'active',
+      handoff: { id: 'file-id', file: `${root}/gone.json`, digest: '0'.repeat(64), confirmed_at: null },
     };
     sess.lead_input.receipts['rec-old-2'] = {
       id: 'rec-old-2', kind: 'user', initial_intent: 'send_now', intent: 'send_now',
@@ -427,6 +428,7 @@ test('enrolled completion atomic snapshot, delayed predecessor non-invalidation,
       drainCalledUnderLock = true;
       return origDrain(...args);
     };
+    let settledEvent;
     await env.instance.withSessionLock('wc-t-lead', () =>
       env.instance.withHookLock('wc-t-lead', () =>
         require('../lib/lead-input').revisitPendingCandidates(env.instance, sess)
@@ -435,6 +437,13 @@ test('enrolled completion atomic snapshot, delayed predecessor non-invalidation,
     assert.equal(drainCalledUnderLock, false);
     assert.equal(sess.lead_input.receipts['rec-old-1'].turn_state, 'ended');
     assert.equal(sess.lead_input.receipts['rec-old-1'].completion_applied, true);
+    assert.deepEqual(sess.lead_input.receipts['rec-old-1'].completion.handoff, { id: 'rec-old-1', state: 'missing' });
+    assert.equal(sess.lead_input.receipts['rec-old-1'].handoff.state, 'missing');
+    settledEvent = sess.lead_input.receipts['rec-old-1'].completion;
+    assert.deepEqual(settledEvent.handoff, { id: 'rec-old-1', state: 'missing' });
+    const lookedUp = await api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/rec-old-1');
+    assert.deepEqual(lookedUp.body.handoff, settledEvent.handoff);
+    assert.deepEqual(lookedUp.body.completion.handoff, settledEvent.handoff);
     assert.equal(sess.lead_input.receipts['rec-old-2'].turn_state, 'ended');
     assert.equal(sess.lead_input.receipts['rec-old-2'].completion_applied, true);
     // Newer active turn and managed_turn MUST remain untouched!
@@ -448,6 +457,8 @@ test('enrolled completion atomic snapshot, delayed predecessor non-invalidation,
     const seqBefore = sess.turn_end_seq;
     await env.instance.hook('wc-t-lead', { type: 'turn-ended', source_id: 'src-old-1', turn_id: 'turn-old' });
     assert.equal(sess.turn_end_seq, seqBefore);
+
+    sess.lead_input.receipts['rec-new'].handoff = { id: 'file-new', file: `${root}/gone.json`, digest: '0'.repeat(64), confirmed_at: new Date().toISOString() };
 
     // Repeated positive idle observations under grace populate candidate-specific state.stable_idle_turn_id
     const seenStableIdle = [];
@@ -472,6 +483,7 @@ test('enrolled completion atomic snapshot, delayed predecessor non-invalidation,
     await env.instance.pollReadiness();
     assert.equal(sess.lead_input.receipts['rec-new'].turn_state, 'ended');
     assert.equal(sess.lead_input.pending_candidates['src-idle-1'], undefined);
+    assert.deepEqual(sess.lead_input.receipts['rec-new'].completion.handoff, { id: 'rec-new', state: 'read' });
     assert.equal(seenStableIdle.includes('turn-new'), true);
   } finally {
     adapter.leadInputCompletion = origComp;

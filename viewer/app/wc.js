@@ -96,6 +96,10 @@ function gitRequest(operation, tail) {
 }
 
 function sessionRequest(operation, tail) {
+  if (operation === 'handoff-read') {
+    if (tail.length !== 1 || !/^[0-9a-f-]{36}$/i.test(tail[0])) throw new Error('usage: session handoff-read <id>');
+    return { path: '/handoff', body: { id: tail[0] } };
+  }
   if (operation === 'recovery') {
     const [verb, name, ...args] = tail;
     if (verb === 'read' && name && !args.length) return { path: '/session', body: { action: 'recovery-read', name } };
@@ -459,7 +463,7 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|leads [--all-projects]>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
+  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|leads [--all-projects]|handoff-read <id>>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
   const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
   const result = (group === 'round' || group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'] : [])].includes(operation)))
@@ -475,6 +479,11 @@ async function main(argv) {
     throw new Error(result.status === 503 ? 'hub unavailable' : message);
   }
   if (['assistant', 'project-lead', 'package'].includes(group)) { process.stdout.write(`${JSON.stringify({ ...(memory ? { memory_result: true } : {}), ...JSON.parse(result.output), ...(consultation ? { consultation_result: true } : {}) })}\n`); return; }
+  if (group === 'session' && operation === 'handoff-read') {
+    const response = JSON.parse(result.output);
+    if (response.wc_private_handoff !== true || !Object.hasOwn(response, 'essentials')) throw new Error('invalid handoff response');
+    process.stdout.write(`${JSON.stringify(response, null, 2)}\n`); return;
+  }
   if (group === 'round') {
     const response = JSON.parse(result.output);
     process.stdout.write(`Round ${response.n}: ${response.title}\nBranch: ${response.branch}\n`);

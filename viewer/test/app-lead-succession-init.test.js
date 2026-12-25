@@ -39,8 +39,8 @@ function latch() {
   return { wait, release };
 }
 
-async function fixture(t, { gate = 'pending', queued = true, gpt = false, initialTick = true } = {}) {
-  const machine = await startMachine();
+async function fixture(t, { gate = 'pending', queued = true, gpt = false, initialTick = true, handoff = false } = {}) {
+  const machine = await startMachine('machine-test-secret', { leadInputHandoff: handoff });
   t.after(() => machine.stop());
   Object.assign(machine.status, {
     lead_succession: 1, lead_input_protocol: 1, live_restart: 1,
@@ -55,7 +55,8 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
   const f = { machine, starts: [], submits: [], retires: [], retirements: new Set(), archive: [], switches: 0 };
   const admission = (name, account, enrolled = false) => ({
     status: { protocol: 1, enrolled, enrollment_id: enrolled ? 'enroll' : undefined,
-      session_instance: name, pane_generation: 1, idle_boundary: 'idle', account, turn_id: null },
+      session_instance: name, pane_generation: 1, idle_boundary: 'idle', account, turn_id: null,
+      ...(handoff ? { handoff: 1 } : {}) },
     receipts: new Map(),
   });
   function retire(name, id) {
@@ -123,6 +124,11 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
       }
       if (route.startsWith('/v1/lead-input/') && route.endsWith('/submit')) {
         f.submits.push({ name, ...structuredClone(body) });
+        if (body.kind === 'initialize') {
+          const savedBeforeCall = await f.saved();
+          f.initGateAtSubmit = structuredClone(active(savedBeforeCall).init_gate);
+          f.initEntryAtSubmit = structuredClone(active(savedBeforeCall).queue.find(item => item.id === body.id));
+        }
         // The machine publishes its turn and receipt in the same handler.
       }
       if (route.endsWith('/switch')) f.switches++;
@@ -714,4 +720,237 @@ test('native startup permits only handoff review for its exact turn while follow
   assert.ok((await review()).review.key);
   thread._live_restart = { state: 'pending' };
   await assert.rejects(review(), { status: 409 });
+});
+
+test('handoff gated initialization opens only for matching read and reports recovery reasons', () => {
+  const handoffStates = ['unread', 'missing', 'unreadable', 'changed', 'handoff_invalid', 'handoff_write_failed', 'handoff_missing', 'handoff_changed'];
+  const make = () => ({ archived: false, sessions: [], cards: [], active_lead: 'lead', queues: {} });
+  const completion = (handoff, type = 'turn-ended') => ({ type, receipt_turn_id: 'turn', submission: { id: 'submit' }, handoff });
+  for (const state of handoffStates) {
+    const thread = make(); const lead = { name: 'lead', init_gate: { state: 'pending', handoff: true, submit_id: 'submit', turn_id: 'turn' }, queue: [] };
+    thread.sessions.push(lead);
+    succession.applyInitializationEvent(thread, lead, completion({ id: 'submit', state }), { appliedTurnEnd: true });
+    assert.equal(lead.init_gate.state, 'recovering', state);
+    succession.syncRecoveryNotice(thread);
+    assert.match(thread.cards.at(-1).body, state === 'unread' ? /lead did not read/ : state.includes('missing') ? /file was missing/ : state.includes('changed') ? /file changed/ : state === 'unreadable' ? /file was unreadable/ : /could not be saved/);
+  }
+  const thread = make(); const lead = { name: 'lead', init_gate: { state: 'pending', handoff: true, submit_id: 'submit', turn_id: 'turn' }, queue: [] }; thread.sessions.push(lead);
+  succession.applyInitializationEvent(thread, lead, completion(null), { appliedTurnEnd: true });
+  assert.equal(lead.init_gate.state, 'pending');
+  succession.applyInitializationEvent(thread, lead, completion({ id: 'old', state: 'read' }), { appliedTurnEnd: true });
+  assert.equal(lead.init_gate.state, 'pending');
+  succession.applyInitializationEvent(thread, lead, completion({ id: 'submit', state: 'read' }), { appliedTurnEnd: true });
+  assert.equal(lead.init_gate.state, 'open');
+});
+
+test('hub handoff startup persists the flag before submit, holds two messages, then releases once in order on read', async t => {
+  const f = await fixture(t, { handoff: true, queued: false });
+  await f.change((thread, lead) => {
+    lead.queue.push({ id: 'held-a', source: 'user', text: 'first held', at: new Date().toISOString() },
+      { id: 'held-b', source: 'user', text: 'second held', at: new Date().toISOString() });
+    thread.queues[lead.name] = lead.queue;
+  });
+  await f.tick();
+  const initialize = f.submits.find(item => item.kind === 'initialize');
+  assert.equal(initialize.handoff, 1, 'submit body carries handoff');
+  assert.equal(f.initGateAtSubmit.handoff, true, 'saved init_gate carries handoff before machine call');
+  assert.equal(f.initEntryAtSubmit._lead_input.handoff, 1, 'saved reservation carries handoff');
+  assert.equal(active(await f.saved()).queue.length, 2, 'both messages remain queued while initialization is pending');
+  const receipt = f.machine.leadInputs.get(successor).receipts.get(initialize.id);
+  const completion = { type: 'turn-ended', thread_id: threadId, session: successor, pane_generation: 1,
+    receipt_turn_id: receipt.turn_id, submission: { id: initialize.id }, handoff: { id: initialize.id, state: 'read' }, delivery_id: 'handoff-read-init' };
+  await f.hub.event(completion);
+  await f.hub.event(completion);
+  await until(async () => { await f.tick(); return f.submits.filter(item => item.kind === 'user').length === 1; });
+  await f.complete(successor, {}, { deliver: true });
+  await until(async () => { await f.tick(); return f.submits.filter(item => item.kind === 'user').length === 2; });
+  assert.deepEqual(f.submits.filter(item => item.kind === 'user').map(item => item.text.split('\n\n[wc:follow-through]')[0]), ['first held', 'second held']);
+  assert.equal(f.submits.filter(item => item.kind === 'user').length, 2, 'each held message is delivered exactly once');
+});
+
+test('hub handoff initialization ignores unmarked completion and stale or foreign submission ids', async t => {
+  const f = await fixture(t, { handoff: true, queued: false });
+  const entry = f.submits.find(item => item.kind === 'initialize');
+  const receipt = f.machine.leadInputs.get(successor).receipts.get(entry.id);
+  const event = handoff => ({ type: 'turn-ended', thread_id: threadId, session: successor, pane_generation: 1,
+    receipt_turn_id: receipt.turn_id, submission: { id: entry.id }, handoff, delivery_id: `handoff-${Math.random()}` });
+  await f.hub.event(event(undefined));
+  assert.equal(active(await f.saved()).init_gate.state, 'pending', 'completion without handoff leaves gate pending');
+  await f.hub.event({ ...event({ id: 'old-submission', state: 'read' }), submission: { id: 'old-submission' } });
+  assert.equal(active(await f.saved()).init_gate.state, 'pending', 'completion for another submission leaves gate pending');
+  await f.hub.event(event({ id: entry.id, state: 'read' }));
+  assert.equal(active(await f.saved()).init_gate.state, 'open', 'matching marked completion opens the gate');
+});
+
+test('hub restart between handoff submit and completion preserves the startup gate binding', async t => {
+  const f = await fixture(t, { handoff: true, queued: false });
+  const entry = f.submits.find(item => item.kind === 'initialize');
+  const receipt = f.machine.leadInputs.get(successor).receipts.get(entry.id);
+  await f.restartHub();
+  assert.equal(active(await f.saved()).init_gate.handoff, true);
+  await f.hub.event({ type: 'turn-ended', thread_id: threadId, session: successor, pane_generation: 1,
+    receipt_turn_id: receipt.turn_id, submission: { id: entry.id }, handoff: { id: entry.id, state: 'read' }, delivery_id: 'after-reload' });
+  assert.equal(active(await f.saved()).init_gate.state, 'open');
+});
+
+test('hub handoff failures and permanent refusals keep the queue held and explain recovery', async t => {
+  const states = ['unread', 'missing', 'unreadable', 'changed', 'handoff_invalid', 'handoff_write_failed', 'handoff_missing', 'handoff_changed'];
+  for (const state of states) {
+    const f = await fixture(t, { handoff: true, queued: true });
+    const entry = f.submits.find(item => item.kind === 'initialize');
+    const receipt = f.machine.leadInputs.get(successor).receipts.get(entry.id);
+    await f.hub.event({ type: 'turn-ended', thread_id: threadId, session: successor, pane_generation: 1,
+      receipt_turn_id: receipt.turn_id, submission: { id: entry.id }, handoff: { id: entry.id, state }, delivery_id: `failure-${state}` });
+    await f.tick();
+    const saved = await f.saved();
+    assert.equal(active(saved).init_gate.state, 'recovering', `${state} recovers the gate`);
+    assert.deepEqual(active(saved).queue.map(item => item.id), ['work'], `${state} keeps queued work held`);
+    const body = notice(saved).body;
+    assert.match(body, state === 'unread' ? /lead did not read/ : state.includes('missing') ? /file was missing/ : state.includes('changed') ? /file changed/ : state === 'unreadable' ? /file was unreadable/ : /could not be saved/, `${state} sentence appears on recovery card`);
+    await f.hub.close();
+  }
+});
+
+test('permanent handoff refusals in the submit reply recover the gate and preserve queued work', async t => {
+  for (const reason of ['handoff_invalid', 'handoff_write_failed', 'handoff_missing', 'handoff_changed']) {
+    const f = await fixture(t, { handoff: true, queued: true, initialTick: false });
+    f.machine.leadInputSubmitReplies['first-init'] = { id: 'first-init', disposition: 'no_effect', permanent: true, reason };
+    await f.tick();
+    const saved = await f.saved();
+    assert.equal(active(saved).init_gate.state, 'recovering', `${reason} submit reply recovers gate`);
+    assert.ok(active(saved).queue.some(item => item.id === 'work'), `${reason} keeps work queued`);
+    assert.match(notice(saved).body, reason.includes('missing') ? /file was missing/ : reason.includes('changed') ? /file changed/ : /could not be saved/);
+  }
+});
+
+test('permanent handoff refusals found by receipt lookup recover the gate and preserve queued work', async t => {
+  for (const reason of ['handoff_invalid', 'handoff_write_failed', 'handoff_missing', 'handoff_changed']) {
+    const f = await fixture(t, { handoff: true, queued: true, initialTick: false });
+    f.machine.submitOk = false;
+    await f.tick();
+    f.machine.submitOk = true;
+    f.machine.leadInputs.get(successor).receipts.set('first-init', {
+      id: 'first-init', disposition: 'no_effect', permanent: true, reason,
+    });
+    await f.hub.withThread(threadId, async () => {
+      await sessions.reconcileLeadThread(f.hub, await f.saved());
+    });
+    const saved = await f.saved();
+    assert.equal(active(saved).init_gate.state, 'recovering', `${reason} receipt lookup recovers gate`);
+    assert.ok(active(saved).queue.some(item => item.id === 'work'), `${reason} keeps work queued`);
+    assert.match(notice(saved).body, reason.includes('missing') ? /file was missing/ : reason.includes('changed') ? /file changed/ : /could not be saved/);
+  }
+});
+
+test('Keep going retries handoff initialization and releases held work only after its read', async t => {
+  const f = await fixture(t, { handoff: true, queued: true });
+  const first = f.submits.find(item => item.kind === 'initialize');
+  const firstReceipt = f.machine.leadInputs.get(successor).receipts.get(first.id);
+  await f.hub.event({ type: 'turn-ended', thread_id: threadId, session: successor, pane_generation: 1,
+    receipt_turn_id: firstReceipt.turn_id, submission: { id: first.id }, handoff: { id: first.id, state: 'unread' }, delivery_id: 'retry-unread' });
+  await f.tick();
+  await f.click(notice(await f.saved()));
+  const op = await f.waitLaunch();
+  await f.ready(op);
+  const retry = f.submits.find(item => item.name === op.name && item.kind === 'initialize');
+  assert.equal(retry.handoff, 1, 'retry attempt carries handoff');
+  assert.deepEqual(active(await f.saved()).queue.map(item => item.id), ['work'], 'retry keeps work held pending read');
+  const retryReceipt = f.machine.leadInputs.get(op.name).receipts.get(retry.id);
+  await f.hub.event({ type: 'turn-ended', thread_id: threadId, session: op.name, pane_generation: 1,
+    receipt_turn_id: retryReceipt.turn_id, submission: { id: retry.id }, handoff: { id: retry.id, state: 'read' }, delivery_id: 'retry-read' });
+  await until(async () => { await f.tick(); return f.submits.some(item => item.name === op.name && item.kind === 'user'); });
+  assert.equal(f.submits.filter(item => item.name === op.name && item.kind === 'user').length, 1, 'held work is delivered once after retry read');
+});
+
+test('legacy and native initialization do not send the handoff flag', async t => {
+  const f = await fixture(t, { handoff: false, queued: false });
+  await f.tick();
+  const initialize = f.submits.find(item => item.kind === 'initialize');
+  assert.equal(Object.hasOwn(initialize, 'handoff'), false);
+  assert.equal(Object.hasOwn(active(await f.saved()).init_gate, 'handoff'), false);
+
+  const native = await fixture(t, { handoff: true, queued: false, initialTick: false });
+  await native.change((thread, lead) => {
+    lead.transport = 'native';
+    lead.native_runtime = { version: 1, capabilities: ['answer'] };
+  });
+  native.machine.sessions.get(successor).transport = 'native';
+  await native.tick();
+  const nativeInitialize = native.submits.find(item => item.kind === 'initialize');
+  assert.equal(Object.hasOwn(nativeInitialize, 'handoff'), false, 'native lead ignores a status handoff flag');
+  assert.equal(Object.hasOwn(active(await native.saved()).init_gate, 'handoff'), false);
+  const nativeReceipt = native.machine.leadInputs.get(successor).receipts.get(nativeInitialize.id);
+  await native.hub.event({ type: 'turn-ended', thread_id: threadId, session: successor, pane_generation: 1,
+    receipt_turn_id: nativeReceipt.turn_id, submission: { id: nativeInitialize.id }, delivery_id: 'native-unmarked-end' });
+  assert.equal(active(await native.saved()).init_gate.state, 'open', 'native unmarked completion opens its gate as before');
+});
+
+test('already enrolled lead fetches missing admission status and retries after a failed status fetch', async t => {
+  const f = await fixture(t, { handoff: true, queued: false, initialTick: false });
+  f.machine.leadInputStatusUnavailable = true;
+  await f.tick();
+  assert.equal(f.submits.length, 0, 'failed status fetch sends no submit');
+  assert.equal(Object.hasOwn(active(await f.saved()).queue[0]._lead_input || {}, 'handoff'), false, 'failed fetch leaves the entry unreserved');
+  f.machine.leadInputStatusUnavailable = false;
+  await f.tick();
+  const submission = f.submits.find(item => item.kind === 'initialize');
+  assert.equal(submission.handoff, 1, 'next delivery fetches status and sends handoff');
+  assert.equal(active(await f.saved()).init_gate.handoff, true);
+});
+
+test('uncertain handoff submit resends with the flag, while a prior unflagged reservation stays unflagged', async t => {
+  const f = await fixture(t, { handoff: true, queued: false, initialTick: false });
+  f.machine.submitOk = false;
+  await f.tick();
+  const first = f.submits[0];
+  assert.equal(first.handoff, 1);
+  f.machine.submitOk = true;
+  await f.tick();
+  const retry = f.submits.find(item => item.kind === 'initialize');
+  assert.equal(retry.id, first.id, 'uncertain retry reuses submission id');
+  assert.equal(retry.handoff, 1, 'uncertain retry keeps handoff flag');
+
+  const legacy = await fixture(t, { handoff: false, queued: false, initialTick: false });
+  legacy.machine.submitOk = false;
+  await legacy.tick();
+  assert.equal(Object.hasOwn(legacy.submits[0], 'handoff'), false, 'old reservation has no handoff flag');
+  legacy.machine.leadInputs.get(successor).status.handoff = 1;
+  legacy.machine.submitOk = true;
+  await legacy.tick();
+  assert.equal(Object.hasOwn(legacy.submits[1], 'handoff'), false, 'later status cannot upgrade an existing reservation');
+});
+
+test('two threads can start handoff gated leads independently', async t => {
+  const f = await fixture(t, { handoff: true, queued: false });
+  const secondThreadId = '2b282b282b28';
+  const secondName = `wc-${secondThreadId}-lead`;
+  const at = new Date().toISOString();
+  const secondLead = { ...structuredClone(active(await f.saved())), name: secondName, restart_attempt: 'second-start',
+    session_instance: secondName, init_gate: { state: 'pending', submit_id: 'second-init', deadline_at: future() },
+    queue: [{ id: 'second-init', source: 'initialize', text: '[wc:init]\nsecond context', at }] };
+  const secondThread = { ...structuredClone(await f.saved()), id: secondThreadId, active_lead: secondName,
+    sessions: [secondLead], queues: { [secondName]: secondLead.queue }, lead_succession: [], _succession: undefined };
+  delete secondThread._succession;
+  f.machine.sessions.set(secondName, { ...secondLead, running: true, idle_start: true });
+  f.machine.leadInputs.set(secondName, { status: { protocol: 1, enrolled: true, enrollment_id: 'enroll',
+    session_instance: secondName, pane_generation: 1, idle_boundary: 'idle', account: 'default-claude', turn_id: null, handoff: 1 }, receipts: new Map() });
+  await f.hub.save(secondThread);
+  await f.tick();
+  const both = f.submits.filter(item => item.kind === 'initialize');
+  assert.deepEqual(new Set(both.map(item => item.name)), new Set([successor, secondName]));
+  assert.ok(both.every(item => item.handoff === 1), 'each thread independently reserves handoff');
+  const secondReceipt = f.machine.leadInputs.get(secondName).receipts.get('second-init');
+  await f.hub.event({ type: 'turn-ended', thread_id: secondThreadId, session: secondName, pane_generation: 1,
+    receipt_turn_id: secondReceipt.turn_id, submission: { id: 'second-init' }, handoff: { id: 'second-init', state: 'read' }, delivery_id: 'second-thread-read' });
+  assert.equal(active(await f.saved()).init_gate.state, 'pending', 'completion in the second thread leaves the first pending');
+  assert.equal((await f.hub.thread(secondThreadId)).sessions[0].init_gate.state, 'open');
+});
+
+test('handoff gate keeps existing permission, limit and deadline checks ahead of the handoff marker', () => {
+  for (const [patch, failure] of [[{ permission_open: true }, 'initialization needs permission'], [{}, 'initialization hit an account limit'], [{ init_gate: { state: 'pending', handoff: true, submit_id: 'submit', turn_id: 'turn', deadline_at: past } }, 'initialization deadline expired']]) {
+    const lead = { name: 'lead', limited_until: patch.permission_open ? null : new Date(Date.now() + 60_000).toISOString(), init_gate: { state: 'pending', handoff: true, submit_id: 'submit', turn_id: 'turn', deadline_at: future() }, queue: [], ...patch };
+    const thread = { archived: false, sessions: [lead], cards: [], active_lead: 'lead', queues: {} };
+    succession.applyInitializationEvent(thread, lead, { type: 'turn-ended', receipt_turn_id: 'turn', submission: { id: 'submit' } }, { appliedTurnEnd: true, held: failure === 'initialization hit an account limit' });
+    assert.equal(lead.init_gate.failure, failure);
+  }
 });

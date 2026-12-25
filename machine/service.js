@@ -1335,8 +1335,9 @@ class MachineService {
   async sweepTmp() {
     if (this.tmpSweeping) return;
     this.tmpSweeping = true;
+    let live = null;
     try {
-      const live = this.liveTmux();
+      live = this.liveTmux();
       const comparisonSources = Object.values(this.sessions).filter(s => s.comparison_build?.mode === 'comparison' && ['worker', 'verifier'].includes(s.role));
       const releasable = new Map();
       let observedExit = false;
@@ -1377,6 +1378,7 @@ class MachineService {
     }
     catch (error) { this.log(error); }
     finally { this.tmpSweeping = false; }
+    await this.sweepHandoffs(live).catch(error => this.log(error));
   }
   async comparisonSourceHeld(session) {
     if (!this.comparison?.journal || this.comparison.pendingRecovery(session.thread_id)) return true;
@@ -1384,6 +1386,41 @@ class MachineService {
     const disposition = await this.comparison.journal.sourceDisposition(scope);
     if (disposition !== 'unregistered') return disposition === 'held';
     return session.role === 'verifier' && Date.now() < session.comparison_source_exit_ms + 86_400_000;
+  }
+  async sweepHandoffs(live) {
+    if (live === null) return;
+    const root = path.join(this.stateDir, 'handoffs');
+    let rootStat;
+    try { rootStat = await fsp.lstat(root); } catch (error) { if (error.code !== 'ENOENT') this.log(`handoff cleanup failed: ${error.code || error.message}`); return; }
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return;
+    const now = Date.now();
+    const names = await fsp.readdir(root).catch(() => []);
+    for (const name of names) {
+      if (!/^[A-Za-z0-9._-]+$/.test(name)) continue;
+      const dir = path.join(root, name);
+      let st;
+      try { st = await fsp.lstat(dir); } catch { continue; }
+      if (st.isSymbolicLink() || !st.isDirectory()) continue;
+      const session = this.sessions[name];
+      const active = (session?.transport === 'native'
+        ? this.isAgentLive(session) === true
+        : live.has(name)) || this.startingNames.has(name) || session?.status === 'switching';
+      if (!active && (!session || session.ended_at || ['ended', 'stopped', 'failed'].includes(session.status))) {
+        await fsp.rm(dir, { recursive: true, force: true }).catch(error => this.log(`handoff cleanup failed ${name}: ${error.code || error.message}`));
+        continue;
+      }
+      const named = new Set(Object.values(session?.lead_input?.receipts || {}).map(r => r?.handoff?.file && path.basename(r.handoff.file)).filter(Boolean));
+      for (const file of await fsp.readdir(dir).catch(() => [])) {
+        const full = path.join(dir, file);
+        let item;
+        try { item = await fsp.lstat(full); } catch { continue; }
+        if (!item.isFile() && !item.isSymbolicLink()) continue;
+        const stale = now - item.mtimeMs > 600_000;
+        if (stale && (file.startsWith('.') || !named.has(file))) {
+          await fsp.unlink(full).catch(error => { if (error.code !== 'ENOENT') this.log(`handoff cleanup failed ${file}: ${error.code || error.message}`); });
+        }
+      }
+    }
   }
   async removeVerifierCheckout(session) {
     if (session.transport === 'native' && session.comparison_launch && !this.nativeOwners.confirmedVerifierExit(session)) return false;
@@ -8648,8 +8685,31 @@ class MachineService {
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
-        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment', '/v1/agent/handoff'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/handoff') {
+        const agent = await this.authorize(request, 'agent');
+        const input = await bodyOf(request);
+        if (agent.role !== 'lead' || typeof input?.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.id)) throw Object.assign(new Error('unknown handoff id'), { status: 409 });
+        return send(response, 200, await this.withSessionLock(agent.name, () => this.withHookLock(agent.name, async () => {
+          const session = this.managed(agent.name);
+          const receipt = Object.values(session.lead_input?.receipts || {}).find(rec => rec?.handoff?.id === input.id);
+          if (!receipt || receipt.session_instance !== agent.session_instance || receipt.pane_generation !== (session.pane_generation || 1)) throw Object.assign(new Error('unknown handoff id'), { status: 409 });
+          const handoffFile = require('./lib/handoff-file');
+          const fileState = await handoffFile.checkHandoff(receipt.handoff);
+          if (fileState === 'missing' || fileState === 'unreadable') throw Object.assign(new Error('handoff file is missing or unreadable'), { status: 409 });
+          if (fileState === 'changed') throw Object.assign(new Error('handoff file changed'), { status: 409 });
+          if (receipt.handoff.state) {
+            const data = JSON.parse(await handoffFile.readContents(receipt.handoff));
+            return { wc_private_handoff: true, essentials: data.essentials };
+          }
+          // After a takeover the user's Enter, which the receipt cannot record, submitted the pointer.
+          if (!receipt.enter_attempted && !receipt.terminal_transferred) throw Object.assign(new Error('handoff is not available for this turn'), { status: 409 });
+          const data = JSON.parse(await handoffFile.readContents(receipt.handoff));
+          receipt.handoff.confirmed_at ||= new Date().toISOString(); await this.persistSessions();
+          return { wc_private_handoff: true, essentials: data.essentials };
+        })));
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {
         const agent = await this.authorize(request, 'agent');

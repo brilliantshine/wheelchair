@@ -1666,8 +1666,8 @@ function isCompacting(target) {
   delete target.compacting_since;
   return false;
 }
-function held(target) {
-  return Boolean(target.native_limit || isCompacting(target) || target.switching || target.recovery || target.pending_submit_reconcile || target.permission_open || target.needs_open || target.restart_hold || target.retain_queue || leadInput.hasUnsettledCompletionHold(null, target) || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
+function held(target, exemptSubmitId = null) {
+  return Boolean((target.handoff_hold && target.handoff_hold !== exemptSubmitId) || target.native_limit || isCompacting(target) || target.switching || target.recovery || target.pending_submit_reconcile || target.permission_open || target.needs_open || target.restart_hold || target.retain_queue || leadInput.hasUnsettledCompletionHold(null, target) || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
 }
 
 function isLegacyAmbiguousHead(head) {
@@ -1711,6 +1711,7 @@ function deliveryBlockReason(hub, thread, target, midTurn = false, ignoreLimit =
     ? (midTurn || followDelivery.blocksDelivery(hub, thread, target, head))
     : (Boolean(head) && followDelivery.blocksOrdinaryDelivery(hub, thread, target));
   if (require('./handoff.js').frozen(hub, thread)) return 'handoff.frozen';
+  if (target.role === 'lead' && target.handoff_hold && head?.submit_id !== target.handoff_hold) return 'handoff_hold';
   if (thread._archive_input_hold) return 'archive_input_hold';
   if (blockedByFollowUpdate) return 'follow_update';
   if (!revalidatingSuccession && succession.blocksDelivery(thread, target)) return 'succession';
@@ -1838,8 +1839,20 @@ function publishSubmission(thread, target, entry, record, text, show) {
   return followThrough.publish(thread, target, entry, record, text, { show });
 }
 
+// Native transport carries its own private context, so it never uses the machine's handoff file.
+function usesHandoff(target, entry) {
+  if (target.transport === 'native') return false;
+  if (entry.source === 'initialize') return true;
+  return entry.source === 'context' && /^\[wc:context (?:restart|import)\](?: Thread state:)?\n/.test(String(entry.text || ''))
+    && Buffer.byteLength(String(entry.text || ''), 'utf8') > 16 * 1024;
+}
+
 async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null } = {}) {
   const initializing = next.source === 'initialize';
+  if (!admissionStatus && !next._lead_input && usesHandoff(target, next)) {
+    admissionStatus = await leadInput.fetchAdmissionStatus(hub, thread, target).catch(() => null);
+    if (!admissionStatus) return false;
+  }
   const pending = splitState(hub).inflight.get(thread.id);
   if (!initializing && !midTurn && !(next.send_now_priority && !target.turn_ended)
       && pending && (split || pending.name === target.name)) return false;
@@ -1931,6 +1944,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       pane_generation: target.pane_generation ?? null,
       account: target.account ?? null,
       kind: next.source,
+      ...(usesHandoff(target, next) && admissionStatus?.handoff === 1 ? { handoff: 1 } : {}),
       initial_intent: submitIntent,
       intent: submitIntent,
       ...(isFollowUpdate
@@ -1945,6 +1959,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       reserved_at: now,
       dispatched_at: now,
     };
+    if (next.source === 'context' && next._lead_input.handoff === 1) target.handoff_hold = next.submit_id;
   } else {
     if (isFollowUpdate && !isEnterOnlyRetry && !(next._lead_input.state === 'no_effect' && next._lead_input.typing_refusal === true)) {
       return false;
@@ -1957,9 +1972,13 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     if (!isEnterOnlyRetry) next._lead_input.state = isFollowUpdate ? 'reserved' : 'possible_dispatch';
     delete next._lead_input.typing_refusal;
     next._lead_input.dispatched_at ||= now;
+    if (next.source === 'context' && next._lead_input.handoff === 1 && !target.handoff_hold) target.handoff_hold = next.submit_id;
   }
 
-  if (initializing) target.init_gate.dispatched_at ||= now;
+  if (initializing) {
+    target.init_gate.dispatched_at ||= now;
+    if (next._lead_input?.handoff === 1) target.init_gate.handoff = true;
+  }
   if (initializing) {
     const saved = await hub.save(thread, { shouldCommit: (_settings, previous) => {
       const current = previous?.sessions.find(session => session.name === target.name && session.restart_attempt === target.restart_attempt);
@@ -1984,6 +2003,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     session_instance: next._lead_input.session_instance,
     account: next._lead_input.account,
     intent: submitIntent,
+    ...(next._lead_input.handoff === 1 ? { handoff: 1 } : {}),
     ...(next._lead_input.follow_update_delegated ? { follow_update_delegated: true } : {}),
     ...(next._lead_input.turn_id ? { turn_id: next._lead_input.turn_id } : {}),
     ...(next._lead_input.idle_boundary ? { idle_boundary: next._lead_input.idle_boundary } : {}),
@@ -2070,7 +2090,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     }
     if (error.status === 409 && error.message?.includes('finalized unsent')) {
       if (initializing) succession.recoverInitialization(target, 'initialization receipt was finalized unsent');
-      leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
+      leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority), lead: target });
       await hub.save(thread);
       return false;
     }
@@ -2161,10 +2181,11 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       next._lead_input.permanent_refusal = true;
       next._lead_input.reason = res.reason || 'refused';
       target.delivery_error = { text: next._lead_input.reason, at: new Date().toISOString() };
-      if (initializing) succession.recoverInitialization(target, 'initialization input was refused');
+      if (initializing) succession.recoverInitialization(target, res.reason || 'initialization input was refused');
+      else if (String(res.reason || '').startsWith('handoff_')) succession.recoverHandoffHold(target, next.submit_id, res.reason);
     } else {
       if (initializing) next._lead_input.state = 'no_effect';
-      else leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
+      else leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority), lead: target });
       target.delivery_error = { text: res.reason || 'no effect', at: new Date().toISOString() };
     }
     await hub.save(thread);
@@ -2173,7 +2194,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
 
   if (disp === 'unsent') {
     if (initializing) succession.recoverInitialization(target, 'initialization receipt was finalized unsent');
-    leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
+    leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority), lead: target });
     await hub.save(thread);
     return false;
   }
@@ -3004,7 +3025,7 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
     }
     const initialRefusedConn = !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED');
     if (error.status === 409 && error.message?.includes('session is compacting')) {
-      if (!hadSubmitId && !hadAmbiguous) leadInput.clearEntryReservation(next, { preservePriority: true });
+      if (!hadSubmitId && !hadAmbiguous) leadInput.clearEntryReservation(next, { preservePriority: true, lead: target });
       else if (!hadAmbiguous && next._lead_input?.protocol === 'legacy') {
         next._lead_input.state = 'no_effect';
         next._lead_input.reason = error.message;
@@ -3017,7 +3038,7 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
       return false;
     }
     if (error.status === 409 && error.message?.includes('finalized unsent')) {
-      leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
+      leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority), lead: target });
       await hub.save(thread);
       return false;
     }
@@ -3030,7 +3051,7 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
       if (usedLegacyFallback) {
         if (isDefiniteLegacyPreEffectError(error) && !hadAmbiguous) {
           if (initialRefusedConn && !hadSubmitId) {
-            leadInput.clearEntryReservation(next, { preservePriority: true });
+            leadInput.clearEntryReservation(next, { preservePriority: true, lead: target });
           } else if (next._lead_input?.protocol === 'legacy') {
             next._lead_input.state = 'no_effect';
             next._lead_input.reason = error.message || 'refused';
@@ -3051,7 +3072,7 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
           || error.status === 404;
         if (definiteRefusal) {
           if (!hadSubmitId && !hadAmbiguous) {
-            leadInput.clearEntryReservation(next, { preservePriority: true });
+            leadInput.clearEntryReservation(next, { preservePriority: true, lead: target });
           } else if (!hadAmbiguous && next._lead_input?.protocol === 'legacy') {
             next._lead_input.state = 'no_effect';
             next._lead_input.reason = error.message || 'refused';
@@ -3069,16 +3090,16 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
     } else if (next._lead_input?.protocol === 'legacy') {
       if (isDefiniteLegacyPreEffectError(error) && !hadAmbiguous) {
         if (initialRefusedConn && !hadSubmitId) {
-          leadInput.clearEntryReservation(next, { preservePriority: true });
+          leadInput.clearEntryReservation(next, { preservePriority: true, lead: target });
         } else if (!hadSubmitId && !next.restart_context && protectedLead && error.status >= 400 && error.status < 500) {
-          leadInput.clearEntryReservation(next, { preservePriority: true });
+          leadInput.clearEntryReservation(next, { preservePriority: true, lead: target });
         } else {
           next._lead_input.state = 'no_effect';
           next._lead_input.reason = error.message || 'refused';
         }
       }
     } else if (next.source !== 'consultation' && !hadSubmitId && (initialRefusedConn || (!next.restart_context && protectedLead && error.status >= 400 && error.status < 500))) {
-      leadInput.clearEntryReservation(next, { preservePriority: true });
+      leadInput.clearEntryReservation(next, { preservePriority: true, lead: target });
     }
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);
@@ -3418,6 +3439,7 @@ async function prioritize(hub, thread, at) {
     || lead.permission_open
     || lead.needs_open
     || lead.restart_hold
+    || Boolean(lead.handoff_hold)
     || lead.retain_queue
     || lead.active_completion_hold?.ended_awaiting_completion
     || Number.isInteger(lead.awaiting_turn_end_seq)
@@ -3635,7 +3657,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   if (payload.type === 'idle' || payload.type === 'idle-blocked') {
     return require('./delivery-checks.js').verdict(hub, thread, target, payload, {
-      held,
+      held: (sessionTarget) => held(sessionTarget, payload.submission?.id || sessionTarget.active_submit_id),
       end: () => event(hub, {
         type: 'turn-ended', session: payload.session, thread_id: payload.thread_id,
         pane_generation: payload.pane_generation, delivery_id: payload.delivery_id, end_reason: 'idle',
@@ -3764,6 +3786,24 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (!matchesTrackedTurn && target.last_turn_id != null && payload.turn_id <= target.last_turn_id) return { ok: true, duplicate: true };
     if (target.last_turn_id == null || payload.turn_id > target.last_turn_id) target.last_turn_id = payload.turn_id;
   }
+  if (type === 'ready' && target.role === 'lead' && target.handoff_hold
+      && (target.switching || payload.pane_generation !== target.pane_generation
+        || (payload.account && target.account && payload.account !== target.account))) {
+    const heldId = target.handoff_hold;
+    try {
+      const receipt = await leadInput.queryReceipt(hub, thread, target, heldId);
+      const state = receipt?.handoff?.id === heldId ? receipt.handoff.state : null;
+      if (state === 'read') {
+        delete target.handoff_hold;
+        if (receipt.completion) await event(hub, { ...receipt.completion, thread_id: thread.id }, receivedAt, {
+          deliver: false, thread, skipDefer: true, receiptResult: true, receiptSubmitId: heldId,
+        });
+      }
+      else succession.recoverHandoffHold(target, heldId, state || receipt?.reason || 'unread');
+    } catch {
+      succession.recoverHandoffHold(target, heldId, 'unread');
+    }
+  }
   if (type === 'ready' && payload.pane_generation !== undefined) {
     target.pane_generation = payload.pane_generation;
   } else if (['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type) && target.pane_generation === undefined && payload.pane_generation !== undefined) {
@@ -3819,6 +3859,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const mismatchedReadingAccount = Boolean((payload.reading?.account || (structured && payload.account)) && target.account && (payload.reading?.account || payload.account) !== target.account);
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (structured && (payload.owns_turn === false || stalePaneEvent || mismatchedReadingAccount || (isValidGeneration(payload.generation) && isValidGeneration(target.managed_turn_generation) && payload.generation !== target.managed_turn_generation))) || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
+  let endedLeadHandoffRead = false;
+  if (target.role === 'lead' && target.handoff_hold && !stalePaneEvent
+      && payload.handoff?.id === target.handoff_hold) {
+    if (payload.handoff.state === 'read') {
+      delete target.handoff_hold;
+      endedLeadHandoffRead = !target.live && target.status === 'ended';
+    }
+    else succession.recoverHandoffHold(target, payload.handoff.id, payload.handoff.state || 'unread');
+  }
   let reportWork;
   const existingReportWork = (thread._report_lookup_work || []).some(x => x.session === target.name && x.binding.attempt_id === target.attempt_id);
   const lookupRequested = payload.report_lookup !== undefined || existingReportWork || !(payload['last-assistant-message'] || payload.payload?.last_assistant_message);
@@ -3865,7 +3914,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       if (leadRecovery.confirmDestinationFromEvidence(thread, target, ev)) {
         if (target.last_switch?.needs_carry_on) {
           delete target.last_switch.needs_carry_on;
-          await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
+          if (!succession.gateClosed(target)) await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
         }
         deliveryTargets.add(target.name);
       } else if (!target.recovery && ev.effort && ev.model === target.model) {
@@ -4044,7 +4093,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       if (target.role === 'lead') followThrough.wake(hub, thread);
     }
     if (target.switching && (target.switching.protected || target.recovery?.attempt?.id === target.switching.id)) {
-      await leadRecovery.reconcileReady(hub, thread, target, payload, { applyProjectTools, enqueue, suppressCarryOn: releaseCompletedLimit });
+      await leadRecovery.reconcileReady(hub, thread, target, payload, { applyProjectTools, enqueue, suppressCarryOn: releaseCompletedLimit || succession.gateClosed(target) });
     } else {
       applyProjectTools(thread, payload);
       if (target.switching) {
@@ -4064,7 +4113,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         };
         if (leadRecovery.isProtectedLead(target)) target.last_switch = ls;
         if (target.switching.downgrade_evidence && !ls.confirmed && leadRecovery.isProtectedLead(target)) {
-          if (!releaseCompletedLimit) ls.needs_carry_on = true;
+          if (!releaseCompletedLimit && !succession.gateClosed(target)) ls.needs_carry_on = true;
           await leadRecovery.beginHold(hub, thread, target, {
             source: null,
             since: receivedAt,
@@ -4075,7 +4124,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           });
           delete target.switching;
         } else {
-          if (!releaseCompletedLimit) await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
+          if (!releaseCompletedLimit && !succession.gateClosed(target)) await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
           delete target.switching;
         }
       }
@@ -4318,7 +4367,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const wasInitializing = succession.gateClosed(target);
   succession.applyInitializationEvent(thread, target, payload, {
-    appliedTurnEnd, receiptSubmitId,
+    appliedTurnEnd: appliedTurnEnd && !stalePaneEvent, receiptSubmitId,
     held: !staleOrMismatchedLimit && (Date.parse(limit) > Date.now() || type === 'limit-hit' || (appliedTurnEnd && appliedLimit)),
   });
   const followEndReason = type === 'turn-failed' ? 'failed'
@@ -4393,6 +4442,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   if (resumeExpiredLimit) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
   await hub.save(thread);
+  if (endedLeadHandoffRead) projectLead.scheduleRecovery(hub, thread.id);
   if (shouldDeliver && thread.project_lead && (appliedTurnEnd || type === 'ready' || type === 'prompt-cleared' || type === 'permission-cleared')) {
     setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, thread.id); });
   }
@@ -5039,6 +5089,7 @@ async function finishManagedStop(hub, thread, target, result, proof, { unexpecte
   target.live = false;
   if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = unexpected ? 'ended' : 'stopped';
+  delete target.handoff_hold;
   if (proof) {
     delete target._helper_stop_pending;
     helperRecovery.capture(thread, target, proof);
@@ -5139,6 +5190,7 @@ function needsQueueRetry(thread) {
     if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
     if (target.role === 'lead' && (
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
+      || (target.handoff_hold && (!target.live || target.switching || target.turn_ended))
       || target.deferred_switch || (!target.live && leadInput.hasInheritedPermissionHold(thread, target))
       || target._follow_update_turn?.state === 'active'
       || target._follow_update_detached?.some(leadInput.hasUnresolvedEntryReceipt)
@@ -5356,6 +5408,7 @@ async function pollDead(hub) {
           target.ended_at = new Date().toISOString();
           endTurn(target, target.ended_at);
           target.live = false;
+          if (target.status === 'stopped') delete target.handoff_hold;
           if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
           target.status = 'ended';
           if (leadInput.hasInheritedPermissionHold(thread, target)) {
@@ -5541,6 +5594,7 @@ async function retirementFenced(hub, thread) {
 async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
+  let endedLeadHandoffRead = false;
   const retirementFence = await retirementFenced(hub, thread);
   const applyCompletion = async (h, t, target, completion, receiptSubmitId = null) => {
     return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, receiptSubmitId });
@@ -5571,6 +5625,7 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
         if (leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
       }
     }
+    const heldBeforeReceiptReconcile = target.role === 'lead' ? target.handoff_hold : null;
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion: applyReceiptCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {
@@ -5587,6 +5642,12 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
       },
     });
     if (res.changed) changed = true;
+    if (heldBeforeReceiptReconcile && target.handoff_hold !== heldBeforeReceiptReconcile && !target.live
+        && target.status === 'ended' && target.init_gate?.state !== 'recovering'
+    ) {
+      endedLeadHandoffRead = true;
+      changed = true;
+    }
 
     if (target.role === 'lead' && !target.live && target.active_submit_id && await leadRecovery.refreshActiveSubmit(hub, thread, target)) {
       changed = true;
@@ -5650,6 +5711,7 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   if (planning.adopt(hub, thread)) changed = true;
 
   if (changed) await hub.save(thread);
+  if (endedLeadHandoffRead) projectLead.scheduleRecovery(hub, thread.id);
   return changed;
 }
 
@@ -5901,6 +5963,7 @@ module.exports = {
   ALLOWED_START,
   SESSION_ROLES,
   deliver,
+  deliverEnrolled,
   deliverInitialization,
   retryOrdinaryHead,
   retryRosterReadiness,
@@ -5910,6 +5973,7 @@ module.exports = {
   releaseTransferred,
   canDeliver,
   deliveryBlockReason,
+  usesHandoff,
   hasSuccessionWork,
   enqueue,
   event,

@@ -125,6 +125,7 @@ test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fe
     assert.equal(st0.body.protocol, 1);
     assert.equal(st0.body.enrolled, false);
     assert.equal(st0.body.session_instance, 'inst-1');
+    assert.equal(st0.body.handoff, 1);
 
     // Legacy prompt open blocks enrollment until cleared & acknowledged
     await env.instance.hook('wc-t-lead', { type: 'prompt', notification_type: 'permission_prompt' });
@@ -163,15 +164,18 @@ test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fe
     const enrolled = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
     assert.equal(enrolled.status, 200);
     assert.equal(enrolled.body.enrolled, true);
+    assert.equal(enrolled.body.handoff, 1);
 
     // Re-querying enrollment with same id succeeds even if prompt_open is true
     env.instance.sessions['wc-t-lead'].prompt_open = true;
     const reEnroll = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
     assert.equal(reEnroll.status, 200);
     assert.equal(reEnroll.body.enrolled, true);
+    assert.equal(reEnroll.body.handoff, 1);
     const stEnrolled = await api(env, 'GET', '/v1/lead-input/wc-t-lead');
     assert.equal(stEnrolled.body.enrolled, true);
     assert.equal(stEnrolled.body.enrollment_id, 'e1');
+    assert.equal(stEnrolled.body.handoff, 1);
     env.instance.sessions['wc-t-lead'].prompt_open = false;
 
     // Legacy submit routes are fenced after enrollment, while read-only lookup remains available
@@ -193,6 +197,338 @@ test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fe
   } finally {
     await env.close();
   }
+});
+
+test('handoff read is session-token local, confirms the receipt, and refuses unknown ids', async () => {
+  const root = await makeTemp('lead-input-handoff-');
+  const env = await setupService(root);
+  try {
+    const session = seedLead(env);
+    const helper = require('../lib/handoff-file');
+    const saved = await helper.writeHandoff(env.state, session.name, '[wc:context restart]\n{"thread":"t","slug":"plan"}', 'submit-handoff');
+    session.lead_input = { receipts: { 'submit-handoff': { id: 'submit-handoff', session_instance: session.session_instance, pane_generation: 1, enter_attempted: true, handoff: saved.handoff } } };
+    const headers = { 'x-wheelchair-session-token': 'tok-1' };
+    const result = await api(env, 'POST', '/v1/agent/handoff', { id: saved.handoff.id }, headers);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.wc_private_handoff, true);
+    assert.equal(result.body.essentials.slug, 'plan');
+    assert.ok(session.lead_input.receipts['submit-handoff'].handoff.confirmed_at);
+    const confirmedAt = session.lead_input.receipts['submit-handoff'].handoff.confirmed_at;
+    const repeated = await api(env, 'POST', '/v1/agent/handoff', { id: saved.handoff.id }, headers);
+    assert.equal(repeated.status, 200);
+    assert.equal(session.lead_input.receipts['submit-handoff'].handoff.confirmed_at, confirmedAt);
+    const pathLike = await api(env, 'POST', '/v1/agent/handoff', { id: '../../etc/passwd' }, headers);
+    assert.equal(pathLike.status, 409);
+    seedLead(env, { name: 'wc-other-lead', token: 'tok-other' });
+    const otherToken = await api(env, 'POST', '/v1/agent/handoff', { id: saved.handoff.id }, { 'x-wheelchair-session-token': 'tok-other' });
+    assert.equal(otherToken.status, 409);
+    session.pane_generation = 2;
+    const stalePane = await api(env, 'POST', '/v1/agent/handoff', { id: saved.handoff.id }, headers);
+    assert.equal(stalePane.status, 409);
+    session.pane_generation = 1;
+    const receipt = session.lead_input.receipts['submit-handoff'];
+    receipt.handoff.confirmed_at = null; receipt.handoff.state = 'unread';
+    assert.equal((await api(env, 'POST', '/v1/agent/handoff', { id: saved.handoff.id }, headers)).status, 200);
+    assert.equal(receipt.handoff.confirmed_at, null);
+    const unknown = await api(env, 'POST', '/v1/agent/handoff', { id: '123e4567-e89b-42d3-a456-426614174000' }, headers);
+    assert.equal(unknown.status, 409);
+  } finally { await env.close(); }
+});
+
+test('handoff cleanup removes ended folders and old leftovers, and keeps live, starting, switching and unknown state', async () => {
+  const root = await makeTemp('lead-input-handoff-cleanup-');
+  const env = await setupService(root);
+  const exists = file => fs.lstat(file).then(() => true, () => false);
+  const old = new Date(Date.now() - 700_000);
+  const folder = async (name, files = ['x.json']) => {
+    const dir = path.join(env.state, 'handoffs', name);
+    await fs.mkdir(dir, { recursive: true });
+    for (const file of files) { await fs.writeFile(path.join(dir, file), '{}'); await fs.utimes(path.join(dir, file), old, old); }
+    return dir;
+  };
+  try {
+    const live = seedLead(env);
+    const liveDir = await folder(live.name, ['orphan.json', '.crash.tmp', 'owned.json']);
+    await fs.writeFile(path.join(liveDir, 'new.json'), '{}');
+    live.lead_input = { receipts: { sub: { handoff: { file: path.join(liveDir, 'owned.json') } } } };
+    const ended = { status: 'ended', ended_at: new Date().toISOString() };
+    for (const name of ['wc-ended', 'wc-pane', 'wc-starting']) env.instance.sessions[name] = { name, ...ended };
+    env.instance.sessions['wc-switching'] = { name: 'wc-switching', status: 'switching' };
+    env.instance.startingNames.set('wc-starting', true);
+    const gone = [await folder('wc-ended'), await folder('wc-no-record')];
+    const kept = [await folder('wc-pane', []), await folder('wc-starting', []), await folder('wc-switching', [])];
+    const outside = path.join(root, 'outside');
+    await fs.mkdir(outside); await fs.writeFile(path.join(outside, 'keep.json'), '{}'); await fs.utimes(path.join(outside, 'keep.json'), old, old);
+    await fs.symlink(outside, path.join(env.state, 'handoffs', 'wc-link'));
+
+    await env.instance.sweepHandoffs(null);
+    for (const dir of [...gone, ...kept, path.join(liveDir, 'orphan.json')]) assert.equal(await exists(dir), true, `unknown panes: ${dir}`);
+
+    const logs = [];
+    env.instance.log = message => logs.push(String(message));
+    const panes = new Set([live.name, 'wc-pane']);
+    const rm = fs.rm;
+    fs.rm = async (target, options) => { if (target === gone[0]) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return rm(target, options); };
+    try { await env.instance.sweepHandoffs(panes); } finally { fs.rm = rm; }
+    assert.equal(await exists(gone[0]), true);
+    assert.deepEqual(logs, ['handoff cleanup failed wc-ended: EBUSY']);
+    await env.instance.sweepHandoffs(panes);
+    for (const dir of gone) assert.equal(await exists(dir), false, dir);
+    for (const dir of kept) assert.equal(await exists(dir), true, dir);
+    assert.deepEqual((await fs.readdir(liveDir)).sort(), ['new.json', 'owned.json']);
+    assert.equal(await exists(path.join(outside, 'keep.json')), true);
+
+    await rm(path.join(env.state, 'handoffs'), { recursive: true });
+    await fs.mkdir(path.join(outside, 'wc-ended'));
+    await fs.symlink(outside, path.join(env.state, 'handoffs'));
+    await env.instance.sweepHandoffs(panes);
+    assert.equal(await exists(path.join(outside, 'wc-ended')), true);
+  } finally { await env.close(); }
+});
+
+test('each handoff read state reaches the hook completion once, and a duplicate or late completion cannot change it', async () => {
+  const root = await makeTemp('lead-input-handoff-states-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const original = adapter.leadInputCompletion;
+  adapter.leadInputCompletion = (_session, event) => ({ disposition: 'complete', turn_id: event.turn_id });
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e' });
+    const { writeHandoff } = require('../lib/handoff-file');
+    const spoil = {
+      read: receipt => { receipt.handoff.confirmed_at = new Date().toISOString(); },
+      unread: () => {},
+      missing: receipt => fs.rm(receipt.handoff.file),
+      changed: receipt => fs.appendFile(receipt.handoff.file, 'x'),
+      unreadable: async receipt => { await fs.rm(receipt.handoff.file); await fs.mkdir(receipt.handoff.file); },
+    };
+    for (const [state, prepare] of Object.entries(spoil)) {
+      const { handoff } = await writeHandoff(env.state, session.name, '[wc:context restart]\n{"thread":"t"}');
+      const receipt = session.lead_input.receipts[state] = { id: state, kind: 'context', session_instance: 'inst-1', pane_generation: 1,
+        account: 'default-claude', disposition: 'accepted', turn_id: `turn-${state}`, turn_state: 'active', handoff };
+      await prepare(receipt);
+      const event = { type: 'turn-ended', turn_id: receipt.turn_id };
+      await env.instance.hook(session.name, { ...event, source_id: `one-${state}` });
+      assert.deepEqual(receipt.completion.handoff, { id: state, state });
+      const first = receipt.completion.delivery_id;
+      await env.instance.hook(session.name, { ...event, source_id: `one-${state}` });
+      assert.equal(receipt.completion.delivery_id, first, 'a duplicate keeps the saved completion');
+      receipt.handoff.confirmed_at = state === 'read' ? null : new Date().toISOString();
+      await env.instance.hook(session.name, { ...event, source_id: `late-${state}` });
+      assert.deepEqual(receipt.completion.handoff, { id: state, state });
+      const lookup = await api(env, 'GET', `/v1/lead-input/wc-t-lead/receipts/${state}`);
+      assert.deepEqual(lookup.body.handoff, { id: state, state });
+    }
+  } finally { adapter.leadInputCompletion = original; await env.close(); }
+});
+
+test('C1: a structured Stop before the receipt has a turn id reports the read once, and never takes another message\'s turn', async () => {
+  const env = await setupService(await makeTemp('lead-input-handoff-c1-'));
+  try {
+    const session = seedLead(env);
+    const accepted = { disposition: 'accepted', turn_state: 'active', account: 'default-claude', pane_generation: 1 };
+    session.lead_input = { enrolled: true, receipts: {
+      c1: { ...accepted, disposition: 'pending', turn_state: undefined, id: 'c1', turn_id: null, text: 'pointer', boundary: { unbound: true }, handoff: { id: 'file-uuid', file: '/unused-after-read', digest: '', confirmed_at: new Date().toISOString() } },
+      other: { ...accepted, id: 'other', turn_id: 'turn-other' },
+    } };
+    const { c1, other } = session.lead_input.receipts;
+    const { prepareStructuredCompletion } = require('../lib/structured-turns');
+    const stop = turn_id => prepareStructuredCompletion(env.instance, session,
+      { session_id: 'thread-c1', turn_id, file: '/tmp/c1.jsonl', outcome: 'success', answer: 'done' },
+      { adapter, defaultAccount: () => 'default-claude' });
+    const seen = [];
+    // The adapter binds a boundary it is given; the receipt's own must stay untouched.
+    const adapter = { leadInputEvidence: async (sess, receipt) => { seen.push({ sess, receipt }); receipt.boundary.unbound = false; return { disposition: 'accepted', turn_id: 'turn-c1' }; } };
+
+    const unrelated = await stop('turn-other');
+    assert.equal(unrelated.handoff, undefined);
+    assert.equal(other.completion.delivery_id, unrelated.delivery_id);
+    assert.equal(c1.completion, undefined);
+    assert.equal(c1.handoff.state, undefined);
+
+    const event = await stop('turn-c1');
+    assert.deepEqual(event.handoff, { id: 'c1', state: 'read' });
+    assert.equal(seen.at(-1).sess.codex_thread_id, 'thread-c1');
+    assert.equal(seen.at(-1).sess.source_transcript, '/tmp/c1.jsonl');
+    assert.equal(c1.boundary.unbound, true, 'the receipt\'s own boundary is not mutated');
+    assert.equal(c1.disposition, 'pending', 'the receipt poll, not the Stop, accepts it');
+    assert.equal((await stop('turn-c1')).delivery_id, event.delivery_id);
+
+    // Receipt poll: a receipt that learns its turn afterwards takes the same saved completion.
+    Object.assign(c1, { disposition: 'accepted', turn_id: 'turn-c1', turn_state: 'active' }); delete c1.completion;
+    session.hook_transport = 'structured-stop';
+    const lookup = await api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/c1');
+    assert.equal(lookup.body.completion.delivery_id, event.delivery_id);
+    assert.deepEqual(lookup.body.completion.handoff, { id: 'c1', state: 'read' });
+  } finally { await env.close(); }
+});
+
+test('handoff read refuses symlinked, changed, missing and unreadable files', async () => {
+  const root = await makeTemp('lead-input-handoff-file-refusals-'); const env = await setupService(root);
+  try {
+    const session = seedLead(env); const helper = require('../lib/handoff-file');
+    const headers = { 'x-wheelchair-session-token': 'tok-1' };
+    for (const mode of ['symlink', 'changed', 'missing', 'unreadable']) {
+      const saved = await helper.writeHandoff(env.state, session.name, `[wc:context restart]\n{"mode":"${mode}"}`);
+      const filename = saved.handoff.file;
+      if (mode === 'symlink') { await fs.unlink(filename); await fs.symlink(path.join(root, 'target'), filename); }
+      if (mode === 'changed') await fs.writeFile(filename, 'changed');
+      if (mode === 'missing') await fs.unlink(filename);
+      if (mode === 'unreadable') await fs.chmod(filename, 0);
+      session.lead_input = { receipts: { [`submit-${mode}`]: { id: `submit-${mode}`, session_instance: session.session_instance, pane_generation: 1, enter_attempted: true, handoff: saved.handoff } } };
+      const result = await api(env, 'POST', '/v1/agent/handoff', { id: saved.handoff.id }, headers);
+      assert.equal(result.status, 409, mode);
+    }
+  } finally { await env.close(); }
+});
+
+test('handoff submit rejects non-context text with 400 and marks malformed context permanently', async () => {
+  const root = await makeTemp('lead-input-handoff-refusal-');
+  const env = await setupService(root);
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'handoff-enroll' });
+    const before = env.tmuxCalls.length;
+    const invalid = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'invalid-handoff', text: 'do not type', kind: 'context', intent: 'ordinary', handoff: 1,
+      pane_generation: 1, session_instance: session.session_instance, account: session.account,
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(env.tmuxCalls.length, before);
+    assert.equal(await fs.stat(path.join(env.state, 'handoffs')).then(() => true, () => false), false);
+    const badKind = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'wrong-kind-handoff', text: '[wc:context restart]\n{}', kind: 'ordinary', intent: 'ordinary', handoff: 1,
+      pane_generation: 1, session_instance: session.session_instance, account: session.account,
+    });
+    assert.equal(badKind.status, 400);
+    assert.equal(Object.hasOwn(session.lead_input.receipts, 'wrong-kind-handoff'), false);
+    const malformed = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'malformed-handoff', text: '[wc:context restart]\n{bad json}', kind: 'context', intent: 'ordinary', handoff: 1,
+      pane_generation: 1, session_instance: session.session_instance, account: session.account,
+    });
+    assert.equal(malformed.status, 200);
+    assert.equal(malformed.body.disposition, 'no_effect');
+    assert.equal(malformed.body.permanent, true);
+    assert.equal(malformed.body.reason, 'handoff_invalid');
+    assert.equal(env.tmuxCalls.length, before);
+  } finally { await env.close(); }
+});
+
+test('handoff file is deferred across three refusals, then one successful attempt writes once', async () => {
+  const root = await makeTemp('lead-input-handoff-orphans-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude'); const oldComposer = adapter.leadInputComposer; const oldBoundary = adapter.leadInputBoundary;
+  adapter.leadInputComposer = () => ({ focused: true, empty: true });
+  adapter.leadInputBoundary = () => ({ kind: 'file', offset: 0, dev: 1, ino: 1, cli_session_id: 'test' });
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'handoff-enroll' });
+    const body = { id: 'same-handoff-id', text: '[wc:context restart]\n{"thread":"t","payload":"private context"}', kind: 'context', intent: 'ordinary', handoff: 1,
+      pane_generation: 1, session_instance: session.session_instance, account: session.account };
+    let fingerprint;
+    for (const refusal of [{ status: 'starting' }, { status: 'ready', compacting: true }, { status: 'ready', compacting: false, prompt_open: true }]) {
+      Object.assign(session, { status: refusal.status, compacting: Boolean(refusal.compacting), prompt_open: Boolean(refusal.prompt_open) });
+      const refused = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, body);
+      assert.equal(refused.status, 200);
+      assert.equal(refused.body.disposition, 'no_effect');
+      fingerprint ||= session.lead_input.receipts[body.id].text_fingerprint;
+      assert.equal(session.lead_input.receipts[body.id].text_fingerprint, fingerprint);
+      assert.equal(await fs.stat(path.join(env.state, 'handoffs', session.name)).then(() => true, () => false), false);
+    }
+    Object.assign(session, { status: 'ready', compacting: false, prompt_open: false });
+    const sent = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, body);
+    assert.equal(sent.status, 200);
+    assert.ok(sent.body.handoff, JSON.stringify({ result: sent.body, rec: session.lead_input.receipts[body.id] }));
+    const files = await fs.readdir(path.join(env.state, 'handoffs', session.name));
+    const fileId = session.lead_input.receipts[body.id].handoff.id;
+    assert.deepEqual(files.filter(file => file.endsWith('.json')), [`${fileId}.json`]);
+    const resent = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, body);
+    assert.equal(resent.status, 200);
+    assert.equal(resent.body.handoff.id, sent.body.handoff.id);
+    assert.deepEqual((await fs.readdir(path.join(env.state, 'handoffs', session.name))).filter(file => file.endsWith('.json')), files.filter(file => file.endsWith('.json')));
+    const rec = session.lead_input.receipts[body.id];
+    assert.equal(rec.text_fingerprint, fingerprint);
+    assert.match(rec.text, /session handoff-read/);
+    assert.doesNotMatch(rec.text, /private context/);
+    const legacy = { ...rec, id: 'pre-update-handoff', text: body.text, disposition: 'accepted', handoff: undefined };
+    delete legacy.handoff; delete legacy.handoff_requested;
+    session.lead_input.receipts[legacy.id] = legacy;
+    const oldResend = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, { ...body, id: legacy.id });
+    assert.equal(oldResend.status, 200);
+    assert.equal(Object.hasOwn(oldResend.body, 'handoff'), false);
+    assert.equal(legacy.text, body.text);
+    assert.deepEqual((await fs.readdir(path.join(env.state, 'handoffs', session.name))).filter(file => file.endsWith('.json')), files.filter(file => file.endsWith('.json')));
+    rec.disposition = 'accepted'; rec.turn_state = 'ended'; rec.enter_attempted = true;
+    const plainBody = { ...body, id: 'plain-no-handoff' }; delete plainBody.handoff;
+    const plain = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, plainBody);
+    assert.equal(plain.status, 200, JSON.stringify(plain));
+    assert.equal(session.lead_input.receipts[plainBody.id].text, body.text);
+    assert.ok(env.tmuxCalls.some(call => call.args[0] === 'load-buffer' && call.input === body.text));
+  } finally { adapter.leadInputComposer = oldComposer; adapter.leadInputBoundary = oldBoundary; await env.close(); }
+});
+
+test('a handoff that cannot be saved, or is gone or changed on retry, is refused for good with nothing typed', async () => {
+  const adapter = connectors.machine('claude'); const oldComposer = adapter.leadInputComposer; const oldBoundary = adapter.leadInputBoundary;
+  adapter.leadInputComposer = () => ({ focused: true, empty: true });
+  adapter.leadInputBoundary = () => ({ kind: 'file', offset: 0, dev: 1, ino: 1, cli_session_id: 'test' });
+  try {
+    for (const reason of ['handoff_write_failed', 'handoff_missing', 'handoff_changed']) {
+      const env = await setupService(await makeTemp('lead-input-handoff-gone-'));
+      try {
+        const session = seedLead(env);
+        await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'handoff-gone' });
+        const body = { id: 'gone', text: '[wc:context restart]\n{"thread":"t","payload":"private context"}', kind: 'context', intent: 'ordinary', handoff: 1,
+          pane_generation: 1, session_instance: session.session_instance, account: session.account };
+        const submit = () => api(env, 'POST', `/v1/lead-input/${session.name}/submit`, body);
+        if (reason === 'handoff_write_failed') await fs.writeFile(path.join(env.state, 'handoffs'), 'not a folder');
+        else {
+          env.setPasteFail(true); await submit(); env.setPasteFail(false);
+          const { file } = session.lead_input.receipts.gone.handoff;
+          if (reason === 'handoff_missing') await fs.unlink(file); else await fs.writeFile(file, 'changed');
+        }
+        const before = env.tmuxCalls.filter(call => ['load-buffer', 'paste-buffer', 'send-keys'].includes(call.args[0])).length;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const refused = await submit();
+          assert.equal(refused.body.disposition, 'no_effect', reason);
+          assert.equal(refused.body.permanent, true, reason);
+          assert.equal(refused.body.reason, reason);
+        }
+        assert.equal(env.tmuxCalls.filter(call => ['load-buffer', 'paste-buffer', 'send-keys'].includes(call.args[0])).length, before, `${reason} types nothing`);
+        assert.ok(!env.tmuxCalls.some(call => String(call.input || '').includes('private context')), 'the full text is never typed');
+      } finally { await env.close(); }
+    }
+  } finally { adapter.leadInputComposer = oldComposer; adapter.leadInputBoundary = oldBoundary; }
+});
+
+test('handoff buffered retry after service restart reuses the persisted file and prompt', async () => {
+  const root = await makeTemp('lead-input-handoff-restart-'); let env = await setupService(root);
+  const adapter = connectors.machine('claude'); const oldComposer = adapter.leadInputComposer; const oldBoundary = adapter.leadInputBoundary;
+  adapter.leadInputComposer = () => ({ focused: true, empty: true });
+  adapter.leadInputBoundary = () => ({ kind: 'file', offset: 0, dev: 1, ino: 1, cli_session_id: 'test' });
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'handoff-restart' });
+    const body = { id: 'restart-handoff-id', text: '[wc:context restart]\n{"thread":"restart","payload":"private"}', kind: 'context', intent: 'ordinary', handoff: 1,
+      pane_generation: 1, session_instance: session.session_instance, account: session.account };
+    env.setPasteFail(true);
+    const first = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, body);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.disposition, 'no_effect');
+    assert.ok(session.lead_input.receipts[body.id].handoff);
+    const fileId = session.lead_input.receipts[body.id].handoff.id;
+    const prompt = session.lead_input.receipts[body.id].handoff.prompt;
+    await env.close();
+    env = await setupService(root);
+    const restarted = env.instance.sessions[session.name];
+    assert.ok(restarted?.lead_input?.receipts?.[body.id]);
+    env.setPasteFail(false);
+    const retry = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, body);
+    assert.equal(retry.status, 200);
+    assert.equal(restarted.lead_input.receipts[body.id].handoff.id, fileId);
+    assert.equal(restarted.lead_input.receipts[body.id].handoff.prompt, prompt);
+    assert.equal((await fs.readdir(path.join(env.state, 'handoffs', session.name))).filter(file => file.endsWith('.json')).length, 1);
+  } finally { adapter.leadInputComposer = oldComposer; adapter.leadInputBoundary = oldBoundary; await env.close(); }
 });
 
 test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary retry, and finalize fence', async () => {

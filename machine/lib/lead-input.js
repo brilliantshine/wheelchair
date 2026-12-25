@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const ownPaste = require('./own-paste');
+const handoffFile = require('./handoff-file');
 
 const VALID_INTENTS = new Set(['ordinary', 'send_now']);
 const TERMINAL_EVENT_TYPES = new Set(['turn-ended', 'turn-failed', 'limit-hit']);
@@ -124,6 +125,7 @@ function formatReceipt(session, id, rec, defaultAcct) {
     permanent: Boolean(rec?.permanent),
     ...(rec?.kind === 'follow_update' ? { follow_update: formatFollowUpdate(rec) } : {}),
     ...(rec?.terminal_transferred ? { terminal_transferred: true } : {}),
+    ...(rec?.handoff ? { handoff: { id, state: handoffFile.readState(rec) } } : {}),
   };
   if (
     rec?.disposition === 'accepted'
@@ -611,7 +613,8 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
         && event.account === rec.account && event.pane_generation === rec.pane_generation);
     if (prepared) {
       rec.turn_state = 'ended';
-      rec.completion = prepared.event;
+      if (rec.handoff) rec.handoff.state ||= handoffFile.readState(rec);
+      rec.completion = rec.handoff && !prepared.event.handoff ? { ...prepared.event, handoff: { id: rec.id, state: rec.handoff.state } } : prepared.event;
       rec.completion_applied = true;
       delete rec.no_completion_due;
       delete rec.text;
@@ -672,6 +675,7 @@ async function getLeadInputStatus(service, name, { adapters, defaultAccount }) {
       session_instance: session.session_instance,
       turn_id: turnId,
       idle_boundary: idleBoundary,
+      handoff: 1,
     };
   }));
 }
@@ -707,6 +711,7 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
         pane_generation: session.pane_generation || 1,
         account: session.account || defaultAcct,
         session_instance: session.session_instance,
+        handoff: 1,
       };
     }
     if (session.status !== 'ready' || session.end_reason || session.compacting || session.active_switch ||
@@ -748,6 +753,7 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
       pane_generation: session.pane_generation || 1,
       account: session.account || defaultAcct,
       session_instance: session.session_instance,
+      handoff: 1,
     };
   }));
 }
@@ -883,6 +889,13 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
   if (typeof input.session_instance !== 'string' || !input.session_instance) throw Object.assign(new Error('session_instance required'), { status: 400 });
   if (typeof input.account !== 'string' || !input.account) throw Object.assign(new Error('account required'), { status: 400 });
   if (!VALID_INTENTS.has(input.intent)) throw Object.assign(new Error('invalid intent'), { status: 400 });
+  if (input.handoff !== undefined && input.handoff !== 1) throw Object.assign(new Error('invalid handoff flag'), { status: 400 });
+  if (input.handoff === 1 && !['initialize', 'context'].includes(input.kind)) {
+    throw Object.assign(new Error('handoff requires a context message'), { status: 400 });
+  }
+  if (input.handoff === 1 && !handoffFile.isContextMessage(input.text)) {
+    throw Object.assign(new Error('handoff requires a context message'), { status: 400 });
+  }
   if (input.kind === 'follow_update') {
     if (input.intent !== 'ordinary') throw Object.assign(new Error('follow_update requires ordinary intent'), { status: 400 });
     if (!input.text || input.text.split(/\r?\n/, 1)[0] !== `[wc:follow-update ${input.id}]`) {
@@ -919,8 +932,9 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     const currentAccount = session.account || defaultAcct;
     const currentGen = session.pane_generation || 1;
     const key = await service.getManagedTurnKey();
-    const fp = fingerprintText(key, input.text);
-    if (input.kind === 'initialize') input = { ...input, text: adapter.firstMessage({ role: session.role, brief: input.text }, path.join(service.stateDir, 'prompts', `${name}.md`), name) };
+    const originalText = input.text;
+    const fp = fingerprintText(key, originalText);
+    if (input.kind === 'initialize' && (!input.handoff || Object.hasOwn(li.receipts, input.id))) input = { ...input, text: adapter.firstMessage({ role: session.role, brief: input.text }, path.join(service.stateDir, 'prompts', `${name}.md`), name) };
     const nowIso = () => new Date().toISOString();
 
     const existing = Object.hasOwn(li.receipts, input.id) ? li.receipts[input.id] : null;
@@ -973,6 +987,8 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         pane_generation: input.pane_generation,
         account: input.account,
         text_fingerprint: fp,
+        ...(input.handoff === 1 ? { handoff_requested: true } : {}),
+        ...(input._handoff ? { handoff: input._handoff } : {}),
         intended_turn_id: input.turn_id ?? null,
         intended_idle_boundary: input.idle_boundary ?? null,
         boundary: null,
@@ -986,6 +1002,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         created_at: nowIso(),
       };
       rec.disposition = 'no_effect';
+      if (input._handoff) rec.handoff = input._handoff;
       rec.permanent = permanent;
       rec.reason = reason;
       delete rec.text;
@@ -994,6 +1011,19 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       await service.persistSessions();
       return formatReceipt(session, input.id, rec, defaultAcct);
     };
+
+    if (input.handoff === 1 && (!existing || existing.handoff_requested === true) && !existing?.handoff) {
+      try { handoffFile.parseContextMessage(originalText); }
+      catch { return createOrUpdateNoEffect('handoff_invalid', true); }
+    }
+
+    if (existing?.handoff) {
+      const state = await handoffFile.checkHandoff(existing.handoff);
+      if (state !== 'unread') return createOrUpdateNoEffect(state === 'missing' ? 'handoff_missing' : state === 'changed' ? 'handoff_changed' : 'handoff_missing', true);
+      input = { ...input, text: existing.handoff.prompt };
+      if (input.kind === 'initialize') input.text = adapter.firstMessage({ role: session.role, brief: input.text }, path.join(service.stateDir, 'prompts', `${name}.md`), name);
+      input._handoff = existing.handoff;
+    }
 
     if (!existing && isProviderLocalCommand(session, adapter, input.text)) {
       return createOrUpdateNoEffect('provider_local_command', true);
@@ -1223,6 +1253,16 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       }
     }
 
+    if (input.handoff === 1 && (!existing || existing.handoff_requested === true) && !existing?.handoff) {
+      try {
+        const saved = await handoffFile.writeHandoff(service.stateDir, name, originalText);
+        input = { ...input, text: saved.handoff.prompt, _handoff: saved.handoff };
+        if (input.kind === 'initialize') input.text = adapter.firstMessage({ role: session.role, brief: input.text }, path.join(service.stateDir, 'prompts', `${name}.md`), name);
+      } catch (error) {
+        return createOrUpdateNoEffect(error.message === 'handoff_invalid' ? 'handoff_invalid' : 'handoff_write_failed', true);
+      }
+    }
+
     const rec = existing || {
       id: input.id,
       kind: input.kind,
@@ -1233,6 +1273,8 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       pane_generation: input.pane_generation,
       account: input.account,
       text_fingerprint: fp,
+      ...(input.handoff === 1 ? { handoff_requested: true } : {}),
+      ...(input._handoff ? { handoff: input._handoff } : {}),
       text: input.text,
       intended_turn_id: input.turn_id ?? null,
       intended_idle_boundary: input.idle_boundary ?? null,
@@ -1248,6 +1290,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       created_at: nowIso(),
     };
     rec.text ||= input.text;
+    if (input._handoff) rec.handoff = input._handoff;
     rec.attempt_id = crypto.randomUUID();
     rec.boundary = boundary;
     if (!isRetryBuffered) rec.paste_possible = true;
@@ -2035,7 +2078,8 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
     const activeReceipts = Object.values(li.receipts || {}).filter(r => r && !r.terminal_transferred && r.disposition === 'accepted' && r.turn_state !== 'ended');
     if (activeReceipts.length === 1) matchedReceipts = [activeReceipts[0]];
   }
-  const matchedReceipt = matchedReceipts[0] || null;
+  const matchedReceipt = matchedReceipts.find(receipt => receipt?.handoff) || matchedReceipts[0] || null;
+  for (const receipt of matchedReceipts) if (receipt?.handoff) receipt.handoff.state ||= handoffFile.readState(receipt);
 
   const anchorRaw = event.observed_at || event.source_evidence?.observed_at || comp?.observed_at || receivedAt;
   const anchorParsed = typeof anchorRaw === 'string' ? Date.parse(anchorRaw) : anchorRaw;
@@ -2054,6 +2098,7 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   const extra = {};
   if (matchedReceipt) {
     extra.receipt_turn_id = matchedReceipt.turn_id || compTurnId;
+    if (matchedReceipt.handoff) extra.handoff = { id: matchedReceipt.id, state: matchedReceipt.handoff.state };
   } else if (compTurnId) {
     extra.receipt_turn_id = compTurnId;
   }
@@ -2342,6 +2387,7 @@ async function finalizeOnStop(service, session, { adapter = null, stopConfirmed 
 
 module.exports = {
   ensureLeadInputState,
+  getHandoffReadState: handoffFile.readState,
   isLeadInputEligible,
   isEnrolled,
   hasUnsettledLeadInput,

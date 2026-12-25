@@ -5,7 +5,40 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const cli = path.resolve(__dirname, '../app/wc.js');
-const { screenRequest } = require('../app/wc.js');
+const { screenRequest, sessionRequest } = require('../app/wc.js');
+
+test('session handoff-read uses the local agent handoff route', () => {
+  assert.deepEqual(sessionRequest('handoff-read', ['123e4567-e89b-42d3-a456-426614174000']), {
+    path: '/handoff', body: { id: '123e4567-e89b-42d3-a456-426614174000' },
+  });
+  assert.throws(() => sessionRequest('handoff-read', ['../outside']), /usage: session handoff-read/);
+});
+
+test('session handoff-read prints the marked essentials, and a refusal exits 1 with its reason', async (t) => {
+  const reply = { wc_private_handoff: true, essentials: { slug: 'plan', text: 'é'.repeat(11000) } };
+  let status = 200;
+  const server = http.createServer((request, response) => {
+    assert.equal(request.url, '/v1/agent/handoff');
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(status === 200 ? reply : { error: 'handoff file changed' }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const run = () => new Promise((resolve) => {
+    const child = spawn(process.execPath, [cli, 'session', 'handoff-read', '123e4567-e89b-42d3-a456-426614174000'], {
+      env: { ...process.env, WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_MACHINE_URL: '', WHEELCHAIR_SESSION_TOKEN: 'token' } });
+    let out = '', err = '';
+    child.stdout.on('data', (data) => { out += data; }); child.stderr.on('data', (data) => { err += data; });
+    child.on('close', (code) => resolve({ code, out, err }));
+  });
+  const ok = await run();
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal(ok.out, `${JSON.stringify(reply, null, 2)}\n`);
+  status = 409;
+  const refused = await run();
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /handoff file changed/);
+});
 
 const cases = [
   ['start', ['--size', '800x600']],

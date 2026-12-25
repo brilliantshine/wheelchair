@@ -351,6 +351,7 @@ async function confirm(hub, id, body) {
       // its receipt can be read. Preserve every exact outstanding attempt through Archive.
       const transfers = require('./typing-transfers.js');
       for (const target of thread.sessions || []) {
+        delete target.handoff_hold;
         if (!transfers.active(hub, id, target.name)) continue;
         const queue = target.queue?.length ? target.queue : thread.queues?.[target.name] || [];
         for (const entry of [...queue]) {
@@ -528,6 +529,7 @@ function protectArchive(previous, thread) {
   moveQueues(thread);
   const before = new Map((previous.sessions || []).map((s) => [s.name, s]));
   for (const session of thread.sessions || []) {
+    delete session.handoff_hold;
     const was = before.get(session.name);
     if (!was) {
       // A launch that landed from an earlier copy: it is never live in an Archived thread.
@@ -939,7 +941,7 @@ async function applyReceipt(hub, id, opId, receipt, step, localPending) {
     for (const name of receipt.stopped_sessions) {
       if (!op.stopped_sessions.includes(name)) op.stopped_sessions.push(name);
       const session = (thread.sessions || []).find((s) => s.name === name);
-      if (session) { session.live = false; session.ended_at ||= iso(hub); }
+      if (session) { session.live = false; session.ended_at ||= iso(hub); delete session.handoff_hold; }
     }
     for (const file of receipt.kept_files) if (!op.kept_files.includes(file)) op.kept_files.push(file);
     op.worktrees = receipt.worktrees;
@@ -969,7 +971,7 @@ async function finalize(hub, id, opId) {
     for (const card of thread.cards || []) if (card.kind === 'command' && !card.replaced && card.state === 'starting') card.state = 'declined';
     require('./planning.js').closeAll(thread, 'cancelled');
     if (op.cancel_attempts.length) require('./succession.js').finishArchiveCancellation(thread, op.cancel_attempts);
-    for (const session of thread.sessions || []) { session.live = false; session.ended_at ||= iso(hub); }
+    for (const session of thread.sessions || []) { session.live = false; session.ended_at ||= iso(hub); delete session.handoff_hold; }
     require('./sessions.js').refreshProjectTools(thread);
     require('./peer-log.js').dropHeld(thread);
   });

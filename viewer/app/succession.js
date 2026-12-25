@@ -472,7 +472,7 @@ async function promote(hub, threadId, attemptId) {
     for (const entry of predecessor.queue || []) {
       if (leadInput.shouldPreserveOnEndedLead(entry, predecessor)) pinned.push(entry);
       else {
-        if (entry._lead_input?.state === 'unsent') leadInput.clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
+        if (entry._lead_input?.state === 'unsent') leadInput.clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority), lead: predecessor });
         // The new lead is told about a waiting draft after what it inherits.
         if (!require('./planning.js').unsentNotice(entry)) moving.push(entry);
       }
@@ -480,6 +480,7 @@ async function promote(hub, threadId, attemptId) {
     predecessor.queue = pinned;
     predecessor.superseded_at = at;
     predecessor.superseded_by = successor.name;
+    delete predecessor.handoff_hold;
     delete successor.succession_candidate;
     successor.init_gate = { submit_id: submitId, deadline_at: new Date(now + INITIALIZATION_MS).toISOString(), state: 'pending' };
     const initialization = { id: submitId, source: 'initialize', at };
@@ -542,6 +543,13 @@ function recoverInitialization(lead, reason, { detail = false } = {}) {
   return true;
 }
 
+function recoverHandoffHold(lead, submitId, failure) {
+  if (!lead || !submitId || lead.handoff_hold !== submitId) return false;
+  delete lead.handoff_hold;
+  lead.init_gate = { submit_id: submitId, state: 'recovering', failure: failure || 'unread' };
+  return true;
+}
+
 // Apply this after the event's receipt and limit effects, in the same save as
 // completion. The restart entry is released only by this exact successful turn.
 function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, receiptSubmitId, held }) {
@@ -564,6 +572,10 @@ function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, recei
     return recoverInitialization(lead, 'initialization did not complete');
   }
   if (!['turn-ended', 'turn_ended', 'turn ended'].includes(payload.type)) return;
+  if (gate.handoff) {
+    if (!payload.handoff || payload.handoff.id !== gate.submit_id) return;
+    if (payload.handoff.state !== 'read') return recoverInitialization(lead, payload.handoff.state);
+  }
   gate.state = 'open';
   const replacement = thread._gated_restart;
   if (replacement?.name === lead.name && replacement.phase === 'initializing') {
@@ -1044,9 +1056,16 @@ function syncRecoveryNotice(thread) {
     }
   }
   if (closed || gate.state !== 'recovering' || gate.notice_id) return;
+  const recoverySentences = {
+    handoff_write_failed: 'The handoff file could not be saved.', handoff_invalid: 'The handoff file could not be saved.',
+    missing: 'The handoff file was missing.', handoff_missing: 'The handoff file was missing.',
+    unreadable: 'The handoff file was unreadable.', changed: 'The handoff file changed.', handoff_changed: 'The handoff file changed.',
+    unread: 'The lead did not read the handoff file.',
+  };
+  const detail = recoverySentences[gate.failure];
   const body = gate.failure_detail
     ? `${gate.failure_detail}. Queued work is held until the lead finishes starting.`
-    : 'Queued work is held until the lead finishes starting.';
+    : `Queued work is held until the lead finishes starting.${detail ? ` ${detail}` : ''}`;
   const card = addCard(thread, {
     kind: 'needs', reason: 'initialization_recovery', title: 'The new lead could not finish starting',
     body,
@@ -1091,9 +1110,18 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     history.push(previous.request);
     thread._live_restart_history = history.slice(-20);
   }
-  const working = lead.init_gate?.restart_entry || (lead.init_gate && (lead.queue || []).find(entry =>
-    entry.restart_context && !leadInput.shouldPreserveOnEndedLead(entry, lead)));
-  const restartEntry = working || (!recovery && !automatic ? {
+  const handoffRecovery = lead.init_gate?.state === 'recovering'
+    && lead.init_gate.handoff !== true
+    && (String(lead.init_gate.failure || '').startsWith('handoff_')
+      || ['unread', 'missing', 'unreadable', 'changed'].includes(lead.init_gate.failure));
+  if (handoffRecovery) {
+    lead.queue = (lead.queue || []).filter(entry => !(entry.submit_id === lead.init_gate.submit_id
+      && entry._lead_input?.permanent_refusal));
+    thread.queues[lead.name] = lead.queue;
+  }
+  const working = !handoffRecovery && (lead.init_gate?.restart_entry || (lead.init_gate && (lead.queue || []).find(entry =>
+    entry.restart_context && !leadInput.shouldPreserveOnEndedLead(entry, lead))));
+  const restartEntry = working || (!recovery && !automatic || handoffRecovery ? {
     id: crypto.randomUUID(), source: 'context', restart_context: true, at: new Date().toISOString(),
     text: require('./threads.js').buildRestartContext(thread, by),
   } : null);
@@ -1762,6 +1790,6 @@ module.exports = {
   pending, blocksDelivery, ownedLimit, recordOwnedLimit, assessApproval, tryReserve, needsReconcile, gateClosed,
   recoverInitialization, applyInitializationEvent, confirmPromotedExit, recordPromotedExit, childrenContext,
   candidateEvent, reconcile, afterCandidateReady, promote, withRestartAdmission, cancelForArchive, refreshOwnedLimit,
-  gatedPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
+  gatedPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart, recoverHandoffHold,
   gatedEvent, needsGatedReconcile, reconcileGated, finishArchiveCancellation,
 };

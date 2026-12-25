@@ -252,7 +252,7 @@ async function verdict(hub, thread, target, payload, { held, end, deliver }) {
     if (card && !card.answered) resolveCard(card, 'app', 'Cleared');
     delete target.prompt_hold;
   }
-  const otherHold = held(target) || succession.blocksDelivery(thread, target) || succession.gateClosed(target)
+  const otherHold = held(target, payload.submission?.id || target.active_submit_id) || succession.blocksDelivery(thread, target) || succession.gateClosed(target)
     || require('./handoff.js').frozen(hub, thread) || thread._archive_input_hold
     || leadInput.hasUnresolvedEnrolledReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target);
   if (target.turn_ended || otherHold) {

@@ -276,6 +276,47 @@ test('archive drops held peer entries from a live lead but keeps ordinary entrie
   assert.deepEqual(session.queue, [ordinary]); assert.deepEqual(saved.queues[lead.name], [ordinary]);
 });
 
+test('replacing an ended lead clears its prior handoff hold', async t => {
+  const { setup, close, thread: makeThread } = require('./helpers/app.js');
+  const { Hub } = require('../app/hub.js');
+  const c = await setup(); t.after(() => close(c));
+  const made = await makeThread(c);
+  const hub = new Hub({ stateDir: c.state }); await hub.init();
+  t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  const thread = await hub.thread(made.id);
+  const predecessor = thread.sessions.find(session => session.role === 'lead');
+  predecessor.live = false;
+  predecessor.status = 'ended';
+  predecessor.handoff_hold = 'old-handoff-submit';
+  predecessor.queue = [{ id: 'waiting-after-replace', source: 'user', text: 'wait for the new lead' }];
+  thread.queues[predecessor.name] = predecessor.queue;
+  await hub.save(thread);
+  c.machine.handoffReplies.running = { names: [] };
+
+  const replacement = await hub.restartLead(made.id);
+  const saved = await hub.thread(made.id);
+  assert.notEqual(replacement.name, predecessor.name);
+  assert.equal(saved.sessions.find(session => session.name === predecessor.name).handoff_hold, undefined);
+});
+
+test('confirmed archive clears a lead handoff hold', async t => {
+  const { setup, close, thread: makeThread } = require('./helpers/app.js');
+  const { Hub } = require('../app/hub.js');
+  const c = await setup(); t.after(() => close(c));
+  const made = await makeThread(c);
+  const hub = new Hub({ stateDir: c.state }); await hub.init();
+  t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  const thread = await hub.thread(made.id);
+  thread.sessions[0].handoff_hold = 'archive-handoff-submit';
+  await hub.save(thread);
+  c.machine.handoffReplies.archive = { kept: [], kept_uploads: [], uploads_removed: true };
+
+  await hub.archive(made.id);
+  const saved = await hub.thread(made.id);
+  assert.equal(saved.archived, true);
+  assert.equal(saved.sessions[0].handoff_hold, undefined);
+});
+
 test('restart context carries current cards and frozen earlier rounds', () => {
   const { beforeRound2, finishedRound } = require('./helpers/finished-round.js');
   const { restartContextState } = require('../app/threads.js');

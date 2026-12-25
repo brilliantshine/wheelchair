@@ -175,6 +175,298 @@ async function seedPendingThread(hub, id = 'tq-1', overrides = {}) {
   return thread;
 }
 
+async function seedHandoffThread(hub, machine, id, { kind = 'restart', waiting = [] } = {}) {
+  const name = `${id}-lead`;
+  const at = new Date().toISOString();
+  const text = `[wc:context ${kind}] Thread state:\n${JSON.stringify({ thread: id, title: id })}\n${'x'.repeat(17 * 1024)}`;
+  const context = { id: `${id}-context`, source: 'context', text, at };
+  const queue = [context, ...waiting.map((text, index) => ({ id: `${id}-waiting-${index + 1}`, source: 'user', text, at: new Date(Date.now() + index + 1).toISOString() }))];
+  const target = { name, role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', transport: 'enrolled',
+    live: true, ready: true, status: 'running', turn_ended: true, session_instance: `${id}-instance`, pane_generation: 1,
+    _lead_input_enrollment: { state: 'committed', id: `${id}-enrollment` }, queue };
+  machine.leadInputStatus = { protocol: 1, enrolled: true, enrollment_id: target._lead_input_enrollment.id,
+    handoff: 1, session_instance: target.session_instance, pane_generation: target.pane_generation,
+    idle_boundary: 'idle', account: target.account, turn_id: null };
+  const thread = { id, title: id, machine: 'hub', project: '/tmp/proj', cli: 'claude', provider: 'claude', active_lead: name,
+    ...(kind === 'import' ? { imported: { at: '2026-01-01T00:00:00.000Z', history: [{ who: 'assistant', text: 'y'.repeat(17 * 1024) }] } } : {}),
+    sessions: [target], queues: { [name]: queue }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+  await hub.save(thread);
+  return { thread, target, context, name };
+}
+
+async function completeTurn(hub, threadId, name, submitId, turnId, { handoff } = {}) {
+  await sessions.event(hub, { type: 'turn-ended', thread_id: threadId, session: name, pane_generation: 1,
+    receipt_turn_id: turnId, submission: { id: submitId, state: 'done' },
+    ...(handoff ? { handoff: { id: submitId, state: handoff } } : {}), delivery_id: `completion-${submitId}` },
+  new Date().toISOString(), { deliver: false });
+}
+
+function submittedTexts(submissions) {
+  return submissions.map(item => item.kind === 'context' ? '[context]' : item.text.split('\n\n[wc:follow-through]\n')[0]);
+}
+
+function interceptReceipt(hub, submitId, value) {
+  const original = hub.call.bind(hub);
+  hub.call = async (machineName, route, method, body, ...rest) => {
+    if (method === 'GET' && route.endsWith(`/receipts/${submitId}`)) {
+      if (value instanceof Error) throw value;
+      return structuredClone(value);
+    }
+    return original(machineName, route, method, body, ...rest);
+  };
+}
+
+test('restart and import handoff holds release two queued messages once, in order, only after read', async t => {
+  for (const kind of ['restart', 'import']) {
+    const { hub, machine } = await makeFixture();
+    t.after(() => hub.close());
+    const id = `handoff-${kind}`;
+    const { name, context } = await seedHandoffThread(hub, machine, id, { kind, waiting: ['first after read', 'second after read'] });
+    const submissions = [];
+    machine.submitHandler = async (_route, body) => {
+      submissions.push(structuredClone(body));
+      return { id: body.id, disposition: 'accepted', turn_id: `turn-${body.id}`, turn_state: 'active',
+        ...(body.handoff === 1 ? { handoff: { id: body.id, state: 'unread' } } : {}) };
+    };
+
+    await hub.retryQueues();
+    let saved = await hub.thread(id);
+    assert.equal(submissions.length, 1);
+    assert.equal(submissions[0].handoff, 1, JSON.stringify(machine.calls.filter(call => /lead-input/.test(call.route || ''))));
+    assert.equal(saved.sessions[0].handoff_hold, context.submit_id || submissions[0].id);
+    if (kind === 'restart') assert.deepEqual(submissions[0].text, context.text);
+    else assert.ok(Buffer.byteLength(submissions[0].text, 'utf8') > 16 * 1024);
+    assert.deepEqual(saved.sessions[0].queue.map(entry => entry.text), ['first after read', 'second after read']);
+    await hub.deliver(await hub.thread(id), name);
+    assert.deepEqual(submittedTexts(submissions), ['[context]'], 'queued delivery cannot pass the hold');
+    const waiting = saved.sessions[0].queue.filter(entry => entry.source === 'user');
+    await assert.rejects(hub.sendNow(id, waiting[1].at), error => error.status === 409);
+    assert.deepEqual(submittedTexts(submissions), ['[context]'], 'Send now cannot pass the hold');
+
+    const contextId = submissions[0].id;
+    await completeTurn(hub, id, name, contextId, `turn-${contextId}`, { handoff: 'read' });
+    saved = await hub.thread(id);
+    assert.equal(saved.sessions[0].handoff_hold, undefined);
+    assert.equal(saved.sessions[0].turn_ended, true, JSON.stringify(saved.sessions[0]));
+    await hub.deliver(await hub.thread(id), name);
+    assert.deepEqual(submittedTexts(submissions), ['[context]', 'first after read']);
+    const first = submissions[1];
+    await completeTurn(hub, id, name, first.id, `turn-${first.id}`);
+    await hub.deliver(await hub.thread(id), name);
+    assert.deepEqual(submittedTexts(submissions), ['[context]', 'first after read', 'second after read']);
+    await hub.retryQueues();
+    assert.deepEqual(submittedTexts(submissions), ['[context]', 'first after read', 'second after read']);
+    assert.deepEqual(submissions.map(item => item.handoff || 0), [1, 0, 0]);
+  }
+});
+
+test('a context handoff hold survives hub reload and releases after a read event', async t => {
+  const { dir, hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const id = 'handoff-hub-reload';
+  const { name } = await seedHandoffThread(hub, machine, id, { waiting: ['after hub reload'] });
+  const submissions = [];
+  machine.submitHandler = async (_route, body) => {
+    submissions.push(structuredClone(body));
+    return { id: body.id, disposition: 'accepted', turn_id: `turn-${body.id}`, turn_state: 'active',
+      ...(body.handoff === 1 ? { handoff: { id: body.id, state: 'unread' } } : {}) };
+  };
+  await hub.deliver(await hub.thread(id), name);
+  const heldId = (await hub.thread(id)).sessions[0].handoff_hold;
+  assert.ok(heldId);
+
+  const { Hub } = require('../app/hub.js');
+  const restarted = new Hub({ stateDir: dir, root: path.resolve(__dirname, '../..'), codeVersion: 'v1' });
+  await restarted.state.init();
+  t.after(() => restarted.close());
+  restarted.client.call = async (machineName, route, method, body) => {
+    machine.calls.push({ machine: machineName, route, method, body: body ? structuredClone(body) : undefined });
+    if (route === '/v1/status' && method === 'GET') return structuredClone(machine.status);
+    if (route === '/v1/sessions' && method === 'GET') return [];
+    if (/^\/v1\/lead-input\/[^/]+$/.test(route) && method === 'GET') return structuredClone(machine.leadInputStatus);
+    if (route.endsWith('/enroll') && method === 'POST') return { ...structuredClone(machine.leadInputStatus), enrolled: true, enrollment_id: body.enrollment_id };
+    if (route.endsWith('/submit') && method === 'POST') return machine.submitHandler(route, body);
+    return {};
+  };
+  restarted.client.prepareCall = async (machineName, route, method, body) => async () => restarted.client.call(machineName, route, method, body);
+
+  await sessions.event(restarted, { type: 'turn-ended', thread_id: id, session: name, pane_generation: 1,
+    receipt_turn_id: `turn-${heldId}`, submission: { id: heldId, state: 'done' },
+    handoff: { id: heldId, state: 'read' }, delivery_id: 'handoff-after-hub-reload' }, new Date().toISOString(), { deliver: false });
+  assert.equal((await restarted.thread(id)).sessions[0].handoff_hold, undefined);
+  await restarted.deliver(await restarted.thread(id), name);
+  assert.deepEqual(submittedTexts(submissions), ['[context]', 'after hub reload']);
+  await restarted.retryQueues();
+  assert.deepEqual(submittedTexts(submissions), ['[context]', 'after hub reload']);
+});
+
+test('Keep going after a converted hold opens on read, then sends fresh restart context before held messages', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const succession = require('../app/succession.js');
+  const id = 'handoff-keep-going-order';
+  const oldName = `${id}-lead`;
+  const name = `${id}-lead-2`;
+  const at = new Date().toISOString();
+  const held = [{ id: 'held-one', source: 'user', text: 'held one', at }, { id: 'held-two', source: 'user', text: 'held two', at }];
+  const predecessor = { name: oldName, role: 'lead', cli: 'claude', provider: 'claude', live: true, ready: true, status: 'running',
+    turn_ended: false, pane_generation: 1, session_instance: `${id}-old-instance`, active_submit_id: 'old-context-submit',
+    handoff_hold: 'old-context-submit', queue: held };
+  const thread = { id, title: id, machine: 'hub', project: '/tmp/proj', cli: 'claude', provider: 'claude', active_lead: oldName,
+    sessions: [predecessor], queues: { [oldName]: held }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+  await hub.save(thread);
+  await sessions.event(hub, { type: 'turn-ended', thread_id: id, session: oldName, pane_generation: 1,
+    submission: { id: 'old-context-submit', state: 'done' }, handoff: { id: 'old-context-submit', state: 'unread' },
+    delivery_id: 'old-context-unread' }, new Date().toISOString(), { deliver: false });
+  const current = await hub.thread(id);
+  assert.equal(current.sessions[0].init_gate.state, 'recovering');
+  const request = await succession.requestGatedRestart(hub, current, current.sessions[0], { recovery: true, by: 'user' });
+  assert.match(request.restart_entry.text, /^\[wc:context restart\]/);
+  // Let the asynchronous stop phase observe a closed hub; this test models the
+  // replacement becoming ready while checking its queued initialization and work.
+  hub.closed = true;
+  await new Promise(resolve => setImmediate(resolve));
+  hub.closed = false;
+  const savedAfterKeepGoing = await hub.thread(id);
+  const restartEntry = savedAfterKeepGoing._gated_restart.restart_entry;
+  delete savedAfterKeepGoing._gated_restart;
+  const target = { name, role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', transport: 'enrolled', live: true, ready: true, status: 'running', turn_ended: true,
+    session_instance: `${id}-instance`, pane_generation: 1, _lead_input_enrollment: { state: 'committed', id: `${id}-enrollment` },
+    init_gate: { submit_id: 'retry-initialize', deadline_at: new Date(Date.now() + 60_000).toISOString(), state: 'pending', handoff: true, restart_entry: restartEntry },
+    queue: [{ id: 'retry-initialize', source: 'initialize', text: 'Start the new lead.' }, ...held] };
+  savedAfterKeepGoing.sessions.push(target);
+  savedAfterKeepGoing.active_lead = name;
+  savedAfterKeepGoing.queues[name] = target.queue;
+  await hub.save(savedAfterKeepGoing);
+  machine.leadInputStatus = { protocol: 1, enrolled: true, enrollment_id: `${id}-enrollment`, handoff: 1,
+    session_instance: `${id}-instance`, pane_generation: 1, idle_boundary: 'idle', account: 'default-claude', turn_id: null };
+  const submissions = [];
+  machine.submitHandler = async (_route, body) => {
+    submissions.push(structuredClone(body));
+    return { id: body.id, disposition: 'accepted', turn_id: `turn-${body.id}`, turn_state: 'active',
+      ...(body.handoff === 1 ? { handoff: { id: body.id, state: 'unread' } } : {}) };
+  };
+
+  let currentThread = await hub.thread(id);
+  await sessions.deliverInitialization(hub, currentThread, currentThread.sessions.find(session => session.name === name));
+  assert.equal(submissions.length, 1);
+  assert.deepEqual(submittedTexts(submissions), ['Start the new lead.'], 'the restart entry and held messages wait for the initialization read');
+  const initId = submissions[0].id;
+  await sessions.event(hub, { type: 'turn-ended', thread_id: id, session: name, pane_generation: 1,
+    receipt_turn_id: `turn-${initId}`, submission: { id: initId, state: 'done' }, handoff: { id: initId, state: 'read' },
+    delivery_id: 'keep-going-initialize-read' }, new Date().toISOString(), { deliver: false });
+  let saved = await hub.thread(id);
+  assert.equal(saved.sessions.find(session => session.name === name).init_gate.state, 'open');
+  assert.deepEqual(saved.sessions.find(session => session.name === name).queue.map(entry => entry.id), [restartEntry.id, 'held-one', 'held-two']);
+
+  await hub.deliver(saved, name);
+  const restart = submissions[1];
+  assert.match(restart.text, /^\[wc:context restart\]/);
+  assert.deepEqual(submittedTexts(submissions), ['Start the new lead.', '[context]']);
+  await sessions.event(hub, { type: 'turn-ended', thread_id: id, session: name, pane_generation: 1,
+    receipt_turn_id: `turn-${restart.id}`, submission: { id: restart.id, state: 'done' }, delivery_id: 'keep-going-context-ended' },
+  new Date().toISOString(), { deliver: false });
+  await hub.deliver(await hub.thread(id), name);
+  const first = submissions[2];
+  assert.deepEqual(submittedTexts(submissions), ['Start the new lead.', '[context]', 'held one']);
+  await sessions.event(hub, { type: 'turn-ended', thread_id: id, session: name, pane_generation: 1,
+    receipt_turn_id: `turn-${first.id}`, submission: { id: first.id, state: 'done' }, delivery_id: 'keep-going-first-ended' },
+  new Date().toISOString(), { deliver: false });
+  await hub.deliver(await hub.thread(id), name);
+  assert.deepEqual(submittedTexts(submissions), ['Start the new lead.', '[context]', 'held one', 'held two']);
+  await hub.retryQueues();
+  assert.deepEqual(submittedTexts(submissions), ['Start the new lead.', '[context]', 'held one', 'held two']);
+});
+
+test('uncertain handoff resend keeps its id and flag; a temporary refusal gets a new held reservation', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const { name, context } = await seedHandoffThread(hub, machine, 'handoff-reservation-retry');
+  const submissions = [];
+  machine.submitHandler = async (_route, body) => {
+    submissions.push(structuredClone(body));
+    if (submissions.length <= 1) throw Object.assign(new Error('temporarily unavailable'), { status: 503 });
+    if (submissions.length === 2) return { id: body.id, disposition: 'no_effect', permanent: false, reason: 'temporary refusal' };
+    throw Object.assign(new Error('temporarily unavailable'), { status: 503 });
+  };
+
+  await hub.deliver(await hub.thread('handoff-reservation-retry'), name);
+  let saved = await hub.thread('handoff-reservation-retry');
+  const oldId = saved.sessions[0].queue[0].submit_id;
+  assert.equal(saved.sessions[0].handoff_hold, oldId);
+  await hub.deliver(saved, name);
+  assert.deepEqual(submissions.slice(0, 2).map(body => [body.id, body.handoff]), [[oldId, 1], [oldId, 1]]);
+  saved = await hub.thread('handoff-reservation-retry');
+  assert.equal(saved.sessions[0].handoff_hold, undefined);
+  assert.equal(saved.sessions[0].queue[0].submit_id, undefined);
+
+  await hub.deliver(saved, name);
+  saved = await hub.thread('handoff-reservation-retry');
+  const nextId = saved.sessions[0].handoff_hold;
+  assert.ok(nextId && nextId !== oldId);
+  assert.deepEqual(submissions.map(body => body.handoff), [1, 1, 1]);
+  assert.equal(submissions[2].id, nextId);
+  assert.equal(saved.sessions[0].queue[0].submit_id, nextId);
+  assert.equal(context.id, 'handoff-reservation-retry-context');
+});
+
+test('permanent handoff refusals from submit and receipt lookup explain recovery and keep messages held', async t => {
+  // Submit reply path.
+  {
+    const { hub, machine } = await makeFixture();
+    t.after(() => hub.close());
+    const { name } = await seedHandoffThread(hub, machine, 'handoff-submit-refusal', { waiting: ['held behind refusal'] });
+    machine.submitHandler = async (_route, body) => ({ id: body.id, disposition: 'no_effect', permanent: true, reason: 'handoff_changed' });
+    await hub.deliver(await hub.thread('handoff-submit-refusal'), name);
+    const saved = await hub.thread('handoff-submit-refusal');
+    assert.equal(saved.sessions[0].init_gate?.state, 'recovering');
+    assert.deepEqual(saved.sessions[0].queue.map(entry => entry.text), [saved.sessions[0].queue[0].text, 'held behind refusal']);
+    assert.match(saved.cards.find(card => card.reason === 'initialization_recovery')?.body || '', /handoff file changed/i);
+  }
+
+  // Receipt lookup path after the pane ended with an uncertain accepted reservation.
+  {
+    const { hub, machine } = await makeFixture();
+    t.after(() => hub.close());
+    const { name } = await seedHandoffThread(hub, machine, 'handoff-receipt-refusal', { waiting: ['held behind receipt refusal'] });
+    machine.submitHandler = async (_route, body) => ({ id: body.id, disposition: 'queued' });
+    await hub.deliver(await hub.thread('handoff-receipt-refusal'), name);
+    let saved = await hub.thread('handoff-receipt-refusal');
+    const submitId = saved.sessions[0].handoff_hold;
+    saved.sessions[0].live = false;
+    saved.sessions[0].ready = false;
+    saved.sessions[0].status = 'ended';
+    await hub.save(saved);
+    interceptReceipt(hub, submitId, { id: submitId, disposition: 'no_effect', permanent: true, reason: 'handoff_missing' });
+    await hub.retryQueues();
+    saved = await hub.thread('handoff-receipt-refusal');
+    assert.equal(saved.sessions[0].init_gate?.state, 'recovering');
+    assert.ok(saved.sessions[0].queue.some(entry => entry.text === 'held behind receipt refusal'));
+    assert.match(saved.cards.find(card => card.reason === 'initialization_recovery')?.body || '', /handoff file was missing/i);
+  }
+});
+
+test('a handoff hold leaves card posting and child-session start available', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const { name } = await seedHandoffThread(hub, machine, 'handoff-card-child');
+  machine.submitHandler = async (_route, body) => ({ id: body.id, disposition: 'accepted', turn_id: `turn-${body.id}`, turn_state: 'active', handoff: { id: body.id, state: 'unread' } });
+  await hub.deliver(await hub.thread('handoff-card-child'), name);
+  let saved = await hub.thread('handoff-card-child');
+  assert.ok(saved.sessions[0].handoff_hold);
+
+  const posted = await hub.acceptCard({ thread_id: 'handoff-card-child', session: name, kind: 'question', fits: 'The build',
+    question: 'Should the child inspect the build?', options: [{ id: 'yes', label: 'Yes', consequence: 'Inspect it' }, { id: 'no', label: 'No', consequence: 'Leave it' }],
+    leaning: 'yes', why: 'The lead needs a second view.' });
+  assert.ok(posted?.id);
+
+  const child = await hub.sessionRequest({ calling_session: name, action: 'start', role: 'sub-lead', attempt_id: 'handoff-child-1', brief: 'Inspect the build.' });
+  assert.equal(child.session?.role, 'sub-lead');
+  saved = await hub.thread('handoff-card-child');
+  assert.ok(saved.sessions[0].handoff_hold);
+  assert.ok(saved.sessions.some(session => session.role === 'sub-lead'));
+});
+
 test('(1) held text and upload queued during pending restart, and refused on project removal/disconnect, archive, and frozen', async () => {
   const { hub, machine } = await makeFixture();
   await seedPendingThread(hub, 't-held');

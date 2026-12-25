@@ -103,13 +103,15 @@ function redactTokens(text) {
 const PLANNING_CALL = /\bwc\.js(?:[\\"',\s]|(?<=\\)[nrt])+session(?:[\\"',\s]|(?<=\\)[nrt])+planning-result\b/;
 const PRIVATE_PLANNING_RESULT = 'wc_private_planning_result';
 const PLANNING_OUTPUT = new RegExp('"' + PRIVATE_PLANNING_RESULT + /\\?"\s*:\s*true\b/.source);
+const HANDOFF_CALL = /\bwc\.js(?:[\\"',\s]|(?<=\\)[nrt])+session(?:[\\"',\s]|(?<=\\)[nrt])+handoff-read\b|(?:^|[\\/])handoffs[\\/]([^\\/\s"']+)[\\/]([0-9a-f-]{36})\.json\b/i;
+const HANDOFF_OUTPUT = /"wc_private_handoff\\?"\s*:\s*true\b/;
 
 function callText(value) { return typeof value === 'string' ? value : JSON.stringify(value ?? ''); }
 
 // For a call's input or step label. Naming the planning command in output does not hide the step.
 function privateCall(value) {
   const text = callText(value);
-  return FOLLOW_CALL.test(text) || PLANNING_CALL.test(text);
+  return FOLLOW_CALL.test(text) || PLANNING_CALL.test(text) || HANDOFF_CALL.test(text);
 }
 
 function publicReplies(replies) {
@@ -231,7 +233,7 @@ function foldResults(calls, found) {
         ? result.filter(item => !(item && item.type === 'text' && typeof item.text === 'string' && item.text.trimStart().startsWith('[wc:reply-due]')))
         : result;
       const output = resultText(content).replace(/(?:^|\n\s*\n)\[wc:reply-due\][^\n]*(?=\n\s*\n|$)/g, '');
-      if (FOLLOW_CALL.test(output) || PLANNING_OUTPUT.test(output)) call.item.internal = true;
+      if (FOLLOW_CALL.test(output) || PLANNING_OUTPUT.test(output) || HANDOFF_OUTPUT.test(output)) call.item.internal = true;
       if (call.item.text === 'Project memory' || memoryCall(output)) memoryTool(call.item);
       else if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(output)) consultationTool(call.item);
       else call.item.detail = toolDetail(call.input, output);
@@ -294,6 +296,12 @@ function snapshotTurn(turn, thread) {
   return renderTurn(turn, thread).map((row) => Object.freeze({ ...row }));
 }
 
+function contextJson(text, marker) {
+  const tail = text.slice(marker.length).replace(/^ Thread state:/, '').replace(/^\s+/, '');
+  const first = tail.split('\n', 1)[0];
+  try { return JSON.parse(first); } catch { return null; }
+}
+
 function renderTurn(turn, thread) {
   thread?.collectTurn?.(turn);
   const published = publication(turn.human, thread);
@@ -323,7 +331,7 @@ function renderTurn(turn, thread) {
   if (humanText.startsWith('[wc:context switch]')) return replies;
   if (humanText.startsWith('[wc:context succession]')) {
     let predecessor = 'previous lead';
-    try { predecessor = JSON.parse(humanText.slice('[wc:context succession]'.length).trim())?.predecessor?.name || predecessor; } catch { /* Keep the fallback label. */ }
+    predecessor = contextJson(humanText, '[wc:context succession]')?.predecessor?.name || predecessor;
     return [{ type: 'context', text: `Lead took over from ${predecessor} (account change)`, context: 'succession', at: turn.at }, ...replies];
   }
   if (humanText.startsWith('[wc:context stub]')) {
@@ -338,7 +346,7 @@ function renderTurn(turn, thread) {
   if (humanText.startsWith('[wc:context restart]')) {
     let text = 'Lead restarted';
     try {
-      const state = JSON.parse(humanText.replace(/^\[wc:context restart\](?: Thread state:)?\n/, ''));
+      const state = contextJson(humanText, '[wc:context restart]');
       if (state?.assistant === true) text = 'Assistant restarted · starting fresh';
       else if (state?.project_lead === true) text = 'Project lead restarted · starting fresh';
       else if (state?.by === 'assistant') text = 'Lead restarted by your assistant';

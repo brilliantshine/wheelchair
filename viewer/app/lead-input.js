@@ -153,7 +153,7 @@ function retireStoppedLegacyHold(session, thread) {
   }
   for (const entry of sessionQueue(thread, session)) {
     if (entry?._lead_input?.protocol !== 'legacy' || entry._lead_input.state !== 'no_effect') continue;
-    clearEntryReservation(entry, { preservePriority: true });
+    clearEntryReservation(entry, { preservePriority: true, lead: session });
     changed = true;
   }
   return changed;
@@ -845,8 +845,10 @@ async function finalizeReceipt(hub, thread, target, submitId, meta = {}) {
   );
 }
 
-function clearEntryReservation(entry, { preservePriority = false } = {}) {
+function clearEntryReservation(entry, { preservePriority = false, lead = null } = {}) {
   if (!entry) return;
+  const submitId = entry.submit_id;
+  if (lead?.handoff_hold && lead.handoff_hold === submitId) delete lead.handoff_hold;
   delete entry.submit_id;
   delete entry._lead_input;
   delete entry._managed_retry;
@@ -866,6 +868,46 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   let changed = false;
   let unresolved = false;
 
+  if (target.role === 'lead' && target.handoff_hold && (!target.live || target.switching || target.turn_ended)) {
+    const heldId = target.handoff_hold;
+    try {
+      const receipt = await queryReceipt(hub, thread, target, heldId);
+      const state = receipt?.handoff?.id === heldId ? receipt.handoff.state : null;
+      const permanentHandoffRefusal = receipt?.disposition === 'no_effect' && receipt.permanent === true
+        && String(receipt.reason || '').startsWith('handoff_');
+      // No completion will ever come for a message the user took over in the terminal (the machine binds no
+      // turn to it) or one the machine has no record of and the queue holds no entry to finalize. A turn the
+      // user started is waited for; the hub's idle flag does not see it, the machine's turn does.
+      const stranded = receipt?.terminal_transferred === true
+        || (receipt?.disposition === 'absent' && !queue.some(entry => entry.submit_id === heldId));
+      const running = stranded && target.live && !target.switching
+        && (await fetchAdmissionStatus(hub, thread, target))?.turn_id != null;
+      if (running) {
+        // Wait for that turn to end.
+      } else if (state === 'read') {
+        if (target.handoff_hold === heldId) { delete target.handoff_hold; changed = true; }
+        if (receipt.completion && helpers.applyCompletion) {
+          await helpers.applyCompletion(hub, thread, target, receipt.completion, heldId);
+        }
+      }
+      else if (permanentHandoffRefusal) {
+        changed = require('./succession.js').recoverHandoffHold(target, heldId, receipt.reason) || changed;
+      } else if (stranded || (state && (!target.live || target.switching || receipt.completion || receipt.turn_state === 'ended'))) {
+        if (receipt.completion && helpers.applyCompletion) {
+          await helpers.applyCompletion(hub, thread, target, receipt.completion, heldId);
+        }
+        if (target.handoff_hold === heldId) {
+          changed = require('./succession.js').recoverHandoffHold(target, heldId, state || 'unread') || changed;
+        } else changed = true;
+      }
+    } catch (error) {
+      // A lookup that cannot succeed (the session or its receipt route is gone) is final; a network or server error is retried.
+      if (!target.live || target.switching || [404, 501].includes(error?.status)) {
+        changed = require('./succession.js').recoverHandoffHold(target, heldId, 'unread') || changed;
+      }
+    }
+  }
+
   for (let i = 0; i < queue.length; i++) {
     const entry = queue[i];
     if (!entry.submit_id || entry.source === 'consultation') continue;
@@ -883,7 +925,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     // The machine explicitly declined before writing. Keep this exact reservation for
     // the next queue wake instead of finalizing an absent receipt as unsent.
     if (rec?.state === 'no_effect' && rec.typing_refusal === true) {
-      if (!target.live) { clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) }); changed = true; }
+      if (!target.live) { clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority), lead: target }); changed = true; }
       continue;
     }
     if (isPermanentNoEffect(rec)) {
@@ -1004,7 +1046,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       const finalDisp = finalized?.disposition;
       if (finalDisp === 'unsent') {
         if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
-        clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
+        clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority), lead: target });
         changed = true;
         continue;
       }
@@ -1016,6 +1058,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
           reason: finalized.reason || lookup?.reason || 'refused',
         };
         target.delivery_error = { text: entry._lead_input.reason, at: new Date().toISOString() };
+        if (String(finalized.reason || '').startsWith('handoff_')) require('./succession.js').recoverHandoffHold(target, entry.submit_id, finalized.reason);
         changed = true;
         unresolved = true;
         break;
@@ -1049,7 +1092,8 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     }
 
     if (disp === 'no_effect' && lookup.permanent === true) {
-      if (initializing) require('./succession.js').recoverInitialization(target, 'initialization input was refused');
+      if (initializing) require('./succession.js').recoverInitialization(target, lookup.reason || 'initialization input was refused');
+      else if (String(lookup.reason || '').startsWith('handoff_')) require('./succession.js').recoverHandoffHold(target, entry.submit_id, lookup.reason);
       entry._lead_input = {
         ...(rec || { id: entry.submit_id }),
         state: 'no_effect',
@@ -1064,7 +1108,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
 
     if (disp === 'unsent') {
       if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
-      clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
+      clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority), lead: target });
       clearBufferedTakeoverCard(thread, target);
       changed = true;
       continue;
