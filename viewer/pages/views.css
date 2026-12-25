@@ -127,6 +127,11 @@
 .repo-law-input { flex: 1 1 220px; min-width: 0; max-width: 100%; }
 .repo-law-row .proj-verify-title { flex-basis: 100%; }
 .proj-verify-row .note:empty { display: none; }
+/* Starting branch: the shared picker, one row per repository, full width at every size. */
+.proj-verify-row.base-branch-row { flex-direction: column; align-items: stretch; gap: 6px; }
+.base-branch-row + .base-branch-row { border-top: 1px solid var(--line); }
+.base-branch-row .proj-verify-title { margin-right: 0; }
+.view .base-branch-row .branch-trigger { font-size: 13px; }
 .proj-legend { padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.6; color: var(--dim); }
 .proj-legend b { color: var(--ink-2); font-weight: 600; }
 /* Removing the project from Wheelchair, at the bottom of its Settings tab. */
