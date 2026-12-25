@@ -38,6 +38,8 @@ const shown = new Set([
 const legacyKinds = new Set(['diagram']);
 
 const roles = {
+  round: [],
+  next_round: [],
   lesson: ['lead', 'sub-lead', 'worker', 'mapper'],
   offer: ['lead'],
   idea: ['lead'],
@@ -129,6 +131,8 @@ const followUp = (v) => v === undefined || (object(v) && Object.keys(v).every(k 
   && (v.add === undefined || (object(v.add) && Object.keys(v.add).length === 2 && /^[0-9a-f]{12}$/.test(v.add.adds_to || '') && text(v.add.summary))));
 
 const fields = {
+  round: { n: v => Number.isInteger(v) && v >= 2, title: text, work: v => ['fix', 'plan'].includes(v) },
+  next_round: { title: text, work: v => ['fix', 'plan'].includes(v), summary: text, list: optionalText },
   post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
   lesson: {
     action: (v) => ['add', 'replace', 'remove'].includes(v),
