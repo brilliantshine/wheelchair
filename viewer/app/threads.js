@@ -196,7 +196,8 @@ async function createStub(hub, parent, card, reservation = null) {
     title: card.title,
     context: card.summary,
     parent: parent.id,
-    parent_round: require('./rounds.js').number(parent),
+    // A saved list's follow-up waits on the round the list came from.
+    parent_round: card.parent_round ?? require('./rounds.js').number(parent),
     parent_title: parent.title || parent.id,
     depends_on_parent: card.depends_on_parent,
     commits: card.commits || [],
@@ -1268,8 +1269,18 @@ async function press(hub, id, cardId, input, by) {
   }
   // A press is the user acting in the thread, so it moves the thread up the list like a message.
   thread.user_at = new Date().toISOString();
+  const roundStart = require('./round-start.js');
+  if (card.kind === 'merged' && input.action === 'next-round') return roundStart.pressNext(hub, thread, card, input.value, { prefix, attribute });
+  if (card.kind === 'deferred' && ['start-saved', 'move-saved', 'leave-saved'].includes(input.action)) {
+    if (!card.saved) throw appError(400, 'this list is not saved for later');
+    return roundStart.pressList(hub, thread, card, input.action, { prefix, attribute });
+  }
+  if (card.kind === 'next_round') {
+    if (input.action !== 'removed') throw appError(400, 'a next round takes removed');
+    return roundStart.removeNext(hub, thread, card, { prefix, attribute });
+  }
   if (card.kind === 'merged') {
-    if (input.action !== 'keep') throw appError(400, 'a merged card takes keep');
+    if (input.action !== 'keep') throw appError(400, 'a merged card takes keep or next-round');
     if (card.answered) throw appError(422, 'card is already answered');
     require('./cards.js').resolveCard(card, 'user', 'Kept');
     attribute();
