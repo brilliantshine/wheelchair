@@ -81,8 +81,10 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
         if (operation(m)) return outcome(fresh ? 'refused' : 'incomplete', 'git operation in progress');
       }
       if (fresh) {
+        const common = dir => { const r = git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'); return r.ok ? fs.realpathSync(r.stdout.trim()) : null; };
+        for (const m of members) if (!common(m.worktree) || common(m.worktree) !== common(m.path)) return outcome('refused', 'the checkout belongs to another project');
         try {
-          const assignment = await currentAssignment(service, lead, lead.repos ? lead.repos[lead.multi_repo?.primary]?.path : input.project);
+          const assignment = await currentAssignment(service, lead, input.multi_repo ? lead.repos[input.multi_repo.primary]?.path : input.project);
           journal.assignment = assignment;
         } catch (error) { return outcome('refused', `cannot inspect plan assignment: ${error.message}`); }
         for (const m of members) {
