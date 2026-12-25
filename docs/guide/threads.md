@@ -20,7 +20,7 @@ Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:17-96`, `viewer/pag
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-A new thread’s branch gets a short readable name from its first title, followed by the thread ID. Retitling does not rename the branch. Existing threads and branches already on GitHub keep their names.
+A new thread’s branch gets a short readable name from its first title, followed by the thread ID. Retitling does not rename the branch. A later round starts on a new branch. Existing threads and branches already on GitHub keep their names.
 
 Source: `viewer/app/branch-name.js:17`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1676`, `viewer/pages/new.html:21`, `viewer/pages/new.html:23`, `viewer/pages/new.html:46`, `protocol/app/repo-law.md:3`
 
@@ -271,6 +271,14 @@ On a package coordinator, the confirmation warns about unfinished members and a 
 
 Source: `viewer/pages/thread.js:2636`, `viewer/app/threads.js:770`, `viewer/app/threads.js:772`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1778`, `viewer/pages/thread.js:2381`, `viewer/pages/thread.js:1478`, `viewer/pages/thread.js:3323`
 
+### Can I keep going in the same thread after a merge?
+
+Yes. On the merged card, press **Keep going here** and describe the work. You can also ask in chat and choose whether to keep going here, open a new thread, or leave it. Before merge you can save one next round; it starts when the pull request merges and the lead is ready. The card shows its status and lets you remove it before it starts. If the pull request closes without merging, the lead asks what to do.
+
+Each round has its own branch and plan. Chat keeps earlier rounds, and Files groups their documents separately. A new round can include a fix or planning; planning still has its usual approvals. Package parts use follow-up threads instead. Archive tells you about a saved list or next round; neither starts while archived.
+
+Source: `protocol/app/lead.md:72-104`, `protocol/app/cards-lead.md:282-295`
+
 ### What if the lead ends a turn before finishing my request?
 
 In an ordinary thread, when Wheelchair can confirm the lead received your message or card answer and the lead's turn ends with that work still due, it gives the lead one chance to pick it up. Your queued messages go first, so a stop or a correction wins. An answered question, a decision or agent the lead is waiting on, and work you stopped are left alone. A restarted lead gets the same unfinished requests as background, with the same single chance.
@@ -278,7 +286,7 @@ In an ordinary thread, when Wheelchair can confirm the lead received your messag
 If the app cannot tell whether a saved idea reached the previous lead, the replacement keeps the idea in view and checks what already happened. It can ask whether to continue when those checks leave the next step unclear.
 
 From chat, the lead can answer questions and investigate without making changes.
-Before it starts a fix, plan or follow-up you asked for in chat, it asks you on a card.
+Before it starts a fix, plan, round or follow-up you asked for in chat, it asks you on a card.
 Press **Fix it**, **Plan the fix** or **Open a follow-up**, or type a clear yes in that
 card’s text box. A go-ahead in chat prompts the lead to point you to the card or ask which
 offer you mean. **Leave it** closes the offer. The lead asks again if the pull request has

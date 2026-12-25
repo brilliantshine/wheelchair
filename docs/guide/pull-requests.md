@@ -4,9 +4,9 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 ### How many pull requests does a thread make?
 
-A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
+A round of work normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:980-983`, `protocol/app/lead.md:1267-1273`, `protocol/app/lead.md:1293-1308`, `protocol/app/lead.md:1297`, `protocol/app/lead.md:1301`, `protocol/app/lead.md:1302`, `viewer/pages/projects.html:135-137`
+Source: `protocol/app/lead.md:72-78`, `protocol/app/lead.md:1267-1273`, `protocol/app/lead.md:1293-1308`, `protocol/app/lead.md:1297`, `protocol/app/lead.md:1301`, `protocol/app/lead.md:1302`, `viewer/pages/projects.html:135-137`
 
 If a failed check needs a fix, Done includes **Why it broke:**. When its cause needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. A follow-up stops the thread and asks you to archive it.
 
@@ -50,7 +50,7 @@ Source: `viewer/app/auto-merge.js:130`, `viewer/app/auto-merge.js:155`, `viewer/
 
 Tell the lead in the same thread. It can check what happened and then ask how to proceed.
 While the pull request is open, it can offer an in-place fix on the same branch. If
-parallel work is needed or the pull request has merged, it offers **Open a follow-up**.
+parallel work is needed, it offers **Open a follow-up**. Once merged, choose **Keep going here**, **Open a new thread**, or **Leave it**.
 Approve on that card to create a stub, a saved starting point for another thread. If
 the pull request was closed without merging, the lead can offer an independent follow-up.
 If an in-place fix misses the merge, the lead saves the fix's commits and offers
@@ -58,7 +58,7 @@ If an in-place fix misses the merge, the lead saves the fix's commits and offers
 With several repositories, the lead checks which affected pull requests are open, merged
 or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:1036-1044`, `protocol/app/lead.md:1048-1055`, `protocol/app/lead.md:1326-1340`
+Source: `protocol/app/lead.md:72-78`, `protocol/app/lead.md:1048-1055`, `protocol/app/lead.md:1326-1340`
 
 A fix records its cause in the commit and Done explains **Why it broke:**. If the cause needs its own plan, choose a labelled stopgap or a follow-up; choosing the follow-up drops the in-place fix.
 

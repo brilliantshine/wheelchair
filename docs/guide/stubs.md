@@ -56,6 +56,6 @@ Source: `viewer/pages/thread.js:2480`, `viewer/pages/thread.js:2500-2501`, `view
 
 ### Does deferred work get a follow-up automatically?
 
-Partly. A two-part plan with deferred items creates a follow-up stub after done. A proof of concept lists deferred items on the done card but creates no automatic follow-up; use **Start a thread about it** if you want one. See [plan modes](plan-modes.md).
+Outside packages, a two-part plan saves its deferred list for you to start next, move to a new thread, or leave. Package members create a follow-up stub after done. A proof of concept lists deferred items on the done card but creates no automatic follow-up; use **Start a thread about it** if you want one. See [plan modes](plan-modes.md).
 
-Source: `protocol/app/lead.md:1028`, `protocol/app/lead.md:1035-1036`
+Source: `protocol/app/cards-lead.md:289-295`, `protocol/app/lead.md:1035-1036`

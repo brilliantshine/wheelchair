@@ -77,7 +77,7 @@ shell tool call so the conversation can hide the input and result together.
   with `file:line` where it helps. Run `refresh` first when the answer depends on recent
   work. Your folder leaves out the project's harness config paths (`.claude/`, `.codex/`,
   `.pi/`, `.kimi-code/`, `.agents/`, `.mcp.json`); read them with `git show HEAD:<path>`.
-  Find another thread's branch with `git branch -r --list 'origin/wc/<id>' 'origin/wc/*/<id>'`; for example, `git show
+  Find another thread's current or earlier round branch with `git branch -r --list 'origin/wc/<id>' 'origin/wc/*/<id>'`; for example, `git show
   <printed-branch>:docs/plans/<slug>/PLAN.md` reads its plan. The default branch as the
   project last fetched it is `upstream/<default>`, when it has one; `origin/*` are the
   project folder's local branches.

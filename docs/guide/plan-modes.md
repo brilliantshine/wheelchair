@@ -4,15 +4,15 @@ Plan mode controls how much hardening a feature includes now. It is separate fro
 
 ### What are the three plan modes?
 
-The lead asks **How thorough should the plan be?** Choose Thorough, Two-part or Proof of concept; an unclear answer or no choice means Thorough. **Thorough** plans the full feature; **two-part** plans what normal use needs now and defers hardening to a follow-up; **proof of concept** also defers hardening but records it as accepted risk without an automatic follow-up; an accepted risk is an issue knowingly left unfixed. Hardening is work not needed for normal use: neither lighter mode defers what the feature needs to work or to build the right thing.
+The lead asks **How thorough should the plan be?** Choose Thorough, Two-part or Proof of concept; an unclear answer or no choice means Thorough. **Thorough** plans the full feature; **two-part** plans what normal use needs now and saves hardening for later; **proof of concept** also defers hardening but records it as accepted risk without an automatic follow-up; an accepted risk is an issue knowingly left unfixed. Hardening is work not needed for normal use: neither lighter mode defers what the feature needs to work or to build the right thing.
 
-Source: `protocol/app/lead.md:395`, `protocol/app/lead.md:398`, `protocol/app/lead.md:569`, `protocol/app/lead.md:572`, `protocol/app/lead.md:574-584`
+Source: `protocol/app/lead.md:395`, `protocol/app/lead.md:398`, `protocol/app/lead.md:605-608`, `protocol/app/lead.md:572`, `protocol/app/lead.md:574-584`
 
 ### What is the Deferred list?
 
-The Deferred list records hardening left out of a lighter-mode build, with evidence and notes for later. A card, a box in the thread with buttons, shows the list as it changes. It is labelled **Saved for the follow-up** in two-part mode and **Skipped for this proof of concept** in proof-of-concept mode; its hint explains that the items go into a new thread or are accepted as risks. Review or verification can add suitable hardening; failed required validation and items you pulled back cannot be deferred.
+The Deferred list records hardening left out of a lighter-mode build, with evidence and notes for later. A card, a box in the thread with buttons, shows the list as it changes. It is labelled **Saved for later** in two-part mode outside packages and **Skipped for this proof of concept** in proof-of-concept mode. Package members name a follow-up instead. Review or verification can add suitable hardening; failed required validation and items you pulled back cannot be deferred.
 
-Source: `viewer/pages/thread.js:5350`, `viewer/pages/thread.js:5352`, `protocol/app/lead.md:586`, `protocol/app/lead.md:586`, `protocol/app/lead.md:689-691`, `protocol/app/lead.md:962`
+Source: `protocol/app/cards-lead.md:51`, `viewer/pages/thread.js:5352`, `protocol/app/lead.md:586`, `protocol/app/lead.md:586`, `protocol/app/lead.md:689-691`, `protocol/app/lead.md:962`
 
 ### Can I pull a deferred item back into the build?
 
@@ -28,6 +28,6 @@ Source: `protocol/app/lead.md:574`, `protocol/app/lead.md:577`, `protocol/app/le
 
 ### What happens to deferred work when the feature is done?
 
-Two-part creates a follow-up stub, a saved starting point for another thread, if items remain; proof of concept lists them on the done card, the box reporting finished work, without creating a follow-up automatically. You can start a thread about an item yourself. See [stubs](stubs.md).
+Outside packages, a two-part list stays saved. After merge, choose **Start this next**, **Move to a new thread**, or **Leave it**. Package members create a follow-up stub when items remain. Proof of concept lists items on Done without an automatic follow-up. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:1028-1036`, `protocol/app/lead.md:1035-1036`
+Source: `protocol/app/cards-lead.md:289-295`, `protocol/app/lead.md:1035-1036`
