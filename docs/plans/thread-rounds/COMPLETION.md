@@ -13,7 +13,7 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 state and boundary | this run | `viewer/app/rounds.js:3-85` | `viewer/test/app-rounds.test.js` |
+| S1 state and boundary | this run | `viewer/app/rounds.js:3-88` | `viewer/test/app-rounds.test.js` |
 | S2 Done, merged, status, lists, agents | this run | `viewer/app/cards.js:138`, `viewer/app/completion-merges.js:15-25`, `viewer/app/status.js:10-75`, `viewer/app/views.js:56-60` | S1, S2, S8 command |
 | S2 approvals, planning, succession, delegation, follow | this run | `viewer/app/planning.js:35-200`, `viewer/app/succession.js:150-382`, `viewer/app/project-delegation.js:93` | S2 approvals command |
 | S2 Handoff | this run | `viewer/app/handoff.js:314-374` | S7, S9 command |
@@ -26,15 +26,15 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 | S3 machine move, journal, recovery | this run | `machine/lib/thread-round.js`, `machine/service.js:8426`, `machine/lib/thread-branch.js` | `machine/test/thread-round.test.js`, `machine/test/thread-branch.test.js` |
 | S4 plan assignment and running leads | this run | `machine/lib/native/documents.js:88-104`, `machine/lib/native/tools.js:178,296`, `machine/lib/native/lead.js:486`, `viewer/app/round-start.js:72-77` | `machine/test/native-runner.test.js`, C2 |
 | S5 consent action and scope | this run | `viewer/app/follow-through-consent.js:87,495` | `app-follow-through-consent.test.js` |
-| S5 Keep going here | this run | `viewer/app/round-start.js:408-425`, `viewer/pages/thread.js:5764` | `app-round-start.test.js`, `app-merged.spec.js` |
-| S5b saved next round | this run | `viewer/app/round-start.js:429-555`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5408` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
-| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:263-404`, `viewer/pages/thread.js:6325` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
+| S5 Keep going here | this run | `viewer/app/round-start.js:408-425`, `viewer/pages/thread.js:5765` | `app-round-start.test.js`, `app-merged.spec.js` |
+| S5b saved next round | this run | `viewer/app/round-start.js:429-555`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5409` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
+| S5c saved list | this run | `viewer/app/cards.js:822`, `viewer/app/round-start.js:263-404`, `viewer/pages/thread.js:6326` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
 | Archive wording | this run | `viewer/app/archive-confirmed.js:118` | `app-archive-confirmed.test.js` |
-| S6 recommendation | this run | `protocol/app/lead.md:70-108` | `protocol-rules.test.js` |
-| S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:739` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
+| S6 recommendation | this run | `protocol/app/lead.md:72-110` | `protocol-rules.test.js` |
+| S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:741` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
 | S8 follow-ups by round | this run | `viewer/app/threads.js:200,1631` | `app-round-start.test.js` (C4), `app-merged.test.js` |
 | S9 special threads | this run | `viewer/app/round-start.js:13-29`, `viewer/app/handoff.js:362-368`, `machine/lib/thread-round.js` (every member together) | `app-round-start.test.js`, `thread-round.test.js`, `app-handoff.test.js` |
-| S10 rules and guide | this run | `protocol/app/lead.md:70-108`, `protocol/app/cards.md:287-289`, `protocol/app/cards-lead.md:55-62,291-301`, `docs/guide/threads.md:276-280` | `protocol-rules.test.js`; every guide citation remapped by script and checked to be inside its file |
+| S10 rules and guide | this run | `protocol/app/lead.md:72-110`, `protocol/app/cards.md:287-289`, `protocol/app/cards-lead.md:55-62,291-301`, `docs/guide/threads.md:276-280` | `protocol-rules.test.js`; every guide citation remapped by script and checked to be inside its file |
 
 ## Check Once Built
 
@@ -443,3 +443,31 @@ app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
 app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
 browser: the same five specs                       exit 0  282 passed, 5 skipped (3.1m)
 ```
+
+### Remediation 12
+
+Attempt 12 checked `953387ae6`: both verifiers reported FAIL, with three gaps after merging. The list and the causes are in `REMEDIATION-12.md`; each fix commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `doc-link-round` | Fixed; "a link from round 1 still opens round 1's plan once round 2 has its own" follows a Files link and both rounds' questions in the browser |
+| `merge-choices-guide` | Fixed |
+| `done-row-parent-round` | Fixed; "a thread started from an earlier round's Done or Check builds on that round (S8)", through the hub's own presses and cards |
+
+With the old code put back, the tests of the first and third gaps fail.
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          exit 0  # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          exit 0  # pass 218  # fail 0
+app-round-start ... wc-cli                         exit 0  # pass 214  # fail 0
+thread-round, thread-branch, native-runner         exit 0  # pass 137  # fail 0
+app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
+app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
+browser: the same five specs                       exit 0  283 passed, 5 skipped (3.2m)
+```
+
+The browser line is from a second run: in the first, one test in `app-files.spec.js` still expected the old download link (282 passed, 1 failed). Only that test changed between them.
