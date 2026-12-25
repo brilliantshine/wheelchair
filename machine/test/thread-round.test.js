@@ -298,3 +298,15 @@ test('ordinary failures refuse and roll back any earlier checkout', async () => 
     assert.equal((await a.start()).outcome, 'finished');
   }
 });
+
+test('safety save bypasses commit hooks and a failed save keeps work', async () => {
+  const f = fixture();
+  const hook = path.join(f.repo, '.git', 'hooks', 'pre-commit');
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(f.repo, 'new'), 'work');
+  const failed = (bin, args, opts) => args.includes('commit') ? { ok: false, stdout: '', stderr: 'failed', status: 1 } : command(bin, args, opts);
+  assert.equal((await f.start({ command: failed })).outcome, 'refused');
+  assert.equal(fs.readFileSync(path.join(f.repo, 'new'), 'utf8'), 'work');
+  const result = await f.start(); assert.equal(result.outcome, 'finished');
+  assert.equal(f.run('show', `${from}:new`), 'work');
+});

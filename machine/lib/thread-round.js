@@ -133,7 +133,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
               const args = [];
               if (!git(m.worktree, 'config', 'user.name').stdout.trim()) args.push('-c', 'user.name=wheelchair');
               if (!git(m.worktree, 'config', 'user.email').stdout.trim()) args.push('-c', 'user.email=wheelchair@localhost');
-              if (!git(m.worktree, ...args, 'commit', '-m', `Saved before round ${input.n}`).ok) return refuse('save failed');
+              if (!git(m.worktree, ...args, 'commit', '--no-verify', '-m', `Saved before round ${input.n}`).ok) return refuse('save failed');
               head = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim(); rec.saved = head;
             }
           }
