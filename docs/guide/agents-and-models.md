@@ -6,7 +6,7 @@ Agents are AI sessions that work on a thread, the conversation and work for one 
 
 The lead talks with you and guides the work. A sub-lead can draft parts of a plan for the lead, and after you start the build it divides the approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated read-only research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups and Code mapping maps existing code.
 
-Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:449`, `protocol/app/lead.md:450`, `protocol/app/lead.md:451`, `protocol/app/lead.md:452`, `viewer/pages/settings.js:1137`, `viewer/pages/settings.js:1138`
+Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:453`, `protocol/app/lead.md:454`, `protocol/app/lead.md:455`, `protocol/app/lead.md:456`, `viewer/pages/settings.js:1137`, `viewer/pages/settings.js:1138`
 
 ### How do I restart a live lead?
 
@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:639-675`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1205-1219`, `viewer/pages/assistant-popup.js:1267-1297`, `viewer/app/routes.js:1890-1894`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:322`
+Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:639-675`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1205-1219`, `viewer/pages/assistant-popup.js:1267-1297`, `viewer/app/routes.js:1891-1895`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:322`
 
 ### Which AI providers can I use?
 
