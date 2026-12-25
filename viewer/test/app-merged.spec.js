@@ -223,6 +223,19 @@ test.describe('next round', () => {
     await expect(page.locator('#chat .card-merged').getByRole('button', { name: 'Keep it' })).toBeVisible();
   });
 
+  test('pinned lists from different rounds each name theirs', { tag: '@firefox' }, async ({ page }) => {
+    const made = await seed(page, (t) => {
+      t.cards.push({ id: 'deferred-2', kind: 'deferred', mode: 'two-part', locked: true, saved: 'open', bullets: [{ id: 'e1', text: 'Sort by date' }], session: t.sessions[0].name, at: '2026-02-01T00:00:00.000Z', created_at: '2026-02-01T00:00:00.000Z', answered: false, system: false });
+    }, finishedRound());
+    const pins = page.locator('#pinned .card-deferred');
+    await slow(pins).toHaveCount(2);
+    await expect(pins.locator('.eyebrow')).toHaveText(['Saved for later: 2 things \u00b7 Round 1: First round', 'Saved for later: 1 thing']);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.locator('#pinned .pin-toggle').click();
+    await expect(page.locator('#pinned .pin-bar-label')).toContainText('Saved for later: 2 things \u00b7 Round 1: First round');
+    expect((await saved(made.id)).round.n).toBe(2);
+  });
+
   test('Start this next marks the list as starting', async ({ page }) => {
     const made = await seed(page);
     const later = page.locator('#chat .card-merged .saved-later');
