@@ -369,7 +369,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
     session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
     if (agentTools === 'lead') config.agentTools += '-docs';
-    if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread. Read each document for its current base before writing.';
+    if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread until this round of work ends; a new round needs a new slug. Read each document for its current base before writing.';
     else first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
       + '/ with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
   }

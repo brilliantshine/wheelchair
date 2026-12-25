@@ -3934,3 +3934,27 @@ test('thread document scope follows the lead, not helpers or fixed plans', async
   }
   assert.equal(fetch.mock.calls.length, 1);
 });
+
+
+test('lead round tool posts its exact start request', async t => {
+  const tools = require('../lib/native/tools');
+  for (const mode of ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs']) {
+    assert.ok(tools.available(mode).some(tool => tool.name === 'wheelchair_round'));
+    assert.ok(!tools.available(mode, undefined, true).some(tool => tool.name === 'wheelchair_round'));
+  }
+  assert.ok(!tools.available('mapper-docs').some(tool => tool.name === 'wheelchair_round'));
+  const journal = new Journal(makeTempSync('round-tool-'), identity);
+  t.after(() => journal.close());
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }));
+  const run = tools.create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'test' } }, journal, new AbortController().signal);
+  const args = { record: 'record', proof: 'proof', title: 'Next', work: 'plan', list: 'list' };
+  await run('turn', 'call', 'wheelchair_round', args);
+  assert.equal(fetch.mock.calls[0].arguments[0], 'http://localhost/v1/agent/round');
+  assert.deepEqual(JSON.parse(fetch.mock.calls[0].arguments[1].body), { action: 'start', ...args });
+});
+
+test('lead document instructions describe the round slug lifetime', () => {
+  const spec = require('../lib/native/tools').available('lead-docs').find(t => t.name === 'wheelchair_document');
+  assert.match(spec.description, /until this round of work ends; a new round needs a new slug/);
+  assert.match(fs.readFileSync(require.resolve('../lib/native/lead'), 'utf8'), /until this round of work ends; a new round needs a new slug/);
+});
