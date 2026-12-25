@@ -4,7 +4,8 @@ const number = thread => thread.round?.n || 1;
 const earlier = thread => thread.rounds || [];
 const boundaryIndex = thread => thread.round ? (thread.cards || []).findIndex(c => c.id === thread.round.card) : -1;
 const currentCards = thread => (thread.cards || []).slice(Math.max(0, boundaryIndex(thread)));
-const imported = thread => number(thread) === 1 ? (thread.imported ?? null) : null;
+// Import facts belong to the round the import landed in; records from before rounds have no number.
+const imported = thread => thread.imported && number(thread) === (thread.imported.round ?? 1) ? thread.imported : null;
 
 function current(thread) {
   const round = thread.round || {};
