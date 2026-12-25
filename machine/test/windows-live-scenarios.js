@@ -68,7 +68,8 @@ async function openEditor(deps, ctx) {
 async function closeEditor(deps, ctx, identity) {
   const pid = identity.pid;
   const started = deps.clock.now();
-  const close = await deps.win('editor', '--close');
+  let close = await deps.win('editor', '--close');
+  let retry = deps.clock.now() + 3000;
   check(['starting', 'open', 'absent', 'blocked'].includes(close.state), 'close requested', close);
   ctx.log(`close requested: ${JSON.stringify(close)}`);
   const end = Math.min(started + 90000, started + ctx.remaining('editor exit'));
@@ -81,8 +82,14 @@ async function closeEditor(deps, ctx, identity) {
       return;
     }
     check(['starting', 'open', 'blocked', 'absent'].includes(status.state), 'editor close status', status);
-    await ctx.sleep(Math.min(1000, end - deps.clock.now()), 'editor exit');
+    if (found.editor && close.state === 'blocked' && deps.clock.now() >= retry) {
+      close = await deps.win('editor', '--close');
+      ctx.log(`close retry: ${JSON.stringify(close)}`);
+      retry = deps.clock.now() + 3000;
+    }
+    await deps.clock.sleep(Math.max(0, Math.min(1000, end - deps.clock.now())));
   }
+  if ((await deps.discover()).editor) await deps.prompt(identity);
   throw new Error(`timed out waiting for editor exit after ${(deps.clock.now() - started) / 1000}s`);
 }
 async function slowStartup(deps, ctx) {
