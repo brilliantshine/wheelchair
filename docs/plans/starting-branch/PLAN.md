@@ -422,6 +422,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | A file tracked on the old base and ignored on the new one, written after the move and then aborted, is overwritten by the old base's copy: what was written in it is lost for good, since the backup leaves ignored files out | Needs different ignore rules for the same path, a new file there and an abort | verification-1 |
 | A helper started in the seconds a `--finish` is running is not noticed by it | A race of seconds between two commands of the same lead | verification-1 |
 | A follow-up whose parent sat on the repository default, opened after that default changed on GitHub, starts from the new default | Needs a default-branch change between the two threads | verification-1 |
+| A new file that was staged and whose working copy was then deleted before an abort is lost for good: its contents are not in the backup, which reads the working files | Needs a staged file deleted from disk but not from the index, and an abort | verification-2 |
+| After an interrupted push that did land and a collaborator’s push on top of it, an abort goes ahead when GitHub lists the branch but the fetch right after fails; the thread and the pull request go back to the old base while GitHub keeps the moved branch | Needs a lost push reply, someone else’s push and a failed fetch together | verification-2 |
 
 ## Check Once Built
 
@@ -573,6 +575,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude | worker-22 | Spec Validation rows for its items | done |
 | R1 | Check a switch before touching the pull request, and four smaller switch fixes (remediation 1) | `viewer/app/base-switch.js`, `machine/lib/base-switch.js`, `machine/API.md`, their two test files | Standard, Claude | worker-23 | REMEDIATION-1.md | done |
 | R2 | One owner for the project setting in the picker; Projects settings order (remediation 1) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/{branch-picker.js,projects.html}`, `viewer/test/{app-settings.test.js,app-new-thread.spec.js,app-repo-law.spec.js}` | Standard, Claude | worker-24 | REMEDIATION-1.md | done |
+| R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | — | REMEDIATION-2.md | pending |
 
 ## Log
 
@@ -653,3 +656,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — R1 accepted (band: self, no scout here): diff read by the sub-lead; 62 machine and 192 hub tests pass, then the whole viewer Node, machine and test-support suites.
 - 2026-12-25 — Choice: R1, check: a branch on GitHub built on a commit the switch sent also counts as sent; a merged pull request is refused before anything is saved.
 - 2026-12-25 — Choice: sub-lead, R1: the unreadable-branch message no longer says a push failed, since it can come before one.
+- 2026-12-25 — Verification attempt 2 on c70594390: FAIL from the GPT verifier; the Claude verifier was BLOCKED by its sandbox (no history, no browser) and found nothing in the rest. Four gaps go to R3 (REMEDIATION-2.md), two rare paths to Accepted Risks.
