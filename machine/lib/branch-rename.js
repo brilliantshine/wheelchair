@@ -14,18 +14,14 @@ async function renameThreadBranch(service, input, { command, commandAsync, limit
   const later = reason => ({ result: 'later', reason });
   const expired = () => Date.now() >= deadline;
   return service.withThreadLock(input.thread_id, async () => {
-    if (expired()) return later('request expired');
     const lead = Object.values(service.sessions).filter(session => session.thread_id === input.thread_id && session.role === 'lead' && session.worktree)
       .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
     if (!lead) return later('lead checkout not found');
-    if (Boolean(lead.repos) !== Boolean(input.multi_repo)) return later('workspace type differs');
     const members = lead.repos ? Object.values(lead.repos).map(({ path, worktree }) => ({ path, worktree }))
       : [{ path: input.project, worktree: lead.worktree }];
-    if (!members.length || members.some(member => typeof member.path !== 'string' || typeof member.worktree !== 'string'))
-      return later('workspace is incomplete');
-    const queues = [...new Set(members.map(member => path.resolve(member.path)))].sort();
     const git = (dir, ...args) => command('git', ['-C', dir, ...args]);
     const state = member => {
+      if (typeof member.worktree !== 'string') return 'other';
       const r = git(member.worktree, 'symbolic-ref', '--quiet', '--short', 'HEAD');
       return r.ok && r.stdout.trim() === input.to ? 'to' : r.ok && r.stdout.trim() === input.from ? 'from' : 'other';
     };
@@ -39,7 +35,7 @@ async function renameThreadBranch(service, input, { command, commandAsync, limit
     };
     const finish = async (keep, reason) => {
       const states = members.map(state);
-      if (states.every(value => value === 'to')) {
+      if (states.length && states.every(value => value === 'to')) {
         for (const session of Object.values(service.sessions)) {
           if (session.thread_id !== input.thread_id) continue;
           if (session.branch === input.from) session.branch = input.to;
@@ -51,6 +47,10 @@ async function renameThreadBranch(service, input, { command, commandAsync, limit
       if (states.includes('to')) return { result: 'partial' };
       return keep ? { result: 'keep', reason } : later(reason);
     };
+    if (Boolean(lead.repos) !== Boolean(input.multi_repo)) return finish(false, 'workspace type differs');
+    if (!members.length || members.some(member => typeof member.path !== 'string' || typeof member.worktree !== 'string')) return finish(false, 'workspace is incomplete');
+    if (expired()) return finish(false, 'request expired');
+    const queues = [...new Set(members.map(member => path.resolve(member.path)))].sort();
     const run = async () => {
       const states = members.map(state);
       if (states.every(value => value === 'to')) return finish(false, '');
@@ -79,7 +79,7 @@ async function renameThreadBranch(service, input, { command, commandAsync, limit
       const renamed = [];
       let keep = false, reason = 'checkout changed';
       for (const member of pending) {
-        if (state(member) !== 'from' || operation(member)) break;
+        if (expired() || state(member) !== 'from' || operation(member)) break;
         const remoteRef = git(member.worktree, 'show-ref', '--verify', '--quiet', `refs/remotes/origin/${input.from}`);
         if (remoteRef.ok) { keep = true; reason = 'branch is published'; break; }
         if (remoteRef.status !== 1) { reason = 'could not inspect remote ref'; break; }
@@ -93,7 +93,7 @@ async function renameThreadBranch(service, input, { command, commandAsync, limit
       if (renamed.length !== pending.length) for (const member of renamed.reverse()) git(member.worktree, 'branch', '-m', input.to, input.from);
       return finish(keep, reason);
     };
-    const acquire = index => index === queues.length ? run() : service.inRepoQueue(queues[index], () => expired() ? later('request expired') : acquire(index + 1));
+    const acquire = index => index === queues.length ? run() : service.inRepoQueue(queues[index], () => expired() ? finish(false, 'request expired') : acquire(index + 1));
     return acquire(0);
   });
 }

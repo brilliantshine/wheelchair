@@ -3457,7 +3457,7 @@ test('thread branch rename preserves work and completes a lost reply (1, 2)', as
   try {
     const id = '123456789abc';
     const { repo, session, worktree } = await startedWorktree(env, root, id);
-    env.instance.liveTmux = () => new Set();
+    env.instance.liveTmux = () => new Set([session.name]);
     await write(path.join(worktree, 'committed'), 'committed work');
     git(['-C', worktree, 'add', 'committed']);
     git(['-C', worktree, 'commit', '-m', 'work before rename']);
@@ -3544,6 +3544,21 @@ test('thread branch rename refuses unsafe states (3, 4, 5, 6, 7, 8, 9, 10)', asy
     releaseQueue(); await holding;
     assert.equal((await waiting).body.result, 'later');
     assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), from);
+    git(['-C', worktree, 'branch', '-m', from, to]);
+    let releaseAgain;
+    let enteredAgain;
+    const acquiredAgain = new Promise(resolve => { enteredAgain = resolve; });
+    const gateAgain = new Promise(resolve => { releaseAgain = resolve; });
+    const holdingAgain = env.instance.inRepoQueue(path.resolve(repo), async () => { enteredAgain(); await gateAgain; });
+    await acquiredAgain;
+    const heldAgain = env.instance.repoQueues.get(path.resolve(repo));
+    const waitingAgain = rename();
+    assert.equal(await waitFor(() => env.instance.repoQueues.get(path.resolve(repo)) !== heldAgain), true);
+    const deadlineAgain = Date.now() + 1250;
+    assert.equal(await waitFor(() => Date.now() >= deadlineAgain, 1600), true);
+    releaseAgain(); await holdingAgain;
+    assert.deepEqual((await waitingAgain).body, { result: 'named', branch: to });
+    assert.equal(JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[session.name].branch, to);
     assert.equal((await api(env, 'POST', '/v1/thread-branch', { ...request, thread_id: 'bad' }, hubHeader)).status, 400);
     assert.notEqual((await api(env, 'POST', '/v1/thread-branch', request, agentHeader(session.token))).status, 200);
   } finally { await env.close(); }
