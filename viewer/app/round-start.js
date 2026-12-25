@@ -308,8 +308,8 @@ function assertNewest(thread, { when }, at) {
 // Before a decision starts a round for the first time.
 function assertChosen(thread, record) {
   if (record.state === 'settled' && record.outcome !== 'superseded') throw appError(409, `that request is already ${record.outcome}; it cannot start a round`);
-  assertOpen(thread);
-  if (chosen(thread, record)) return;
+  // Which choice counts comes first: a replaced one is told so, also while the newer one is starting.
+  if (chosen(thread, record)) return assertOpen(thread);
   throw appError(409, record.at < thread.round?.started_at ? 'the round that choice was made in has ended, so it starts nothing' : 'that choice was replaced by a newer one, so it starts nothing');
 }
 
