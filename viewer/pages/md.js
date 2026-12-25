@@ -77,14 +77,15 @@
         parent.appendChild(i);
       } else {
         const href = safeHref(m[6]);
-        if (href === null) {
-          parent.appendChild(dom().createTextNode(m[5]));
-        } else if (filesAsText && isFileLink(href, owner)) {
-          if (m[5].replace(/`/g, '') !== href) {
+        if (filesAsText && (href === null || isFileLink(href, owner))) {
+          // Also a destination that is never linked, such as README.md:5 or C:/repo/file.js.
+          if (m[5].replace(/`/g, '') !== m[6]) {
             if (level < 4) inline(m[5], parent, level + 1, owner); else parent.appendChild(dom().createTextNode(m[5]));
             parent.appendChild(dom().createTextNode(' '));
           }
-          parent.appendChild(el('code', '', href));
+          parent.appendChild(el('code', '', m[6]));
+        } else if (href === null) {
+          parent.appendChild(dom().createTextNode(m[5]));
         } else {
           const a = el('a');
           a.href = chatHref(href, owner);

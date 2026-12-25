@@ -80,13 +80,19 @@ Only one view controls a terminal at a time. Turning on **Typing** in another vi
 Typing pauses queued chat. If Wheelchair has already pasted an unedited message into an enrolled lead terminal, pressing **Enter** under **Typing** submits it as that message's continuation and settles it from the transcript; editing keys on Wheelchair's owned draft stay refused to protect it. After leaving Typing or timing out, waiting messages resume in order only when the terminal is ready and its composer is positively empty. If a draft or an unknown input state remains, messages stay queued until it is safe. If taking control affects a chat delivery, its original text stays in chat for review as **may already be sent**, with no **Send now**, **Retry delivery** or **Take back** for that entry.
 
 When the Codex rate-limit model picker is open, the **Agents** terminal offers **Back** for its displayed action. Turn on **Typing** and choose **Back** with the picker’s Back line in view. Closing it can make the composer usable again while the lead queue continues to wait for delivery evidence.
-Source: `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:33`, `viewer/pages/thread.js:1845`, `viewer/pages/thread.js:1848`, `viewer/pages/thread.js:5675`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:81-88`, `machine/lib/terminal-typing.js:170-193`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3333-3346`
+Source: `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1845`, `viewer/pages/thread.js:1848`, `viewer/pages/thread.js:5675`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:81-88`, `machine/lib/terminal-typing.js:170-193`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3333-3346`
+
+### How do I read an agent's report?
+
+Select a finished agent in **Agents**. Its **Report** appears in the details panel with the same formatting as chat, including lists, tables and code blocks. Web links and links to a thread's plan documents open when you select them. Links to other files show the name and path as text.
+
+Source: `viewer/pages/agents.js:562`, `viewer/pages/md.js:80-86`, `viewer/pages/md.js:378-381`
 
 ### Can I hide the Agents sidebars on desktop?
 
 Yes. On screens 900px and wider when a lead tree is shown, hover over the divider beside the **Leads** list or the **Details** panel to reveal a chevron tab, or reach it with **Tab**, and press it (click, **Enter**, or **Space**) to hide that panel so the tree uses the freed space. Once a panel is hidden, hover at the matching left or right outer edge of the screen (or tab to the edge button) to reveal the chevron tab and show it again. Each panel's state is saved independently in your browser, your current selection stays intact, and narrower screens ignore the saved desktop states and keep the existing Leads, tree and details navigation.
 
-Source: `viewer/pages/agents.html:19-24`, `viewer/pages/agents.html:28-32`, `viewer/pages/agents.js:59-61`, `viewer/pages/nav.js:84-117`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:453-474`, `viewer/pages/views.css:486`
+Source: `viewer/pages/agents.html:20-25`, `viewer/pages/agents.html:29-33`, `viewer/pages/agents.js:59-61`, `viewer/pages/nav.js:84-117`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:453-474`, `viewer/pages/views.css:486`
 
 ### What are Internal agents on the Agents tree?
 

@@ -506,12 +506,12 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page.locator('.agents-report')).toHaveText('VERDICT: PASS\nAll checks ran.', { useInnerText: true });
     });
 
-    test('an agent report renders its Markdown, with file links as text', async ({ page }) => {
-      const report = ['VERDICT: FAIL', '', 'GAP: `--abort` loses **staged** edits. [Snapshot](machine/lib/base-switch.js#L117) · [Run](https://example.com/run) · [Plan](docs/plans/demo/PLAN.md)', '', '- one', '- two', '', '```', 'x'.repeat(400), '```'].join('\n');
+    test('an agent report renders its Markdown, with file links as text', { tag: '@firefox' }, async ({ page }) => {
+      const report = ['VERDICT: FAIL', '', 'GAP: `--abort` loses **staged** edits. [Snapshot](machine/lib/base-switch.js#L117) · [Run](https://example.com/run) · [Plan](docs/plans/demo/PLAN.md) · [Readme](README.md:5) · [Windows](C:/repo/md.js:85)', '', '- one', '- two', '', '```', 'x'.repeat(400), '```'].join('\n');
       await showTree(page, [{ name: 'wc-a-verifier', role: 'verifier', display_title: 'Check', result_summary: report, live: false, state: 'finished', children: [] }]);
       await page.locator('[data-session="wc-a-verifier"]').click();
       const body = page.locator('.agents-report');
-      await expect(body.locator('p code')).toHaveText(['--abort', 'machine/lib/base-switch.js#L117']);
+      await expect(body.locator('p code')).toHaveText(['--abort', 'machine/lib/base-switch.js#L117', 'README.md:5', 'C:/repo/md.js:85']);
       await expect(body.locator('strong')).toHaveText('staged');
       await expect(body.locator('li')).toHaveText(['one', 'two']);
       await expect(body.locator('a')).toHaveText(['Run', 'Plan']);
