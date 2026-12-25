@@ -119,10 +119,11 @@ async function writeRecord(stateDir, record) {
 }
 
 // The checkout is disposable: local edits in it never block its removal.
-async function removeCheckout(stateDir, name, { run, inRepoQueue }) {
+async function removeCheckout(stateDir, name, { run, inRepoQueue, retire }) {
   const record = await readRecord(stateDir, name);
   if (!record) return true;
   const present = target => fsp.lstat(target).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+  const destroy = async () => {
   let clean = true;
   for (const member of record.members) await inRepoQueue(member.repo, async () => {
     const remove = () => run('git', ['-C', member.repo, 'worktree', 'remove', '--force', '--force', member.worktree]);
@@ -134,6 +135,10 @@ async function removeCheckout(stateDir, name, { run, inRepoQueue }) {
     if (await present(member.worktree)) clean = false;
   });
   if (record.members.some(member => member.worktree !== record.root)) await fsp.rmdir(record.root).catch(() => {});
+  return { gone: clean, reason: clean ? undefined : 'Planning checkout removal failed.' };
+  };
+  const result = retire ? await retire(record, destroy) : { kept: false, value: await destroy() };
+  const clean = !result.kept && result.value.gone;
   if (clean) await fsp.rm(recordPath(stateDir, name), { force: true });
   return clean;
 }

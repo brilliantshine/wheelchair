@@ -80,7 +80,7 @@ function createComparisonCleanup(service, command) {
       }
     }
     await service.persistSessions();
-    if (target.alias === null) await service.win.onWorktreeRemoved(worker, { kind: 'merge' }).catch(error => service.log(error));
+    if (target.alias === null && !fs.existsSync(target.worktree)) await service.win.onWorktreeRemoved(worker, { kind: 'merge' }).catch(error => service.log(error));
   }
   return {
     async check(job, target) {
@@ -90,8 +90,12 @@ function createComparisonCleanup(service, command) {
     },
     async remove(job, target) {
       if (check(job, target).state !== 'ready') fail();
-      const result = command('git', ['-C', target.project, 'worktree', 'remove', target.worktree]);
-      if (!result.ok) throw new Error(result.stderr || 'git worktree remove failed');
+      const retirement = await service.win.retire(service.sessions[target.worker], { kind: 'merge', destroy: async () => {
+        const result = command('git', ['-C', target.project, 'worktree', 'remove', target.worktree]);
+        return { gone: result.ok, reason: result.stderr || 'git worktree remove failed' };
+      } });
+      if (retirement.kept) throw new Error(retirement.reason);
+      if (!retirement.value.gone) throw new Error(retirement.value.reason);
       if (check(job, target).state !== 'removed') fail();
       await mark(target);
     },
