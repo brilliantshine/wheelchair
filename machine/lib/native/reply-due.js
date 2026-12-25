@@ -23,17 +23,29 @@ function create(active) {
     },
     answered(turn, current, reply) {
       if (!active || turns.get(turn) !== current || typeof reply !== 'string') return;
+      // A condensed answer no longer has the lead's words to look for.
+      if (current.condensed) return;
       const needle = normalize(reply);
       if (needle && !normalize(current.text.toString('utf8')).includes(needle)) current.items.push({ reply: needle, count: 0 });
     },
-    text(turn, text) {
+    text(turn, text, condensed = false) {
       if (!active || typeof text !== 'string' || !normalize(text)) return;
       const current = state(turn);
+      if (condensed) {
+        current.condensed = true;
+        current.items = [];
+        return;
+      }
       current.text = Buffer.from(Buffer.concat([current.text, Buffer.from(text)]).subarray(-65536));
       const all = normalize(current.text.toString('utf8'));
       current.items = current.items.filter(item => item.reply && !all.includes(item.reply));
     },
-    steered(turn) { if (active) state(turn).items.push({ count: 0 }); },
+    steered(turn) {
+      if (!active) return;
+      const current = state(turn);
+      current.condensed = false;
+      current.items.push({ count: 0 });
+    },
     settled(turn) { turns.delete(turn); },
     append(value, reminders) {
       if (!reminders.length) return value;

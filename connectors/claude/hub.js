@@ -1,12 +1,21 @@
 'use strict';
 const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
+// Claude replaces long text written before a tool call with a one-block summary, saved as a thinking
+// block. staysIfReplyIsCut marks that summary; the model's own reasoning never carries it.
+function condensedReply(row) {
+  if (row.staysIfReplyIsCut !== true || !Array.isArray(row.message?.content)) return '';
+  return row.message.content.filter((p) => p.type === 'thinking' && typeof p.thinking === 'string').map((p) => p.thinking).join('').trim();
+}
+
 function claudeReply(turns, row, calls) {
   if (row.type === 'user' && Array.isArray(row.message?.content) && foldResults(calls, row.message.content.filter((p) => p.type === 'tool_result').map((p) => [p.tool_use_id, p.content]))) return;
   if (!turns.length || row.type !== 'assistant' || row.message?.role !== 'assistant') return;
   const content = row.message.content;
   const text = unwrap(textOf(content));
   if (text) turns.at(-1).replies.push({ type: 'assistant', text, at: itemAt(row) });
+  const condensed = condensedReply(row);
+  if (condensed) turns.at(-1).replies.push({ type: 'assistant', text: condensed, condensed: true, at: itemAt(row) });
   for (const item of Array.isArray(content) ? content.filter((p) => p.type === 'tool_use') : []) {
     const tool = makeTool(item.name, item.input, itemAt(row));
     turns.at(-1).replies.push(tool);
@@ -76,7 +85,8 @@ function appendChat(state, raw, offset, thread, sessionName) {
       if (turn && turn.replies.length !== before) {
         dirty.add(index);
         for (const reply of turn.replies.slice(before)) {
-          if (sessionName && reply.type === 'assistant') reply.id = `${sessionName}#${state.nextId++}`;
+          // Numbering skips condensed replies, so ids saved before they were shown still name the same message.
+          if (sessionName && reply.type === 'assistant') reply.id = reply.condensed ? `${sessionName}#${row.uuid || rec.offset}` : `${sessionName}#${state.nextId++}`;
         }
       }
     }

@@ -3630,6 +3630,20 @@ test('reply-due bounds text by bytes and preserves structured tool results', () 
   assert.equal(due.start('turn').reminders.length, 0);
 });
 
+test('a condensed reply answers the steer before it and not a later one', () => {
+  const due = require('../lib/native/reply-due').create(true);
+  due.steered('turn');
+  due.text('turn', 'Shortened answer', true);
+  const current = due.start('turn');
+  assert.equal(current.reminders.length, 0);
+  due.answered('turn', current.state, 'The words as first written');
+  assert.equal(due.start('turn').reminders.length, 0);
+  due.steered('turn');
+  assert.equal(due.start('turn').reminders.length, 1);
+  due.answered('turn', current.state, 'Only recorded');
+  assert.equal(due.start('turn').reminders.length, 2);
+});
+
 test('parallel large dynamic tool replies queue across stdin backpressure instead of faulting the runner', async t => {
   const http = require('node:http');
   const root = makeTempSync('native-stdin-backpressure-');
