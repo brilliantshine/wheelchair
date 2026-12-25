@@ -224,7 +224,7 @@ class WinBridge {
         const found = await unity.discover(this.winEnv, ctx.copy.windows);
         if (found.ambiguous) return result('blocked', 'Multiple Unity editors match this copy; close the extras and retry.');
         if (found.batch.length) return result('blocked', 'A Unity batch job is using this copy; wait for it to exit and retry.');
-        let app = this.apps.apps.find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
+        let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
         let state;
         if (app) {
           state = await this.apps.reconcileEditor(app, found);
@@ -415,7 +415,7 @@ class WinBridge {
         };
         if (this.nativeSharing(ctx)) return keep('Native ownership is unresolved.');
         const state = readState(this.stateDir, ctx.key);
-        let app = this.apps.apps.find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
+        let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
         if (state.unity_used || app || fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'))) {
           try {
             const found = await unity.discover(this.winEnv, ctx.copy.windows);
@@ -516,7 +516,7 @@ class WinBridge {
       if (running) {
         if (!stopping && (this.readying.has(ctx.key) || this.running.has(ctx.key))) this.archiveAttempted.add(ctx.key);
         pending.push(ctx.state.last_session);
-      } else if (!ctx.state.retire && !ctx.state.unity_used && !this.apps.apps.some(app => app.kind === 'editor' && app.running && app.copyKey === ctx.key) && !fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt')) && !this.archiveAttempted.has(ctx.key) && this.needsFinal(ctx)) {
+      } else if (!ctx.state.retire && !ctx.state.unity_used && !this.apps.apps?.some(app => app.kind === 'editor' && app.running && app.copyKey === ctx.key) && !fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt')) && !this.archiveAttempted.has(ctx.key) && this.needsFinal(ctx)) {
         this.archiveAttempted.add(ctx.key);
         this.sync(ctx).catch(err => this.service.log(err));
         pending.push(ctx.state.last_session);
