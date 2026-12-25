@@ -415,6 +415,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T31 | Remediation 4: the eight real gaps from verification attempt 4 (tricky) | viewer/app round-start.js, follow-through-consent.js, thread-work.js, chat.js; viewer/pages/thread.js; their tests | sub-lead | sub-lead | every Spec command | done |
 | T32 | Remediation 5: the three real gaps from verification attempt 5 (tricky) | viewer/app round-start.js, follow-through.js, chat.js, routes.js; their tests | sub-lead | sub-lead | every Spec command | done |
 | T33 | Remediation 6: the three real gaps from verification attempt 6 (tricky) | machine/lib/thread-round.js; viewer/app round-start.js, follow-through-consent.js, cards.js; lead.md; their tests | sub-lead | sub-lead | every Spec command | done |
+| T34 | Remediation 7: the three gaps from verification attempt 7 (tricky) | viewer/app round-start.js, follow-through-consent.js, chat.js, archive-confirmed.js; viewer/pages thread.js, thread.css; their tests | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -554,3 +555,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — T33 accepted (written by the sub-lead): every Spec command, the follow-through tests and 274 browser tests pass.
 - 2026-12-25 — Choice: T33, round-start.js: when the pull request closes without merging, the app tells the lead once, and again only if it is reopened and closed. The saved round's card says so until then.
 - 2026-12-25 — Choice: T33, thread.js: the build's progress stays in the chat as well as in the pinned strip, as in every thread, though the building mockups show only the strip.
+- 2026-12-25: Verification attempt 7 failed with three gaps after merging, all fixed in T34 (REMEDIATION-7.md).
+- 2026-12-25 — T34 accepted (written by the sub-lead): every Spec command, the follow-through tests and 276 browser tests pass.
+- 2026-12-25 — Choice: T34, round-start.js: with several pull requests, one closed without merging is told to the lead even while another is still open.
