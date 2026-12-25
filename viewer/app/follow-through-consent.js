@@ -95,9 +95,12 @@ function roundDecision(thread, session, input) {
   if (!frozen) throw appError(422, 'that decision has no round scope');
   if (offered?.when === 'after-merge') throw appError(422, 'that round is saved and starts by itself');
   const source = offered ? 'question' : frozen.source;
-  if (source === 'next_round' && frozen.card !== thread.next_round?.card) throw appError(409, 'that next round was replaced or removed');
+  if (source === 'next_round' && !repeat && frozen.card !== thread.next_round?.card) throw appError(409, 'that next round was replaced or removed');
   if (source !== 'merged' && (input.title !== frozen.title || input.work !== frozen.work || (input.list ?? null) !== (frozen.list ?? null))) throw appError(422, 'that decision approved a different round scope');
-  if (source === 'merged' && input.list && !thread.cards?.some(card => card.id === input.list && card.kind === 'deferred' && card.saved === 'open')) throw appError(422, 'that saved list is not open');
+  // A typed request has no frozen title: a repeat must name the round it already began.
+  const begun = thread._round_start?.id === record.id ? thread._round_start : thread.round?.decision === record.id ? thread.round : null;
+  if (source === 'merged' && begun && (input.title !== begun.title || input.work !== begun.work)) throw appError(422, 'that decision already began a different round scope');
+  if (source === 'merged' && !repeat && input.list && !thread.cards?.some(card => card.id === input.list && card.kind === 'deferred' && card.saved === 'open')) throw appError(422, 'that saved list is not open');
   if (earlier && thread._round_start?.id !== record.id && thread.round?.decision !== record.id) throw appError(409, `that decision already started round ${earlier.n}`);
   return { record, scope: { title: source === 'merged' ? input.title : frozen.title, work: source === 'merged' ? input.work : frozen.work, summary: frozen.summary, list: source === 'merged' ? input.list : frozen.list, source, card: offered ? record.card_id : frozen.card }, repeat };
 }
