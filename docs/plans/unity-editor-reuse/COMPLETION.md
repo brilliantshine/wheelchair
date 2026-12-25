@@ -2,7 +2,13 @@
 slug: unity-editor-reuse
 date: 2026-12-24
 implemented-by: standard (gpt-6.1-terra) for T1 to T5, heavy (gpt-6.2-sol) for T6; sub-lead claude-opus-5-6 for small fixes
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon
+    checks: gpt-6.1-terra, gpt-6.2-sol
+  - round: 2
+    lane: gemini-4-neon
+    checks: gpt-6.1-terra, claude-opus-5-6
 ---
 
 # Completion Report — Reuse the open Unity editor
@@ -71,6 +77,37 @@ Earlier failures: shared failed three times before 7f6668ea2 with "fetch failed:
 
 - The MCP for Unity connection. The last step of the older `classic` check fails on this build: no matching instance, with advice to set the add-on's transport to Stdio. On the code before this build (e94871488) it fails twice at an earlier step, "MCP initialize timed out". It did not work before this change either, but the cause is not shown to be the same. Launch and reuse do not depend on MCP.
 - The ten-minute wait, the sandboxed worker handoff, an editor opened outside Wheelchair, a running batch job, and verifier and planning cleanup are covered by simulated tests only.
+
+### Full run and later checks
+
+- Full run on a42448cb7, the commit verification attempt 2 passed. It used the runner's default cache, so suites and files with unchanged inputs reused earlier passes.
+
+```text
+commit a42448cb75d44e7835518a2385848c138e7f1518
+suite viewer-browser exit 1 seconds 100
+suite viewer-node exit 1 seconds 76
+suite machine exit 1 seconds 29
+suite test-support exit 0 seconds 162
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
+
+Every failure was also seen on the comparison commit e94871488c4191b202f6f03433b6ba264b5a9a77, with the same test and error:
+
+| Test | Error on both |
+|---|---|
+| machine private-secret-tools, "sandboxed Codex MCP bridge connects to protected Unix socket fixture for list and call" | same first error line |
+| machine folder-tools-launch, "the shared refresh deadline kills a stalled git fetch and launch completes" and "a partial copy never publishes and launch uses the newest complete copy if present" | same first error lines |
+| viewer pi-chat-coordinates, "Pi uses recorded visibility..." and "Pi old receipt collisions..." | same first error lines |
+| viewer pi-project-lead-delivery, "Pi keeps the recorded publication hash..." and "Pi preserves literal attachment lines..." | same first error lines |
+| viewer project-lead, "settings: actual Settings Off response while stop is pending..." | same assertion |
+| browser app-thread-search:224, "capped results remain scrollable" | `toHaveCount` on `.thread-search-result`, line 230 |
+| browser app-project-board:416, "stale board refresh cannot clobber concurrent lane saves" (intermittent) | `toHaveCount` on `.board-card`, line 425 |
+
+- Focused checks on a later commit: none. Only plan records changed after a42448cb7.
 
 ## Known gaps / residual risks
 

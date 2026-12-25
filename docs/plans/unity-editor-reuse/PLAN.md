@@ -225,3 +225,4 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — Verification attempt 1 passed (gemini-4-neon, a43bc91ea). The full run on it failed: two tests in connectors-char are ours. Remediation 1, task R1.
 - 2026-12-24 — R1 accepted (band: scout): d4e364688; 16 and 43 tests pass on my rerun. The scout noted a stale counter in win.test.js, which I pointed at syncLocked and proved by breaking the rule.
 - 2026-12-24 — Choice: R1, connectors-char.test.js: the launch guidance test checks the meaningful parts for a worker instead of one exact line; other roles stay covered by win-launch.
+- 2026-12-24 — Verification attempt 2 passed (gemini-4-neon, a42448cb7), no gaps. Full run on a42448cb7: every failure also seen on e94871488 with the same test and error. No rare paths accepted.
