@@ -337,7 +337,7 @@ None.
 | T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard | worker-14 (gpt-6.1-terra, xhigh) | 6, 7 | done |
 | T12 | A real multi-repo rename, then a lead restart and an automatic switch (Check Once Built 4 and 5), split from T8 | `viewer/test/app-planning-remote-{single,multi}.test.js`, `viewer/test/app-lead-succession.test.js` | standard | worker-19 (gpt-6.1-terra, xhigh) | 4, 5 | done |
-| R1 | The lead switch's plan status request sends the named branch (S6), from verification 1 | `viewer/app/succession.js`, `viewer/test/app-lead-succession.test.js` | standard | — | 7 | pending |
+| R1 | The lead switch's plan status request sends the named branch (S6), from verification 1 | `viewer/app/succession.js`, `viewer/test/app-lead-succession.test.js` | standard | worker-20 (gpt) | 7 | in_progress |
 
 ## Log
 
