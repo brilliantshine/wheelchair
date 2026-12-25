@@ -121,7 +121,7 @@ for (const [label, size] of SIZES) {
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
       for (const f of ['IDEA', 'PLAN']) {
         await expect(page.locator('#files a', { hasText: f + '.md' }).first()).toHaveAttribute(
-          'href', `/wheelchair/app/doc?thread=${made.id}&file=${f}.md`);
+          'href', `/wheelchair/app/doc?thread=${made.id}&file=${f}.md&slug=dark`);
       }
       await expect(page.locator('#files a', { hasText: 'MAP.md' })).toHaveCount(0);
       await expect(page.locator('#docview')).toHaveCount(0);
@@ -201,7 +201,7 @@ test('standalone Retry opens the remote plan after discovery without reopening c
     const [binding] = await Promise.all([doc.waitForResponse(resolution), retry.click()]);
     expect(new URL(binding.url()).searchParams.get('path')).toBe(href);
     expect(binding.status()).toBe(200);
-    await expect(doc).toHaveURL(`${ctx.server.url}/app/doc?thread=${made.id}&file=PLAN.md`);
+    await expect(doc).toHaveURL(`${ctx.server.url}/app/doc?thread=${made.id}&file=PLAN.md&slug=${slug}`);
     await expect(doc.locator('#content h1')).toHaveText('Remote draft from the machine');
     await expect(retry).toBeHidden();
     expect(reads[0]).toMatchObject({ action: 'read', thread_id: made.id, slug, file: 'PLAN.md' });
@@ -232,6 +232,40 @@ test('earlier round documents keep their slug through links, downloads and bindi
   await page.goto(`${ctx.server.url}/app/doc?owner=${made.id}&path=${encodeURIComponent('docs/plans/first/IDEA.md')}`);
   await expect(page).toHaveURL(new RegExp(`file=IDEA.md&slug=first$`));
   await expect(page.locator('#content h1')).toHaveText('The idea');
+});
+
+test('a link from round 1 still opens round 1\'s plan once round 2 has its own', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const repo = await planRepo('first', ['PLAN.md']);
+  git(repo, 'add', '.');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'plan');
+  const { beforeRound2, finishedRound, onto } = require('./helpers/finished-round');
+  const ask = (t, id, at) => t.cards.push({ id, kind: 'question', session: t.sessions[0].name, fits: 'The plan', question: `Is it right (${id})?`, doc: 'PLAN.md', options: [{ id: 'a', label: 'Yes', consequence: 'Go on' }, { id: 'b', label: 'No', consequence: 'Change it' }], leaning: 'a', why: 'Ready', at, created_at: at, answered: false });
+  const open = () => page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const heading = page.locator('#content h1');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ctx.patch(made.id, (t) => { onto(t, beforeRound2()); t.project = repo; t.worktree = repo; });
+  await open();
+  await page.locator('#files').getByRole('link', { name: 'PLAN.md' }).click();
+  await expect(heading).toHaveText('Dark mode plan');
+  const opened = page.url();
+
+  await fs.mkdir(path.join(repo, 'docs/plans/second'), { recursive: true });
+  await fs.writeFile(path.join(repo, 'docs/plans/second/PLAN.md'), '# Second plan\n');
+  await ctx.patch(made.id, (t) => {
+    const fixture = finishedRound(); fixture.rounds[0].tips.primary = git(repo, 'rev-parse', 'HEAD').toString().trim();
+    ask({ cards: { push: (card) => fixture.cards.splice(fixture.cards.findIndex((c) => c.kind === 'round'), 0, card) }, sessions: t.sessions }, 'q1', '2026-01-01T12:00:00.000Z');
+    onto(t, fixture); t.project = repo; t.worktree = repo; t.slug = 'second';
+    ask(t, 'q2', '2026-01-03T00:00:00.000Z');
+  });
+  await page.reload();
+  await expect(heading).toHaveText('Dark mode plan');
+  for (const [link, title] of [['#card-q1', 'Dark mode plan'], ['#card-q2', 'Second plan'], ['#files', 'Second plan']]) {
+    await open();
+    await page.locator(link).getByRole('link', { name: /PLAN\.md$/ }).first().click();
+    await expect(heading).toHaveText(title);
+  }
+  expect(opened).toContain('slug=first');
 });
 
 test('Files lists the current round, then each finished round folded with its own documents', async ({ page }) => {
