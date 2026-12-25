@@ -236,7 +236,7 @@ the current finish.
 | `prs` | array | multi-repo | `[{ repo, pr_url, head }]` in merge order, each head the pushed 40-hex commit; forbidden on single-repo |
 | `note` | string | no | Anything they must know, such as "this fix failed its check and was pushed at your request" |
 | `verification` | `quick` \| `skip` | no | `quick` only when Quick verification passed for the exact `done` head (lead.md, Verification levels); `skip` whenever verification was skipped, including after a PR readiness fast-forward. Omit for Full verification. Cannot be combined with `verified: true` |
-| `verified` | boolean | no | `true` only when the lead holds a passing check of this exact change (lead.md, Making the pull request mergeable); omitted otherwise. The app auto-merges only when every done card in the thread has it |
+| `verified` | boolean | no | `true` only when the lead holds a passing check of this exact change (lead.md, Making the pull request mergeable); omitted otherwise. The app auto-merges only when every done card in the current round has it |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 
 The app refuses `done` while a `post_verify` card is running. When the latest non-retracted settled card in this cycle covers the PR heads, the hub stamps `post_verify_card` and `post_verify_state` on the stored `done`.
