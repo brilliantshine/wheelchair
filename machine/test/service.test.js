@@ -3600,3 +3600,12 @@ test('thread branch rename kills a hanging remote and frees locks (6)', async ()
     assert.deepEqual((await api(env, 'POST', '/v1/thread-branch', request, hubHeader)).body, { result: 'named', branch: request.to });
   } finally { await env.close(); }
 });
+
+test('thread round route is hub authorized and advertised', async () => {
+  const env = await service(await temp());
+  try {
+    assert.equal(env.instance.status().thread_rounds, 1);
+    assert.equal((await api(env, 'POST', '/v1/thread-round', {}, hubHeader)).status, 400);
+    assert.notEqual((await api(env, 'POST', '/v1/thread-round', {}, agentHeader('bad'))).status, 200);
+  } finally { await env.close(); }
+});

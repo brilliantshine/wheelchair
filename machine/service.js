@@ -7594,7 +7594,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, thread_rounds: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -8404,6 +8404,7 @@ class MachineService {
         if (input?.multi_repo || String(input?.project || '').startsWith('multi:') || Object.values(this.sessions).some(s => s.thread_id === input?.thread_id && s.repos)) throw Object.assign(new Error('Try is not supported for multi-repo threads yet'), { status: 422 });
         return send(response, 200, await this.tryService.handle(input));
       }
+      if (request.method === 'POST' && url.pathname === '/v1/thread-round') { await this.authorize(request, 'hub'); return send(response, 200, await require('./lib/thread-round').startRound(this, await bodyOf(request), { command, commandAsync })); }
       if (request.method === 'POST' && url.pathname === '/v1/thread-branch') { const arrived = Date.now(); await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await require('./lib/branch-rename').renameThreadBranch(this, input, { command, commandAsync, limitMs: this.branchRenameLimitMs - (Date.now() - arrived) })); }
       if (request.method === 'POST' && url.pathname === '/v1/handoff') {
         await this.authorize(request, 'hub');
