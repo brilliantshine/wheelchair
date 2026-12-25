@@ -634,3 +634,26 @@ test('create reads back a push whose reply was lost', async () => {
     assert.deepEqual(await create(repo, { name: 'lost' }), { outcome: 'created', name: 'lost', commit });
   } finally { process.env.PATH = previous; }
 });
+
+test('branch routes require hub authorization and serve the repository', async () => {
+  const { execFileSync } = require('node:child_process');
+  const { service, temp, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await makeTemp('branch-routes-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe' });
+  git('init', '--bare', '--initial-branch=main', remote);
+  git('init', '--initial-branch=main', repo);
+  git('-C', repo, 'config', 'user.email', 'test@example.com');
+  git('-C', repo, 'config', 'user.name', 'Test');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
+  git('-C', repo, 'remote', 'add', 'origin', remote);
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  const env = await service(await temp(), { realGit: true });
+  try {
+    assert.equal((await api(env, 'POST', '/v1/branches', { project: repo })).status, 401);
+    assert.equal((await api(env, 'POST', '/v1/branches/create', { project: repo, name: 'dev' })).status, 401);
+    assert.deepEqual((await api(env, 'POST', '/v1/branches', { project: repo }, hubHeader)).body, { default: 'main', branches: ['main'] });
+    assert.equal((await api(env, 'POST', '/v1/branches/create', { project: repo, name: 'dev' }, hubHeader)).body.outcome, 'created');
+    assert.equal((await api(env, 'POST', '/v1/branches', { project: 'relative' }, hubHeader)).status, 400);
+  } finally { await env.close(); }
+});
