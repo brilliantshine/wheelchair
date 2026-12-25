@@ -6,28 +6,28 @@ Plan mode controls how much hardening a feature includes now. It is separate fro
 
 The lead asks **How thorough should the plan be?** Choose Thorough, Two-part or Proof of concept; an unclear answer or no choice means Thorough. **Thorough** plans the full feature; **two-part** plans what normal use needs now and saves hardening for later; **proof of concept** also defers hardening but records it as accepted risk without an automatic follow-up; an accepted risk is an issue knowingly left unfixed. Hardening is work not needed for normal use: neither lighter mode defers what the feature needs to work or to build the right thing.
 
-Source: `protocol/app/lead.md:395`, `protocol/app/lead.md:398`, `protocol/app/lead.md:605-608`, `protocol/app/lead.md:572`, `protocol/app/lead.md:574-584`
+Source: `protocol/app/lead.md:431`, `protocol/app/lead.md:434`, `protocol/app/lead.md:605-608`, `protocol/app/lead.md:608`, `protocol/app/lead.md:610-620`
 
 ### What is the Deferred list?
 
 The Deferred list records hardening left out of a lighter-mode build, with evidence and notes for later. A card, a box in the thread with buttons, shows the list as it changes. It is labelled **Saved for later** in two-part mode outside packages and **Skipped for this proof of concept** in proof-of-concept mode. Package members name a follow-up instead. Review or verification can add suitable hardening; failed required validation and items you pulled back cannot be deferred.
 
-Source: `protocol/app/cards-lead.md:51`, `viewer/pages/thread.js:5352`, `protocol/app/lead.md:586`, `protocol/app/lead.md:586`, `protocol/app/lead.md:689-691`, `protocol/app/lead.md:962`
+Source: `protocol/app/cards-lead.md:51`, `viewer/pages/thread.js:5430`, `protocol/app/lead.md:622`, `protocol/app/lead.md:622`, `protocol/app/lead.md:725-727`, `protocol/app/lead.md:997`
 
 ### Can I pull a deferred item back into the build?
 
 Yes. Remove it from the Deferred card before **Start building** is accepted and it goes into the specification, the agreed description of the work. During review it takes effect after the current round is assessed; after you press **Start building** and it is accepted, the list is fixed.
 
-Source: `protocol/app/lead.md:590`, `protocol/app/lead.md:591`, `protocol/app/lead.md:595`, `protocol/app/lead.md:609`, `protocol/app/lead.md:925`
+Source: `protocol/app/lead.md:626`, `protocol/app/lead.md:627`, `protocol/app/lead.md:631`, `protocol/app/lead.md:645`, `protocol/app/lead.md:961`
 
 ### Can I change the plan mode?
 
 Yes, until **Start building** is accepted. Switching to thorough brings Deferred items into the specification; a lighter mode can move suitable hardening out. A change during review waits until the round is assessed; after approval it sends the plan back to review.
 
-Source: `protocol/app/lead.md:574`, `protocol/app/lead.md:577`, `protocol/app/lead.md:581-584`, `protocol/app/lead.md:606`
+Source: `protocol/app/lead.md:610`, `protocol/app/lead.md:613`, `protocol/app/lead.md:617-620`, `protocol/app/lead.md:642`
 
 ### What happens to deferred work when the feature is done?
 
 Outside packages, a two-part list stays saved. After merge, choose **Start this next**, **Move to a new thread**, or **Leave it**. Package members create a follow-up stub when items remain. Proof of concept lists items on Done without an automatic follow-up. See [stubs](stubs.md).
 
-Source: `protocol/app/cards-lead.md:289-295`, `protocol/app/lead.md:1035-1036`
+Source: `protocol/app/cards-lead.md:55-62`, `protocol/app/lead.md:1070-1071`
