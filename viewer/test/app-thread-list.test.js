@@ -148,3 +148,26 @@ test('deleted multi-repo project threads remain visible', async t => {
   const item = (await api(c, '/threads?view=list')).body.threads.find(x => x.id === 'retained');
   assert.deepEqual([item.board_lane, item.show_in_threads], ['active', true]);
 });
+
+test('waiting follow-ups use the parent round they were created for', async t => {
+  const { Hub } = require('../app/hub.js');
+  const threads = require('../app/threads.js');
+  const parent = require('./helpers/finished-round.js').finishedRound();
+  const dir = await makeTemp('waiting-round-');
+  const bin = await makeTemp('waiting-gh-');
+  await fs.writeFile(path.join(bin, 'gh'), '#!/bin/sh\nprintf "[]"\n', { mode: 0o755 });
+  const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
+  t.after(() => { process.env.PATH = oldPath; });
+  const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  Object.assign(parent, { machine: 'hub', project: dir });
+  await hub.save(parent);
+  const made = await threads.createStub(hub, parent, { title: 'New', summary: 'Work', depends_on_parent: true });
+  assert.equal(made.parent_round, 2);
+  for (const [id, round, created] of [['child1', 1, '2026-01-01T12:00:00Z'], ['child2', 2, '2026-01-03T00:00:00Z'], ['legacy', undefined, '2026-01-01T12:00:00Z']]) {
+    await hub.save({ ...made, id, parent_round: round, created_at: created, waiting_on_parent: true, ready: false, sessions: [] });
+  }
+  await threads.pollWaiting(hub);
+  assert.equal((await hub.thread('child1')).ready, true);
+  assert.equal((await hub.thread('legacy')).ready, true);
+  assert.equal((await hub.thread('child2')).ready, false);
+});

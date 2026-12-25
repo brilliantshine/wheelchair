@@ -214,3 +214,17 @@ test('needs are scoped to the current round while old broken checks retain their
   thread.cards.push({ ...question, id: 'new-question' }, { ...need, id: 'new-need' });
   assert.deepEqual(status.collectNeeds(thread).map(c => c.card_id), ['new-question', 'new-need']);
 });
+
+test('polling preserves round state and status facts in both rounds', () => {
+  const { beforeRound2, finishedRound } = require('./helpers/finished-round.js');
+  const { projectThread } = require('../app/polling.js');
+  const rounds = require('../app/rounds.js');
+  for (const thread of [beforeRound2(), finishedRound()]) {
+    thread.next_round = { title: 'Next', work: 'plan', summary: 'Later' };
+    const projected = projectThread(thread);
+    for (const key of ['round', 'rounds', 'next_round']) assert.deepEqual(projected[key], thread[key]);
+    assert.deepEqual(status.resolveThreadStatus(projected, null), status.resolveThreadStatus(thread, null));
+    assert.deepEqual(status.collectNeeds(projected), status.collectNeeds(thread));
+    assert.deepEqual(rounds.labels(projected), rounds.labels(thread));
+  }
+});
