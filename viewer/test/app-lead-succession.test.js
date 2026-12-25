@@ -1168,6 +1168,23 @@ test('handoff prompt carries current plan files, answers, children, recent excha
   assert.deepEqual(state.history, { command: `node ${f.hub.root}/viewer/app/wc.js session history`, before: `${at}|m:16c039564842938d` });
 });
 
+test('remote approval status sends the saved branch only when named', async t => {
+  const f = await fixture(t);
+  const requests = [];
+  t.mock.method(require('../app/remote-plan.js'), 'isRemote', async () => true);
+  t.mock.method(f.hub.client, 'handoff', async (_machine, body) => {
+    requests.push(body);
+    return { dirty: false, plan_status: 'planning' };
+  });
+  const thread = await f.saved();
+  Object.assign(thread, { id: 'abcdef123456', machine: 'remote', slug: 'remote-plan', branch: 'wc/readable/abcdef123456', pinned: { approval: { kind: 'approval' } } });
+  await succession.assessApproval(f.hub, thread);
+  assert.equal(requests[0].branch, 'wc/readable/abcdef123456');
+  thread.branch = 'wc/abcdef123456';
+  await succession.assessApproval(f.hub, thread);
+  assert.equal(Object.hasOwn(requests[1], 'branch'), false);
+});
+
 test('remote handoff context includes readable completion', async t => {
   const f = await fixture(t);
   const thread = await f.saved();

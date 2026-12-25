@@ -168,7 +168,7 @@ async function assessApproval(hub, thread) {
 function planStatus(hub, thread) {
   return hub.client.handoff(thread.machine, {
     action: 'status', thread_id: thread.id, project: primaryRepo(thread).path,
-    worktree: primaryRepo(thread).worktree, slug: thread.slug,
+    worktree: primaryRepo(thread).worktree, slug: thread.slug, ...require('./branch-name.js').branchField(thread),
   }).catch(() => null);
 }
 
