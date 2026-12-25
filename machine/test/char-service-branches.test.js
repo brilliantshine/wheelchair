@@ -245,9 +245,13 @@ test('round refuses while a merge waits in the Windows check', async () => {
   const input = { operation: 'op', thread_id: id, project: dir, n: 2, from: `wc/${id}`, to: `wc/new-r2/${id}`, slug: null, heads: {} };
   try {
     const result = await startRound(m, input, { command: () => { throw Error('git should not run'); }, commandAsync: async () => {} });
-    assert.deepEqual(result, { outcome: 'refused', reason: 'a git operation is running' });
+    assert.deepEqual(result, { outcome: 'refused', reason: 'a git operation is still running' });
+    assert.equal(m.gitBusy(id), true);
   } finally { resume(); await merge; }
-  assert.equal(m.threadGitOperations.has(id), false);
+  assert.equal(m.gitBusy(id), false);
+  m.win.withMergeCheck = async () => { throw Error('check timed out'); };
+  await assert.rejects(m.git(session, { operation: 'merge', args: ['worker'] }), /check timed out/);
+  assert.equal(m.gitBusy(id), false, 'a failed operation does not block later rounds');
 });
 
 test('round journal fences writes and helper starts across service restart', async () => {
