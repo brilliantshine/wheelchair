@@ -70,8 +70,14 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       for (const m of members) {
         const rec = journal.members[m.alias];
         const branch = state(m);
-        if (branch !== input.from && !(rec?.base && branch === input.to && git(m.worktree, 'merge-base', '--is-ancestor', rec.base, 'HEAD').ok))
+        if (branch !== input.from && !(rec?.base && branch === input.to))
           return outcome(fresh ? 'refused' : 'incomplete', 'checkout unavailable or on another branch');
+        if (rec && !['base', 'saving'].includes(rec.step)) {
+          const old = git(m.worktree, 'rev-parse', '--verify', `refs/heads/${input.from}`);
+          if (!old.ok || old.stdout.trim() !== rec.tip) return outcome('incomplete', 'old branch changed');
+        }
+        if (branch === input.to && git(m.worktree, 'rev-parse', 'HEAD').stdout.trim() !== rec.base)
+          return outcome('incomplete', 'new branch changed');
         if (operation(m)) return outcome(fresh ? 'refused' : 'incomplete', 'git operation in progress');
       }
       if (fresh) {
@@ -93,7 +99,8 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           const saved = journal.members[previous.alias];
           if (!saved || state(previous) !== input.to) continue;
           const tip = git(previous.worktree, 'rev-parse', '--verify', `refs/heads/${input.to}`).stdout.trim();
-          if (tip !== saved.base) { undone = false; continue; }
+          const old = git(previous.worktree, 'rev-parse', '--verify', `refs/heads/${input.from}`);
+          if (tip !== saved.base || !old.ok || old.stdout.trim() !== saved.tip) { undone = false; continue; }
           saved.step = 'rolling-back'; write(`rolling-back:${previous.alias}`);
           if (!git(previous.worktree, 'checkout', '--no-overwrite-ignore', input.from).ok) { undone = false; continue; }
           saved.step = 'removing'; write(`removing:${previous.alias}`);

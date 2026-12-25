@@ -310,3 +310,15 @@ test('safety save bypasses commit hooks and a failed save keeps work', async () 
   const result = await f.start(); assert.equal(result.outcome, 'finished');
   assert.equal(f.run('show', `${from}:new`), 'work');
 });
+
+test('changed old or new branch stays incomplete on recovery', async () => {
+  for (const changed of ['old', 'new']) {
+    const f = fixture();
+    await assert.rejects(f.start({ fault: step => { if (step === 'switched:primary') throw Error('crash'); } }), /crash/);
+    if (changed === 'old') f.run('branch', '-f', from, 'main');
+    else { fs.writeFileSync(path.join(f.repo, 'changed'), 'changed'); f.run('add', '.'); f.run('commit', '-m', 'changed'); }
+    const result = await f.start();
+    assert.deepEqual(result, { outcome: 'incomplete', reason: `${changed} branch changed` });
+    assert.equal(pending(f.service, id), true);
+  }
+});
