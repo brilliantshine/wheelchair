@@ -52,7 +52,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:747-799`, `viewer/app/threads.js:1489-1497`, `viewer/app/state.js:516`, `viewer/app/state.js:551`, `viewer/app/chat.js:604-607`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:4837-4847`, `viewer/pages/settings.js:2614-2622`, `viewer/pages/thread.js:6447`
+Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:747-799`, `viewer/app/threads.js:1489-1497`, `viewer/app/state.js:516`, `viewer/app/state.js:551`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:4837-4847`, `viewer/pages/settings.js:2614-2622`, `viewer/pages/thread.js:6447`
 
 ### When does the assistant consult a project lead?
 
@@ -120,7 +120,7 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:230-245`, `protocol/app/project-lead.md:109-111`, `protocol/app/project-lead.md:239-243`, `viewer/app/project-lead-actions.js:265-275`, `viewer/app/project-lead-actions.js:595`, `viewer/app/assistant-actions.js:206-209`, `machine/lib/native/tools.js:14`
+Source: `protocol/app/project-lead.md:230-245`, `protocol/app/project-lead.md:109-111`, `protocol/app/project-lead.md:239-243`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:597`, `viewer/app/assistant-actions.js:206-209`, `machine/lib/native/tools.js:14`
 
 ### Can a project lead start its own research helpers?
 
