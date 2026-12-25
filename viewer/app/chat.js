@@ -383,13 +383,14 @@ function lastAssistantText(cli, raw, turnId, entryId) {
 
 // Which cards the chat lists: live cards, plus a replaced verify progress card with gaps unless
 // the next progress card re-posts the same pass (its last card stays as history). One reverse pass.
-function chatCardSelector(cards) {
+function chatCardSelector(cards, thread) {
   const kept = new Set();
+  const current = new Set(require('./rounds.js').currentCards(thread).map(card => card.id));
   let nextProgress;
   for (let i = cards.length - 1; i >= 0; i--) {
     const card = cards[i];
     const repost = nextProgress && nextProgress.stage === 'verify' && nextProgress.pass === card.pass && ['fixing', 'clean'].includes(nextProgress.phase);
-    if (!card.replaced || (card.kind === 'progress' && card.stage === 'verify' && Array.isArray(card.gaps) && !repost)) kept.add(card.id);
+    if (!card.replaced || (card.kind === 'done' && !current.has(card.id)) || (card.kind === 'progress' && card.stage === 'verify' && Array.isArray(card.gaps) && !repost)) kept.add(card.id);
     if (card.kind === 'progress') nextProgress = card;
   }
   return (card) => kept.has(card.id);
@@ -397,10 +398,12 @@ function chatCardSelector(cards) {
 
 // Threads from before an answered offer and a started build left the pin still carry them there.
 function shownPins(thread) {
-  const built = thread.cards.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
+  const current = require('./rounds.js').currentCards(thread);
+  const built = current.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
   return Object.values(thread.pinned || {}).filter((card) => {
     if (card.kind === 'progress') { const { activeProgress, doneBoundary } = require('./status.js'); if (!activeProgress(thread, doneBoundary(thread))) return false; }
-    if (card.kind === 'offer') return !thread.cards.find((item) => item.id === card.id)?.answered;
+    if (card.kind === 'offer') return (!thread.round || current.some(item => item.id === card.id)) && !current.find((item) => item.id === card.id)?.answered;
+    if (card.kind === 'idea' && thread.round && !current.some(item => item.id === card.id)) return false;
     if (card.kind === 'idea') return !built;
     return true;
   });
@@ -639,7 +642,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   const groupedCardIds = comparisons.groupedIds(thread);
   const privateResultIds = new Set((thread._comparison_results || []).map(result => result.id));
   const comparisonRows = comparisons.rows(thread, cards);
-  const keptInChat = chatCardSelector(cards);
+  const keptInChat = chatCardSelector(cards, thread);
   const publicCards = cards.filter((card) => keptInChat(card) && !(card.kind === 'result' && (privateResultIds.has(card.id) || card._comparison_private_report))).map((card) => {
     if (groupedCardIds.has(card.id)) return comparisons.publicCard(card);
     if (!card.mockups) return card;

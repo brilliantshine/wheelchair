@@ -181,3 +181,29 @@ test('S1: a builder waiting for capacity does not start under a press that preda
   assert.ok(starts.includes(fresh), 'the fresh builder start request reached the machine service');
   assert.ok(!starts.includes(waiting));
 });
+
+test('new round does not inherit planning assignments or an old build press', async () => {
+  const planning = require('../app/planning.js');
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  const old = thread.sessions.find(s => s.name === 'sub');
+  old.purpose = 'planning'; old.planning = { launch: 'reserved' };
+  assert.equal(planning.assignments(thread).length, 0);
+  assert.equal(planning.pressAtReservation(thread, { created_at: '2026-01-03T00:00:00Z' }), null);
+  assert.equal(await planning.assertBuild({}, thread), null);
+  await assert.rejects(planning.bindPress({}, thread, thread.cards.find(c => c.id === 'approval')), /not the current approval/);
+});
+
+test('an earlier Done cannot release this round’s accepted build hold', async t => {
+  const planning = require('../app/planning.js');
+  const remote = require('../app/remote-plan.js');
+  const settings = require('../app/settings.js');
+  t.mock.method(settings, 'projectAdmission', async () => {});
+  t.mock.method(remote, 'isRemote', async () => true);
+  t.mock.method(remote, 'call', async () => ({ plan_head: 'b'.repeat(40), status: 'approved', plan_revision: 'revision' }));
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.slug = 'second';
+  thread.cards.push({ id: 'approval-2', kind: 'approval', answered: true, answered_action: 'start-building', at: '2026-01-02T00:00:01.000Z' });
+  await assert.rejects(planning.start({}, thread, thread.sessions[0], {
+    role: 'sub-lead', attempt_id: 'new-attempt', input_commit: 'a'.repeat(40),
+  }), /an approval is open or the build was accepted/);
+});

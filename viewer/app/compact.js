@@ -7,7 +7,7 @@ const { deliveredAt } = require('./chat-sent.js');
 const { view, selectionFor, isMockupCard } = require('./gallery.js');
 const mockups = require('./chat-mockups.js');
 const { splitAttached } = require('../pages/attachment-body.js');
-const KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
+const KINDS = new Set(['round', 'offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
 const hash = (value) => createHash('sha256').update(value).digest('base64url');
 const cursor = (key) => Buffer.from(key).toString('base64url');
 function decodeCursor(value) {
