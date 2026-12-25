@@ -517,6 +517,7 @@ async function prepareConsentCard(hub, thread, session, card) {
   await checkSource(thread, record);
   const checkPrs = await checkAuthority(thread, record);
   if (Object.values(actions).includes('fix')) refuseInPlaceFix(checkPrs || await lookupPrs(thread));
+  if (card.round) await require('./round-start.js').assertOffer(hub, thread, card.round.when);
   if (card.round?.list && !['open', 'next'].includes(require('./round-start.js').savedList(thread, card.round.list)?.saved)) throw appError(422, 'that saved list is not open');
   // Validated and frozen before anything is stored; a refusal here writes nothing.
   const scope = await freezeOffer(hub, thread, card);
@@ -552,6 +553,7 @@ function pressConsent(thread, card, input) {
   const roundStart = require('./round-start.js');
   // Checked before the card is marked answered: a refused press leaves it open.
   if (scope && roundStart.pending(thread)) throw appError(409, 'the round has already started, so this changes nothing');
+  if (scope?.when === 'now' && roundStart.openDecisions(thread, entry.request).length) throw appError(409, roundStart.ON_ITS_WAY);
   if (scope?.list && !['open', 'next'].includes(roundStart.savedList(thread, scope.list)?.saved)) throw appError(422, 'that saved list is no longer open');
   return (message) => {
     entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, ...binding, notification: message.id, at: message.at };
