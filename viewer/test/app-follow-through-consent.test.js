@@ -1098,3 +1098,18 @@ test('started decisions continue without starting again; unrelated records have 
   assert.match(consent.roundInstructions({ round: { decision: 'answer' } }, answer), /continue it and do not start it again/);
   assert.equal(consent.roundInstructions({}, record('other')), '');
 });
+
+test('Check receipt instructions distinguish a finished round and a current unmerged Check', () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  const lead = { name: 'lead', role: 'lead', live: true };
+  const entry = { submit_id: 'test-ref' };
+  const answer = record('check-request', { kind: 'card', card_id: 'check', check_done: 'done' });
+  const render = () => followThrough.publish(thread, lead, entry, answer, 'Fix it');
+  assert.match(render(), /pull request is merged.*choice question.*leaning to a round/);
+  thread.cards.push({ id: 'new-done', kind: 'done', head: NEW, pr_url: PR }, { id: 'new-check', kind: 'check', head: NEW });
+  answer.card_id = 'new-check'; answer.check_done = 'new-done';
+  assert.match(render(), /authorizes a current in-place fix/);
+  const completion = require('../app/completion-merges.js');
+  completion.record(thread, completion.canonical(thread), [{ pr_url: PR, state: 'MERGED', head: NEW }]);
+  assert.match(render(), /pull request is merged.*choice question.*leaning to a round/);
+});
