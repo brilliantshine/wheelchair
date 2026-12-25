@@ -1071,6 +1071,10 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     throw appError(409, 'Thread is archiving or archived');
   }
   require('./handoff.js').refuseFrozen(hub, thread);
+  const names = require('./branch-name.js');
+  if (automatic) {
+    if (!await names.settleForAutomatic(hub, thread)) return null;
+  } else await names.requireSettled(hub, thread);
   // Resolved before the stop is saved: a refusal leaves the source lead running.
   const quotaPool = await gatedQuotaPool(hub, thread, lead, { check: !automatic, requestedPool });
   const native = lead.transport === 'native';
