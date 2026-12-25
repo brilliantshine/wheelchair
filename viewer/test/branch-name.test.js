@@ -142,3 +142,10 @@ test('Done retries an uncertain rename before looking up the named pull request'
     assert.equal((await fs.readFile(calls, 'utf8')).trim(), 'call');
   } finally { process.env.PATH = oldPath; await hub.close(); }
 });
+
+test('public projection removes all internal naming state', () => {
+  const { publicThread } = require('../app/branch-name.js');
+  const thread = { id: 'abcdef123456', branch: 'wc/abcdef123456', branch_unnamed: true, branch_wanted: 'wc/title/abcdef123456', branch_unsure: true };
+  assert.deepEqual(publicThread(thread), { id: thread.id, branch: thread.branch });
+  assert.equal(thread.branch_unsure, true);
+});

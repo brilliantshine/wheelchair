@@ -65,4 +65,9 @@ function clearForExport(thread) {
   }
 }
 
-module.exports = { savedBranch, branchField, markFresh, decide, settleLocked, settle, requireSettled, clearForExport };
+function publicThread(thread) {
+  const { branch_unnamed, branch_wanted, branch_unsure, ...visible } = thread;
+  return visible;
+}
+
+module.exports = { savedBranch, branchField, markFresh, decide, settleLocked, settle, requireSettled, clearForExport, publicThread };
