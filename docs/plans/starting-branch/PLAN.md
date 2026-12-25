@@ -17,17 +17,12 @@ the north star this plan serves.
 ### Q3: How is a running thread's work moved, and what does the user see while it happens?
 - **Context:** needs a new machine operation (no reset or rebase exists today). See Evidence.
 
-### Overlap with d33b7dd4b4fe (Keep going in a thread after its PR is done): the branch a new round starts from
-- **Context:** built, being re-verified, not merged (branch `wc/keep-going-in-a-thread-after-its-pr-is/d33b7dd4b4fe`). After a merge it lets the same thread start another round with a new branch and PR. Its `machine/lib/thread-round.js:119` cuts that branch from the repository default, so round 2 of a `dev` thread would start from `main`. It also edits `machine/service.js`, `sessions.js`, `auto-merge.js`, `threads.js`, `routes.js`, `lead.md`, `cards.md` and `cards-lead.md`; `pr-gate.js`, `sub-lead.md` and `verifier.md` are untouched. Its rules are still changing: read it again before building.
-- **Options:** keep the thread's branch for new rounds and build this after that thread merges; go back to the project setting for new rounds; leave new rounds out of this plan (they start from the repository default).
-- **Recommendation:** keep the thread's branch, and build on that thread once merged.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
 | W1 | Moving a thread rewrites its branch | Which saved commit ids (done heads, build results, comparison evidence, planning input commits) go stale, and how a build in progress is paused | yes | |
-| W2 | Thread d33b7dd4b4fe changes the same finishing code | Overlap confirmed by its lead | no | Promoted to an Open Question |
+| W2 | Thread d33b7dd4b4fe changes the same finishing code | Overlap confirmed by its lead | no | Settled by Decision 10; reread that branch before building |
 | W3 | GitHub closes a PR when its base branch is deleted in some cases | What a thread does when its chosen branch disappears | no | |
 | W4 | An older machine service ignores unknown start fields | A thread asked to start from `dev` must never silently start from `main` | no | |
 
@@ -44,6 +39,7 @@ the north star this plan serves.
 | 7 | If the chosen branch is gone when a thread starts, the start fails and says so; it never falls back to another branch | Falling back would send work to `main` unnoticed | defaulted |
 | 8 | A follow-up that depends on its parent starts from the parent's branch; an independent one uses the project setting | The parent's merged work is only on the parent's branch | defaulted |
 | 9 | A new branch starts from the repository's default branch unless the user picks another branch in the create form | "default main. but it should let the user choose as well" | user |
+| 10 | Overlap with d33b7dd4b4fe: shared work is the branch a new round starts from, which that thread builds now as always the repository default. A new round keeps the thread's chosen branch; this plan changes that thread's round start to use it, and is built after that thread merges (overlap card ba83054e-b828-e967-8490-0d8463fac8d8) | A `dev` thread's next round must not go to `main` unnoticed | user |
 
 ## Evidence
 
@@ -69,6 +65,9 @@ Found by the lead from source; MAP.md is partial.
 - Verification level is the closest existing pattern: per project, per thread, on New thread, in the
   handoff file (`viewer/app/handoff.js:25,130`), and in the assistant and project-lead commands
   (`viewer/app/assistant-actions.js:189`, `viewer/app/project-lead-actions.js:483,540`).
+- Thread d33b7dd4b4fe (branch `wc/keep-going-in-a-thread-after-its-pr-is/d33b7dd4b4fe`, unmerged) adds
+  `machine/lib/thread-round.js`, whose line 119 cuts a round's branch from the repository default, and
+  `viewer/app/rounds.js` and `round-start.js`. Round branches are named `wc/<name>-r<N>/<thread id>`.
 - No route lists branches. `ls-remote` is already used on the machine (`machine/service.js:7708`,
   `machine/lib/project-tools.js:66`), and `project-tools.js:268` creates a remote branch safely with
   `--force-with-lease=refs/heads/<new>:`.
