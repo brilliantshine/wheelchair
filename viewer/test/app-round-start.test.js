@@ -1,0 +1,89 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { makeTempSync } = require('../../test-support/run-dir.js');
+const start = require('../app/round-start.js');
+const { beforeRound2, finishedRound } = require('./helpers/finished-round.js');
+
+const facts = t => ({ done_card: 'done', prs: t._completion_evidence['done:done'].snapshot.prs, heads: { primary: 'a'.repeat(40) } });
+const input = { id: 'decision', title: 'Second round', work: 'plan' };
+function harness(t, reply) {
+  let calls = 0;
+  return { thread: async () => t, save: async () => {}, withThread: async (id, fn) => fn(),
+    call: async (machine, route, method, body) => { calls++; return reply ? reply(body) : finished(body); }, calls: () => calls };
+}
+function finished(b) { return { outcome: 'finished', receipt: { operation: b.operation, n: b.n, from: b.from, to: b.to, members: Object.entries(b.heads).map(([alias, tip]) => ({ alias, base: tip, tip, saved: null, left_over: [] })) } }; }
+async function open(t, hub = harness(t), options = input) { await start.begin(hub, t, options, facts(t)); return hub; }
+for (const options of [{}, { multiRepo: true }, { imported: true }, { targetPr: true }]) test(`finish fixture ${JSON.stringify(options)}`, async () => {
+  const t = beforeRound2(options), expected = finishedRound(options), hub = harness(t);
+  const f = facts(t); if (options.multiRepo) f.heads.other = 'b'.repeat(40);
+  await start.begin(hub, t, input, f); const answer = await start.settle(hub, t.id);
+  assert.equal(answer.outcome, 'finished');
+  for (const key of ['slug', 'branch', 'target_pr', 'last_status', 'pinned', 'local_run_id']) assert.deepEqual(t[key], expected[key], key);
+  for (const key of ['n', 'title', 'work', 'decision']) assert.equal(t.round[key], expected.round[key]);
+  for (const key of ['n', 'title', 'slug', 'branch', 'done_card', 'prs', 'tips', 'target_pr', 'last_status', 'local_run_id', 'gallery_current']) assert.deepEqual(t.rounds[0][key], expected.rounds[0][key], key);
+  assert.equal(t.gallery.current, expected.gallery.current);
+  assert.equal(t.sessions[0].branch, expected.sessions[0].branch);
+  assert.equal(t.cards.find(c => c.kind === 'check').retracted_by, 'round');
+  assert.equal(t.cards.find(c => c.kind === 'merged').resolved_by, 'round');
+});
+test('begin is idempotent and conflicts with another decision', async () => {
+  const t = beforeRound2(), hub = await open(t), saved = t._round_start;
+  assert.strictEqual(await start.begin(hub, t, input, facts(t)), saved);
+  await assert.rejects(start.begin(hub, t, { ...input, id: 'other' }, facts(t)), /a new round is starting/);
+});
+test('refusal clears pending; a later begin works', async () => {
+  const t = beforeRound2(), hub = await open(t, harness(t, () => ({ outcome: 'refused', reason: 'busy' })));
+  assert.deepEqual(await start.settle(hub, t.id), { outcome: 'refused', reason: 'busy' });
+  assert.equal(start.pending(t), false); await open(t, hub); assert.equal(start.pending(t), true);
+});
+test('throw then retry finishes once', async () => {
+  const t = beforeRound2(); let count = 0;
+  const hub = await open(t, harness(t, b => { if (!count++) throw Error('offline'); return finished(b); }));
+  assert.equal((await start.settle(hub, t.id)).outcome, 'incomplete');
+  assert.equal((await start.settle(hub, t.id)).outcome, 'finished');
+  assert.equal(t.cards.filter(c => c.kind === 'round').length, 1);
+});
+test('incomplete and wrong receipt keep the start', async () => {
+  for (const reply of [() => ({ outcome: 'incomplete', reason: 'busy' }), b => { const r = finished(b); r.receipt.operation = 'other'; return r; }]) {
+    const t = beforeRound2(), hub = await open(t, harness(t, reply));
+    assert.equal((await start.settle(hub, t.id)).outcome, 'incomplete'); assert.equal(start.pending(t), true); assert.equal(t.round, undefined);
+  }
+});
+test('concurrent settlements share one call', async () => {
+  const t = beforeRound2(); let release; const gate = new Promise(r => { release = r; });
+  const hub = await open(t, harness(t, async b => { await gate; return finished(b); }));
+  const a = start.settle(hub, t.id), b = start.settle(hub, t.id); release();
+  await Promise.all([a, b]); assert.equal(hub.calls(), 1); assert.equal(t.cards.filter(c => c.kind === 'round').length, 1);
+});
+test('broken checks and saved lists survive, started list is marked', async () => {
+  const t = beforeRound2(); t.cards.push({ id: 'broken', kind: 'check', steps: [{ agent: 'broken' }] }, { id: 'open', kind: 'deferred', locked: true, saved: 'open' }, { id: 'used', kind: 'deferred', locked: true, saved: 'starting' });
+  const hub = await open(t, harness(t), { ...input, list: 'used' }); await start.settle(hub, t.id);
+  assert.equal(t.cards.find(c => c.id === 'broken').answered, undefined); assert.equal(t.cards.find(c => c.id === 'open').saved, 'open'); assert.equal(t.cards.find(c => c.id === 'used').saved, 'started');
+});
+test('only live lead bindings move and results survive later rounds', async () => {
+  const t = beforeRound2(), old = t.branch; t.sessions[0].repos = { primary: { branch: old } }; t.sessions.push({ role: 'lead', live: false, branch: old, repos: { primary: { branch: old } } });
+  const hub = await open(t); await start.settle(hub, t.id);
+  assert.equal(t.sessions[0].repos.primary.branch, t.branch); assert.equal(t.sessions.at(-1).branch, old); assert.equal(t.sessions.at(-1).repos.primary.branch, old);
+  const saved = start.result(t, input.id); assert.equal(saved.n, 2);
+  await start.begin(hub, t, { ...input, id: 'third', title: 'Third' }, facts(t)); await start.settle(hub, t.id);
+  assert.deepEqual(start.result(t, input.id), saved); assert.equal(start.result(t, 'third').n, 3); assert.equal(start.result(t, 'missing'), null);
+});
+test('a new hub can settle a persisted start', async () => {
+  const { Hub } = require('../app/hub.js');
+  const dir = makeTempSync('round-start-'), stateDir = path.join(dir, 'state'), t = beforeRound2();
+  const first = new Hub({ stateDir, codeVersion: '' }); await first.state.init();
+  await first.save(t); await first.withThread(t.id, async () => start.begin(first, await first.thread(t.id), input, facts(t)));
+  await first.close();
+  const restarted = new Hub({ stateDir, codeVersion: '' }); await restarted.state.init();
+  restarted.call = async (machine, route, method, body) => finished(body);
+  assert.equal((await start.settle(restarted, t.id)).outcome, 'finished');
+  assert.equal((await restarted.thread(t.id)).round.n, 2); await restarted.close();
+});
+test('machine request carries multi-repo identity and 404 is refused', async () => {
+  const t = beforeRound2({ multiRepo: true }); t.project = 'multi:group'; t.machine = 'm';
+  t.multi_repo = { id: 'group', primary: 'primary', repos: [{ alias: 'primary', path: '/a', extra: true }, { alias: 'other', path: '/b' }] };
+  const hub = harness(t, body => { assert.deepEqual(body.multi_repo, { id: 'group', primary: 'primary', repos: [{ alias: 'primary', path: '/a' }, { alias: 'other', path: '/b' }] }); throw Object.assign(Error('not found'), { status: 404 }); });
+  await open(t, hub); assert.deepEqual(await start.settle(hub, t.id), { outcome: 'refused', reason: 'this machine needs updating' });
+});

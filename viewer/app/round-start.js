@@ -1,0 +1,93 @@
+'use strict';
+
+const rounds = require('./rounds.js');
+const { savedBranch } = require('./branch-name.js');
+const { roundName } = require('../../machine/lib/thread-branch.js');
+const { appError } = require('./state.js');
+const { addCard, retractCard, resolveCard } = require('./cards.js');
+const flights = new WeakMap();
+const pending = thread => Boolean(thread._round_start);
+
+async function begin(hub, thread, { id, title, work, list, next }, facts) {
+  if (pending(thread)) {
+    if (thread._round_start.id === id) return thread._round_start;
+    throw appError(409, 'a new round is starting');
+  }
+  const n = rounds.number(thread) + 1;
+  thread._round_start = { id, n, from: savedBranch(thread), to: roundName(title, n, thread.id), title, work,
+    slug: thread.slug || null, facts, ...(list ? { list } : {}), ...(next ? { next } : {}), at: new Date().toISOString() };
+  await hub.save(thread);
+  return thread._round_start;
+}
+
+async function finish(hub, thread, start, receipt) {
+  const tips = Object.fromEntries(receipt.members.map(m => [m.alias, m.tip]));
+  const entry = rounds.freeze(thread, { title: thread.round?.title || thread.title, done_card: start.facts.done_card,
+    prs: start.facts.prs, tips, ended_at: new Date().toISOString() });
+  if (thread.round?.decision) entry.decision = thread.round.decision;
+  if (thread.round?.receipt) entry.receipt = thread.round.receipt;
+  (thread.rounds ||= []).push(entry);
+  for (const card of rounds.currentCards(thread)) {
+    if (card.answered || card.replaced || card.retracted_at) continue;
+    if (card.kind === 'merged') resolveCard(card, 'round', 'A new round started');
+    else if (['question', 'approval', 'offer', 'needs', 'permit', 'reach'].includes(card.kind)
+      || (card.kind === 'deferred' && !card.locked)
+      || (card.kind === 'check' && !card.steps?.some(step => step.agent === 'broken'))) retractCard(card, 'round', 'A new round started');
+  }
+  thread.pinned = {};
+  thread.slug = null; thread.target_pr = null; thread.last_status = null;
+  for (const key of ['local_run_id', 'comparison_build', 'checkout_sha', 'pr_states', 'pr_states_head', 'branch_unnamed', 'branch_wanted', 'branch_unsure']) delete thread[key];
+  if (thread.gallery) thread.gallery.current = null;
+  const card = addCard(thread, { kind: 'round', n: start.n, title: start.title, work: start.work }, { system: true });
+  thread.round = { n: start.n, card: card.id, started_at: card.at, decision: start.id, title: start.title, work: start.work, receipt };
+  thread.branch = start.to;
+  for (const session of thread.sessions || []) {
+    if (session.role !== 'lead' || !session.live) continue;
+    if (session.branch === start.from) session.branch = start.to;
+    for (const repo of Object.values(session.repos || {})) if (repo.branch === start.from) repo.branch = start.to;
+  }
+  if (start.list) { const list = thread.cards.find(c => c.id === start.list); if (list) list.saved = 'started'; }
+  if (start.next && thread.next_round?.card === start.next) delete thread.next_round;
+  delete thread._round_start;
+  await hub.save(thread);
+}
+
+function result(thread, id) {
+  const round = thread.round?.decision === id ? thread.round : (thread.rounds || []).find(r => r.decision === id);
+  if (!round) return null;
+  return { n: round.n, title: round.title, branch: round.receipt.to, members: round.receipt.members };
+}
+
+async function settleOnce(hub, threadId) {
+  const snapshot = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    if (!pending(thread)) return null;
+    return { start: thread._round_start, machine: thread.machine, project: thread.project, multi_repo: thread.multi_repo };
+  });
+  if (!snapshot) return null;
+  const { start } = snapshot;
+  const body = { operation: start.id, thread_id: threadId, project: snapshot.project, n: start.n, from: start.from, to: start.to, slug: start.slug, heads: start.facts.heads };
+  if (snapshot.multi_repo) body.multi_repo = { id: snapshot.multi_repo.id, primary: snapshot.multi_repo.primary, repos: snapshot.multi_repo.repos.map(({ alias, path }) => ({ alias, path })) };
+  let reply;
+  try { reply = await hub.call(snapshot.machine, '/v1/thread-round', 'POST', body, 120000); }
+  catch (error) { reply = error.status === 404 && error.message === 'not found' ? { outcome: 'refused', reason: 'this machine needs updating' } : { outcome: 'incomplete', reason: error.message }; }
+  return hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    if (thread._round_start?.id !== start.id) return { outcome: 'incomplete', reason: 'round start changed' };
+    if (reply?.outcome === 'refused') { delete thread._round_start; await hub.save(thread); return reply; }
+    const receipt = reply?.receipt;
+    if (reply?.outcome === 'finished' && receipt && receipt.operation === start.id && receipt.n === start.n && receipt.from === start.from && receipt.to === start.to && Array.isArray(receipt.members)) {
+      await finish(hub, thread, start, receipt); return { outcome: 'finished', receipt };
+    }
+    return { outcome: 'incomplete', reason: reply?.reason || 'invalid round receipt' };
+  });
+}
+function settle(hub, threadId) {
+  let map = flights.get(hub);
+  if (!map) { map = new Map(); flights.set(hub, map); }
+  if (map.has(threadId)) return map.get(threadId);
+  const promise = settleOnce(hub, threadId).finally(() => map.delete(threadId));
+  map.set(threadId, promise);
+  return promise;
+}
+module.exports = { begin, settle, finish, result, pending };
