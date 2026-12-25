@@ -98,13 +98,11 @@ function closeAll(thread, as) {
 
 async function discoverRemoteSlug(hub, thread) {
   if (thread.target_pr || !primaryRepo(thread).worktree) return null;
-  let found;
-  try { found = await require('./remote-plan.js').call(hub, thread, 'discover'); }
+  try { return await require('./remote-plan.js').discover(hub, thread); }
   catch (error) {
     if (error.status) return null;
     throw appError(503, 'the machine did not answer; run the same command again');
   }
-  return require('./documents.js').validSlug(found?.slug) ? require('./rounds.js').ownSlug(thread, [found.slug]) : null;
 }
 
 const unreadable = () => appError(503, 'the plan could not be read right now; try again');
