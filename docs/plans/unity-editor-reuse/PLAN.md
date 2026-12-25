@@ -158,7 +158,7 @@ None. Nothing in the Spec exists at the approved commit.
 |---|-----------|--------------------|------|---------|------------|--------|
 | T1 | tricky: Find, launch and normally quit the exact Unity editor and keep durable records | machine/lib/win-unity.js, win-apps.js, test/win-apps.test.js, test/fixtures/win/powershell.exe | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-4 | win-apps tests | done |
 | T2 | tricky: Editor command, per-copy launch guard, starter handoff and session lifetime | machine/lib/win.js, win-args.js, viewer/app/wc.js, win-args, win-service, win, wc-win tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-7 | win-args, win-service, win, wc-win tests | done |
-| T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-10 | win-service, archive, planning and cleanup tests | in_progress |
+| T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-10 | win-service, archive, planning and cleanup tests | done |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard | | win-service, service and native integration tests | pending |
 | T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
 | T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard | | windows-live.sh run by the sub-lead | pending |
@@ -197,3 +197,9 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — T3 attempt 1 (4d1b2a7f5) reported blocked with an audit and no production changes. The brief left the gate's shape open. Rewritten with a settled design and escalated one step, medium to high effort, same model.
 - 2026-12-24 — Choice: sub-lead, retirement: one method wraps each caller's removal under the copy lock; it waits 10 seconds after asking Unity to quit, and later retries only look for the exit.
 - 2026-12-24 — T3 attempt 2 (286d01d2e) stopped at its fails-twice guardrail: one failure, ordinary worker copies synced on merge cleanup. My read also found that a retry could remove a held verifier checkout, a copy could be deleted under a running app, and refusals gave the wrong advice. Escalated one step, high to xhigh effort, same model.
+- 2026-12-24 — T3 accepted (band: self): attempt 3, 890116943; 300 tests pass on my rerun across the bridge, archive, planning, cleanup and service suites.
+- 2026-12-24 — Choice: T3, win.js: overlapping cleanups of one copy take turns, and each still does its own removal.
+- 2026-12-24 — Choice: T3, win.js: a failed last sync keeps a Unity checkout; ordinary copies keep their earlier rules.
+- 2026-12-24 — Choice: T3, win.js and service.js: a checkout Git refuses to remove is reported with its copy but not retried as a Unity refusal.
+- 2026-12-24 — Choice: T3, win.js: archive finishing and crash recovery use the same gate, even when the checkout is already gone.
+- 2026-12-24 — Choice: T3, win.js: several editors on one copy are reported for closing by hand.
