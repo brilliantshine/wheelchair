@@ -905,3 +905,30 @@ test('round press binds the frozen option and scope', () => run([record('round-s
   assert.deepEqual(offer.outcome.scope_digest, consent.scopeDigest(offer.round));
   assert.equal(offer.outcome.option, 'go');
 }));
+
+test('a broken check of a finished round can be pressed but only leads to a new question', () => run([], async (f) => {
+  const setup = structuredClone(await f.read());
+  setup.cards.push({ id: 'check-1', kind: 'check', head: OLD, update: 'Checked', steps: [{ where: 'app', do: 'Open', see: 'Works', agent: 'broken' }], at: '2026-01-01T00:01:00Z', answered: false },
+    { id: 'round-2', kind: 'round', n: 2, title: 'Next', work: 'plan', at: '2026-01-02T00:00:00Z', answered: false },
+    { id: 'done-2', kind: 'done', title: 'Second', pr_url: 'https://github.com/o/r/pull/2', head: NEW, at: '2026-01-03T00:00:00Z', answered: false },
+    { id: 'check-2', kind: 'check', head: NEW, update: 'Checked', steps: [{ where: 'app', do: 'Open', see: 'Works', agent: 'broken' }], at: '2026-01-03T00:01:00Z', answered: false });
+  setup.rounds = [{ n: 1, title: 'First', first_card: 'done-1', done_card: 'done-1', prs: [{ pr_url: PR, head: OLD }], tips: { primary: OLD }, started_at: '2026-01-01T00:00:00Z', ended_at: '2026-01-02T00:00:00Z' }];
+  setup.round = { n: 2, card: 'round-2', started_at: '2026-01-02T00:00:00Z', title: 'Next', work: 'plan', decision: 'd' };
+  await f.hub.save(setup);
+  const check = (t, id) => t.cards.find((card) => card.id === id);
+  let thread = await f.read();
+  assert.equal(consent.currentCheckDone(thread, check(thread, 'check-1'))?.id, 'done-1');
+  assert.equal(consent.currentCheckDone(thread, check(thread, 'check-2'))?.id, 'done-2');
+
+  await f.press('check-1', 'fix');
+  thread = structuredClone(await f.read());
+  const message = thread.sessions[1].queue.at(-1);
+  assert.equal(message.follow.check_done, 'done-1');
+  await f.add(record('old-check', { kind: 'card', card_id: 'check-1', choice: 'fix', check_done: 'done-1', input_id: message.id }));
+  const working = structuredClone(await f.read());
+  // Round 2's pull request is open; the finished round's is what decides.
+  await assert.rejects(consent.applyDisposition(f.hub, working, working.sessions[1], { id: 'old-check', proof: 'proof-old-check', outcome: 'working', action: 'fix' }), /pull request is merged/);
+  await assert.rejects(f.post(question('old-check', { proof: 'proof-old-check' })), /pull request is merged/);
+  const asked = await f.post(question('old-check', { proof: 'proof-old-check' }, { fix: 'plan', leave: 'none' }));
+  assert.ok(asked.id);
+}));
