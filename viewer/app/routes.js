@@ -1542,7 +1542,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (isRemote) {
       try { files = (await remote.call(hub, thread, 'list', { slug: thread.slug })).files; if (!Array.isArray(files)) throw new Error('invalid list'); }
       catch { throw appError(502, `Couldn't reach ${thread.machine}`); }
-      files = files.filter((file) => documents.FILES.includes(file));
+      files = documents.FILES.filter((file) => files.includes(file));
     } else files = await documents.list(thread, hub);
     const entries = [];
     for (const file of files) {
