@@ -581,7 +581,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R4 | A switch never publishes, deletes or loses files that are not the thread’s change (remediation 3); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js`, their two test files, `machine/API.md` | Standard, Claude | worker-26 | REMEDIATION-3.md | done |
 | R5 | One rule for files that are not plainly committed in a switch, tested as a table (remediation 3); tricky | as R4 | Standard, Claude | worker-27 | REMEDIATION-3.md | done |
 | R6 | The commit command leaves out files ignored before a switch (remediation 4) | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`, commit), `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | worker-28 | REMEDIATION-4.md | done |
-| R7 | A new thread starts from the default branch GitHub has now (remediation 5) | `machine/service.js` (starts), `machine/lib/branches.js`, `machine/lib/thread-round.js`, `viewer/app/sessions.js` (`adoptLeadReceipt`), their tests | Standard, Claude | - | REMEDIATION-5.md | pending |
+| R7 | A new thread starts from the default branch GitHub has now (remediation 5) | `machine/service.js` (starts), `machine/lib/branches.js`, `machine/lib/thread-round.js`, `viewer/app/sessions.js` (`adoptLeadReceipt`), their tests | Standard, Claude | worker-29 | REMEDIATION-5.md | in_progress |
 
 ## Log
 
@@ -689,3 +689,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R6, order: files named one by one are staged first, then folders and patterns.
 - 2026-12-25 — Verification attempt 5 on aa1edd309: FAIL from both verifiers. The first GPT verifier's turn failed without a verdict and was replaced in its slot. Two rare paths accepted; three gaps (a folder staged by hand after a switch, a stale repository default, the default branch missing from the picker by name) are with the lead before any fix.
 - 2026-12-25 — Lead's decisions on attempt 5: the staged folder waits for Collin's answer; the stale repository default is fixed now (R7), with GitHub asked only where a thread's base is decided; the approved screens stay, so the default branch cannot be picked by name (deviation, source: defaulted).
+- 2026-12-25 — R7 started: worker-29, Standard, Claude.
