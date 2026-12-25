@@ -11,7 +11,7 @@ async function sameMachine(hub, registry, a, b) {
   return Boolean(first && first === second);
 }
 function reachable(hub, thread) { return !thread.archived && !frozen(hub, thread); }
-function candidateStub(hub, thread) { return thread.stub === true && reachable(hub, thread) && !currentDone(thread) && !(thread.cards || []).some(card => card.kind === 'merged'); }
+function candidateStub(hub, thread) { return thread.stub === true && reachable(hub, thread) && !currentDone(thread) && !require('./rounds.js').currentCards(thread).some(card => card.kind === 'merged'); }
 function linked(a, b) { return (a.lead_links || []).includes(b.id) || (b.lead_links || []).includes(a.id); }
 function threadName(thread) { return thread.title || thread.slug || String(thread.project || '').split('/').filter(Boolean).at(-1) || thread.id; }
 

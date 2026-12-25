@@ -102,6 +102,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     }
     if (!draft) {
       const text = params.input[0].text;
+      // A lead told of a round decision starts it with its own tool, then writes that round's idea.
+      const round = fs.existsSync(marker('next-idea')) && text.match(/round start --record '?(wcft-[\\w-]+)'? --proof '?([\\w-]+)'?/);
+      if (round) return call('round', { record: round[1], proof: round[2], title: 'Search filters', work: 'plan' });
       if (text.includes('pinned-source-report')) fs.appendFileSync(marker('review-delivery'), text);
       if (text.startsWith('approval-fixture')) return call('approval', { objections: [], ready: true, missing: [] });
       if (fs.existsSync(marker('ask-approval')) && text.includes('[card ') && text.includes('start building'))
@@ -117,10 +120,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     send({ id: 'draft', method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: 'result',
       tool: 'wheelchair_planning_result', arguments: { outcome: 'done', summary: 'Draft', report: 'Synthetic draft' } } });
   }
-  if (!method && result?.success === false) fs.writeFileSync(marker('refused'), id);
+  if (!method && result?.success === false) { fs.writeFileSync(marker('refused'), id); fs.writeFileSync(marker('refused-why'), JSON.stringify(result)); }
   if (!method && result?.success) {
     if (recovering) fs.appendFileSync(marker('stages'), id + ' ');
     if (id === 'session_start' || id === 'approval') fs.writeFileSync(marker(id), result.contentItems[0].text);
+    if (id === 'round') {
+      fs.writeFileSync(marker('round'), result.contentItems[0].text);
+      return call('read_document', { file: 'docs/plans/second/IDEA.md' });
+    }
+    if (id === 'read_document' && fs.existsSync(marker('next-idea'))) {
+      const { file, base } = JSON.parse(result.contentItems[0].text);
+      return call('document', { file, base, message: 'Start the second idea', content: fs.readFileSync(marker('next-idea'), 'utf8') });
+    }
     if (id === 'read_document') {
       const { file, base, content } = JSON.parse(result.contentItems[0].text);
       return call('document', { file, base, message: 'Record fixture stage',

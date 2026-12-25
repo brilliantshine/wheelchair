@@ -1174,6 +1174,18 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       return send(response, error.status, result);
     }
   }
+  if (bits[1] === 'round' && request.method === 'POST') {
+    try {
+      if (body.action !== 'start') throw appError(400, 'unsupported round action');
+      let thread;
+      try { thread = await threadsModule.threadBySession(hub, body.calling_session); }
+      catch (error) { if (error.status === 404) throw appError(403, 'only a thread lead may do that'); throw error; }
+      const machine = await hub.client.authenticatedMachine(request);
+      if (!machine || machine !== thread.machine) throw appError(403, 'thread machine authority required');
+      return send(response, 200, await require('./round-start.js').start(hub, thread.id, body.calling_session,
+        { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list }));
+    } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+  }
   if (bits[1] === 'board' && request.method === 'POST') {
     try {
       if (!['groups', 'place'].includes(body.action)) throw appError(400, 'unsupported board action');
@@ -1245,7 +1257,7 @@ async function listThreads(hub, lean = true, options = {}) {
       if (!current.provider && current.cli && current.sessions?.length) current = await hub.migrateListSnapshot(current);
       const slug = await discoverSlug(current, hub);
       if (slug) {
-        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree };
+        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree, round: current.round, branch: current.branch };
         const result = await require('./views.js').recordSlug(hub, candidate, slug, { returnRecord: true, lean });
         current = result.persisted ? result.record : { ...current, slug };
       }
@@ -1279,6 +1291,14 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.project_lead_generation;
       delete thread.sourceGeneration;
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
+      const roundLabels = require('./rounds.js').labels(thread);
+      delete thread.rounds;
+      delete thread.round;
+      delete thread._round_start;
+      delete thread._round_choice;
+      delete thread._round_newest;
+      delete thread.next_round;
+      Object.assign(thread, roundLabels);
       delete thread._planStatus;
       delete thread._assistant_notices;
       for (const field of privateCompletionFields) delete thread[field];
@@ -1524,7 +1544,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (isRemote) {
       try { files = (await remote.call(hub, thread, 'list', { slug: thread.slug })).files; if (!Array.isArray(files)) throw new Error('invalid list'); }
       catch { throw appError(502, `Couldn't reach ${thread.machine}`); }
-      files = files.filter((file) => documents.FILES.includes(file));
+      files = documents.FILES.filter((file) => files.includes(file));
     } else files = await documents.list(thread, hub);
     const entries = [];
     for (const file of files) {
@@ -1542,11 +1562,19 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const file = url.searchParams.get('file');
     const thread = await hub.thread(id);
     const documents = require('./documents.js');
-    if (!documents.validSlug(thread.slug) || !documents.FILES.includes(file)) throw appError(404, 'document not found');
-    const remote = require('./remote-plan.js');
-    const content = await remote.isRemote(hub, thread) ? await remote.read(hub, thread, file) : thread.archived ? await hub.archivedDocument(id, file) : await documents.readLive(thread, file);
+    const slug = url.searchParams.get('slug');
+    let content;
+    if (slug && slug !== thread.slug) {
+      const round = documents.validSlug(slug) && require('./rounds.js').forSlug(thread, slug);
+      if (!round?.ended_at || !documents.FILES.includes(file)) throw appError(404, 'document not found');
+      content = await documents.readRound(hub, thread, slug, file);
+    } else {
+      if (!documents.validSlug(thread.slug) || !documents.FILES.includes(file)) throw appError(404, 'document not found');
+      const remote = require('./remote-plan.js');
+      content = await remote.isRemote(hub, thread) ? await remote.read(hub, thread, file) : thread.archived ? await hub.archivedDocument(id, file) : await documents.readLive(thread, file);
+    }
     if (url.searchParams.get('download') === '1') {
-      response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="${thread.slug}-${file}"`, 'cache-control': 'no-store' });
+      response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="${slug || thread.slug}-${file}"`, 'cache-control': 'no-store' });
       return response.end(content);
     }
     return send(response, 200, { content: content.toString('utf8') });

@@ -275,3 +275,21 @@ test('archive drops held peer entries from a live lead but keeps ordinary entrie
   assert.equal(session.queue.some((entry) => entry.peer), false); assert.equal(saved.queues[lead.name].some((entry) => entry.peer), false);
   assert.deepEqual(session.queue, [ordinary]); assert.deepEqual(saved.queues[lead.name], [ordinary]);
 });
+
+test('restart context carries current cards and frozen earlier rounds', () => {
+  const { beforeRound2, finishedRound } = require('./helpers/finished-round.js');
+  const { restartContextState } = require('../app/threads.js');
+  const first = beforeRound2();
+  const firstState = restartContextState(first, 'user');
+  assert.deepEqual(firstState.cards, first.cards.filter(c => !c.replaced));
+  assert.equal(firstState.slug, 'first');
+  assert.equal('round' in firstState, false);
+  assert.equal('earlier_rounds' in firstState, false);
+  const second = finishedRound(); second.slug = 'second';
+  second.cards.push({ id: 'new-idea', kind: 'idea', bullets: [] });
+  const state = restartContextState(second, 'user');
+  assert.equal(state.slug, 'second');
+  assert.deepEqual(state.round, second.round);
+  assert.deepEqual(state.cards.map(c => c.id), ['round-2', 'new-idea']);
+  assert.deepEqual(state.earlier_rounds, second.rounds.map(({ n, title, slug, prs }) => ({ n, title, slug, prs })));
+});

@@ -1,4 +1,5 @@
 'use strict';
+const workRounds = require('./rounds.js');
 
 // Explicit two-provider verification fallback disposition. Pure policy derived from
 // trusted hub round state, placement note/provider and stopped slot 2 records.
@@ -24,14 +25,14 @@ function parseFallbackNote(note) {
 }
 
 function slot2RoundSessions(thread, roundId, localRunId) {
-  return (thread.sessions || []).filter(s => s && s.role === 'verifier' && s.local_run_id === localRunId
+  return workRounds.currentSessions(thread).filter(s => s && s.role === 'verifier' && s.local_run_id === localRunId
     && ((s.comparison_report?.round_id === roundId && s.comparison_report?.slot === 2)
       || (s._comparison_plan?.round_id === roundId && s._comparison_plan?.slot === 2)));
 }
 
 function validAnchorSession(thread, round, child) {
   if (!child || !text(child.name) || !text(child.attempt_id) || !text(child.machine)) return null;
-  const session = (thread.sessions || []).find(s => s.name === child.name && s.attempt_id === child.attempt_id);
+  const session = workRounds.currentSessions(thread).find(s => s.name === child.name && s.attempt_id === child.attempt_id);
   if (!session || session.role !== 'verifier' || session.started_by !== round.starter
     || session.local_run_id !== round.local_run_id || !equal(session.comparison_build, round.build)
     || session.status === 'waiting' || session.unanswered_start || session.launch_confirmed === false
@@ -40,7 +41,7 @@ function validAnchorSession(thread, round, child) {
 }
 
 function authorizeOmission(thread, caller, input) {
-  if (!thread || !caller || !thread.sessions?.includes(caller) || caller.role !== 'sub-lead' || !caller.live
+  if (!thread || !caller || !workRounds.currentSessions(thread).includes(caller) || caller.role !== 'sub-lead' || !caller.live
     || caller.planning || caller.purpose === 'planning' || caller.post_verify_card || thread.archived || thread.frozen) {
     fail('active build sub-lead required');
   }
@@ -92,7 +93,7 @@ function authorizeOmission(thread, caller, input) {
     anchor = { session: s1.name, attempt_id: s1.attempt_id, provider: s1.provider, requested_provider: note1.requested };
   } else {
     for (const child of slot2.children) {
-      const s = (thread.sessions || []).find(item => item.name === child.name && item.attempt_id === child.attempt_id);
+      const s = workRounds.currentSessions(thread).find(item => item.name === child.name && item.attempt_id === child.attempt_id);
       if (!s || s.role !== 'verifier' || s.started_by !== caller.name || s.local_run_id !== round.local_run_id
         || !equal(s.comparison_build, build) || s.status === 'waiting' || s.unanswered_start || s.launch_confirmed === false) {
         fail('slot 2 verifier is not settled');
@@ -205,7 +206,7 @@ function isAuthenticatedOmission(thread, round, slotEntry) {
 
     let lastSession = null;
     for (const child of slotEntry.children) {
-      const s = (thread.sessions || []).find(item => item.name === child.name && item.attempt_id === child.attempt_id);
+      const s = workRounds.currentSessions(thread).find(item => item.name === child.name && item.attempt_id === child.attempt_id);
       if (!s || s.role !== 'verifier' || s.live || s.status !== 'stopped' || s.unanswered_start || s.launch_confirmed === false
         || s.started_by !== round.starter || s.local_run_id !== round.local_run_id || !equal(s.comparison_build, round.build)) return false;
       if (!Array.isArray(round._closed_children) || !round._closed_children.includes(child.name)) return false;

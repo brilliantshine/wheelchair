@@ -218,7 +218,8 @@ async function planFiles(input, sessions = {}) {
       const existing = new Set((await git('ls-tree', '--name-only', base, 'docs/plans/')).split('\n').map(line => line.trim().split('/').pop()).filter(Boolean));
       const names = new Set();
       for (const line of added.split('\n')) { const match = line.match(/docs\/plans\/([^/]+)\//); if (match && !existing.has(match[1])) names.add(match[1]); }
-      return { slug: names.size === 1 ? [...names][0] : null };
+      // The hub knows which plans belong to finished rounds, so it gets every new directory; `slug` serves older hubs.
+      return { slug: names.size === 1 ? [...names][0] : null, slugs: [...names] };
     }
     const object = name => `${ref}:docs/plans/${slug}/${name}`;
     const eligible = async name => { try { return Number((await git('cat-file', '-s', object(name))).trim()) <= 2 * 1024 * 1024; } catch { return false; } };
@@ -654,6 +655,7 @@ class MachineService {
     this.pendingCardRelays = new Map();
     this.structuredOffsets = new Map();
     this.threadLocks = new Map();
+    this.threadGitOperations = new Map();
     this.closingThreads = new Map();
     this.archiveMarkersPath = path.join(this.stateDir, 'archive-markers.json');
     this.archivingThreads = new Set();
@@ -756,11 +758,12 @@ class MachineService {
   }
 
   async withThreadLock(id, fn) {
-    const previous = this.threadLocks.get(id) || Promise.resolve();
+    this.threadLocks ||= new Map();
+    const previous = this.threadLocks.get(id);
     let release;
     const current = new Promise(resolve => { release = resolve; });
     this.threadLocks.set(id, current);
-    await previous;
+    if (previous) await previous;
     try { return await fn(); } finally {
       release();
       if (this.threadLocks.get(id) === current) this.threadLocks.delete(id);
@@ -2317,6 +2320,7 @@ class MachineService {
   }
   async start(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
+    if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
     const comparison = this.comparisonInput(input);
     // Obtain fresh evidence before the synchronous reservation checks. No
     // await between checking for conflicting launches and reserving the name.
@@ -2439,15 +2443,26 @@ class MachineService {
       }
       this.checkPlannedVerifier(input, verifiedStarter);
     }
-    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
+    const reserveStart = () => {
+      if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+      if (this.startingNames.has(name)) {
+        const meta = this.startingMeta.get(name);
+        checkComparison(meta);
+        if (!sameKind(meta) || !sameAdmission(meta)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+        return { starting: this.startingNames.get(name) };
+      }
+      this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
       effort: input.effort || null, quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
       account: input.account?.id || defaultAccount(input.cli), account_dir: input.account?.dir || null,
       started_by: input.started_by, started_by_instance: this.sessions[input.started_by]?.session_instance,
       attempt_id: input.attempt_id, dispatch_attempt_id: input.dispatch_attempt_id, token: input.token, ...(input.comparison_capture_grant !== undefined ? { comparison_capture_grant: structuredClone(input.comparison_capture_grant) } : {}),
       ...(drafting ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
       ...(comparison ? { ...comparison, comparison_launch: 'starting' } : {}) });
-    const starting = this.startNamed(input, name, restartAttempt, prepared);
-    this.startingNames.set(name, starting);
+      const starting = this.startNamed(input, name, restartAttempt, prepared);
+      this.startingNames.set(name, starting);
+      return { starting };
+    };
+    const { starting } = await this.withThreadLock(input.thread_id, reserveStart);
     try {
       const started = await starting;
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
@@ -7294,15 +7309,32 @@ class MachineService {
     if (result.ok) { worker.worktree_removed = true; await this.persistSessions(); }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
+  // Any admitted git write or document commit of this thread that has not returned yet.
+  gitBusy(threadId) { return this.threadGitOperations.has(threadId); }
   async git(session, input) {
+    await this.withThreadLock(session.thread_id, () => {
+      if (!['read-document', 'read-worker-report', 'authorize-coordinator-shell'].includes(input.operation) && require('./lib/thread-round').pending(this, session.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
+      this.threadGitOperations.set(session.thread_id, (this.threadGitOperations.get(session.thread_id) || 0) + 1);
+    });
+    try { return await this.gitOperation(session, input); }
+    finally {
+      const count = this.threadGitOperations.get(session.thread_id) - 1;
+      if (count) this.threadGitOperations.set(session.thread_id, count);
+      else this.threadGitOperations.delete(session.thread_id);
+    }
+  }
+  async gitOperation(session, input) {
     if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
     if (operation === 'authorize-coordinator-shell') return require('./lib/native/shell').authorize(this, session);
     if (operation === 'worker-edit') return this.withThreadLock(session.thread_id, () =>
       require('./lib/native/edit').edit(this, session, input, commandAsync, gitIdentityArgs));
     if (operation === 'commit-document' || operation === 'read-document')
-      return this.withThreadLock(session.thread_id, () => require('./lib/native/documents').document(
-        this, session, input, commandAsync, gitIdentityArgs));
+      return this.withThreadLock(session.thread_id, () => {
+        if (operation === 'commit-document' && require('./lib/thread-round').pending(this, session.thread_id))
+          throw Object.assign(new Error('a new round is starting'), { status: 409 });
+        return require('./lib/native/documents').document(this, session, input, commandAsync, gitIdentityArgs);
+      });
     if (['read-worker-report', 'merge-worker', 'cleanup-worker'].includes(operation))
       return this.withThreadLock(session.thread_id, () => require('./lib/native/integration').integrate(
         this, session, input, commandAsync, gitIdentityArgs));
@@ -7364,7 +7396,7 @@ class MachineService {
     const safeAttempt = typeof attempt === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(attempt) ? attempt : '-';
     this.log(`launch hop=${hop} action=${action} attempt=${safeAttempt} elapsed_ms=${elapsed} outcome=${outcome}`);
   }
-  async forwardSession(agent, input, { deadline, signal } = {}) {
+  async forwardSession(agent, input, { deadline, signal, route = 'session' } = {}) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
     const launch = input?.action === 'start';
     const started = Date.now();
@@ -7386,7 +7418,7 @@ class MachineService {
       }
       const attemptTimeout = launch ? Math.min(5000, until - attemptStarted) : 5000;
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${route}`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
         if (response.status >= 200 && response.status < 300) {
           if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'success');
           return JSON.parse(response.body || '{}');
@@ -7582,7 +7614,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, thread_rounds: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -8392,6 +8424,7 @@ class MachineService {
         if (input?.multi_repo || String(input?.project || '').startsWith('multi:') || Object.values(this.sessions).some(s => s.thread_id === input?.thread_id && s.repos)) throw Object.assign(new Error('Try is not supported for multi-repo threads yet'), { status: 422 });
         return send(response, 200, await this.tryService.handle(input));
       }
+      if (request.method === 'POST' && url.pathname === '/v1/thread-round') { await this.authorize(request, 'hub'); return send(response, 200, await require('./lib/thread-round').startRound(this, await bodyOf(request), { command, commandAsync })); }
       if (request.method === 'POST' && url.pathname === '/v1/thread-branch') { const arrived = Date.now(); await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await require('./lib/branch-rename').renameThreadBranch(this, input, { command, commandAsync, limitMs: this.branchRenameLimitMs - (Date.now() - arrived) })); }
       if (request.method === 'POST' && url.pathname === '/v1/handoff') {
         await this.authorize(request, 'hub');
@@ -8940,9 +8973,10 @@ class MachineService {
         response.writeHead(url.pathname === '/v1/agent/board' ? relay.status : (relay.status >= 200 && relay.status < 300 ? 200 : relay.status), { 'content-type': 'application/json; charset=utf-8' });
         return response.end(relay.body);
       }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/session') {
+      if (request.method === 'POST' && ['/v1/agent/session', '/v1/agent/round'].includes(url.pathname)) {
         const ingressDeadline = Date.now() + this.retryWindow;
         const agent = await this.authorize(request, 'agent');
+        if (url.pathname === '/v1/agent/round' && (agent.role !== 'lead' || agent.assistant || agent.project_lead)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
         const rawDeadline = request.headers['x-wheelchair-launch-deadline'];
         const deadline = Math.min(ingressDeadline, typeof rawDeadline === 'string' && /^\d{1,16}$/.test(rawDeadline) ? Number(rawDeadline) : Infinity);
         const bodyTimer = rawDeadline === undefined ? null : setTimeout(() => request.destroy(), Math.max(0, deadline - Date.now()));
@@ -8959,7 +8993,7 @@ class MachineService {
         const closed = () => { if (!response.writableEnded) controller.abort(); };
         response.on('close', closed);
         try {
-          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal });
+          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal, route: url.pathname.endsWith('/round') ? 'round' : 'session' });
           if (response.destroyed) return;
           return send(response, 200, result);
         } finally { response.off('close', closed); }

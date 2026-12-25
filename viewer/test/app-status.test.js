@@ -183,3 +183,48 @@ test('undated historical records ignore unrelated completions but reject reused 
   assert.equal(c.historicalCard(thread, snap), false);
   assert.equal(c.isMerged(thread, snap), false);
 });
+
+test('finished rounds do not supply current status or merge evidence', () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const status = require('../app/status.js');
+  const completion = require('../app/completion-merges.js');
+  const polling = require('../app/polling.js');
+  const thread = finishedRound({ imported: true });
+  thread.pinned.progress = thread.cards.find(c => c.id === 'progress');
+  assert.equal(completion.canonical(thread), null);
+  assert.equal(status.activeProgress(thread), null);
+  assert.equal(status.resolveThreadStatus(thread, null).key, 'idea');
+  assert.equal(status.resolveThreadStatus(polling.projectThread(thread), null).key, 'idea');
+  thread.round.work = 'fix';
+  assert.equal(status.resolveThreadStatus(thread, null).key, 'building');
+  assert.equal(status.resolveThreadStatus(polling.projectThread(thread), null).key, 'building');
+});
+
+test('needs are scoped to the current round while old broken checks retain their Done', () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const thread = finishedRound();
+  const boundary = thread.cards.findIndex(c => c.id === 'round-2');
+  const question = { id: 'old-question', kind: 'question', question: 'Old?' };
+  const need = { id: 'old-need', kind: 'needs', title: 'Old need' };
+  thread.cards.splice(boundary, 0, question, need);
+  const check = thread.cards.find(c => c.id === 'check');
+  check.steps[0].agent = 'broken';
+  assert.deepEqual(status.collectNeeds(thread), []);
+  assert.equal(require('../app/follow-through-consent.js').currentCheckDone(thread, check)?.id, 'done');
+  thread.cards.push({ ...question, id: 'new-question' }, { ...need, id: 'new-need' });
+  assert.deepEqual(status.collectNeeds(thread).map(c => c.card_id), ['new-question', 'new-need']);
+});
+
+test('polling preserves round state and status facts in both rounds', () => {
+  const { beforeRound2, finishedRound } = require('./helpers/finished-round.js');
+  const { projectThread } = require('../app/polling.js');
+  const rounds = require('../app/rounds.js');
+  for (const thread of [beforeRound2(), finishedRound()]) {
+    thread.next_round = { title: 'Next', work: 'plan', summary: 'Later' };
+    const projected = projectThread(thread);
+    for (const key of ['round', 'rounds', 'next_round']) assert.deepEqual(projected[key], thread[key]);
+    assert.deepEqual(status.resolveThreadStatus(projected, null), status.resolveThreadStatus(thread, null));
+    assert.deepEqual(status.collectNeeds(projected), status.collectNeeds(thread));
+    assert.deepEqual(rounds.labels(projected), rounds.labels(thread));
+  }
+});

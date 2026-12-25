@@ -1697,6 +1697,7 @@ function adoptNativeLaunch(session, started) {
   if (started.transport !== 'native' || started.native_runtime?.version !== 1) return;
   const { session_instance, pane_generation } = started;
   Object.assign(session, { transport: 'native', native_runtime: started.native_runtime, session_instance, pane_generation });
+  if (started.round_capable) session.round_capable = true;
   if (started.codex_thread_id) session.codex_thread_id = started.codex_thread_id;
   const scope = { session: session.name, session_instance, pane_generation };
   session._lead_input_enrollment = { ...scope, state: 'committed', id: session_instance, protocol: 1, account: session.account };

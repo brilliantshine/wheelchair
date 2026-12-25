@@ -7,6 +7,7 @@ const { promisify } = require('node:util');
 const { appError } = require('./state.js');
 const { primaryRepo, isMultiRepoThread } = require('./multi-repo.js');
 const remote = require('./remote-plan.js');
+const rounds = require('./rounds.js');
 const execFileAsync = promisify(execFile);
 const LIMIT = 2 * 1024 * 1024;
 const missing = () => appError(404, 'archived diagram not found');
@@ -87,13 +88,16 @@ async function resolveCard(hub, thread, card, { exact = false } = {}) {
   const dir = card.kind === 'artifact' ? 'artifacts' : 'graphs';
   if (!require('./documents.js').validSlug(card.plan) || typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name.includes('..')) throw missing();
   const repo = primaryRepo(thread);
-  const source = thread.archived ? 'branch' : repo.worktree ? 'worktree' : 'commit';
+  const round = rounds.forSlug(thread, card.plan);
+  const historical = round && round.n !== rounds.number(thread);
+  const commit = historical ? round.tips?.[repo.alias || 'primary'] : thread.checkout_sha;
+  const source = historical ? 'commit' : thread.archived ? 'branch' : repo.worktree ? 'worktree' : 'commit';
   const object = `docs/plans/${card.plan}/${dir}/${name}.html`;
   let content;
   if ((exact || !isMultiRepoThread(thread) || source === 'worktree') && !await remote.isRemote(hub, thread)) {
     try {
       if (source !== 'worktree') {
-        const ref = source === 'branch' ? thread.branch : thread.checkout_sha;
+        const ref = source === 'branch' ? thread.branch : commit;
         if (!ref) throw missing();
         content = await readGit(repo.path, ref, object, exact);
       } else if (exact) {
@@ -117,7 +121,7 @@ async function resolveCard(hub, thread, card, { exact = false } = {}) {
       const input = { slug: card.plan, file: `${dir}/${name}.html`, source };
       if (exact) input.exact = true;
       if (source === 'worktree') input.worktree = repo.worktree;
-      if (source === 'commit') input.commit = thread.checkout_sha;
+      if (source === 'commit') input.commit = commit;
       result = await remote.call(hub, thread, 'read-mockup', input);
     } catch (error) {
       if (error.status === 400 || (!exact && error.status === 404)) throw missing();

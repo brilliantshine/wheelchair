@@ -49,15 +49,16 @@ async function features(hub) {
     if (await remotePlan.isRemote(hub, thread)) remotePlan.refresh(hub, thread);
     if (!special(thread) && !thread.target_pr && !thread.slug && primaryRepo(thread).worktree && !await require('./remote-plan.js').isRemote(hub, thread)) {
       const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
-      if (names.length === 1) { thread = { ...thread }; await recordSlug(hub, thread, names[0], { list: true }); }
+      const slug = require('./rounds.js').ownSlug(thread, names);
+      if (slug) { thread = { ...thread }; await recordSlug(hub, thread, slug, { list: true }); }
     }
     if (special(thread)) return { needs };
     if (thread.stub && !thread.sessions.length) return { needs };
-    if (!thread.slug) return { needs };
+    if (!thread.slug && !thread.round) return { needs };
     const planStatus = await currentStatus(hub, thread, { list: true });
     const resolved = resolveThreadStatus(thread, planStatus);
     const group = resolved.group || 'idea';
-    return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null } };
+    return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null, ...require('./rounds.js').labels(thread) } };
   }));
   for (const { needs, group, row } of rows) {
     output.needs.push(...needs);
@@ -68,10 +69,13 @@ async function features(hub) {
 
 async function recordSlug(hub, snapshot, slug, { returnRecord = false, lean = true, list = returnRecord } = {}) {
   const expectedWorktree = primaryRepo(snapshot).worktree;
+  const rounds = require('./rounds.js');
+  const expectedRound = rounds.number(snapshot);
+  const expectedBranch = snapshot.branch;
   const id = snapshot.id;
   const persist = async (capture) => {
     const thread = await hub.thread(id);
-    const matches = !thread.target_pr && expectedWorktree && primaryRepo(thread).worktree === expectedWorktree;
+    const matches = !thread.target_pr && expectedWorktree && primaryRepo(thread).worktree === expectedWorktree && rounds.number(thread) === expectedRound && thread.branch === expectedBranch && Boolean(rounds.ownSlug(thread, [slug]));
     if (matches && !thread.slug) {
       thread.slug = slug;
       await hub.save(thread);
@@ -136,7 +140,7 @@ async function discoverSlug(thread, hub) {
   if (hub && await require('./remote-plan.js').isRemote(hub, thread)) return null;
   if (thread.archived && await fs.stat(primaryRepo(thread).worktree).then(() => false, (error) => error.code === 'ENOENT' || error.code === 'ENOTDIR')) return null;
   const names = await newPlanDirectories(primaryRepo(thread).worktree, primaryRepo(thread).default_branch || 'main');
-  return names.length === 1 ? names[0] : null;
+  return require('./rounds.js').ownSlug(thread, names);
 }
 
 async function findSlug(hub, thread) {

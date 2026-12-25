@@ -23,7 +23,9 @@ card rules are in `cards.md` and `cards-lead.md`.
   `/wheelchair/app/thread?id=<id>`. Use that URL for every thread link.
 - For links to a thread's IDEA.md, MAP.md or PLAN.md in visible chat, use
   `/wheelchair/app/doc?thread=<thread-id>&file=<name>`. URL-encode both query values
-  separately (for example with `encodeURIComponent`). Get the target ID from
+  separately (for example with `encodeURIComponent`). When you know the plan's folder under
+  `docs/plans/`, add `&slug=<folder>`, so the link still opens that plan after a later round starts.
+  Get the target ID from
   `wc.js assistant threads` (`threads[].id`) or `wc.js assistant thread <id>` (top-level `id`). If the
   intended thread is unknown, refer to its Documents panel (**Files → Project documents**)
   in prose.

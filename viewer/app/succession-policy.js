@@ -30,17 +30,20 @@ function isReceiptCapableLead(provider, machineStatus) {
 // The caller reads the plan and identifies a build owner after this approval. An
 // accepted press remains held until the plan advances or that owner has started.
 function approvalHold(thread, assessment) {
+  const current = thread ? require('./rounds.js').currentCards(thread) : [];
+  const pin = thread?.round ? current.find(card => card.id === thread?.pinned?.approval?.id) : thread?.pinned?.approval;
   if (!assessment) {
-    return Boolean(thread?.pinned?.approval || (thread?.cards || []).some(card =>
+    return Boolean(pin || current.some(card =>
       card.kind === 'approval' && !card.replaced && !card.retracted_at
       && card.answered && card.answered_action === 'start-building'));
   }
-  const card = assessment.approval_card ?? thread?.pinned?.approval;
+  const card = assessment.approval_card ?? pin;
+  if (thread?.round && card && !current.some(item => item.id === card.id)) return false;
   if (!card || card.kind !== 'approval' || card.replaced || card.retracted_at
-      || (thread?.pinned?.approval && thread.pinned.approval.id !== card.id)) return false;
+      || (pin && pin.id !== card.id)) return false;
   const status = assessment.plan_status ?? null;
   if (assessment.build_owner || ['implementing', 'verifying', 'done', 'review', 'planning', 'ready-for-review'].includes(status)) return false;
-  const pinned = thread?.pinned?.approval?.id === card.id;
+  const pinned = pin?.id === card.id;
   const pending = (!card.answered && pinned) || (card.answered && card.answered_action === 'start-building');
   if (!pending) return false;
   return true;

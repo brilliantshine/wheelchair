@@ -1323,7 +1323,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   const op = await f.op();
   assert.equal(op.native_protocol, 1);
   assert.equal(f.starts[0].required_native_protocol, 1);
-  const metadata = { session_instance: op.candidate, pane_generation: 1, ...(mode === 'native' ? native : {}) };
+  const metadata = { session_instance: op.candidate, pane_generation: 1, ...(mode === 'native' ? { ...native, round_capable: true } : {}) };
   Object.assign(f.machine.sessions.get(op.candidate), metadata);
   await f.ready(op, metadata);
   await until(async () => (await f.op()).state === (mode === 'native' ? 'promoted' : 'aborted'));
@@ -1331,6 +1331,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   if (mode === 'native') {
     assert.equal(saved.active_lead, op.candidate);
     assert.equal(saved.sessions.find(s => s.name === op.candidate).transport, 'native');
+    assert.equal(saved.sessions.find(s => s.name === op.candidate).round_capable, true);
   } else {
     assert.ok(!f.stopped.includes(leadName));
     assert.notEqual(saved.active_lead, op.candidate);
@@ -1478,4 +1479,14 @@ test('finished switch with an uncertain rename reports its exited lead before ma
   assert.ok(saved._gated_restart.phase);
   await until(() => f.starts.length >= 2);
   assert.equal(f.starts[1].branch, target);
+});
+
+test('succession ignores finished round approval and helpers', async () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  const policy = require('../app/succession-policy.js');
+  thread.pinned.approval = thread.cards.find(c => c.id === 'approval');
+  thread.sessions.find(s => s.name === 'sub').live = true;
+  assert.equal(policy.approvalHold(thread), false);
+  assert.deepEqual(await succession.assessApproval({}, thread), {});
+  assert.deepEqual(succession.childrenContext(thread), []);
 });

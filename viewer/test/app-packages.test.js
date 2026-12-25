@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { itemStates } = require('../app/packages.js');
 const { Hub } = require('../app/hub.js');
 const { api, card, sharedSetup, thread } = require('./helpers/app.js');
+const { finishedRound } = require('./helpers/finished-round.js');
 const { setup, close } = sharedSetup();
 
 test('roadmap states follow merged prerequisites and archived members', () => {
@@ -213,8 +214,11 @@ test('2 package offers reject ineligible threads', async () => {
   const ctx = await setup();
   try {
     const h = await editor(ctx), t = await thread(ctx), lead = t.sessions[0].name;
-    for (const change of [r => { r.package_of = 'c'; }, r => { r.parent = 'p'; }, r => { r.package = pkg(); }, r => { r.cards.push({ kind: 'approval', answered_action: 'start-building' }); }, r => { r.cards.push({ kind: 'done' }); }]) {
-      await edit(h, t.id, r => { delete r.package_of; delete r.parent; delete r.package; r.cards = []; change(r); });
+    for (const change of [r => { r.package_of = 'c'; }, r => { r.parent = 'p'; }, r => { r.package = pkg(); }, r => { r.cards.push({ kind: 'approval', answered_action: 'start-building' }); }, r => { r.cards.push({ kind: 'done' }); },
+      r => { r.cards.push({ id: 'd', kind: 'done' }, { id: 'round-2', kind: 'round', n: 2 }); r.round = { n: 2, card: 'round-2' }; },
+      // Round 1 shipped on another machine, so its Done is only in the import.
+      r => { const { cards, round, rounds, imported } = finishedRound({ imported: true }); Object.assign(r, { round, rounds, imported, cards: cards.filter(c => !['approval', 'done'].includes(c.kind)) }); }]) {
+      await edit(h, t.id, r => { delete r.package_of; delete r.parent; delete r.package; delete r.round; delete r.rounds; delete r.imported; r.cards = []; change(r); });
       const result = await card(ctx, t.id, lead, { kind: 'offer', summary: 'Parts', package: true });
       assert.equal(result.status, 422); assert.equal(result.body.detail, 'this thread cannot become a package');
     }
