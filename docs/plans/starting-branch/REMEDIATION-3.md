@@ -38,3 +38,18 @@ contained the old published tip.
 
 - A stale local `origin/rel/x` beside a new branch `rel` reads as "Couldn't reach GitHub": a verifier's note.
 - The hidden-name rule matches any `wc-<word>-w<n>`: a verifier's note; the names are Wheelchair's own.
+
+## One rule for gaps 1 to 3 (from the lead)
+
+Gaps 1 to 3 and two accepted risks (a staged new file deleted from disk; a file tracked on the old base and
+ignored on the new one) share a cause: how a switch treats files that are not plainly committed. R4 fixes it as
+one rule in `machine/lib/base-switch.js`:
+
+- `--continue` commits only the conflicted files, edits of tracked files and what the lead staged. A file that
+  was ignored before the switch is never committed.
+- `--abort` never removes or overwrites a file without saving it at `after` and naming that ref. Files ignored
+  before the switch stay on disk instead and are never put in a commit or ref.
+
+It is tested as a table: file state (staged; staged then changed; staged then deleted; untracked; ignored only by
+the old base; ignored only by the new base) against `--continue`, `--abort` and `--finish`. The two accepted
+risks go once their rows are proven.
