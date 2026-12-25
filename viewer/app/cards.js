@@ -884,6 +884,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       if (pendingClosing !== null) await require('./packages.js').assertClosing(hub, previous, pendingClosing);
     },
   } : undefined);
+  require('./round-start.js').wake(hub, payload.thread_id);
   if (decidedBranch) hub.trackDelivery(() => require('./branch-name.js').settle(hub, payload.thread_id));
   if (result.refusal) throw appError(result.refusalStatus || 422, result.refusal);
   if (result.replay) return Object.defineProperty(result.replay, REPLAY, { value: true });
