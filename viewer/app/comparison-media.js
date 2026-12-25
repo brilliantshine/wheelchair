@@ -85,7 +85,7 @@ async function prepare(hub, thread, ref, { primaryCommit, primaryPlan = thread.s
       if (hub.allThreads && (await hub.allThreads()).some(t => t.id !== thread.id && t.cards?.some(card => card.id === ref.id))) throw refuse();
       return unavailable();
     }
-    if (!validCard(member) || member.plan !== primaryPlan || hasAssertedConflict(ref, member)) throw refuse();
+    if (!validCard(member) || (thread.round && member.plan !== primaryPlan) || hasAssertedConflict(ref, member)) throw refuse();
     if (member.retracted_at || member.replaced) return unavailable();
     card = cardIdentity(member);
   } else {
