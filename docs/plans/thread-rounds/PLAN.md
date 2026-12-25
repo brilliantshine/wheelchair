@@ -284,6 +284,8 @@ Extend the named files; new files only for the new modules. One shared fixture i
 |------|--------------|-------|
 | A crash inside git's own file update can leave half-switched files that a retry commits to the old branch | Rare and untidy, but nothing is lost | planning |
 | If a finished round's old branch was deleted and its commit is gone from another machine, its files show as absent, not unavailable | Needs a deleted branch and a cleaned-up commit; the files stay in the default branch | build |
+| A saved next round can be sent to the lead on the previous round's merge result, if another round starts and finishes while GitHub is being asked | Needs a whole round start inside one GitHub lookup | verification-3 |
+| Repeating a round's start command after yet another round has started returns "already started round N" instead of the saved success | A command is repeated right after a lost reply, not a whole round later; nothing is started twice or lost | verification-3 |
 
 ## Check Once Built
 
@@ -521,3 +523,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T29, round-start.js: a round choice that was stopped, cut off by a limit or never finished holds nothing back. The lead can still act on it until the user makes another round choice, which replaces it.
 - 2026-12-25 — Choice: T29, round-start.js: when a round starts, every other unfinished choice to start one now is closed. A saved next round stays saved, for after the new round's merge.
 - 2026-12-25 — Choice: T29, thread-round.js: every try at a round start saves the old branch again first, so a retried start can leave more than one save commit there.
+- 2026-12-25: Verification attempt 3 failed with 5 gaps. Two are rare paths, now in Accepted Risks. The other three are the one-round-choice rule failing for the third time (a choice held by a crashed lead, a saved round whose stopped delivery is kept across a round start, an earlier round's answer accepted late). After two fix attempts this is a plan question: sent to the lead, no third fix.
