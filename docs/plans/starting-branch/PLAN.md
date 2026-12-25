@@ -419,12 +419,11 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | `create-branch` repeated after a lost reply can say the branch already exists | Needs a lost reply; the branch is there and the next command works | build |
 | A restore interrupted by a crash with new files written before the retry; the thread's branch renamed during a pending switch; a second `--finish` with a newer commit after an earlier push landed unread | Each needs two unlikely events together | build |
 | The old base is rebased on GitHub during the thread and the thread is then switched: old-base commits can come along | Needs a rewritten shared branch and a switch; the answer lists the commits moved and `--abort` undoes it | verification-1 |
-| A file tracked on the old base and ignored on the new one, written after the move and then aborted, is overwritten by the old base's copy: what was written in it is lost for good, since the backup leaves ignored files out | Needs different ignore rules for the same path, a new file there and an abort | verification-1 |
 | A helper started in the seconds a `--finish` is running is not noticed by it | A race of seconds between two commands of the same lead | verification-1 |
 | A follow-up whose parent sat on the repository default, opened after that default changed on GitHub, starts from the new default | Needs a default-branch change between the two threads | verification-1 |
-| A new file that was staged and whose working copy was then deleted before an abort is lost for good: its contents are not in the backup, which reads the working files | Needs a staged file deleted from disk but not from the index, and an abort | verification-2 |
 | After an interrupted push that did land and a collaborator’s push on top of it, an abort goes ahead when GitHub lists the branch but the fetch right after fails; the thread and the pull request go back to the old base while GitHub keeps the moved branch | Needs a lost push reply, someone else’s push and a failed fetch together | verification-2 |
 | An abort goes ahead after a push that landed with its reply lost, a collaborator’s push on top of it, when the new base already contained the old published tip; the thread and the pull request go back to the old base while GitHub keeps the moved branch | Needs a lost push reply, someone else’s push and that shape of history together | verification-3 |
+| During a switch: the new base's `.gitignore` re-includes with a `!` rule a file the old base ignored, so it counts as untracked; a file the old branch tracks is replaced by a folder, whose ignored contents an abort drops; a crash in the middle of an abort whose retry cleans a file only the new base ignored, or in the middle of `--continue` whose retry leaves a file unnamed | Each needs an unusual ignore rule, a file turned into a folder or a crash inside one command, on top of a switch | verification-3 |
 
 ## Check Once Built
 
@@ -578,7 +577,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R2 | One owner for the project setting in the picker; Projects settings order (remediation 1) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/{branch-picker.js,projects.html}`, `viewer/test/{app-settings.test.js,app-new-thread.spec.js,app-repo-law.spec.js}` | Standard, Claude | worker-24 | REMEDIATION-1.md | done |
 | R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | worker-25 | REMEDIATION-2.md | done |
 | R4 | A switch never publishes, deletes or loses files that are not the thread’s change (remediation 3); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js`, their two test files, `machine/API.md` | Standard, Claude | worker-26 | REMEDIATION-3.md | done |
-| R5 | One rule for files that are not plainly committed in a switch, tested as a table (remediation 3); tricky | as R4 | Standard, Claude | worker-27 | REMEDIATION-3.md | in_progress |
+| R5 | One rule for files that are not plainly committed in a switch, tested as a table (remediation 3); tricky | as R4 | Standard, Claude | worker-27 | REMEDIATION-3.md | done |
 
 ## Log
 
@@ -674,3 +673,6 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R4, restore: cleans under the current ignore rules, unstages force-added ignored files, then resets a detached HEAD to the old tip.
 - 2026-12-25 — Choice: R4, journal and hub: the staged tree at a conflict and the uncommitted names are saved, so repeats answer the same; a landed push whose pull request merged finishes without a second push.
 - 2026-12-25 — R5 started: worker-27, Standard, Claude.
+- 2026-12-25 — R5 accepted (band: self, tricky): script, source and table read by the sub-lead; 73 machine and 27 hub tests pass, then the whole viewer Node, machine and test-support suites. Two accepted risks are proven closed and removed; one row of rarer cases added.
+- 2026-12-25 — Choice: R5: conflict markers are checked before unstaging; a staged file that was ignored before does not count as uncommitted; a folder standing where the old tip has a file is not backed up when ignored.
+- 2026-12-25 — Choice: sub-lead, R5: files left out because they were ignored before the switch have their own list and sentence, so the message never suggests committing a .env.
