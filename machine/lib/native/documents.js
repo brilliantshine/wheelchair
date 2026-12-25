@@ -166,7 +166,7 @@ async function launchPlan(service, session, resumePlan) {
   if (!slug && resumePlan && (isLead || lead.native_plan === scope))
     slug = await resumeAssignment(service, lead, resumePlan);
   if (isLead) return slug || scope;
-  check(slug && [scope, slug].includes(lead.native_plan), 'lead must create the plan first');
+  check(slug && ([scope, slug].includes(lead.native_plan) || (await released(service, session)).includes(lead.native_plan)), 'lead must create the plan first');
   return slug;
 }
 

@@ -3913,6 +3913,8 @@ test('released plan permits a new round document', async () => {
       await assert.rejects(write('docs/plans/one/IDEA.md', 'Old'), /finished round/);
       await write('docs/plans/two/IDEA.md', 'Round two');
       await write('docs/plans/two/PLAN.md', 'Plan two');
+      const helper = { ...session, name: 'helper', role: 'mapper', started_by: 'lead', started_by_instance: session.session_instance };
+      assert.equal(await docs.launchPlan(service, helper), 'two');
       return;
     }
   }
