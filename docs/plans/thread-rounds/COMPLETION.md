@@ -97,7 +97,7 @@ Not run yet. It runs after the verifiers pass.
 
 ## Known gaps / residual risks
 
-The two rows in the plan's Accepted Risks.
+The rows in the plan's Accepted Risks.
 
 ## Remediation rounds
 
@@ -546,4 +546,20 @@ protocol-rules, app-planning-remote-single         exit 0  # pass 117  # fail 0
 app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
 app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
 browser: the same five specs                       exit 0  283 passed, 5 skipped (3.2m)
+```
+
+### Remediation 16
+
+Attempt 16 checked `039c2ca68`: the Claude verifier reported PASS and the GPT verifier FAIL with two gaps. The list and the cause are in `REMEDIATION-16.md`.
+
+| Gap | Result |
+|---|---|
+| `auto-merge-wording` | Fixed in the guide and in the Settings page's hint |
+| `restart-lost-reply` | Accepted as rare; in the plan's Accepted Risks |
+
+Only wording changed after attempt 16, so the Spec commands were not repeated; their last results are under Remediation 15. On the changed build:
+
+```
+protocol-rules and the three settings Node files   exit 0  # pass 147  # fail 0
+browser: the three settings specs                  166 passed, 1 skipped (1.4m)
 ```
