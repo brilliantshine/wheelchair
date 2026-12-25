@@ -85,8 +85,9 @@ function assertWorkflowConsent(thread, record, action) {
 
 function roundDecision(thread, session, input) {
   const record = claim(thread, session, input.record, input.proof);
-  const earlier = (thread.rounds || []).find(round => round.decision === record.id);
-  const repeat = thread._round_start?.id === record.id || thread.round?.decision === record.id || Boolean(earlier);
+  // The start under way, or the round this decision already began.
+  const begun = thread._round_start?.id === record.id ? thread._round_start : rounds.begunBy(thread, record.id);
+  const repeat = Boolean(begun);
   followThrough.assertCurrentReceipt(thread, session.name, record, input.proof);
   assertWorkflowConsent(thread, record, 'round');
   const offered = record.card_id && entryFor(thread, record.card_id)?.offer.round;
@@ -96,10 +97,9 @@ function roundDecision(thread, session, input) {
   const source = offered ? 'question' : frozen.source;
   if (!repeat) require('./round-start.js').assertChosen(thread, record);
   if (source !== 'merged' && (input.title !== frozen.title || input.work !== frozen.work || (input.list ?? null) !== (frozen.list ?? null))) throw appError(422, 'that decision approved a different round scope');
+  if (begun && begun !== thread._round_start && begun !== thread.round) throw appError(409, `that decision already started round ${begun.n}`);
   // A typed request has no frozen title: a repeat must name the round it already began.
-  const begun = thread._round_start?.id === record.id ? thread._round_start : thread.round?.decision === record.id ? thread.round : null;
   if (source === 'merged' && begun && (input.title !== begun.title || input.work !== begun.work)) throw appError(422, 'that decision already began a different round scope');
-  if (earlier && thread._round_start?.id !== record.id && thread.round?.decision !== record.id) throw appError(409, `that decision already started round ${earlier.n}`);
   return { record, scope: { title: source === 'merged' ? input.title : frozen.title, work: source === 'merged' ? input.work : frozen.work, summary: frozen.summary, list: source === 'merged' ? input.list : frozen.list, source, card: offered ? record.card_id : frozen.card }, repeat };
 }
 
@@ -131,22 +131,25 @@ function refuseInPlaceFix(prs) {
   if (prs.every((pr) => pr.state === 'MERGED')) throw appError(422, 'the pull request is merged, so this needs a round or a new thread instead of an in-place fix; ask the user again');
 }
 
-// The card a decision is about: behind each question, the offer it repeats or the press it asked about.
-function originOf(thread, record) {
+// The round a decision is about: behind each question, that of the offer it repeats or of the request
+// it asked about. The choice that began a round, made on the round before's card, is about the new one.
+function originRound(thread, record) {
   const seen = new Set();
-  let id = record?.card_id;
-  while (id && !seen.has(id)) {
-    seen.add(id);
-    const entry = entryFor(thread, id);
-    id = entry?.offer.scope?.repeat_of || (entry?.request.kind === 'card' && entry.request.card_id);
+  for (let request = record, card = null; ; ) {
+    const begun = rounds.begunBy(thread, request?.id);
+    if (begun) return begun.n;
+    const next = request?.kind === 'card' && request.card_id;
+    if (!next || seen.has(next)) return card && rounds.forCard(thread, card);
+    seen.add(next); card = findCard(thread, next);
+    const entry = entryFor(thread, next), repeated = entry?.offer.scope?.repeat_of;
+    request = repeated ? { kind: 'card', card_id: repeated } : entry?.request;
   }
-  return findCard(thread, [...seen].at(-1));
 }
 
 // The frozen record of the finished round a card belongs to, or null for the current round.
 function finishedRoundOf(thread, card) {
-  const n = rounds.forCard(thread, card);
-  return n === rounds.number(thread) ? null : rounds.earlier(thread).find((round) => round.n === n) || null;
+  const round = rounds.ofCard(thread, card);
+  return round?.ended_at ? round : null;
 }
 
 // Compare complete PR evidence independently of Done identity and member ordering. A finished
@@ -836,4 +839,4 @@ const CONSENT_POLICY = [
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { originOf, savedByPress, roundInstructions, prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { originRound, savedByPress, roundInstructions, prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
