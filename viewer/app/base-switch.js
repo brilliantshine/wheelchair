@@ -164,13 +164,15 @@ async function forget(hub, id, key, mark) {
 }
 
 const movedText = mark => mark.nothing ? 'The thread had no changes of its own, so it now starts' : 'Your changes are moved';
+const leftOut = (thread, key, mark) => mark.untracked
+  ? ` These files were not committed: ${mark.untracked.join(', ')}; commit them with \`wc.js git commit${flag(thread, key)}\` if they belong to the change.` : '';
 
 // The end of phase 1 for a branch that was never pushed: there is nothing on GitHub to finish. Every
 // command that still finds the moved mark comes here, so a lost `clear` is sent again.
 async function closeUnpushed(hub, thread, key, mark, ended) {
   const cleared = await ask(hub, thread, key, mark, 'clear');
   if (cleared.outcome !== 'cleared') return unanswered(mark, cleared.reason || 'the switch could not be closed');
-  return end(hub, thread.id, key, mark, answer(true, 'moved', `${movedText(mark)} onto \`${mark.to}\`. The branch was never pushed, so the switch is finished.`, { tip: mark.tip }), ended);
+  return end(hub, thread.id, key, mark, answer(true, 'moved', `${movedText(mark)} onto \`${mark.to}\`. The branch was never pushed, so the switch is finished.${leftOut(thread, key, mark)}`, { tip: mark.tip }), ended);
 }
 
 // Phase 1: `start` (also resuming it) or `continue`.
@@ -182,11 +184,11 @@ async function move(hub, id, key, action) {
     thread = await update(hub, id, key, mark.operation, (fresh, saved) => {
       applyBases(fresh, key, saved);
       Object.assign(saved, { step: 'moved', before: reply.before, tip: reply.tip, remote_tip: reply.remote_tip,
-        ...(reply.nothing_to_replay ? { nothing: true } : {}) });
+        ...(reply.nothing_to_replay ? { nothing: true } : {}), ...(reply.untracked ? { untracked: reply.untracked } : {}) });
     });
     if (reply.remote_tip) {
       const changed = movedText(thread._base_switch[key]);
-      return answer(true, 'moved', `${changed} onto \`${mark.to}\`. Check the work, commit any fixes, then run \`${nextCommand(thread, key, thread._base_switch[key])}\`.`, { tip: reply.tip });
+      return answer(true, 'moved', `${changed} onto \`${mark.to}\`. Check the work, commit any fixes, then run \`${nextCommand(thread, key, thread._base_switch[key])}\`.${leftOut(thread, key, thread._base_switch[key])}`, { tip: reply.tip });
     }
     return closeUnpushed(hub, thread, key, thread._base_switch[key]);
   }
@@ -232,7 +234,7 @@ async function startRefusal(hub, thread, member) {
 
 function alreadyMoved(hub, thread, key, mark) {
   if (!mark.remote_tip) return closeUnpushed(hub, thread, key, mark);
-  return answer(true, 'moved', `Your changes are already on \`${mark.to}\`. Check the work, then run \`${nextCommand(thread, key, mark)}\`.`, { tip: mark.tip });
+  return answer(true, 'moved', `Your changes are already on \`${mark.to}\`. Check the work, then run \`${nextCommand(thread, key, mark)}\`.${leftOut(thread, key, mark)}`, { tip: mark.tip });
 }
 
 async function start(hub, id, repo, branch) {
@@ -298,7 +300,9 @@ async function finish(hub, id, repo, commit) {
   // Everything the machine refuses a push for is asked before anything is saved or changed.
   const checked = await ask(hub, thread, key, mark, 'check', { commit });
   if (checked.outcome === 'unanswered') return unanswered(mark, checked.reason);
-  if (checked.outcome !== 'ready' && checked.outcome !== 'pushed') return notPushed(thread, key, checked);
+  // A branch that moved may be a merged pull request's deleted one, so that is read before answering.
+  const other = checked.outcome === 'not_pushed' && checked.remote === 'other';
+  if (!other && checked.outcome !== 'ready' && checked.outcome !== 'pushed') return notPushed(thread, key, checked);
   const url = pullRequest(thread, member.alias);
   let view = null;
   if (url) {
@@ -306,9 +310,11 @@ async function finish(hub, id, repo, commit) {
     catch { return no("Couldn't reach GitHub to check the pull request. The switch is still pending; run the same command again."); }
   }
   const landed = view?.state === 'MERGED' && pushing && view.baseRefName === mark.to && view.headRefOid === commit;
-  if (view?.state === 'MERGED' && !landed) {
+  if (landed) return done('');
+  if (view?.state === 'MERGED') {
     return no(`The pull request was merged meanwhile. Stop: run \`${abortCommand(thread, key)}\` and follow the merged path.`);
   }
+  if (other) return notPushed(thread, key, checked);
   // Saved before the pull request changes; the base it had first is the one an abort puts back.
   thread = await update(hub, id, key, mark.operation, (fresh, saved) => {
     Object.assign(saved, { step: 'finishing', commit });

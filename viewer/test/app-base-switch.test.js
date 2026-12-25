@@ -23,8 +23,9 @@ async function eventually(read, what, ms = 20000) {
 }
 
 // A branch beside main with a commit of its own; `readme` also changes the file the thread may change.
-function pushBranch(repo, name, readme) {
+function pushBranch(repo, name, readme, ignore) {
   gitIn(repo, 'checkout', '-qb', name);
+  if (ignore) fs.writeFileSync(path.join(repo, '.gitignore'), ignore);
   fs.writeFileSync(path.join(repo, `${name}-only`), `${name}\n`);
   if (readme) fs.writeFileSync(path.join(repo, 'README'), readme);
   gitIn(repo, 'add', '.'); gitIn(repo, 'commit', '-qm', name); gitIn(repo, 'push', '-q', 'origin', name);
@@ -41,10 +42,10 @@ cat "$f"
 
 // A thread with a live lead on `on`, one commit of its own (pushed unless told not to) in each
 // repository, and the Done that recorded its pull request. `live` keeps the server as the hub.
-async function world(t, { on = 'dev', multi = false, live = false, native = false, push = true, conflict = false } = {}) {
+async function world(t, { on = 'dev', multi = false, live = false, native = false, push = true, conflict = false, ignore } = {}) {
   const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
     fs.writeFileSync(path.join(root, 'bin', 'gh'), ghScript(root), { mode: 0o755 });
-    pushBranch(project, 'dev', conflict ? 'dev\n' : undefined);
+    pushBranch(project, 'dev', conflict ? 'dev\n' : undefined, ignore);
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
     Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: 'no-origin', nativePilotChildren: true, nativePilotPlanning: true });
@@ -547,6 +548,63 @@ test('18: Archive leaves the pull request alone while a landed push cannot be re
   assert.equal(f.prBase(), 'main');
   assert.deepEqual(prEdits(f), edits);
   assert.equal(gitIn(path.join(f.root, 'origin.away'), 'rev-parse', `refs/heads/${f.branch}`), commit, 'the push had landed');
+});
+
+test('R4 8: a file only the old base ignores is never published and stays on disk; a stray file is named', { timeout: 90000 }, async t => {
+  const f = await world(t, { conflict: true, ignore: '.env\n' });
+  const env = path.join(f.members.main, '.env'), stray = path.join(f.members.main, 'scratch.tmp');
+  fs.writeFileSync(env, 'secret\n');
+  assert.equal((await f.to('main')).outcome, 'conflicts');
+  fs.writeFileSync(path.join(f.members.main, 'README'), 'resolved\n');
+  fs.writeFileSync(stray, 'notes\n');
+  const moved = await f.request({ step: 'continue' });
+  assert.equal(moved.outcome, 'moved', moved.message);
+  assert.match(moved.message, /These files were not committed: scratch\.tmp; commit them with `wc\.js git commit`/);
+  assert.match((await f.to('main')).message, /not committed: scratch\.tmp/, 'a repeat names it too');
+  fs.rmSync(stray);
+  const finished = await f.finish();
+  assert.equal(finished.outcome, 'finished', finished.message);
+  assert.equal(f.remote(), f.git('rev-parse', 'HEAD'));
+  const published = gitIn(path.join(f.root, 'origin.git'), 'ls-tree', '-r', '--name-only', f.branch).split('\n');
+  assert.deepEqual([published.includes('README'), published.includes('.env')], [true, false]);
+  assert.equal(fs.readFileSync(env, 'utf8'), 'secret\n');
+});
+
+test('R4 9: a merged pull request whose branch was deleted is reported as merged; a moved branch is not', { timeout: 90000 }, async t => {
+  const f = await world(t);
+  await f.to('main');
+  gitIn(f.repos.main, 'push', '-q', 'origin', `:refs/heads/${f.branch}`);
+  f.pr({ state: 'MERGED' });
+  let result = await f.finish();
+  assert.equal(result.ok, false);
+  assert.match(result.message, /merged meanwhile.*switch-base --abort/s);
+  assert.doesNotMatch(f.gh(), /pr edit/);
+  assert.equal(f.remote(), '');
+  f.pr();
+  result = await f.finish();
+  assert.deepEqual([result.ok, result.remote], [false, 'other'], result.message);
+  assert.match(result.message, /Someone else moved/);
+  assert.doesNotMatch(f.gh(), /pr edit/);
+});
+
+test('R4 9: a push that landed with its reply lost finishes after the merge deleted the branch', { timeout: 90000 }, async t => {
+  const f = await world(t);
+  await f.to('main');
+  const commit = f.git('rev-parse', 'HEAD');
+  const restore = loseReply(f, 'push');
+  assert.equal((await f.finish(commit)).outcome, 'unanswered');
+  restore();
+  // The machine saw its push land; put its journal back to the moment before it did.
+  const journal = path.join(f.context.instance.stateDir, 'base-switches', `${f.id}.json`);
+  const saved = JSON.parse(fs.readFileSync(journal, 'utf8'));
+  saved.members.primary.step = 'pushing';
+  fs.writeFileSync(journal, JSON.stringify(saved));
+  gitIn(f.repos.main, 'push', '-q', 'origin', `:refs/heads/${f.branch}`);
+  f.pr({ state: 'MERGED', baseRefName: 'main', headRefOid: commit });
+  const result = await f.finish(commit);
+  assert.equal(result.outcome, 'finished', result.message);
+  assert.equal((await f.read())._base_switch, undefined);
+  assert.equal(f.remote(), '');
 });
 
 // The `clear` request never reaches the machine.

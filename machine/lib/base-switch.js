@@ -3,6 +3,7 @@
 // The Git half of switching a running thread to another base (Spec S7). The hub owns the pending
 // switch; this journals each step before it happens, so a repeated request resumes it.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const branches = require('./branches');
@@ -15,6 +16,11 @@ const ACTIONS = ['start', 'continue', 'check', 'push', 'abort', 'clear', 'status
 const DONE = ['aborted', 'contained', 'cleared'];
 // Phase 1 is complete from here on.
 const MOVED = ['moved', 'pushing', 'pushed'];
+
+// A path as an exclude pattern that names that path and no other.
+const excluded = name => `/${name.replace(/[\\*?[]/g, '\\$&').replace(/ +$/, spaces => '\\ '.repeat(spaces.length)).replace(/[\r\n]/g, '?')}`;
+// The names in git's NUL-separated output.
+const names = output => output.split('\0').filter(Boolean);
 
 function journalFile(service, id) { return path.join(service.stateDir, 'base-switches', `${id}.json`); }
 function read(service, id) {
@@ -93,6 +99,33 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   };
 
   const here = (...args) => git(rec.worktree, args);
+  // Untrimmed, for lists of names.
+  const raw = async (args, extra) => {
+    const result = await tryGit(rec.worktree, args, extra);
+    if (!result.ok) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
+    return result.stdout;
+  };
+  const scratchFile = kind => {
+    const file = path.join(path.dirname(journalFile(service, id)), `${randomUUID()}.${kind}`);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    return file;
+  };
+  // What was ignored when the switch began stays ignored for the whole switch, whichever base is
+  // checked out. Every command that looks at untracked files runs through here.
+  async function keepingIgnored(args, extra) {
+    const configured = await tryGit(rec.worktree, ['config', '--path', '--get', 'core.excludesFile']);
+    const own = configured.ok ? configured.stdout.replace(/\r?\n$/, '')
+      : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'git', 'ignore');
+    let theirs = '';
+    if (own) {
+      try { theirs = fs.readFileSync(path.resolve(rec.worktree, own), 'utf8'); }
+      catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
+    }
+    const file = scratchFile('exclude');
+    fs.writeFileSync(file, [theirs, ...(rec.ignored || []).map(excluded), ''].join('\n'), { mode: 0o600 });
+    try { return await raw(['-c', `core.excludesFile=${file}`, ...args], extra); }
+    finally { fs.rmSync(file, { force: true }); }
+  }
   const rev = async ref => {
     const result = await tryGit(rec.worktree, ['rev-parse', '-q', '--verify', `${ref}^{commit}`]);
     return result.ok ? result.stdout.trim() : null;
@@ -108,20 +141,28 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     }
     return false;
   };
-  const dirty = async () => Boolean(await here('status', '--porcelain', '--untracked-files=all'));
+  const dirty = async () => Boolean((await keepingIgnored(['status', '--porcelain', '--untracked-files=all'])).trim());
   const identity = () => gitIdentityArgs(rec.worktree);
   const dates = () => ({ GIT_AUTHOR_DATE: rec.date, GIT_COMMITTER_DATE: rec.date });
   const backup = leaf => `refs/wheelchair/base-switch/${id}/${input.operation}/${leaf}`;
 
-  // The tree of everything in the checkout, staged or not, without touching its index.
+  // The trees of what is staged (unmerged paths taken from the working files) and of everything in
+  // the checkout, worked out on a copy of its index.
   async function snapshot() {
-    const file = path.join(path.dirname(journalFile(service, id)), `${randomUUID()}.index`);
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const scratch = args => git(rec.worktree, args, { GIT_INDEX_FILE: file });
+    const file = scratchFile('index');
+    const copy = { GIT_INDEX_FILE: file };
+    const scratch = args => git(rec.worktree, args, copy);
     try {
-      await scratch(['read-tree', 'HEAD']);
-      await scratch(['add', '-A']);
-      return await scratch(['write-tree']);
+      const index = path.resolve(rec.worktree, await here('rev-parse', '--git-path', 'index'));
+      const saved = fs.statSync(index);
+      fs.copyFileSync(index, file);
+      // An older time makes git read again any file changed just as the index was written.
+      fs.utimesSync(file, saved.atime, new Date((Math.floor(saved.mtimeMs / 1000) - 1) * 1000));
+      const unmerged = names(await raw(['diff', '--name-only', '-z', '--diff-filter=U'], copy));
+      if (unmerged.length) await scratch(['--literal-pathspecs', 'add', '-A', '-f', '--', ...unmerged]);
+      const staged = await scratch(['write-tree']);
+      await keepingIgnored(['add', '-A'], copy);
+      return { staged, working: await scratch(['write-tree']) };
     } finally { fs.rmSync(file, { force: true }); }
   }
 
@@ -151,7 +192,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
 
   const conflicts = () => ({ outcome: 'conflicts', files: rec.files, remote_tip: rec.remote_tip });
   const moved = () => ({ outcome: 'moved', before: rec.before, tip: rec.tip, remote_tip: rec.remote_tip, commits: rec.commits,
-    ...(rec.nothing ? { nothing_to_replay: true } : {}) });
+    ...(rec.nothing ? { nothing_to_replay: true } : {}), ...(rec.untracked?.length ? { untracked: rec.untracked } : {}) });
 
   async function prepare() {
     const problem = branches.nameProblem(input.to_base);
@@ -188,7 +229,9 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     const common = await here('merge-base', before, found.old);
     const commits = (await here('log', '--reverse', '--no-merges', '--format=%H%x09%s', `${found.old}..${before}`)).split('\n').filter(Boolean)
       .map(line => ({ sha: line.slice(0, line.indexOf('\t')), subject: line.slice(line.indexOf('\t') + 1) }));
-    Object.assign(rec, { branch, before, remote_tip: found.remote, base: found.target, common, commits,
+    // A wholly ignored folder is one entry.
+    const ignored = names(await raw(['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z']));
+    Object.assign(rec, { branch, before, remote_tip: found.remote, base: found.target, common, commits, ignored,
       message: [`Move this thread's changes onto ${input.to_base}`, '', ...commits.map(c => `- ${c.subject}`)].join('\n'),
       nothing: await tree(common) === await tree(before), date: `${Math.floor(Date.now() / 1000)} +0000`, files: [], sent: [] });
     return null;
@@ -217,7 +260,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
         if (!picked.ok) {
           rec.files = (await here('diff', '--name-only', '-z', '--diff-filter=U')).split('\0').filter(Boolean);
           if (!rec.files.length) return abandon(picked.stderr.trim());
-          rec.conflict_tree = await snapshot();
+          const left = await snapshot();
+          Object.assign(rec, { conflict_tree: left.working, conflict_staged: left.staged });
           save('conflicts');
           return conflicts();
         }
@@ -247,25 +291,36 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   async function restore(end) {
     if (rec.step !== 'restoring') {
       const head = await rev('HEAD');
-      const after = await snapshot();
-      const kept = after === await tree(head) ? head
-        : await git(rec.worktree, [...identity(), 'commit-tree', after, '-p', head, '-m', 'Uncommitted edits kept when the base switch was undone']);
+      const { staged, working } = await snapshot();
+      const headTree = await tree(head);
+      const keep = (content, parent, message) => git(rec.worktree, [...identity(), 'commit-tree', content, '-p', parent, '-m', message]);
+      // A staged version the checkout no longer shows is kept under the working one.
+      const under = staged !== headTree && staged !== working ? await keep(staged, head, 'Staged edits kept when the base switch was undone') : head;
+      const kept = under === head && working === headTree ? head : await keep(working, under, 'Uncommitted edits kept when the base switch was undone');
       // What the switch itself left there, so anything else is new work.
       let heads = [rec.before], trees = [await tree(rec.before)];
-      if (rec.step === 'conflicts') { heads = [rec.base]; trees = [rec.conflict_tree, await tree(rec.base)]; }
+      if (rec.step === 'conflicts') { heads = [rec.base]; trees = [rec.conflict_tree, rec.conflict_staged, await tree(rec.base)]; }
       else if (['move', 'record', ...MOVED].includes(rec.step)) { heads = [rec.tip]; trees = [await tree(rec.tip)]; }
       // An interrupted replay left only its own work while detached.
-      else if (rec.step === 'replay' && !await onBranch()) { heads = [head]; trees = [after]; }
+      else if (rec.step === 'replay' && !await onBranch()) { heads = [head]; trees = [staged, working]; }
       await here('update-ref', backup('after'), kept);
-      rec.answer = { new_work: !heads.includes(head) || !trees.includes(after), ref: backup('after') };
+      rec.answer = { new_work: !heads.includes(head) || !trees.includes(staged) || !trees.includes(working), ref: backup('after') };
       rec.end = end;
       save('restoring');
     }
     await tryGit(rec.worktree, ['cherry-pick', '--quit']);
     await tryGit(rec.worktree, ['merge', '--quit']);
-    // Everything here is in `after`.
-    await here('reset', '-q', '--hard', 'HEAD');
-    await here('clean', '-q', '-f', '-d');
+    // What goes is in `after`: cleaned while the checkout still has the rules `after` was made by.
+    await keepingIgnored(['clean', '-q', '-f', '-d']);
+    // A file ignored at the start and added since stays on disk.
+    const wasIgnored = name => (rec.ignored || []).some(entry => entry.endsWith('/') ? name.startsWith(entry) : name === entry);
+    const onBase = new Set(names(await raw(['ls-tree', '-r', '-z', '--name-only', rec.base])));
+    const added = names(await raw(['diff', '--cached', '--name-only', '-z', '--no-renames', '--diff-filter=A', rec.before]))
+      .filter(name => wasIgnored(name) && !onBase.has(name));
+    if (added.length) await here('--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...added);
+    // Detached first, so the reset moves no branch.
+    await here('update-ref', '--no-deref', 'HEAD', await rev('HEAD'));
+    await here('reset', '-q', '--hard', rec.before);
     await here('checkout', '-q', '-f', '-B', rec.branch, rec.before);
     await updateRecords(input.from_base);
     const answer = { outcome: rec.end, ...rec.answer };
@@ -301,13 +356,15 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (held) return held;
     if (await onBranch() || !(await tryGit(rec.worktree, ['merge-base', '--is-ancestor', rec.base, 'HEAD'])).ok)
       return refused('workspace', 'the checkout moved away from the switch; abort it');
-    await here('add', '-A');
+    // Tracked files only (conflicted, edited, deleted), beside whatever the lead staged.
+    await here('add', '-u');
     const resolved = await here('write-tree');
     const check = await tryGit(rec.worktree, ['--literal-pathspecs', 'diff', '--check', rec.base, resolved, '--', ...rec.files]);
     const marked = [...new Set(check.stdout.split('\n').map(line => /^(.+):\d+: leftover conflict marker$/.exec(line)?.[1]).filter(Boolean))];
     if (marked.length) return refused('conflict_markers', `conflict markers are left in ${marked.join(', ')}`, { files: marked });
     if (resolved === await tree(rec.base)) return restore('contained');
     rec.tip = await git(rec.worktree, [...identity(), 'commit-tree', resolved, '-p', rec.base, '-m', rec.message], dates());
+    rec.untracked = names(await keepingIgnored(['ls-files', '-o', '--exclude-standard', '-z']));
     save('move');
     return forward();
   }
