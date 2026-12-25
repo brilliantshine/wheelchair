@@ -12,8 +12,9 @@ const LIVE_FINISH = Symbol.for('wheelchair.packageLiveFinish');
 
 const { memberCompletion, completionSignature, isSameHeadMatch } = require('./package-completion.js');
 
+// Any round counts: a thread that was ever built in stays an ordinary thread.
 function canConvert(thread) {
-  return !thread.package && !thread.package_of && !thread.parent && !require('./rounds.js').currentCards(thread).some(c => c.kind === 'done' || (c.kind === 'approval' && c.answered_action === 'start-building'));
+  return !thread.package && !thread.package_of && !thread.parent && !(thread.cards || []).some(c => c.kind === 'done' || (c.kind === 'approval' && c.answered_action === 'start-building'));
 }
 
 function hasClosing(thread) {
