@@ -87,3 +87,22 @@ test('machine request carries multi-repo identity and 404 is refused', async () 
   const hub = harness(t, body => { assert.deepEqual(body.multi_repo, { id: 'group', primary: 'primary', repos: [{ alias: 'primary', path: '/a' }, { alias: 'other', path: '/b' }] }); throw Object.assign(Error('not found'), { status: 404 }); });
   await open(t, hub); assert.deepEqual(await start.settle(hub, t.id), { outcome: 'refused', reason: 'this machine needs updating' });
 });
+
+test('allowed reads every merged pull request at its current head', async t => {
+  const gate = require('../app/pr-gate.js');
+  let open = false, offline = false;
+  t.mock.method(gate, 'readPrView', async (url, fields) => {
+    assert.equal(fields, 'state,headRefOid');
+    if (offline) throw Error('offline');
+    return { state: open && url.endsWith('/2') ? 'OPEN' : 'MERGED', headRefOid: url.endsWith('/2') ? 'b'.repeat(40) : 'c'.repeat(40) };
+  });
+  const thread = beforeRound2({ multiRepo: true });
+  let result = await start.allowed({}, thread);
+  assert.equal(result.ok, true);
+  assert.equal(result.facts.heads.primary, 'c'.repeat(40));
+  open = true; result = await start.allowed({}, thread); assert.equal(result.ok, false);
+  offline = true; result = await start.allowed({}, thread); assert.match(result.reason, /couldn't reach GitHub/);
+  const imported = beforeRound2({ imported: true });
+  imported.cards = imported.cards.filter(c => c.kind !== 'done'); offline = false; open = false;
+  result = await start.allowed({}, imported); assert.equal(result.ok, true); assert.equal(result.facts.done_card, null);
+});

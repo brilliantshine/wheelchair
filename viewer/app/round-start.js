@@ -8,6 +8,26 @@ const { addCard, retractCard, resolveCard } = require('./cards.js');
 const flights = new WeakMap();
 const pending = thread => Boolean(thread._round_start);
 
+async function allowed(hub, thread) {
+  const refuse = reason => ({ ok: false, reason, facts: null });
+  if (thread.package) return refuse('a package cannot start a new round');
+  if (thread.package_of) return refuse('a package member cannot start a new round');
+  if (require('./assistant.js').special(thread)) return refuse(thread.project_lead ? "a project lead cannot start a new round" : "the assistant cannot start a new round");
+  const completion = require('./completion-merges.js').canonical(thread);
+  if (!completion?.usable) return refuse('a completion with a pull request is required');
+  const prs = [], heads = {};
+  for (const pr of completion.prs) {
+    let view;
+    try { view = await require('./pr-gate.js').readPrView(pr.pr_url, 'state,headRefOid'); }
+    catch { return refuse("couldn't reach GitHub to check the pull request; try again in a minute"); }
+    if (view.state !== 'MERGED') return refuse('every pull request must be merged');
+    if (!view.headRefOid) return refuse('the merged pull request has no head');
+    prs.push({ ...(pr.repo ? { repo: pr.repo } : {}), pr_url: pr.pr_url, head: view.headRefOid });
+    heads[pr.repo || 'primary'] = view.headRefOid;
+  }
+  return { ok: true, reason: null, facts: { done_card: completion.identity.startsWith('done:') ? completion.identity.slice(5) : null, prs, heads } };
+}
+
 async function begin(hub, thread, { id, title, work, list, next }, facts) {
   if (pending(thread)) {
     if (thread._round_start.id === id) return thread._round_start;
@@ -90,4 +110,4 @@ function settle(hub, threadId) {
   map.set(threadId, promise);
   return promise;
 }
-module.exports = { begin, settle, finish, result, pending };
+module.exports = { allowed, begin, settle, finish, result, pending };
