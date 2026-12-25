@@ -6,19 +6,20 @@ const { makeTempSync } = require('../../test-support/run-dir.js');
 const start = require('../app/round-start.js');
 const { beforeRound2, finishedRound } = require('./helpers/finished-round.js');
 
-const facts = t => ({ done_card: 'done', prs: t._completion_evidence['done:done'].snapshot.prs, heads: { primary: 'a'.repeat(40) } });
+const gate = require('../app/pr-gate.js');
+// Every pull request is merged unless a test says otherwise.
+test.beforeEach(t => { t.mock.method(gate, 'readPrView', async url => ({ state: 'MERGED', headRefOid: (url.includes('/other/') ? 'b' : 'a').repeat(40) })); });
 const input = { id: 'decision', title: 'Second round', work: 'plan' };
 function harness(t, reply) {
   let calls = 0;
   return { thread: async () => t, save: async () => {}, withThread: async (id, fn) => fn(),
-    call: async (machine, route, method, body) => { calls++; return reply ? reply(body) : finished(body); }, calls: () => calls };
+    call: async (machine, route, method, body) => { if (route === '/v1/status') return { thread_rounds: 1 }; calls++; return reply ? reply(body) : finished(body); }, calls: () => calls };
 }
 function finished(b) { return { outcome: 'finished', receipt: { operation: b.operation, n: b.n, from: b.from, to: b.to, members: Object.entries(b.heads).map(([alias, tip]) => ({ alias, base: tip, tip, saved: null, left_over: [] })) } }; }
-async function open(t, hub = harness(t), options = input) { await start.begin(hub, t, options, facts(t)); return hub; }
+async function open(t, hub = harness(t), options = input) { await start.begin(hub, t, options); return hub; }
 for (const options of [{}, { multiRepo: true }, { imported: true }, { targetPr: true }]) test(`finish fixture ${JSON.stringify(options)}`, async () => {
   const t = beforeRound2(options), expected = finishedRound(options), hub = harness(t);
-  const f = facts(t); if (options.multiRepo) f.heads.other = 'b'.repeat(40);
-  await start.begin(hub, t, input, f); const answer = await start.settle(hub, t.id);
+  await start.begin(hub, t, input); const answer = await start.settle(hub, t.id);
   assert.equal(answer.outcome, 'finished');
   for (const key of ['slug', 'branch', 'target_pr', 'last_status', 'pinned', 'local_run_id']) assert.deepEqual(t[key], expected[key], key);
   for (const key of ['n', 'title', 'work', 'decision']) assert.equal(t.round[key], expected.round[key]);
@@ -30,8 +31,8 @@ for (const options of [{}, { multiRepo: true }, { imported: true }, { targetPr: 
 });
 test('begin is idempotent and conflicts with another decision', async () => {
   const t = beforeRound2(), hub = await open(t), saved = t._round_start;
-  assert.strictEqual(await start.begin(hub, t, input, facts(t)), saved);
-  await assert.rejects(start.begin(hub, t, { ...input, id: 'other' }, facts(t)), /a new round is starting/);
+  assert.strictEqual(await start.begin(hub, t, input), saved);
+  await assert.rejects(start.begin(hub, t, { ...input, id: 'other' }), /a new round is starting/);
 });
 test('refusal clears pending; a later begin works', async () => {
   const t = beforeRound2(), hub = await open(t, harness(t, () => ({ outcome: 'refused', reason: 'busy' })));
@@ -63,18 +64,20 @@ test('broken checks and saved lists survive, started list is marked', async () =
   assert.equal(t.cards.find(c => c.id === 'broken').answered, undefined); assert.equal(t.cards.find(c => c.id === 'open').saved, 'open'); assert.equal(t.cards.find(c => c.id === 'used').saved, 'started');
 });
 test('only live lead bindings move and results survive later rounds', async () => {
-  const t = beforeRound2(), old = t.branch; t.sessions[0].repos = { primary: { branch: old } }; t.sessions.push({ role: 'lead', live: false, branch: old, repos: { primary: { branch: old } } });
+  const t = beforeRound2(), old = t.branch; t.sessions[0].repos = { primary: { branch: old } }; t.sessions.push({ name: 'old-lead', role: 'lead', live: false, branch: old, repos: { primary: { branch: old } } });
   const hub = await open(t); await start.settle(hub, t.id);
   assert.equal(t.sessions[0].repos.primary.branch, t.branch); assert.equal(t.sessions.at(-1).branch, old); assert.equal(t.sessions.at(-1).repos.primary.branch, old);
   const saved = start.result(t, input.id); assert.equal(saved.n, 2);
-  await start.begin(hub, t, { ...input, id: 'third', title: 'Third' }, facts(t)); await start.settle(hub, t.id);
+  t.cards.push({ id: 'done-2', kind: 'done', title: 'Second', pr_url: 'https://github.com/example/repo/pull/3', head: 'a'.repeat(40), at: new Date().toISOString() });
+  await start.begin(hub, t, { ...input, id: 'third', title: 'Third' }); await start.settle(hub, t.id);
   assert.deepEqual(start.result(t, input.id), saved); assert.equal(start.result(t, 'third').n, 3); assert.equal(start.result(t, 'missing'), null);
 });
 test('a new hub can settle a persisted start', async () => {
   const { Hub } = require('../app/hub.js');
   const dir = makeTempSync('round-start-'), stateDir = path.join(dir, 'state'), t = beforeRound2();
   const first = new Hub({ stateDir, codeVersion: '' }); await first.state.init();
-  await first.save(t); await first.withThread(t.id, async () => start.begin(first, await first.thread(t.id), input, facts(t)));
+  first.call = async () => ({ thread_rounds: 1 });
+  await first.save(t); await first.withThread(t.id, async () => start.begin(first, await first.thread(t.id), input));
   await first.close();
   const restarted = new Hub({ stateDir, codeVersion: '' }); await restarted.state.init();
   restarted.call = async (machine, route, method, body) => finished(body);
@@ -89,7 +92,6 @@ test('machine request carries multi-repo identity and 404 is refused', async () 
 });
 
 test('allowed reads every merged pull request at its current head', async t => {
-  const gate = require('../app/pr-gate.js');
   let open = false, offline = false;
   t.mock.method(gate, 'readPrView', async (url, fields) => {
     assert.equal(fields, 'state,headRefOid');
@@ -118,7 +120,9 @@ test('refusal checks active work without changing the thread', () => {
     ['planning assignment', t => { t.sessions[1].planning = { launch: 'reserved' }; t.sessions[1].purpose = 'planning'; }],
     ['post-verification', t => { t.cards.push({ kind: 'post_verify', state: 'running' }); }],
     ['command', t => { t.cards.push({ kind: 'sudo', state: 'starting' }); }],
-    ['restart the lead', t => { t.sessions[0].live = false; }],
+    ['replacement', t => { t._succession = { state: 'pending', phase: 'reserved', attempt_id: 'a' }; }],
+    ['restart the lead to begin', t => { t.sessions[0].live = false; }],
+    ['restart the lead first', t => { t.sessions[0].transport = 'native'; }],
   ];
   for (const [reason, change] of cases) {
     const thread = beforeRound2(); thread.active_lead = 'lead'; change(thread);
@@ -126,4 +130,40 @@ test('refusal checks active work without changing the thread', () => {
     assert.match(start.refusal({}, thread), new RegExp(reason), reason);
     assert.deepEqual(thread, original);
   }
+});
+
+test('begin refuses a disallowed thread and leaves it unchanged', async t => {
+  const refused = async (reason, change, hubChange = () => {}) => {
+    const thread = beforeRound2(); thread.machine = 'desk'; change(thread);
+    const original = structuredClone(thread), hub = harness(thread); hubChange(hub);
+    await assert.rejects(start.begin(hub, thread, input), error => error.status === 422 && reason.test(error.message));
+    assert.deepEqual(thread, original);
+  };
+  const same = () => {};
+  await refused(/package member/, thread => { thread.package_of = 'p'; });
+  await refused(/completion with a pull request/, thread => { thread.cards = thread.cards.filter(c => c.kind !== 'done'); });
+  await refused(/restart the lead first/, thread => { thread.sessions[0].transport = 'native'; });
+  await refused(/this machine needs updating/, same, hub => { hub.call = async () => ({}); });
+  await refused(/can't reach desk/, same, hub => { hub.call = async () => { throw Error('offline'); }; });
+  t.mock.method(gate, 'readPrView', async () => ({ state: 'OPEN', headRefOid: 'a'.repeat(40) }));
+  await refused(/must be merged/, same);
+  const capable = beforeRound2(); Object.assign(capable.sessions[0], { transport: 'native', round_capable: true });
+  assert.equal(start.refusal({}, capable), null);
+});
+
+test('settled and withdrawn work does not hold a start back', () => {
+  const thread = beforeRound2();
+  thread.cards.push({ kind: 'post_verify', state: 'running', answered: true }, { kind: 'command', state: 'waiting', retracted_at: 'now' }, { kind: 'sudo', state: 'waiting', replaced: true });
+  assert.equal(start.refusal({}, thread), null);
+});
+
+test('the pages learn whether a round may start without asking GitHub or the machine', t => {
+  t.mock.method(gate, 'readPrView', async () => { throw Error('asked GitHub'); });
+  const hub = { call: () => { throw Error('asked the machine'); } };
+  assert.deepEqual(start.publicState(hub, beforeRound2()), { allowed: true, reason: null });
+  const member = beforeRound2(); member.package_of = 'p';
+  assert.match(start.publicState(hub, member).reason, /package member/);
+  const busy = beforeRound2(); busy.sessions[1].live = true;
+  assert.deepEqual(start.publicState(hub, busy), { allowed: false, reason: 'an agent is still working or starting' });
+  assert.equal(start.publicState(hub, finishedRound()).allowed, false);
 });
