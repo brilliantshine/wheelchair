@@ -183,6 +183,24 @@ test('native Codex receipts merge once per input, including identical steering o
   }
 });
 
+test('Claude input sent mid-turn shows once, paired by the id its receipt records', async () => {
+  const thread = { sessions: [{ name: 'lead', session_instance: 'instance', transport: 'native', cli: 'claude', cli_session_id: 'conversation' }] };
+  const steer = (n) => ({ type: 'attachment', uuid: `row-${n}`, entrypoint: 'sdk-cli', sessionId: 'conversation', isSidechain: false, timestamp: `2026-12-25T03:17:2${n}.000Z`,
+    attachment: { type: 'queued_command', commandMode: 'prompt', hostsOwnTurn: true, source_uuid: `input-${n}`, delivery_id: `delivery-${n}`, prompt: 'again' } });
+  const raw = [
+    { type: 'user', uuid: 'start', origin: { kind: 'human' }, sessionId: 'conversation', timestamp: '2026-12-25T03:17:20.000Z', message: { role: 'user', content: 'Go' } },
+    steer(1), steer(2),
+  ].map(row => JSON.stringify(row)).join('\n') + '\n';
+  const items = require('../../connectors/claude/hub').parseChat(raw, thread, 'lead').map(item => ({ ...item, session: 'lead' }));
+  const entries = [1, 2].map(n => ({
+    submit_id: `submit-${n}`, queue_id: `queue-${n}`, to: 'lead', text: 'again', source: 'user', at: `2026-12-25T03:17:2${n + 4}.000Z`,
+    transcript_record: { uuid: `input-${n}`, conversation_id: 'conversation' },
+    receipt_binding: { session_instance: 'instance', cli_session_id: 'conversation' },
+  }));
+  const shown = await mergeDurableSentItems({}, thread, items, undefined, entries);
+  assert.deepEqual(shown.map(row => [row.text, row.queue_id]), [['Go', undefined], ['again', 'queue-1'], ['again', 'queue-2']]);
+});
+
 test('long native turn keeps repeated steering in receipt order', async () => {
   const sessions = [{ name: 'lead', session_instance: 'instance', transport: 'native', cli: 'codex' }];
   const entries = Array.from({ length: 10000 }, (_, index) => ({
