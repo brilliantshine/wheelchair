@@ -238,3 +238,17 @@ test('a retry saves the caller’s other changes before the machine call', async
   await settleLocked(hub, thread);
   assert.equal(disk.title, 'unsaved title'); assert.equal(saves, 1);
 });
+
+test('a title without ASCII letters or digits ends naming without a machine call', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const dir = await makeTemp('branch-no-name-'), id = 'abcdef123456';
+  const hub = new Hub({ stateDir: dir, updateCheckInterval: 0 }); await hub.state.init();
+  await hub.save({ id, branch: `wc/${id}`, branch_unnamed: true, machine: 'hub', project: '/p', sessions: [{ name: 'lead', role: 'lead' }], cards: [], pinned: {}, queues: {}, asides: [] });
+  let calls = 0; hub.call = async () => { calls++; };
+  try {
+    await hub.acceptCard({ thread_id: id, session: 'lead', kind: 'title', title: '猫' });
+    await hub.acceptCard({ thread_id: id, session: 'lead', kind: 'title', title: 'Later' });
+    const saved = await hub.state.thread(id); assert.equal(saved.branch_unnamed, undefined); assert.equal(saved.branch_wanted, undefined); assert.equal(calls, 0); assert.equal(saved.title, 'Later');
+  } finally { await hub.close(); }
+});
