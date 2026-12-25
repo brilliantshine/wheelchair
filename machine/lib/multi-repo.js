@@ -35,7 +35,13 @@ async function validate(input, run) {
     if (!origin_slug) fail('GitHub origin required');
     if (origins.has(origin_slug.toLowerCase())) fail('duplicate GitHub origin');
     origins.add(origin_slug.toLowerCase());
-    result.push({ alias: repo.alias, path: real, origin_slug, common_dir });
+    const bases = {};
+    for (const key of ['base_branch', 'default_branch']) {
+      if (repo[key] === undefined || repo[key] === null) continue;
+      if (typeof repo[key] !== 'string' || !repo[key]) fail('invalid base branch');
+      bases[key] = repo[key];
+    }
+    result.push({ alias: repo.alias, path: real, origin_slug, common_dir, ...bases });
   }
   return { ok: true, repos: result };
 }

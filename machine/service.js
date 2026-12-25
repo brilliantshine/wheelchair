@@ -82,6 +82,7 @@ const { pollSource: pollInternalAgentSource, closeDiscovery } = require('./lib/i
 const { createTmpCleanup, parsePositiveMs } = require('./lib/tmp-cleanup');
 const { buildProgress } = require('./lib/build-progress');
 const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, createAsyncTraceLogger } = require('./lib/hook-timing');
+const branches = require('./lib/branches');
 const { isTurnSuppressed, invalidateManagedTurn, hasActiveManagedState, managedSubmit, managedRecover, correlateGenuineHook } = require('./lib/managed-turns');
 const { prepareStructuredCompletion, pollStructuredHooks, acknowledgeStructuredCompletion } = require('./lib/structured-turns');
 const privateSecret = require('./lib/private-secret');
@@ -297,6 +298,27 @@ async function atomicWrite(file, body, mode = 0o600) {
 async function readJson(file, fallback) {
   try { return JSON.parse(await fsp.readFile(file, 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return fallback; throw error; }
+}
+// The base the hub sent for a checkout: the recorded one, else the choice for a first start.
+function sentBase(source) {
+  const value = source.default_branch || source.defaultBranch || source.base_branch || null;
+  if (value !== null && typeof value !== 'string') die('invalid base branch');
+  return value;
+}
+// `gh pr create` arguments aimed at the thread's base. Naming that branch is accepted once; another is refused.
+function prBaseArgs(args, base) {
+  const rest = [];
+  const valued = /^(--(title|body|body-file|assignee|reviewer|label|project|milestone|template|head|repo|recover)|-[dfwe]*[tbFarlpmTHR])$/;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') { rest.push(...args.slice(i)); break; }
+    if (valued.test(arg)) { rest.push(...args.slice(i, i + 2)); i++; continue; }
+    const flag = /^(?:--base(?:=(.*))?|-([dfwe]*)B(?:=?(.+))?)$/s.exec(arg);
+    if (!flag) { rest.push(arg); continue; }
+    if ((flag[1] ?? flag[3] ?? args[++i]) !== base) die(`this thread's pull requests go to ${base}: use --base ${base} or leave --base out`);
+    if (flag[2]) rest.push(`-${flag[2]}`);
+  }
+  return ['--base', base, ...rest];
 }
 function publicSession(record) {
   const copy = { ...record };
@@ -1693,7 +1715,8 @@ class MachineService {
       const added = await commandAsync('git', ['-C', repo, 'worktree', 'add', '--detach', root, input.input_commit]);
       if (!added.ok) die(added.stderr.trim() || 'git worktree add failed');
       await linkInstalledPackages(repo, root);
-      return { worktree: root, defaultBranch: await this.defaultBranch(repo), branch: null };
+      const repositoryDefault = await this.defaultBranch(repo);
+      return { worktree: root, defaultBranch: sentBase(input) || repositoryDefault, repository_default: repositoryDefault, branch: null };
     });
   }
   async removePlanningCheckout(name) {
@@ -1774,7 +1797,9 @@ class MachineService {
         const current = await commandAsync('git', ['-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']);
         if (!current.ok || current.stdout.trim() !== input.branch) die(`worker worktree is not on branch ${input.branch}`);
       }
-      return { worktree, defaultBranch: input.default_branch || input.defaultBranch || null, branch: input.branch || null };
+      const origin = await commandAsync('git', ['-C', worktree, 'remote', 'get-url', 'origin']);
+      const repositoryDefault = origin.ok ? await this.defaultBranch(worktree) : null;
+      return { worktree, defaultBranch: sentBase(input) || repositoryDefault, repository_default: repositoryDefault, branch: input.branch || null };
     }
     const repo = input.project_dir || input.projectDir || input.repo;
     if (!repo) die('worktree or project_dir required');
@@ -1833,13 +1858,17 @@ class MachineService {
         await run('-C', destination, 'config', `branch.${branch}.remote`, 'origin');
         await run('-C', destination, 'config', `branch.${branch}.merge`, `refs/heads/${branch}`);
         await linkInstalledPackages(repo, destination);
-        return { worktree: destination, defaultBranch: await this.defaultBranch(repo), branch, created_branch: createdBranch };
+        const repositoryDefault = await this.defaultBranch(repo);
+        return { worktree: destination, defaultBranch: sentBase(input) || repositoryDefault, repository_default: repositoryDefault, branch, created_branch: createdBranch };
       }
+      const sent = sentBase(input);
+      const pinned = input.role === 'verifier' && input.comparison_report?.revision;
+      if (sent && !input.base && !(input.role === 'verifier' && (pinned || input.verify_ref))) await this.requireBase(repo, sent);
       const fetch = await commandAsync('git', ['-C', repo, 'fetch', 'origin']);
       if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
-      const defaultBranch = await this.defaultBranch(repo);
+      const repositoryDefault = await this.defaultBranch(repo);
+      const defaultBranch = sent || repositoryDefault;
       const base = input.base || `origin/${defaultBranch}`;
-      const pinned = input.role === 'verifier' && input.comparison_report?.revision;
       const args = input.role === 'verifier'
         ? ['-C', repo, 'worktree', 'add', '--detach', destination, pinned || input.verify_ref || base]
         // --no-track: a branch made from origin/main would otherwise track main, and a plain
@@ -1848,7 +1877,7 @@ class MachineService {
       const added = await commandAsync('git', args);
       if (!added.ok) die(added.stderr.trim() || 'git worktree add failed');
       await linkInstalledPackages(repo, destination);
-      return { worktree: destination, defaultBranch, branch, created_branch: input.role !== 'verifier' };
+      return { worktree: destination, defaultBranch, repository_default: repositoryDefault, branch, created_branch: input.role !== 'verifier' };
     });
     // A failed start never reaches startNamed's release, so it lets its branch name go here.
     return queued.catch((error) => { if (input.role === 'worker') this.startingBranches.delete(branch); throw error; });
@@ -1880,7 +1909,8 @@ class MachineService {
       await this.inRepoQueue(repo.path, async () => {
         const run = async (...args) => { const r = await commandAsync('git', ['-C', repo.path, ...args]); if (!r.ok) die(r.stderr.trim() || 'git command failed'); return r.stdout.trim(); };
         const exists = await fsp.stat(target).then(s => s.isDirectory(), error => { if (error.code === 'ENOENT') return false; throw error; });
-        let defaultBranch = await this.defaultBranch(repo.path);
+        const sent = sentBase(repo);
+        let repositoryDefault = await this.defaultBranch(repo.path);
         if (exists) {
           const top = await run('-C', target, 'rev-parse', '--show-toplevel');
           const common = await run('-C', target, 'rev-parse', '--git-common-dir');
@@ -1890,32 +1920,43 @@ class MachineService {
         } else {
           if (input.restart_attempt && input.required_native_protocol === 1)
             throw Object.assign(Error('native restart checkout missing'), { status: 409 });
+          const local = detached ? null : await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+          if (sent && local && !local.ok && input.role !== 'worker' && !input.base) await this.requireBase(repo.path, sent, repo.alias);
           // A planning snapshot names commits this clone already holds, so it needs no fetch.
           const fetch = drafting ? { ok: true } : await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
           if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
-          defaultBranch = await this.defaultBranch(repo.path);
+          repositoryDefault = await this.defaultBranch(repo.path);
           if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : pinned?.[repo.alias] || input.verify_ref || idOnly(thread));
           else {
-            const local = await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
             if (local.ok) await run('worktree', 'add', target, branch);
             else {
-              await run('worktree', 'add', '--no-track', '-b', branch, target, input.role === 'worker' ? (input.base || idOnly(thread)) : (input.base || `origin/${defaultBranch}`));
+              await run('worktree', 'add', '--no-track', '-b', branch, target, input.role === 'worker' ? (input.base || idOnly(thread)) : (input.base || `origin/${sent || repositoryDefault}`));
               transaction.branches.push({ path: repo.path, branch });
             }
           }
           transaction.made.push({ path: repo.path, worktree: target });
           await linkInstalledPackages(repo.path, target);
         }
-        transaction.repos[repo.alias] = { path: repo.path, worktree: target, branch: detached ? null : branch, default_branch: defaultBranch, origin_slug: repo.origin_slug };
+        transaction.repos[repo.alias] = { path: repo.path, worktree: target, branch: detached ? null : branch, default_branch: sent || repositoryDefault, repository_default: repositoryDefault, origin_slug: repo.origin_slug };
       });
     }
-    return { ...transaction, primary_worktree: transaction.repos[spec.primary].worktree, defaultBranch: transaction.repos[spec.primary].default_branch };
+    return { ...transaction, primary_worktree: transaction.repos[spec.primary].worktree, defaultBranch: transaction.repos[spec.primary].default_branch, repository_default: transaction.repos[spec.primary].repository_default };
   }
   async rollbackMulti(transaction) {
     if (!transaction) return;
     for (const member of transaction.made.reverse()) await this.inRepoQueue(member.path, async () => { await commandAsync('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]); });
     for (const ref of transaction.branches.reverse()) await this.inRepoQueue(ref.path, async () => { await commandAsync('git', ['-C', ref.path, 'branch', '-D', ref.branch]); });
     await fsp.rmdir(transaction.worktree).catch(() => {});
+  }
+  // Fetches a base by name and says why it cannot be used. Call from inside the repository's queue.
+  async baseProblem(repo, base, alias) {
+    const found = await branches.fetchBase(repo, base);
+    if (found.ok) return null;
+    return { code: found.code, message: found.code === 'base_missing' ? branches.missingMessage(base, alias) : `${alias ? `${alias}: ` : ''}${found.message}` };
+  }
+  async requireBase(repo, base, alias) {
+    const problem = await this.baseProblem(repo, base, alias);
+    if (problem) throw Object.assign(new Error(problem.message), { status: 422, code: problem.code, branch: base, ...(alias ? { alias } : {}) });
   }
   async inRepoQueue(repo, work) {
     const previous = this.repoQueues.get(repo) || Promise.resolve();
@@ -2504,9 +2545,14 @@ class MachineService {
         if (!stat?.isDirectory() || (input.worktree && path.resolve(input.worktree) !== prepared.worktree)) {
           throw Object.assign(new Error('saved comparison checkout is unavailable or changed'), { status: 409 });
         }
-        const { worktree, branch, default_branch: defaultBranch, repos, primary_worktree } = prepared;
-        created = { worktree, branch, defaultBranch, repos, primary_worktree };
+        const { worktree, branch, default_branch: defaultBranch, repository_default: repositoryDefault, repos, primary_worktree } = prepared;
+        created = { worktree, branch, defaultBranch, repository_default: repositoryDefault, repos, primary_worktree };
       } else created = await this.createWorktree(input, name);
+      // Later starts are sent each member's base, so the saved group carries it from the first.
+      if (created.repos && input.multi_repo && !input.project_lead && !input.project_lead_helper) {
+        input.multi_repo = { ...input.multi_repo, repos: input.multi_repo.repos.map(member => created.repos[member.alias]?.default_branch
+          ? { ...member, default_branch: created.repos[member.alias].default_branch } : member) };
+      }
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
@@ -2558,6 +2604,7 @@ class MachineService {
       ...(input.idle_start === true ? { idle_start: true } : {}),
       ...(planning.isPlanning(input) ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
       branch: input.assistant === true || input.project_lead === true || input.project_lead_helper === true || planning.isPlanning(input) ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true || input.project_lead_helper === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
+      ...(created.repository_default ? { repository_default: created.repository_default } : {}),
       ...(created.repos ? { repos: created.repos, primary_worktree: created.primary_worktree, multi_repo: input.multi_repo } : {}),
       ...(input.assistant === true ? { assistant: true } : {}),
       ...(input.project_lead === true ? { project_lead: true, project_dir: input.project_dir, ...(input.multi_repo ? { multi_repo: input.multi_repo } : {}) } : {}),
@@ -2960,7 +3007,8 @@ class MachineService {
       const promptPath = path.join(this.stateDir, 'prompts', `${name}.md`);
       const rolePrompt = await fsp.readFile(promptPath, 'utf8');
       if (session.repos) {
-        rebuildInput = { ...session, multi_repo: input.multi_repo || session.multi_repo };
+        const group = input.multi_repo || session.multi_repo;
+        rebuildInput = { ...session, multi_repo: { ...group, repos: group.repos.map(member => ({ ...member, default_branch: member.default_branch || session.repos[member.alias]?.default_branch })) } };
         const rebuilt = await this.createMultiWorktree(rebuildInput, name);
         session.repos = rebuilt.repos; session.primary_worktree = rebuilt.primary_worktree;
       }
@@ -7359,12 +7407,25 @@ class MachineService {
       const merging = run('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).ok;
       result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);
     }
-    if (operation === 'fetch') result = run('git', ['fetch', ...args]);
+    const base = session.repos ? session.repos[input.repo]?.default_branch : session.default_branch;
+    const failedBase = async (output) => {
+      const common = await commandAsync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir']);
+      if (!common.ok) die(common.stderr.trim() || 'repository cannot be determined');
+      const problem = await this.inRepoQueue(path.dirname(common.stdout.trim()), () => this.baseProblem(cwd, base, session.repos ? input.repo : undefined));
+      return problem && { ok: false, status: 1, stdout: output?.stdout || '', stderr: `${output?.stderr || ''}${problem.message}\n` };
+    };
+    if (operation === 'fetch') {
+      result = run('git', ['fetch', ...args]);
+      if (!args.length && base && result.ok) result = await failedBase(result) || result;
+    }
     if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
     if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
     if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
     if (operation === 'push') result = run('git', ['push', ...args]);
-    if (operation === 'pr') result = run('gh', ['pr', 'create', ...args]);
+    if (operation === 'pr') {
+      const argv = base ? prBaseArgs(args, base) : args;
+      result = (base && await failedBase()) || run('gh', ['pr', 'create', ...argv]);
+    }
     if (result.ok && operation === 'commit' && session.role === 'sub-lead'
         && cwd === path.resolve(session.primary_worktree || session.worktree)) {
       await this.publishCommittedProgress(session, cwd, input.paths, result);
@@ -8428,8 +8489,7 @@ class MachineService {
         await this.authorize(request, 'hub');
         const input = await bodyOf(request);
         if (typeof input.project !== 'string' || !path.isAbsolute(input.project)) die('invalid project');
-        const branches = require('./lib/branches');
-        return send(response, 200, url.pathname === '/v1/branches' ? await branches.list(input.project) : await this.inRepoQueue(input.project, () => branches.create(input.project, input)));
+        return send(response, 200, url.pathname === '/v1/branches' ? await branches.list(input.project) : await this.inRepoQueue(path.resolve(input.project), () => branches.create(input.project, input)));
       }
       if (request.method === 'POST' && url.pathname === '/v1/thread-round') { await this.authorize(request, 'hub'); return send(response, 200, await require('./lib/thread-round').startRound(this, await bodyOf(request), { command, commandAsync })); }
       if (request.method === 'POST' && url.pathname === '/v1/thread-branch') { const arrived = Date.now(); await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await require('./lib/branch-rename').renameThreadBranch(this, input, { command, commandAsync, limitMs: this.branchRenameLimitMs - (Date.now() - arrived) })); }
@@ -9016,6 +9076,7 @@ class MachineService {
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
           ...(['typing_paused', 'typing_draft', 'native_role_pending'].includes(error.code) ? { code: error.code } : {}),
+          ...(['base_missing', 'unreachable'].includes(error.code) ? { code: error.code, branch: error.branch, ...(error.alias ? { alias: error.alias } : {}) } : {}),
           error: error.message || String(error),
         });
       }
