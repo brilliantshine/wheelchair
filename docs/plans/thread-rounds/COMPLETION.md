@@ -15,7 +15,7 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 |-----------|--------|----------------------------|--------------|
 | S1 state and boundary | this run | `viewer/app/rounds.js:3-96` | `viewer/test/app-rounds.test.js` |
 | S2 Done, merged, status, lists, agents | this run | `viewer/app/cards.js:138`, `viewer/app/completion-merges.js:15-25`, `viewer/app/status.js:10-75`, `viewer/app/views.js:57-61` | S1, S2, S8 command |
-| S2 approvals, planning, succession, delegation, follow | this run | `viewer/app/planning.js:35-200`, `viewer/app/succession.js:150-382`, `viewer/app/project-delegation.js:93` | S2 approvals command |
+| S2 approvals, planning, succession, delegation, follow | this run | `viewer/app/planning.js:35-198`, `viewer/app/succession.js:150-382`, `viewer/app/project-delegation.js:93` | S2 approvals command |
 | S2 Handoff | this run | `viewer/app/handoff.js:314-374` | S7, S9 command |
 | S2 Check from a finished round | this run | `viewer/app/follow-through-consent.js`, `viewer/app/chat.js` | `app-follow-through-consent.test.js`, `app-round-start.test.js` |
 | S2 Auto-merge | this run | `viewer/app/auto-merge.js:11-41` | `app-auto-merge.test.js` |
@@ -23,7 +23,7 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 | S3 allowed and refused | this run | `viewer/app/round-start.js:31-124` | `app-round-start.test.js` |
 | S3 order, finishing save, outcomes, replay | this run | `viewer/app/round-start.js:106-258`, `viewer/app/routes.js:1177`, `viewer/app/wc.js:424` | `app-round-start.test.js`, C1 |
 | S3 fences while pending | this run | `viewer/app/sessions.js:1042`, `viewer/app/threads.js:801,1174,1199`, `viewer/app/cards.js:311`, `viewer/app/handoff.js:362`, `viewer/app/archive-confirmed.js:348`, `machine/service.js:2322,2446,7315,7334` | `app-round-start.test.js`, `app-archive-confirmed.test.js`, `machine/test/char-service-branches.test.js` |
-| S3 machine move, journal, recovery | this run | `machine/lib/thread-round.js`, `machine/service.js:8426`, `machine/lib/thread-branch.js` | `machine/test/thread-round.test.js`, `machine/test/thread-branch.test.js` |
+| S3 machine move, journal, recovery | this run | `machine/lib/thread-round.js`, `machine/service.js:8427`, `machine/lib/thread-branch.js` | `machine/test/thread-round.test.js`, `machine/test/thread-branch.test.js` |
 | S4 plan assignment and running leads | this run | `machine/lib/native/documents.js:88-104`, `machine/lib/native/tools.js:178,296`, `machine/lib/native/lead.js:486`, `viewer/app/round-start.js:72-77` | `machine/test/native-runner.test.js`, C2 |
 | S5 consent action and scope | this run | `viewer/app/follow-through-consent.js:87,495` | `app-follow-through-consent.test.js` |
 | S5 Keep going here | this run | `viewer/app/round-start.js:408-425`, `viewer/pages/thread.js:5765` | `app-round-start.test.js`, `app-merged.spec.js` |
@@ -518,6 +518,31 @@ app-round-start ... wc-cli                         exit 0  # pass 215  # fail 0
 thread-round, thread-branch, native-runner         exit 0  # pass 137  # fail 0
 app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
 protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
+app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
+browser: the same five specs                       exit 0  283 passed, 5 skipped (3.2m)
+```
+
+### Remediation 15
+
+Attempt 15 checked `b17772085`: both verifiers reported FAIL, with two gaps after merging. The list and the causes are in `REMEDIATION-15.md`; each fix commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `earlier-plan-remote` | Fixed; "round 2 on another machine approves its own plan beside a restored round 1 plan (S2, S4)" posts the approval through the hub to a real machine service |
+| `one-pr-wording` | Fixed |
+
+With the machine's old answer put back, the new test fails. The plan discovery, remote plan and branch name tests (139) and the machine's plan file tests (5) also pass.
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          exit 0  # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          exit 0  # pass 218  # fail 0
+app-round-start ... wc-cli                         exit 0  # pass 215  # fail 0
+thread-round, thread-branch, native-runner         exit 0  # pass 137  # fail 0
+app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         exit 0  # pass 117  # fail 0
 app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
 app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
 browser: the same five specs                       exit 0  283 passed, 5 skipped (3.2m)
