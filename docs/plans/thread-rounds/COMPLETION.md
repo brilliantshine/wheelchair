@@ -13,7 +13,7 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 state and boundary | this run | `viewer/app/rounds.js:3-88` | `viewer/test/app-rounds.test.js` |
+| S1 state and boundary | this run | `viewer/app/rounds.js:3-90` | `viewer/test/app-rounds.test.js` |
 | S2 Done, merged, status, lists, agents | this run | `viewer/app/cards.js:138`, `viewer/app/completion-merges.js:15-25`, `viewer/app/status.js:10-75`, `viewer/app/views.js:56-60` | S1, S2, S8 command |
 | S2 approvals, planning, succession, delegation, follow | this run | `viewer/app/planning.js:35-200`, `viewer/app/succession.js:150-382`, `viewer/app/project-delegation.js:93` | S2 approvals command |
 | S2 Handoff | this run | `viewer/app/handoff.js:314-374` | S7, S9 command |
@@ -471,3 +471,29 @@ browser: the same five specs                       exit 0  283 passed, 5 skipped
 ```
 
 The browser line is from a second run: in the first, one test in `app-files.spec.js` still expected the old download link (282 passed, 1 failed). Only that test changed between them.
+
+### Remediation 13
+
+Attempt 13 checked `803a1f298`: both verifiers reported FAIL, with three gaps after merging. The list and the causes are in `REMEDIATION-13.md`; each fix commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `doc-link-round` | Fixed; "every kind of question about a document names its own round's plan (S7)" |
+| `round-lookup-twice` | Fixed; the round and follow-through tests cover both shared lookups |
+| `round-decision-parent` | Fixed; "a thread started from an earlier round's Done or Check builds on that round (S8)" now also opens one under the choice that began round 2 |
+
+With the old code put back, the tests of the first and third gaps fail.
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          exit 0  # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          exit 0  # pass 218  # fail 0
+app-round-start ... wc-cli                         exit 0  # pass 215  # fail 0
+thread-round, thread-branch, native-runner         exit 0  # pass 137  # fail 0
+app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
+app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
+browser: the same five specs                       exit 0  283 passed, 5 skipped (3.2m)
+```
