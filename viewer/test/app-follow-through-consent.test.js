@@ -878,6 +878,11 @@ test('R16 locked Deferred handoff discovers committed plan cold and cached over 
       const done = await f.post(lead, { kind: 'done', title: 'Done', can_do: [], left_as_is: [], pr_url: PR, head: OLD, verification: 'quick' });
       assert.equal(done.status, 202, JSON.stringify(done.body));
       const value = { kind: 'stub', title: 'Harden', summary: `Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/${f.id} Harden total`, depends_on_parent: true };
+      // This Done saved the list, so it stays here. A Done from before lists were saved still hands it off.
+      assert.equal((await f.post(lead, value)).status, 422);
+      const older = structuredClone(await f.read());
+      const list = older.cards.find(c => c.kind === 'deferred');
+      assert.equal(list.saved, 'open'); delete list.saved; await f.hub.save(older);
       assert.equal((await f.post(lead, { ...value, summary: value.summary.replace('Harden total', 'other') })).status, 422);
       assert.equal((await f.post(lead, value)).status, 202);
       if (!cached) assert.equal((await f.read()).slug, undefined);
