@@ -14,6 +14,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | File | Role |
 |---|---|
 | `server.js` | The whole server, with no runtime dependencies: routes, token and remember-cookie auth, graph validation, the layout pass, the app-hub glue, the agent-write contract, the lock and registry kept under the cache root. Its header comment is the route and error-code list |
+| `app/branch-name.js` | Decides and settles a new thread’s branch name and keeps its naming state private. |
 | `app/tool-cli.js` | Agent CLI commands to create, list, check and run folder tools. |
 | `app/multi-repo.js` | Shared multi-repo identities, validation and primary-repo helpers. |
 | `app/state.js` | Hub-state paths, atomic JSON writes, per-file transaction queues, thread persistence written as compact one-line JSON, and session-brief compaction (`compactThread`, `sweepSessionBriefs`, `readSessionBrief`, `deleteThread`). `readSentBody(id, entry)` loads an offloaded `sent` body; ended sessions' full steps and turns go to the `threads/<id>.sessions.jsonl` sidecar, read with `readSessionHistory(id)`. `allThreads()` and `threadSnapshot(id)` serve shared, deep-frozen records from a bounded, stat-checked cache; `pollingThreads()` and `pollingThread(id)` serve compact identity-checked projections, and `withListUpdate()` bounds list-triggered authoritative updates. Code that mutates or saves reads with `thread(id)` (or clones the one record). |
