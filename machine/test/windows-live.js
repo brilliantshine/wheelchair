@@ -15,7 +15,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const id = crypto.randomBytes(6).toString('hex');
 const unit = `wc-win-live-${id}`;
 const token = `live-${id}`, secret = `secret-${id}`, thread = `winlive${id}`;
-let dir, copy, copyWindows, child, env, repo, version;
+let dir, copy, copyWindows, child, env, repo, version, deadline;
 const names = ['classic', 'slow-startup', 'shared', 'restart', 'clean-quit', 'dirty-quit', 'cancel', 'worker-merge'];
 const selected = process.env.WHEELCHAIR_UNITY_ONLY ? process.env.WHEELCHAIR_UNITY_ONLY.split(',') : ['classic'];
 const timeoutMs = Number(process.env.WHEELCHAIR_LIVE_TIMEOUT_MS || 540000);
@@ -58,7 +58,7 @@ public static class LiveWindows {
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 }
 '@
-function Windows { $list=[Collections.Generic.List[object]]::new(); [LiveWindows]::EnumWindows({ param($h,$l) $owner=0; [void][LiveWindows]::GetWindowThreadProcessId($h,[ref]$owner); if ($owner -eq $a.pid -and [LiveWindows]::IsWindowVisible($h)) { $c=[Text.StringBuilder]::new(256); $t=[Text.StringBuilder]::new(1024); [void][LiveWindows]::GetClassName($h,$c,$c.Capacity); [void][LiveWindows]::GetWindowText($h,$t,$t.Capacity); $list.Add([pscustomobject]@{handle=$h.ToInt64().ToString(); class=$c.ToString(); title=$t.ToString(); enabled=[LiveWindows]::IsWindowEnabled($h)}) }; return $true },[IntPtr]::Zero) | Out-Null; return ,$list.ToArray() }
+function Windows { $list=[Collections.Generic.List[object]]::new(); [LiveWindows]::EnumWindows({ param($h,$l) [uint32]$owner=0; [void][LiveWindows]::GetWindowThreadProcessId($h,[ref]$owner); if ($owner -eq $a.pid -and [LiveWindows]::IsWindowVisible($h)) { $c=[Text.StringBuilder]::new(256); $t=[Text.StringBuilder]::new(1024); [void][LiveWindows]::GetClassName($h,$c,$c.Capacity); [void][LiveWindows]::GetWindowText($h,$t,$t.Capacity); $list.Add([pscustomobject]@{handle=$h.ToInt64().ToString(); class=$c.ToString(); title=$t.ToString(); enabled=[LiveWindows]::IsWindowEnabled($h)}) }; return $true },[IntPtr]::Zero) | Out-Null; return ,$list.ToArray() }
 $before=@(Windows)
 if ($a.cancel) { foreach ($w in $before) { if ($w.class -eq '#32770' -and $w.handle -ne $p.MainWindowHandle.ToInt64().ToString()) { [void][LiveWindows]::SendMessage([IntPtr]::new([long]$w.handle),0x111,[IntPtr]::new(2),[IntPtr]::Zero) } } }
 $after=@(Windows)
@@ -102,7 +102,8 @@ async function api(route, body) {
 async function client(kind, args, timeout = 660000) {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [wc, kind, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '', err = ''; const timer = setTimeout(() => p.kill('SIGKILL'), timeout);
+    const limit = deadline ? Math.min(timeout, Math.max(1, deadline - Date.now())) : timeout;
+    let out = '', err = ''; const timer = setTimeout(() => p.kill('SIGKILL'), limit);
     p.stdout.on('data', b => { out += b; }); p.stderr.on('data', b => { err += b; });
     p.on('error', reject); p.on('close', status => {
       clearTimeout(timer);
@@ -232,6 +233,7 @@ async function waitExit(app, timeout = 1200000) {
   expect(item.exit_code === 0, `app ${app} exits 0`, item);
 }
 async function cleanup() {
+  deadline = null;
   let safeToRemove = true, found;
   if (copyWindows) {
     try {
@@ -241,7 +243,7 @@ async function cleanup() {
         if (windows.windows.some(w => w.class === '#32770')) {
           await prompt(found.editor, true);
           const saved = await drive('save', '', 5000);
-          if (!saved) console.error('cleanup: driver did not answer save');
+          if (!saved) throw new Error('cleanup: driver did not answer save after cancelling prompt');
         }
         await win('editor', '--close');
         const deadline = Date.now() + 90000;
@@ -344,6 +346,7 @@ async function main() {
 }
 (async () => {
   const unknown = selected.filter(name => name !== 'all' && !names.includes(name));
+  if (selected.includes('all') && selected.length !== 1) unknown.push('all must stand alone');
   if (unknown.length) { console.error(`Unknown scenario: ${unknown.join(', ')}. Choose: ${names.join(', ')}, all`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(2); }
   if (selected.length > 1 || selected[0] === 'all') {
     const list = selected[0] === 'all' ? names : selected;
@@ -358,6 +361,7 @@ async function main() {
   if (!process.env.WHEELCHAIR_UNITY) { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   if (!['classic', 'slow-startup', 'clean-quit'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   let code = 1;
+  deadline = Date.now() + timeoutMs;
   try { code = await main(); if (code === 0) console.log(`ok - ${selected[0]}`); } catch (e) { console.error(`not ok - ${selected[0]}: ${e.stack || e}`); }
   try { await cleanup(); } catch (e) { console.error(`not ok - cleanup: ${e.stack || e}`); code = 1; }
   process.exit(code);

@@ -26,6 +26,7 @@ internal static class WheelchairLiveDriver
         if (command == null || String.IsNullOrEmpty(command.id) || command.id == SessionState.GetString(LastId, "")) return;
         // IDs are generated as hexadecimal strings by the harness and are used as file names.
         foreach (char c in command.id) if (!Uri.IsHexDigit(c)) return;
+        SessionState.SetString(LastId, command.id);
         var answer = new Answer();
         try
         {
@@ -58,6 +59,5 @@ internal static class WheelchairLiveDriver
         File.WriteAllText(temporary, JsonUtility.ToJson(answer));
         if (File.Exists(output)) File.Delete(output);
         File.Move(temporary, output);
-        SessionState.SetString(LastId, command.id);
     }
 }
