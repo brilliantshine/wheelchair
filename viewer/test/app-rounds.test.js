@@ -16,6 +16,8 @@ test('round boundaries follow card position and session creation', () => {
   t.imported.round = 1;
   assert.equal(rounds.forCard(t, t.cards[0]), 1);
   assert.equal(rounds.forCard(t, t.cards.at(-1)), 2);
+  assert.equal(rounds.forCard(t, { ...t.cards[0] }), 1, 'a copy counts as its card');
+  assert.equal(rounds.forCard(t, { id: 'elsewhere' }), null);
   assert.equal(rounds.cardsOf(t, 1).length, t.cards.length - 2);
   assert.equal(rounds.at(t, '1900-01-01').n, 1);
   assert.equal(rounds.at(t, Date.parse(t.round.started_at)).n, 2);
