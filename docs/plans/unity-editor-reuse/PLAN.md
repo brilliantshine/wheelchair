@@ -160,10 +160,11 @@ None. Nothing in the Spec exists at the approved commit.
 | T2 | tricky: Editor command, per-copy launch guard, starter handoff and session lifetime | machine/lib/win.js, win-args.js, viewer/app/wc.js, win-args, win-service, win, wc-win tests | standard | | win-args, win-service, win, wc-win tests | pending |
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard | | win-service, archive, planning and cleanup tests | pending |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard | | win-service, service and native integration tests | pending |
-| T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-2 | win-launch tests | in_progress |
+| T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | in_progress |
 | T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard | | windows-live.sh run by the sub-lead | pending |
 
 ## Log
 
 - 2026-12-24 — Decomposed: T1 and T5 run together, then T2, T3, T4 and T6 in sequence because they share win.js and service.js.
 - 2026-12-24 — Check Once Built owner: sub-lead, on the integrated build with T6's live script, a disposable project and an isolated service.
+- 2026-12-24 — T5 attempt 1 (e2433926b) sent back, same tier, corrected brief: conflicting sandboxed batch rule, batch command lost, missing prepare results, choices not reported. Tests passed (3 and 8).
