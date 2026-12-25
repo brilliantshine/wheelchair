@@ -1,6 +1,6 @@
 ---
 slug: starting-branch
-status: approved   # planning | ready-for-review | approved | implementing | verifying | done
+status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-25
 ---
 
@@ -546,5 +546,17 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky: Machine foundations: list, create and fetch branches; cut checkouts from the chosen base and report it; `--base` on pull requests (S1, S3, S4, S5, S6 machine half) | `machine/lib/branches.js`, `machine/service.js`, `machine/lib/multi-repo.js`, `machine/API.md`, `machine/AGENTS.md`, `machine/test/{char-service-branches,multi-repo-workspace,planning-sub-lead,service-live-restart,projects-setup}.test.js` | Standard | | Spec Validation rows for its items | pending |
+| T2 | tricky: Hub foundations: resolve and save each thread's base, project setting, branch routes, failed start and retry (S1, S2, S3, S4, S5 hub half) | `viewer/app/{threads,sessions,settings,routes,multi-repo,rounds,packages,follow-up-children,live-restart}.js`, `viewer/app/API.md` and their existing tests | Standard | | Spec Validation rows for its items | pending |
+| T3 | Base in assistant and project-lead commands, handoff files, session list and restart context (S1, S6) | `viewer/app/{assistant-actions,project-lead-actions,handoff,handoff-import,handoff-ops}.js`, the session-list and restart-context functions, and their tests | Standard | | Spec Validation rows for its items | pending |
+| T4 | New rounds start from the thread's base or a named one (S1, S5 rounds, C4) | `machine/lib/thread-round.js`, `machine/lib/native/tools.js`, `viewer/app/{round-start,follow-through-consent}.js`, `viewer/app/wc.js`, round card pages text, and their tests | Standard | | Spec Validation rows for its items | pending |
+| T5 | tricky: Git half of switching a running thread (S7) | `machine/lib/base-switch.js`, its route and pending checks in `machine/service.js`, `machine/test/base-switch.test.js` | Standard | | Spec Validation rows for its items | pending |
+| T6 | Branch picker and create form on New thread and Projects (S3, S4, S9) | `viewer/pages/{branch-picker,new,projects}.js`, their css and html, `viewer/test/{app-new-thread,app-repo-law}.spec.js` | Standard | | Spec Validation rows for its items | pending |
+| T7 | tricky: Hub half of switching: command, pending switch, pull request base, refusals, Archive (S7, C2, C3) | `viewer/app/base-switch.js`, the callers named in S7, `viewer/app/wc.js`, a hub test file | Standard | | Spec Validation rows for its items | pending |
+| T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard | | Spec Validation rows for its items | pending |
+| T9 | Failed-start picker, saved idea edit form and thread header (S5, S9, C1) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/test/app-thread-header-menu.spec.js`, the stub form's page and spec | Standard | | Spec Validation rows for its items | pending |
+| T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard | | Spec Validation rows for its items | pending |
 
 ## Log
+
+- 2026-12-25 — Build started by the sub-lead from 04924de49. Order: T1, T2 and T8 together; then T3, T4, T5 and T6; then T7 and T9; then T10. C1 goes to T9, C2 and C3 to T7, C4 to T4.
