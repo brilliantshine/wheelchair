@@ -561,6 +561,7 @@ class MachineService {
   }
 
   constructor(options) {
+    this.branchRenameLimitMs = options.branchRenameLimitMs ?? 6000;
     this.installWaitLimitMs = options.installWaitLimitMs ?? INSTALL_WAIT_LIMIT_MS;
     this.root = options.root || ROOT;
     this.updateOpInFlight = false;
@@ -8357,6 +8358,7 @@ class MachineService {
         if (input?.multi_repo || String(input?.project || '').startsWith('multi:') || Object.values(this.sessions).some(s => s.thread_id === input?.thread_id && s.repos)) throw Object.assign(new Error('Try is not supported for multi-repo threads yet'), { status: 422 });
         return send(response, 200, await this.tryService.handle(input));
       }
+      if (request.method === 'POST' && url.pathname === '/v1/thread-branch') { const arrived = Date.now(); await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await require('./lib/branch-rename').renameThreadBranch(this, input, { command, commandAsync, limitMs: this.branchRenameLimitMs - (Date.now() - arrived) })); }
       if (request.method === 'POST' && url.pathname === '/v1/handoff') {
         await this.authorize(request, 'hub');
         let input;
