@@ -451,3 +451,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T18, comparison-media.js: from round 2 on, a comparison may only use a mockup of the current plan.
 - 2026-12-25 — Choice: T18, comparison-*.js: an earlier round's helpers cannot publish, recover or replace comparison evidence once a new round has started. (Its report said "none" for choices; I listed 2.)
 - 2026-12-25: T12 also covers a round 1 mockup question left open when round 2 starts: a press, a typed answer and agree-mockups are each refused.
+- 2026-12-25: Two undelivered lead messages to worker-7 leave work for the sub-lead once T14 and T20 merge: `service.gitBusy(threadId)`, called by thread-round.js without a fallback; and the assignment file found by the project in the round request, refused if the lead's record names another project, with tests for older leads that record none.
