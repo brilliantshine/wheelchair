@@ -579,3 +579,61 @@ test('worker removal waits for the editor and retries after exit', async () => {
     assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
   } finally { await e.close(); }
 });
+
+test('legacy archive reports a save prompt and archives the final Windows save on retry', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'legacy-archive-worker');
+    git(dir, 'worktree', 'add', '-b', 'legacy-archive-worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    let first;
+    for (let i = 0; i < 5; i++) {
+      first = await e.instance.archive(session.thread_id);
+      await Promise.all([...e.instance.win.stopTasks.values()].map(item => item.task));
+      if (!first.pending) break;
+    }
+    assert.equal(first.pending, undefined, JSON.stringify(first));
+    assert.match(first.kept.find(item => item.worktree === checkout)?.reason || '', /save prompt/);
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    write(path.join(ctx.copy.linux, 'legacy-saved.txt'), 'saved\n');
+    write(unityFile, JSON.stringify({ processes: [] }));
+    const next = await e.instance.archive(session.thread_id);
+    assert.ok(next.removed.includes(checkout), JSON.stringify(next));
+    assert.equal(fs.existsSync(ctx.copy.linux), false);
+    assert.equal(git(dir, 'show', 'legacy-archive-worker:legacy-saved.txt'), 'saved');
+  } finally { await e.close(); }
+});
+
+test('confirmed archive reports a Unity save prompt and includes the final save on retry', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'confirmed-archive-worker');
+    git(dir, 'worktree', 'add', '-b', 'confirmed-archive-worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    const confirm = step => api(e, '/v1/archive-confirmed', { thread_id: session.thread_id, operation_id: 'op-1', incarnation: 'inc-1', step }, 'correct-secret', true);
+    let stopped;
+    for (let i = 0; i < 5; i++) {
+      stopped = await confirm('stop');
+      await Promise.all([...e.instance.win.stopTasks.values()].map(item => item.task));
+      if (stopped.body.stopped) break;
+    }
+    assert.equal(stopped.body.stopped, true, JSON.stringify(stopped));
+    const kept = await confirm('preserve');
+    assert.ok(kept.body.attention.some(item => item.code === 'unity_open' && /save prompt/.test(item.message)), JSON.stringify(kept.body));
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    write(path.join(ctx.copy.linux, 'confirmed-saved.txt'), 'saved\n');
+    write(unityFile, JSON.stringify({ processes: [] }));
+    const done = await confirm('preserve');
+    assert.equal(done.body.complete, true, JSON.stringify(done.body));
+    assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
+    assert.equal(git(dir, 'show', 'confirmed-archive-worker:confirmed-saved.txt'), 'saved');
+  } finally { await e.close(); }
+});
