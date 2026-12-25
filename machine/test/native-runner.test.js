@@ -3919,3 +3919,18 @@ test('released plan permits a new round document', async () => {
     }
   }
 });
+
+test('thread document scope follows the lead, not helpers or fixed plans', async t => {
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }));
+  const args = { file: 'docs/plans/two/IDEA.md', base: '1'.repeat(40), content: 'idea', message: 'Add idea' };
+  for (const [role, thread, accepted] of [['lead', true, true], ['lead', false, false], ['mapper', true, false]]) {
+    const journal = new Journal(makeTempSync('document-thread-'), identity);
+    t.after(() => journal.close());
+    const run = require('../lib/native/tools').create({ agentTools: role + '-docs', role, documentPlan: 'one', documentThread: thread, env: {
+      WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'test',
+    } }, journal, new AbortController().signal);
+    if (accepted) await run('turn', 'one', 'wheelchair_document', args);
+    else await assert.rejects(run('turn', 'one', 'wheelchair_document', args));
+  }
+  assert.equal(fetch.mock.calls.length, 1);
+});

@@ -444,6 +444,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   }
   if (session.native_plan) {
     config.documentPlan = session.native_plan;
+    if (session.role === 'lead' && service.options.nativePilotDocuments === '@thread') config.documentThread = true;
     config.documentBinding = require('./documents').binding(session);
     if (session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
   }
