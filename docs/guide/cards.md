@@ -24,7 +24,7 @@ Source: `protocol/app/cards-lead.md:87`, `protocol/app/cards-lead.md:88`, `proto
 
 When the latest open decision card is out of view, tap **Jump to decision** above the message box to return to it.
 
-Source: `viewer/pages/thread.js:7131-7142`, `viewer/pages/thread.js:326`
+Source: `viewer/pages/thread.js:7134-7145`, `viewer/pages/thread.js:326`
 
 ### What does an approval card do?
 
