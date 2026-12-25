@@ -22,8 +22,10 @@ function decide(thread, title) {
   return Boolean(wanted);
 }
 
+function waiting(thread) { return Boolean(thread.branch_wanted); }
+
 async function settleLocked(hub, thread, timeout = 10000) {
-  if (!thread.branch_wanted) return;
+  if (!waiting(thread)) return;
   const succession = require('./succession.js');
   if (succession.pending(thread) || succession.needsReconcile(thread) || succession.gatedPending(thread) || require('./live-restart.js').isPending(thread)) return;
   thread.branch_unsure = true;
@@ -73,4 +75,4 @@ function publicThread(thread) {
   return visible;
 }
 
-module.exports = { savedBranch, branchField, markFresh, decide, settleLocked, settle, requireSettled, clearForExport, publicThread };
+module.exports = { savedBranch, branchField, markFresh, decide, waiting, settleLocked, settle, requireSettled, clearForExport, publicThread };
