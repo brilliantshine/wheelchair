@@ -6,6 +6,8 @@
      labelledby: 'label-id',  // ids naming the field, space separated
      value: null,             // the picked branch; null is the default choice
      useSetting: true,        // false where the value is itself the project setting (Projects)
+     fallback: undefined,     // given: the default choice stands for this branch, not the project
+                              // setting; null is the repository default (the saved idea form)
      onChange(value) {},      // the user picked or created a branch
      onLoad(data) {},         // optional: each read of the list; the GET /branches answer, or null
    });
@@ -46,10 +48,11 @@
   function create(container, options = {}) {
     const id = `branch-picker-${++serial}`;
     const useSetting = options.useSetting !== false;
+    const fixed = options.fallback !== undefined;
     let value = options.value || null;
     let machine = '', project = '';
     let data = null;          // the last GET /branches answer; null while unknown
-    let setting = null;       // the project setting
+    let setting = fixed ? options.fallback : null; // what the default choice names before the repository
     let shown = [];
     let active = 0;
     let creating = false;
@@ -320,11 +323,11 @@
         answer = await request('/branches?' + new URLSearchParams({ machine, project }));
         if (!Array.isArray(answer.branches)) answer = null;
       } catch (_) { /* Said below, with Try again. */ }
-      if (!answer && useSetting) saved = await readSetting();
+      if (!answer && useSetting && !fixed) saved = await readSetting();
       if (seq !== listSeq) return;
       const held = document.activeElement === retry;
       data = answer;
-      setting = answer ? answer.setting || null : saved;
+      setting = fixed ? options.fallback : answer ? answer.setting || null : saved;
       retry.setAttribute('aria-disabled', 'false');
       offline.hidden = Boolean(answer);
       offlineText.textContent = answer ? '' : 'Other branches couldn\u2019t be loaded. The branch will be checked when you start.';
@@ -338,7 +341,7 @@
       machine = nextMachine;
       project = nextProject;
       data = null;
-      setting = null;
+      setting = fixed ? options.fallback : null;
       close(false);
       offline.hidden = true;
       render();
