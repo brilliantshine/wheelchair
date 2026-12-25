@@ -214,20 +214,22 @@
   const roundOf = n => Number.isInteger(n.round) && n.round >= 1 ? n.round : null;
   const memberRounds = members => [...new Set(members.map(roundOf).filter(r => r !== null))].sort((a, b) => a - b);
   function square(found, cls = '') { const q = el('span', `agents-sq ${cls}`.trim()); q.dataset.tone = tone(found); paint(q); return q; }
-  function squares(lead, rounds, size) {
-    const entries = lead.rounds?.review || {}; const row = el('span', 'agents-squares'); row.setAttribute('role', 'img');
+  // Passes start again in each round of work; a helper of a finished one says which.
+  const reviewsFor = (lead, members) => { const n = members[members.length - 1].work_round; return (n ? lead.rounds?.earlier?.[String(n)] : lead.rounds?.review) || {}; };
+  function squares(entries, rounds) {
+    const row = el('span', 'agents-squares'); row.setAttribute('role', 'img');
     const counted = rounds.map(r => entries[String(r)]?.found).filter(f => Number.isInteger(f));
     row.setAttribute('aria-label', counted.length >= 2 ? `${rounds.length} rounds; objections went from ${counted[0]} to ${counted[counted.length - 1]}` : `${rounds.length} rounds`);
     for (const r of rounds) row.append(square(entries[String(r)]?.found));
     return row;
   }
   function deckTitle(lead, members) {
-    const newest = members[members.length - 1];
-    if (newest.role === 'reviewer') { const rounds = memberRounds(members); if (rounds.length) { const clean = lead.rounds?.review?.[String(rounds[rounds.length - 1])]?.clean === true; return `Plan review · ${plural(rounds.length, 'round', 'rounds')}${clean ? ', last round clean' : ''}`; } }
-    return newest.display_title || newest.role || 'Agent';
+    const newest = members[members.length - 1], past = newest.work_round ? `Round ${newest.work_round} · ` : '';
+    if (newest.role === 'reviewer') { const rounds = memberRounds(members); if (rounds.length) { const clean = reviewsFor(lead, members)[String(rounds[rounds.length - 1])]?.clean === true; return `${past}Plan review · ${plural(rounds.length, 'round', 'rounds')}${clean ? ', last round clean' : ''}`; } }
+    return past + (newest.display_title || newest.role || 'Agent');
   }
   function roundText(lead, r, members) {
-    const entry = lead.rounds?.review?.[String(r)]; if (!entry) return 'not counted';
+    const entry = reviewsFor(lead, members)[String(r)]; if (!entry) return 'not counted';
     const found = Number(entry.found) || 0; let text;
     if (found === 0) text = 'no objections';
     else { const total = members.reduce((t, m) => t + (m.report?.findings || 0), 0), first = members.map(m => m.report?.first).find(Boolean); text = found === 1 && total === 1 && first ? `1 objection: ${first}` : plural(found, 'objection', 'objections'); }
@@ -329,7 +331,7 @@
     }
     // Keep internal siblings with their original parent, even under a stack of finished sessions.
     function arrange(list) {
-      const groupKey = n => isInternal(n) ? internalParents.get(n) : showFinished && n.state === 'finished' && n.name && n.kind !== 'aside' ? n.role : null;
+      const groupKey = n => isInternal(n) ? internalParents.get(n) : showFinished && n.state === 'finished' && n.name && n.kind !== 'aside' ? (n.work_round || '') + ':' + n.role : null;
       const groups = new Map();
       for (const n of list) {
         const key = groupKey(n);
@@ -369,7 +371,7 @@
       const card = button('', openDeck, `agents-box agents-deck state-finished${members.some(m => m.name === selected?.name) ? ' selected' : ''}`);
       card.dataset.session = newest.name; card.dataset.members = members.map(m => m.name).join(' '); card.setAttribute('aria-expanded', 'false'); if (members.some(m => pathNames.has(m.name))) card.classList.add('question-path');
       const head = el('div', 'agents-deck-head'); const full = deckTitle(lead, members), title = el('strong', 'agents-box-title', full); title.title = full; card.setAttribute('aria-label', `${newest.role || 'agent'} ×${members.length}: ${full}`); head.append(el('div', 'agents-role', newest.role || 'agent'), el('span', 'agents-deck-count', `×${members.length}`)); card.append(head, title);
-      if (newest.role === 'reviewer') { const rounds = memberRounds(members); if (rounds.length) card.append(squares(lead, rounds)); }
+      if (newest.role === 'reviewer') { const rounds = memberRounds(members); if (rounds.length) card.append(squares(reviewsFor(lead, members), rounds)); }
       const latest = members.map(finishedAt).filter(t => Number.isFinite(Date.parse(t))).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
       const st = el('div', 'agents-status'); st.append(el('span', 'agents-dot'), document.createTextNode(latest ? `Finished ${clock(latest)}` : 'Finished')); card.append(st);
       deckNow.push({ members, card }); return card;
@@ -510,12 +512,12 @@
       const newestFirst = list => [...list].reverse(), CUT = 5;
       const head = el('div', 'agents-pop-head'); const x = button('✕', () => { pop = null; redrawPop(); }, 'agents-pop-close'); x.setAttribute('aria-label', 'Close');
       if (rounds.length) {
-        box.setAttribute('aria-label', `${members.length} reviewers by round`); head.append(el('strong', '', `Plan review · ${plural(members.length, 'reviewer', 'reviewers')}`), x);
+        box.setAttribute('aria-label', `${members.length} reviewers by round`); head.append(el('strong', '', `${newest.work_round ? `Round ${newest.work_round} · ` : ''}Plan review · ${plural(members.length, 'reviewer', 'reviewers')}`), x);
         box.append(head, el('p', 'agents-muted', 'Grouped by round, newest first. Open a round to see its reviewers.'));
         const order = newestFirst(rounds); if (pop.round !== null && pop.round !== 'other') { const at = order.indexOf(pop.round); if (at < 0) pop.round = null; else if (at >= CUT) pop.all = true; }
         const list = el('ul', 'deck-rows'); const shownRounds = pop.all ? order : order.slice(0, CUT);
         const roundRow = (key, sq, name, text, ms) => { const li = el('li', 'deck-round'); const b = button('', () => { pop.round = pop.round === key ? null : key; redrawPop(); }, 'deck-round-btn'); b.dataset.round = String(key); b.setAttribute('aria-expanded', String(pop.round === key)); b.append(sq, el('span', 'deck-round-name', name), el('span', 'deck-round-text', text), el('span', 'agents-muted', pop.round === key ? '⌄' : '›')); li.append(b); if (pop.round === key) { const inner = el('div', 'deck-agents'); newestFirst(ms).forEach(m => inner.append(agentRow(m))); li.append(inner); } return li; };
-        for (const r of shownRounds) { const ms = members.filter(m => roundOf(m) === r); list.append(roundRow(r, square(lead.rounds?.review?.[String(r)]?.found), `Round ${r}`, `${plural(ms.length, 'reviewer', 'reviewers')} · ${roundText(lead, r, ms)}`, ms)); }
+        for (const r of shownRounds) { const ms = members.filter(m => roundOf(m) === r); list.append(roundRow(r, square(reviewsFor(lead, members)[String(r)]?.found), `Round ${r}`, `${plural(ms.length, 'reviewer', 'reviewers')} · ${roundText(lead, r, ms)}`, ms)); }
         const other = members.filter(m => roundOf(m) === null); if (other.length) list.append(roundRow('other', el('span', 'agents-sq none'), 'Other', plural(other.length, 'agent', 'agents'), other));
         box.append(list); if (!pop.all && order.length > CUT) box.append(button(`Show all ${order.length} rounds`, () => { pop.all = true; redrawPop(); }, 'deck-more'));
       } else {
