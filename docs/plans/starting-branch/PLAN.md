@@ -22,12 +22,18 @@ the north star this plan serves.
 ### Q3: How is a running thread's work moved, and what does the user see while it happens?
 - **Context:** needs a new machine operation (no reset or rebase exists today). See Evidence.
 
+### Overlap with d33b7dd4b4fe (Keep going in a thread after its PR is done): the branch a new round starts from
+- **Context:** built, being re-verified, not merged (branch `wc/keep-going-in-a-thread-after-its-pr-is/d33b7dd4b4fe`). After a merge it lets the same thread start another round with a new branch and PR. Its `machine/lib/thread-round.js:119` cuts that branch from the repository default, so round 2 of a `dev` thread would start from `main`. It also edits `machine/service.js`, `sessions.js`, `auto-merge.js`, `threads.js`, `routes.js`, `lead.md`, `cards.md` and `cards-lead.md`; `pr-gate.js`, `sub-lead.md` and `verifier.md` are untouched. Its rules are still changing: read it again before building.
+- **Options:** keep the thread's branch for new rounds and build this after that thread merges; go back to the project setting for new rounds; leave new rounds out of this plan (they start from the repository default).
+- **Recommendation:** keep the thread's branch, and build on that thread once merged.
+- Asked after Q1 is answered.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
 | W1 | Moving a thread rewrites its branch | Which saved commit ids (done heads, build results, comparison evidence, planning input commits) go stale, and how a build in progress is paused | yes | |
-| W2 | Thread d33b7dd4b4fe (Keep going in a thread after its PR is done) is being verified now | Whether it changes the same finishing rules, done gate or branch handling | no | |
+| W2 | Thread d33b7dd4b4fe changes the same finishing code | Overlap confirmed by its lead | no | Promoted to an Open Question |
 | W3 | GitHub closes a PR when its base branch is deleted in some cases | What a thread does when its chosen branch disappears | no | |
 | W4 | An older machine service ignores unknown start fields | A thread asked to start from `dev` must never silently start from `main` | no | |
 
