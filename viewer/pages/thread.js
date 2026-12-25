@@ -2281,7 +2281,8 @@
         now.appendChild(el('span', 'dim', ' \u00b7 Current')); list.appendChild(now);
         if (!docs.length) list.appendChild(el('span', 'dim', 'No documents yet'));
       }
-      for (const f of docs) list.appendChild(docRow(f));
+      // Every link names its plan, so it still opens that plan once a later round has its own.
+      for (const f of docs) list.appendChild(docRow(f, thread().slug));
       const addPictures = (into, pictures) => {
         if (!pictures.length) return;
         into.appendChild(el('span', 'file dim', 'artifacts/ \u00b7 ' + pictures.length + (pictures.length === 1 ? ' artifact' : ' artifacts')));
@@ -5473,9 +5474,9 @@
         head(box, card.progress || 'Question', card.answered ? '' : 'warn');
         box.appendChild(el('h3', '', card.question));
         if (card.fits) box.appendChild(el('div', 'fits', card.fits));
-        if (card.doc && slug()) {
+        if (card.doc && card.doc_slug) {
           const doc = el('a', 'doc-link', 'Open ' + card.doc);
-          doc.href = '/wheelchair/app/doc?thread=' + encodeURIComponent(id) + '&file=' + encodeURIComponent(card.doc);
+          doc.href = docHref(card.doc, card.doc_slug);
           box.appendChild(doc);
         }
         let n = 0;
