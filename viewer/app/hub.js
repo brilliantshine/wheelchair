@@ -744,12 +744,12 @@ class Hub {
     try {
       const status = await this.client.handoff(snapshot.machine, {
         action: 'status', thread_id: snapshot.id, project: snapshot.project,
-        worktree: snapshot.worktree, ...(snapshot.slug ? { slug: snapshot.slug } : {}),
+        worktree: snapshot.worktree, ...require('./branch-name.js').branchField(snapshot), ...(snapshot.slug ? { slug: snapshot.slug } : {}),
       });
       if (status.result === 'failed') return;
       await this.withThread(snapshot.id, async () => {
         const current = await this.thread(snapshot.id);
-        if (!current.archived && !current.handed_off && ['machine', 'project', 'worktree', 'slug'].every((key) => current[key] === snapshot[key])) this.handoffStatus.set(snapshot.id, status);
+        if (!current.archived && !current.handed_off && ['machine', 'project', 'worktree', 'slug', 'branch'].every((key) => current[key] === snapshot[key])) this.handoffStatus.set(snapshot.id, status);
       });
     } catch { /* Keep the last successful status until the next refresh. */ }
   }

@@ -542,3 +542,18 @@ test('a reimport onto an archived thread writes nothing unless the machine answe
     assert.equal(saved.archived, true); assert.equal(saved.handoff_op, undefined); assert.deepEqual(saved._archive_operation, ARCHIVE); assert.equal(saved._archive_incarnation, 'inc-1'); assert.deepEqual(saved.archived_queue, queued); assert.equal(f.restarts, 0);
   }
 });
+
+test('named import sends and saves the branch and refuses a different local branch', async () => {
+  const named = { ...file, branch: `wc/readable/${file.thread.id}` };
+  const f = await operationFixture();
+  await importHandoff(f.hub, Buffer.from(JSON.stringify(named)), 'hub', '/project');
+  assert.equal((await f.hub.thread(file.thread.id)).branch, named.branch);
+  for (const action of ['inspect', 'known', 'claim-push', 'set-branch']) {
+    const calls = f.calls.filter(c => c.action === action);
+    assert.ok(calls.length, action);
+    assert.ok(calls.every(c => c.branch === named.branch), action);
+  }
+  const g = fixture({ id: file.thread.id, machine: 'hub', project: '/project' }, { relation: 'ahead' });
+  await assert.rejects(importHandoff(g.hub, Buffer.from(JSON.stringify(named)), 'hub', '/project'), /file branch does not match/);
+  assert.equal(g.calls.length, 0);
+});

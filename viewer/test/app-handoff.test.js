@@ -1280,3 +1280,31 @@ test('coordinated: a same-head rejected retry then a confirmed Archive releases 
   assert.equal((await ops.archiveOwnership(restarted, await restarted.thread(id))).resolved, false);
   assert.equal(packages.itemStates(await restarted.thread(COORD), new Map([[id, await restarted.thread(id)]]))[0].state, 'open');
 });
+
+test('handoff branches validate and exports carry the saved branch', async () => {
+  for (const branch of [`wc/${id}`, `wc/readable/${id}`]) {
+    const file = { ...sample(), branch };
+    assert.equal(valid(file), true);
+    const f = await stagedFixture();
+    const thread = await f.hub.thread(id); thread.branch = branch; await f.hub.save(thread);
+    f.status.branch = branch;
+    const result = await f.hub.exportThread(id);
+    const status = f.calls.find(c => c.action === 'status');
+    if (branch === `wc/${id}`) assert.equal(Object.hasOwn(status, 'branch'), false);
+    else assert.equal(status.branch, branch);
+    assert.equal(f.pushes[0].branch, branch);
+    assert.equal(JSON.parse(result.bytes).branch, branch);
+  }
+  assert.equal(valid({ ...sample(), branch: 'wc/readable/0123456789ab' }), false);
+  assert.equal(valid({ ...sample(), branch: `wc/bad--name/${id}` }), false);
+});
+
+test('export refuses a branch changed before dispatch', async () => {
+  const f = await stagedFixture();
+  f.hub.client.prepareHandoff = async (...args) => {
+    const fresh = await f.hub.thread(id); fresh.branch = `wc/readable/${id}`; await f.hub.save(fresh);
+    return () => f.hub.client.handoff(...args);
+  };
+  await assert.rejects(f.hub.exportThread(id), /checkout changed before export/);
+  assert.equal(f.pushes.length, 0);
+});
