@@ -571,6 +571,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
   const documents = canUsePrefetched && prefetched.documents !== undefined
     ? prefetched.documents
     : await require('./documents.js').list(thread, hub);
+  const earlierRounds = require('./rounds.js').earlier(thread).length ? await require('./documents.js').earlierRounds(thread, hub) : null;
   const packageParts = canUsePrefetched && prefetched.packageParts !== undefined
     ? prefetched.packageParts
     : await require('./packages.js').archivePartWarnings(hub, thread);
@@ -594,12 +595,13 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     planStatus,
     board,
     documents,
+    earlierRounds,
     packageParts,
   };
 }
 
 function assembleChatFromDeps(hub, deps, sample) {
-  const { thread, sessionParsed, settings, notices, parent, isSpecial, planStatus, board, documents } = deps;
+  const { thread, sessionParsed, settings, notices, parent, isSpecial, planStatus, board, documents, earlierRounds } = deps;
   const now = sample?.now !== undefined ? sample.now : (typeof hub.now === 'function' ? hub.now() : Date.now());
   const frozen = sample?.frozen !== undefined ? sample.frozen : require('./handoff.js').frozen(hub, thread);
   const settingsStore = require('./settings.js');
@@ -675,6 +677,10 @@ function assembleChatFromDeps(hub, deps, sample) {
     const held = followThrough.publicEntries(transfers.rows(thread, session.name), thread);
     if (held.length) session.queue = [...held, ...(session.queue || [])].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
   }
+  delete publicThread.rounds;
+  delete publicThread.round;
+  delete publicThread._round_start;
+  Object.assign(publicThread, require('./rounds.js').labels(thread));
   delete publicThread._typing_transferred;
   delete publicThread.plan_discovery_pending;
   if (deps.compact) {
@@ -711,6 +717,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     asides: (thread.asides || []).map(require('./asides.js').brief),
     taken_back: followThrough.publicEntries(thread.taken_back || [], thread),
     documents,
+    ...(earlierRounds !== null ? { earlier_rounds: earlierRounds } : {}),
     ...(thread.gallery?.warning ? { gallery_warning: thread.gallery.warning } : {}),
     ...(galleryView ? { gallery: galleryView } : {}),
     items: shown,

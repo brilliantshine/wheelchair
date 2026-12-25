@@ -1245,7 +1245,7 @@ async function listThreads(hub, lean = true, options = {}) {
       if (!current.provider && current.cli && current.sessions?.length) current = await hub.migrateListSnapshot(current);
       const slug = await discoverSlug(current, hub);
       if (slug) {
-        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree };
+        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree, round: current.round, branch: current.branch };
         const result = await require('./views.js').recordSlug(hub, candidate, slug, { returnRecord: true, lean });
         current = result.persisted ? result.record : { ...current, slug };
       }
@@ -1279,6 +1279,11 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.project_lead_generation;
       delete thread.sourceGeneration;
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
+      const roundLabels = require('./rounds.js').labels(thread);
+      delete thread.rounds;
+      delete thread.round;
+      delete thread._round_start;
+      Object.assign(thread, roundLabels);
       delete thread._planStatus;
       delete thread._assistant_notices;
       for (const field of privateCompletionFields) delete thread[field];
@@ -1542,11 +1547,19 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const file = url.searchParams.get('file');
     const thread = await hub.thread(id);
     const documents = require('./documents.js');
-    if (!documents.validSlug(thread.slug) || !documents.FILES.includes(file)) throw appError(404, 'document not found');
-    const remote = require('./remote-plan.js');
-    const content = await remote.isRemote(hub, thread) ? await remote.read(hub, thread, file) : thread.archived ? await hub.archivedDocument(id, file) : await documents.readLive(thread, file);
+    const slug = url.searchParams.get('slug');
+    let content;
+    if (slug && slug !== thread.slug) {
+      const round = documents.validSlug(slug) && require('./rounds.js').forSlug(thread, slug);
+      if (!round?.ended_at || !documents.FILES.includes(file)) throw appError(404, 'document not found');
+      content = await documents.readRound(hub, thread, slug, file);
+    } else {
+      if (!documents.validSlug(thread.slug) || !documents.FILES.includes(file)) throw appError(404, 'document not found');
+      const remote = require('./remote-plan.js');
+      content = await remote.isRemote(hub, thread) ? await remote.read(hub, thread, file) : thread.archived ? await hub.archivedDocument(id, file) : await documents.readLive(thread, file);
+    }
     if (url.searchParams.get('download') === '1') {
-      response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="${thread.slug}-${file}"`, 'cache-control': 'no-store' });
+      response.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="${slug || thread.slug}-${file}"`, 'cache-control': 'no-store' });
       return response.end(content);
     }
     return send(response, 200, { content: content.toString('utf8') });

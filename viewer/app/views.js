@@ -68,10 +68,13 @@ async function features(hub) {
 
 async function recordSlug(hub, snapshot, slug, { returnRecord = false, lean = true, list = returnRecord } = {}) {
   const expectedWorktree = primaryRepo(snapshot).worktree;
+  const rounds = require('./rounds.js');
+  const expectedRound = rounds.number(snapshot);
+  const expectedBranch = snapshot.branch;
   const id = snapshot.id;
   const persist = async (capture) => {
     const thread = await hub.thread(id);
-    const matches = !thread.target_pr && expectedWorktree && primaryRepo(thread).worktree === expectedWorktree;
+    const matches = !thread.target_pr && expectedWorktree && primaryRepo(thread).worktree === expectedWorktree && rounds.number(thread) === expectedRound && thread.branch === expectedBranch && !rounds.earlier(thread).some(round => round.slug === slug);
     if (matches && !thread.slug) {
       thread.slug = slug;
       await hub.save(thread);

@@ -171,3 +171,18 @@ test('waiting follow-ups use the parent round they were created for', async t =>
   assert.equal((await hub.thread('legacy')).ready, true);
   assert.equal((await hub.thread('child2')).ready, false);
 });
+
+test('thread lists expose round labels without round records', async () => {
+  const c = await setup(); const t = await thread(c);
+  const file = path.join(c.state, 'threads', `${t.id}.json`);
+  const original = JSON.parse(await fs.readFile(file));
+  const fixtures = require('./helpers/finished-round.js');
+  for (const [fixture, expected] of [[fixtures.beforeRound2(), { round_number: 1 }], [fixtures.finishedRound(), { round: { n: 2, title: 'Second round' }, round_number: 2 }]]) {
+    await fs.writeFile(file, JSON.stringify({ ...original, cards: fixture.cards, round: fixture.round, rounds: fixture.rounds, _round_start: { receipt: 'secret-receipt' }, slug: null }));
+    for (const query of ['', '?view=list']) {
+      const row = (await api(c, `/threads${query}`)).body.threads.find(r => r.id === t.id);
+      assert.deepEqual(row.round, expected.round); assert.equal(row.round_number, expected.round_number);
+      assert.equal('rounds' in row, false); assert.equal('_round_start' in row, false);
+    }
+  }
+});

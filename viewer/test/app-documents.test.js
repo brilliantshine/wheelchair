@@ -245,3 +245,72 @@ test('frozen listing marks an unreachable machine unavailable', async () => {
   online = true;
   assert.deepEqual((await docs.earlierRounds(t, hub))[0].documents, ['PLAN.md']);
 });
+
+test('document routes serve frozen round slugs and preserve current links', async () => {
+  const c = await shared.setup();
+  const t = await thread(c);
+  const dir = await makeTemp('round-route-');
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
+  await fs.mkdir(path.join(dir, 'docs/plans/first'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/first/PLAN.md'), 'frozen');
+  git('add', '.'); git('commit', '-qm', 'plan');
+  const round = require('./helpers/finished-round.js').finishedRound();
+  round.rounds[0].tips = { primary: git('rev-parse', 'HEAD') };
+  await update(c, t.id, { project: dir, worktree: dir, slug: null, rounds: round.rounds, round: round.round });
+  assert.equal((await api(c, `/threads/${t.id}/doc?file=PLAN.md&slug=first`)).body.content, 'frozen');
+  const response = await fetch(`${c.server.url}/api/threads/${t.id}/doc?file=PLAN.md&slug=first&download=1&token=${c.server.token}`);
+  assert.equal(await response.text(), 'frozen');
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="first-PLAN.md"');
+  assert.equal((await api(c, `/threads/${t.id}/doc?file=PLAN.md&slug=unknown`)).status, 404);
+  assert.deepEqual((await api(c, linkRoute(t.id, 'docs/plans/first/PLAN.md'))).body, { thread: t.id, file: 'PLAN.md', slug: 'first' });
+  await update(c, t.id, { slug: 'first' });
+  assert.deepEqual(await api(c, `/threads/${t.id}/doc?file=PLAN.md&slug=first`), await api(c, `/threads/${t.id}/doc?file=PLAN.md`));
+});
+
+test('chat lists earlier round documents and tolerates unavailable repositories', async () => {
+  const c = await shared.setup(); const t = await thread(c);
+  assert.equal(Object.hasOwn((await api(c, `/threads/${t.id}/chat`)).body, 'earlier_rounds'), false);
+  const dir = await makeTemp('round-chat-');
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
+  await fs.mkdir(path.join(dir, 'docs/plans/first'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/first/PLAN.md'), 'plan');
+  git('add', '.'); git('commit', '-qm', 'plan');
+  const round = require('./helpers/finished-round.js').finishedRound();
+  round.rounds[0].tips = { primary: git('rev-parse', 'HEAD') };
+  await update(c, t.id, { project: dir, rounds: round.rounds, round: round.round, slug: null });
+  assert.deepEqual((await api(c, `/threads/${t.id}/chat`)).body.earlier_rounds, [{ n: 1, title: 'First round', slug: 'first', documents: ['PLAN.md'] }]);
+  round.rounds[0].tips = { primary: 'a'.repeat(40) };
+  await update(c, t.id, { rounds: round.rounds });
+  const chat = await api(c, `/threads/${t.id}/chat`);
+  assert.equal(chat.status, 200);
+  assert.equal(chat.body.earlier_rounds[0].unavailable, true);
+});
+
+test('chat exposes round labels without private round records', async () => {
+  const c = await shared.setup(); const t = await thread(c);
+  const fixtures = require('./helpers/finished-round.js');
+  for (const [fixture, expected] of [[fixtures.beforeRound2(), { round_number: 1 }], [fixtures.finishedRound(), { round: { n: 2, title: 'Second round' }, round_number: 2 }]]) {
+    await update(c, t.id, { cards: fixture.cards, round: fixture.round, rounds: fixture.rounds, _round_start: { receipt: 'secret-receipt' }, slug: null });
+    const result = (await api(c, `/threads/${t.id}/chat`)).body.thread;
+    assert.deepEqual(result.round, expected.round); assert.equal(result.round_number, expected.round_number);
+    assert.equal('rounds' in result, false); assert.equal('_round_start' in result, false);
+  }
+});
+
+test('chat loads when an earlier round machine is unreachable', async () => {
+  const c = await setup();
+  try {
+    const t = await thread(c);
+    const file = path.join(c.state, 'machines.json');
+    const machines = JSON.parse(await fs.readFile(file));
+    machines.remote = { ...machines.hub, name: 'remote', port: 1 };
+    await fs.writeFile(file, JSON.stringify(machines));
+    const fixture = require('./helpers/finished-round.js').finishedRound();
+    await update(c, t.id, { machine: 'remote', project: '/unreachable', slug: null, rounds: fixture.rounds, round: fixture.round });
+    const chat = await api(c, `/threads/${t.id}/chat`);
+    assert.equal(chat.status, 200);
+    assert.equal(chat.body.earlier_rounds[0].unavailable, true);
+  } finally { await close(c); }
+});
