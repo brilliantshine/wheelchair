@@ -441,6 +441,14 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | mechanics | minor | Archive asks GitHub when nothing was sent | upheld | S7 |
 | mechanics | minor | A round retry could use another base | upheld | S1 |
 
+### Round 3 — 2026-12-25
+
+**Lanes:** claude / opus (intent); second family (mechanics); cross-family: yes.
+
+**Input:** `0e44aae6b2fe02e8f09e7e8af56ee8e1ef32eaee`. **State:** reserved.
+
+**Changed since Round 2:** S1 (a pick wins, saved round bases), S5 (ordinary fetch kept), S7 (refusals, remote tip saved in phase 1, merged during finish, Archive, multi-repo together), S8 merged row, S9 edit form, Decision 20, Accepted Risks.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
