@@ -5382,7 +5382,7 @@
     if (card.kind === 'question' && card.resolved_by) box.classList.add('is-resolved');
     switch (card.kind) {
       case 'round': {
-        box.appendChild(el('div', 'round-divider', roundName(card)));
+        box.appendChild(el('div', 'ctx round-divider', roundName(card)));
         const was = card.previous;
         if (was) {
           const line = el('details', 'round-reminder'); line.dataset.fold = 'round:' + card.id;
