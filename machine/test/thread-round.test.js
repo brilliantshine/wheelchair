@@ -47,6 +47,7 @@ test('squash merge starts from fetched base and reports only subsequent work', a
   assert.deepEqual(member.left_over, [extra, member.saved]); assert.equal(member.tip, member.saved);
   assert.equal(f.run('show', '-s', '--format=%s', member.saved), 'Saved before round 2');
   assert.equal(f.run('show', `${from}:untracked`), 'new');
+  assert.equal(command('git', ['-C', f.repo, 'ls-remote', '--heads', 'origin', `refs/heads/${from}`]).stdout.trim(), '');
   assert.equal(pending(f.service, id), false); assert.deepEqual(await f.start(), result);
 });
 
@@ -259,4 +260,12 @@ test('rollback journal writes can each be interrupted and retried', async () => 
     assert.equal(result.outcome, 'finished', target);
     assert.equal(a.run('log', from, '--format=%s').split('\n').filter(s => s === 'Saved before round 2').length, 1);
   }
+});
+
+test('release is safe to repeat after session persistence fails', async () => {
+  const f = fixture(); assignment(f, {}); let attempts = 0;
+  f.service.persistSessions = async () => { if (++attempts === 1) throw Error('persistence failed'); };
+  await assert.rejects(f.start(), /persistence failed/);
+  assert.equal(pending({ stateDir: f.service.stateDir }, id), true);
+  assert.equal((await f.start()).outcome, 'finished'); assert.equal(attempts, 2);
 });
