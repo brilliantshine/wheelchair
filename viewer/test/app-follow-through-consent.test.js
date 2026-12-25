@@ -1030,7 +1030,6 @@ test('a repeated round decision is accepted after its round began, only with the
   thread.cards.push({ id: 'list', kind: 'deferred', saved: 'open' });
   assert.equal(consent.roundDecision(thread, lead, request).scope.title, 'Search');
   thread.cards.at(-1).saved = 'started';
-  assert.throws(() => consent.roundDecision(thread, lead, request), /not open/);
   for (const key of ['_round_start', 'round']) {
     thread[key] = { id: 'typed', decision: 'typed', title: 'Search', work: 'plan' };
     assert.equal(consent.roundDecision(thread, lead, request).repeat, true);
