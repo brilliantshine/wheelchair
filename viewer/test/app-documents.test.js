@@ -239,6 +239,9 @@ test('frozen listing marks an unreachable machine unavailable', async () => {
   const docs = require('../app/documents.js'); docs.clearCache();
   const t = require('./helpers/finished-round.js').finishedRound();
   t.machine = 'remote'; t.project = '/unreachable';
-  const hub = { state: { machines: async () => ({}), resolveMachine: async (_, name) => name }, client: { call: async () => { throw new Error('offline'); } } };
-  assert.deepEqual((await docs.earlierRounds(t))[0], { n: 1, title: 'First round', slug: 'first', documents: [], unavailable: true });
+  let online = false;
+  const hub = { state: { machines: async () => ({}), resolveMachine: async (_, name) => name }, client: { call: async (_, __, ___, input) => { if (!online) throw new Error('offline'); if (input.file !== 'PLAN.md') throw Object.assign(new Error('missing'), { status: 404 }); return { content: 'plan' }; } } };
+  assert.deepEqual((await docs.earlierRounds(t, hub))[0], { n: 1, title: 'First round', slug: 'first', documents: [], unavailable: true });
+  online = true;
+  assert.deepEqual((await docs.earlierRounds(t, hub))[0].documents, ['PLAN.md']);
 });
