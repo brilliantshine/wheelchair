@@ -164,8 +164,11 @@ async function forget(hub, id, key, mark) {
 }
 
 const movedText = mark => mark.nothing ? 'The thread had no changes of its own, so it now starts' : 'Your changes are moved';
-const leftOut = (thread, key, mark) => mark.untracked
-  ? ` These files were not committed: ${mark.untracked.join(', ')}; commit them with \`wc.js git commit${flag(thread, key)}\` if they belong to the change.` : '';
+const NAMED = 10;
+const listed = files => files.length > NAMED ? `${files.slice(0, NAMED).join(', ')} and ${files.length - NAMED} more` : files.join(', ');
+const leftOut = (thread, key, mark) => (mark.unstaged
+  ? ` Left out of the commit because they were ignored before the switch: ${listed(mark.unstaged)}.` : '') + (mark.untracked
+  ? ` These files were not committed: ${listed(mark.untracked)}; commit them with \`wc.js git commit${flag(thread, key)}\` if they belong to the change, otherwise move them out of the checkout before \`--finish\`.` : '');
 
 // The end of phase 1 for a branch that was never pushed: there is nothing on GitHub to finish. Every
 // command that still finds the moved mark comes here, so a lost `clear` is sent again.
@@ -184,7 +187,7 @@ async function move(hub, id, key, action) {
     thread = await update(hub, id, key, mark.operation, (fresh, saved) => {
       applyBases(fresh, key, saved);
       Object.assign(saved, { step: 'moved', before: reply.before, tip: reply.tip, remote_tip: reply.remote_tip,
-        ...(reply.nothing_to_replay ? { nothing: true } : {}), ...(reply.untracked ? { untracked: reply.untracked } : {}) });
+        ...(reply.nothing_to_replay ? { nothing: true } : {}), ...(reply.untracked ? { untracked: reply.untracked } : {}), ...(reply.unstaged ? { unstaged: reply.unstaged } : {}) });
     });
     if (reply.remote_tip) {
       const changed = movedText(thread._base_switch[key]);
