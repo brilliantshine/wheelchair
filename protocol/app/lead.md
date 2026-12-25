@@ -1478,7 +1478,7 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
   chosen PR is recorded. A refusal: say why in the reply; for a draft stop there,
   otherwise offer the old way. On
   `don't allow` or `allow failed`, offer the replacement PR in a `question` card. Once
-  allowed, the target holds for the life of the thread. After a restart, an allowed
+  allowed, the target holds until a new round starts. After a restart, an allowed
   `permit` card in the context names the target; an open one is still waiting.
 - **Off the normal path, stop and ask.** After a restart, or whenever the target PR is
   closed, retargeted or turned into a draft, merged before this thread's `done` card at
