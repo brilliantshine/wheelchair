@@ -1335,3 +1335,15 @@ test('export settles uncertainty and permanently clears an ID-only naming decisi
   assert.equal(require('../app/branch-name.js').decide(thread, 'Later'), false);
   assert.equal(g.pushes[0].branch, `wc/${id}`);
 });
+
+test('handoff eligibility is scoped to the current round and names saved work', () => {
+  const t = require('./helpers/finished-round.js').finishedRound({ imported: true });
+  const handoff = require('../app/handoff.js');
+  assert.equal(handoff.donePr(t), null);
+  assert.notEqual(handoff.exportReason({}, t, null), 'The pull request is merged or closed; nothing left to hand off');
+  t.cards.find(c => c.id === 'deferred').saved = 'open';
+  assert.match(handoff.exportReason({}, t, null), /saved list/i);
+  t.cards.find(c => c.id === 'deferred').saved = 'left';
+  t.next_round = { title: 'Next' };
+  assert.match(handoff.exportReason({}, t, null), /next round/i);
+});

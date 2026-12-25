@@ -194,3 +194,15 @@ test('ZIP serves live and archived eligible documents and 404 for an empty plan'
     assert.deepEqual(entries, { 'example/MAP.md': 'map' });
   }
 });
+
+test('earlier round documents use frozen primary tip and link to that round', async () => {
+  const t = require('./helpers/finished-round.js').finishedRound();
+  const docs = require('../app/documents.js');
+  let calls = [];
+  t.project = '/remote'; t.machine = 'remote';
+  const hub = { threadSnapshot: async () => t, state: { machines: async () => ({}), resolveMachine: async (_, name) => name }, client: { call: async (_, __, ___, input) => { calls.push(input); if (input.file !== 'PLAN.md') { const e = new Error('missing'); e.status = 404; throw e; } return { content: 'frozen' }; } } };
+  assert.deepEqual(await docs.resolveLink(hub, t.id, 'docs/plans/first/PLAN.md'), { thread: t.id, file: 'PLAN.md', slug: 'first' });
+  assert.deepEqual(await docs.earlierRounds(t, hub), [{ n: 1, title: 'First round', slug: 'first', documents: ['PLAN.md'] }]);
+  assert.equal(await docs.readRound(hub, t, 'first', 'PLAN.md'), 'frozen');
+  assert.ok(calls.every(c => c.commit === t.rounds[0].tips.primary));
+});
