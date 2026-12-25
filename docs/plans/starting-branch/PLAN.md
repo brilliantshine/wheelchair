@@ -589,3 +589,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — The lead widened T12's boundary to `viewer/app/lead-recovery.js` and its test: its own sessionProject copy drops the members' base on account switches.
 - 2026-12-25 — New task T15, found by T12: five native checks compare whole member entries and would refuse members that differ only in base. T12 is not accepted for multi-repo until T15 is in.
 - 2026-12-25 — The lead widened T15's boundary to `machine/lib/native/documents.js`: a base that changes in place must not stop a live native lead from writing its plan. T4 (rounds), T5 and T7 (switching) each test that, single and multi-repo.
+- 2026-12-25 — T12's code is applied and committed (its worker delivered a tested script because its edit tool only replaces whole files). The sub-lead read the diff and made `lead-recovery.js` use the shared sessionProject. 333 of 342 pass; the 9 failures are all native multi-repo starts, T15's cause. Accepted once T15 is merged.
+- 2026-12-25 — Choice: T12, `threads.js`: assistant and project-lead threads get no base; a follow-up whose parent is gone uses the setting; an imported saved idea keeps the base it came with.
+- 2026-12-25 — Choice: T12, `sessions.js`: the 503 check applies only when a branch was chosen or came from a setting.
+- 2026-12-25 — Choice: T12, `live-restart.js`: repositories are compared without their base.
+- 2026-12-25 — Every later brief tells workers to commit a tested change script when their edit tool cannot edit large files; the sub-lead applies it.
