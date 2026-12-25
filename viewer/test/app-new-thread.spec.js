@@ -649,7 +649,6 @@ test('the picker works by keyboard', async ({ page }) => {
   await expect(page).toHaveURL(/\/app\/new$/);
   // Reopened on the picked branch; one arrow down is the next one.
   await page.keyboard.press('Enter');
-  const current = () => page.locator(`[id="${'' /* read from the combobox */}"]`);
   await expect(found(page)).toHaveAttribute('aria-activedescendant', /-option-1$/);
   await page.keyboard.press('ArrowDown');
   await expect(found(page)).toHaveAttribute('aria-activedescendant', /-option-2$/);
@@ -660,7 +659,6 @@ test('the picker works by keyboard', async ({ page }) => {
   await expect(found(page)).toBeHidden();
   await expect(startFrom(page)).toBeFocused();
   await expect(startFrom(page)).toHaveText('main');
-  await expect(current()).toHaveCount(0);
 });
 
 test('long branch names do not scroll the phone screen sideways', async ({ page }) => {
