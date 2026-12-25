@@ -251,7 +251,9 @@ test('live replacement reconciles the outgoing answer before building context du
 test('a restarted lead keeps what its launch said about starting rounds', async () => {
   const { hub, machine } = await makeFixture();
   const thread = await seedLiveThread(hub);
-  machine.startHandler = body => ({ name: body.name, status: 'ready', worktree: body.worktree || '/tmp/wt', round_capable: true });
+  machine.startHandler = body => ({ name: body.name, role: body.role, thread_id: body.thread_id, restart_attempt: body.restart_attempt, cli: body.cli,
+    account: body.account?.id || 'default-claude', model: body.model ?? null, status: 'ready', worktree: body.worktree || '/tmp/wt',
+    transport: 'native', native_runtime: { version: 1 }, session_instance: 'new', pane_generation: 1, round_capable: true });
   const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: thread.sessions[0].name, attempt_id: 'restart-round-capable' });
   assert.equal(response.body.state, 'succeeded');
   assert.equal((await hub.thread(thread.id)).sessions.find(session => session.live).round_capable, true);
