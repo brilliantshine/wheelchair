@@ -1172,3 +1172,41 @@ test('the typed machine double refuses a wrong shape, so the tests above would n
   assert.equal(run({ action: 'reopen', archive_operation_id: 'archive-op', archive_incarnation: 'inc-1', next_incarnation: 'n' }, null), 409);
   assert.equal(run({ action: 'set-branch', archive_operation_id: 'archive-op', archive_incarnation: 'inc-1' }), 2); assert.equal(run({ action: 'claim-commit' }), 0);
 });
+
+test('saved operation and revocation retain their branch, with old records on the ID-only branch', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: await makeTemp('handoff-branch-') }); await hub.state.init();
+  hub.client.call = require('./helpers/handoff-plan.js').call();
+  const named = `wc/readable/${id}`, calls = [];
+  hub.client.handoff = async (_, input) => {
+    calls.push(input);
+    return ({ inspect: { worktree_exists: true, relation: 'same' }, status: { branch: input.branch || `wc/${id}` }, 'claim-commit': { sha }, 'claim-push': { result: 'landed' }, running: { names: [] }, 'fast-forward': { result: 'ok' }, reopen: { ok: true }, 'claim-revoke': { result: 'revoked' } })[input.action];
+  };
+  for (const branch of [named, undefined]) {
+    const op = ops.operation('undo', parent, null); if (branch) op.branch = branch;
+    await hub.save({ id, machine: 'hub', project: '/repo', worktree: '/work', branch: named, sessions: [], cards: [], pinned: {}, handoff_op: op });
+    calls.length = 0;
+    await hub.withThread(id, async () => ops.runLocked(hub, await hub.thread(id)));
+    for (const action of ['inspect', 'status', 'claim-push', 'fast-forward']) {
+      const input = calls.find(c => c.action === action); assert.ok(input, action);
+      assert.equal(input.branch || `wc/${id}`, branch || `wc/${id}`, action);
+    }
+    op.claim_sha = sha; op.claim_landed = false;
+    await hub.save({ id, machine: 'hub', project: '/repo', branch: named, sessions: [], handoff_op: op });
+    await ops.cancel(hub, id);
+    const [entry] = await ops.revokes(hub); assert.equal(entry.branch, branch || `wc/${id}`);
+    if (!branch) { delete entry.branch; await ops.writeRevokes(hub, [entry]); }
+    calls.length = 0; await ops.sweep(hub);
+    assert.equal(calls.find(c => c.action === 'claim-revoke').branch, branch || `wc/${id}`);
+    await ops.writeRevokes(hub, []);
+  }
+});
+
+test('a retained checkout on the saved named branch blocks reopen', async (t) => {
+  fakeAdmission(t);
+  const branch = `wc/readable/${id}`;
+  const f = await archived({ branch, handed_off: { head: parent, at: 'x', stage: 'approved' }, _archive_operation: { ...FENCE, worktrees: [{ path: '/elsewhere', branch, reason: 'dirty' }] } });
+  await assert.rejects(ops.undo(f.hub, id), /retained checkout still needs attention/);
+  assert.deepEqual(claims(f), []);
+});

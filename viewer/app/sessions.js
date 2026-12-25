@@ -1,4 +1,5 @@
 'use strict';
+const { matches, idOnly } = require('../../machine/lib/thread-branch.js');
 
 // Spec "Agents start and stop sessions", "Prompts mid-run", and Edge cases.
 const crypto = require('node:crypto');
@@ -488,16 +489,17 @@ async function startOnMachine(hub, machine, body, { retryOnTransportError = true
 // sent, so a retry of the same attempt asks again under the same name and token (the machine
 // answers with that session if it came up), and answer 503 so the caller's retry happens.
 const UNANSWERED = 'the machine did not answer the start; run the same command again';
-function adoptLeadReceipt(thread, role, started) {
+function adoptLeadReceipt(thread, role, started, startInput = {}) {
+  const fresh = role === 'lead' && !thread.branch && !thread.checkout_sha && !thread.imported && !startInput.from_remote_branch && !special(thread);
   if (thread.project_lead === true) return;
   if (!isMultiRepoThread(thread)) {
-    if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) thread.branch = `wc/${thread.id}`; }
+    if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) { thread.branch = (matches(started.branch, thread.id) ? started.branch : idOnly(thread.id)); if (fresh) require('./branch-name.js').markFresh(thread); } }
     if (started.default_branch) thread.default_branch = started.default_branch;
     return;
   }
   if (role !== 'lead' || thread.worktree || !started.worktree) return;
   thread.worktree = started.worktree;
-  if (!special(thread)) thread.branch = `wc/${thread.id}`;
+  if (!special(thread)) { thread.branch = (matches(started.branch, thread.id) ? started.branch : idOnly(thread.id)); if (fresh) require('./branch-name.js').markFresh(thread); }
   if (isMultiRepoThread(thread)) {
     thread.primary_worktree = started.primary_worktree;
     for (const repo of thread.multi_repo.repos) {
@@ -804,7 +806,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
     if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
     delete session.ended_at;
   }
-  adoptLeadReceipt(thread, session.role, started);
+  adoptLeadReceipt(thread, session.role, started, pending.body);
   applyProjectTools(thread, started);
   refreshProjectTools(thread);
   if (session.live && quiet.watched(session) && session.first_message) session.owes_reply = true;
@@ -1040,6 +1042,21 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
+  if (input.role !== 'lead' && !input._waiting?.unanswered_start) {
+    await require('./branch-name.js').requireSettled(hub, thread);
+    if (!thread.project_lead && !thread.assistant) {
+      const branch = require('./branch-name.js').savedBranch(thread);
+      input = { ...input };
+      for (const key of ['branch', 'base', 'verify_ref']) {
+        if (matches(input[key], thread.id)) input[key] = branch;
+      }
+      if (input._waiting?.pending_start) {
+        for (const key of ['branch', 'base', 'verify_ref']) {
+          if (matches(input._waiting.pending_start[key], thread.id)) input._waiting.pending_start[key] = branch;
+        }
+      }
+    }
+  }
   if (input.post_verify) {
     const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
     if (!card) {
@@ -1363,7 +1380,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   if (quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
   leadInput.adoptNativeLaunch(session, started);
-  adoptLeadReceipt(thread, role, started);
+  adoptLeadReceipt(thread, role, started, input);
   await hub.save(thread);
   if (role === 'lead' && thread.slug && thread.worktree && hub.registerPlan) {
     try { await hub.registerPlan(require('node:path').join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug)); }

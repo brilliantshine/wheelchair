@@ -58,7 +58,7 @@ If a key already appeared in chat, rotate it if possible and use private entry f
 replacement. A warning can show the confirmed replacement code once the lead makes a
 private request for it. A warning cannot erase an earlier message or catch every kind of key.
 
-Source: `viewer/pages/credential-guard.js:12`, `viewer/app/threads.js:88`
+Source: `viewer/pages/credential-guard.js:12`, `viewer/app/threads.js:90`
 
 ### Can I archive or hand off a thread with a private request?
 
@@ -71,4 +71,4 @@ the lead so it can be delivered. Status notices stay with the run that requested
 A handoff can carry historical card status. The code, the grant and the private controls
 stay on the original machine.
 
-Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:97`, `viewer/app/handoff.js:309`, `viewer/app/handoff-ops.js:167`, `viewer/app/archive-confirmed.js:357`, `viewer/app/archive-confirmed.js:1025`
+Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:99`, `viewer/app/handoff.js:311`, `viewer/app/handoff-ops.js:169`, `viewer/app/archive-confirmed.js:357`, `viewer/app/archive-confirmed.js:1025`

@@ -505,6 +505,12 @@ class Hub {
     }
     let head, deadline, observations;
     if (payload.kind === 'done') {
+      // Only a thread with a name still to settle waits for its lock before the pull request check.
+      if (require('./branch-name.js').waiting(await this.state.thread(payload.thread_id))) {
+        await this.withThread(payload.thread_id, async () => {
+          await require('./branch-name.js').requireSettled(this, await this.thread(payload.thread_id));
+        });
+      }
       const thread = await this.state.thread(payload.thread_id);
       const session = this.session(thread, payload.session);
       if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
@@ -744,12 +750,12 @@ class Hub {
     try {
       const status = await this.client.handoff(snapshot.machine, {
         action: 'status', thread_id: snapshot.id, project: snapshot.project,
-        worktree: snapshot.worktree, ...(snapshot.slug ? { slug: snapshot.slug } : {}),
+        worktree: snapshot.worktree, ...require('./branch-name.js').branchField(snapshot), ...(snapshot.slug ? { slug: snapshot.slug } : {}),
       });
       if (status.result === 'failed') return;
       await this.withThread(snapshot.id, async () => {
         const current = await this.thread(snapshot.id);
-        if (!current.archived && !current.handed_off && ['machine', 'project', 'worktree', 'slug'].every((key) => current[key] === snapshot[key])) this.handoffStatus.set(snapshot.id, status);
+        if (!current.archived && !current.handed_off && ['machine', 'project', 'worktree', 'slug', 'branch'].every((key) => current[key] === snapshot[key])) this.handoffStatus.set(snapshot.id, status);
       });
     } catch { /* Keep the last successful status until the next refresh. */ }
   }
