@@ -20,7 +20,7 @@ Source: `protocol/app/reviewer.md:35-36`, `protocol/templates/PLAN.md:46-47`
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:255-269`, `protocol/app/lead.md:271-277`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:140-148`, `protocol/app/verifier.md:197-203`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:308-336`, `protocol/app/lead.md:1094-1097`, `viewer/app/auto-merge.js:32`
+Source: `protocol/app/lead.md:255-269`, `protocol/app/lead.md:271-277`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:140-148`, `protocol/app/verifier.md:197-203`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:306-334`, `protocol/app/lead.md:1094-1097`, `viewer/app/auto-merge.js:32`
 
 For a fix, the checker reads the cause note and checks that it names the cause and the fix removes it. For changes it checks for four shortcuts: duplicate rules, logic in the wrong owner, bug-dodging special cases, and retries or fallbacks that hide project failures. It also checks new rules against the Owners list. Quick applies the same cause check but looks for shortcuts and owners only in the diff; Skip has no checker. Approved labelled stopgaps are exempt.
 
@@ -40,7 +40,7 @@ Source: `AGENTS.md:84`, `AGENTS.md:90`, `AGENTS.md:93`, `test-support/pick-tests
 
 The build team records repair tasks in the plan before starting workers, fixes gaps and checks again, recording repair attempts in the plan. Verify progress stays visible while repairs run. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:189-199`, `protocol/app/sub-lead.md:429-437`, `protocol/app/sub-lead.md:456-474`, `protocol/app/lead.md:950-967`, `protocol/app/lead.md:1072`
+Source: `protocol/app/sub-lead.md:189-199`, `protocol/app/sub-lead.md:427-435`, `protocol/app/sub-lead.md:454-472`, `protocol/app/lead.md:950-967`, `protocol/app/lead.md:1072`
 
 ### What happens if a verifier report is missing?
 
@@ -48,7 +48,7 @@ The build owner checks the private comparison status and reconciles the exact ve
 
 A recovered historical report remains private in its original round. After its matching receipt, the current authorized owner can open it from build status, including after another handoff. It can inform the new check but cannot count as a result for the fresh round; no historical session notification is sent.
 
-Source: `protocol/app/sub-lead.md:506-541`
+Source: `protocol/app/sub-lead.md:504-539`
 
 ### What is Check it yourself?
 
