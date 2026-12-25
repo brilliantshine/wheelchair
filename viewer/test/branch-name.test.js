@@ -519,3 +519,26 @@ test('remote plan discovery follows a real renamed branch', { timeout: 30000 }, 
     assert.equal(request.body.branch, target);
   } finally { await h.close(); }
 });
+
+test('Try switches to the tip of a real renamed branch', { timeout: 30000 }, async () => {
+  const { createHarness, waitFor } = require('./helpers/hub-machine');
+  const { execFileSync } = require('node:child_process');
+  const h = await createHarness();
+  try {
+    const { threadId, target } = await integrationNamedThread(h, 'Try named');
+    const { git } = await integrationPlan(h, threadId);
+    const tip = git('rev-parse', 'HEAD');
+    const current = () => execFileSync('git', ['-C', h.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    assert.notEqual(current(), tip);
+    const status = await h.api(`/threads/${threadId}/try`);
+    assert.equal(status.status, 200, JSON.stringify(status.body));
+    assert.equal(status.body.target_available, true);
+    const started = await h.api(`/threads/${threadId}/try`, { method: 'POST', body: { action: 'try' } });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    assert.equal(started.body.accepted, true, JSON.stringify(started.body));
+    const settled = await waitFor(async () => { const r = await h.api(`/threads/${threadId}/try`); return r.body.state === 'trying-this' && r.body; }, { timeoutMs: 5000, label: 'Try switch' });
+    assert.equal(settled.active_commit, tip);
+    assert.equal(current(), tip);
+    assert.ok(h.proxy.calls.some(call => call.path === '/v1/try' && call.body.action === 'try' && call.body.branch === target));
+  } finally { await h.close(); }
+});
