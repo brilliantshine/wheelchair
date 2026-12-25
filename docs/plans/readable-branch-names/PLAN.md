@@ -331,10 +331,11 @@ None.
 | T4 | Handoff uses the saved branch (S6 hub) | `viewer/app/handoff*.js`, `hub.js` status request, their tests | standard | worker-8 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | worker-2 (gpt-6.1-terra) | 8 | done |
 | T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | | 5, 9 | pending |
-| T7 | Deciding and settling the name in the hub (S3, S2 hub), after T4; tricky | `viewer/app/branch-name.js`, its triggers, `viewer/test/branch-name.test.js` | standard | | 6 | pending |
-| T8 | Real hub and real machine around a rename, after T3, T6, T7; Check Once Built 1-5 | existing real-machine viewer tests | standard | | Check Once Built 1-5 | pending |
+| T7 | Deciding and settling the name in the hub: logic, title card, starts, lead restart, done (S3, S2 hub); tricky | `viewer/app/branch-name.js`, `{sessions,threads,cards,hub}.js` call sites, `viewer/test/branch-name.test.js` | standard | worker-11 (gpt-6.1-terra, xhigh) | 6 | in_progress |
+| T8 | Real hub and real machine around a rename, after T3, T6, T11; Check Once Built 1-5 | existing real-machine viewer tests | standard | | Check Once Built 1-5 | pending |
 | T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | | 8, 10 | pending |
-| T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | in_progress |
+| T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | done |
+| T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard |  | 6, 7 | pending |
 
 ## Log
 
@@ -354,3 +355,7 @@ None.
 - 2026-12-24 — Choice: T4, handoff-ops.js: the check before a claim also sends the optional branch in its status request.
 - 2026-12-24 — T3 accepted (band: scout, tricky, read by the sub-lead): 132 native tests pass; ID-only digests equal the old formula.
 - 2026-12-24 — Choice: T3, native-runner.test.js: older fixtures with placeholder thread IDs now use a valid 12-hex ID, since the gates check it. Worker reported none; I listed 1.
+- 2026-12-24 — T10 accepted (band: scout, read by the sub-lead): 160 of 161 pass; the one failure is an older poll test that expects the replaced query, repaired as step 0 of T7.
+- 2026-12-24 — Choice: T10, threads.js: a 4 MB reply limit for the merged list, and one failing part does not stop the others.
+- 2026-12-24 — Choice: T10, cards.js: a two-part follow-up is recognised by the saved branch or the ID-only one.
+- 2026-12-24 — T7 split: the lead switch, live restart and export call sites are T11.
