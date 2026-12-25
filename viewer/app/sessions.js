@@ -1042,6 +1042,21 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
+  if (input.role !== 'lead' && !input._waiting?.unanswered_start) {
+    await require('./branch-name.js').requireSettled(hub, thread);
+    if (!thread.project_lead && !thread.assistant) {
+      const branch = require('./branch-name.js').savedBranch(thread);
+      input = { ...input };
+      for (const key of ['branch', 'base', 'verify_ref']) {
+        if (input[key] !== undefined) input[key] = branch;
+      }
+      if (input._waiting?.pending_start) {
+        for (const key of ['branch', 'base', 'verify_ref']) {
+          if (input._waiting.pending_start[key] !== undefined) input._waiting.pending_start[key] = branch;
+        }
+      }
+    }
+  }
   if (input.post_verify) {
     const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
     if (!card) {
