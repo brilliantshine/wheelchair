@@ -197,3 +197,31 @@ test('start saves, retries and enforces the lead and scope', async () => {
     await hub.close();
   }
 });
+
+test('round HTTP retries join a single machine operation and reject another machine', async () => {
+  const http = require('node:http');
+  const { Hub } = require('../app/hub.js');
+  const routes = require('../app/routes.js');
+  const hub = new Hub({ stateDir: path.join(makeTempSync('round-http-'), 'state'), codeVersion: '' }); await hub.state.init();
+  const thread = beforeRound2(); thread.machine = 'hub';
+  thread.follow_through = [{ id: 'decision', kind: 'card', lead: 'lead', state: 'confirmed', proof: 'proof', card_id: 'source', round: { source: 'direct', card: 'source', title: 'Second round', work: 'plan' } }];
+  await hub.save(thread);
+  hub.client.authenticatedMachine = async req => req.headers['x-secret'];
+  let calls = 0, release, started;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { started = resolve; });
+  hub.call = async (machine, route, method, body) => { if (route === '/v1/status') return { thread_rounds: 1 }; calls++; started(); await blocked; return finished(body); };
+  const server = http.createServer((req, res) => routes.handle(hub, req, res, new URL(req.url, 'http://localhost'), true).catch(e => { res.writeHead(500); res.end(e.message); }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/wheelchair/api/machine/round`;
+  const body = JSON.stringify({ action: 'start', calling_session: 'lead', record: 'decision', proof: 'proof', title: 'Second round', work: 'plan' });
+  const post = secret => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-secret': secret }, body });
+  try {
+    assert.equal((await post('other')).status, 403);
+    const a = post('hub'); await entered;
+    const b = post('hub');
+    await new Promise(resolve => setTimeout(resolve, 30)); release();
+    const [one, two] = await Promise.all([a, b]); assert.equal(one.status, 200); assert.equal(two.status, 200);
+    assert.deepEqual(await one.json(), await two.json()); assert.equal(calls, 1);
+  } finally { release(); await new Promise(resolve => server.close(resolve)); await hub.close(); }
+});

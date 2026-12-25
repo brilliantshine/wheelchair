@@ -1174,6 +1174,18 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       return send(response, error.status, result);
     }
   }
+  if (bits[1] === 'round' && request.method === 'POST') {
+    try {
+      if (body.action !== 'start') throw appError(400, 'unsupported round action');
+      let thread;
+      try { thread = await threadsModule.threadBySession(hub, body.calling_session); }
+      catch (error) { if (error.status === 404) throw appError(403, 'only a thread lead may do that'); throw error; }
+      const machine = await hub.client.authenticatedMachine(request);
+      if (!machine || machine !== thread.machine) throw appError(403, 'thread machine authority required');
+      return send(response, 200, await require('./round-start.js').start(hub, thread.id, body.calling_session,
+        { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list }));
+    } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+  }
   if (bits[1] === 'board' && request.method === 'POST') {
     try {
       if (!['groups', 'place'].includes(body.action)) throw appError(400, 'unsupported board action');
