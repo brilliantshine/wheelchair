@@ -68,3 +68,10 @@ test('settle reads the thread inside its lock', async () => {
   const hub = { withThread: async (id, run) => { assert.equal(id, 'abcdef123456'); locked = true; return run(); }, thread: async id => { assert.ok(locked); return { id }; } };
   await settle(hub, 'abcdef123456');
 });
+
+test('an unconfirmed rename refuses its caller', async () => {
+  const { requireSettled } = require('../app/branch-name.js');
+  const thread = { id: 'abcdef123456', branch_unnamed: true, branch_wanted: 'wc/title/abcdef123456' };
+  const hub = { save: async () => {}, call: async () => { throw new Error('offline'); } };
+  await assert.rejects(requireSettled(hub, thread), error => error.status === 409 && error.message === "Couldn't confirm this thread's branch yet; try again in a minute");
+});
