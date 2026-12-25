@@ -275,7 +275,7 @@ Source: `viewer/pages/thread.js:2668`, `viewer/app/threads.js:775`, `viewer/app/
 
 Yes. On the merged card, press **Keep going here** and describe the work. You can also ask in chat and choose whether to keep going here, open a new thread, or leave it. Before merge you can save one next round; it starts when the pull request merges and the lead is ready. The card shows its status and lets you remove it before it starts. You can change your mind until a round begins: the newest choice replaces the earlier one. If you stop a saved round or choose another first, it waits for the next merge. If the pull request closes without merging, the lead asks what to do.
 
-Each round has its own branch and plan. The thread's header, its pinned bar and the thread list name the current round. Chat keeps earlier rounds, and Files groups their documents separately. A new round can include a fix or planning; planning still has its usual approvals. Package parts use follow-up threads instead. Archive tells you about a saved list or next round; neither starts while archived.
+Each round has its own branch, and its own plan when the work needs one. The thread's header, its pinned bar and the thread list name the current round. Chat keeps earlier rounds, and Files groups their documents separately. A new round can include a fix or planning; planning still has its usual approvals. Package parts use follow-up threads instead. Archive tells you about a saved list or next round; neither starts while archived.
 
 Source: `protocol/app/lead.md:74-110`, `protocol/app/cards-lead.md:291-302`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread.js:1772`, `viewer/pages/thread.js:6387`, `viewer/pages/threads.js:133`
 
