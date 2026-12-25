@@ -1023,6 +1023,7 @@ test('a group that differs only in its bases keeps native lead, helper, worker a
   service.options.nativePilotProviders = ['pi'];
   const session = { ...shared, multi_repo: recorded, primary_worktree: '/group/primary' };
   assert.equal(start({ ...lead, cli: 'pi' }, session), 'lead');
+  assert.equal(start({ ...lead, cli: 'pi' }, { ...session, multi_repo: group }), 'lead');
   for (const changed of groups) assert.equal(start({ ...lead, cli: 'pi', multi_repo: changed }, session), null);
 
   const parent = { role: 'lead', thread_id: 't', transport: 'native', session_instance: 'p', multi_repo: recorded, ...shared };
@@ -1101,4 +1102,56 @@ test('the worker edit tool accepts a group that differs only in its bases and no
   assert.equal(git('rev-parse', 'HEAD'), base);
   const second = await save('second', repos, recorded);
   assert.equal(git('show', second.commit + ':second'), 'new');
+});
+
+test('a live multi-repository lead keeps its documents when a base changes, and not when a path does', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { binding, document } = require('../lib/native/documents');
+  const { digest } = require('../lib/native/journal');
+  const { identity } = require('../lib/thread-branch');
+  const root = fs.realpathSync(require('../../test-support/run-dir').makeTempSync('native-group-docs-'));
+  const worktree = path.join(root, 'group'), cwd = path.join(worktree, 'primary');
+  fs.mkdirSync(cwd, { recursive: true });
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '--quiet', '--initial-branch=work');
+  git('config', 'user.email', 'lead@localhost');
+  git('config', 'user.name', 'lead');
+  git('commit', '-qm', 'initial', '--allow-empty');
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  // The hub's key order before members carried bases.
+  const recorded = { id: 'm', primary: 'primary', repos };
+  const withBase = base => ({ ...recorded, repos: repos.map(r => ({ ...r, base_branch: base, default_branch: base, repository_default: 'main' })) });
+  const checkouts = base => Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: path.join(worktree, r.alias),
+    branch: 'work', default_branch: base, origin_slug: 'owner/' + r.alias }]));
+  const session = { name: 'lead', role: 'lead', cli: 'codex', status: 'ready', thread_id: 't', session_instance: 'i',
+    native_plan: 'plan', worktree, branch: 'work', primary_worktree: cwd, multi_repo: withBase('main'),
+    repos: checkouts('main'), default_branch: 'main' };
+  fs.mkdirSync(path.join(root, 'native-plans'));
+  fs.writeFileSync(path.join(root, 'native-plans', digest(['/one', 't']) + '.json'),
+    JSON.stringify({ checkout: digest([worktree, identity('work', 't'), cwd, recorded]), slug: 'plan' }));
+  const owner = { restartProject: '/one', documentBinding: binding(session) };
+  const service = { stateDir: root, options: { nativePilotProject: '/one', nativePilotChildren: true, nativePilotPlanning: true,
+    nativePilotDocuments: '@thread', nativePilotMembers: repos }, sessions: { lead: session },
+    nativeOwners: { owners: new Map([['lead', owner]]), matches: () => true }, archiveFenced: () => false };
+  const run = async (bin, args, options) => exec(bin, args, options).then(result => ({ ok: true, ...result }),
+    error => ({ ok: false, status: error.code }));
+  const file = 'docs/plans/plan/IDEA.md';
+  const read = () => document(service, session, { operation: 'read-document', file }, run);
+  const expected = { base: git('rev-parse', 'HEAD'), file, content: null };
+  assert.deepEqual(await read(), expected);
+  Object.assign(session, { multi_repo: withBase('dev'), repos: checkouts('dev'), default_branch: 'dev' });
+  assert.deepEqual(await read(), expected);
+
+  session.repos.other.origin_slug = 'owner/changed';
+  await assert.rejects(read(), /document outside assignment/);
+  session.repos = checkouts('dev');
+  service.options.nativePilotMembers = [repos[0], { alias: 'other', path: '/three' }];
+  await assert.rejects(read(), /document outside assignment/);
+  service.options.nativePilotMembers = repos;
+  session.multi_repo.repos[1].path = '/three';
+  await assert.rejects(read(), /plan assignment changed/);
+  session.multi_repo = withBase('dev');
+  assert.deepEqual(await read(), expected);
 });
