@@ -327,7 +327,7 @@ None.
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | The one owner of the branch format (S1) | `machine/lib/thread-branch.js`, `machine/test/thread-branch.test.js` | light | worker-3 (gpt-6-luna) | 1 | done |
 | T2 | Machine creation and the rename route (S2, S4, S6 machine starts); tricky | `machine/service.js`, `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard | worker-7 (gpt-6.1-terra, xhigh) | 2, 3 | in_progress |
-| T3 | A live native lead keeps its access (S5); tricky | `machine/lib/native/{documents,selection,shell}.js`, native tests | standard | worker-5 (gpt-6.1-terra) | 4 | in_progress |
+| T3 | A live native lead keeps its access (S5); tricky | `machine/lib/native/{documents,selection,shell}.js`, native tests | standard | worker-10 (gpt-6.1-terra) | 4 | in_progress |
 | T4 | Handoff uses the saved branch (S6 hub) | `viewer/app/handoff*.js`, `hub.js` status request, their tests | standard | worker-8 (gpt-6.1-terra, xhigh) | 7, 9 | in_progress |
 | T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | worker-2 (gpt-6.1-terra) | 8 | done |
 | T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | | 5, 9 | pending |
@@ -347,3 +347,4 @@ None.
 - 2026-12-24 — Choice: T1, thread-branch.test.js: cases grouped into three tests.
 - 2026-12-24 — T2: worker-4 stopped without changing anything. Rewritten brief with a step-by-step design, effort raised to xhigh. Creation and starts (S2, S6 machine starts) moved to T6. The rename logic goes in machine/lib/branch-rename.js, called by the route in service.js.
 - 2026-12-24 — T4: worker-6 stopped without changing anything. Split into T4 (handoff) and T10 (other hub readers) with line-by-line briefs, effort raised to xhigh. The sub-lead committed the two small shared helpers in viewer/app/branch-name.js that both need.
+- 2026-12-24 — T3: worker-5 left working but uncommitted code (132 of 132 native tests pass when I run them). A fresh worker lands it, adds three missing checks and reports.
