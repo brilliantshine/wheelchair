@@ -8,11 +8,18 @@ const { addCard, retractCard, resolveCard } = require('./cards.js');
 const flights = new WeakMap();
 const pending = thread => Boolean(thread._round_start);
 
+// Threads that never have a second round.
+function ineligible(thread) {
+  if (thread.package) return 'a package cannot start a new round';
+  if (thread.package_of) return 'a package member cannot start a new round';
+  if (require('./assistant.js').special(thread)) return thread.project_lead ? 'a project lead cannot start a new round' : 'the assistant cannot start a new round';
+  return null;
+}
+
 async function allowed(hub, thread) {
   const refuse = reason => ({ ok: false, reason, facts: null });
-  if (thread.package) return refuse('a package cannot start a new round');
-  if (thread.package_of) return refuse('a package member cannot start a new round');
-  if (require('./assistant.js').special(thread)) return refuse(thread.project_lead ? "a project lead cannot start a new round" : "the assistant cannot start a new round");
+  const cannot = ineligible(thread);
+  if (cannot) return refuse(cannot);
   const completion = require('./completion-merges.js').canonical(thread);
   if (!completion?.usable) return refuse('a completion with a pull request is required');
   const prs = [], heads = {};
@@ -30,7 +37,8 @@ async function allowed(hub, thread) {
 
 function refusal(hub, thread) {
   const sessions = thread.sessions || [];
-  const lead = sessions.find(s => s.name === thread.active_lead && s.role === 'lead');
+  const lead = require('./lead-recipient.js').currentLiveLead(thread);
+  const cards = rounds.currentCards(thread).filter(c => !c.replaced && !c.retracted_at);
   const succession = require('./succession.js');
   if (thread.archived) return 'this thread is archived';
   if (thread.handed_off || require('./handoff.js').frozen(hub, thread)) return 'this thread is handed off';
@@ -41,17 +49,42 @@ function refusal(hub, thread) {
   if (sessions.some(s => s !== lead && (s.live || ['waiting', 'starting', 'pending'].includes(s.status) || s.unanswered_start))) return 'an agent is still working or starting';
   if (lead?.unanswered_start) return 'the lead is still starting';
   if (sessions.some(require('./planning.js').unsettled)) return 'a planning assignment is unsettled';
-  if (rounds.currentCards(thread).some(c => c.kind === 'post_verify' && c.state === 'running')) return 'post-verification is still running';
-  if (rounds.currentCards(thread).some(c => ['command', 'sudo'].includes(c.kind) && ['waiting', 'starting', 'running'].includes(c.state))) return 'a command is still running or waiting';
-  if (!lead?.live) return 'restart the lead to begin';
+  if (cards.some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered)) return 'post-verification is still running';
+  if (cards.some(c => ['command', 'sudo'].includes(c.kind) && ['waiting', 'starting', 'running'].includes(c.state))) return 'a command is still running or waiting';
+  if (!lead) return 'restart the lead to begin';
+  // A native lead started before rounds existed cannot write a new round's plan.
+  if (lead.transport === 'native' && !lead.round_capable) return 'restart the lead first';
   return null;
 }
 
-async function begin(hub, thread, { id, title, work, list, next }, facts) {
+// Everything that must hold before a start is saved: this thread, GitHub, then the machine.
+async function check(hub, thread) {
+  const reason = refusal(hub, thread);
+  if (reason) return { ok: false, reason, facts: null };
+  const answer = await allowed(hub, thread);
+  if (!answer.ok) return answer;
+  let status;
+  try { status = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000); }
+  catch { return { ok: false, reason: `can't reach ${thread.machine}`, facts: null }; }
+  return status?.thread_rounds === 1 ? answer : { ok: false, reason: 'this machine needs updating', facts: null };
+}
+
+// What the pages may know without asking GitHub or the machine: whether to show a button.
+function publicState(hub, thread) {
+  const cannot = ineligible(thread);
+  if (cannot) return { allowed: false, reason: cannot };
+  if (!require('./completion-merges.js').isMerged(thread)) return { allowed: false, reason: 'every pull request must be merged' };
+  const reason = refusal(hub, thread);
+  return { allowed: !reason, reason };
+}
+
+async function begin(hub, thread, { id, title, work, list, next }) {
   if (pending(thread)) {
     if (thread._round_start.id === id) return thread._round_start;
     throw appError(409, 'a new round is starting');
   }
+  const { ok, reason, facts } = await check(hub, thread);
+  if (!ok) throw appError(422, reason);
   const n = rounds.number(thread) + 1;
   thread._round_start = { id, n, from: savedBranch(thread), to: roundName(title, n, thread.id), title, work,
     slug: thread.slug || null, facts, ...(list ? { list } : {}), ...(next ? { next } : {}), at: new Date().toISOString() };
@@ -129,4 +162,4 @@ function settle(hub, threadId) {
   map.set(threadId, promise);
   return promise;
 }
-module.exports = { allowed, refusal, begin, settle, finish, result, pending };
+module.exports = { allowed, refusal, check, publicState, begin, settle, finish, result, pending };
