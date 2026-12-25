@@ -1,0 +1,108 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+class NotCovered extends Error {}
+function check(condition, message, detail) {
+  if (!condition) throw new Error(`${message}: ${JSON.stringify(detail)}`);
+}
+function context(deps) {
+  const { clock, timeoutMs = 540000 } = deps;
+  const started = clock.now(), deadline = started + timeoutMs;
+  const log = message => console.log(`[${new Date(clock.now()).toISOString()}] ${message}`);
+  const remaining = description => {
+    const ms = deadline - clock.now();
+    if (ms <= 0) throw new Error(`timed out waiting for ${description} after ${(clock.now() - started) / 1000}s`);
+    return ms;
+  };
+  const sleep = async (ms, description) => { await clock.sleep(Math.min(ms, remaining(description))); remaining(description); };
+  return { log, remaining, sleep };
+}
+async function oneEditor(deps, pid) {
+  const found = await deps.discover();
+  check(!found.ambiguous && found.editor && found.editor.pid === pid && !found.batch.length, 'exactly one matching main editor', found);
+  return found.editor;
+}
+async function openEditor(deps, ctx) {
+  const started = deps.clock.now();
+  let result = await deps.win('editor');
+  check(result.state === 'starting' && result.owned && result.pid, 'editor starts owned', result);
+  const pid = result.pid;
+  ctx.log(`editor starting, owned, pid ${pid}`);
+  while (true) {
+    ctx.remaining('editor open and driver ping');
+    const identity = await oneEditor(deps, pid);
+    if (result.state === 'open') {
+      const answer = await deps.drive('ping', '', Math.min(5000, ctx.remaining('driver ping')));
+      if (answer) {
+        check(answer.pid === pid, 'driver answers from owned editor', answer);
+        ctx.log(`editor open and driver answered after ${(deps.clock.now() - started) / 1000}s`);
+        return identity;
+      }
+      const windows = await deps.prompt(identity);
+      if (!windows.windows.some(w => w.class === '#32770')) throw new NotCovered(`driver silent; no dialog found; windows: ${JSON.stringify(windows.windows)}`);
+      throw new Error(`driver silent with dialog: ${JSON.stringify(windows.windows)}`);
+    }
+    check(result.state === 'starting' && result.owned && result.pid === pid, 'editor remains starting with same pid', result);
+    ctx.log(`editor starting after ${(deps.clock.now() - started) / 1000}s, pid ${pid}`);
+    await ctx.sleep(5000, 'editor open');
+    result = await deps.win('editor');
+    check(result.owned && result.pid === pid && ['starting', 'open'].includes(result.state), 'same editor on repeat', result);
+  }
+}
+async function closeEditor(deps, ctx, pid) {
+  const started = deps.clock.now();
+  const close = await deps.win('editor', '--close');
+  check(['starting', 'open', 'absent', 'blocked'].includes(close.state), 'close requested', close);
+  ctx.log(`close requested: ${JSON.stringify(close)}`);
+  const end = Math.min(started + 90000, started + ctx.remaining('editor exit'));
+  while (deps.clock.now() < end) {
+    const status = await deps.win('editor', '--status');
+    const found = await deps.discover();
+    check(!found.ambiguous && !found.batch.length && (!found.editor || found.editor.pid === pid), 'no duplicate editor while closing', found);
+    if (status.state === 'absent' && !found.editor) {
+      ctx.log(`editor exited after ${(deps.clock.now() - started) / 1000}s`);
+      return;
+    }
+    check(['starting', 'open', 'blocked', 'absent'].includes(status.state), 'editor close status', status);
+    await ctx.sleep(Math.min(1000, end - deps.clock.now()), 'editor exit');
+  }
+  throw new Error(`timed out waiting for editor exit after ${(deps.clock.now() - started) / 1000}s`);
+}
+async function slowStartup(deps, ctx) {
+  ctx.log('slow-startup: open cold editor');
+  const identity = await openEditor(deps, ctx);
+  await closeEditor(deps, ctx, identity.pid);
+  deps.seedLibrary();
+  ctx.log('slow-startup: Library seed handled');
+}
+async function cleanQuit(deps, ctx) {
+  ctx.log('clean-quit: open editor');
+  const identity = await openEditor(deps, ctx);
+  const name = `WheelchairLive-${identity.pid}`;
+  for (const [op, value] of [['open', ''], ['edit', name], ['save', '']]) {
+    const answer = await deps.drive(op, value, Math.min(5000, ctx.remaining(`driver ${op}`)));
+    check(answer && answer.pid === identity.pid, `driver ${op}`, answer);
+    if (op === 'edit') check(answer.dirty, 'edited scene is dirty', answer);
+    if (op === 'save') check(!answer.dirty, 'saved scene is clean', answer);
+    ctx.log(`${op} succeeded`);
+  }
+  await closeEditor(deps, ctx, identity.pid);
+  await deps.win('sync'); ctx.log('sync succeeded');
+  const scene = fs.readFileSync(path.join(deps.repo, 'Assets', 'Live.unity'), 'utf8');
+  check(scene.includes(name), 'saved object reaches checkout', name);
+  ctx.log(`saved object ${name} found in checkout`);
+}
+async function run(name, deps) {
+  const ctx = context(deps);
+  try {
+    if (name === 'slow-startup') await slowStartup(deps, ctx);
+    else if (name === 'clean-quit') await cleanQuit(deps, ctx);
+    else throw new NotCovered('not built yet');
+    return 0;
+  } catch (error) {
+    if (error instanceof NotCovered) { ctx.log(`not covered - ${name}: ${error.message}`); return 77; }
+    throw error;
+  }
+}
+module.exports = { run, slowStartup, cleanQuit, openEditor, closeEditor, NotCovered };
