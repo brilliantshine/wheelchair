@@ -311,6 +311,17 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | mechanics | minor | S4 command misses the native write | upheld | Validation |
 | mechanics | minor | Prove a running lead can use it | check-once-built | C2 |
 
+### Round 2 — 2026-12-24
+
+**Lanes:** intent; mechanics (families recorded at triage).
+
+**Input:** `c6c8d1b051ced3315ce48e92f9a29be7332f1d61`. **State:** reserved
+
+**Changed since Round 1:** S2 gained progress, singleton and handoff rows. S3 gained the live-state gate, fences while a start is pending, the three machine outcomes, the finishing save's contents and what counts as left-over work. S4 covers the lead's own tool process. S5 uses `when`, drops the user-only rule and covers merges at another commit. S5b completes the question at once and starts through `activate`. S5c makes the locked deferred card the saved list. Archive wording, D17 to D20, C1, C2 and the S4 command are new.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
