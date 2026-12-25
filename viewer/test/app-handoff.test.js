@@ -1308,3 +1308,30 @@ test('export refuses a branch changed before dispatch', async () => {
   await assert.rejects(f.hub.exportThread(id), /checkout changed before export/);
   assert.equal(f.pushes.length, 0);
 });
+
+test('export settles uncertainty and permanently clears an ID-only naming decision before dispatch', async () => {
+  const f = await stagedFixture();
+  const target = `wc/readable/${id}`;
+  let thread = await f.hub.thread(id);
+  Object.assign(thread, { branch_unnamed: true, branch_wanted: target });
+  await f.hub.save(thread);
+  let attempts = 0;
+  f.hub.call = async () => { if (!attempts++) throw new Error('offline'); f.status.branch = target; return { result: 'named', branch: target }; };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm this thread's branch/);
+  assert.equal(f.calls.filter(c => c.action === 'status').length, 0);
+  assert.equal(f.pushes.length, 0);
+  await f.hub.exportThread(id);
+  assert.equal(f.pushes[0].branch, target);
+
+  const g = await stagedFixture();
+  thread = await g.hub.thread(id);
+  Object.assign(thread, { branch_unnamed: true, branch_wanted: target });
+  await g.hub.save(thread);
+  g.hub.call = async () => ({ result: 'later' });
+  await g.hub.exportThread(id);
+  thread = await g.hub.thread(id);
+  assert.equal(thread.branch_unnamed, undefined);
+  assert.equal(thread.branch_wanted, undefined);
+  assert.equal(require('../app/branch-name.js').decide(thread, 'Later'), false);
+  assert.equal(g.pushes[0].branch, `wc/${id}`);
+});

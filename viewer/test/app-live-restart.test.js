@@ -3668,3 +3668,34 @@ for (const scenario of ['held-stop', 'held-finished', 'unheld']) test(`S4 period
   });
   assert.equal((await hub.thread(thread.id))._project_schedule_runs.run.outcome, scenario === 'held-stop' ? 'interrupted' : 'finished');
 });
+
+test('live restart refuses an uncertain branch before stopping, then starts on the confirmed branch', async () => {
+  const { hub, machine } = await makeFixture();
+  const id = 'abcdef123456', target = `wc/title/${id}`;
+  const thread = await seedLiveThread(hub, { id, branch: `wc/${id}`, branch_unnamed: true, branch_wanted: target });
+  machine.sessions.set(thread.sessions[0].name, { ...thread.sessions[0], thread_id: id });
+  const original = hub.client.call;
+  let tries = 0;
+  hub.client.call = async (...args) => {
+    if (args[1] === '/v1/thread-branch') { if (!tries++) throw new Error('offline'); return { result: 'named', branch: target }; }
+    return original(...args);
+  };
+  const request = { expected_lead: thread.sessions[0].name, attempt_id: 'branch-restart-1' };
+  await assert.rejects(liveRestart.startOrReplay(hub, id, request), /Couldn't confirm this thread's branch/);
+  assert.equal((await hub.thread(id))._live_restart, undefined);
+  assert.equal(machine.calls.some(c => c.body?.action === 'stop'), false);
+  await liveRestart.startOrReplay(hub, id, request);
+  const start = machine.calls.find(c => c.route === '/v1/sessions' && c.method === 'POST');
+  assert.equal(start.body.branch, target);
+  assert.equal((await hub.thread(id)).branch, target);
+  await hub.close();
+});
+
+test('live restart with no wanted name makes no branch rename call', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  machine.sessions.set(thread.sessions[0].name, { ...thread.sessions[0], thread_id: thread.id });
+  await liveRestart.startOrReplay(hub, thread.id, { expected_lead: thread.sessions[0].name, attempt_id: 'no-branch-rename' });
+  assert.equal(machine.calls.some(c => c.route === '/v1/thread-branch'), false);
+  await hub.close();
+});

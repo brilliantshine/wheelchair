@@ -358,3 +358,12 @@ test('multi-repo Done checks each pull request on the settled branch', async () 
     const saved = await hub.state.thread(id); assert.equal(saved.branch, target); assert.deepEqual(saved.cards.find(card => card.kind === 'done').prs, prs);
   } finally { process.env.PATH = oldPath; await hub.close(); }
 });
+
+test('a confirmed rename updates saved session and member branches without touching other branches', async () => {
+  const names = require('../app/branch-name.js');
+  const id = 'abcdef123456', old = `wc/${id}`, target = `wc/title/${id}`;
+  const thread = { id, branch: old, branch_wanted: target, sessions: [{ branch: old, repos: { one: { branch: old }, two: { branch: 'main' } } }, { branch: 'other' }] };
+  await names.settleLocked({ save: async () => {}, call: async () => ({ result: 'named', branch: target }) }, thread);
+  assert.deepEqual(thread.sessions.map(s => s.branch), [target, 'other']);
+  assert.deepEqual(Object.values(thread.sessions[0].repos).map(r => r.branch), [target, 'main']);
+});
