@@ -1,4 +1,5 @@
 'use strict';
+const rounds = require('./rounds.js');
 const { branchField } = require('./branch-name.js');
 
 const crypto = require('node:crypto');
@@ -81,7 +82,7 @@ function create(t, entries, origin, key, now, meta = {}) {
   });
   const v = {id:`gv-${crypto.randomUUID()}`, label:origin === 'recovery' ? 'Agreed mockups' : null, origin, ...(origin === 'recovery' ? {set_key:key} : {result_id:key}), members, created_at:now};
   if (origin === 'publication') {
-    const baseline = prev ? 'known' : t.gallery.versions.length ? 'unavailable' : 'initial', d = diff(prev?.members ?? null, members), kind = replyKind(d, baseline === 'initial');
+    const baseline = prev ? 'known' : t.gallery.versions.some(v => v.members.some(id => rounds.currentCards(t).some(c => c.id === id))) ? 'unavailable' : 'initial', d = diff(prev?.members ?? null, members), kind = replyKind(d, baseline === 'initial');
     Object.assign(v, {prev_version_id:prev?.id || null, baseline, delta:d, reply_id:null, publication_meta:{caption:meta.caption ?? null, reply_to:meta.reply_to ?? null, notes:meta.notes || {}}});
     if (kind) {
       const reply = {id:`gr-${crypto.randomUUID()}`, version_id:v.id, result_id:key, accepted_at:now, seq:(t.gallery.seq = (t.gallery.seq || 0) + 1), kind, caption:meta.caption ?? null, reply_to:meta.reply_to ?? null, notes:Object.fromEntries(Object.entries(meta.notes || {}).map(([k, text]) => [refs[k], text]))};

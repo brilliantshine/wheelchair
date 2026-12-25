@@ -651,3 +651,13 @@ test('finished round approval is refused without changing either gallery', async
   assert.equal(t.gallery.current, null);
   assert.equal(t.rounds[0].gallery_current, 'old');
 });
+
+test('first publication in a new round has an initial baseline', () => {
+  const t = require('./helpers/finished-round.js').finishedRound();
+  t.slug = 'second';
+  const out = gallery.publish(t, { result: { id: 'new-result' }, checked: [{ newCard: { kind: 'artifact', format: 'mockup', plan: 'second', artifact: 'new', title: 'New', width: 800, height: 600 } }], meta: {} }, '2026-01-03T00:00:00Z');
+  const version = t.gallery.versions.find(v => v.id === out.version_id);
+  assert.equal(version.baseline, 'initial');
+  assert.equal(t.gallery.replies.at(-1).kind, 'initial');
+  assert.equal(t.rounds[0].gallery_current, 'gv-1');
+});
