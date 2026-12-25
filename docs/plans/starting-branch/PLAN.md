@@ -243,7 +243,7 @@ them, refuses leftover conflict markers and commits. If the new base already con
 the command says so and aborts.
 
 **Phase 2, `--finish <commit>`,** once that commit has the checks S8 requires. It is refused unless the
-commit is the branch's tip and the same conditions as for starting a switch hold.
+commit is the branch's tip, the checkout is clean and nothing is unsettled (the first two refusals above).
 1. Save the commit, the last known remote tip and the pull request's current base.
 2. Change an open pull request's base on GitHub. If it has merged meanwhile, stop.
 3. Push only the thread's branch at that commit, with `--force-with-lease` naming the saved remote tip.
