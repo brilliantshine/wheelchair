@@ -374,7 +374,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Round boundary module, shared fixture and inventory of current-state readers | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker | `app-rounds.test.js` | in_progress |
+| T1 | Round boundary module and shared fixture | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-6 | `app-rounds.test.js` | in_progress |
 | T2 | Machine side of a round start: checkout move, journal, plan release and fences (tricky) | machine/lib/thread-round.js, thread-branch.js, native/documents.js (release), service.js and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-5 | thread-round and thread-branch tests | in_progress |
 | T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard | | S1, S2, S8 command | pending |
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard | | S2 approvals command | pending |
@@ -395,3 +395,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24: build started. Decomposed into T1 to T13. Order: T1, T2, T11; then T3 to T6 on the fixture; T7; T8 with T9; T10; T12; T13. C1 and C3 go to T12, C2 to T2 (machine half) and T12, C4 to T8.
 - 2026-12-24: T2 first attempt (worker-2) came back blocked with no changes and no named error. Brief rewritten and split: the native lead part is now T14, after T2. Effort raised one level, medium to high. worker-4 was started at xhigh by mistake and stopped before it changed anything; worker-5 replaced it.
 - 2026-12-24: Lead settled for T1: `forSlug` and `at` return a round record (current round has `ended_at` null), null when unknown or invalid; `at` is only for follow-ups saved without `parent_round`.
+- 2026-12-24: T1 first attempt sent back: module good, fixture kept round 1 values in round 2 and lacked real card shapes. Fresh attempt restores its files, effort medium to high. The reader inventory is now split among T3 to T7, each for its own files.
