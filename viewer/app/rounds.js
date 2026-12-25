@@ -28,6 +28,11 @@ function at(thread, time) {
   }
   return all[0];
 }
+// The parent's round a follow-up builds on. One saved before rounds existed uses the round at its creation.
+function builtOn(parent, child) {
+  const round = child.parent_round != null ? [...earlier(parent), current(parent)].find(r => r.n === child.parent_round) : at(parent, child.created_at);
+  return round || current(parent);
+}
 function currentSessions(thread) {
   return (thread.sessions || []).filter(s => s.role !== 'lead' && (!thread.round || at(thread, s.created_at)?.n === number(thread)));
 }
@@ -77,4 +82,4 @@ function shipped(thread, n) {
   return { n, title: round.title ?? null, prs: (round.prs || []).map(({ repo, pr_url }) => ({ ...(repo ? { repo } : {}), pr_url })),
     ...(done ? { done: { title: done.title, can_do: done.can_do || [], ...(done.note ? { note: done.note } : {}) } } : {}) };
 }
-module.exports = { nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, freeze };
+module.exports = { nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };
