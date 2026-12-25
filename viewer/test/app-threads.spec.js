@@ -1315,6 +1315,26 @@ test('round divider shows the previous shipment and pull request', async ({ page
   await expect(card.getByRole('link', { name: 'Pull request #1 ↗' })).toHaveAttribute('href', 'https://github.com/example/repo/pull/1');
 });
 
+for (const [label, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
+  test(`the round divider and its earlier round span the chat on ${label}`, async ({ page }, info) => {
+    await page.setViewportSize(viewport); await signIn(page, ctx);
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.patch(made.id, (t) => onto(t, finishedRound()));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const chat = page.locator('#chat'), divider = chat.locator('.round-divider');
+    await expect(divider).toHaveText('Round 2: Second round');
+    const width = async (box) => (await box.boundingBox()).width;
+    expect(await width(divider)).toBeCloseTo(await width(chat), 0);
+    expect(await width(chat.locator('.round-reminder'))).toBeCloseTo(await width(chat), 0);
+    // A line on each side of the name.
+    for (const side of ['::before', '::after']) {
+      const line = await divider.evaluate((el, name) => { const css = getComputedStyle(el, name); return [css.content, parseFloat(css.width), css.height, css.backgroundColor]; }, side);
+      expect(line[0]).toBe('""'); expect(line[1]).toBeGreaterThan(20); expect(line[2]).toBe('1px'); expect(line[3]).not.toBe('rgba(0, 0, 0, 0)');
+    }
+    await page.screenshot({ path: info.outputPath('round-divider.png') });
+  });
+}
+
 test.describe('verification gap dropdown', () => {
   test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
