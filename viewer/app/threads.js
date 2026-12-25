@@ -120,13 +120,19 @@ function baseDefaults(thread, settings, source) {
   return defaults;
 }
 
+// What an unopened saved idea would start from without a pick; undefined once a thread has started.
+function baseFallback(thread, settings, source) {
+  return thread.stub && !thread.sessions?.length ? baseDefaults(thread, settings, source) : undefined;
+}
+
 // A thread as pages see it: an unopened saved idea carries the fallback the resolver would use,
 // and none of the base values copied from its parent, which its first start ignores.
 function publicBases(copy, settings, source) {
   delete copy._base_held;
   delete copy._base_start;
-  if (!copy.stub || copy.sessions?.length) return copy;
-  copy.base_fallback = baseDefaults(copy, settings, source);
+  const fallback = baseFallback(copy, settings, source);
+  if (!fallback) return copy;
+  copy.base_fallback = fallback;
   delete copy.default_branch;
   delete copy.base_branch;
   if (copy.multi_repo) copy.multi_repo = { ...copy.multi_repo, repos: copy.multi_repo.repos.map(({ default_branch, base_branch, ...repo }) => repo) };
@@ -1883,6 +1889,7 @@ function parseBases(threadOrMembers, base) {
 module.exports = {
   baseBranchField,
   holdForBase,
+  baseFallback,
   publicBases,
   publishBases,
   retryBase,

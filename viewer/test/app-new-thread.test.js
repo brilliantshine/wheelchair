@@ -578,3 +578,65 @@ test('C1: through the real hub and machine, a deleted branch keeps the thread, a
     assert.equal(git(leads[0].worktree, 'rev-parse', 'HEAD'), tip);
   }
 });
+
+test('an open saved idea updates when the project setting or the base of its parent changes', async (t) => {
+  const { Hub } = require('../app/hub.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const { emptyThread } = require('../app/threads.js');
+  const settings = require('../app/settings.js');
+  const hub = new Hub({ stateDir: await require('./helpers/server.js').makeDir('base-fallback-') });
+  await hub.state.init();
+  t.after(() => hub.close());
+  hub.call = async () => ({});
+  const base = { project: '/srv/proj', machine: 'hub' };
+  const parent = { ...emptyThread(base), default_branch: 'dev', base_branch: 'dev', repository_default: 'main' };
+  const alone = { ...emptyThread(base), stub: true };
+  const child = { ...emptyThread(base), stub: true, parent: parent.id, parent_round: 1, depends_on_parent: true };
+  for (const thread of [parent, alone, child]) await hub.save(thread);
+  const cache = new ChatResponseCache();
+  const etags = {};
+  const look = async (id, expected) => {
+    const answer = await conditionalChat(hub, id, { cache, ifNoneMatch: etags[id] });
+    if (expected === undefined) return assert.equal(answer.status, 304);
+    assert.equal(answer.status, 200);
+    etags[id] = answer.etag;
+    assert.deepEqual(JSON.parse(answer.bodyBytes.toString('utf8')).thread.base_fallback, { primary: expected });
+  };
+  await look(alone.id, null);
+  await look(child.id, 'dev');
+  await look(alone.id); await look(child.id);
+  await settings.update(hub, value => { value.project_base_branch = { '/srv/proj': 'develop' }; });
+  await look(alone.id, 'develop');
+  await look(child.id);
+  await hub.updateThread(parent.id, thread => { thread.default_branch = thread.base_branch = 'release'; });
+  await look(child.id, 'release');
+  await look(alone.id);
+});
+
+test('C1: a multi-repository start names the repository whose branch is gone, and only that pick is replaced', { timeout: 90000 }, async (t) => {
+  const { execFileSync } = require('node:child_process');
+  const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const context = await require('./helpers/real-machine.js').setupRealMachine();
+  t.after(() => context.close());
+  context.instance.config.hub_url = context.server.url;
+  const project = await require('../../test-support/native-planning').group(context, 'hub');
+  const repos = { main: context.project, other: path.join(context.root, 'other') };
+  const tips = {};
+  for (const [alias, repo] of Object.entries(repos)) {
+    git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.test');
+    git(repo, 'checkout', '-q', '-b', 'dev', 'main');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', `dev in ${alias}`);
+    git(repo, 'push', '-q', 'origin', 'dev');
+    git(repo, 'checkout', '-q', 'main');
+    tips[alias] = git(repo, 'rev-parse', 'dev');
+  }
+  const post = (route, body) => api(context, route, { method: 'POST', body, timeoutMs: 40000 });
+  const made = await post('/threads', { project, cli: 'claude', message: 'both', base_choice: { main: 'dev', other: 'gone' } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.deepEqual(made.body.base_problem, { code: 'base_missing', message: 'other: gone no longer exists on GitHub. Pick another branch or create it again.', branch: 'gone', alias: 'other' });
+  const retried = await post(`/threads/${made.body.id}/base`, { base_choice: { other: 'dev' } });
+  assert.equal(retried.status, 200, JSON.stringify(retried.body));
+  assert.deepEqual(retried.body.multi_repo.repos.map(repo => [repo.alias, repo.default_branch, repo.repository_default]), [['main', 'dev', 'main'], ['other', 'dev', 'main']]);
+  const lead = Object.values(context.instance.sessions).find(session => session.thread_id === made.body.id);
+  for (const alias of Object.keys(repos)) assert.equal(git(lead.repos[alias].worktree, 'rev-parse', 'HEAD'), tips[alias]);
+});
