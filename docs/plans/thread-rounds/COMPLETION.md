@@ -21,14 +21,14 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 | S2 Auto-merge | this run | `viewer/app/auto-merge.js:11-41` | `app-auto-merge.test.js` |
 | S2 Mockups and comparisons | this run | `viewer/app/gallery.js:85,165`, `viewer/app/gallery-approval.js:46,129` | `app-gallery.test.js`, `app-comparison-*.test.js`, `app-round-start.test.js` (a round 1 mockup question in round 2) |
 | S3 allowed and refused | this run | `viewer/app/round-start.js:30-122` | `app-round-start.test.js` |
-| S3 order, finishing save, outcomes, replay | this run | `viewer/app/round-start.js:103-252`, `viewer/app/routes.js:1177`, `viewer/app/wc.js:424` | `app-round-start.test.js`, C1 |
+| S3 order, finishing save, outcomes, replay | this run | `viewer/app/round-start.js:103-254`, `viewer/app/routes.js:1177`, `viewer/app/wc.js:424` | `app-round-start.test.js`, C1 |
 | S3 fences while pending | this run | `viewer/app/sessions.js:1042`, `viewer/app/threads.js:801,1174,1199`, `viewer/app/cards.js:311`, `viewer/app/handoff.js:362`, `viewer/app/archive-confirmed.js:348`, `machine/service.js:2322,2446,7315,7334` | `app-round-start.test.js`, `app-archive-confirmed.test.js`, `machine/test/char-service-branches.test.js` |
 | S3 machine move, journal, recovery | this run | `machine/lib/thread-round.js`, `machine/service.js:8426`, `machine/lib/thread-branch.js` | `machine/test/thread-round.test.js`, `machine/test/thread-branch.test.js` |
 | S4 plan assignment and running leads | this run | `machine/lib/native/documents.js:88-104`, `machine/lib/native/tools.js:178,296`, `machine/lib/native/lead.js:486`, `viewer/app/round-start.js:68-73` | `machine/test/native-runner.test.js`, C2 |
 | S5 consent action and scope | this run | `viewer/app/follow-through-consent.js:87,495` | `app-follow-through-consent.test.js` |
-| S5 Keep going here | this run | `viewer/app/round-start.js:340-357`, `viewer/pages/thread.js:5771` | `app-round-start.test.js`, `app-merged.spec.js` |
-| S5b saved next round | this run | `viewer/app/round-start.js:364-454`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5417` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
-| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:255-336`, `viewer/pages/thread.js:6328` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
+| S5 Keep going here | this run | `viewer/app/round-start.js:362-379`, `viewer/pages/thread.js:5771` | `app-round-start.test.js`, `app-merged.spec.js` |
+| S5b saved next round | this run | `viewer/app/round-start.js:386-476`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5417` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
+| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:257-358`, `viewer/pages/thread.js:6328` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
 | Archive wording | this run | `viewer/app/archive-confirmed.js:118` | `app-archive-confirmed.test.js` |
 | S6 recommendation | this run | `protocol/app/lead.md:70-104` | `protocol-rules.test.js` |
 | S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:730` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
@@ -161,3 +161,32 @@ exit 0
 ```
 
 Not covered by a test: a retry forced by the machine relay's own shortened timeout. Overlapping retries joining one start, and a lost reply, are tested.
+
+### Remediation 2
+
+Attempt 2 checked `cf2c2038c`: both verifiers reported FAIL, 6 gaps after merging one duplicate. The list, the causes and the judgment of each are in `REMEDIATION-2.md`. The sub-lead wrote the fixes; each commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `staged-deletion` | Fixed. A staged deletion is saved before the file created again in its place; "a staged deletion is saved before the file recreated in its place" in `thread-round.test.js` |
+| `retry-edits` | Fixed. Every try saves the old branch right before the switch; "edits made after a refused or stopped try stay on the old branch" |
+| `next-while-choosing` | Fixed. The saved round waits; "a saved round waits while another round choice is on its way" in `app-round-start.test.js` |
+| `starting-pin` | No change, a recorded choice: S5b says the pinned card always says where the next round stands |
+| `stopped-choice` | Fixed. `carries` in `follow-through.js` says whether anything will still act on a choice; "a choice nothing will carry on holds nothing back..." covers a stop, a usage limit, a used-up continuation and a replaced lead |
+| `typed-choice` | Fixed. Buttons, question buttons and typed answers all ask `assertFree`; "a typed answer follows the one-choice rule too". A started round closes the other choices; "starting a round closes every other choice about the round before it" |
+
+With the old `round-start.js`, `follow-through-consent.js` and `thread-round.js` put back, 7 of the new tests fail.
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          # pass 218  # fail 0
+app-round-start ... wc-cli                         # pass 196  # fail 0
+thread-round, thread-branch, native-runner         # pass 136  # fail 0
+app-documents ... app-handoff-import               # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery # pass 109  # fail 0
+all six app-follow-through*.test.js                # pass 218  # fail 0
+browser: the same five specs, exit 0               272 passed (3.0m)
+```
