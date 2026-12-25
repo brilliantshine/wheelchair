@@ -193,6 +193,17 @@ Run from the repository root. Extend existing files except for the two new unit 
 
 ## Review Rounds
 
+### Round 1 — 2026-12-24
+
+**Lanes:** intent lens; mechanics lens; cross-family: requested.
+
+**Input:** `0e84457e1938c3a942bf0a7ebc9a780b5931c5aa`. **State:** reserved.
+
+**Changed since Round N-1:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
