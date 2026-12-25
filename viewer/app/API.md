@@ -458,6 +458,23 @@ the records and private notices.
 
 The chat response includes `documents` for the current round and, when earlier rounds exist, `earlier_rounds: [{n,title,slug,documents,unavailable?}]`. Chat thread and thread list rows expose `round: {n,title}` from round 2 onward and `round_number` from the first Done onward; internal round records are not published.
 
+## Switching a running thread's base
+
+Machine-authenticated `POST /api/machine/session` accepts `action: switch-base` and
+`action: create-branch` from the thread's live lead only (`wc.js session switch-base`,
+`create-branch`). `switch-base` takes exactly one of `branch`, or `step` `continue`,
+`abort` or `finish` (with the full `commit`); both actions take `repo`, the member alias
+of a multi-repository thread. `create-branch` takes `name` and optional `from` and uses
+the machine route behind `POST /branches`.
+
+The reply is `{ok, outcome, message}`; `outcome` is `moved`, `conflicts` (with `files`),
+`contained`, `aborted`, `finished`, `created`, `refused` or `unanswered` (the machine did
+not answer; the same command resumes). While a switch is pending, round starts, handoff
+export, `done` cards, automatic merging and, until phase 1 is complete, helper starts are
+refused. `session list` and the restart context carry `base_switch`: `[{repo?, from, to,
+step, next, abort}]`. Archive settles pending switches first and answers 409 while GitHub
+or the machine cannot be read. Public thread responses omit the saved switch.
+
 ## Starting branch in thread responses
 
 A first start that cannot use its branch keeps the thread and saves `base_problem`: `{code, message, branch, alias?}`, `code` being `base_missing` (GitHub no longer has `branch`) or `unreachable` (GitHub could not be reached); `message` is the machine's. `POST /threads` then answers `201` with the thread and `base_problem`; `POST /threads/:id/open` answers the machine's error and the thread carries the fact. While it is set, `POST /threads/:id/messages` holds the text for the retry, lead restart is refused with 409, and `POST /threads/:id/base` retries.

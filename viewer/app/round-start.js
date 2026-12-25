@@ -49,7 +49,7 @@ async function allowed(hub, thread) {
   return { ok: true, reason: null, facts: { done_card: completion.identity.startsWith('done:') ? completion.identity.slice(5) : null, prs, heads } };
 }
 
-function refusal(hub, thread) {
+function refusal(hub, thread, { switching = true } = {}) {
   const sessions = thread.sessions || [];
   const lead = require('./lead-recipient.js').currentLiveLead(thread);
   const cards = rounds.currentCards(thread).filter(c => !c.replaced && !c.retracted_at);
@@ -57,6 +57,8 @@ function refusal(hub, thread) {
   if (thread.archived) return 'this thread is archived';
   if (thread.handed_off || require('./handoff.js').frozen(hub, thread)) return 'this thread is handed off';
   if (pending(thread)) return 'a new round is starting';
+  const held = switching && require('./base-switch.js').refusal(thread);
+  if (held) return held;
   if (require('./live-restart.js').isPending(thread)) return 'a lead restart is in progress';
   if (succession.pending(thread) || succession.needsReconcile(thread) || succession.gatedPending(thread)) return 'a lead replacement is in progress';
   if (require('./branch-name.js').waiting(thread) || thread.branch_unsure) return 'branch naming is pending';

@@ -475,3 +475,19 @@ for (const multi of [false, true]) {
     assert.match(f.git('show', 'HEAD:docs/plans/no-origin/PLAN.md'), /status: approved/);
   });
 }
+
+test('a base that already has the change drops the mark, and a repeated command joins the running one', { timeout: 90000 }, async t => {
+  const f = await world(t);
+  fs.writeFileSync(path.join(f.repos.main, 'mine'), 'mine\n');
+  gitIn(f.repos.main, 'add', '.'); gitIn(f.repos.main, 'commit', '-qm', 'same'); gitIn(f.repos.main, 'push', '-q', 'origin', 'main');
+  let starts = 0;
+  const real = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => { if (args[3]?.action === 'start') starts++; return real(...args); };
+  const [first, second] = await Promise.all([f.to('main'), f.to('main')]);
+  assert.equal(starts, 1);
+  assert.deepEqual(second, first);
+  assert.equal(first.outcome, 'contained', first.message);
+  assert.equal(f.git('rev-parse', 'HEAD'), f.heads.main);
+  assert.equal((await f.read())._base_switch, undefined);
+  await basesAre(f, 'dev');
+});

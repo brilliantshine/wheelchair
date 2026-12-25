@@ -1322,6 +1322,8 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.rounds;
       delete thread.round;
       delete thread._round_start;
+      delete thread._base_switch;
+      delete thread._base_switch_last;
       delete thread._round_choice;
       delete thread._round_newest;
       delete thread.next_round;

@@ -368,6 +368,7 @@ function stageFor(thread, status) {
 }
 function exportReason(hub, thread, status, { pressed = false } = {}) {
   if (require('./round-start.js').pending(thread)) return 'a new round is starting';
+  if (require('./base-switch.js').pendingAny(thread)) return require('./base-switch.js').refusal(thread);
   if (special(thread)) return thread.project_lead ? "a project lead can't be handed off or exported" : "the assistant can't be handed off or exported";
   const starting = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'starting');
   if (starting) return `The saved list "${starting.bullets.length} things" is starting: wait for its round`;

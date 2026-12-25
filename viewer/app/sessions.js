@@ -1051,6 +1051,7 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
 
 async function startSession(hub, thread, input, { backgroundLead = false } = {}) {
   if (input.role !== 'lead' && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
+  if (input.role !== 'lead' && require('./base-switch.js').preparing(thread)) throw appError(409, require('./base-switch.js').refusal(thread));
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
@@ -4777,7 +4778,8 @@ async function sessionRequest(hub, payload, options = {}) {
       throw appError(400, 'a project lead researcher helper cannot set that option');
     }
   }
-  if (['start', 'stop', 'planning-close', 'planning-supersede'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['start', 'stop', 'planning-close', 'planning-supersede', 'switch-base', 'create-branch'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['switch-base', 'create-branch'].includes(payload.action)) return require('./base-switch.js').request(hub, thread, caller, payload);
   if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw appError(403, 'a planning assignment cannot start or stop sessions');
   if (payload.action === 'planning-result') return planning.lookup(thread, caller, payload.id);
   if (payload.action === 'planning-close') return planning.closeRequest(hub, thread, caller, payload.id, payload.as);
@@ -4809,7 +4811,7 @@ async function sessionRequest(hub, payload, options = {}) {
       try { verification_recovery = require('./comparison-recovery.js').list(thread, caller); }
       catch { /* A stale or ambiguous build owner cannot read recovery status. */ }
     }
-    return { ...require('./threads.js').baseBranchField(thread), post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}), ...(verification_recovery?.length ? { verification_recovery } : {}) };
+    return { ...require('./threads.js').baseBranchField(thread), ...require('./base-switch.js').contextField(thread), post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}), ...(verification_recovery?.length ? { verification_recovery } : {}) };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
   if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
@@ -5428,14 +5430,14 @@ async function retryWaiting(hub) {
       const thread = await hub.thread(snapshot.id);
       if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
       for (const target of thread.sessions.filter(awaitingReceipt)) {
-        if (target.role !== 'lead' && require('./round-start.js').pending(thread)) continue;
+        if (target.role !== 'lead' && (require('./round-start.js').pending(thread) || require('./base-switch.js').preparing(thread))) continue;
         await resumeUnanswered(hub, thread, target).catch(() => {});
       }
     }).catch(() => {});
   }
   const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, restart_attempt: s.restart_attempt || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
-    if (item.role !== 'lead' && threads.some(t => t.id === item.thread && require('./round-start.js').pending(t))) continue;
+    if (item.role !== 'lead' && threads.some(t => t.id === item.thread && (require('./round-start.js').pending(t) || require('./base-switch.js').preparing(t)))) continue;
     if (threads.some((t) => t.id === item.thread && t.sessions.some((s) => s.name === item.name && planning.is(s)))) {
       // Not awaited: slow placement must not hold up other waiting starts and queue retries.
       planning.launch(hub, item.thread, item.name).catch(() => {});

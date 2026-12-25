@@ -692,6 +692,8 @@ function assembleChatFromDeps(hub, deps, sample) {
   delete publicThread.rounds;
   delete publicThread.round;
   delete publicThread._round_start;
+  delete publicThread._base_switch;
+  delete publicThread._base_switch_last;
   delete publicThread._round_choice;
   delete publicThread._round_newest;
   delete publicThread.next_round;
