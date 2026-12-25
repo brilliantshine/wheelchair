@@ -766,6 +766,7 @@ test('Projects gets its saved settings without building the full settings respon
     multi_repo_projects: [],
     project_verification: { '/tmp/visible': 'quick' },
     project_repo_law: { '/tmp/visible': 'AGENTS.md' },
+    project_base_branch: { '/tmp/visible': 'dev' },
     project_pr_ci_wait: { '/tmp/visible': 'wait' },
     project_ci_seen: { '/tmp/visible': true },
   };

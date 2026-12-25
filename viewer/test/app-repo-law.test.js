@@ -91,3 +91,22 @@ test('11: size limit considers configured single and multi projects', () => {
   s.style.text = ''; s.multi_repo_projects = [{ id: 'g', repos: Object.keys(s.project_repo_law).map((p, i) => ({ alias: `p${i}`, path: p })) }];
   assert.throws(() => settings.assertFits(s), /12000/);
 });
+
+test('project base setting saves by normalized member path without notices', async () => {
+  const Module = require('node:module');
+  const filename = path.resolve(__dirname, '../../machine/lib/branches.js');
+  const resolve = Module._resolveFilename, old = require.cache[filename];
+  Module._resolveFilename = function(request, ...args) { return request === '../../machine/lib/branches.js' ? filename : resolve.call(this, request, ...args); };
+  require.cache[filename] = { id: filename, filename, loaded: true, exports: { hiddenPrefix: name => name.startsWith('wc/') ? 'wc/' : null } };
+  const state = new State(await makeTemp('base-setting-'));
+  const hub = { state, allThreads: async () => { throw Error('unexpected notice'); } };
+  try {
+    const putBase = body => routes.invokeSettings(hub, 'PUT', '/project-base-branch', body);
+    assert.equal((await putBase({ project: '/a/', branch: 'dev' })).status, 200);
+    const loaded = await settings.load(hub);
+    assert.equal(settings.projectBaseBranchFor(loaded, '/a'), 'dev');
+    assert.deepEqual(loaded.project_base_branch, { '/a': 'dev' });
+    for (const branch of ['wc/test', 'bad..name', 'bad name']) await assert.rejects(putBase({ project: '/a', branch }), { status: 400 });
+    assert.deepEqual((await putBase({ project: '/a', branch: null })).body.project_base_branch, {});
+  } finally { Module._resolveFilename = resolve; if (old) require.cache[filename] = old; else delete require.cache[filename]; }
+});
