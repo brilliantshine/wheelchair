@@ -131,7 +131,7 @@ const followUp = (v) => v === undefined || (object(v) && Object.keys(v).every(k 
   && (v.add === undefined || (object(v.add) && Object.keys(v.add).length === 2 && /^[0-9a-f]{12}$/.test(v.add.adds_to || '') && text(v.add.summary))));
 
 const roundScope = v => v === undefined || (object(v) && Object.keys(v).every(k => ['option', 'when', 'title', 'work', 'summary', 'list'].includes(k))
-  && text(v.option) && ['now', 'after-merge'].includes(v.when) && text(v.title)
+  && text(v.option) && ['now', 'after-merge'].includes(v.when) && line(v.title)
   && ['fix', 'plan'].includes(v.work) && text(v.summary) && optionalText(v.list));
 
 const fields = {
