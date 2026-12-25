@@ -54,10 +54,16 @@ async function assigned(service, session) {
 }
 
 // Round transitions inspect the machine's assignment even when document tools
-// are no longer enrolled. The checkout project is supplied by the machine.
-async function currentAssignment(service, session, fallbackProject) {
-  const project = require('./selection').sessionProject(service, session) || fallbackProject;
-  check(typeof project === 'string' && project, 'project outside assignment');
+// are no longer enrolled. `checkedProject` is the repository the round request
+// named, already matched to this checkout. An older lead recorded none, so it
+// is used as it is; a lead that recorded another repository is refused.
+async function currentAssignment(service, session, checkedProject) {
+  check(typeof checkedProject === 'string' && checkedProject, 'project outside assignment');
+  const recorded = require('./selection').recordedProject(service, session);
+  const real = dir => fs.realpath(dir).catch(() => null);
+  check(!recorded || recorded === checkedProject || (await real(recorded) !== null && await real(recorded) === await real(checkedProject)),
+    'the lead belongs to another project');
+  const project = recorded || checkedProject;
   const file = assignmentFile(service, session, project);
   let record;
   try { record = JSON.parse(await fs.readFile(file, 'utf8')); }
