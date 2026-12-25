@@ -201,8 +201,17 @@ async function dragStart(page, source, target) {
   await page.mouse.move(b.x + b.width / 2, b.y + 15, { steps: 5 });
 }
 async function hold(page, target) {
-  await target.hover({ timeout: 5000 }); await page.mouse.down();
-  await page.waitForTimeout(460); await page.mouse.up();
+  await target.hover({ timeout: 5000 });
+  // The page marks the pressed node (the card, or its lane while a card is picked) `holding` at pointerdown and clears it when its hold timer fires; release only after that.
+  await page.evaluate(() => { window.__holdFired = new Promise(resolve => {
+    let seen = false;
+    const watch = new MutationObserver(() => {
+      const on = !!document.querySelector('.holding');
+      if (on) seen = true; else if (seen) { watch.disconnect(); resolve(true); }
+    });
+    watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  }); });
+  await page.mouse.down(); await page.evaluate(() => window.__holdFired); await page.mouse.up();
 }
 async function loadedReload(page) {
   const loaded = boardResponse(page, new URL(page.url()).searchParams.get('project'));
