@@ -251,8 +251,8 @@ test('Windows bridge denies sandboxed Codex and reports status for new and recov
   bridge.winEnv = { versions: async () => ({ ok: true }) };
   bridge.disk = { info: async () => ({}) };
   bridge.exists = () => false;
-  bridge.context = async () => ({ key: 'key', copy: { windows: 'C:\\copy', linux: path.join(dir, 'copy') } });
-  bridge.create = async () => {}; bridge.sync = async () => ({ ok: true });
+  bridge.context = async () => ({ key: 'key', worktree: dir, copy: { windows: 'C:\\copy', linux: path.join(dir, 'copy') } });
+  bridge.create = async () => {}; bridge.syncLocked = async () => ({ ok: true });
   bridge.apps = { run: async () => ({ value: 'run' }), start: async () => ({ value: 'start' }) };
   for (const recovered of [false, true]) {
     for (const [cli, mode, sandboxed] of [['claude', undefined, false], ['codex', 'sandboxed', true], ['codex', 'unrestricted', false], ['agy', undefined, false], ['kimi', undefined, false], ['pi', undefined, false]]) {
@@ -278,7 +278,7 @@ test('Windows bridge denies sandboxed Codex and reports status for new and recov
       bridge.context = async () => { throw new Error('copy unavailable'); };
       const failed = await bridge.handle(session, { op: 'info', args: [] });
       assert.deepEqual(failed, { wsl: true, ok: false, ready: false, reason: 'copy unavailable', copy_windows: null, copy_linux: null, sandboxed });
-      bridge.context = async () => ({ key: 'key', copy: { windows: 'C:\\copy', linux: path.join(dir, 'copy') } });
+      bridge.context = async () => ({ key: 'key', worktree: dir, copy: { windows: 'C:\\copy', linux: path.join(dir, 'copy') } });
     }
   }
 });
@@ -316,11 +316,17 @@ test('usage endpoint allowlist and default account checks distinguish all tools'
 });
 
 test('Unity launch guidance restricts only sandboxed Codex across all five CLIs', () => {
-  const base = { health: { ok: true }, wsl: true, loaded: [{ name: 'unity', windows: true }], mcp: { servers: { unity: { args: ['mcp-for-unity'] } } }, copy: 'C:\\work', version: '2022.3', unityExists: true };
-  const sandbox = "You can't start Windows programs from this sandboxed session; ask whoever started you to have Unity opened on that path.";
-  const open = 'Open Unity on it yourself (`wc.js win start -- "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3\\Editor\\Unity.exe" -projectPath "C:\\work"`), never on another path.';
+  const base = { health: { ok: true }, wsl: true, loaded: [{ name: 'unity', windows: true }], mcp: { servers: { unity: { args: ['mcp-for-unity'] } } }, copy: 'C:\\work', version: '2022.3', unityExists: true, root, role: 'worker' };
+  const command = `node ${root}/viewer/app/wc.js win`;
   for (const cli of ['claude', 'codex', 'agy', 'kimi', 'pi']) {
-    assert.equal(promptLines({ ...base, cli, codexMode: 'sandboxed' })[1], cli === 'codex' ? sandbox : open, cli);
-    assert.equal(promptLines({ ...base, cli, codexMode: 'unrestricted' })[1], open, cli);
+    for (const codexMode of ['sandboxed', 'unrestricted']) {
+      const text = promptLines({ ...base, cli, codexMode }).join('\n');
+      const restricted = cli === 'codex' && codexMode === 'sandboxed';
+      assert.ok(text.includes(`Check \`${command} editor --status\` first.`), `${cli} ${codexMode}`);
+      assert.ok(text.includes(restricted ? 'ask your starter to launch Unity, naming your session and the reason' : `run \`${command} editor\` to launch or reuse it`), `${cli} ${codexMode}`);
+      assert.equal(text.includes(`run \`${command} editor\` to launch or reuse it`), !restricted, `${cli} ${codexMode}`);
+      assert.ok(!text.includes('win start --'), `${cli} ${codexMode}`);
+      assert.ok(!text.includes('undefined'), `${cli} ${codexMode}`);
+    }
   }
 });
