@@ -333,7 +333,7 @@ None.
 | T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | worker-12 (gpt-6.1-terra, xhigh) | 5, 9 | done |
 | T7 | Deciding and settling the name in the hub: logic, title card, starts, lead restart, done (S3, S2 hub); tricky | `viewer/app/branch-name.js`, `{sessions,threads,cards,hub}.js` call sites, `viewer/test/branch-name.test.js` | standard | worker-11 (gpt-6.1-terra, xhigh) | 6 | done |
 | T8 | Real hub and real machine around a rename, after T3, T6, T11; Check Once Built 1-5 | existing real-machine viewer tests | standard | worker-15 (gpt-6.1-terra, xhigh) | Check Once Built 1-5 | in_progress |
-| T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | worker-17 (gpt-6.1-terra) | 8, 10 | in_progress |
+| T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | worker-17 (gpt-6.1-terra) | 8, 10 | done |
 | T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard | worker-14 (gpt-6.1-terra, xhigh) | 6, 7 | done |
 | T12 | A real multi-repo rename, then a lead restart and an automatic switch (Check Once Built 4 and 5), split from T8 | `viewer/test/app-planning-remote-{single,multi}.test.js`, `viewer/test/app-lead-succession.test.js` | standard | worker-18 (gpt-6.1-terra, xhigh) | 4, 5 | in_progress |
@@ -383,3 +383,5 @@ None.
 - 2026-12-24 — T8 and T9 started together: T8 changes tests only and T9 documents only.
 - 2026-12-24 — T9: worker-16 stopped without changing anything. Rewritten as a list of exact text edits for a fresh worker-17; the guide's line-number remap moves to the sub-lead, as a script run after the last merge.
 - 2026-12-24 — T8 split: worker-15 proved row 3 and stopped with rows 1, 2, 4 and 5 undone. It continues with 1 and 2; rows 4 and 5 become T12.
+- 2026-12-24 — T9 accepted (band: self, no scout): API docs, routers and guide text match the built code; protocol-rules 94 pass. The guide's line-number remap follows the last merge.
+- 2026-12-24 — Choice: T9, `docs/guide/multi-repo.md`: added one sentence saying every repository in a thread shares the branch name.
