@@ -1,0 +1,11 @@
+.branch-picker { min-width: 0; }
+.branch-picker .branch-trigger { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; text-align:left; }
+.branch-picker .branch-trigger span { overflow-wrap:anywhere; }
+.branch-picker .branch-trigger svg { flex:none; }
+.branch-picker .branch-panel { margin-top:6px; padding:12px; border:1px solid var(--border, #2a2f38); border-radius:9px; background:var(--surface, #1c1f25); }
+.branch-picker .branch-panel[hidden] { display:none; }
+.branch-picker input { width:100%; min-width:0; }
+.branch-picker .branch-option { padding:8px; border-radius:6px; cursor:pointer; overflow-wrap:anywhere; }
+.branch-picker .branch-option.active { background:var(--border, #2a2f38); }
+.branch-picker .branch-count { padding:4px 8px; }
+.branch-picker .branch-create { border:0; color:var(--accent, #7fb4e6); background:transparent; padding:8px; text-align:left; }
