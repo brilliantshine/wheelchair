@@ -1338,6 +1338,7 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread._project_follow_recovery;
       delete thread._proposal;
       delete thread.local_run_id;
+      await threadsModule.publishBases(hub, thread);
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
@@ -1377,7 +1378,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'POST') {
     const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
-    return send(response, 201, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) });
+    return send(response, 201, await threadsModule.publishBases(hub, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) }));
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
@@ -1685,6 +1686,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
       else if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       const attachments = thread.project_lead ? await require('./project-lead-attachments.js').resolve(hub, thread, body.attachment_refs) : undefined;
+      if (thread.base_problem) return threadsModule.holdForBase(hub, thread, messageText, remember);
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
       const followRecovery = require('./project-follow-recovery.js');
       const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
@@ -1787,27 +1789,30 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const result = await hub.updateStub(id, body);
     return send(response, result.conflict ? 409 : 200, result);
   }
+  const clean = async (thread) => {
+    const copy = { ...thread, ...withoutSentRefs(thread), ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
+    delete copy._assistant_notices;
+    delete copy._assistant_notice_episodes;
+    delete copy._live_restart;
+    delete copy._live_restart_history;
+    delete copy._ended_restart_identities;
+    delete copy._project_follow_recovery;
+    delete copy.local_run_id;
+    delete copy.private_secret_admissions;
+    delete copy.private_secret_admissions_by_delivery;
+    delete copy.private_secret_notice_keys;
+    for (const field of privateCompletionFields) delete copy[field];
+    for (const field of require('./packages.js').privateFields) delete copy[field];
+    for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete copy[field];
+    return threadsModule.publishBases(hub, require('./chat-comparisons.js').publicSnapshot(copy));
+  };
+  if (request.method === 'POST' && bits.length === 3 && bits[2] === 'base') {
+    return send(response, 200, await clean(await hub.withThread(id, async () => threadsModule.retryBase(hub, id, body))));
+  }
   if (request.method === 'POST' && bits[2] === 'open') {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
-    const clean = (thread) => {
-      const copy = { ...thread, ...withoutSentRefs(thread), ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
-      delete copy._assistant_notices;
-      delete copy._assistant_notice_episodes;
-      delete copy._live_restart;
-      delete copy._live_restart_history;
-      delete copy._ended_restart_identities;
-      delete copy._project_follow_recovery;
-      delete copy.local_run_id;
-      delete copy.private_secret_admissions;
-      delete copy.private_secret_admissions_by_delivery;
-      delete copy.private_secret_notice_keys;
-      for (const field of privateCompletionFields) delete copy[field];
-      for (const field of require('./packages.js').privateFields) delete copy[field];
-      for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete copy[field];
-      return require('./chat-comparisons.js').publicSnapshot(copy);
-    };
-    return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
+    return send(response, 200, result.waiting ? { ...result, thread: await clean(result.thread) } : await clean(result));
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));

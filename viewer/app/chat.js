@@ -704,6 +704,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   Object.assign(publicThread, require('./rounds.js').labels(thread));
   delete publicThread._typing_transferred;
   delete publicThread.plan_discovery_pending;
+  require('./threads.js').publicBases(publicThread, settings, parent);
   if (deps.compact) {
     delete publicThread.queues;
     delete publicThread.sent;

@@ -1348,6 +1348,23 @@ async function finishStart(hub, thread, session, context, { started, error }) {
     if (session._launch_binding) {
       launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
     }
+    // Spec S5: a first start that cannot get its branch is a definite refusal the user can answer.
+    const baseProblem = role === 'lead' && !thread.worktree && !special(thread) && Boolean(error.status)
+      && ['base_missing', 'unreachable'].includes(error.code);
+    if (baseProblem) {
+      Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
+      if (session._launch_binding) session._launch_failure = { status: error.status, message: error.message };
+      delete session.unanswered_start;
+      thread.base_problem = { code: error.code, message: error.message, branch: error.branch, ...(error.alias ? { alias: error.alias } : {}) };
+      // A start that waited for an account already had messages queued on it.
+      const queued = (session.queue || []).filter(message => message.source === 'user' || message.source === 'context');
+      if (queued.length) (thread._base_held ||= []).push(...queued);
+      session.queue = [];
+      if (thread.queues?.[session.name]) thread.queues[session.name] = session.queue;
+      await hub.save(thread);
+      error.baseProblem = true;
+      throw error;
+    }
     if (split && (!error.status || error.status >= 500 || error.status === 409)) {
       // Still open: the waiting retry repeats it, or retires it after a refusal or a change.
       const reason = error.body?.error || error.message;
@@ -1395,6 +1412,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   markIdleIfFresh(session);
   leadInput.adoptNativeLaunch(session, started);
   adoptLeadReceipt(thread, role, started, input);
+  if (role === 'lead') delete thread.base_problem;
   await hub.save(thread);
   if (role === 'lead' && thread.slug && thread.worktree && hub.registerPlan) {
     try { await hub.registerPlan(require('node:path').join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug)); }

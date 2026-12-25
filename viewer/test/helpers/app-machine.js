@@ -84,6 +84,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   let projectsAvailable = true;
   let branchAnswer = null;
   let repositoryDefault = null;
+  let startFailure = null;
   let preview = { ok: true, text: 'Previewed message.' };
   // Opt-in double of the confirmed Archive entry point (`startMachine(secret, { archiveConfirmed: true })`).
   // The receipt is the agreed one: {protocol:1, thread_id, operation_id, incarnation, revision, legacy_drained,
@@ -238,6 +239,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         if (input.expected_version !== status.version) return send(response, 409, { error: 'comparison launch version mismatch' });
       }
 
+      const failure = startFailure?.(input);
+      if (failure) return send(response, failure.status, failure.body);
       if (!startOk) return send(response, 503, { error: 'start refused' });
       if (pendingRole) {
         startSession(null, sessions, input, identityRoles, repositoryDefault);
@@ -399,6 +402,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     get projects() { return projects; },
     set projects(value) { projects = { ...projects, ...value }; },
     set repositoryDefault(value) { repositoryDefault = value; },
+    set startFailure(value) { startFailure = value; },
     get branchAnswer() { return branchAnswer; },
     set branchAnswer(value) { branchAnswer = value; },
     get projectsAvailable() { return projectsAvailable; },
@@ -415,7 +419,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; statusOverride = null; startOk = true;
       stopOk = true; pendingRole = false; dropNextStart = 0; submitOk = true; archiveKept = [];
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
-      projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true; branchAnswer = null; repositoryDefault = null;
+      projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true; branchAnswer = null; repositoryDefault = null; startFailure = null;
       preview = { ok: true, text: 'Previewed message.' };
       archiveConfirmed.calls.length = 0; archiveConfirmed.revisions.clear(); archiveConfirmed.override = null; archiveConfirmed.enabled = options.archiveConfirmed === true; archiveConfirmed.ownershipPending = false;
     },
