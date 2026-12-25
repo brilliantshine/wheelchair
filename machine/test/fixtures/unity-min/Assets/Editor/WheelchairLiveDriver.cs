@@ -14,7 +14,11 @@ internal static class WheelchairLiveDriver
     private const string LastId = "WheelchairLiveDriver.LastId";
     private static readonly string DirectoryPath = Path.Combine("Library", "wheelchair-live");
 
-    static WheelchairLiveDriver() { EditorApplication.update += Update; }
+    static WheelchairLiveDriver()
+    {
+        if (Application.isBatchMode || AssetDatabase.IsAssetImportWorkerProcess()) return;
+        EditorApplication.update += Update;
+    }
 
     private static void Update()
     {
