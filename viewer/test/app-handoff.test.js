@@ -1347,3 +1347,19 @@ test('handoff eligibility is scoped to the current round and names saved work', 
   t.next_round = { title: 'Next' };
   assert.equal(handoff.exportReason({}, t, null), 'The next round "Next" is saved: remove it first');
 });
+
+test('round two export carries its own stage, branch, slug and PR with earlier history', () => {
+  const handoff = require('../app/handoff.js');
+  const t = require('./helpers/finished-round.js').finishedRound({ imported: true });
+  t.slug = 'second';
+  t.sent = [{ at: '2026-01-01T01:00:00.000Z', source: 'user', text: 'first round message' }, { at: '2026-01-03T01:00:00.000Z', source: 'user', text: 'second round message' }];
+  t.cards.push({ id: 'done-2', kind: 'done', title: 'Second shipped', pr_url: 'https://github.com/example/repo/pull/2', at: '2026-01-03T00:00:00.000Z' });
+  const stage = handoff.stageFor(t, { plan_status: 'done' });
+  const pr_url = handoff.donePr(t);
+  const file = buildHandoffFile(t, { head: 'c'.repeat(40), stage, pr_url, repository: 'github.com/example/repo' });
+  assert.equal(file.stage, 'done'); assert.equal(file.pr_url, 'https://github.com/example/repo/pull/2');
+  assert.equal(file.thread.slug, 'second'); assert.equal(file.branch, t.branch);
+  assert.ok(file.history.some(e => e.text.includes('first round message')));
+  assert.ok(file.history.some(e => e.text.includes('second round message')));
+  assert.ok(file.history.some(e => e.kind === 'done' && e.text.includes('Shipped')));
+});

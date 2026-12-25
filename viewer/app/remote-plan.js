@@ -13,7 +13,8 @@ async function isRemote(hub, thread) {
   const local = await hub.state.resolveMachine(registry, 'hub');
   return !(remote && local && remote === local);
 }
-function cached(hub, thread) { return state(hub).files.get(thread.id) || []; }
+function fileKey(thread) { return JSON.stringify([thread.id, rounds.number(thread), thread.branch, thread.slug]); }
+function cached(hub, thread) { return state(hub).files.get(fileKey(thread)) || []; }
 async function call(hub, thread, action, extra = {}) {
   const input = { thread_id: thread.id, ...branchField(thread), project: primaryRepo(thread).path, default_branch: primaryRepo(thread).default_branch || 'main', action, ...extra };
   let timer;
@@ -55,7 +56,7 @@ function refresh(hub, snapshot) {
         });
         if (!saved) return;
       }
-      state(hub).files.set(snapshot.id, Array.isArray(result.files) ? result.files.filter((f) => documents.FILES.includes(f)) : []);
+      state(hub).files.set(fileKey({ ...current, slug }), Array.isArray(result.files) ? result.files.filter((f) => documents.FILES.includes(f)) : []);
     });
   })().catch(() => {}).finally(() => { s.flight.delete(key); hub.remotePlanPromises?.delete(promise); });
   hub.remotePlanPromises?.add(promise);
