@@ -12,11 +12,6 @@ created: 2026-12-24
 
 Ordered by leverage; discussed one at a time.
 
-### Q2: Where does a two-part plan's saved hardening list go?
-- **Context:** Today it always becomes a separate follow-up thread right after Done.
-- **Options:** offer it as this thread's next round; keep the separate thread.
-- **Recommendation:** offer it as the next round, with a separate thread as the other choice.
-
 ### Q3: Agree the mockups
 - **Context:** The choice to keep going, the start of a round in the chat, the thread list and header during a later round, and earlier rounds' documents are all visible.
 
@@ -49,10 +44,12 @@ Append-only.
 | D11 | Keep going here on the merged card takes the request in a box on the card | Pressing a button, typing, and then being asked the same choice again would be one step too many | defaulted |
 | D12 | Bigger work asked for before the pull request merges is saved in the thread as the next round and starts once it merges. Small fixes still join the open pull request | Finished work ships without waiting, and each pull request stays about one thing | user |
 | D13 | A thread holds one saved next round; more related requests are added to it | One pinned line the user can see and remove; several queued rounds would need ordering and nobody asked for that | defaulted |
+| D14 | A two-part plan's hardening list stays in the thread and is offered on the merged card with a start button; the user can move it to a new thread or leave it | They will want to try the first part before deciding the hardening is worth it | user |
+| D15 | A two-part package member still posts its follow-up thread as today | Package members cannot start rounds (D8) | defaulted |
 
 ## Spec
 
-Working draft. Q2 and Q3 still add to it; the final pass follows once they are settled.
+Working draft. Q3 (the mockups) still adds to it; the final pass follows once it is settled.
 
 ### Terms
 
@@ -140,6 +137,16 @@ The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>
 - If the pull request is closed without merging, the saved round stays and the lead asks what to do with it.
 - `viewer/app/round-start.js` owns `next_round`. The start checks in S3 still apply; a temporary refusal, such as a helper still finishing, is retried by the lead and never drops the saved round.
 
+### S5c. A two-part plan's saved list
+
+- When a two-part Done is accepted with Deferred rows, no follow-up thread is posted. The hub saves `thread.saved_lists[] = {round, slug, items: [{id, text}], state: 'open'}` from the locked `deferred` card in the same save. `round-start.js` owns it.
+- The merged card shows "Saved for later: N things", foldable, with **Start this next**, **Move to a new thread** and **Leave it**, beside **Keep going here**.
+  - **Start this next** is an affirmative `round` choice (`work: plan`) whose scope is the exact list. The new round's lead reads the notes from the earlier plan's Deferred rows, and may treat it as a small fix when it is one. State: `started`.
+  - **Move to a new thread** authorizes exactly one stub with today's two-part summary. State: `moved`.
+  - **Leave it** stops offering the list. State: `left`. It stays readable in the plan and chat.
+- If a saved next round (S5b) starts first, or the user keeps going with something else, an open list is offered again on the next merged card.
+- Package members keep today's follow-up thread. Two-part stubs that already exist are untouched.
+
 ### S6. What the lead recommends
 
 Keep going here when the work builds on, corrects or extends what this thread shipped. Open a new thread when it has nothing to do with it, or when the user wants both at once. The question's `why` gives the reason. The user can pick either.
@@ -167,7 +174,7 @@ A follow-up stores `parent_round`. For a finished round it becomes ready from th
 ### Owners
 
 - What the current round is, its cards, helpers and frozen facts: `viewer/app/rounds.js`; callers are every reader in S2, S7 and S8.
-- Whether a round may start, `_round_start`, `next_round`, the finishing save: `viewer/app/round-start.js`; callers are the hub route and startup recovery.
+- Whether a round may start, `_round_start`, `next_round`, `saved_lists`, the finishing save: `viewer/app/round-start.js`; callers are the hub route and startup recovery.
 - Moving checkouts, saving work, journal and receipt: `machine/lib/thread-round.js`; caller is the machine route.
 - Round branch name: `machine/lib/thread-branch.js`; callers are both of the above.
 - Plan assignment and release: `machine/lib/native/documents.js`; caller is `thread-round.js`.
