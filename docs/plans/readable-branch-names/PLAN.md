@@ -331,7 +331,7 @@ None.
 | T4 | Handoff uses the saved branch (S6 hub) | `viewer/app/handoff*.js`, `hub.js` status request, their tests | standard | worker-8 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | worker-2 (gpt-6.1-terra) | 8 | done |
 | T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | worker-12 (gpt-6.1-terra, xhigh) | 5, 9 | done |
-| T7 | Deciding and settling the name in the hub: logic, title card, starts, lead restart, done (S3, S2 hub); tricky | `viewer/app/branch-name.js`, `{sessions,threads,cards,hub}.js` call sites, `viewer/test/branch-name.test.js` | standard | worker-11 (gpt-6.1-terra, xhigh) | 6 | in_progress |
+| T7 | Deciding and settling the name in the hub: logic, title card, starts, lead restart, done (S3, S2 hub); tricky | `viewer/app/branch-name.js`, `{sessions,threads,cards,hub}.js` call sites, `viewer/test/branch-name.test.js` | standard | worker-11 (gpt-6.1-terra, xhigh) | 6 | done |
 | T8 | Real hub and real machine around a rename, after T3, T6, T11; Check Once Built 1-5 | existing real-machine viewer tests | standard | | Check Once Built 1-5 | pending |
 | T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | | 8, 10 | pending |
 | T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | done |
@@ -367,3 +367,9 @@ None.
 - 2026-12-24 — T6 accepted (band: scout, read by the sub-lead): plan files, Try, service and multi-repo suites pass (4, 36, 170, 21). The sub-lead moved a 150 ms test limit so that it covers only the held-queue cases.
 - 2026-12-24 — Choice: T6, branch-rename.js: a member without a usable folder counts as unavailable, so the reply still reflects members already renamed.
 - 2026-12-24 — Choice: T6, plan-files.test.js: a wrong-branch exact read is asserted through the route's existing 200 unsafe reply.
+- 2026-12-24 — T7 accepted (band: self, tricky): the settle rules, title card, child starts, lead restart, Done and browser privacy. Six focused files 250 pass; chat, polling, restart, switch, handoff, native and session suites 697 pass on the merged branch.
+- 2026-12-24 — Choice: T7, older machine: only a 404 whose text is `not found` counts as a machine without the route; any other 404 stays uncertain.
+- 2026-12-24 — Choice: T7, time limit: the hub also races the machine call against its own timer, so a hanging reply cannot hold the thread lock.
+- 2026-12-24 — Choice: T7, browser privacy: the three fields are removed in the shared JSON serializer (`chat-cache.js`) through `publicThread`, not at each route.
+- 2026-12-24 — Choice: T7, tests: in-process hub with the existing fake machine, a temporary `gh` shim for Done, and an additive test-map entry.
+- 2026-12-24 — Choice: sub-lead, `hub.js`: Done takes the thread lock before the pull request check only when a name is waiting (`branch-name.js` `waiting`), so other threads behave as before. The existing multi-repo deadline test showed the need. Fixed by the sub-lead because the worker had already sent its result.
