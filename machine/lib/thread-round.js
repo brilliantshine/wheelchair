@@ -59,7 +59,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
     if (!lead || Boolean(lead.repos) !== Boolean(input.multi_repo) || !members.length || members.some(m => !m.path || !m.worktree)) return outcome(fresh ? 'refused' : 'incomplete', 'workspace is incomplete');
     const queues = [...new Set(members.map(m => path.resolve(m.path)))].sort();
     const run = async () => {
-      if (service.threadGitOperations?.get(input.thread_id)) return outcome(fresh ? 'refused' : 'incomplete', 'a git operation is running');
+      if (service.gitBusy(input.thread_id)) return outcome(fresh ? 'refused' : 'incomplete', 'a git operation is still running');
       const active = Object.values(service.sessions).filter(s => s.thread_id === input.thread_id && !s.name?.startsWith('wc-login-') && !s.aside)
         .filter(s => s.status === 'starting' || service.isAgentLive(s, service.liveTmux()) !== false);
       if (service.archiveFenced(input.thread_id) || service.archivingThreads.has(input.thread_id) || service.archivedThreads.has(input.thread_id)
