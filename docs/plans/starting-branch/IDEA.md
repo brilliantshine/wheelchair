@@ -25,11 +25,15 @@ with Wheelchair today.
 - The thread's pull request targets `dev`, and finishing and automatic merging work there.
 - The list of branches leaves out every branch whose name starts with `wc/`.
 - If there is no `dev` branch, you can create it without leaving the app.
+- You can set the branch once for a project, and change it for a single thread when you
+  start it.
+- You can tell a thread's agent to switch to another branch any time before the work is
+  merged. Only that thread's own changes move, and the pull request follows.
 - If you never pick a branch, everything works as it does now.
 
 ## Not doing
 
-- Moving a thread that has already started onto a different branch.
+- Moving a thread whose work has already been merged.
 - Merging `dev` into `main` for you.
 
 ## Constraints
