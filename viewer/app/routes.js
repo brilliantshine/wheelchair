@@ -1210,7 +1210,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       const machine = await hub.client.authenticatedMachine(request);
       if (!machine || machine !== thread.machine) throw appError(403, 'thread machine authority required');
       return send(response, 200, await require('./round-start.js').start(hub, thread.id, body.calling_session,
-        { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list }));
+        { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list, base: body.base }));
     } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {

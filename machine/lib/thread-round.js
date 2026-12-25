@@ -22,6 +22,8 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       || !Number.isSafeInteger(input.n) || input.n < 2 || typeof input.project !== 'string'
       || (input.multi_repo ? input.project !== `multi:${input.multi_repo.id}` : !path.isAbsolute(input.project))
       || !input.heads || typeof input.heads !== 'object' || Array.isArray(input.heads)
+      || !(input.bases === undefined || (input.bases && typeof input.bases === 'object' && !Array.isArray(input.bases)
+        && Object.values(input.bases).every(base => typeof base === 'string' && base && !base.startsWith('-'))))
       || !(input.slug === null || typeof input.slug === 'string')) {
     throw Object.assign(new Error('invalid round request'), { status: 400 });
   }
@@ -113,13 +115,29 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
         }
         return outcome(undone ? 'refused' : 'incomplete', reason);
       };
+      // Every base is fetched by name before any member moves, so all the missing ones are named together.
+      const missing = [], gone = [];
+      for (const m of members) {
+        if (journal.members[m.alias]) continue;
+        const fetched = await remote(m.path, 'fetch', 'origin');
+        if (!fetched.ok) return refuse('fetch failed');
+        if (!input.bases?.[m.alias]) continue;
+        const problem = await service.baseProblem(m.path, input.bases[m.alias], input.multi_repo ? m.alias : undefined);
+        if (!problem) continue;
+        if (problem.code !== 'base_missing') return refuse(problem.message);
+        missing.push(m.alias); gone.push(problem.message);
+      }
+      if (missing.length) {
+        // Nothing of this try is recorded yet; what an earlier try saved stays known.
+        if (fresh) journal.members = previous;
+        return { ...refuse(gone.join(' ')), code: 'base_missing', missing };
+      }
       for (const m of members) {
         if (!journal.members[m.alias]) {
-          const fetched = await remote(m.path, 'fetch', 'origin');
-          if (!fetched.ok) return refuse('fetch failed');
-          const defaultBranch = await service.defaultBranch(m.path);
-          const base = git(m.worktree, 'rev-parse', '--verify', `refs/remotes/origin/${defaultBranch}^{commit}`);
-          if (!base.ok) return refuse('default branch unavailable');
+          const named = input.bases?.[m.alias];
+          const baseBranch = named || await service.defaultBranch(m.path);
+          const base = git(m.worktree, 'rev-parse', '--verify', `refs/remotes/origin/${baseBranch}^{commit}`);
+          if (!base.ok) return refuse(named ? 'base branch unavailable' : 'default branch unavailable');
           const tip = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
           // Work an earlier, refused try already saved.
           const kept = (previous[m.alias]?.kept || []).filter(sha => git(m.worktree, 'merge-base', '--is-ancestor', sha, tip).ok);
@@ -202,6 +220,18 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       lead.branch = input.to;
       delete lead.branch_unnamed; delete lead.branch_wanted;
       for (const repo of Object.values(lead.repos || {})) repo.branch = input.to;
+      for (const m of members) {
+        const base = input.bases?.[m.alias];
+        if (!base) continue;
+        if (!lead.repos) { lead.default_branch = base; continue; }
+        lead.repos[m.alias].default_branch = base;
+        for (const saved of lead.multi_repo?.repos || []) {
+          if (saved.alias !== m.alias) continue;
+          saved.default_branch = base;
+          if (saved.base_branch) saved.base_branch = base;
+        }
+        if (m.alias === input.multi_repo?.primary) lead.default_branch = base;
+      }
       await service.persistSessions();
       journal.receipt = { operation: input.operation, n: input.n, from: input.from, to: input.to,
         members: members.map(({ alias }) => { const { base, tip, saved, left_over, unknown_head } = journal.members[alias]; return { alias, base, tip, saved, left_over, ...(unknown_head ? { unknown_head: true } : {}) }; }) };

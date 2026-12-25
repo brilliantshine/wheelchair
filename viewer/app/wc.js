@@ -431,13 +431,15 @@ async function postSessionWithRetry(url, token, body, launch = false) {
 }
 
 function roundRequest(operation, args) {
-  const usage = 'usage: wc.js round start --record <id> --proof <proof> --title <title> --work fix|plan [--list <card id>]';
+  const usage = 'usage: wc.js round start --record <id> --proof <proof> --title <title> --work fix|plan [--list <card id>] [--base <branch>|<alias>:<branch>]...';
   if (operation !== 'start') throw new Error(usage);
   const body = { action: 'start' };
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i], value = args[i + 1];
-    if (!['--record', '--proof', '--title', '--work', '--list'].includes(flag) || !value || value.startsWith('--') || Object.hasOwn(body, flag.slice(2))) throw new Error(usage);
-    body[flag.slice(2)] = value;
+    const repeats = flag === '--base';
+    if (!['--record', '--proof', '--title', '--work', '--list', '--base'].includes(flag) || !value || value.startsWith('--') || (!repeats && Object.hasOwn(body, flag.slice(2)))) throw new Error(usage);
+    if (repeats) (body.base ||= []).push(value);
+    else body[flag.slice(2)] = value;
   }
   if (!body.record || !body.proof || !body.title || !['fix', 'plan'].includes(body.work)) throw new Error(usage);
   return { path: '/round', body };

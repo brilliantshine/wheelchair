@@ -130,13 +130,14 @@ const followUp = (v) => v === undefined || (object(v) && Object.keys(v).every(k 
   && (v.repeat === undefined || text(v.repeat))
   && (v.add === undefined || (object(v.add) && Object.keys(v.add).length === 2 && /^[0-9a-f]{12}$/.test(v.add.adds_to || '') && text(v.add.summary))));
 
-const roundScope = v => v === undefined || (object(v) && Object.keys(v).every(k => ['option', 'when', 'title', 'work', 'summary', 'list'].includes(k))
+const optionalBases = v => v === undefined || (Array.isArray(v) && v.length > 0 && v.every(line));
+const roundScope = v => v === undefined || (object(v) && Object.keys(v).every(k => ['option', 'when', 'title', 'work', 'summary', 'list', 'base'].includes(k))
   && text(v.option) && ['now', 'after-merge'].includes(v.when) && line(v.title)
-  && ['fix', 'plan'].includes(v.work) && text(v.summary) && optionalText(v.list));
+  && ['fix', 'plan'].includes(v.work) && text(v.summary) && optionalText(v.list) && optionalBases(v.base));
 
 const fields = {
   round: { n: v => Number.isInteger(v) && v >= 2, title: text, work: v => ['fix', 'plan'].includes(v) },
-  next_round: { title: text, work: v => ['fix', 'plan'].includes(v), summary: text, list: optionalText },
+  next_round: { title: text, work: v => ['fix', 'plan'].includes(v), summary: text, list: optionalText, base: optionalBases },
   post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
   lesson: {
     action: (v) => ['add', 'replace', 'remove'].includes(v),
