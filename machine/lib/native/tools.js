@@ -8,7 +8,7 @@ const string = { type: 'string' };
 const decision = { type: 'object', properties: { record: string, proof: string },
   required: ['record', 'proof'], additionalProperties: false };
 const consent = { type: 'object', properties: { ...decision.properties,
-  actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } } },
+  actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'follow-up', 'round', 'none'] } } },
   required: ['record', 'proof', 'actions'], additionalProperties: false };
 const leadCardKinds = ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract'];
 const projectLeadCardKinds = ['question', 'needs', 'resolve', 'retract'];
@@ -70,7 +70,7 @@ const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
 function available(mode, repos, shell = false) {
   if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
-    return [...available(mode, repos),
+    return [...available(mode, repos).filter(t => t.name !== 'wheelchair_round'),
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
       tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running. If a user message arrives while you wait, answer it in visible text first, then call this again with the same job.', { job: string })];
   }
@@ -175,6 +175,9 @@ function available(mode, repos, shell = false) {
         reply: string, card: string, agent: string, head: string,
         action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } },
       ['id', 'proof', 'outcome']),
+    tool('round', 'Start the next round of work in this thread after its pull request merged.',
+      { record: string, proof: string, title: string, work: { ...string, enum: ['fix', 'plan'] }, list: string },
+      ['record', 'proof', 'title', 'work']),
     tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID, caption, and optional reply_to/notes.',
       { result_id: string, caption: string, reply_to: string, notes: { type: 'object' } }, ['result_id', 'caption']),
     tool('agree_mockups', 'Record a one-line design decision only after the user pressed Approve on this mockup question. Use the question card ID.',
@@ -223,6 +226,7 @@ function available(mode, repos, shell = false) {
     tool('question', 'Ask a question with two to four options. For plan, fix or follow-up consent map every option ID to an action including none. Use decision only for a previously authorized plan.', {
       decision, consent,
       follow_up: { type: 'object' },
+      round: { type: 'object' },
       review_stub: { type: 'object' },
       roadmap_rev: { type: 'integer', minimum: 0 },
       about_thread: string,
@@ -289,6 +293,7 @@ function request(config, name, args, key) {
         && schemaValueValid(schema.properties[field], args[field])
         && (typeof args[field] !== 'string' || args[field].trim() || allowEmptyString(field)))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_round') return { route: 'round', body: { action: 'start', ...args } };
   if (name === 'wheelchair_edit') {
     require('./edit').validate(args);
     return { route: 'git', body: { operation: 'worker-edit', ...args } };
