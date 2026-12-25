@@ -34,17 +34,23 @@ function fake(options = {}) {
     changedPaths: () => ['Assets/Live.unity', 'Assets/Live.unity.meta'],
     workerGit: async (...args) => {
       assert.equal(args[0], 'commit');
+      if (args[2] === 'worker.txt') {
+        options.ahead = true;
+        return { ok: true };
+      }
       assert.match(args[2], /Live.unity/);
       options.committed = true;
       return { ok: true };
     },
     parentGit: async (op, arg) => {
       if (op === 'merge') {
+        assert.equal(options.ahead, true);
         if (!options.committed) throw new Error('Send this back to the worker');
         fs.writeFileSync(path.join(repo, 'Assets', 'Live.unity'), saved);
       } else {
         assert.equal(op, 'worktree-remove');
         assert.equal(arg, 'worker');
+        fs.rmSync(deps.worker.worktree, { recursive: true });
         fs.rmdirSync(deps.copy);
       }
       return { ok: true };
@@ -76,6 +82,7 @@ function fake(options = {}) {
     },
     seedLibrary: () => { seeded = true; },
   };
+  fs.mkdirSync(deps.worker.worktree);
   fs.mkdirSync(deps.copy);
   return { deps, closeTimes, seeded: () => seeded, calls: () => calls };
 }

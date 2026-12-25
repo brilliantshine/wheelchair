@@ -247,6 +247,10 @@ async function prepare(deps, ctx, identity) {
 }
 async function workerMerge(deps, ctx) {
   const { worker, parentGit, workerGit } = deps;
+  fs.writeFileSync(path.join(worker.worktree, 'worker.txt'), 'live worker fixture\n');
+  const base = await workerGit('commit', '--paths', 'worker.txt', '--message', 'Identify live worker');
+  check(base.ok, 'worker has a separate commit', base);
+  ctx.log(`worker branch ${worker.branch} starts at ${deps.head()}`);
   const identity = await openEditor(deps, ctx);
   const marker = `WorkerLive-${identity.pid}`;
   await sceneCommand(deps, ctx, identity, 'open');
