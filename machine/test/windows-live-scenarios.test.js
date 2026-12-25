@@ -1,0 +1,48 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { makeTempSync } = require('../../test-support/run-dir');
+const { run } = require('./windows-live-scenarios');
+
+function fake(options = {}) {
+  const repo = makeTempSync('unity-live-');
+  fs.mkdirSync(path.join(repo, 'Assets'));
+  let time = 0, calls = 0, open = false, dirty = false, name = '', saved = '', seeded = false;
+  const identity = { pid: 42, created: '123' };
+  const deps = {
+    repo, timeoutMs: 30000,
+    clock: { now: () => time, sleep: async ms => { time += ms; } },
+    win: async (...args) => {
+      if (args[0] === 'sync') { fs.writeFileSync(path.join(repo, 'Assets', 'Live.unity'), saved); return { ok: true }; }
+      if (args[1] === '--close') { open = false; return { state: 'open', owned: true, pid: 42 }; }
+      if (args[1] === '--status') return { state: open ? 'open' : 'absent', owned: true, pid: open ? 42 : undefined };
+      open = true; calls++; return { state: calls === 1 ? 'starting' : 'open', owned: true, pid: 42 };
+    },
+    api: async () => ({}),
+    discover: async () => ({ editor: open && !options.duplicate ? identity : null, ambiguous: !!options.duplicate, batch: [] }),
+    drive: async (op, value) => {
+      if (options.silent) return null;
+      if (op === 'edit') { name = value; dirty = true; }
+      if (op === 'save') { saved = name; dirty = false; }
+      return { ok: true, pid: 42, dirty, scene: 'Assets/Live.unity' };
+    },
+    prompt: async () => ({ windows: [{ handle: '9', class: 'UnityWndClass', title: 'Unity', enabled: true }] }),
+    seedLibrary: () => { seeded = true; },
+  };
+  return { deps, seeded: () => seeded, calls: () => calls };
+}
+test('slow startup uses one editor and seeds after exit', async () => {
+  const f = fake(); assert.equal(await run('slow-startup', f.deps), 0); assert.equal(f.calls(), 2); assert.equal(f.seeded(), true);
+});
+test('clean quit saves and syncs the object', async () => {
+  const f = fake(); assert.equal(await run('clean-quit', f.deps), 0);
+  assert.match(fs.readFileSync(path.join(f.deps.repo, 'Assets', 'Live.unity'), 'utf8'), /WheelchairLive-42/);
+});
+test('a duplicate editor fails', async () => {
+  const f = fake({ duplicate: true }); await assert.rejects(run('slow-startup', f.deps), /exactly one matching main editor/);
+});
+test('silent driver without a dialog is not covered', async () => {
+  const f = fake({ silent: true }); assert.equal(await run('clean-quit', f.deps), 77);
+});
