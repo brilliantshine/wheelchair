@@ -262,8 +262,11 @@ else:
 
 outside, total = [], 0
 for doc in sorted(pathlib.Path('docs/guide').glob('*.md')):
-    text = doc.read_text(encoding='utf-8').replace('`~', '`')
-    doc.write_text(text, encoding='utf-8')
+    original = doc.read_text(encoding='utf-8')
+    # Only the marker on a reference: the guide also quotes home paths that start with ~.
+    text = re.sub(r'`~(?=[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d)', '`', original)
+    if text != original:
+        doc.write_text(text, encoding='utf-8')
     for match in re.finditer(r'`([A-Za-z0-9_./-]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?`', text):
         total += 1
         path, start, end = pathlib.Path(match[1]), int(match[2]), int(match[3] or match[2])
