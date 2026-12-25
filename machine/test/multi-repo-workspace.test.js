@@ -376,3 +376,25 @@ test('thread branch rename handles multi-repo retries (12, 13, 14, 15)', async (
     }
   } finally { await f.close(); }
 });
+
+test('multi-repo starts use named base and ID-only fallback', async () => {
+  const f = await fixture();
+  try {
+    const named = 'wc/readable/123456789abc', plain = 'wc/123456789abc';
+    for (const dir of [f.a, f.b]) {
+      git(dir, 'branch', plain);
+      git(dir, 'commit', '--allow-empty', '-m', 'named tip');
+      git(dir, 'branch', named);
+    }
+    for (const [role, name, extra, ref] of [
+      ['worker', 'worker-named', { base: named }, named],
+      ['verifier', 'verifier-named', { verify_ref: named }, named],
+      ['worker', 'worker-plain', {}, plain],
+      ['verifier', 'verifier-plain', {}, plain],
+    ]) {
+      const result = await f.start(role, name, extra);
+      assert.equal(result.status, 201, JSON.stringify(result.body));
+      for (const alias of ['a', 'b']) assert.equal(git(result.body.repos[alias].worktree, 'rev-parse', 'HEAD'), git(f[alias], 'rev-parse', ref));
+    }
+  } finally { await f.close(); }
+});

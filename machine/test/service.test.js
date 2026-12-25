@@ -2329,6 +2329,14 @@ test('imported worktree creates, advances, reuses, and rejects unsafe states', a
     const wrong = '777777777777'; push(wrong); const wrongPath = path.join(env.state, 'worktrees', 'project', 'wc', wrong);
     git(['-C', repo, 'worktree', 'add', '-b', 'wrong-branch', wrongPath, parent]);
     await assert.rejects(create(wrong, tip), /unexpected state/);
+    const namedId = '888888888888', named = `wc/readable/${namedId}`;
+    git(['-C', repo, 'push', 'origin', `${tip}:refs/heads/${named}`]);
+    const namedInput = { role: 'lead', thread_id: namedId, project_dir: repo, project: 'project', branch: named, from_remote_branch: { sha: tip } };
+    const namedResult = await env.instance.createWorktree(namedInput, 'named-lead');
+    assert.equal(namedResult.worktree, path.join(env.state, 'worktrees', 'project', 'wc', namedId));
+    assert.equal(git(['-C', namedResult.worktree, 'branch', '--show-current']).stdout.trim(), named);
+    assert.equal((await env.instance.createWorktree(namedInput, 'named-lead')).worktree, namedResult.worktree);
+    await assert.rejects(env.instance.createWorktree({ ...namedInput, thread_id: '999999999999' }, 'foreign'), /invalid remote branch checkout/);
     const f = '666666666666'; push(f); const session = await start(env, { thread_id: f, token: 'remote-token', project_dir: repo, project: 'project', serviceWorktree: true, from_remote_branch: { sha: tip } });
     assert.equal(session.created_worktree, true); const archived = await api(env, 'POST', '/v1/archive', { thread_id: f }, hubHeader); assert.ok(archived.body.removed.includes(session.worktree), JSON.stringify(archived.body));
   } finally { await env.close(); }

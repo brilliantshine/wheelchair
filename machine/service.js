@@ -4,6 +4,7 @@ const projectLead = require('./lib/project-lead');
 const projectSetup = require('./lib/projects');
 const multiRepo = require('./lib/multi-repo');
 const planning = require('./lib/planning');
+const { matches, idOnly, identity } = require('./lib/thread-branch');
 const { wrapEntries, cacheKey } = require('./lib/win-tool-wrap');
 const { TryService } = require('./lib/try');
 const { providers, loadRecipes } = require('./lib/harness-recipes');
@@ -1756,7 +1757,7 @@ class MachineService {
     if (!repo) die('worktree or project_dir required');
     const project = safeName(input.project || path.basename(repo), 'project');
     const thread = safeName(input.thread_id || input.threadId, 'thread id');
-    let branch = input.branch || `wc/${thread}`;
+    let branch = input.branch || idOnly(thread);
     if (input.role === 'worker') {
       // Starts overlap while git runs, so the count alone can land on a branch already in use
       // (an earlier start failed, a later one took the next number). Skip any branch a recorded
@@ -1773,13 +1774,13 @@ class MachineService {
     // rather than the branch's, which the lead's worktree already holds.
     const destination = input.role === 'verifier'
       ? path.join(this.stateDir, 'worktrees', project, safeName(sessionName, 'session name'))
-      : path.join(this.stateDir, 'worktrees', project, branch);
+      : path.join(this.stateDir, 'worktrees', project, identity(branch, thread));
     // Two fetches into one repo at once can fail on ref locks, so starts in the same repo take
     // turns here; starts in other repos, and every other request, carry on meanwhile.
     const queued = this.inRepoQueue(path.resolve(repo), async () => {
       if (input.from_remote_branch !== undefined) {
         const sha = input.from_remote_branch?.sha;
-        if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha) || !/^wc\/[0-9a-f]{12}$/.test(branch)) die('invalid remote branch checkout');
+        if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha) || !matches(branch, thread)) die('invalid remote branch checkout');
         const remote = await this.fetchHandoffBranch(repo, branch);
         const ancestor = async (a, b) => (await commandAsync('git', ['-C', repo, 'merge-base', '--is-ancestor', a, b])).ok;
         if (!remote.remote_has_branch || !await ancestor(sha, remote.remote_tip)) die('requested commit is not on the remote branch');
@@ -1836,7 +1837,7 @@ class MachineService {
     const pinned = input.role === 'verifier' && input.comparison_report?.revision;
     if (pinned && (validated.repos.length !== Object.keys(pinned).length || validated.repos.some(repo => !Object.hasOwn(pinned, repo.alias)))) die('comparison revision has wrong repository aliases');
     const thread = threadName(input.thread_id);
-    let branch = input.branch || `wc/${thread}`;
+    let branch = input.branch || idOnly(thread);
     if (input.role === 'worker' && !input.worktree) {
       const taken = new Set([...Object.values(this.sessions).filter(s => s.thread_id === thread && s.role === 'worker').map(s => s.branch), ...this.startingBranches]);
       let n = 1; while (taken.has(`wc-${thread}-w${n}`)) n++;
@@ -1870,12 +1871,12 @@ class MachineService {
           const fetch = drafting ? { ok: true } : await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
           if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
           defaultBranch = await this.defaultBranch(repo.path);
-          if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : pinned?.[repo.alias] || input.verify_ref || `wc/${thread}`);
+          if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : pinned?.[repo.alias] || input.verify_ref || idOnly(thread));
           else {
             const local = await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
             if (local.ok) await run('worktree', 'add', target, branch);
             else {
-              await run('worktree', 'add', '--no-track', '-b', branch, target, input.role === 'worker' ? `wc/${thread}` : (input.base || `origin/${defaultBranch}`));
+              await run('worktree', 'add', '--no-track', '-b', branch, target, input.role === 'worker' ? (input.base || idOnly(thread)) : (input.base || `origin/${defaultBranch}`));
               transaction.branches.push({ path: repo.path, branch });
             }
           }
