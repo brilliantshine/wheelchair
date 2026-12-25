@@ -506,7 +506,7 @@ class Hub {
     let head, deadline, observations;
     if (payload.kind === 'done') {
       // Only a thread with a name still to settle waits for its lock before the pull request check.
-      if ((await this.state.thread(payload.thread_id)).branch_wanted) {
+      if (require('./branch-name.js').waiting(await this.state.thread(payload.thread_id))) {
         await this.withThread(payload.thread_id, async () => {
           await require('./branch-name.js').requireSettled(this, await this.thread(payload.thread_id));
         });
