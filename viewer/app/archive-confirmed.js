@@ -115,6 +115,11 @@ function warnings(thread, { machine, packageParts } = {}) {
   if (commands.length) out.push('A command is running or waiting; it will be cancelled.');
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) out.push('A private secret request is open; it will be cancelled.');
   if ((thread.cards || []).some((c) => c.kind === 'sudo' && !c.answered && !c.retracted_at)) out.push('A sudo request is open; it will be closed and its Run link hidden.');
+  if (thread.next_round) out.push(`The next round "${thread.next_round.title}" is saved; it will not start while archived.`);
+  for (const list of (thread.cards || []).filter((c) => c.kind === 'deferred' && ['open', 'next', 'starting'].includes(c.saved))) {
+    const n = (list.bullets || []).length;
+    out.push(`A saved list of ${n} thing${n === 1 ? '' : 's'} is still open; it will not start while archived.`);
+  }
   if (machine === 'offline') out.push('The machine is offline or not answering; cleanup will wait until it is reachable.');
   else if (machine === 'unknown') out.push('The machine has not answered yet; cleanup will wait until it does.');
   if (thread.worktree || (thread.sessions || []).some((s) => s.worktree)) out.push('Work in the thread\'s checkout is preserved; anything that cannot be removed safely is kept and shown.');
