@@ -1245,7 +1245,7 @@ async function listThreads(hub, lean = true, options = {}) {
       if (!current.provider && current.cli && current.sessions?.length) current = await hub.migrateListSnapshot(current);
       const slug = await discoverSlug(current, hub);
       if (slug) {
-        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree };
+        const candidate = { id: current.id, worktree: multiRepo.primaryRepo(current).worktree, round: current.round, branch: current.branch };
         const result = await require('./views.js').recordSlug(hub, candidate, slug, { returnRecord: true, lean });
         current = result.persisted ? result.record : { ...current, slug };
       }

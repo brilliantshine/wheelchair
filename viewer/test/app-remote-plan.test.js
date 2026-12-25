@@ -308,3 +308,18 @@ test('remote document cache does not carry files into a later round', async () =
   current.round = { ...current.round, n: 3 }; current.slug = null; current.branch += '-r3';
   assert.deepEqual(remote.cached(hub, current), []);
 });
+
+test('recordSlug rejects stale and earlier-round discoveries', async () => {
+  const { recordSlug } = require('../app/views.js');
+  const fixtures = require('./helpers/finished-round.js');
+  let current = fixtures.finishedRound(); current.worktree = '/worktree';
+  let saves = 0;
+  const hub = { thread: async () => current, withThread: async (_, fn) => fn(), save: async () => { saves++; } };
+  const old = { ...fixtures.beforeRound2(), worktree: '/worktree' };
+  await recordSlug(hub, old, 'stale');
+  assert.equal(saves, 0); assert.equal(current.slug, null);
+  await recordSlug(hub, { ...current }, 'first');
+  assert.equal(saves, 0); assert.equal(current.slug, null);
+  await recordSlug(hub, { ...current }, 'second');
+  assert.equal(saves, 1); assert.equal(current.slug, 'second');
+});
