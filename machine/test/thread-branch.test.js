@@ -46,3 +46,14 @@ test('identity canonicalizes matching branches and preserves all others', () => 
   assert.equal(branch.identity(undefined, id), undefined);
   assert.equal(branch.identity(null, id), null);
 });
+
+test('roundName fits the branch limit and preserves the round suffix', () => {
+  assert.equal(branch.roundName('Café work', 2, id), `wc/cafe-work-r2/${id}`);
+  assert.equal(branch.roundName('東京', 12, id), `wc/round-r12/${id}`);
+  for (const n of [2, 12, 123456]) {
+    const result = branch.roundName('a'.repeat(80), n, id);
+    assert.equal(branch.matches(result, id), true);
+    assert.ok(result.includes(`-r${n}/`));
+  }
+  assert.throws(() => branch.roundName('title', 0, id), RangeError);
+});
