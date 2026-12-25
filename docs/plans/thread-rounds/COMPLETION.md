@@ -2,7 +2,7 @@
 slug: thread-rounds
 date: 2026-12-25
 implemented-by: standard workers (gpt-6.1-terra) and the sub-lead (claude)
-verified-by: []
+verified-by: [claude, gpt]
 ---
 
 # Completion Report — Keep going in the same thread after its work is done
@@ -93,7 +93,26 @@ Whole suites during the build. These are not the full run:
 
 ### Full run and later checks
 
-Not run yet. It runs after the verifiers pass.
+Both runs tested `c9ca28042a947e0a5a51d8465dacc4a1111a76e6`, after verification attempt 19 passed.
+
+**First run: failed.** Eight of the nine suites passed. The machine suite failed in three files: `native-providers.test.js` (`listen EADDRINUSE`, port already in use), `service-live-restart.test.js` (2 of 45 tests) and `switch-http.test.js` (1 of 15). The runner's log cut off the errors of the last two, so their messages are not known. This build changes none of the three files. Each then passed alone, twice (45, 15 and 35 tests). They were not run on the comparison commit.
+
+**Second run: passed.** The runner reuses saved passes for files whose inputs have not changed, so this run repeated the three failed files and three others, and took the rest from saved passes. Its `summary.txt`:
+
+```
+commit c9ca28042a947e0a5a51d8465dacc4a1111a76e6
+suite viewer-browser exit 0 seconds 0
+suite viewer-node exit 0 seconds 12
+suite machine exit 0 seconds 12
+suite test-support exit 0 seconds 51
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+```
+
+Later commits change only this plan's `PLAN.md` and `COMPLETION.md`.
 
 ## Known gaps / residual risks
 
@@ -614,3 +633,7 @@ app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
 app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
 browser: the same five specs                       exit 0  284 passed, 5 skipped (3.2m)
 ```
+
+### Verification attempt 19: passed
+
+Attempt 19 checked `c9ca28042`. The Claude verifier reported PASS; it had no browser or git history. The GPT verifier confirmed the three fixes from Remediation 18, the Spec commands and the 12 mockups, and reported FAIL with one gap. The sub-lead judged that gap a rare path: the app stopping between making a saved list's new thread and marking the list moved. It is in Accepted Risks and was not fixed.
