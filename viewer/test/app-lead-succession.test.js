@@ -1323,7 +1323,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   const op = await f.op();
   assert.equal(op.native_protocol, 1);
   assert.equal(f.starts[0].required_native_protocol, 1);
-  const metadata = { session_instance: op.candidate, pane_generation: 1, ...(mode === 'native' ? native : {}) };
+  const metadata = { session_instance: op.candidate, pane_generation: 1, ...(mode === 'native' ? { ...native, round_capable: true } : {}) };
   Object.assign(f.machine.sessions.get(op.candidate), metadata);
   await f.ready(op, metadata);
   await until(async () => (await f.op()).state === (mode === 'native' ? 'promoted' : 'aborted'));
@@ -1331,6 +1331,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   if (mode === 'native') {
     assert.equal(saved.active_lead, op.candidate);
     assert.equal(saved.sessions.find(s => s.name === op.candidate).transport, 'native');
+    assert.equal(saved.sessions.find(s => s.name === op.candidate).round_capable, true);
   } else {
     assert.ok(!f.stopped.includes(leadName));
     assert.notEqual(saved.active_lead, op.candidate);
