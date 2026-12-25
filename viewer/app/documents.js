@@ -73,7 +73,7 @@ async function resolveLink(hub, ownerId, href) {
   }
   const round = rounds.forSlug(thread, link.slug);
   if (!round || !matchesCheckout(thread, link)) throw missing();
-  return { thread: thread.id, file: link.file, ...(round.ended_at ? { slug: link.slug } : {}) };
+  return { thread: thread.id, file: link.file, slug: link.slug };
 }
 
 async function eligible(thread, file) {
