@@ -271,3 +271,14 @@ test('Done after an interrupted Try with HEAD at the target keeps Switch back', 
   record.pending = { op: 'try', first: true, thread_id: f.request.thread_id, from: record.active.return_point, to: { branch: null, sha: record.active.commit }, return_point: record.active.return_point, return_ref: record.active.return_ref }; record.active = null; await f.instance.write(f.repo, record);
   const answer = await f.instance.handle({ ...f.request, action: 'dismiss', version: record.version }); assert.equal(answer.ok, true); assert.equal(answer.status.state, 'trying-this'); assert.deepEqual(answer.status.last, trial.last);
 });
+
+test('Try and status resolve the supplied named branch', async () => {
+  const f = await tryFixture();
+  f.git('branch', '-m', 'wc/0123456789ab', 'wc/readable/0123456789ab');
+  const request = { ...f.request, branch: 'wc/readable/0123456789ab' };
+  assert.equal((await f.instance.handle({ ...request, action: 'status' })).target_available, true);
+  assert.equal((await f.instance.handle({ ...f.request, action: 'status' })).target_available, false);
+  for (const action of ['try', 'status']) await assert.rejects(f.instance.handle({ ...request, action, branch: 'wc/readable/abcdefabcdef' }), { status: 422 });
+  assert.equal((await f.instance.handle(request)).accepted, true);
+  assert.equal((await f.done()).state, 'trying-this');
+});
