@@ -433,7 +433,8 @@ function weigh(hub, thread, record, session, raw) {
   const receipts = record.shared && !record.steered ? [record.recovery_receipt].filter(Boolean) : record.receipts;
   const seen = Boolean(raw && reply) && receipts.some((receipt) => {
     const evidence = evidenceFor(raw, thread, session, receipt);
-    return evidence.public && evidence.replies.some((item) => String(item.text).replace(/\s+/g, ' ').includes(reply));
+    // A condensed reply no longer has the lead's words, so its presence is the evidence.
+    return evidence.public && evidence.replies.some((item) => item.condensed || String(item.text).replace(/\s+/g, ' ').includes(reply));
   });
   if (seen) settle(record, 'answered'); else delete record.claim;
 }

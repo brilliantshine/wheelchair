@@ -50,6 +50,9 @@ module.exports = function native(config) {
       if (type === 'assistant' && run.turn) {
         const text = (event.message?.content || []).filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('');
         if (text) agentTool?.text?.(run.turn, text);
+        // These blocks summarize text the lead wrote; the original words are not sent.
+        const condensed = (event.narration_block_indexes || []).map(i => event.message?.content?.[i]?.thinking).filter(part => typeof part === 'string').join('');
+        if (condensed) agentTool?.text?.(run.turn, condensed, true);
       }
       if (type === 'assistant' && (pending.size || run.turn)) {
         if (event.error === 'authentication_failed') failure = { authenticationFailed: true };

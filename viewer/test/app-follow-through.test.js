@@ -533,6 +533,21 @@ test('agy refusal recovery defers follow-through, preserves reply visibility, an
   assert.equal(f.submits.length, countBefore);
 });
 
+test('a condensed Claude reply settles its answer, and private reasoning does not', async () => {
+  for (const [marked, state] of [[true, 'settled'], [false, 'open']]) {
+    const f = await fixture({}, { enrolled: true });
+    await f.say('Is it done?');
+    await f.change(thread => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[0])), { outcome: 'answered', reply: 'It is done and pushed.' }));
+    f.transcript = [
+      { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: f.submits[0] } },
+      { type: 'assistant', ...(marked ? { staysIfReplyIsCut: true } : {}), message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'The work is finished.' }] } },
+    ].map(row => JSON.stringify(row)).join('\n');
+    await f.end(); await f.tick();
+    assert.equal((await f.records())[0].state === 'settled', state === 'settled');
+    assert.equal(f.recoveries().length, marked ? 0 : 1);
+  }
+});
+
 test('native Claude steers settle their own replies while opening input stays shared', async () => {
   const f = await fixture({}, { enrolled: true });
   await f.change((thread, lead) => { lead.transport = 'native'; lead.cli_session_id = 'native-session'; });
