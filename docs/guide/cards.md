@@ -6,25 +6,25 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 With Spoken replies on, a new question card is read aloud with its choices, followed by **Tap a choice on screen.** Approval, Needs you, reach, permit, private credential and failed-check cards, and sudo and command cards still waiting for you, are announced as **A card needs you on screen**. Cards already waiting when the page loads, or cards that are answered, retracted or replaced, are not read. You still answer every card on screen.
 
-Source: `viewer/pages/voice.js:619-639`, `viewer/pages/voice.js:1642-1650`, `viewer/pages/thread.js:3236-3251`, `viewer/pages/assistant-popup.js:972-989`
+Source: `viewer/pages/voice.js:619-639`, `viewer/pages/voice.js:1642-1650`, `viewer/pages/thread.js:3237-3252`, `viewer/pages/assistant-popup.js:972-989`
 
 ### What kinds of cards will I see?
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for later or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `viewer/pages/thread.js:5811-5818`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:73`, `protocol/app/cards.md:79`, `protocol/app/cards.md:142`, `protocol/app/cards.md:161`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:286`, `protocol/app/cards-lead.md:306`, `protocol/app/cards-lead.md:372`, `protocol/app/cards-lead.md:384`
+Source: `viewer/pages/thread.js:5812-5819`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:73`, `protocol/app/cards.md:79`, `protocol/app/cards.md:142`, `protocol/app/cards.md:161`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:286`, `protocol/app/cards-lead.md:306`, `protocol/app/cards-lead.md:372`, `protocol/app/cards-lead.md:384`
 
 ### How do I answer a question?
 
 Press an option or type your own answer in the box under the options. You can also answer in the thread. A planning offer lets you choose **Take it into planning** or **Keep talking first**. The lead asks for confirmation before starting a fix, plan or follow-up from chat. Approve with the offered action’s button or a clear yes in that card’s text box. A go-ahead in chat sends you back to the card. A question gets an answer first. See [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request)
 
-Source: `protocol/app/cards-lead.md:87`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:91`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:135`, `protocol/app/lead.md:151`
+Source: `protocol/app/cards-lead.md:87`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:91`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:137`, `protocol/app/lead.md:153`
 
 ### How do I get back to a decision?
 
 When the latest open decision card is out of view, tap **Jump to decision** above the message box to return to it.
 
-Source: `viewer/pages/thread.js:7134-7145`, `viewer/pages/thread.js:326`
+Source: `viewer/pages/thread.js:7135-7146`, `viewer/pages/thread.js:326`
 
 ### What does an approval card do?
 
@@ -54,16 +54,16 @@ Source: `protocol/app/cards.md:104`, `protocol/app/cards.md:100`, `protocol/app/
 
 During a build, click the arrow on the progress card to see each task's status. The pinned card updates when the sub-lead commits the task table. In progress includes tasks awaiting review or checks, even after a worker stops. Done means the sub-lead accepted the task after its required checks passed.
 
-Source: `protocol/app/cards.md:116-121`, `viewer/pages/thread.js:5634`, `viewer/pages/thread.js:5648`
+Source: `protocol/app/cards.md:116-121`, `viewer/pages/thread.js:5635`, `viewer/pages/thread.js:5649`
 
 ### Can I see what verification found?
 
 Verification passes list their gaps and what happened to each: being fixed, fixed, set aside as too rare, saved for later (saved for the follow-up in a package part), waiting on you, or left as is. Open a row to see the checker’s wording. Earlier passes stay in the chat.
 
-Source: `protocol/app/cards.md:108`, `viewer/pages/thread.js:5657`, `viewer/pages/thread.js:6308`
+Source: `protocol/app/cards.md:108`, `viewer/pages/thread.js:5658`, `viewer/pages/thread.js:6309`
 
 ### What do done check and merged cards tell me?
 
 The Post-verification card appears before Done while an agent tries the steps; its **Skip** button skips that check. Done describes what you can do, what was left out and where to review the pull request, a proposed change for review. **Check it yourself** gives steps and expected results and says when an agent could not try a step or found it broken. A merged card appears when the completion’s pull requests are confirmed merged at their recorded commits; for multiple repositories all listed requests must match. A merge of earlier work keeps newer progress visible.
 
-Source: `viewer/pages/thread.js:5811-5818`, `protocol/app/cards-lead.md:232`, `protocol/app/cards-lead.md:233`, `protocol/app/cards-lead.md:234`, `protocol/app/cards-lead.md:274`, `protocol/app/cards-lead.md:276`, `protocol/app/cards-lead.md:286`, `protocol/app/cards-lead.md:287`
+Source: `viewer/pages/thread.js:5812-5819`, `protocol/app/cards-lead.md:232`, `protocol/app/cards-lead.md:233`, `protocol/app/cards-lead.md:234`, `protocol/app/cards-lead.md:274`, `protocol/app/cards-lead.md:276`, `protocol/app/cards-lead.md:286`, `protocol/app/cards-lead.md:287`
