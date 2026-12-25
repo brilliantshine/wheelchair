@@ -128,7 +128,7 @@ function refuseInPlaceFix(prs) {
   if (!prs.length) return;
   const closed = prs.find((pr) => pr.state === 'CLOSED');
   if (closed) throw appError(422, 'the pull request is closed, so an in-place fix is no longer the offered action; ask the user again');
-  if (prs.every((pr) => pr.state === 'MERGED')) throw appError(422, 'the pull request is merged, so this needs a follow-up instead of an in-place fix; ask the user again');
+  if (prs.every((pr) => pr.state === 'MERGED')) throw appError(422, 'the pull request is merged, so this needs a round or a new thread instead of an in-place fix; ask the user again');
 }
 
 // The frozen record of the finished round a card belongs to, or null for the current round.
