@@ -1628,8 +1628,8 @@ async function pollWaiting(hub) {
     const parent = await hub.thread(thread.parent).catch(() => null);
     if (!parent?.branch) return;
     const rounds = require('./rounds.js');
-    const parentRound = thread.parent_round != null ? [...rounds.earlier(parent)].find(r => r.n === thread.parent_round) : rounds.at(parent, thread.created_at);
-    if (parentRound && parentRound.n !== rounds.number(parent)) {
+    const parentRound = rounds.builtOn(parent, thread);
+    if (parentRound.n !== rounds.number(parent)) {
       if (parentRound.prs?.length) { thread.waiting_on_parent = false; thread.ready = true; await hub.save(thread); }
       return;
     }
