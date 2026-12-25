@@ -1,6 +1,6 @@
 ---
 slug: starting-branch
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-25
 ---
 
@@ -89,6 +89,24 @@ Built on the merged rounds work (Decision 10, pull request 436).
 
 **The base** below means the branch a thread's work starts from and its pull request targets.
 
+```mermaid
+flowchart TD
+  A[Someone starts a thread] --> B{Was a branch picked for it?}
+  B -- yes --> D[Use that branch]
+  B -- no --> C[Use the project's setting, or GitHub's default branch]
+  C --> E{Is the branch still on GitHub?}
+  D --> E
+  E -- no --> F[Say so, keep the message, offer the picker] --> E
+  E -- yes --> G[Start from its latest commit]
+  G --> H[Work, with the pull request aimed at that branch]
+  H --> I{Asked to switch before it is merged?}
+  I -- yes --> J[Move only this thread's changes, as one commit]
+  J --> K[Check the moved work again]
+  K --> L[Point the pull request at the new branch] --> H
+  I -- no --> M[Merged]
+  M --> N[The next round starts from the same branch unless another is chosen]
+```
+
 ### S1. Which branch a thread uses
 
 - The hub thread record owns it. `thread.default_branch` and each `multi_repo.repos[].default_branch`
@@ -114,9 +132,10 @@ Built on the merged rounds work (Decision 10, pull request 436).
 - `freeze` in `viewer/app/rounds.js` saves the finished round's effective base, per member. Before a round
   start or a switch changes the thread's base, the old base is written onto every finished round that has
   none, so rounds from before this feature keep theirs. Until then they read as the thread's present base.
-- A dependent follow-up copies its parent's members without their bases (`createStub` in
-  `viewer/app/threads.js` copies `default_branch` today), so the first start fills them from the table
-  below. A branch picked for the follow-up itself is kept.
+- A follow-up can carry bases copied from its parent's members (`createStub` in `viewer/app/threads.js`),
+  including one saved before this feature. The first start ignores copied `default_branch` and
+  `base_branch` values and fills them from the table below. A branch picked for the follow-up itself is
+  kept, so it is stored apart from the copied values.
 - Restart, account switch and live restart keep the base. Session records' saved `multi_repo` carries it.
 
 A branch picked for the thread itself, before it starts, wins in every row; the row gives the fallback.
@@ -137,9 +156,10 @@ A branch picked for the thread itself, before it starts, wins in every row; the 
 carry the same values as `base`, an array of strings. When the user asked for another branch, the lead
 puts it in the `round` scope of the question it offers. The app shows it with the scope, freezes it, saves
 it on `next_round` with the rest, and uses it when that round starts, now or after the merge and whichever
-lead starts it. The start instruction delivered to the lead names it. A `--base` on the command wins over
-the frozen one; the lead passes one only for a branch the user named, as in a merged card's typed request
-or after a missing base (S5).
+lead starts it. The start instruction delivered to the lead and the saved offer given with a typed answer both name it.
+A command whose `--base` differs from a frozen one is refused, like a different title, except for a member
+whose frozen base was just refused as missing (S5); every other member keeps its frozen base. A request
+without a frozen scope, such as a merged card's typed one, takes the command's `--base`.
 
 A handoff file carries `base_branch` only when one was chosen, under a new file version written only in
 that case, so other files still import on older hubs.
@@ -373,7 +393,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | S1 multi-repo | `machine/test/multi-repo-workspace.test.js`, `viewer/test/multi-repo-projects.test.js` |
 | S1 planning checkout, restart | `machine/test/planning-sub-lead.test.js`, `machine/test/service-live-restart.test.js`, `viewer/test/app-live-restart.test.js` |
 | S1 new, saved, follow-up, package, assistant, project lead | `viewer/test/app-new-thread.test.js`, `app-new-stub.test.js`, `app-packages.test.js`, `assistant.test.js`, `app-project-lead-parity.test.js` |
-| S1, S5 rounds | that thread's `viewer/test/app-round-start.test.js` real hub and machine fixture: a `dev` thread starts round 2 at freshly fetched `dev`; an out-of-date machine and a missing base refuse before the checkout moves; `--base` from `wc.js`, and `base` from `wheelchair_round` through the file's existing real native-lead fixture, both change the checkout and the saved base; a round saved for after the merge with `dev` starts there under a replacement lead; after round 2 moves from `main` to `dev`, a follow-up of round 1 starts from `main`, single and multi-repo, also when round 1 finished without a saved base |
+| S1, S5 rounds | that thread's `viewer/test/app-round-start.test.js` real hub and machine fixture: a `dev` thread starts round 2 at freshly fetched `dev`; an out-of-date machine and a missing base refuse before the checkout moves; `--base` from `wc.js`, and `base` from `wheelchair_round` through the file's existing real native-lead fixture, both change the checkout and the saved base; a round saved for after the merge with `dev` shows `dev` in its public scope and in the instruction a replacement lead gets, and starts there with no `--base`; a different `--base` is refused; with two frozen member bases and one missing, replacing that one keeps the other; after round 2 moves from `main` to `dev`, a follow-up of round 1 starts from `main`, single and multi-repo, also when round 1 finished without a saved base or the follow-up already carries copied ones |
 | S1 base stays put | `viewer/test/app-new-thread.test.js`: a later start after the repository default is renamed keeps the recorded base, single and multi-repo |
 | S5 failed start | `viewer/test/app-new-thread.test.js`, `app-new-stub.test.js`: message shown, another branch picked, the first message delivered once |
 | S1 handoff | `viewer/test/app-handoff.test.js`, `app-handoff-import.test.js`: files without a choice (plain and with a gallery) keep today's version and shape; a file with one uses the new version and survives import |
@@ -508,6 +528,19 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 **Input:** `a17602fc7bc8a132c18dd40a8e719d904df7eb7e`. **State:** reserved.
 
 **Changed since Round 4:** S1 (Another base for a round; old bases written onto finished rounds; follow-ups copied without bases), the rounds row in Validation, one Accepted Risk.
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Outcome:** clean.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | A command's `--base` can override the approved branch | upheld | S1: refused, except for a missing base |
+| intent | minor | Independent follow-ups can copy the parent's bases too | upheld | S1: any follow-up |
+| mechanics | major | Replacing one missing member base could drop another's | downgraded (minor) | The table already sets the base per member; needs two chosen branches with one deleted. S1 now says the others stay |
+| mechanics | major | Follow-ups saved before this feature carry copied bases | downgraded (minor) | The table already gives the right base; only old unopened multi-repo follow-ups whose parent later moves are affected. S1 now ignores copied values at first start |
+| mechanics | major | The typed-answer offer could omit the base | downgraded (minor) | "Yes, on main" is a condition, which `lead.md` never accepts as approval, and the question shows the branch. S1 now names this copy too |
+| mechanics | minor | The saved-round test could pass without the branch being shown | upheld | Validation |
 
 ## Implementation Tasks
 
