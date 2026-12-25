@@ -3455,6 +3455,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     }, hubHeader);
     assert.equal(retry.status, 201, retry.body?.error);
     assert.equal(retry.body.transport, 'native');
+    assert.equal(retry.body.round_capable, true);
     const owner = env.instance.nativeOwners.owners.get('wc-aabbccddeeff-lead-2');
     assert.ok(owner);
     assert.ok(await waitFor(async () => (await env.instance.nativeOwners.inspect(owner.launch)).work === 'settled'));

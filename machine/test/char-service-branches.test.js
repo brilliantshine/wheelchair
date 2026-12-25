@@ -261,10 +261,22 @@ test('round journal fences writes and helper starts across service restart', asy
     await assert.rejects(m.git(session, { operation }), { status: 409, message: 'a new round is starting' });
   }
   await assert.rejects(m.start({ role: 'worker', thread_id: id, cli: 'codex', token: 'x' }), { status: 409, message: 'a new round is starting' });
-  await assert.rejects(m.git(session, { operation: 'read-document' }), error => error.message !== 'a new round is starting');
-  fs.writeFileSync(journal, JSON.stringify({ state: 'refused' }));
-  await assert.rejects(m.git(session, { operation: 'commit-document' }), error => error.message !== 'a new round is starting');
-  await assert.rejects(m.start({ role: 'worker', thread_id: id, cli: 'bogus', token: 'x' }), error => error.message !== 'a new round is starting');
+  const documents = require('../lib/native/documents'), original = documents.document;
+  const git = require('node:child_process').spawnSync;
+  try {
+    documents.document = async (_service, _session, input) => ({ operation: input.operation });
+    assert.deepEqual(await m.git(session, { operation: 'read-document' }), { operation: 'read-document' });
+    assert.equal(git('git', ['init', stateDir]).status, 0);
+    const origin = path.join(stateDir, 'origin.git'); assert.equal(git('git', ['init', '--bare', origin]).status, 0);
+    assert.equal(git('git', ['-C', stateDir, 'remote', 'add', 'origin', origin]).status, 0);
+    m.startNamed = async input => ({ ...input, status: 'ready' });
+    for (const state of ['refused', 'finished']) {
+      fs.writeFileSync(journal, JSON.stringify({ state }));
+      assert.deepEqual(await m.git(session, { operation: 'commit-document' }), { operation: 'commit-document' });
+      assert.equal((await m.git(session, { operation: 'fetch', args: ['origin'] })).ok, true);
+      assert.equal((await m.start({ name: `wc-${id}-${state}`, role: 'worker', thread_id: id, cli: 'codex', token: 'x' })).status, 'ready');
+    }
+  } finally { documents.document = original; }
 });
 
 test('uncontended start reserves synchronously and waits for a held thread lock', async () => {
