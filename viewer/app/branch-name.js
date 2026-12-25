@@ -14,4 +14,12 @@ function branchField(thread) {
 
 function markFresh(thread) { thread.branch_unnamed = true; }
 
-module.exports = { savedBranch, branchField, markFresh };
+function decide(thread, title) {
+  if (!thread.branch_unnamed || thread.branch_wanted) return false;
+  const wanted = threadBranch.named(title, thread.id);
+  if (wanted) thread.branch_wanted = wanted;
+  else delete thread.branch_unnamed;
+  return Boolean(wanted);
+}
+
+module.exports = { savedBranch, branchField, markFresh, decide };

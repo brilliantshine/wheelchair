@@ -511,6 +511,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
 
     if (checked.card.kind === 'title') {
       thread.title = truncateTitle(checked.card.title, 80);
+      require('./branch-name.js').decide(thread, thread.title);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, title: thread.title }, targetName: null };
     }

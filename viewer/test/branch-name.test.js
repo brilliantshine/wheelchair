@@ -18,3 +18,17 @@ test('only a fresh ordinary lead checkout is marked for naming', () => {
   adoptLeadReceipt(fresh, 'lead', receipt);
   assert.equal(fresh.branch_unnamed, true);
 });
+
+test('the first title decides once, and an unusable title ends naming', () => {
+  const names = require('../app/branch-name.js');
+  const thread = { id: 'abcdef123456' };
+  names.markFresh(thread);
+  assert.equal(names.decide(thread, 'First title'), true);
+  assert.equal(thread.branch_wanted, 'wc/first-title/abcdef123456');
+  assert.equal(names.decide(thread, 'Second title'), false);
+  assert.equal(thread.branch_wanted, 'wc/first-title/abcdef123456');
+  const empty = { id: thread.id }; names.markFresh(empty);
+  assert.equal(names.decide(empty, '猫'), false);
+  assert.equal(empty.branch_unnamed, undefined);
+  assert.equal(names.decide(empty, 'Later'), false);
+});
