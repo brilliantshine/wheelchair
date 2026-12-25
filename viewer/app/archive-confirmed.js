@@ -324,6 +324,8 @@ function checkBody(body) {
 async function confirm(hub, id, body) {
   const { confirmationId, incarnation } = checkBody(body);
   return withAdmission(hub, id, async () => {
+    const roundStart = require('./round-start.js');
+    await roundStart.settleForArchive(hub, id);
     let replay = false;
     let result = null;
     await hub.updateThread(id, (thread) => {
@@ -338,6 +340,7 @@ async function confirm(hub, id, body) {
         return;
       }
       if (thread.archived) throw appError(409, 'this thread is already archived');
+      if (roundStart.pending(thread)) throw appError(409, 'a new round is starting');
       const op = newOperation(hub, thread, confirmationId);
       // A manual mutation already admitted at the machine may have taken custody before
       // its receipt can be read. Preserve every exact outstanding attempt through Archive.
