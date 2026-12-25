@@ -392,7 +392,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | in_progress |
 | T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard | | `app-hub.test.js app-done-gate.test.js` | pending |
 | T18 | Round-scoped mockups and comparison builds | gallery*, agreed-mockups, mockup-files, chat-mockups, chat-comparisons, comparison-* and their tests | Standard | wc-d33b7dd4b4fe-worker-15 | mockup and comparison tests | in_progress |
-| T19 | Documents routes serve every round (S7) | viewer/app/routes.js documents routes, viewer/app/API.md, app-documents.test.js | Standard | | `app-documents.test.js` | pending |
+| T19 | Serve every round's documents and the round labels (S7) | viewer/app/routes.js (documents routes, listThreads), viewer/app/chat.js (publicThread), viewer/app/API.md and their tests | Standard | | `app-documents.test.js app-thread-list.test.js` | pending |
 
 ## Log
 
@@ -414,3 +414,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24: Lead settled for T15: the assigned slug is journaled before any change and an invalid one refuses there; a mismatch after the switch is `incomplete`, never moved back. Release and a read-only `currentAssignment` work without enrollment, and no assignment file is a successful no-op; document reads and writes keep the enrollment check. T15 now owns machine/lib/native/documents.js until it is merged.
 - 2026-12-24: Lead settled for T14: document writes are refused while a round start is unfinished.
 - 2026-12-24: The documents routes in routes.js list only the current round and read only thread.slug. New task T19, after T5 and before T7 and T9: return earlier rounds' groups (`n`, `title`, `slug`, `documents`) beside the current files, pass a requested slug to the reader, check it with `rounds.forSlug`, and answer 404 for an unknown slug. T9 builds Files on that response.
+- 2026-12-24: Round labels have one owner, `rounds.labels(thread)`: `round {n, title}` from round 2 on, `round_number` once the current round has a Done and through any later round. T3 adds it and uses it in views.js and agents.js; T19 uses it in listThreads and publicThread, after T3, T4 and T5; T9 and T10 read those fields.
