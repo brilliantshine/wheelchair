@@ -352,7 +352,7 @@ test('thread branch rename handles multi-repo retries (12, 13, 14, 15)', async (
     const lead = started.body;
     f.machine.sessions[lead.name].status = 'stopped';
     const from = 'wc/123456789abc', to = 'wc/readable/123456789abc';
-    const rename = () => f.call('/v1/thread-branch', { thread_id: '123456789abc', project: f.a, from, to, multi_repo: f.multi });
+    const rename = () => f.call('/v1/thread-branch', { thread_id: '123456789abc', project: 'multi:m', from, to, multi_repo: f.multi });
     git(lead.repos.b.worktree, 'branch', to);
     let result = await rename();
     assert.equal(result.body.result, 'keep');
