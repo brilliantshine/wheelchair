@@ -87,7 +87,7 @@ test('legacy remote link returns pending before discovery replies and binds the 
       if (!result.body?.pending) break;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.deepEqual(result, { status: 200, body: { thread: made.id, file: 'PLAN.md' } });
+    assert.deepEqual(result, { status: 200, body: { thread: made.id, file: 'PLAN.md', slug: 'example' } });
     assert.equal(discoveries, 1);
     assert.deepEqual(await bind(`${worktree}/${relative}`), result);
     assert.equal((await bind(`${worktree}/docs/plans/wrong/PLAN.md`)).status, 404);
