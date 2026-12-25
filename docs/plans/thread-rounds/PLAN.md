@@ -332,6 +332,17 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | mechanics | major | Replacing the scope during a pending start loses it | upheld | S5b |
 | mechanics | major | A moved list waits on the wrong round | upheld | S5c, C4 |
 
+### Round 3 — 2026-12-24
+
+**Lanes:** intent; mechanics (families recorded at triage).
+
+**Input:** `26fa2ad980b5f53b0b06bc7629e12e1dcd267a3b`. **State:** reserved
+
+**Changed since Round 2:** S3 refuses a fixed plan scope, keeps open saved lists pinned and keeps an unanswered broken Check. S5b's `activate` waits for S3's refusals to clear and stays on the sweep's work list; scope changes stop once a start is pending. S5c: pinned list, requests in words name the list, a moved list waits on its own round. S9 refuses export with an open list or saved round. C3 and C4 are new.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
