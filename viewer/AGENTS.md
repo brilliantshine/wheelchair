@@ -138,7 +138,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/picture-export.js` | The picture page's PNG export: a graph cloned from the graph viewer's SVG (pan/zoom removed, bbox plus 24 px margin, computed styles inlined) and form drawers on a canvas, 2x capped at 8192 px, saved via a blob URL |
 | `pages/file.html`, `file.js`, `file.css` | The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to preview" past 2 MiB; `file.js` also exposes `window.WCFilePreview.previewable(name, size)` and `.href(thread, stored)` for the thread page |
 | `pages/project-board.js` | Projects page Board tab: priority and topic views, group filters and management, lane and group controls, and thread links. |
-| `pages/project-tools.js` | The Projects page's Settings tab: machine and project picker, unified active list of folder tools and `.mcp.json` servers, browseable built-in wheelchair tools catalog, custom tool form, keys list, save and remove-key calls, the Runs on Windows switch and its status line. |
+| `pages/project-tools.js` | The Projects page's Settings tab: machine and project picker, unified active list of folder tools and `.mcp.json` servers, browseable built-in wheelchair tools catalog, custom tool form, keys list, save and remove-key calls, the Runs on Windows switch and its status line, and the Godot location controls. |
 | `pages/aside.js` | Thread-page aside selection, panel, marks and list. |
 | `pages/attachment-body.js` | Shared user-message attachment trailer split for chat rendering and search. |
 | `pages/md.js` | Chat Markdown renderer and visible-text extraction shared with search. |
