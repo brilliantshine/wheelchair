@@ -431,6 +431,11 @@ $identity
   }
 
   async reuseEditor(app, reason, state = null) { state ||= await this.reconcileEditor(app); if (!['open', 'starting'].includes(state.state)) throw error('editor identity is not present'); this.editorEvent(app, 'reuse', reason || 'editor reused'); return state; }
+  gameInterruptedQuit(app) {
+    if (!app.quitOutstanding) return;
+    app.quitOutstanding = false;
+    this.editorEvent(app, 'quit-outcome', 'game running after request');
+  }
   async quitEditor(app, reason, { explicit = false, state = null } = {}) {
     state ||= await this.reconcileEditor(app);
     if (app.owned === false) return 'blocked: opened outside Wheelchair; close it by hand';

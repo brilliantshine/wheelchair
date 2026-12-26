@@ -310,7 +310,10 @@ class WinBridge {
           const owned = app.owned !== false;
           if (args.close) {
             const quit = await this.apps.quitEditor(app, 'explicit editor close', { explicit: true, state });
-            if (engines[engine].blocksOnGames && quit === 'requested' && (await engines[engine].discover(this.engineContext(ctx))).games.length) return result('blocked', 'The game is still running from this copy. Close it and retry.', extra);
+            if (engines[engine].blocksOnGames && quit === 'requested' && (await engines[engine].discover(this.engineContext(ctx))).games.length) {
+              this.apps.gameInterruptedQuit(app);
+              return result('blocked', 'The game is still running from this copy. Close it and retry.', extra);
+            }
             if (quit === 'gone') return app.running ? result('blocked', `${label} is still open on this copy; close it first.`, { owned, pid: app.pid, ...extra }) : result('absent', 'The editor has exited.', { owned, ...extra });
             if (quit !== 'requested') return result('blocked', quitBlockedReason(quit, engine) || `${label} quit returned ${quit}; resolve the issue and retry.`, { owned, pid: app.pid });
             return result(state.state, 'Quit requested; finish any save prompt and wait for the editor to exit.', { owned, pid: app.pid });
@@ -489,17 +492,20 @@ class WinBridge {
         if (editorState?.state === 'intent') return fail(`A ${label} launch is unresolved.`, 'Check Windows and retry.');
         if (found.editor && !app && restricted) return { ...fail(`An external ${label} editor is using this copy.`, 'Ask your starter to arrange its closure and retry preparation.'), needsOwner: true };
         if (found.editor && !app) return fail(`An external ${label} editor is using this copy.`, quitBlockedReason('blocked: opened outside Wheelchair; close it by hand'));
+        let quit;
         if (app) {
           if (restricted) return { ...fail(`${label} is open.`, 'Ask your starter to close the editor and retry preparation.'), needsOwner: true };
           if (observeOnly) return fail(`${label} is open.`, '');
-          const quit = await this.apps.quitEditor(app, prepare ? 'worker merge preparation' : 'copy retirement', { state: editorState, explicit: prepare });
+          quit = await this.apps.quitEditor(app, prepare ? 'worker merge preparation' : 'copy retirement', { state: editorState, explicit: prepare });
           if (quit === 'requested' || quit === 'outstanding') {
             const exited = await this.apps.waitForExit(app, { timeout: quit === 'requested' ? this.retireTimeoutMs : 0 });
             if (!exited && !spec.rescanAfterQuit) return fail(`${label} is still open.`, `Finish or cancel the save prompt and close ${label} by hand.`);
           } else if (quit !== 'gone') return fail(quitBlockedReason(quit, engine) || `${label} quit returned ${quit}. Check Windows and retry.`, '');
         }
         if (spec.rescanAfterQuit) {
-          hazard = hazards(await spec.discover(this.engineContext(ctx)), true);
+          const fresh = await spec.discover(this.engineContext(ctx));
+          if (quit === 'requested' && spec.blocksOnGames && fresh.games.length) this.apps.gameInterruptedQuit(app);
+          hazard = hazards(fresh, true);
           if (hazard) return hazard;
           if (app?.running) return fail(`${label} is still open.`, `Finish or cancel the save prompt and close ${label} by hand.`);
         }
