@@ -411,6 +411,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 |------|--------------|-------|
 | A CLI that puts an already-sent message back in its box while its transcript is unreadable could send it twice | Needs two unlikely things together | planning |
 | A person's half-typed text in a stopped helper's terminal survives only as a copy in the recovery record | Typing in a helper that is then replaced is rare, and the text is kept | planning |
+| Someone who starts typing in a silent helper's terminal in the instant between the last check and the stop can lose those characters | Sub-second window, and the helper has been silent for 5 minutes | build |
 
 ## Check Once Built
 
@@ -707,3 +708,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 2026-12-25: Choice: T1a, chip text: every connector's composer reader returns the visible paste chip, so a chip-only box can be matched after the terminal was opened. Choice: T1a, reply size: verdict history is not redesigned; retry timing bounds it to about 60 attempts.
 - 2026-12-25: Wiring `clear` at the real events (message started, turn completed, queue head moved, result posted, helper ended, newer progress), `cards.js` included, is T2c's, with a test through the real intake for each. T2a only exports and tests `clear`. It lands before T2b and T3.
 - 2026-12-25: T1a reply and spool cost: attempts are never pruned (Spec 2.5). T1a measures the reply at 60 attempts; if it is large, replies are trimmed and saved attempts stay whole.
+- 2026-12-25: Lead decision for T2a: the automatic stop reads the typing lease and activity fresh under the thread lock, then sends the existing DELETE at once. An unreadable lease means no stop. No new machine-side conditional stop. The remaining instant is in Accepted Risks and goes into the verifier briefs.
