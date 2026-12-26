@@ -7565,9 +7565,9 @@
   }
   function renderDeliveryNote(t, queuedTotal, followUpdate) {
     const delivery = leadSession()?.delivery;
-    const status = { starting: 'lead starting', working: 'lead working', delayed: 'delivery delayed', typing_paused: 'paused while Typing is on', typing_draft: 'waiting for the terminal draft to be cleared' }[delivery?.state];
-    const message = queuedTotal > 0 ? queuedTotal + (status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn') : '';
-    const token = queuedTotal > 0 && status && !['typing_paused', 'typing_draft'].includes(delivery?.state) && delivery?.retry_token;
+    const status = { starting: 'lead starting', working: 'lead working', typing_paused: 'paused while Typing is on', typing_draft: 'waiting for the terminal draft to be cleared' }[delivery?.state];
+    const message = queuedTotal > 0 ? queuedTotal + (delivery?.state === 'delayed' ? ' queued' : status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn') : '';
+    const token = queuedTotal > 0 && (status || delivery?.state === 'delayed') && !['typing_paused', 'typing_draft'].includes(delivery?.state) && delivery?.retry_token;
     const followText = followUpdate && (followUpdate.text || '');
     const showResume = Boolean(followUpdate && followUpdate.resume_chat);
     const signature = JSON.stringify([message, token, deliveryRetrying, followText, showResume, resumingChat]);
