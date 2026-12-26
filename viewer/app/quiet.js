@@ -89,6 +89,8 @@ function clear(thread, session, cause, hub = {}) {
   const stall = session._stall;
   if (!stall || (cause === 'ended' && session.role === 'lead')) return false;
   delete session._stall;
+  const card = stall.card && (thread.cards || []).find(item => item.id === stall.card && openRestartCard(item));
+  if (card) require('./cards.js').resolveCard(card, 'app', null);
   logStep(hub, thread, session, stall.reason, stall.step, 'cleared', cause);
   return true;
 }
@@ -234,7 +236,7 @@ function leadCardHeld(hub, thread, session, now) {
 }
 
 function leadStall(hub, thread, session, now, observation) {
-  if (activeLead(thread) !== session) return false;
+  if (activeLead(thread) !== session) return clear(thread, session, 'replaced', hub);
   const stall = session._stall;
   if (require('./assistant-notices.js').firstStart(thread, session)
       || (stall.reason === 'ended' && thread.cards.some(card => card.reason === 'sessions_ended'
@@ -344,7 +346,8 @@ async function alert(hub, thread, s) {
 function needsCheck(thread) {
   if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
   if (require('./helper-recovery.js').needsWork(thread)) return true;
-  if ((thread.cards || []).some(c => c.kind === 'needs' && !c.answered && !c.retracted_at && retiredReasons.has(c.reason))) return true;
+  if ((thread.cards || []).some(c => openRestartCard(c)
+      || (c.kind === 'needs' && !c.answered && !c.retracted_at && retiredReasons.has(c.reason)))) return true;
   const leads = thread.sessions.filter(s => s?.role === 'lead');
   if (leads.length && !leads.some(s => s.live) && leads.some(s => s.live === false)) return true;
   return thread.sessions.some((s) => {
@@ -397,12 +400,15 @@ async function checkQuiet(hub) {
         if (s._stall && !s.live && s.role !== 'lead') { clear(thread, s, 'ended', hub); changed = true; }
         if (s._stall && s.live) {
           const evidence = activity.evidence(hub, thread, s, hub.now?.() ?? Date.now());
-          if (!s._helper_stop_pending && s._stall.step < 2 && s._stall.reason === 'startup' && !s.needs_open) {
+          const clearable = !s._helper_stop_pending && (s.role === 'lead' || s._stall.step < 2);
+          if (clearable && s._stall.reason === 'startup' && !s.needs_open
+              && !require('./succession.js').gateClosed(s)) {
             clear(thread, s, 'ready', hub);
             changed = true;
           }
-          else if (!s._helper_stop_pending && s._stall.step < 2
-              && s._stall.reason === 'progress' && evidence?.progress_at > Date.parse(s._stall.since)) {
+          else if (clearable && midTurnStall(s._stall)
+              && (evidence?.progress_at > Date.parse(s._stall.since)
+                || (s._stall.reason === 'queue' && observedActivity(evidence, now) > Date.parse(s._stall.since)))) {
             clear(thread, s, 'progress', hub);
             changed = true;
           }
@@ -416,10 +422,9 @@ async function checkQuiet(hub) {
             }
           }
         }
-        if (!s.live && s._stall?.step === 2) { clear(thread, s, 'ended', hub); changed = true; }
+        if (s.role === 'lead' && s._stall && leadStall(hub, thread, s, now, observation)) changed = true;
         if (s.switching || isCompacting(s)) continue;
         if (s.role === 'lead' && await checkIdleLead(hub, thread, s, now)) { changed = true; targets.add(s.name); }
-        if (s.role === 'lead' && s._stall && leadStall(hub, thread, s, now, observation)) changed = true;
         const stage = s.quiet_stage || 0;
         const originalStarter = thread.sessions.find(x => x.name === s.started_by);
         const starter = originalStarter?.role === 'lead' && !originalStarter.live
@@ -435,6 +440,12 @@ async function checkQuiet(hub) {
             else { s.quiet_stage = 2; await enqueue(hub, thread, starter.name, starterText(s), 'app', false, { save: false, deliver: false, quiet: 'starter', about: s.name }); targets.add(starter.name); }
           } else if (stage === 2) await alert(hub, thread, s);
         } else if (stage === 2 && s.quiet_starter_at && Date.parse(s.quiet_starter_at) + hub.quietEscalateMs <= Date.now() && watched(s) && s.owes_reply && !waiting(thread, s) && !waitingOnUser(thread, s, hub.quietEscalateMs)) { await alert(hub, thread, s); changed = true; }
+      }
+      const lead = activeLead(thread);
+      for (const card of (thread.cards || []).filter(openRestartCard)) {
+        if (card.id === lead?._stall?.card && card.session === lead.name) continue;
+        require('./cards.js').resolveCard(card, 'app', null);
+        changed = true;
       }
       if (changed) await hub.save(thread);
       for (const name of targets) await deliver(hub, thread, thread.sessions.find(s => s.name === name));

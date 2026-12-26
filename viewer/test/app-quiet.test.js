@@ -1521,3 +1521,55 @@ test('Restart lead 6: an answered Sessions ended card suppresses the lead card',
   assert.equal(await f.tick(0), undefined);
   assert.equal((await f.read()).sessions[0]._stall.reason, 'ended');
 });
+
+test('Restart lead 7: progress, a moved queue and turn completion close their cards', async () => {
+  const f = await leadStallFixture({ reason: 'queue', detail: { case: 'busy' }, open: true });
+  const first = await f.tick(5 * minute);
+  assert.ok(first);
+  assert.equal(await f.tick(6 * minute, { progress_at: f.start + 6 * minute }), undefined);
+  assert.equal((await f.read()).cards.find(card => card.id === first.id).resolved_by, 'app');
+  assert.equal((await f.read()).sessions[0].turn_ended, false);
+
+  const report = reason => f.edit(thread => ladder.report(f.hub(), thread, thread.sessions[0], reason, { case: 'idle' }));
+  await report('queue');
+  const second = await f.tick(11 * minute);
+  assert.ok(second);
+  assert.notEqual(second.id, first.id);
+  assert.equal((await f.hub().takeBack('stall', { id: 'lead-message' })).taken_back, true);
+  assert.equal(await f.card(), undefined);
+
+  for (const identity of [{ session_instance: 'older' }, {}, { session_instance: 'lead-instance', pane_generation: 1 }]) {
+    await f.edit(thread => {
+      thread.sessions[0].turn_ended = false;
+      thread.sessions[0].turn_started_at = new Date(f.start).toISOString();
+    });
+    await report('turn_failed');
+    const card = await f.tick(11 * minute);
+    assert.ok(card);
+    assert.notEqual(card.id, second.id);
+    await f.hub().event({ thread_id: 'stall', session: f.lead.name, type: 'turn-ended', ...identity });
+    if (identity.session_instance === 'older') assert.equal((await f.card())?.id, card.id);
+    else {
+      assert.equal(await f.card(), undefined);
+      assert.equal((await f.read()).cards.find(item => item.id === card.id).resolved_by, 'app');
+    }
+  }
+});
+
+test('Restart lead card closes if its stall is gone or a replacement becomes lead', async t => {
+  for (const gone of ['stall', 'lead']) await t.test(gone, async () => {
+    const f = await leadStallFixture({ reason: 'ended', live: false });
+    const card = await f.tick(0);
+    assert.ok(card);
+    await f.edit(thread => {
+      if (gone === 'stall') delete thread.sessions[0]._stall;
+      else {
+        thread.active_lead = 'new-lead';
+        thread.sessions.push({ role: 'lead', name: 'new-lead', live: true, turn_ended: true });
+      }
+    });
+    assert.equal(await f.tick(minute), undefined);
+    assert.equal((await f.read()).cards.find(item => item.id === card.id).resolved_by, 'app');
+    assert.equal((await f.read()).sessions[0]._stall, undefined);
+  });
+});
