@@ -3,35 +3,44 @@
 const { spawn } = require('node:child_process');
 const { interopEnv } = require('./win-env');
 
-function createUnityPrep({ detected, winEnv, now = Date.now, run = runFetch }) {
-  let cached, lookup, fetchState;
+const UNITY_FETCH_ARGS = ['--from', 'mcpforunityserver', 'mcp-for-unity', '--help'];
+const lookups = new WeakMap();
+
+function createUvxPrep({ detected, winEnv, fetchArgs, label, now = Date.now, run = runFetch }) {
+  let fetchState;
   async function command() {
-    if (cached && now() - cached.at < 600000) return cached.path;
-    if (!lookup) lookup = (async () => {
+    let shared = lookups.get(winEnv);
+    if (!shared) { shared = {}; lookups.set(winEnv, shared); }
+    if (shared.cached && now() - shared.cached.at < 600000) return shared.cached.path;
+    if (!shared.lookup) shared.lookup = (async () => {
       const result = await winEnv.ps(`# wc:uvxpath e30=\n(Get-Command uvx.exe -ErrorAction SilentlyContinue).Source`, { timeoutMs: 10000 });
       if (result.code || !result.stdout.trim()) throw new Error('uvx.exe not found');
       const path = winEnv.toLinux(result.stdout.trim());
-      cached = { path, at: now() };
+      shared.cached = { path, at: now() };
       return path;
-    })().finally(() => { lookup = null; });
-    return lookup;
+    })().finally(() => { shared.lookup = null; });
+    return shared.lookup;
   }
   return async function prepare({ poll = false } = {}) {
     if (!detected.kernel) return { command: 'uvx' };
-    if (!detected.interop) return { command: null, message: 'Windows interop is off in WSL; turn it on to set up MCP for Unity.' };
+    if (!detected.interop) return { command: null, message: `Windows interop is off in WSL; turn it on to set up ${label}.` };
     let path;
     try { path = await command(); } catch { return { command: null, message: 'Install uv on Windows first: https://docs.astral.sh/uv/getting-started/installation/' }; }
     if (!poll && (!fetchState || fetchState.state === 'failed')) {
       fetchState = { state: 'running' };
-      Promise.resolve().then(() => run(path)).then(() => { fetchState = { state: 'ready' }; }, error => { fetchState = { state: 'failed', reason: error.message || String(error) }; });
+      Promise.resolve().then(() => run(path, fetchArgs)).then(() => { fetchState = { state: 'ready' }; }, error => { fetchState = { state: 'failed', reason: error.message || String(error) }; });
     }
     return { command: path, ...(fetchState ? { fetch: { ...fetchState } } : {}) };
   };
 }
 
-function runFetch(program) {
+function createUnityPrep(options) {
+  return createUvxPrep({ ...options, fetchArgs: UNITY_FETCH_ARGS, label: 'MCP for Unity' });
+}
+
+function runFetch(program, args = UNITY_FETCH_ARGS) {
   return new Promise((resolve, reject) => {
-    const child = spawn(program, ['--from', 'mcpforunityserver', 'mcp-for-unity', '--help'], { env: interopEnv(process.env), stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(program, args, { env: interopEnv(process.env), stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '', timedOut = false;
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4096); });
     const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 300000);
@@ -44,4 +53,4 @@ function runFetch(program) {
     });
   });
 }
-module.exports = { createUnityPrep, runFetch };
+module.exports = { createUvxPrep, createUnityPrep, runFetch };

@@ -753,8 +753,14 @@ class MachineService {
   }
 
   getUnityPrep() {
-    this.unityPrep ||= require('./lib/unity-prep').createUnityPrep({ detected: this.win.detected, winEnv: this.win.winEnv });
+    this.unityPrep ||= require('./lib/uvx-prep').createUnityPrep({ detected: this.win.detected, winEnv: this.win.winEnv });
     return this.unityPrep;
+  }
+
+  getUvxPrep(id, fetchArgs, label) {
+    this.uvxPreps ||= new Map();
+    if (!this.uvxPreps.has(id)) this.uvxPreps.set(id, require('./lib/uvx-prep').createUvxPrep({ detected: this.win.detected, winEnv: this.win.winEnv, fetchArgs, label }));
+    return this.uvxPreps.get(id);
   }
 
   async withThreadLock(id, fn) {
@@ -8210,7 +8216,7 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/builtin-prep') {
         await this.authorize(request, 'hub');
         const input = await bodyOf(request);
-        const result = await require('./lib/builtin-tools').prepareBuiltinTool(input?.id, { getUnityPrep: () => this.getUnityPrep() }, { path: input?.path, poll: !!input?.poll });
+        const result = await require('./lib/builtin-tools').prepareBuiltinTool(input?.id, { getUnityPrep: () => this.getUnityPrep(), getUvxPrep: (id, args, label) => this.getUvxPrep(id, args, label) }, { path: input?.path, poll: !!input?.poll });
         return send(response, result.status, result.body);
       }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/windows-status') {

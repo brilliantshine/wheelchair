@@ -143,7 +143,7 @@ test('non-live entries respect grace and an unknown tmux state removes nothing',
 
 test('built-in and legacy Unity routes share preparation state', async (t) => {
   const http = require('node:http');
-  const { createUnityPrep } = require('../lib/unity-prep');
+  const { createUnityPrep } = require('../lib/uvx-prep');
   let lookups = 0, finish;
   const service = new MachineService({ win: noWsl, stateDir: await makeTemp('builtin-service-') });
   service.authorize = async () => {};
@@ -161,4 +161,16 @@ test('built-in and legacy Unity routes share preparation state', async (t) => {
   assert.equal(legacy.status, 200); assert.equal(legacy.body.fetch.state, 'ready');
   const poll = await post('builtin-prep', { id: 'unity', path: '/p', poll: true });
   assert.equal(poll.body.fetch.message, 'Ready'); assert.equal(lookups, 1);
+});
+
+test('Godot built-in route prepares the pinned entry outside WSL', async (t) => {
+  const http = require('node:http');
+  const service = new MachineService({ win: noWsl, stateDir: await makeTemp('godot-prep-') });
+  service.authorize = async () => {};
+  const server = http.createServer((req, res) => service.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/project-tools/builtin-prep`, { method: 'POST', body: JSON.stringify({ id: 'godot' }) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { entry: { command: 'uvx', args: ['--from', 'godot-ai==4.6.3', 'godot-ai', 'attach', '--disable-telemetry'] }, command: 'uvx' });
 });
