@@ -3095,7 +3095,7 @@ class MachineService {
       }
       const servers = [];
       for (const row of found.usable.filter(row => row.kind === 'server').sort((a, b) => a.name.localeCompare(b.name))) {
-        if (session.repos && row.tool.windows) { folder.push({ names: [row.name], text: `tool ${row.name}: Windows tools are not supported on multi-repo threads yet` }); continue; }
+        if (session.repos && (row.tool.windows || (wsl && require('./lib/win-engines').toolEngine(row.tool.start?.slice(1) || []) === 'godot'))) { folder.push({ names: [row.name], text: `tool ${row.name}: Windows tools are not supported on multi-repo threads yet` }); continue; }
         if (wrapFolderWindows && adapter.sandboxed?.(session) && folderTools.isWindowsExecutable(row, pathText, mount)) { skippedWindows(row); continue; }
         if (row.tool.keys.length && !adapter.shellToolsOnly?.(session)) {
           try {
@@ -3109,7 +3109,7 @@ class MachineService {
           try { const target = windowsTarget({ type: 'http', url: row.tool.url }); if (!target) throw new Error('invalid Windows tool address'); const port = await this.win.forwards.get(target.port); options.urlOverride = rewriteUrl(row.tool.url, port); if (options.urlOverride === null) throw new Error('invalid Windows tool address'); }
           catch (error) { folder.push({ names: [row.name], text: `tool ${row.name}: couldn't reach Windows (${error.message || String(error)}); left out of this session` }); continue; }
         } else if (wrapFolderWindows && folderTools.isWindowsExecutable(row, pathText, mount)) {
-          options.win = true; options.unity = row.tool.start.slice(1).includes('mcp-for-unity');
+          options.win = true; options.unity = require('./lib/win-engines').toolEngine(row.tool.start.slice(1)) === 'unity';
           if (folderTools.shouldWrapWindowsProxy(row, pathText, mount)) {
             options.winReadyFile = readyFile;
             if (!row.tool.keys.length) options.winListCache = path.join(this.stateDir, 'win-tool-lists', `${cacheKey(commonDir, row.name, { command: folderTools.resolveProgram(row.tool.start[0], row.dir, pathText) || row.tool.start[0], args: row.tool.start.slice(1) })}.json`);
@@ -3136,8 +3136,10 @@ class MachineService {
         context.extraServers.push(privateSecret.privateToolsEntry({ socketPath: this.privateSecretSocket, sandbox }));
       }
     }
+    const engines = Object.fromEntries(Object.entries(mcp?.servers || {}).map(([name, entry]) => [name, (entry.type === undefined || entry.type === 'stdio') && Array.isArray(entry.args) ? require('./lib/win-engines').toolEngine(entry.args) : null]));
+    context.launchExtras.engines = engines;
     if (wsl && tools && mcp && !session.repos && connectors.manifest(input.cli).wrapProjectTools) {
-      context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount,
+      context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount, engines,
         readyFile: path.join(this.stateDir, 'win-ready', name),
         cacheFile: (n, e) => path.join(this.stateDir, 'win-tool-lists', `${cacheKey(commonDir, n, e)}.json`) });
     }
@@ -3162,12 +3164,23 @@ class MachineService {
         }));
       }
     }
+    if (tools && mcp && connectors.manifest(input.cli).wrapProjectTools) {
+      for (const [name, entry] of Object.entries(mcp.servers)) {
+        if (engines[name] !== 'godot') continue;
+        context.replaceEntries ||= Object.create(null);
+        context.replaceEntries[name] = { ...entry, command: process.execPath, args: require('./lib/win-tool-wrap').guardCommand(entry.command, entry.args).slice(1) };
+      }
+    }
     if (session.repos && mcp) {
       context.replaceEntries ||= Object.create(null);
+      if (wsl) for (const [name, entry] of Object.entries(mcp.servers)) {
+        if (engines[name] === 'godot') { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
+      }
       for (const name of mcp.windows || []) { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
     }
     const built = this.commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context);
-    const loaded = built.loaded || [];
+    const loaded = (built.loaded || []).map(entry => ({ ...entry, engine: engines[entry.name] || projectExtraServers.find(extra => extra.name === entry.name)?.engine }));
+    session.editor_tools = [...new Set(loaded.map(entry => entry.engine).filter(Boolean))];
     const windowsTools = loaded.some(entry => entry.windows);
     const wrappedTools = loaded.some(entry => entry.wrapped);
     if (TOOL_ROLES.has(input.role)) for (const warning of [...warnings, ...(built.warnings || [])]) console.error(`${session.name}: project tools: ${warning.text}`);
@@ -3233,7 +3246,7 @@ class MachineService {
       let version;
       try { version = (await fsp.readFile(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'), 'utf8')).match(/^m_EditorVersion:\s*(\S+)/m)?.[1]; } catch {}
       const unityExists = !!version && fs.existsSync(path.join(mount, 'c/Program Files/Unity/Hub/Editor', version, 'Editor/Unity.exe'));
-      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists });
+      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists, worktree });
       if (!resume && hasValidScript && adapters[session.cli].shellToolsOnly?.(session)) lines.push(`Folder tools: this session can't call them through MCP. Run \`node ${ROOT}/viewer/app/wc.js tool list\` to see them and \`node ${ROOT}/viewer/app/wc.js tool run <name> --input '<json>'\` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s).${machineKeyedTools(session) ? ' `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result.' : validScripts.some(row => row.tool.keys.length) && adapter.keyedToolsReason?.(session) ? ` Tools that need keys aren't available in this session (${adapter.keyedToolsReason(session)}).` : ''}`);
       if (!resume && lines.length) await atomicWrite(promptPath, rolePrompt + "\n\n" + lines.join("\n"));
     }

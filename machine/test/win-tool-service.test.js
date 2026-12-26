@@ -170,3 +170,33 @@ test('keyed HTTP folder entry carries the forwarded URL', () => {
   assert.equal(entry.windows, false); assert.equal(entry.wrapped, false);
   assert.deepEqual(entry.entry.args.slice(-2), ['--url-override', 'http://127.0.0.1:4321/mcp']);
 });
+
+for (const alongside of [false, true]) test(`Godot prepares its copy${alongside ? ' alongside a ready-file proxy' : ' without a ready-file proxy'}`, async () => {
+  const f = fixture(); try {
+    const exe = path.join(process.env.WC_FAKE_MOUNT, 'c/tools/tool.exe');
+    const servers = { godot: { command: exe, args: ['godot-ai', 'attach'] }, ...(alongside ? { windows: { command: exe, args: ['serve'] } } : {}) };
+    write(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
+    let observed; const before = f.machine.win.beforeLaunch.bind(f.machine.win);
+    f.machine.win.beforeLaunch = async (session, options) => { observed = { tools: session.editor_tools, ...options }; return before(session, options); };
+    const session = await start(f);
+    assert.deepEqual(observed, { tools: ['godot'], windowsTools: true, wrappedTools: alongside });
+    assert.deepEqual(session.editor_tools, ['godot']);
+    const entries = JSON.parse(fs.readFileSync(f.config)).mcpServers;
+    assert.equal(entries.godot.args[0], path.join(__dirname, '../lib/godot-guard.js'));
+    if (alongside) assert.equal(entries.windows.args[0], PROXY);
+    await f.machine.stop(f.name);
+  } finally { await finish(f); }
+});
+
+test('HTTP entries with stray args do not acquire Godot behavior', async () => {
+  const f = fixture(); try {
+    const servers = { number: { type: 'http', url: 'https://example.test/mcp', args: 5 }, text: { type: 'http', url: 'https://example.test/mcp', args: 'godot-ai attach' } };
+    write(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
+    const session = await start(f);
+    assert.deepEqual(session.editor_tools, []);
+    const config = JSON.parse(fs.readFileSync(f.config));
+    assert.ok(!Object.hasOwn(config.mcpServers, 'number'));
+    assert.ok(!Object.hasOwn(config.mcpServers, 'text'));
+    await f.machine.stop(f.name);
+  } finally { f.release(); f.restore(); }
+});
