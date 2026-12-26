@@ -191,7 +191,7 @@ function createTerminalTyping(service, options = {}) {
           const args = entry.text !== undefined
             ? literalArgs(target, entry.text)
             : ['send-keys', '-t', target, '--', entry.key];
-          if (!service.tmux(args).ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+          if (!service.tmux(args, { person: true }).ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
         }
       } else {
         const relay = { needed: false };

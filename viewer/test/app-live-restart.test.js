@@ -3044,20 +3044,24 @@ test('an Antigravity lead with no pool evidence stays live unless the restart na
 
 test('a restart cannot override the pool an Antigravity lead already proved', async (t) => {
   for (const source of [{ model: 'gemini-old' }, { model: 'claude-old', quota_pool: 'third-party' }]) {
-    const f = await agyLiveFixture(t, source);
     const other = source.model.startsWith('gemini') ? 'third-party' : 'gemini';
-    const refused = await f.restart(`override-${other}`, { quota_pool: other });
-    assert.equal(refused.status, 409, JSON.stringify(source));
-    assert.match(refused.body.error, /cannot restart with quota_pool.*remains running/);
-    assert.equal(f.stops().length, 0);
-    assert.equal((await f.hub.thread(f.thread.id)).sessions[0].live, true);
-    assert.equal(f.checked.length, 0);
+    await t.test(`override to ${other}`, async t => {
+      const f = await agyLiveFixture(t, source);
+      const refused = await f.restart(`override-${other}`, { quota_pool: other });
+      assert.equal(refused.status, 409, JSON.stringify(source));
+      assert.match(refused.body.error, /cannot restart with quota_pool.*remains running/);
+      assert.equal(f.stops().length, 0);
+      assert.equal((await f.hub.thread(f.thread.id)).sessions[0].live, true);
+      assert.equal(f.checked.length, 0);
+    });
   }
-  const conflicted = await agyLiveFixture(t, { model: 'gemini-old', quota_pool: 'third-party' });
-  const response = await conflicted.restart('conflicted');
-  assert.equal(response.status, 409);
-  assert.match(response.body.error, /conflicts with its saved Antigravity quota pool/);
-  assert.equal(conflicted.stops().length, 0);
+  await t.test('conflicting saved pool', async t => {
+    const conflicted = await agyLiveFixture(t, { model: 'gemini-old', quota_pool: 'third-party' });
+    const response = await conflicted.restart('conflicted');
+    assert.equal(response.status, 409);
+    assert.match(response.body.error, /conflicts with its saved Antigravity quota pool/);
+    assert.equal(conflicted.stops().length, 0);
+  });
   const plain = await makeFixture();
   const claudeThread = await seedLiveThread(plain.hub);
   const misplaced = await api(plain.hub, 'POST', '/threads/t1/restart', { expected_lead: claudeThread.sessions[0].name, attempt_id: 'not-agy', quota_pool: 'gemini' });
@@ -3721,4 +3725,440 @@ test('replaying an existing live restart does not settle a later wanted branch',
   assert.equal(machine.calls.length, 0);
   assert.equal((await hub.thread('t1')).branch_wanted, 'wc/readable/t1');
   await hub.close();
+});
+
+const quiet = require('../app/quiet.js');
+const restartAction = { action: 'stop-and-restart' };
+
+async function restartCardFixture({ ended = false, native = false, member = false, ...options } = {}) {
+  const f = await makeFixture(options);
+  const { hub, machine } = f;
+  const now = Date.now();
+  hub.now = () => now;
+  if (member) await seedLiveThread(hub, {
+    id: 'coordinator', package: { rev: 1, confirmed_rev: 1, items: [{ id: 'item', thread: 't1' }] },
+  });
+  const thread = await seedLiveThread(hub, member ? { package_of: 'coordinator', package_item: 'item' } : {});
+  const lead = thread.sessions[0];
+  thread.active_lead = lead.name;
+  lead.queue = thread.queues[lead.name] = [{ id: 'queued-on-old-lead', text: 'Preserve this request', source: 'user' }];
+  if (ended) Object.assign(lead, { live: false, ready: false, status: 'ended' });
+  if (native) {
+    Object.assign(lead, { transport: 'native', native_runtime: { version: 1 }, session_instance: 'old-instance', pane_generation: 1 });
+    machine.status.native_restart_protocol = 1;
+    machine.status.native_restart_sessions = [{ name: lead.name, instance: lead.session_instance }];
+    machine.startHandler = body => ({
+      name: body.name, role: body.role, thread_id: body.thread_id, restart_attempt: body.restart_attempt,
+      cli: body.cli, account: body.account.id, model: body.model, worktree: body.worktree, status: 'ready',
+      transport: 'native', native_runtime: { version: 1 }, session_instance: 'new-instance', pane_generation: 1,
+    });
+  }
+  if (lead.live) machine.sessions.set(lead.name, { ...lead, thread_id: thread.id, running: true });
+  await quiet.report(hub, thread, lead, ended ? 'ended' : 'turn_failed');
+  await hub.save(thread);
+  await quiet.checkQuiet(hub);
+  const read = () => hub.thread(thread.id);
+  const card = () => read().then(saved => saved.cards.find(item => item.reason === 'lead_restart'));
+  const cardId = (await card())?.id;
+  assert.ok(cardId);
+  return {
+    ...f, lead, thread, read, card, cardId,
+    press: (by, input = restartAction) => hub.press(thread.id, cardId, input, by),
+    // The press leaves the set before it saves its outcome, under the same lock.
+    async settled() { await until(async () => !hub._leadRestartCalls?.has(thread.id)); await hub.withThread(thread.id, async () => {}); },
+    countStarts: () => machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length,
+  };
+}
+
+async function assertCardRestartSucceeded(f) {
+  await f.settled();
+  await quiet.checkQuiet(f.hub);
+  const saved = await f.read();
+  const lead = saved.sessions.find(s => s.name === saved.active_lead);
+  assert.notEqual(lead?.name, f.lead.name);
+  assert.equal(lead?.live, true);
+  assert.equal(saved.sessions.find(s => s.name === f.lead.name).live, false);
+  const messages = [...lead.queue, ...(saved.sent || []).filter(entry => entry.session === lead.name)];
+  assert.equal(messages.filter(entry => entry.id === 'queued-on-old-lead').length, 1);
+  assert.equal((await f.card())?.resolved_by, 'app');
+  return lead;
+}
+
+test('Restart lead 8: live terminal, live native and ended leads keep the queued message once', async t => {
+  for (const [kind, options] of [['terminal', {}], ['native', { native: true }], ['ended', { ended: true }]]) {
+    await t.test(kind, async () => {
+      const f = await restartCardFixture(options);
+      assert.deepEqual(await f.press(), { ok: true, state: 'running' });
+      const lead = await assertCardRestartSucceeded(f);
+      if (options.native) assert.equal(lead.transport, 'native');
+      assert.equal(f.countStarts(), 1);
+    });
+  }
+});
+
+test('Restart lead 9: simultaneous presses start one lead for ordinary and package member threads', async t => {
+  for (const member of [false, true]) await t.test(member ? 'package member' : 'ordinary', async () => {
+    const f = await restartCardFixture({ member });
+    const presses = await withTimeout(Promise.all([f.press(), f.press()]), 1000, 'simultaneous presses');
+    assert.deepEqual(presses, [{ ok: true, state: 'running' }, { ok: true, state: 'running' }]);
+    await assertCardRestartSucceeded(f);
+    assert.equal(f.countStarts(), 1);
+  });
+});
+
+test('Restart lead 10: a refusal and an asynchronously failed launch retain the reason and allow retry', async t => {
+  await t.test('throws', async () => {
+    const f = await restartCardFixture();
+    f.machine.status.live_restart = 0;
+    await f.press();
+    await f.settled();
+    const failed = await f.card();
+    assert.equal(failed.answered, false);
+    assert.equal(failed.body, 'That restart did not work: machine service does not support live restart; update it first. Try again.');
+    f.machine.status.live_restart = 1;
+    await f.press('assistant', { ...restartAction, attribution: 'project-lead' });
+    await assertCardRestartSucceeded(f);
+    assert.equal(f.countStarts(), 1);
+  });
+  await t.test('fails later', async () => {
+    const f = await restartCardFixture();
+    f.machine.inspectHandler = () => ({ state: 'starting' });
+    await f.press();
+    await f.settled();
+    assert.equal((await f.read())._live_restart.state, 'pending');
+    assert.equal((await f.card()).body, 'The lead is being restarted.');
+    f.machine.inspectHandler = (name) => ({ state: 'stopped', session: f.machine.sessions.get(name) });
+    await liveRestart.reconcileThread(f.hub, f.thread.id);
+    await quiet.checkQuiet(f.hub);
+    const failed = await f.read();
+    assert.equal(failed._live_restart.state, 'failed');
+    assert.equal((await f.card()).answered, false);
+    assert.ok((await f.card()).body.includes(failed._live_restart.error));
+    f.machine.inspectHandler = null;
+    await f.press();
+    await assertCardRestartSucceeded(f);
+    assert.equal(f.countStarts(), 2);
+  });
+});
+
+test('an ordinary restart refused before creating a session offers Restart lead for the old lead', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  const [lead] = thread.sessions;
+  Object.assign(lead, { live: false, ready: false, status: 'ended' });
+  lead.queue = thread.queues[lead.name] = [{ id: 'work', source: 'user', text: 'Queued work' }];
+  await hub.save(thread);
+  machine.status.version = 'obsolete';
+  const refusal = await api(hub, 'POST', `/threads/${thread.id}/restart`, {});
+  assert.deepEqual(refusal, { status: 409, body: { error: 'machine service out of date' } });
+  await quiet.checkQuiet(hub);
+  const failed = await hub.thread(thread.id);
+  assert.equal(failed.sessions.length, 1);
+  assert.equal(failed.sessions[0]._stall.detail.error, refusal.body.error);
+  const cards = failed.cards.filter(item => item.reason === 'lead_restart' && !item.answered);
+  assert.deepEqual(cards.map(item => item.session), [lead.name]);
+  assert.equal(cards[0].body, 'The lead stopped responding. Restarting it keeps your messages and the work so far.');
+
+  machine.status.version = hub.codeVersion;
+  const press = await api(hub, 'POST', `/threads/${thread.id}/cards/${cards[0].id}/press`, restartAction);
+  assert.equal(press.status, 202);
+  await until(() => !hub._leadRestartCalls.has(thread.id), { label: 'restart card press to settle' });
+  await quiet.checkQuiet(hub);
+  const restarted = await hub.thread(thread.id);
+  assert.notEqual(restarted.active_lead, lead.name);
+  assert.ok(restarted.sessions.some(item => item.name === restarted.active_lead && item.live));
+  assert.equal(restarted.cards.find(item => item.id === cards[0].id).answered, true);
+});
+
+test('a failed ordinary waiting restart reports the latest lead when a slot opens', async t => {
+  const accounts = [{ id: 'default-claude', cli: 'claude', logged_in: true }];
+  const { hub, machine } = await makeFixture({ accounts });
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  const [lead] = thread.sessions;
+  Object.assign(lead, { live: false, ready: false, status: 'ended' });
+  lead.queue = thread.queues[lead.name] = [{ id: 'work', source: 'user', text: 'Queued work' }];
+  await hub.save(thread);
+  const pause = paused => settingsStore.update(hub, settings => {
+    settings.accounts.find(account => account.id === 'default-claude').paused = paused;
+  });
+  await pause(true);
+  const response = await api(hub, 'POST', `/threads/${thread.id}/restart`, {});
+  assert.equal(response.status, 201);
+  assert.equal(response.body.status, 'waiting');
+  await quiet.checkQuiet(hub);
+  assert.deepEqual((await hub.thread(thread.id)).cards.filter(item => item.reason === 'lead_restart'), []);
+
+  await pause(false);
+  machine.startHandler = () => { throw Object.assign(new Error('slot launch refused'), { status: 400 }); };
+  await require('../app/sessions.js').retryWaiting(hub);
+  await quiet.checkQuiet(hub);
+  const saved = await hub.thread(thread.id);
+  const latest = saved.sessions.at(-1);
+  assert.equal(latest.name, response.body.name);
+  assert.equal(latest.status, 'failed');
+  assert.equal(latest._stall.detail.error, 'slot launch refused');
+  assert.deepEqual(saved.cards.filter(item => item.reason === 'lead_restart' && !item.answered).map(item => item.session), [latest.name]);
+});
+
+test('an unlaunched live replacement exposes one Restart lead card', async t => {
+  for (const status of [400, 503]) await t.test(status === 400 ? 'machine refuses launch' : 'retirement confirms absent launch', async t => {
+    const { hub, machine } = await makeFixture();
+    t.after(() => hub.close());
+    const thread = await seedLiveThread(hub);
+    const [lead] = thread.sessions;
+    machine.sessions.set(lead.name, { ...lead, thread_id: thread.id });
+    machine.startHandler = () => { throw Object.assign(new Error('launch unavailable'), { status }); };
+    const response = await api(hub, 'POST', `/threads/${thread.id}/restart`, {
+      expected_lead: lead.name, attempt_id: 'replacement-was-never-started',
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.state, 'failed');
+    if (status === 503) assert.ok(machine.calls.some(call => call.body?.action === 'retire'));
+    assert.equal(machine.sessions.has(response.body.replacement), false);
+    await quiet.checkQuiet(hub);
+    const saved = await hub.thread(thread.id);
+    const latest = saved.sessions.at(-1);
+    assert.equal(latest.name, response.body.replacement);
+    assert.equal(latest._stall.detail.error, response.body.error);
+    assert.deepEqual(saved.cards.filter(item => item.reason === 'lead_restart' && !item.answered).map(item => item.session), [latest.name]);
+  });
+});
+
+test('the first start still returns its error before the user message is queued', async t => {
+  const { dir, hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const call = hub.client.call;
+  t.mock.method(hub.client, 'call', async (host, route, ...args) => {
+    if (route.startsWith('/v1/projects?check=')) return { checked: { ok: true, path: dir } };
+    return call(host, route, ...args);
+  });
+  machine.startHandler = () => { throw Object.assign(new Error('first launch refused'), { status: 400 }); };
+  const response = await api(hub, 'POST', '/threads', { project: dir, cli: 'claude', message: 'First user message' });
+  assert.deepEqual(response, { status: 400, body: { error: 'first launch refused' } });
+  const [thread] = await hub.allThreads();
+  const [lead] = thread.sessions;
+  assert.equal(lead.status, 'failed');
+  assert.deepEqual(lead.queue, []);
+  machine.status.version = 'obsolete';
+  assert.equal((await api(hub, 'POST', `/threads/${thread.id}/restart`, {})).status, 409);
+  await quiet.checkQuiet(hub);
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0]._stall, undefined);
+  assert.deepEqual(saved.cards.filter(item => item.reason === 'lead_restart'), []);
+});
+
+test('restartNotNeeded and a pre-existing failed lead do not report a startup stall', async t => {
+  const { hub } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  const [lead] = thread.sessions;
+  Object.assign(lead, { live: false, ready: false, status: 'failed', error: 'A previous launch failed' });
+  lead.queue = thread.queues[lead.name] = [{ id: 'work', source: 'user', text: 'Queued work' }];
+  await hub.save(thread);
+  await quiet.checkQuiet(hub);
+  assert.equal((await hub.thread(thread.id)).sessions[0]._stall, undefined);
+
+  const restart = t.mock.method(require('../app/threads.js'), 'restartLead', async () => {
+    throw Object.assign(new Error('The lead no longer needs this restart'), { status: 409, restartNotNeeded: true });
+  });
+  const response = await api(hub, 'POST', `/threads/${thread.id}/restart`, {});
+  assert.equal(response.status, 409);
+  assert.equal(restart.mock.callCount(), 1);
+  await quiet.checkQuiet(hub);
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0]._stall, undefined);
+  assert.deepEqual(saved.cards.filter(item => item.reason === 'lead_restart'), []);
+});
+
+test('Restart lead 11: a saved press alone does not disable the card after a hub restart', async t => {
+  const f = await restartCardFixture();
+  // Pause the detached continuation after the saved press, as if this process went away.
+  t.mock.method(f.hub, 'runLeadRestartPress', async () => {});
+  await f.press();
+  const saved = await f.read();
+  assert.ok((await f.card()).attempt.id);
+  assert.equal(quiet.restartInProgress(f.hub, saved), true);
+  const reopened = new Hub({ stateDir: f.stateDir, now: f.hub.now });
+  await reopened.state.init();
+  await quiet.checkQuiet(reopened);
+  const fresh = await reopened.thread(f.thread.id);
+  assert.equal(quiet.restartInProgress(reopened, fresh), false);
+  assert.equal(fresh.cards.find(card => card.id === f.cardId).body, 'The lead stopped responding. Restarting it keeps your messages and the work so far.');
+});
+
+test('Restart lead 12: a cleared card starts nothing and an assistant press gets 403', async () => {
+  const f = await restartCardFixture();
+  await assert.rejects(f.press('assistant'), { status: 403 });
+  await f.hub.event({ thread_id: f.thread.id, session: f.lead.name, type: 'turn-ended', delivery_id: 'finished-before-press' });
+  assert.deepEqual(await f.press(), { ok: true, state: 'closed' });
+  assert.equal(f.hub._leadRestartCalls?.size || 0, 0);
+  assert.equal(f.countStarts(), 0);
+  assert.equal((await f.read()).sessions[0].live, true);
+});
+
+test('Restart lead C8: a waiting message starts after the press and before restart admission', async () => {
+  const f = await restartCardFixture();
+  // The started message leaves the queue after press saves its intent. Hold the thread
+  // lock until the real delivery commits so the detached restart cannot overtake it.
+  const deliver = f.press().then(() => f.hub.withThread(f.thread.id, async () => {
+    const saved = await f.read();
+    await require('../app/sessions.js').deliver(f.hub, saved, saved.sessions[0], { coordinated: true });
+  }));
+  await withTimeout(deliver, 1000, 'delivery before restart admission');
+  await f.settled();
+  const state = await f.read();
+  assert.equal(state.sessions[0].live, true);
+  assert.equal(state.sessions[0].queue.length, 0);
+  assert.equal((await f.card()).resolved_by, 'app');
+  assert.equal(f.machine.calls.filter(call => call.route.endsWith('/submit')).length, 1);
+  assert.equal(f.countStarts(), 0);
+});
+
+// Lets the press pass its own first check, then runs `change` before restart admission is granted.
+function changeBeforeAdmission(f, change) {
+  const admit = f.hub.withCoordinatedThread.bind(f.hub);
+  let changed;
+  f.hub.withCoordinatedThread = async (...args) => {
+    if (!changed) { changed = true; await change(); }
+    return admit(...args);
+  };
+  return () => changed;
+}
+const stopsAndStarts = f => f.machine.calls.filter(call => call.method === 'POST'
+  && (call.route === '/v1/sessions' || call.route.endsWith('/restart') || call.route.endsWith('/stop'))).length;
+
+test('Restart lead C8: a message that starts while the press waits for admission keeps the lead', async () => {
+  const f = await restartCardFixture();
+  const changed = changeBeforeAdmission(f, () => f.hub.withThread(f.thread.id, async () => {
+    const saved = await f.read();
+    assert.ok(saved.sessions[0]._stall, 'the press passed its own check with the stall still open');
+    await require('../app/sessions.js').deliver(f.hub, saved, saved.sessions[0], { coordinated: true });
+  }));
+  await f.press();
+  await f.settled();
+  assert.equal(changed(), true);
+  const state = await f.read();
+  assert.equal(state.sessions.length, 1);
+  assert.equal(state.sessions[0].live, true);
+  assert.equal(state._live_restart, undefined);
+  assert.equal(stopsAndStarts(f), 0);
+  const card = await f.card();
+  assert.equal(card.resolved_by, 'app');
+  assert.equal(card.attempt, undefined);
+  assert.doesNotMatch(card.body, /did not work/);
+});
+
+test('Restart lead press that is no longer needed leaves a pending succession alone', async () => {
+  const f = await restartCardFixture();
+  const changed = changeBeforeAdmission(f, () => f.hub.withThread(f.thread.id, async () => {
+    const saved = await f.read();
+    quiet.clear(saved, saved.sessions[0], 'turn', f.hub);
+    saved._succession = { attempt_id: 'handover', predecessor: f.lead.name, phase: 'reserved' };
+    await f.hub.save(saved);
+  }));
+  await f.press();
+  await f.settled();
+  assert.equal(changed(), true);
+  const state = await f.read();
+  assert.equal(state._succession.cancel_for, undefined);
+  assert.equal(state._succession.decision, undefined);
+  assert.equal(stopsAndStarts(f), 0);
+});
+
+test('Restart lead press starts nothing once the lead or the press it answers has changed', async t => {
+  for (const ended of [false, true]) for (const change of ['lead', 'attempt', 'stall']) {
+    await t.test(`${ended ? 'ended' : 'live'} lead, changed ${change}`, async () => {
+      const f = await restartCardFixture({ ended });
+      const changed = changeBeforeAdmission(f, () => f.hub.withThread(f.thread.id, async () => {
+        const saved = await f.read();
+        if (change === 'lead') {
+          saved.sessions.push({ ...saved.sessions[0], name: `${f.lead.name}-2`, live: true, ready: true, status: 'ready',
+            queue: [], _stall: undefined, created_at: new Date(f.hub.now() + 1000).toISOString() });
+          saved.active_lead = `${f.lead.name}-2`;
+        } else if (change === 'attempt') saved.cards.find(card => card.id === f.cardId).attempt.id = 'a-later-press';
+        else saved.sessions[0]._stall.id = 'a-later-stall';
+        await f.hub.save(saved);
+      }));
+      await f.press();
+      await f.settled();
+      assert.equal(changed(), true);
+      assert.equal(stopsAndStarts(f), 0);
+      assert.equal((await f.read())._live_restart, undefined);
+      if (change === 'lead') assert.equal((await f.card()).resolved_by, 'app');
+      else assert.doesNotMatch((await f.card()).body, /did not work/);
+    });
+  }
+});
+
+test('Archive closes the Restart lead card and a press waiting for admission starts nothing', async t => {
+  const archive = require('../app/archive-confirmed.js');
+  for (const ended of [false, true]) for (const route of ['archive', 'archive-confirmed']) {
+    await t.test(`${ended ? 'ended' : 'live'} lead, ${route}`, async () => {
+      const f = await restartCardFixture({ ended });
+      f.hub.archiveAutoSchedule = false;
+      const save = f.hub.save.bind(f.hub);
+      const openWhenArchived = [];
+      f.hub.save = async (thread, ...rest) => {
+        if (thread.archived) openWhenArchived.push(thread.cards.some(card => card.reason === 'lead_restart' && !card.answered));
+        return save(thread, ...rest);
+      };
+      let before;
+      const changed = changeBeforeAdmission(f, async () => {
+        const body = route === 'archive' ? {} : { confirmation_id: 'archive-the-card', incarnation: archive.incarnationOf(await f.read()) };
+        const reply = await api(f.hub, 'POST', `/threads/${f.thread.id}/${route}`, body);
+        assert.ok([200, 202].includes(reply.status), JSON.stringify(reply.body));
+        const card = await f.card();
+        assert.equal(card.answered, true);
+        assert.equal(card.resolved_by, 'app');
+        assert.equal(card.resolved_note, 'Thread archived');
+        assert.equal(card.attempt, undefined);
+        before = stopsAndStarts(f);
+      });
+      await f.press();
+      await f.settled();
+      assert.equal(changed(), true);
+      assert.ok(!openWhenArchived.includes(true), 'the archive and the closed card are one save');
+      assert.equal(stopsAndStarts(f), before);
+      assert.equal((await f.read())._live_restart?.state, undefined);
+      const restored = await f.read();
+      restored.archived = false;
+      quiet.syncRestartCards(f.hub, restored);
+      assert.equal(restored.cards.find(card => card.id === f.cardId).resolved_note, 'Thread archived');
+      const reopened = new Hub({ stateDir: f.stateDir, now: f.hub.now });
+      await reopened.state.init();
+      assert.equal((await reopened.thread(f.thread.id)).cards.find(card => card.id === f.cardId).answered, true);
+    });
+  }
+});
+
+test('Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure', async t => {
+  for (const fail of [false, true]) await t.test(fail ? 'slot start fails' : 'slot start succeeds', async () => {
+    const f = await restartCardFixture({ ended: true, accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }] });
+    const pauseAccount = paused => settingsStore.update(f.hub, settings => {
+      settings.accounts.find(account => account.id === 'default-claude').paused = paused;
+    });
+    await pauseAccount(true);
+    await f.press();
+    await f.settled();
+    const waiting = await f.read();
+    assert.equal(waiting.sessions.at(-1).status, 'waiting');
+    assert.equal(quiet.restartInProgress(f.hub, waiting), true);
+    assert.equal((await f.card()).body, 'The lead is being restarted.');
+    assert.deepEqual(await f.press(), { ok: true, state: 'running' });
+    assert.equal(f.countStarts(), 0);
+    await pauseAccount(false);
+    if (fail) f.machine.startHandler = () => { throw Object.assign(new Error('slot launch refused'), { status: 400 }); };
+    await require('../app/sessions.js').retryWaiting(f.hub);
+    await quiet.checkQuiet(f.hub);
+    if (fail) {
+      assert.equal((await f.card()).body, 'That restart did not work: slot launch refused. Try again.');
+      assert.equal(quiet.restartInProgress(f.hub, await f.read()), false);
+      f.machine.startHandler = null;
+      await f.press();
+    }
+    await assertCardRestartSucceeded(f);
+    assert.equal(f.countStarts(), fail ? 2 : 1);
+  });
 });

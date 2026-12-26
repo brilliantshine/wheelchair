@@ -631,7 +631,19 @@ function assembleChatFromDeps(hub, deps, sample) {
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
   let expiresAt = null;
   const { currentCheckDone } = require('./follow-through-consent.js');
+  const quiet = require('./quiet.js');
+  const restarting = sample?.leadRestartInProgress ?? quiet.restartInProgress(hub, thread);
+  const publicRestartCard = (card) => {
+    if (card?.reason !== 'lead_restart') return card;
+    const { attempt, ...publicCard } = card;
+    if (card.kind === 'needs' && card.system && !card.answered && !card.retracted_at && !card.replaced) {
+      publicCard.restarting = restarting;
+      if (!quiet.dismissibleRestartCardLead(thread, card)) publicCard.blocking = true;
+    }
+    return publicCard;
+  };
   const cards = thread.cards.map((card) => {
+    if (card.reason === 'lead_restart') return publicRestartCard(card);
     if (card.kind === 'check') return { ...card, check_current: Boolean(currentCheckDone(thread, card)) };
     if (!card.replaced && card.kind === 'command' && card.state === 'starting') {
       const fresh = typeof card.starting_at === 'number' && now - card.starting_at < 10_000;
@@ -717,7 +729,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   }
   if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back, thread);
   for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete publicThread[field];
-  if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, groupedCardIds.has(card.id) ? comparisons.publicCard(card) : followThrough.publicRecord(card)]));
+  if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, groupedCardIds.has(card.id) ? comparisons.publicCard(card) : followThrough.publicRecord(publicRestartCard(card))]));
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
   delete publicThread._project_delegations;
@@ -745,7 +757,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     comparison_rows: comparisonRows,
     comparison_card_ids: [...groupedCardIds],
     cards: publicCards.filter(keptInChat),
-    pinned: shownPins(thread).map((card) => { const projected = publicCards.find((item) => item.id === card.id) || followThrough.publicRecord(card); return card.kind === 'deferred' && card.saved ? { ...projected, ...rounds.nameOf(thread, card) } : projected; }),
+    pinned: shownPins(thread).map((card) => { const projected = publicCards.find((item) => item.id === card.id) || followThrough.publicRecord(publicRestartCard(card)); return card.kind === 'deferred' && card.saved ? { ...projected, ...rounds.nameOf(thread, card) } : projected; }),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.

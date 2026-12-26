@@ -3981,3 +3981,174 @@ test('lead document instructions describe the round slug lifetime', () => {
   assert.match(spec.description, /until this round of work ends; a new round needs a new slug/);
   assert.match(fs.readFileSync(require.resolve('../lib/native/lead'), 'utf8'), /until this round of work ends; a new round needs a new slug/);
 });
+
+const providerVersions = { codex: '0.178.0', claude: '2.1.348', pi: '1.10.0', kimi: '2.10.1', agy: '1.5.31' };
+
+function activityService(root, config) {
+  const service = new MachineService({ stateDir: root });
+  service.liveTmux = () => new Set();
+  service.sessions[config.name] = {
+    name: config.name, thread_id: config.thread, account: config.account,
+    transport: 'native', session_instance: config.instance, pane_generation: config.generation,
+  };
+  service.nativeOwners.load();
+  return service;
+}
+
+function assertRosterTime(service, expected) {
+  const [row] = service.sessionList();
+  assert.equal(Object.hasOwn(row, 'activity_at'), expected !== undefined);
+  assert.equal(Object.hasOwn(row, 'progress_at'), expected !== undefined);
+  assert.equal(row.activity_at, expected);
+  assert.equal(row.progress_at, expected);
+}
+
+function startActivityRunner(t, cli) {
+  const { fork } = require('node:child_process');
+  const root = makeTempSync('native-activity-');
+  const config = { ...identity, cli, versionString: providerVersions[cli], cwd: root,
+    thread: 'example', account: 'test', model: 'test-model', provider: 'test', conversation: 'fixture',
+    sandbox: 'read-only', env: { PATH: root } };
+  const clock = path.join(root, 'clock');
+  const frames = path.join(root, 'frames');
+  const preload = path.join(root, 'clock.js');
+  fs.writeFileSync(clock, '100');
+  fs.writeFileSync(frames, '');
+  fs.writeFileSync(preload, `Date.now = () => Number(require('node:fs').readFileSync(${JSON.stringify(clock)}, 'utf8'));`);
+  fs.writeFileSync(path.join(root, cli), `#!${process.execPath}
+const fs = require('node:fs');
+const send = packet => console.log(JSON.stringify(packet));
+let offset = 0;
+fs.watchFile('frames', { interval: 10 }, () => {
+  const frames = fs.readFileSync('frames', 'utf8');
+  const end = frames.lastIndexOf('\\n') + 1;
+  if (end <= offset) return;
+  process.stdout.write(frames.slice(offset, end));
+  offset = end;
+});
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const packet = JSON.parse(line);
+  const { id, method, type, request_id } = packet;
+  let reply;
+  if (method === 'initialize') reply = { id, result: { protocolVersion: 1 } };
+  if (method === 'thread/resume') reply = { id, result: { thread: { id: 'fixture' }, model: 'test-model' } };
+  if (method === 'session/load') reply = { id, result: { sessionId: 'fixture', models: { currentModelId: 'test-model' } } };
+  if (type === 'control_request') reply = { type: 'control_response', response: { request_id, subtype: 'success' } };
+  if (type === 'get_state') reply = { type: 'response', id, success: true, data: { sessionId: 'fixture', model: { id: 'test-model', provider: 'test' } } };
+  if (reply) {
+    // Hold the first startup reply until the test advances the clock.
+    if (id === 1 || id === 'init' || request_id === 'init') {
+      const wait = setInterval(() => { if (fs.existsSync('start')) { clearInterval(wait); send(reply); } }, 10);
+    } else send(reply);
+  }
+  if (method === 'turn/start' || method === 'session/prompt' || type === 'user' || type === 'prompt') {
+    fs.writeFileSync('submit.tmp', line);
+    fs.renameSync('submit.tmp', 'submit');
+  }
+});
+`, { mode: 0o700 });
+  const native = path.join(root, 'native');
+  fs.mkdirSync(native);
+  const handle = launch(native, config, (file, args, options) =>
+    fork(file, args, { ...options, execArgv: ['--require', preload] }));
+  t.after(async () => {
+    await call(handle, { op: 'stop' }).catch(() => {});
+    await until(() => recover(handle.directory, config).process === 'stopped');
+  });
+  return {
+    handle, root, config,
+    advance(value) {
+      fs.writeFileSync(clock + '.tmp', String(value));
+      fs.renameSync(clock + '.tmp', clock);
+    },
+    emit(...packets) { fs.appendFileSync(frames, packets.map(packet => JSON.stringify(packet) + '\n').join('')); },
+  };
+}
+
+for (const cli of Object.keys(providerVersions)) {
+  test(cli + ' native roster counts provider frames but excludes submission acknowledgements and echoes', async t => {
+    const { handle, config, root, advance, emit } = startActivityRunner(t, cli);
+    const service = activityService(root, config);
+    const getStatus = () => service.nativeOwners.inspect(config);
+    assertRosterTime(service, undefined);
+    await until(async () => (await getStatus()).work === 'starting');
+    assertRosterTime(service, 100);
+    advance(200);
+    fs.writeFileSync(path.join(root, 'start'), '');
+    await until(async () => (await getStatus()).work === 'idle');
+    assertRosterTime(service, 100);
+
+    const meta = { sessionId: 'fixture' };
+    const update = update => ({ jsonrpc: '2.0', method: 'session/update', params: { ...meta, update } });
+    const codexFrame = (method, params) => ({ method, params: { threadId: 'fixture', ...params } });
+    advance(300);
+    // These provider updates are intentionally absent from the current journal.
+    if (cli === 'codex') emit(codexFrame('thread/tokenUsage/updated', { turnId: 'turn' }));
+    else if (cli === 'claude') emit({ type: 'stream_event', session_id: 'fixture', event: { type: 'message_delta', usage: { output_tokens: 1 } } });
+    else if (cli === 'pi') emit({ type: 'message_update', message: { role: 'assistant' }, assistantMessageEvent: { type: 'thinking_delta', delta: 'working' } });
+    else emit(update({ sessionUpdate: 'usage_update', used: 1, size: 100 }));
+    await until(async () => {
+      await service.nativeOwners.relay(config, () => {});
+      return service.sessionList()[0].activity_at === 300;
+    });
+    assertRosterTime(service, 300);
+
+    advance(400);
+    await call(handle, { op: 'submit', id: 'next', text: 'user input' });
+    await getStatus();
+    assertRosterTime(service, 300);
+    const sent = path.join(root, 'submit');
+    const submission = await until(() => fs.existsSync(sent) && JSON.parse(fs.readFileSync(sent, 'utf8')));
+    if (cli === 'codex') {
+      const item = { type: 'userMessage', id: 'input', content: submission.params.input };
+      emit(codexFrame('item/started', { turnId: 'turn', item }), codexFrame('item/completed', { turnId: 'turn', item }),
+        { id: submission.id, result: { turn: { id: 'turn' } } });
+    } else if (cli === 'claude') {
+      emit({ ...submission, isReplay: true });
+    } else if (cli === 'pi') {
+      const message = { role: 'user', content: [{ type: 'text', text: submission.message }] };
+      emit({ type: 'message_start', message }, { type: 'message_end', message },
+        { type: 'response', id: submission.id, command: 'prompt', success: true, data: { disposition: 'started' } });
+    } else {
+      emit(update({ sessionUpdate: 'user_message_chunk', content: submission.params.prompt[0] }),
+        { jsonrpc: '2.0', id: submission.id, result: { stopReason: 'end_turn' } });
+    }
+    await receipt(handle, 'next');
+    await getStatus();
+    assertRosterTime(service, 300);
+
+    if (cli === 'claude') {
+      advance(500);
+      emit({ type: 'user', session_id: 'fixture', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool', content: 'ok' }] } });
+      await until(async () => (await getStatus()).providerAt === 500);
+      assertRosterTime(service, 500);
+    }
+
+    const restarted = activityService(root, config);
+    assertRosterTime(restarted, undefined);
+    await restarted.nativeOwners.inspect(config);
+    assertRosterTime(restarted, cli === 'claude' ? 500 : 300);
+    const owner = restarted.nativeOwners.owner(config);
+    t.mock.method(Date, 'now', () => owner.seen + 3000);
+    try { assertRosterTime(restarted, undefined); } finally { t.mock.restoreAll(); }
+  });
+}
+
+test('a fresh legacy runner without a provider clock publishes neither timestamp', async t => {
+  const runner = require('../lib/native/runner');
+  const root = makeTempSync('native-no-clock-');
+  const config = { ...identity, thread: 'example', account: 'test' };
+  const service = activityService(root, config);
+  const owner = { launch: identity, thread: config.thread, account: config.account, directory: root };
+  service.nativeOwners.owners.set(config.name, owner);
+  t.mock.method(runner, 'call', async (_handle, { op }) => op === 'inspect'
+    ? { process: 'running' } : { events: [], job: null });
+  for (const contact of [() => service.nativeOwners.inspect(config), () => service.nativeOwners.relay(config, () => {})]) {
+    owner.providerAt = 100;
+    owner.seen = Date.now();
+    assertRosterTime(service, 100);
+    await contact();
+    assert.equal(service.sessionList()[0].running, true);
+    assertRosterTime(service, undefined);
+  }
+});

@@ -399,18 +399,21 @@ function liveSubmitBlock(service, session, input, name, adapter, { enter = false
   if (gate && !gate.ok) {
     const reason = gate.reason || 'draft_unverified';
     if (OVERLAY_REASONS.has(reason)) return reason;
-    if (!adapter?.leadInputEnterEvidenceOnly) return null;
-    return reason;
+    if (!retry && !adapter?.leadInputEnterEvidenceOnly) return null;
   }
   const obs = observeSyncForOwnPaste(session, adapter, pane);
-  if (obs && ownPaste.contradicts(obs.text, input.text)) {
-    return 'draft_unverified';
-  }
-  if (pasteRecord) {
-    const cont = ownPaste.continuity(buildContinuityCurrent(service, session, name), pasteRecord);
-    if (!cont.ok) return cont.reason || 'continuity_lost';
-  }
-  return null;
+  if (!obs) return adapter?.leadInputEnterEvidenceOnly ? 'draft_unverified' : null;
+  const may = ownPaste.mayEnter({
+    settledBefore: true,
+    landed: Boolean(obs.readable && obs.focused && !obs.overlay && (!obs.empty || obs.paste_indicator)),
+    continuity: ownPaste.continuity(buildContinuityCurrent(service, session, name), pasteRecord),
+    visible: obs.text,
+    paste_text: obs.paste_text,
+    payload: input.text,
+    pasteRecord,
+    typingLease: Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session)),
+  });
+  return may.ok ? null : (gate && !gate.ok ? (gate.reason || 'draft_unverified') : (may.reason || 'draft_unverified'));
 }
 
 function assertTypingAvailable(service, session) {
@@ -1080,24 +1083,12 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       const pasteRecord = existing.paste_record || session.lead_terminal?.owned_draft?.paste_record || null;
       const obs = await observeForOwnPaste(session, adapter, pane, service);
       const cont = ownPaste.continuity(buildContinuityCurrent(service, session, name), pasteRecord);
-      if (isTakeoverBroken(cont, existing)) {
-        existing.reason = 'takeover_ended';
-        existing.updated_at = nowIso();
-        await service.persistSessions();
-        return formatReceipt(session, input.id, existing, defaultAcct);
-      }
       if (service.leadTerminal?.checkComposerForEnterLocked) {
         const enterGate = service.leadTerminal.checkComposerForEnterLocked(session, pane, adapter, {
           allowPasteIndicator: true,
         });
         if (!enterGate.ok && OVERLAY_REASONS.has(enterGate.reason)) {
           existing.reason = enterGate.reason;
-          existing.updated_at = nowIso();
-          await service.persistSessions();
-          return formatReceipt(session, input.id, existing, defaultAcct);
-        }
-        if (!enterGate.ok) {
-          existing.reason = enterGate.reason || (!obs?.focused ? 'focus_lost' : 'draft_unverified');
           existing.updated_at = nowIso();
           await service.persistSessions();
           return formatReceipt(session, input.id, existing, defaultAcct);
@@ -1109,7 +1100,10 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         landed,
         continuity: cont,
         visible: obs?.text,
+        paste_text: obs?.paste_text,
         payload: input.text,
+        pasteRecord,
+        typingLease: Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session)),
       });
       if (!may.ok) {
         existing.reason = !obs?.focused ? 'focus_lost' : (may.reason === 'foreign_text' || may.reason === 'paste_unconfirmed' ? 'draft_unverified' : may.reason);
@@ -1178,13 +1172,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     }
 
     const boundary = await getBoundary(session, adapter, pane, input.kind === 'initialize' && session.idle_start && (!Object.keys(li.receipts).length || li.receipts[input.id]) ? 'initialize' : null);
-    if (typeof adapter?.leadInputBoundary === 'function' && boundary === null) {
-      if (isRetryBuffered) {
-        existing.reason = 'missing_boundary';
-        existing.updated_at = nowIso();
-        await service.persistSessions();
-        return formatReceipt(session, input.id, existing, defaultAcct);
-      }
+    if (!isRetryBuffered && typeof adapter?.leadInputBoundary === 'function' && boundary === null) {
       return createOrUpdateNoEffect('missing_boundary', false);
     }
 
@@ -1249,7 +1237,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     };
     rec.text ||= input.text;
     rec.attempt_id = crypto.randomUUID();
-    rec.boundary = boundary;
+    if (boundary !== null || !isRetryBuffered) rec.boundary = boundary;
     if (!isRetryBuffered) rec.paste_possible = true;
     rec.disposition = isRetryBuffered ? 'buffered' : 'pending';
     rec.reason = null;
@@ -1448,7 +1436,10 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         landed: preEnterLanded,
         continuity: preEnterCont,
         visible: preEnterObs?.text,
+        paste_text: preEnterObs?.paste_text,
         payload: input.text,
+        pasteRecord,
+        typingLease: Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session)),
       });
       const promptActive = Boolean(session.prompt_open || session.lead_terminal?.active_prompt);
       const bufferWithoutEnter = async reason => {
@@ -1875,7 +1866,10 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
       !obsNow.overlay &&
       (!obsNow.empty || obsNow.paste_indicator) &&
       (prior.paste_record
-        ? (priorCont.ok && !ownPaste.contradicts(obsNow.text, input.text))
+        ? ownPaste.mayEnter({ settledBefore: true, landed: true, continuity: priorCont,
+          visible: obsNow.text, paste_text: obsNow.paste_text, payload: input.text,
+          pasteRecord: prior.paste_record,
+          typingLease: Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session)) }).ok
         : (typeof composer?.draft === 'string' && composer.draft === input.text))
     );
 

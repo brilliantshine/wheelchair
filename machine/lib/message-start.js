@@ -11,19 +11,24 @@ function createMessageStart(deps) {
   const now = () => deps.now();
   const load = async session => (await deps.load(session)) || { chains: {}, retired: {} };
   const save = async (session, data) => deps.save(session, copy(data));
-  const verdicts = chain => Object.values(chain.attempts).flatMap(a => a.verdicts || []);
+  const pasted = outcome => Boolean(outcome?.pasted ?? (outcome?.action === 'paste'));
+  const verdicts = chain => Object.values(chain.attempts).flatMap(attempt =>
+    (attempt.verdicts || []).map(event => ({ ...event, pasted: pasted(event) })));
+
   const reply = (session, chainId, attemptId, state, reason, chain) => ({
     version: 1,
     session_instance: session,
     chain_id: chainId,
     attempt_id: attemptId,
     state,
+    pasted: pasted(chain?.attempts[attemptId]),
     action: chain?.attempts[attemptId]?.action || 'none',
     ...(reason ? { reason } : {}),
     ...(chain ? { verdicts: copy(verdicts(chain)), ...(chain.attempts[attemptId]?.no_keys ? { no_keys: true } : {}) } : {}),
   });
 
   async function emit(session, data, chain, attempt, state, reason, metadata = {}) {
+    if (state === 'blocked' && pasted(attempt) && reason === 'not_ready') reason = 'paste_pending';
     if (attempt.state === 'started' && state !== 'started') return;
     if (attempt.state === state && attempt.reason === reason && attempt.verdicts?.length) return;
     attempt.state = state;
@@ -35,6 +40,7 @@ function createMessageStart(deps) {
       chain_id: chain.id,
       attempt_id: attempt.id,
       state,
+      pasted: pasted(attempt),
       action: attempt.action || 'none',
       ...(reason ? { reason } : {}),
       ...(attempt.pane_generation !== undefined ? { pane_generation: attempt.pane_generation } : {}),
@@ -102,6 +108,7 @@ function createMessageStart(deps) {
         working: Boolean(s.working),
         overlay: Boolean(s.overlay),
         paste_indicator: Boolean(s.paste_indicator),
+        paste_text: s.paste_text,
         text: typeof s.text === 'string' ? s.text : null,
       };
     }
@@ -112,6 +119,7 @@ function createMessageStart(deps) {
       working: Boolean(s.working),
       overlay: Boolean(s.overlay),
       paste_indicator: Boolean(s.collapsed ?? s.paste_indicator),
+      paste_text: s.paste_text,
       text: typeof s.text === 'string' ? s.text : (typeof s.draft === 'string' ? s.draft : null),
     };
   }
@@ -154,6 +162,22 @@ function createMessageStart(deps) {
     return best;
   }
 
+  async function pasteDecision(session, observation, text, record) {
+    if (!record) return { ok: false, reason: 'foreign_text' };
+    const { norm, continuityNow } = observation;
+    const continuity = ownPaste.continuity(continuityNow, record);
+    return ownPaste.mayEnter({
+      settledBefore: true,
+      landed: !norm.empty || norm.paste_indicator,
+      continuity,
+      visible: norm.text,
+      paste_text: norm.paste_text,
+      payload: text,
+      pasteRecord: record,
+      typingLease: continuity.reason === 'client_keys' && await deps.isTakeoverLive?.(session),
+    });
+  }
+
   async function guard(session, pane, text, mode, opts = {}) {
     if (mode === 'settled') {
       let settledError = null;
@@ -181,12 +205,10 @@ function createMessageStart(deps) {
     }
     if (mode === 'landed') {
       let landedError = null;
-      let lastContinuity = null;
       const res = await ownPaste.pasteLanded(async () => {
         const r = await observeNormalized(session, pane, opts.keys);
         if (r.error) { landedError = r.error; return { focused: false, overlay: false, empty: true, paste_indicator: false }; }
         landedError = null;
-        lastContinuity = r.continuityNow;
         return r.norm;
       }, {
         timeoutMs: deps.pasteLandTimeoutMs ?? 3000,
@@ -197,28 +219,27 @@ function createMessageStart(deps) {
       });
       if (landedError && !res.landed) return { ok: false, reason: landedError };
       if (!res.landed) return { ok: false, reason: 'paste_unconfirmed', observation: res.observation };
-      return { ok: true, observation: res.observation, continuityNow: lastContinuity };
+      return { ok: true, observation: res.observation };
     }
     if (mode === 'may_enter') {
       const r = await observeNormalized(session, pane, opts.keys);
       if (r.error) return { ok: false, reason: r.error };
-      const contRes = opts.pasteRecord
-        ? ownPaste.continuity(r.continuityNow, opts.pasteRecord)
-        : { ok: true };
-      const may = ownPaste.mayEnter({
-        settledBefore: true,
-        landed: true,
-        continuity: contRes,
-        visible: r.norm.text,
-        payload: text,
-      });
-      if (!may.ok) return { ok: false, reason: may.reason };
       if (r.norm.working || !r.norm.focused || r.norm.overlay || !r.norm.readable) {
         return { ok: false, reason: 'not_ready' };
       }
-      return { ok: true, norm: r.norm, continuityNow: r.continuityNow };
+      return pasteDecision(session, r, text, opts.pasteRecord);
     }
     return { ok: false, reason: 'screen_unsafe' };
+  }
+
+  const composerAvailable = obs => obs?.readable && obs.focused && !obs.overlay;
+  const composerEmpty = obs => composerAvailable(obs) && obs.empty && !obs.paste_indicator;
+
+  async function retainedDraft(session, observation, text, record) {
+    const { norm } = observation;
+    if (!record || !composerAvailable(norm) || composerEmpty(norm) || norm.working ||
+        await deps.isTakeoverLive?.(session)) return false;
+    return (await pasteDecision(session, observation, text, record)).ok;
   }
 
   async function submit(req) {
@@ -283,6 +304,7 @@ function createMessageStart(deps) {
       return reply(session, chainId, id, a.state, a.reason, chain);
     };
     if (chain.stopped) return refuse('stopped', 'session_stopped');
+    let retryRefusal = null;
     if (kind !== 'initial') {
       const proof = await scan(session, data, chain);
       await settleTakeoverIfEnded(session, data, chain, proof);
@@ -290,14 +312,15 @@ function createMessageStart(deps) {
         await refuse('blocked', 'earlier_attempt_started');
         return reply(session, chainId, id, 'started', 'earlier_attempt_started', chain);
       }
-      if (proof.unsafe || proof.queued || Object.values(chain.attempts).some(attempt =>
+      if (proof.queued) return refuse('unavailable', 'provider_queued');
+      if (proof.unsafe || Object.values(chain.attempts).some(attempt =>
           attempt.id !== id && ((!attempt.boundary && attempt.may_enter) ||
             (!attempt.may_enter && attempt.no_keys === false && draftRecoveryEligible(session, attempt) &&
               (!attempt.boundary || !canRecoverAttempt(session, attempt, !chain.stopped)))))) {
-        return refuse('unavailable', proof.queued ? 'provider_queued' : 'evidence_unavailable');
+        retryRefusal = 'evidence_unavailable';
       }
       if (Object.values(chain.attempts).some(attempt => attempt.may_enter && attempt.state !== 'unstarted')) {
-        return refuse('unavailable', 'attempt_pending');
+        retryRefusal ||= 'attempt_pending';
       }
     }
     if (await deps.isTakeoverLive?.(session)) return refuse('blocked', 'held_takeover');
@@ -322,15 +345,14 @@ function createMessageStart(deps) {
       }
       if (!obs1.norm.empty || obs1.norm.paste_indicator) {
         const prior = latestPasteRecord(chain);
-        if (!prior) return refuse('blocked', 'foreign_text');
-        const cont = ownPaste.continuity(obs1.continuityNow, prior);
-        if (!cont.ok) return refuse('blocked', cont.reason);
-        if (ownPaste.contradicts(obs1.norm.text, text)) return refuse('blocked', 'foreign_text');
+        const may = await pasteDecision(session, obs1, text, prior);
+        if (!may.ok) return refuse('blocked', may.reason);
         if (!allow.enter_only) return refuse('blocked', 'budget_exhausted');
         if (obs1.norm.working) return refuse('blocked', 'not_ready');
         mode = 'enter_only';
         enterOnlyRecord = prior;
       } else {
+        if (retryRefusal) return refuse('unavailable', retryRefusal);
         if (!allow.paste) return refuse('blocked', 'budget_exhausted');
         if (kind === 'automatic' && deps.retryAllowed && !await deps.retryAllowed(session, Object.values(chain.attempts))) {
           return refuse('blocked', 'terminal_taken_over');
@@ -353,70 +375,59 @@ function createMessageStart(deps) {
     let boundary;
     try {
       a.scope = deps.scope ? copy(await deps.scope(session, pane)) : null;
-      boundary = await deps.boundary(session, pane, copy(a.scope), keys);
+      const clock = deps.pollNow || Date.now;
+      const sleep = deps.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+      const startedAt = clock();
+      const timeout = deps.boundaryTimeoutMs ?? 3000;
+      do {
+        try { boundary = await deps.boundary(session, pane, copy(a.scope), keys); }
+        catch (error) {
+          if (error?.code === 'typing_paused') throw error;
+          boundary = null;
+        }
+        if (boundary || clock() - startedAt >= timeout) break;
+        await sleep(Math.min(deps.boundaryPollMs ?? 100, timeout - (clock() - startedAt)));
+      } while (true);
     } catch (error) {
       if (error?.code === 'typing_paused') return refuse('blocked', 'held_takeover');
       boundary = null;
     }
-    if (!boundary && kind !== 'initial') return refuse('unavailable', 'boundary_unavailable');
+    if (!boundary && kind !== 'initial' && mode !== 'enter_only') return refuse('unavailable', 'boundary_unavailable');
     a.boundary = boundary || null;
     await save(session, data);
 
-    let pasteContinuity = null;
     if (mode === 'paste') {
       const prePaste = await guard(session, pane, text, 'settled', { keys, settleMs: 0 });
       if (!prePaste.ok) return refuse('blocked', prePaste.reason);
-      pasteContinuity = prePaste.continuityNow;
+      a.paste_record = ownPaste.pasteRecord({ ...prePaste.continuityNow, now });
       a.no_keys = false;
+      a.pasted = true;
       a.action = 'paste';
       await save(session, data); // Paste may take effect even if the call fails.
       try { await deps.paste(session, pane, text, keys); } catch (error) {
         if (error?.code === 'typing_paused') {
           a.no_keys = true;
+          a.pasted = false;
           a.action = 'none';
+          delete a.paste_record;
           return refuse('blocked', 'held_takeover');
         }
-        await emit(session, data, chain, a, 'blocked', 'paste_uncertain');
-        return reply(session, chainId, id, a.state, a.reason, chain);
-      }
-      if (pasteContinuity) {
-        a.paste_record = ownPaste.pasteRecord({
-          ...pasteContinuity,
-          landed_observation: null,
-          now,
-        });
-        await save(session, data);
+        return refuse('blocked', 'paste_uncertain');
       }
       if (deps.pasteDelay) await deps.pasteDelay();
       const landed = await guard(session, pane, text, 'landed', { keys });
-      if (!landed.ok) {
-        await emit(session, data, chain, a, 'blocked', landed.reason);
-        return reply(session, chainId, id, a.state, a.reason, chain);
-      }
-      if (a.paste_record) {
-        a.paste_record.landed_observation = landed.observation;
-        await save(session, data);
-      } else if (landed.continuityNow) {
-        a.paste_record = ownPaste.pasteRecord({
-          ...landed.continuityNow,
-          landed_observation: landed.observation,
-          now,
-        });
-        await save(session, data);
-      }
+      if (!landed.ok) return refuse('blocked', landed.reason);
+      a.paste_record.landed_observation = landed.observation;
+      await save(session, data);
     }
 
     if (await deps.isTakeoverLive?.(session)) {
-      await emit(session, data, chain, a, 'blocked', 'held_takeover');
-      return reply(session, chainId, id, a.state, a.reason, chain);
+      return refuse('blocked', 'held_takeover');
     }
 
     const activeRecord = mode === 'paste' ? a.paste_record : enterOnlyRecord;
     const post = await guard(session, pane, text, 'may_enter', { keys, pasteRecord: activeRecord });
-    if (!post.ok) {
-      await emit(session, data, chain, a, 'blocked', post.reason);
-      return reply(session, chainId, id, a.state, a.reason, chain);
-    }
+    if (!post.ok) return refuse('blocked', post.reason);
 
     const hadNoKeys = a.no_keys;
     const prevAction = a.action;
@@ -449,11 +460,31 @@ function createMessageStart(deps) {
         }
         return refuse('blocked', 'held_takeover');
       }
-      await emit(session, data, chain, a, 'unavailable', 'enter_uncertain');
-      return reply(session, chainId, id, a.state, a.reason, chain);
+      return refuse('unavailable', 'enter_uncertain');
     }
-    if (!boundary) await emit(session, data, chain, a, 'unverified', 'boundary_unavailable');
-    else { a.last_sample = null; a.last_nonworking = false; await save(session, data); }
+    const clock = deps.pollNow || Date.now;
+    const sleep = deps.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    const startedAt = clock();
+    const timeout = deps.enterClearTimeoutMs ?? 1000;
+    const interval = deps.enterClearMs ?? 150;
+    let after, retained = false, proofAfterEnter;
+    do {
+      await sleep(Math.min(interval, Math.max(0, timeout - (clock() - startedAt))));
+      proofAfterEnter = await scan(session, data, chain);
+      if (proofAfterEnter.started) break;
+      after = await observeNormalized(session, pane);
+      retained = await retainedDraft(session, after, text, activeRecord);
+      if (after.norm?.working || composerEmpty(after.norm)) break;
+    } while (clock() - startedAt < timeout);
+    if (!proofAfterEnter.started) {
+      if (retained) return refuse('blocked', 'paste_pending');
+      if (!a.boundary && composerEmpty(after.norm)) {
+        return refuse('unverified', 'boundary_unavailable');
+      }
+      a.last_sample = null;
+      a.last_nonworking = false;
+      await save(session, data);
+    }
     return reply(session, chainId, id, a.state, a.reason, chain);
   }
 
@@ -479,20 +510,30 @@ function createMessageStart(deps) {
     for (const chain of Object.values(data.chains)) {
       const proof = await scan(session, data, chain);
       await settleTakeoverIfEnded(session, data, chain, proof);
+      if (proof.started) continue;
       for (const a of Object.values(chain.attempts)) {
         if (a.state !== 'watching' || !a.may_enter) continue;
-        let obs;
-        try { obs = await deps.observe(session, a.pane_generation); } catch { obs = null; }
+        const observation = await observeNormalized(session, a.pane_generation);
+        if (await retainedDraft(session, observation, a.payload.text, a.paste_record || latestPasteRecord(chain))) {
+          await emit(session, data, chain, a, 'blocked', 'paste_pending');
+          continue;
+        }
+        if (!a.boundary) {
+          if (composerEmpty(observation.norm)) await emit(session, data, chain, a, 'unverified', 'boundary_unavailable');
+          continue;
+        }
+        const obs = observation.norm;
         const t = now(), last = a.last_sample;
         // A delayed sample or downtime contributes no elapsed time.
-        if (obs?.readable === true && obs.session_instance === session && obs.pane_generation === a.pane_generation &&
-            obs.working !== true && a.last_nonworking && last != null && t >= last && t - last <= deps.cadenceMs * 2) {
+        if (obs?.readable && !obs.working && a.last_nonworking && last != null && t >= last && t - last <= deps.cadenceMs * 2) {
           a.elapsed += t - last;
         }
-        a.last_sample = obs?.readable === true && obs.session_instance === session && obs.pane_generation === a.pane_generation ? t : null;
-        a.last_nonworking = a.last_sample !== null && obs.working !== true;
-        if (proof.unsafe) await emit(session, data, chain, a, 'unavailable', 'evidence_unavailable');
-        else if (!proof.started && !proof.queued && a.elapsed >= a.payload.window_ms) await emit(session, data, chain, a, 'unstarted', 'window_elapsed');
+        a.last_sample = obs?.readable ? t : null;
+        a.last_nonworking = a.last_sample !== null && !obs.working;
+        if (!proof.queued && a.elapsed >= a.payload.window_ms) {
+          if (proof.unsafe) await emit(session, data, chain, a, 'unavailable', 'evidence_unavailable');
+          else await emit(session, data, chain, a, 'unstarted', 'window_elapsed');
+        }
         else await save(session, data);
       }
     }
@@ -533,18 +574,9 @@ function createMessageStart(deps) {
         a.last_sample = null;
         a.last_nonworking = false;
         if (a.state === 'watching' && !a.may_enter) {
-          let reason = 'interrupted_before_enter';
-          if (a.no_keys === false && a.paste_record) {
-            try {
-              const obs = await deps.observe(session, a.pane_generation);
-              if (obs && obs.session_instance === session && obs.pane_generation === a.pane_generation) {
-                const current = continuityFromObs(obs, session, a.pane_generation);
-                if (ownPaste.continuity(current, a.paste_record).ok) {
-                  reason = 'paste_pending';
-                }
-              }
-            } catch { /* pane unavailable -> interrupted_before_enter */ }
-          }
+          const pending = a.no_keys === false && a.paste_record &&
+            await retainedDraft(session, await observeNormalized(session, a.pane_generation), a.payload.text, a.paste_record);
+          const reason = pending ? 'paste_pending' : 'interrupted_before_enter';
           await emit(session, data, chain, a, 'blocked', reason);
         }
       }

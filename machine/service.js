@@ -612,7 +612,7 @@ class MachineService {
     this.cardTimeoutMs = options.cardTimeoutMs ?? 5000;
     this.syncCardTimeoutMs = options.syncCardTimeoutMs ?? 30000;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
-    this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
+    this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs, settleMs: options.activitySettleMs, schedule: options.activitySchedule });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.pendingPastes = new Map(); this.pendingPasteMeta = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
@@ -688,7 +688,7 @@ class MachineService {
       withHookLock: (name, fn) => this.withHookLock(name, fn),
       persistSessions: () => this.persistSessions(),
       pane: name => this.pane(name),
-      tmux: args => this.tmux(args),
+      tmux: args => this.tmux(args, { person: true }),
       archiveFenced: id => this.archiveFenced(id),
       emitEvent: ev => this.emitEvent(ev),
       hasSpooledEvent: id => this.hasSpooledEvent(id),
@@ -1273,7 +1273,7 @@ class MachineService {
     }
     await this.leadTerminal.reconcileStartup();
     await this.recoverCompactions();
-    this.pollTimer = this.periodic(() => this.pollReadiness(), 2000);
+    this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
     this.pollTimer.unref();
     this.stepsTimer = this.periodic(async () => {
       const live = this.liveTmux();
@@ -1619,7 +1619,7 @@ class MachineService {
     if (!found || (sessionName && found.name !== sessionName)) throw Object.assign(new Error('session token required'), { status: 401 });
     return found;
   }
-  tmux(args, options) {
+  tmux(args, { person = false, ...options } = {}) {
     const input = args[0] === 'send-keys' || args[0] === 'paste-buffer';
     const target = input ? args.indexOf('-t') : -1;
     const name = target < 0 ? null : String(args[target + 1]).replace(/^=/, '').replace(/:.*$/, '');
@@ -1632,10 +1632,20 @@ class MachineService {
     if (session && this.archiveFenced(session.thread_id)) {
       return { ok: false, status: 409, stdout: '', stderr: 'thread is archiving' };
     }
+    const current = input && this.sessions[name];
+    const generation = current?.pane_generation;
+    const isCurrent = () => this.sessions[name] === current && current.pane_generation === generation
+      && current.status === 'ready' && !current.end_reason;
+    const readPane = () => {
+      try { return this.pane(name, false, 0, args[target + 1]); } catch { return null; }
+    };
+    if (current && isCurrent() && !person) this.activity?.beforeWrite?.(current, readPane);
     const result = command('tmux', args, options);
-    if (input && result.ok && this.sessions[name]) {
-      this.activity?.input(name);
-      if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && this.sessions[name].idle_backstop) this.sessions[name].idle_backstop.submitted_since = true;
+    if (current && result.ok) {
+      const now = Date.now();
+      this.activity?.input(name, now);
+      if (isCurrent()) this.activity?.wrote?.(current, { person, readPane, isCurrent }, now);
+      if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && current.idle_backstop) current.idle_backstop.submitted_since = true;
     }
     return result;
   }
@@ -3612,9 +3622,22 @@ class MachineService {
   // Only a session still coming up (or stuck coming up) is watched: a stopped one shutting down
   // never shows the ready screen and would otherwise be reported stuck.
   async pollReadiness() {
+    const watched = Object.values(this.sessions).filter(s => s.transport !== 'native');
+    const samples = Promise.all(watched.map(s => this.readActivitySample(s)));
+    // A previous pass can be waiting on a submission's lock. Keep observing
+    // panes, while allowing only one pass to do lock-taking readiness work.
+    if (this.readinessPending) { await samples; return; }
+    this.readinessPending = true;
+    try {
+      const [observations] = await Promise.all([samples, this.pollTerminalReadiness(watched)]);
+      await Promise.all(observations.map(sample => this.finishActivitySample(sample)));
+    } finally {
+      this.readinessPending = false;
+    }
+  }
+  async pollTerminalReadiness(watched) {
     this.idleSince ||= new Map();
     await this.sampleMessageStarts();
-    const watched = Object.values(this.sessions).filter(s => s.transport !== 'native');
     // A receipt can observe a finished transcript before the hub receives its completion.
     const mayNeedCompletion = s => s.turn_active || (isSessionEnrolled(s) &&
       Object.values(s.lead_input.receipts || {}).some(r => r?.disposition === 'accepted' && !r.completion && !r.no_completion_due));
@@ -3683,29 +3706,50 @@ class MachineService {
       }),
       this.reconcileLostLeadPanes(),
     ]);
-    await Promise.all(watched.filter(s => s.status === 'ready' && !s.end_reason && !s.compacting).map(s => this.sampleActivity(s)));
+  }
+  async readActivitySample(current) {
+    const { name } = current;
+    const generation = current.pane_generation;
+    const ready = () => this.sessions[name] === current && current.pane_generation === generation
+      && current.status === 'ready' && !current.end_reason && current.transport !== 'native';
+    const canVerdict = () => ready() && !current.compacting && !this.submitting?.has(name);
+    const now = Date.now();
+    if (!ready() || !this.activity.due(current, now)) return null;
+    const adapter = adapters[current.cli];
+    let pane = null; try { pane = this.pane(name); } catch {}
+    const idleEligible = canVerdict();
+    const sample = await this.activity.observe(current, adapter, pane, now, ready);
+    return sample && idleEligible && canVerdict() ? { current, generation, canVerdict, adapter, pane, sample } : null;
   }
   async sampleActivity(session) {
-    await this.withSessionLock(session.name, () => this.withHookLock(session.name, async () => {
-      const current = this.sessions[session.name];
-      if (current !== session || current.status !== 'ready' || current.end_reason || current.compacting || this.submitting?.has(current.name)) return;
-      if (!this.activity.due(current)) return;
-      const adapter = adapters[current.cli];
-      let pane = null; try { pane = this.pane(current.name); } catch {}
-      const generation = current.pane_generation || 1;
-      const result = await this.activity.sample(current, adapter, pane);
-      if (!result || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation || result.state.inputVersion !== result.version) return;
-      let freshPane = null; try { freshPane = this.pane(current.name); } catch {}
+    await this.finishActivitySample(await this.readActivitySample(session));
+  }
+  async finishActivitySample(observation) {
+    if (!observation) return;
+    const { current, generation, canVerdict, adapter, pane, sample } = observation;
+    const stillValid = () => canVerdict() && this.activity.validSample(sample);
+    if (!stillValid()) return;
+    await this.withSessionLock(current.name, () => this.withHookLock(current.name, async () => {
+      if (!stillValid()) return;
+      const result = this.activity.verdict(sample);
+      if (!result) return;
+      let freshPane = null; try { freshPane = this.pane(current.name); } catch { this.activity.paneUnavailable(current); }
       if (freshPane?.replace(/\d+/g, '#') !== pane?.replace(/\d+/g, '#')) { this.activity.input(current.name); return; }
+      if (!stillValid()) return;
+      if (result.reason === 'model_picker') {
+        if (await this.dismissSafeOverlay(current) || !stillValid()) return;
+      }
       if (!result.reason && isSessionEnrolled(current)) {
         await this.prepareOfflineHooksForSession(current.name);
+        if (!stillValid()) return;
         await leadInput.revisitPendingCandidates(this, current, { adapter });
+        if (!stillValid()) return;
         for (const receipt of Object.values(current.lead_input?.receipts || {})) {
           if (receipt?.disposition !== 'accepted' || receipt.completion || receipt.no_completion_due || receipt.turn_id === null || receipt.turn_id === undefined) continue;
           const turnId = receipt.turn_id;
           if (leadInput.hasApplicablePendingCandidate(current, turnId) || leadInput.preparedGenuineCompletion(current, turnId)) continue;
           const sourceEvidence = await this.buildImplicitSourceEvidence(current, turnId, adapter);
-          if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
+          if (!stillValid()) return;
           const completionEvent = {
             type: 'turn-ended',
             turn_id: turnId,
@@ -3718,14 +3762,14 @@ class MachineService {
           if (completion?.ok && completion.event) await this.spool('events', completion.event);
         }
       }
-      if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
+      if (!stillValid()) return;
       const first = result.state.lastVerdict === null;
       const contextTokens = result.reason ? null : adapter?.contextTokens?.(current);
       await this.spool('events', {
         type: result.reason ? 'idle-blocked' : 'idle',
         session: current.name,
         thread_id: current.thread_id,
-        pane_generation: generation,
+        pane_generation: generation || 1,
         idle_since: new Date(result.idleSince).toISOString(),
         sampled_at: new Date(result.now).toISOString(),
         ...(Number.isInteger(contextTokens) ? { context_tokens: contextTokens } : {}),
@@ -3733,7 +3777,7 @@ class MachineService {
         prepared: true,
       });
       this.activity.commit(result);
-      if (first && result.state.inputVersion === result.version && this.sessions[current.name] === current && (current.pane_generation || 1) === generation) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
+      if (first && stillValid()) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
     }));
   }
   async buildImplicitSourceEvidence(session, turnId, adapter) {
@@ -4216,6 +4260,7 @@ class MachineService {
     };
     this.messageStart = createMessageStart({
       now: this.options.messageStartNow || messageStartNow, cadenceMs: this.options.messageStartSampleMs ?? 10000,
+      enterClearTimeoutMs: this.options.messageStartEnterClearTimeoutMs,
       settleMs: this.handoffSettleMs,
       settlePollMs: this.pastePollMs,
       pasteLandTimeoutMs: this.pasteLandTimeoutMs,
@@ -5527,7 +5572,7 @@ class MachineService {
     if (!session.compacting && (keys === 'Enter' || keys === 'C-m') && session.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
       try { pre = adapter.submitBaseline(session, this.pane(name)); } catch {}
     }
-    const result = this.tmux(['send-keys', '-t', name, keys]);
+    const result = this.tmux(['send-keys', '-t', name, keys], { person: true });
     if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
     if (keys === 'Enter' || keys === 'C-m') delete session.memory_active_submit;
     if (pre?.hasPendingText) {
@@ -5571,7 +5616,7 @@ class MachineService {
           if (classification !== 'noop' && !current.compacting && current.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
             try { pre = adapter.submitBaseline(current, pane ?? this.pane(name)); } catch {}
           }
-          const result = this.tmux(['send-keys', '-t', name, keys]);
+          const result = this.tmux(['send-keys', '-t', name, keys], { person: true });
           if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
           if (classification === 'noop') {
             return { ok: true, compacting: Boolean(current.compacting), noop: true };
@@ -7561,7 +7606,11 @@ class MachineService {
     const live = this.liveTmux();
     const others = [...(live || [])].filter(name => !name.startsWith('wc-login-') && !this.sessions[name]).map(name => ({ name, managed: false, running: true }));
     return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
-      && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(s.transport === 'native' ? this.nativeOwners.running(s) : live ? { running: live.has(s.name) } : {}) })), ...others];
+      && (!s.comparison_launch || s.comparison_launch === 'started')).map(s => {
+        const { project_tools, ...visible } = s;
+        return { ...publicSession(visible), codex_thread_id: s.codex_thread_id || null, managed: true,
+          ...(s.transport === 'native' ? this.nativeOwners.running(s) : { ...(this.activity?.evidence(s) || {}), ...(live ? { running: live.has(s.name) } : {}) }) };
+      }), ...others];
   }
   async observeSplitStatus(adapter, dir) {
     const before = JSON.stringify(this.signInGeneration.data);

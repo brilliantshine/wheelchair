@@ -42,10 +42,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   const sessions = new Map();
   // Fixtures that seed their own launch or ready events keep the default projection.
   const identityRoles = new Set(options.identityRoles);
-  const rosterProjection = session => ({
-    ...startProjection(session),
-    ...(identityRoles.has(session.role) && session.session_instance && { managed: true }),
-  });
+  const retiredRestarts = new Set();
   const leadInputs = new Map();
   const calls = [];
   const status = {
@@ -57,6 +54,10 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }, { id: 'default-gpt', cli: 'codex', logged_in: true }],
   };
   const initialStatus = structuredClone(status);
+  const rosterProjection = session => ({
+    ...startProjection(session),
+    ...((status.live_restart === 1 || (identityRoles.has(session.role) && session.session_instance)) && { managed: true }),
+  });
   const projectSetupReplies = {};
   const handoffReplies = {};
   const planReplies = {};
@@ -255,6 +256,35 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       if (!sessionsAvailable) return send(response, 503, { error: 'machine unavailable' });
       return send(response, 200, [...Array.from(sessions.values(), rosterProjection), UNMANAGED]);
     }
+    const restartName = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/restart$/)?.[1];
+    if (request.method === 'POST' && restartName && status.live_restart === 1) {
+      const name = decodeURIComponent(restartName);
+      const { action, thread_id, restart_attempt } = input;
+      if (!['stop', 'inspect', 'retire'].includes(action) || !thread_id
+        || (action === 'stop' ? restart_attempt != null : !restart_attempt)) {
+        return send(response, 400, { error: 'invalid restart request' });
+      }
+      const session = sessions.get(name);
+      if (session && (session.thread_id !== thread_id || session.role !== 'lead'
+        || (restart_attempt && session.restart_attempt !== restart_attempt))) {
+        return send(response, 409, { error: 'session identity mismatch' });
+      }
+      const key = JSON.stringify([name, thread_id, restart_attempt]);
+      if (action === 'inspect' && retiredRestarts.has(key)) return send(response, 200, { state: 'retired' });
+      if (action === 'retire' || (action === 'stop' && session)) {
+        if (!stopOk) return send(response, 503, { error: 'machine unavailable' });
+        if (session) Object.assign(session, { running: false, status: 'stopped' });
+        if (action === 'retire') {
+          retiredRestarts.add(key);
+          return send(response, 200, { state: 'retired' });
+        }
+      }
+      if (!session) return send(response, 200, { state: 'absent' });
+      const receipt = startProjection(session);
+      delete receipt.token;
+      if (receipt.account?.id) receipt.account = receipt.account.id;
+      return send(response, 200, { state: session.running ? 'running' : 'stopped', session: receipt });
+    }
     if (url.pathname.startsWith('/v1/lead-input/')) {
       const [, , , encodedName, action, inputId] = url.pathname.split('/');
       const name = decodeURIComponent(encodedName);
@@ -397,7 +427,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     get preview() { return preview; },
     set preview(value) { preview = { ...preview, ...value }; },
     reset() {
-      sessions.clear(); leadInputs.clear(); calls.length = 0; uploads.clear();
+      sessions.clear(); leadInputs.clear(); retiredRestarts.clear(); calls.length = 0; uploads.clear();
       for (const object of [status, handoffReplies, planReplies, projectToolsReplies, sharedKeysReplies, projectSetupReplies]) {
         for (const key of Object.keys(object)) delete object[key];
       }

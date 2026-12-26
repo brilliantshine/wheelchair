@@ -1189,6 +1189,7 @@ test('Send now buffered retry refuses an altered draft after the awaited turn ch
       const h = await createPickerHarness(root);
       try {
         h.noDigest = noDigest;
+        h.clientActivity = 1000;
         await h.enroll();
         // First attempt: a picker appears at the final check, leaving a buffered draft.
         h.onTurn = () => {
@@ -1202,13 +1203,16 @@ test('Send now buffered retry refuses an altered draft after the awaited turn ch
         // (or not) while the turn check awaits.
         h.pane = '› steer exact\n';
         h.onTurn = () => {
-          if (h.session.lead_input.receipts['r-sn-retry']?.enter_attempted && altered) h.pane = '› steer exact plus typing\n';
+          if (h.session.lead_input.receipts['r-sn-retry']?.enter_attempted && altered) {
+            h.pane = '› steer exact plus typing\n';
+            h.clientActivity = 1001; // typing in the terminal moves tmux's activity clock
+          }
         };
         const retry = await h.submit('r-sn-retry', 'steer exact', sendNow);
         const label = `noDigest=${noDigest} altered=${altered}`;
         if (altered) {
           assert.equal(retry.body.disposition, 'buffered', label);
-          assert.equal(retry.body.reason, 'draft_unverified_before_enter', label);
+          assert.equal(retry.body.reason, 'foreign_text_before_enter', label);
           assert.equal(h.enters(), 0, label);
           assert.equal(h.session.lead_input.receipts['r-sn-retry'].enter_attempted, false, label);
         } else {

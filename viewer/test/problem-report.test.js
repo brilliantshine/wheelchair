@@ -5,9 +5,10 @@ const { baseReport } = require('../app/problem-report.js');
 
 test('1: thread details allowlist excludes private fields', async () => {
   const privateValue = 'privatefixturevalue';
-  const thread = { id: 'abc123abc123', stub: false, archived: true, verification: 'quick', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z', project: privateValue, title: privateValue, context: privateValue, branch: privateValue, worktree: privateValue, origin_slug: privateValue, lead_name: privateValue, cards: [{ kind: 'question', created_at: '2026-01-01T00:00:00.000Z', answered: true, title: privateValue, text: privateValue, question: privateValue, summary: privateValue, body: privateValue }], sessions: [{ name: 'wc-abc123abc123-lead', role: 'lead', provider: 'gpt', model: 'gpt-6', effort: 'high', transport: 'native', status: 'stopped', live: false, ready: false, turn_ended: true, created_at: '2026-01-01T00:00:00.000Z', ended_at: '2026-01-02T00:00:00.000Z', queue: [{ text: privateValue }], account: privateValue, brief: privateValue, error: privateValue, message: privateValue, reason: privateValue, worktree: privateValue }] };
+  const thread = { id: 'abc123abc123', stub: false, archived: true, verification: 'quick', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z', project: privateValue, title: privateValue, context: privateValue, branch: privateValue, worktree: privateValue, origin_slug: privateValue, lead_name: privateValue, cards: [{ kind: 'question', created_at: '2026-01-01T00:00:00.000Z', answered: true, title: privateValue, text: privateValue, question: privateValue, summary: privateValue, body: privateValue }], sessions: [{ name: 'wc-abc123abc123-lead', role: 'lead', provider: 'gpt', model: 'gpt-6', effort: 'high', transport: 'native', status: 'stopped', live: false, ready: false, turn_ended: true, created_at: '2026-01-01T00:00:00.000Z', ended_at: '2026-01-02T00:00:00.000Z', queue: [{ text: privateValue }], account: privateValue, brief: privateValue, error: privateValue, message: privateValue, reason: privateValue, worktree: privateValue, _placement: { not_provider: privateValue } }] };
   const result = (await baseReport(fakeHub(), { thread }, baseOptions())).parts.details;
   assert.doesNotMatch(result, new RegExp(privateValue));
+  assert.doesNotMatch(result, /_placement/);
   for (const label of ['id:', 'stub:', 'archived:', 'repository:', 'created:', 'updated:', 'verification:', 'status:', 'name:', 'role:', 'provider:', 'model:', 'effort:', 'transport:', 'live:', 'ready:', 'turn_ended:', 'ended:', 'queue length:', 'delivery state:', 'kind:', 'time:', 'answered:']) assert.ok(result.includes(label), label);
   for (const value of ['id: abc123abc123', 'stub: false', 'archived: true', 'repository: single', 'verification: quick', 'name: wc-abc123abc123-lead', 'role: lead', 'provider: gpt', 'model: gpt-6', 'effort: high', 'transport: native', 'status: stopped', 'live: false', 'ready: false', 'turn_ended: true', 'queue length: 1', 'kind: question', 'answered: true']) assert.ok(result.includes(value), value);
 });
@@ -723,4 +724,15 @@ test('R5.5 base, note and chat filter IPv6 errors, written punctuation and shell
     const lines = text.split('\n');
     assert.deepEqual(lines.filter(line => expected.includes(line)), expected);
   }
+});
+
+
+test('stall history prints named safe fields and rejects forged values', async () => {
+  const thread = { id: 'abc123abc123', machine: 'hub', cards: [], sessions: [{ name: 'wc-abc123abc123-lead', role: 'lead' }], _stall_log: [
+    { at: '2026-01-01T00:00:00Z', session: 'wc-abc123abc123-lead', reason: 'prompt', step: 1, outcome: 'cleared', cause: 'screen', message: 'private message fixture' },
+    { at: '2026-01-02T00:00:00Z', session: 'forged session fixture', reason: 'forged reason fixture', step: 'forged step fixture', outcome: 'forged outcome fixture', cause: 'forged cause fixture' },
+  ] };
+  const result = (await baseReport(fakeHub(), { thread }, baseOptions())).parts.details;
+  for (const value of ['Stall', 'time: 2026-01-01T00:00:00Z', 'session: wc-abc123abc123-lead', 'reason: prompt', 'step: 1', 'outcome: cleared', 'cause: screen', 'reason: unknown', 'outcome: unknown']) assert.ok(result.includes(value), value);
+  assert.doesNotMatch(result, /private message fixture|forged (session|reason|step|outcome|cause) fixture/);
 });

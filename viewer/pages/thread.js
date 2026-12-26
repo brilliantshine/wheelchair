@@ -2684,11 +2684,13 @@
     if (shownError) failed.textContent = 'Could not start the lead: ' + shownError;
     deadEl.appendChild(button('Restart lead', 'primary', async () => {
       failed.hidden = true;
+      const card = data.cards.find(c => c.reason === 'lead_restart' && !c.answered && !c.retracted_at && !c.replaced);
+      if (card) { await press(card, 'stop-and-restart'); return; }
       try { await post(T + '/restart'); await poll(); } catch (e) {
         // Shown in the sticky box too: the page's error banner may be scrolled out of sight.
         showError('Restart failed: ' + e.message); failed.textContent = 'Restart failed: ' + e.message; failed.hidden = false;
       }
-    }));
+    }, Boolean(data.cards.some(c => c.reason === 'lead_restart' && !c.answered && !c.retracted_at && !c.replaced && (c.restarting || pressing[c.id])) || archiveBusy())));
     deadEl.appendChild(failed);
   }
 
@@ -2802,7 +2804,7 @@
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.archive_available_files, t.archive_retained_worktree, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings, nextAsk[card.id], t.round_start, t.next_round, savedLists().map((list) => [list, cardErrors[list.id], pressing[list.id]])] : null,
       card.kind === 'next_round' ? t.next_round : card.kind === 'deferred' && card.saved ? [t.round_start, t.next_round] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
-      card.kind === 'needs' && cardHasTerminal(card),
+      card.kind === 'needs' && [cardHasTerminal(card), archiveBusy()],
       card.kind === 'progress' ? [Boolean(chatProgressOpen[card.id]), Boolean(chatGapProgressOpen[card.id]), chatGapDetails[card.id]] : null,
       card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
@@ -4070,6 +4072,7 @@
       return;
     }
     const once = card.kind === 'question' || card.kind === 'offer' || card.kind === 'reach' || card.kind === 'permit';
+    if (card.reason === 'lead_restart') { pressing[card.id] = true; sigs.chat = null; sigs.pinned = null; render(); }
     if (once) { pressing[card.id] = true; card.answered = true; sigs.chat = null; sigs.pinned = null; render(); }
     try {
       await post(T + '/cards/' + encodeURIComponent(card.id) + '/press',
@@ -5713,7 +5716,9 @@
         // One that no live session is held on (not blocking) can also be dismissed.
         if (card.system && !card.answered && (card.session || !card.blocking || card.auto_merge)) {
           const actions = el('div', 'actions');
-          if (card.init_submit_id) {
+          if (card.reason === 'lead_restart') {
+            actions.appendChild(button('Restart lead', 'primary', () => press(live(card), 'stop-and-restart'), Boolean(card.restarting || pressing[card.id] || archiveBusy() || thread().archived || frozen())));
+          } else if (card.init_submit_id) {
             actions.appendChild(button('Stop and restart', 'primary', () => press(live(card), 'stop-and-restart'), thread().archived || frozen()));
           } else if (cardHasTerminal(card)) {
             const a = el('a', 'btn primary', 'Open terminal');
@@ -6713,7 +6718,7 @@
     sync('wait', [waitingLine(), accountNames], renderWait);
     const followUpdate = followUpdateOf();
     sync('delegation', [t.project_lead, t.assistant, t.project_lead_delegation, delegationStopping, delegationStopError], renderDelegationBar);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
     sync('pinned', [openMerged(), t.round, t.round_start, t.next_round, pressing, data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinnedGapDetails, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
@@ -7560,9 +7565,9 @@
   }
   function renderDeliveryNote(t, queuedTotal, followUpdate) {
     const delivery = leadSession()?.delivery;
-    const status = { starting: 'lead starting', working: 'lead working', delayed: 'delivery delayed', typing_paused: 'paused while Typing is on', typing_draft: 'waiting for the terminal draft to be cleared' }[delivery?.state];
-    const message = queuedTotal > 0 ? queuedTotal + (status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn') : '';
-    const token = queuedTotal > 0 && status && !['typing_paused', 'typing_draft'].includes(delivery?.state) && delivery?.retry_token;
+    const status = { starting: 'lead starting', working: 'lead working', typing_paused: 'paused while Typing is on', typing_draft: 'waiting for the terminal draft to be cleared' }[delivery?.state];
+    const message = queuedTotal > 0 ? queuedTotal + (delivery?.state === 'delayed' ? ' queued' : status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn') : '';
+    const token = queuedTotal > 0 && (status || delivery?.state === 'delayed') && !['typing_paused', 'typing_draft'].includes(delivery?.state) && delivery?.retry_token;
     const followText = followUpdate && (followUpdate.text || '');
     const showResume = Boolean(followUpdate && followUpdate.resume_chat);
     const signature = JSON.stringify([message, token, deliveryRetrying, followText, showResume, resumingChat]);

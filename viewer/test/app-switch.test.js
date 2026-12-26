@@ -150,17 +150,15 @@ test('no alternate and other providers retain the limit hold', async () => {
     const c = await fixture(provider, false), limit = future();
     await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: limit });
     let thread = await c.hub.thread(c.thread.id); assert.equal(thread.sessions[0].limited_until, limit);
-    assert.deepEqual(thread._assistant_notices.map(n => n.text), ['Lead paused at a usage limit']);
     await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-    assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 1);
     thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString(); await c.hub.save(thread); await sessions.releaseLimits(c.hub);
     assert.deepEqual(c.submits, ['Continue.']); assert.equal(c.calls.some(x => x.path.endsWith('/switch')), false);
     await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-    assert.deepEqual((await c.hub.thread(c.thread.id))._assistant_notices.map(n => n.text), ['Lead paused at a usage limit', 'Lead paused at a usage limit']);
+    assert.deepEqual((await c.hub.thread(c.thread.id))._assistant_notices, []);
   }
 });
 
-test('a delivery after an expired hold starts a new limit episode', async () => {
+test('a delivery after an expired hold and a new limit give no notice', async () => {
   const c = await fixture('gemini', false);
   await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
   let thread = await c.hub.thread(c.thread.id);
@@ -173,17 +171,7 @@ test('a delivery after an expired hold starts a new limit episode', async () => 
   assert.equal(thread.sent.at(-1).to, 'agent');
   assert.ok(Date.parse(thread.sent.at(-1).at) > Date.parse(thread.sessions[0].limited_until));
   await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-  assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 2);
-});
-
-test('extending an expired hold without delivery stays in the same episode', async () => {
-  const c = await fixture('gemini', false);
-  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-  const thread = await c.hub.thread(c.thread.id);
-  thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString();
-  await c.hub.save(thread);
-  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-  assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 1);
+  assert.deepEqual((await c.hub.thread(c.thread.id))._assistant_notices, []);
 });
 
 // Claude limit-hit never reaches report delivery; its worker case covers the switch.
@@ -758,7 +746,7 @@ test('lost submit response persists submit_id and reconciles accepted message be
   assert.equal(c.submits[1].text, 'second unsent msg');
 });
 
-test('failure after earlier switch restores request source, updates one needs card, and resolves on recovery', async (t) => {
+test('failed model recovery exposes Restart lead until its next retry and preserves queued work on success', async (t) => {
   const c = await gptProtectedFixture(t, { extraAccounts: ['third'] });
   let thread = await c.hub.thread(c.thread.id);
   thread.sessions[0].account = 'second';
@@ -781,24 +769,45 @@ test('failure after earlier switch restores request source, updates one needs ca
   assert.equal(swCall.body.from, 'second');
   assert.equal(swCall.body.account.id, 'third');
 
-  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'switch-failed', switch_id: swCall.body.switch_id, error: 'tmux error' });
+  await c.hub.withThread(c.thread.id, async () => {
+    const saved = await c.hub.thread(c.thread.id);
+    await sessions.enqueue(c.hub, saved, 'agent', 'Queued work', 'user', false, { deliver: false });
+  });
+  await c.hub.event({ thread_id: c.thread.id, session: 'agent', type: 'switch-failed', switch_id: swCall.body.switch_id, error: 'tmux error' });
+  await quiet.checkQuiet(c.hub);
 
   thread = await c.hub.thread(c.thread.id);
   assert.equal(thread.sessions[0].account, 'second');
-  const needsCards = thread.cards.filter((card) => card.kind === 'needs' && card.reason === 'lead_recovery_failed');
-  assert.equal(needsCards.length, 1);
-  assert.equal(needsCards[0].answered, false);
+  assert.ok(Date.parse(thread.sessions[0].limited_until) > c.hub.now());
+  assert.equal(thread.sessions[0]._stall.reason, 'recovery_failed');
+  assert.deepEqual(thread.sessions[0]._stall.detail, { delivery: 'may_have_been_received', error: 'tmux error' });
+  const openRestartCards = saved => saved.cards.filter(card => card.reason === 'lead_restart' && !card.answered);
+  const cards = openRestartCards(thread);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].session, 'agent');
+  assert.equal(thread.cards.some(card => card.reason === 'lead_recovery_failed'), false);
 
-  // Retry succeeds and resolves the card.
+  // The next attempt holds the card until its outcome. The retry keeps the same stall.
   thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString();
   thread.sessions[0].recovery.retry_at = thread.sessions[0].limited_until;
   await c.hub.save(thread);
   await sessions.releaseLimits(c.hub);
 
   const sw2 = c.calls.filter((x) => x.path.endsWith('/switch'))[1];
-  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: sw2.body.switch_id, pane_generation: 3, model: 'gpt-6.1-sol', effort: 'high' });
+  await quiet.checkQuiet(c.hub);
   thread = await c.hub.thread(c.thread.id);
-  assert.equal(thread.cards.find((card) => card.id === needsCards[0].id).answered, true);
+  assert.equal(thread.sessions[0].recovery.attempt.id, sw2.body.switch_id);
+  assert.equal(thread.sessions[0]._stall.reason, 'recovery_failed');
+  assert.deepEqual(openRestartCards(thread), []);
+
+  await c.hub.event({ thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: sw2.body.switch_id, pane_generation: 3, model: 'gpt-6.1-sol', effort: 'high' });
+  await quiet.checkQuiet(c.hub);
+  thread = await c.hub.thread(c.thread.id);
+  assert.equal(thread.sessions[0].recovery, undefined);
+  assert.equal(thread.sessions[0]._stall, undefined);
+  assert.deepEqual(openRestartCards(thread), []);
+  assert.equal(thread.cards.find(card => card.id === cards[0].id).answered, true);
+  assert.deepEqual(thread.sessions[0].queue.filter(entry => entry.source === 'user').map(entry => entry.text), ['Queued work']);
 });
 
 test('protected recovery preserves assistant and project lead scope', async (t) => {

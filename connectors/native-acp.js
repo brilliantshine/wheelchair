@@ -62,6 +62,12 @@ module.exports = function acp(config, cli, minVersion) {
       active = { submit: id, id: packet.id };
       return packet;
     },
+    isProviderEvent({ id, method, params }) {
+      // Methodless replies are responses to our RPCs. A session/update with
+      // user_message_chunk just replays client input.
+      if (id != null && !method) return false;
+      return !(method === 'session/update' && params?.update?.sessionUpdate === 'user_message_chunk');
+    },
     receive(event, send, emit) {
       const { id, method, params, result, error } = event;
       if (method) {

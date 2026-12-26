@@ -591,9 +591,15 @@ test('C1: follow-update unexpected-end wake preserves decisions, accepts concurr
   await recovery.scheduleUnexpected(hub, thread2.id);
   const afterFirst = machine.calls.filter((c) => c.path === '/v1/sessions' && c.method === 'POST').length;
   assert.equal(afterFirst, beforeCalls + 1);
+  await require('../app/quiet.js').checkQuiet(hub);
   const t2After = await hub.thread(thread2.id);
   assert.equal(t2After.lead_start_error !== undefined, true);
   assert.equal(t2After._project_follow_recovery, undefined); // D19: no recovery op created automatically
+  const failedLead = t2After.sessions.at(-1);
+  assert.equal(failedLead.status, 'failed');
+  assert.equal(failedLead._stall.reason, 'startup');
+  const restartCards = t2After.cards.filter(card => card.reason === 'lead_restart' && !card.answered);
+  assert.deepEqual(restartCards.map(card => card.session), [failedLead.name]);
 
   // A new follow update must NOT trigger another automatic start attempt.
   machine.startOk = true;

@@ -377,6 +377,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     if (planning.is(session)) {
       if (checked.card.kind !== 'result') throw appError(422, `a planning assignment may not post ${checked.card.kind}; it posts only its planning result`);
       const accepted = planning.acceptResult(hub, thread, session, checked.card, payload.delivery_id);
+      if (accepted.card) require('./quiet.js').clear(thread, session, 'result', hub);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return accepted;
     } else if (checked.card.kind === 'result' && checked.card.task === 'planning') {
@@ -855,11 +856,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       target.queue.push(message);
       const starter = thread.sessions.find(item => item.name === target.started_by);
       const inheritedLead = starter?.role === 'lead' && session.name === currentLiveLead(thread)?.name;
-      if ((target.started_by === session.name || inheritedLead) && target.quiet_card) require('./quiet.js').reset(thread, target);
+      if (target.started_by === session.name || inheritedLead) require('./quiet.js').revive(hub, thread, target);
       thread.queues[target.name] = target.queue;
       targetName = target.name;
     }
     if (card.kind === 'result') {
+      require('./quiet.js').clear(thread, session, 'result', hub);
+      delete session._carry_on_at;
       session.finished = true;
       session._finished_at = card.created_at;
       delete session._working_after_finish;

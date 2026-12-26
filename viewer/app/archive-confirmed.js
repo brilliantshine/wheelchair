@@ -368,6 +368,7 @@ async function confirm(hub, id, body) {
       const cards = require('./cards.js');
       for (const card of thread.cards || []) {
         if (card.kind === 'merged' && !card.answered) cards.resolveCard(card, 'user', 'Archived');
+        require('./quiet.js').closeForArchive(card);
         if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) cards.retractCard(card, 'app', 'Thread archived');
       }
       const pending = (thread.pending_cancels ||= []);

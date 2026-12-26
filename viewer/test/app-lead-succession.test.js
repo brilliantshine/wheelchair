@@ -1118,7 +1118,7 @@ test('a queued stage-two quiet reminder is delivered once to the successor and r
   assert.equal(reminder.about, child);
   await finishPromotion(f, op);
   await quiet.checkQuiet(f.hub);
-  assert.ok(!(await f.saved()).cards.some(card => card.reason === 'quiet_agent'));
+  assert.equal(inSession(await f.saved(), child)._stall, undefined);
   await f.complete(op.candidate);
   await f.complete(op.candidate);
   await f.hub.retryQueues();
@@ -1127,7 +1127,7 @@ test('a queued stage-two quiet reminder is delivered once to the successor and r
   const saved = await f.saved();
   assert.ok(inSession(saved, child).quiet_starter_at);
   assert.equal(inSession(saved, child).quiet_stage, 2);
-  assert.ok(!saved.cards.some(card => card.reason === 'quiet_agent'));
+  assert.equal(inSession(saved, child)._stall, undefined);
 });
 
 test('handoff prompt carries current plan files, answers, children, recent exchange and history cursor', async t => {
@@ -1439,7 +1439,7 @@ test('an uncertain automatic restart after exit posts the ended card and a confi
   assert.equal(saved._gated_restart, undefined);
   assert.equal(saved.sessions[0].live, false);
   assert.equal(saved.sessions[0].queue[0].id, 'held');
-  assert.equal(saved.cards.filter(card => card.reason === 'sessions_ended').length, 1);
+  assert.equal(saved.sessions[0]._stall.reason, 'ended');
   await f.hub.restartLead('t1');
   saved = await f.saved();
   assert.equal(saved.branch, target);
@@ -1471,7 +1471,7 @@ test('finished switch with an uncertain rename reports its exited lead before ma
   assert.equal(saved._succession.recovery_required, undefined);
   assert.equal(saved._gated_restart, undefined);
   assert.equal(inSession(saved, op.candidate).live, false);
-  assert.equal(saved.cards.filter(card => card.reason === 'sessions_ended').length, 1);
+  assert.equal(inSession(saved, op.candidate)._stall.reason, 'ended');
   await f.hub.restartLead('t1');
   saved = await f.saved();
   assert.equal(saved.branch, target);
@@ -1489,4 +1489,41 @@ test('succession ignores finished round approval and helpers', async () => {
   assert.equal(policy.approvalHold(thread), false);
   assert.deepEqual(await succession.assessApproval({}, thread), {});
   assert.deepEqual(succession.childrenContext(thread), []);
+});
+
+test('Restart lead 4: promoted lead recovery goes first and failure exposes the card', async t => {
+  for (const fail of [false, true]) await t.test(fail ? 'failed recovery' : 'successful recovery', async t => {
+    const f = await fixture(t);
+    const quiet = require('../app/quiet.js');
+    const op = await preparing(f);
+    await finishPromotion(f, op);
+    await f.complete(op.candidate);
+    await f.change(thread => {
+      const lead = inSession(thread, op.candidate);
+      lead.queue.push({ id: 'needs-recovery', source: 'user', text: 'Keep this queued' });
+      thread.queues[lead.name] = lead.queue;
+    });
+    f.machine.sessions.get(op.candidate).running = false;
+    await until(async () => {
+      await f.hub.pollDead();
+      return !(await f.saved()).sessions.find(s => s.name === op.candidate).live;
+    });
+    await quiet.checkQuiet(f.hub);
+    assert.equal((await f.saved()).cards.some(item => item.reason === 'lead_restart' && !item.answered), false);
+    const replacement = await until(async () => {
+      await f.hub.retryQueues();
+      const next = (await f.saved())._gated_restart;
+      return next?.phase === 'dispatched' && f.machine.sessions.has(next.name) && next;
+    });
+    await f.ready({ candidate: replacement.name, attempt_id: replacement.launch_id });
+    await until(() => f.inputs.find(item => item.name === replacement.name && item.kind === 'initialize'));
+    await f.complete(replacement.name, fail ? { interrupted: true } : {});
+    // T3c reports a genuinely failed initialization, including automatic recovery.
+    if (fail) await f.change(thread => quiet.report(f.hub, thread, inSession(thread, replacement.name), 'startup'));
+    await quiet.checkQuiet(f.hub);
+    const saved = await f.saved();
+    assert.equal(saved.active_lead, replacement.name);
+    const cards = saved.cards.filter(item => item.reason === 'lead_restart' && !item.answered);
+    assert.equal(cards.length, fail ? 1 : 0);
+  });
 });

@@ -637,17 +637,19 @@ test('closes a permission need and resumes the queue', async () => {
   });
 });
 
-test('posts and clears a stuck-session need', async () => {
+test('a session stuck at startup is reported without a card and ready clears it', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
     const lead = made.sessions[0];
     await event(context, made.id, lead.name, 'stuck', { note: ' Pi version note.' });
+    const hub = new Hub({ stateDir: context.state });
+    const stuck = (await hub.thread(made.id)).sessions[0];
+    assert.equal(stuck._stall.reason, 'startup'); assert.equal(stuck._stall.detail.delivery, 'not_sent'); assert.equal(stuck.needs_open, true);
     await event(context, made.id, lead.name, 'ready');
-    const chat = await api(context, `/threads/${made.id}/chat`);
-    const need = chat.body.cards.find((item) => item.title === 'Session stuck at startup');
-    assert.equal(need.reason, 'startup_stuck');
-    assert.match(need.body, /Pi version note/);
-    assert.equal(need.answered, true);
+    await require('../app/quiet.js').checkQuiet(hub);
+    const saved = await hub.thread(made.id);
+    assert.equal(saved.sessions[0].needs_open, false); assert.equal(saved.sessions[0]._stall, undefined);
+    assert.equal(saved.cards.length, 0);
   });
 });
 
@@ -895,7 +897,7 @@ test('reports a dead sub-lead privately to its starter', async () => {
   }, { machine: { identityRoles: ['sub-lead'] } });
 });
 
-test('raises Sessions ended when the lead dies', async () => {
+test('a lead that dies is reported without a card', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
     context.machine.sessions.get(made.sessions[0].name).running = false;
@@ -903,8 +905,9 @@ test('raises Sessions ended when the lead dies', async () => {
     await hub.init();
     try {
       await hub.pollDead();
-      const chat = await api(context, `/threads/${made.id}/chat`);
-      assert.equal(chat.body.cards.find((item) => item.title === 'Sessions ended').reason, 'sessions_ended');
+      const saved = await hub.thread(made.id);
+      assert.equal(saved.sessions[0].live, false); assert.equal(saved.sessions[0]._stall.reason, 'ended');
+      assert.equal(saved.cards.length, 0);
     } finally { await hub.close(); }
   });
 });

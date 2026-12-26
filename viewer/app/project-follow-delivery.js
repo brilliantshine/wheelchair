@@ -679,13 +679,62 @@ function recordTrustedPublication(thread, submitId, submittedText) {
   thread._follow_update_publications[submitId] = followUpdateHash(submittedText);
 }
 
+function reportableSavedFact(follow, fact, source) {
+  let judged = fact;
+  if (!fact.card_id && !fact.reason && !fact.blocker_type) {
+    judged = (source._project_follow_journal?.facts || []).find(item => item.fact_id === fact.fact_id);
+    if (!judged) return true;
+  }
+  return follow.mayReportFact(judged, source);
+}
+
+function dropRetiredFact(follow, thread, fact) {
+  const key = factKey(fact);
+  if (key) delete thread._project_follow_pending?.[key];
+  const membership = thread._project_follows?.[fact.source_thread_id];
+  if (membership?.generation === fact.generation && Number.isInteger(fact.seq)) {
+    membership.observed_through_seq = Math.max(membership.observed_through_seq || 0, fact.seq);
+  }
+  follow.authorizeFollowWrite(thread);
+}
+
+async function maySendPrepared(hub, thread, target, entry) {
+  const receipt = entry._lead_input;
+  const facts = Array.isArray(entry.follow_update_facts) ? entry.follow_update_facts : [];
+  const pending = facts.map(fact => thread._project_follow_pending?.[factKey(fact)]).filter(Boolean);
+  const attempts = receipt?.attempts || {};
+  // A saved reservation can outlive a dispatch whose reply never reached this hub.
+  if (entry.schedule_run_id || receipt?.schedule_run_id || !facts.length
+      || receipt?.state !== 'no_effect' || receipt.typing_refusal !== true
+      || receipt.pasted === true || Object.values(attempts).some(attempt => attempt?.pasted === true)
+      || pending.some(item => item.status === 'uncertain')) return true;
+
+  const follow = getFollowModule(hub);
+  const reportable = await Promise.all(facts.map(async fact => {
+    const source = await hub.threadSnapshot(fact.source_thread_id).catch(() => null);
+    return !source || reportableSavedFact(follow, fact, source);
+  }));
+  if (reportable.some(Boolean)) return true;
+
+  for (const fact of facts) dropRetiredFact(follow, thread, fact);
+  if (thread._follow_update_publications) delete thread._follow_update_publications[entry.submit_id];
+  if (thread._follow_update_delivery?.detached_facts) {
+    const keys = new Set(facts.map(factKey));
+    thread._follow_update_delivery.detached_facts = thread._follow_update_delivery.detached_facts.filter(key => !keys.has(key));
+  }
+  removeEntryFromSession(thread, target, entry);
+  return false;
+}
+
 /**
  * Lock-held single-fact reservation for a follow_update queue item.
  * Must be called under the destination thread lock right before persisting the queue reservation.
  */
 async function reserveForDelivery(hub, thread, target, next) {
   if (!next || next.source !== SOURCE) return { ok: false, reason: 'not_follow_update' };
+  const follow = getFollowModule(hub);
   if (next.submit_id && next._lead_input?.text) {
+    if (!await maySendPrepared(hub, thread, target, next)) return { ok: false, reason: 'retired_fact' };
     recordTrustedPublication(thread, next.submit_id, next._lead_input.text);
     return {
       ok: true,
@@ -696,7 +745,6 @@ async function reserveForDelivery(hub, thread, target, next) {
       schedule_run_id: next._lead_input.schedule_run_id,
     };
   }
-  const follow = getFollowModule(hub);
   if (typeof follow?.reserveNextPendingInPlace !== 'function') {
     return { ok: false, reason: 'follow_module_unavailable' };
   }
@@ -719,12 +767,17 @@ async function reserveForDelivery(hub, thread, target, next) {
       return { ok: true, submitted, follow_update_delegated: true, delegated_targets: [], schedule_run_id: run.run_id };
     }
   }
-  const res = await follow.reserveNextPendingInPlace(hub, thread, {
-    attempt_id: submitId,
-    session_name: target.name,
-    now,
-    allowDelegated,
-  });
+  let res;
+  do {
+    res = await follow.reserveNextPendingInPlace(hub, thread, {
+      attempt_id: submitId,
+      session_name: target.name,
+      now,
+      allowDelegated,
+    });
+    if (!res?.reserved || !res.entry || reportableSavedFact(follow, res.entry, res.source)) break;
+    dropRetiredFact(follow, thread, res.entry);
+  } while (true);
   if (!res?.reserved || !res.entry) {
     removeEntryFromSession(thread, target, next);
     return { ok: false, reason: res?.reason || 'none_eligible', delegated_waiting: Boolean(res?.delegated_waiting) };
@@ -1432,6 +1485,7 @@ module.exports = {
   checkMachineProtocol,
   prepareSubmissionText,
   normalizeEvidence,
+  maySendPrepared,
   reserveForDelivery,
   applyEnrolledResponse,
   applyLegacyResponse,

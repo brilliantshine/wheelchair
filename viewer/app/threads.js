@@ -648,6 +648,8 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
 
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
+  const { checkGuard, checkGuardNow } = require('./succession.js');
+  checkGuard(options.guard, thread);
   await require('./branch-name.js').requireSettled(hub, thread);
   if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
   const liveRestart = require('./live-restart.js');
@@ -665,7 +667,7 @@ async function restartLead(hub, id, by, options = {}) {
   await assertPackageMemberStartAllowed(hub, thread);
   const previous = thread.sessions.find(session => session.name === thread.active_lead);
   if (!options.preparationCancelled && !previous?.live && succession.inSuccessionLineage(thread, previous)) {
-    await succession.requestGatedRestart(hub, thread, previous, { by, quotaPool: options.quota_pool });
+    await succession.requestGatedRestart(hub, thread, previous, { by, quotaPool: options.quota_pool, guard: options.guard });
     return previous;
   }
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);
@@ -678,6 +680,7 @@ async function restartLead(hub, id, by, options = {}) {
   const { PHYSICAL_PROVIDER, PHYSICAL_CLI } = antigravitySelection;
   const restartAntigravityInput = restartQuotaPool ? { provider: PHYSICAL_PROVIDER, quota_pool: restartQuotaPool } : {};
   const leadInput = require('./lead-input.js');
+  await checkGuardNow(hub, id, options.guard);
   const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session)
     && !liveRestart.isEndedRestartIdentity(thread, session.name));
   for (const session of inheritedPermissionHolds) {
@@ -727,6 +730,7 @@ async function restartLead(hub, id, by, options = {}) {
       ...(firstImport ? {} : { restart_context: true }),
       at: new Date().toISOString(),
     };
+    await checkGuardNow(hub, id, options.guard);
     thread.local_run_id ||= crypto.randomUUID();
     const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, local_run_id: thread.local_run_id, ...(restartQuotaPool ? { provider: PHYSICAL_PROVIDER, cli: PHYSICAL_CLI, quota_pool: restartQuotaPool } : {}), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [contextEntry, ...queued] };
     require('./planning.js').inherit(pending, queued);
@@ -743,6 +747,7 @@ async function restartLead(hub, id, by, options = {}) {
   const endedLeadsPreview = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
   const queuedPreview = mergeQueuesByHead(endedLeadsPreview.map((session) => endedLeadQueueItems(thread, session)));
   const context = buildRestartContext(thread, by, queuedPreview);
+  await checkGuardNow(hub, id, options.guard);
   // The thread keeps its worktree across leads; asking for a new one would fail on the
   // existing saved branch.
   const lead = await startSession(hub, thread, {
@@ -955,6 +960,7 @@ async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cance
   thread.kept_files = Array.isArray(result.kept_uploads) ? result.kept_uploads.filter((name) => typeof name === 'string') : [];
   for (const card of thread.cards) {
     if (card.kind === 'merged' && !card.answered) require('./cards.js').resolveCard(card, 'user', 'Archived');
+    require('./quiet.js').closeForArchive(card);
   }
   for (const session of thread.sessions) { session.live = false; session.ended_at ||= new Date().toISOString(); }
   require('./sessions.js').refreshProjectTools(thread);
@@ -1177,6 +1183,26 @@ async function press(hub, id, cardId, input, by) {
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
   if (input.action === 'stop-and-restart') {
     if (by === 'assistant' && attribution !== 'project-lead') throw appError(403, 'Restart needs you');
+    if (card.reason === 'lead_restart') {
+      const quiet = require('./quiet.js');
+      const lead = quiet.restartCardLead(thread, card);
+      if (card.answered || card.retracted_at) return { ok: true, state: 'closed' };
+      if (quiet.restartInProgress(hub, thread)) return { ok: true, state: 'running' };
+      if (!lead) return { ok: true, state: 'open' };
+      const at = new Date(hub.now()).toISOString();
+      const attemptId = crypto.randomUUID();
+      card.attempt = { id: attemptId, at };
+      const calls = hub._leadRestartCalls ||= new Set();
+      calls.add(id);
+      try {
+        quiet.syncRestartCards(hub, thread);
+        await hub.save(thread);
+      } catch (error) {
+        calls.delete(id);
+        throw error;
+      }
+      return { ok: true, state: 'running', _postLeadRestart: { cardId, attemptId, stallId: lead._stall.id, by: attribution || by } };
+    }
     return require('./succession.js').pressRecovery(hub, thread, card, attribution ? { by: attribution } : undefined);
   }
   if (card.kind === 'post_verify') {
@@ -1437,7 +1463,13 @@ async function dismiss(hub, id, cardId, options = {}) {
     if (card.answered || card.replaced) throw appError(422, 'card is already answered');
     if (card.reason === 'initialization_recovery' || card.init_submit_id) throw appError(422, 'Initialization recovery closes when the attempt settles');
     if (require('./card.js').blockingNeeds(thread, cardId)) throw appError(422, 'a session is waiting on this; it closes itself');
+    const quiet = require('./quiet.js');
+    const lead = card.reason === 'lead_restart' ? quiet.dismissibleRestartCardLead(thread, card) : null;
+    if (card.reason === 'lead_restart' && !lead) {
+      throw appError(422, 'This closes itself when the lead moves again');
+    }
     require('./cards.js').resolveCard(card, by, 'Dismissed');
+    if (lead) quiet.clear(thread, lead, 'dismissed', hub);
     if (by === 'project-lead') card.answered_by = 'project-lead';
     else thread.user_at = new Date().toISOString();
     await hub.save(thread);

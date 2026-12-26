@@ -471,7 +471,7 @@ module.exports = {
     const extracted = extractClaudeComposer(pane);
     if (!extracted) return { focused: false, empty: false };
     if (!extracted.text) return { focused: true, empty: true };
-    if (isClaudePasteIndicator(extracted.text)) return { focused: true, empty: false, pasteIndicator: true };
+    if (isClaudePasteIndicator(extracted.text)) return { focused: true, empty: false, pasteIndicator: true, paste_text: extracted.text };
     return { focused: true, empty: false, draft: extracted.text, ...(extracted.wrappedPaste !== undefined ? { wrappedPaste: extracted.wrappedPaste } : {}) };
   },
   observeTerminalState(session, pane) {
@@ -491,7 +491,7 @@ module.exports = {
         empty: composerState.empty,
         ...(composerState.draft !== undefined ? { draft_text: composerState.draft } : {}),
         ...(composerState.wrappedPaste !== undefined ? { wrapped_paste_text: composerState.wrappedPaste } : {}),
-        ...(composerState.pasteIndicator ? { paste_indicator: true } : {}),
+        ...(composerState.pasteIndicator ? { paste_indicator: true, paste_text: composerState.paste_text } : {}),
         idle_footer: idleFooter,
       },
       ...(working ? { run: { active: true } } : {}),

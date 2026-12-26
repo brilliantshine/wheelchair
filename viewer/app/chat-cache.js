@@ -8,6 +8,7 @@ const {
   parentPrKey,
   sessionChatItemsWithProof,
 } = require('./chat.js');
+const { restartInProgress } = require('./quiet.js');
 const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry, publicContext, publicText, publicSteps } = require('./follow-through-publication.js');
 const {
   PRIVATE_THREAD_FIELDS: PROJECT_LEAD_PRIVATE_FIELDS,
@@ -288,6 +289,7 @@ function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } 
   const machineState = machineStateOf(hub, thread);
   const sampleNow = now !== undefined ? now : (typeof hub.now === 'function' ? hub.now() : Date.now());
   const runningHandoffOp = Boolean(hub.runningHandoffOps?.has(id));
+  const leadRestartInProgress = restartInProgress(hub, thread);
   const uploadsInFlight = hub.uploadsInFlight?.get(id) || 0;
   const rawStatus = hub.handoffStatus?.get(id) ?? null;
   const handoffStatus = rawStatus && typeof rawStatus === 'object' ? structuredClone(rawStatus) : rawStatus;
@@ -305,6 +307,7 @@ function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } 
     now: sampleNow,
     frozen,
     runningHandoffOp,
+    leadRestartInProgress,
     uploadsInFlight,
     handoffStatus,
     handoffStatusJson,
@@ -322,6 +325,7 @@ async function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex, options
   if (thread.assistant && (!noticeIndex?.isReady() || noticeIndex.version !== deps.noticeVersion)) return false;
   if (canReadDelegation(hub, deps.isSpecial) && (await require('./project-delegation.js').cacheKeyForTarget(hub, id, { threads: options.pollingThreads })) !== deps.delegationKey) return false;
   if (Boolean(hub.runningHandoffOps?.has(id)) !== deps.runningHandoffOp) return false;
+  if (restartInProgress(hub, thread) !== deps.leadRestartInProgress) return false;
   if ((hub.uploadsInFlight?.get(id) || 0) !== deps.uploadsInFlight) return false;
   if (JSON.stringify(hub.handoffStatus?.get(id) ?? null) !== deps.handoffStatusJson) return false;
   if (machineStateOf(hub, thread) !== deps.machineState) return false;
@@ -400,6 +404,7 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   if (
     machineStateOf(hub, thread) !== entry.deps.machineState
     || runningHandoffOp !== entry.deps.runningHandoffOp
+    || restartInProgress(hub, thread) !== entry.deps.leadRestartInProgress
     || uploadsInFlight !== entry.deps.uploadsInFlight
     || handoffStatusJson !== entry.deps.handoffStatusJson
   ) {
@@ -467,6 +472,7 @@ async function conditionalChat(hub, id, {
           && cache.entries.get(cacheKey) === cached
           && await isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex)
           && await planDiscoveryPending(hub, check.thread) === cached.deps.planDiscoveryPending
+          && restartInProgress(hub, check.thread) === cached.deps.leadRestartInProgress
           && cache.isTokenCurrent(cacheKey, startToken)
           && cache.entries.get(cacheKey) === cached;
         if (stillValidAfterDueWork) {
@@ -501,11 +507,14 @@ async function conditionalChat(hub, id, {
     let sampleConsistent = true;
     if (liveRestart.isPending(deps.thread)) {
       const preRunning = Boolean(hub.runningHandoffOps?.has(id));
+      const preRestarting = restartInProgress(hub, deps.thread);
       restartCanQueue = await liveRestart.canAcceptHeldInput(hub, deps.thread);
       const postRunning = Boolean(hub.runningHandoffOps?.has(id));
-      if (preRunning !== postRunning) {
+      const postRestarting = restartInProgress(hub, deps.thread);
+      if (preRunning !== postRunning || preRestarting !== postRestarting) {
         restartCanQueue = await liveRestart.canAcceptHeldInput(hub, deps.thread);
-        if (Boolean(hub.runningHandoffOps?.has(id)) !== postRunning) sampleConsistent = false;
+        if (Boolean(hub.runningHandoffOps?.has(id)) !== postRunning
+          || restartInProgress(hub, deps.thread) !== postRestarting) sampleConsistent = false;
       }
     }
 
@@ -556,6 +565,7 @@ async function conditionalChat(hub, id, {
       planDiscoveryPending: discoveryPending,
       deliveryJson: JSON.stringify(sample.delivery),
       runningHandoffOp: sample.runningHandoffOp,
+      leadRestartInProgress: sample.leadRestartInProgress,
       uploadsInFlight: sample.uploadsInFlight,
       handoffStatusJson: sample.handoffStatusJson,
       sessionParsedRefs: deps.sessionParsed.map((parsed) => (parsed && typeof parsed === 'object' ? new WeakRef(parsed) : parsed)),
@@ -574,7 +584,8 @@ async function conditionalChat(hub, id, {
       if (latestThread === deps.thread && cache.isTokenCurrent(cacheKey, startToken)
         && await planDiscoveryPending(hub, thread) === discoveryPending) {
         const dynamicCurrent = await isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex);
-        if (dynamicCurrent && cache.isTokenCurrent(cacheKey, startToken)) {
+        if (dynamicCurrent && restartInProgress(hub, deps.thread) === sample.leadRestartInProgress
+          && cache.isTokenCurrent(cacheKey, startToken)) {
           published = cache.setIfUnchanged(cacheKey, startToken, {
             etag,
             bodyBytes,
@@ -591,6 +602,7 @@ async function conditionalChat(hub, id, {
           const delegationCurrent = !canReadDelegation(hub, deps.isSpecial) || (await require('./project-delegation.js').cacheKeyForTarget(hub, id)) === delegationKey;
           const metaCurrent = machineStateOf(hub, deps.thread) === sample.machineState
             && Boolean(hub.runningHandoffOps?.has(id)) === sample.runningHandoffOp
+            && restartInProgress(hub, deps.thread) === sample.leadRestartInProgress
             && (hub.uploadsInFlight?.get(id) || 0) === sample.uploadsInFlight
             && JSON.stringify(hub.handoffStatus?.get(id) ?? null) === sample.handoffStatusJson;
           const transcriptsConsistent = deps.leadSessions.every((session, i) => {

@@ -209,9 +209,13 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   }
   let requestedKey = requestedSelection ? requestedSelection.key : provider;
   let explicitPool = Boolean(requestedSelection?.explicit);
-  const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session')]);
-  const now = constraints.now ?? Date.now();
   const machineName = await machineNameOf(hub, thread);
+  const machineOptions = constraints.freshInventory ? { fresh: true, onlyMachine: machineName } : undefined;
+  const [settings, readings, machines, last, threads] = await Promise.all([
+    settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub, machineOptions),
+    usage.lastChosen(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session'),
+  ]);
+  const now = constraints.now ?? hub.now?.() ?? Date.now();
   const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top', preview: constraints.preview });
   let fallbackReview = null, droppedProvider = null, strictReview = null;
   const families = effectiveFamilies(settings, machines, machineName);
@@ -254,7 +258,10 @@ async function choose(hub, thread, role, tier, constraints = {}) {
       },
     };
   }
-  order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter((p) => harnessEnabled(settings, p) && (!constraints.providerFilter || constraints.providerFilter(physicalProviderFor(p))));
+  const eligibleEntry = entry => harnessEnabled(settings, entry)
+    && (!constraints.excludeQuotaPool || poolForKey(entry) !== constraints.excludeQuotaPool)
+    && (!constraints.providerFilter || constraints.providerFilter(physicalProviderFor(entry)));
+  order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter(eligibleEntry);
   if (requestedKey && role === 'worker' && !explicitPool) {
     try { await settingsStore.modelCommand(hub, [requestedKey, slot]); }
     catch (e) {
@@ -267,7 +274,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   }
   const available = {};
   const margin = {};
-  const appendRequested = requestedKey && harnessEnabled(settings, requestedKey) && connectors.byProvider(physicalProviderFor(requestedKey))?.placement.appendWhenRequested && !order.includes(requestedKey);
+  const appendRequested = requestedKey && eligibleEntry(requestedKey) && connectors.byProvider(physicalProviderFor(requestedKey))?.placement.appendWhenRequested && !order.includes(requestedKey);
   const candidates = explicitPool ? order.filter((entry) => entry === requestedKey) : (appendRequested ? [...order, requestedKey] : order);
   // Prefer another eligible account for this build only. A CLI limit with
   // no reset time must not permanently exclude the user's sole account.

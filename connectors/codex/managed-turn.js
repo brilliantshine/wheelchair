@@ -134,7 +134,7 @@ function inspectCodexComposer(pane) {
   const raw = parts.join('\n').trim();
   if (!raw) return { focused: true, empty: true };
   if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
-    return { focused: true, empty: false, pasteIndicator: true };
+    return { focused: true, empty: false, pasteIndicator: true, paste_text: raw };
   }
   if (/…\s*$/.test(raw) || scrolled) {
     return { focused: true, empty: false, draft: raw, truncated: true };
@@ -601,7 +601,7 @@ function observeCodexTerminalState(session, pane) {
         ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
         ...(comp.truncated ? { truncated: true } : {}),
         ...(comp.wrappedPaste !== undefined ? { wrapped_paste_text: comp.wrappedPaste } : {}),
-        ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
+        ...(comp.pasteIndicator ? { paste_indicator: true, paste_text: comp.paste_text } : {}),
         idle_footer: idleFooter,
       },
       run: { active: working },

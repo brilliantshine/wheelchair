@@ -533,7 +533,7 @@ for (const [label, size] of SIZES) {
       delivery = { state: 'starting' }; await page.reload();
       await expect(note).toContainText('lead starting');
       delivery = { state: 'delayed' }; await page.reload();
-      await expect(note).toContainText('delivery delayed');
+      await expect(note).toHaveText('1 queued');
       await expect(page.locator('#working')).toBeHidden();
       await expect(note.locator('button')).toHaveCount(0);
       delivery = { state: 'delayed', retry_token: 'opaque-head-token' }; await page.reload();

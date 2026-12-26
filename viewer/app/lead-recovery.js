@@ -2,16 +2,14 @@
 
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
-const { addCard } = require('./cards.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const projectLead = require('./project-lead.js');
 const usage = require('./usage.js');
 const balancer = require('./balancer.js');
 const leadInput = require('./lead-input.js');
+const quiet = require('./quiet.js');
 
 const FALLBACK_WAIT_MS = 3_600_000;
-const NEEDS_TITLE = 'Model recovery paused';
-const NEEDS_REASON = 'lead_recovery_failed';
 
 function isDowngradedModel(target, model) {
   const pattern = connectors.byProvider(target?.provider)?.leadRecoveryFallbackPattern;
@@ -47,44 +45,48 @@ function isConfirmedAssignment(target, payload) {
   return payload.effort !== undefined;
 }
 
-function futureIso(iso) {
+function futureIso(iso, now) {
   const ms = Date.parse(iso);
-  return Number.isFinite(ms) && ms > Date.now() ? new Date(ms).toISOString() : null;
+  return Number.isFinite(ms) && ms > now ? new Date(ms).toISOString() : null;
 }
 
-function fallbackWaitIso() {
-  return new Date(Date.now() + FALLBACK_WAIT_MS).toISOString();
+function fallbackWaitIso(now = Date.now()) {
+  return new Date(now + FALLBACK_WAIT_MS).toISOString();
 }
 
-function ordinaryResetFromReading(reading) {
+function ordinaryResetFromReading(reading, now) {
   if (!reading) return null;
-  const direct = futureIso(reading.limited_until);
+  const direct = futureIso(reading.limited_until, now);
   if (direct) return direct;
   const windows = ['five_hour', 'week'].map((k) => reading[k]).filter(Boolean);
   const exhausted = windows
     .filter((w) => w.used >= 100)
-    .map((w) => futureIso(w.resets_at))
+    .map((w) => futureIso(w.resets_at, now))
     .filter(Boolean)
     .sort();
   if (exhausted.length) return exhausted[0];
   const anyReset = windows
-    .map((w) => futureIso(w.resets_at))
+    .map((w) => futureIso(w.resets_at, now))
     .filter(Boolean)
     .sort();
   return anyReset[0] || null;
 }
 
-async function resolveOrdinaryLimit(hub, accountId, reading) {
+// `hitAt` is when the limit was hit. A late event may name a reset that has passed since: that
+// limit is over, and must not be mistaken for one whose reset is unknown.
+async function resolveOrdinaryLimit(hub, accountId, reading, hitAt) {
+  const now = hub.now?.() ?? Date.now();
+  const since = Number.isFinite(hitAt) ? Math.min(hitAt, now) : now;
   if (reading?.quota_bucket === 'ordinary') {
-    const direct = ordinaryResetFromReading(reading);
+    const direct = ordinaryResetFromReading(reading, since);
     if (direct) return { limitedUntil: direct, quotaBucket: 'ordinary' };
   }
   if (typeof usage.recoveryReading === 'function' && accountId) {
     const persisted = await usage.recoveryReading(hub, accountId);
-    const fromPersisted = ordinaryResetFromReading(persisted);
+    const fromPersisted = ordinaryResetFromReading(persisted, since);
     if (fromPersisted) return { limitedUntil: fromPersisted, quotaBucket: 'ordinary' };
   }
-  return { limitedUntil: fallbackWaitIso(), quotaBucket: null };
+  return { limitedUntil: fallbackWaitIso(now), quotaBucket: null };
 }
 
 async function recordSourceLimit(hub, thread, accountId, at, reading) {
@@ -147,26 +149,14 @@ function resolveNeedsCard(thread, target, by = 'app') {
   if (target.recovery) target.recovery.needs_card = null;
 }
 
-function upsertFailureCard(thread, target, errorText) {
-  const body = `Could not restore ${target.recovery?.model || target.model} (${errorText}). Messages remain paused while Wheelchair retries.`;
-  const existingId = target.recovery?.needs_card;
-  const existing = existingId ? (thread.cards || []).find((c) => c.id === existingId && !c.answered) : null;
-  if (existing) {
-    existing.body = body;
-    return existing.id;
-  }
-  const card = addCard(
-    thread,
-    { kind: 'needs', title: NEEDS_TITLE, reason: NEEDS_REASON, body },
-    { system: true, session: target.name },
-  );
-  if (target.recovery) target.recovery.needs_card = card.id;
-  return card.id;
+function clearFailure(thread, target, hub) {
+  resolveNeedsCard(thread, target);
+  if (target._stall?.reason === 'recovery_failed') quiet.clear(thread, target, 'recovery', hub);
 }
 
 function clearOnStop(thread, target) {
   if (!target) return;
-  resolveNeedsCard(thread, target, 'app');
+  clearFailure(thread, target);
   delete target.recovery;
   delete target.switching;
   delete target.active_submit_id;
@@ -184,7 +174,7 @@ function confirmDestinationFromEvidence(thread, target, evidence) {
     target.last_switch.model = evidence.model;
     if (evidence.effort !== undefined) target.last_switch.effort = evidence.effort;
   }
-  resolveNeedsCard(thread, target, 'app');
+  clearFailure(thread, target);
   delete target.recovery;
   delete target.limited_until;
   return true;
@@ -575,7 +565,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
     effort: restoredEffort,
   };
 
-  resolveNeedsCard(thread, target, 'app');
+  clearFailure(thread, target, hub);
   delete target.switching;
   delete target.managed_turn_guard;
   delete target.managed_turn_generation;
@@ -614,7 +604,7 @@ async function reconcileFailure(hub, thread, target, errorText) {
   target.limited_until = retryAt;
 
   if (target.live) {
-    upsertFailureCard(thread, target, errorText || 'switch failed');
+    await quiet.report(hub, thread, target, 'recovery_failed', { delivery: 'may_have_been_received', error: errorText });
   }
   return true;
 }

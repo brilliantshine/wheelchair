@@ -95,15 +95,14 @@ test('source fact capture works with assistant off, collapses overlapping blocke
   after = await hub.thread(src.id);
   assert.equal(after._project_follow_journal.facts.length, 1);
 
-  // Clear usage pause, trigger it, clear it, and recur -> produces 2 facts.
+  // Usage pause episodes do not create follow facts (Spec 3.7).
   await hub.updateThread(src.id, (doc) => {
     doc.sessions[0].status = 'running';
     delete doc.sessions[0].waiting_reason;
     doc.sessions[0].limited_until = new Date(Date.now() + 60_000).toISOString();
   });
   after = await hub.thread(src.id);
-  assert.equal(after._project_follow_journal.facts.length, 2);
-  assert.equal(after._project_follow_journal.facts[1].blocker_type, 'usage_limit');
+  assert.equal(after._project_follow_journal.facts.length, 1);
 
   await hub.updateThread(src.id, (doc) => {
     delete doc.sessions[0].limited_until;
@@ -112,9 +111,7 @@ test('source fact capture works with assistant off, collapses overlapping blocke
     doc.sessions[0].limited_until = new Date(Date.now() + 120_000).toISOString();
   });
   after = await hub.thread(src.id);
-  assert.equal(after._project_follow_journal.facts.length, 3);
-  assert.equal(after._project_follow_journal.facts[2].blocker_type, 'usage_limit');
-  assert.notEqual(after._project_follow_journal.facts[1].fact_id, after._project_follow_journal.facts[2].fact_id);
+  assert.equal(after._project_follow_journal.facts.length, 1);
 
   // Stale full save preserves the journal.
   const stale = structuredClone(src);
@@ -122,7 +119,7 @@ test('source fact capture works with assistant off, collapses overlapping blocke
   await hub.save(stale);
   after = await hub.thread(src.id);
   assert.equal(after.title, 'Updated Title');
-  assert.equal(after._project_follow_journal.facts.length, 3);
+  assert.equal(after._project_follow_journal.facts.length, 1);
 });
 
 test('completion facts: Done then merge produces two milestones; Done already merged collapses into merge; imported history is ignored', async (t) => {
@@ -1176,4 +1173,79 @@ test('a prior round broken Check remains an open decision when its own completio
   const facts = projectFollow.collectOpenBaselineFacts(source, Date.now(), { includeDelegationOnly: true });
   assert.ok(facts.some(f => f.card_id === 'check'));
   assert.equal(projectFollow.computeFactOpenState({ category: 'decision', card_kind: 'check', card_id: 'check' }, source), true);
+});
+
+
+test('retired cards and lead stalls are omitted from new and ongoing follow facts', () => {
+  const { RETIRED_CARD_REASONS } = require('../app/stall-reasons.js');
+  for (const reason of RETIRED_CARD_REASONS) {
+    const before = { id: 'source', cards: [], sessions: [] };
+    const after = { ...before, cards: [{ id: 'card', kind: 'needs', reason, title: 'Old alert' }] };
+    projectFollow.deriveSourceFacts(before, after);
+    assert.deepEqual(after._project_follow_journal.facts, [], reason);
+    assert.deepEqual(projectFollow.collectOpenBaselineFacts(after, Date.now()), [], reason);
+    assert.equal(projectFollow.mayReportFact({ card_id: 'card' }, after), false, reason);
+    for (const state of [{ answered: true }, { retracted_at: '2026-01-01T00:00:00Z' }]) {
+      const source = { cards: [{ ...after.cards[0], ...state }] };
+      assert.equal(projectFollow.mayReportFact({ card_id: 'card' }, source), false, reason);
+    }
+    assert.equal(projectFollow.mayReportFact({ card_id: 'missing' }, { cards: [] }), true, reason);
+    assert.equal(projectFollow.mayReportFact({ reason }, after), false, reason);
+  }
+  for (const blocker_type of ['failed_start', 'usage_limit']) assert.equal(projectFollow.mayReportFact({ blocker_type }, {}), false);
+  for (const session of [
+    { name: 'lead', role: 'lead', live: true, limited_until: '2099-01-01T00:00:00Z' },
+    { name: 'lead', role: 'lead', live: false, status: 'failed' },
+    { name: 'lead', role: 'lead', live: false, status: 'failed', unanswered_start: {} },
+  ]) {
+    const before = { id: 'source', cards: [], sessions: [] };
+    const after = { ...before, sessions: [session] };
+    projectFollow.deriveSourceFacts(before, after);
+    assert.deepEqual(after._project_follow_journal.facts, []);
+    assert.deepEqual(projectFollow.collectOpenBaselineFacts(after, Date.now()), []);
+  }
+  const before = { id: 'source', cards: [], sessions: [] };
+  const after = { ...before, cards: [{ id: 'restart', kind: 'needs', reason: 'lead_restart', title: 'Restart lead' }] };
+  projectFollow.deriveSourceFacts(before, after);
+  assert.equal(after._project_follow_journal.facts[0].label, 'Restart lead');
+  assert.equal(projectFollow.collectOpenBaselineFacts(after, Date.now())[0].label, 'Restart lead');
+});
+
+test('saved retired facts advance follow cursor and leave the next fact once', async (t) => {
+  const c = await setup(); t.after(() => close(c));
+  const { RETIRED_CARD_REASONS } = require('../app/stall-reasons.js');
+  const reasons = [...RETIRED_CARD_REASONS];
+  const cards = reasons.map((reason, i) => ({ id: `old-${i}`, kind: 'needs', reason, title: 'Old alert' }));
+  const src = await seedThread(c, { cards });
+  const leadId = await createProjectLead(c);
+  const hub = await makeHubFromSetup(c); t.after(() => hub.close());
+  hub.followDelivery = { schedule() {} };
+  await projectFollow.follow(hub, leadId, src.id);
+  assert.deepEqual(Object.values((await hub.thread(leadId))._project_follow_pending), []);
+  await hub.updateThread(src.id, doc => {
+    doc.cards.push(...reasons.map((reason, i) => ({ id: `live-${i}`, kind: 'needs', reason, title: 'Old alert' })));
+  });
+  await projectFollow.reconcileSource(hub, src.id);
+  assert.deepEqual(Object.values((await hub.thread(leadId))._project_follow_pending), []);
+  await hub.updateThread(src.id, doc => {
+    doc._project_follow_journal = { seq: reasons.length + 1, compacted_before_seq: 0, episodes: {}, facts: [
+      ...reasons.map((reason, i) => ({ seq: i + 1, fact_id: `old-${i}`, card_id: `old-${i}`, category: 'blocker', label: 'Old alert' })),
+      { seq: reasons.length + 1, fact_id: 'new', category: 'decision', card_id: 'new', label: 'Question needs an answer' },
+    ] };
+    projectFollow.authorizeFollowWrite(doc);
+  });
+  await projectFollow.reconcileSource(hub, src.id);
+  await projectFollow.reconcileSource(hub, src.id);
+  const dest = await hub.thread(leadId);
+  assert.equal(dest._project_follows[src.id].observed_through_seq, reasons.length + 1);
+  assert.deepEqual(Object.values(dest._project_follow_pending).map(f => f.fact_id), ['new']);
+  await hub.updateThread(leadId, doc => addReadyProjectLead(doc, 'wc-pl'));
+  const key = Object.keys(dest._project_follow_pending)[0];
+  const reserved = await projectFollow.reservePending(hub, leadId, [key], { attempt_id: 'attempt', session_name: 'wc-pl' });
+  assert.equal(reserved.reserved.length, 1);
+  await projectFollow.settleAttempt(hub, leadId, 'attempt', { outcome: 'delivered' });
+  await projectFollow.reconcileSource(hub, src.id);
+  const settled = await hub.thread(leadId);
+  assert.equal(Object.keys(settled._project_follow_pending).length, 0);
+  assert.deepEqual(settled._project_follows[src.id].recent_facts.map(f => f.fact_id), ['new']);
 });

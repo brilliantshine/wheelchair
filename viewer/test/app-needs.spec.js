@@ -3,13 +3,30 @@
 // A lead's needs card is answered from the thread page with Keep going or Talk about it;
 // the hub's own needs cards get neither.
 const { test, expect } = require('@playwright/test');
+const path = require('node:path');
+const { api } = require('./helpers/app');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
+
+async function captureRestartCard(page, card, name) {
+  const output = process.env.WHEELCHAIR_T4_SCREENSHOTS;
+  if (!output) return;
+  await card.scrollIntoViewIfNeeded();
+  const box = await card.boundingBox();
+  const viewport = page.viewportSize();
+  const padding = 24;
+  const x = Math.max(0, Math.floor(box.x) - padding);
+  const y = Math.max(0, Math.floor(box.y) - padding);
+  const width = Math.min(viewport.width, Math.ceil(box.x + box.width) + padding) - x;
+  const height = Math.min(viewport.height, Math.ceil(box.y + box.height) + padding) - y;
+  await page.screenshot({ path: path.join(output, name + '.png'), clip: { x, y, width, height } });
+}
 
 test.describe('needs cards', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   let ctx;
-  test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+  test.beforeAll(async () => { ctx = await startWorld({ allowReset: true, env: { WHEELCHAIR_QUEUE_RETRY_MS: '50' } }); });
   test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   test.afterAll(async () => { await ctx?.close(); });
 
   test('Keep going shows on a lead needs card, not on a system one, and closes it', async ({ page }) => {
@@ -58,13 +75,13 @@ test.describe('needs cards', () => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => {
       const at = new Date().toISOString();
-      t.cards.push({ id: 'quiet', kind: 'needs', title: 'An agent stopped without reporting', body: 'Quiet.', session: t.sessions[0].name, at, answered: false, system: true });
+      t.cards.push({ id: 'quiet', kind: 'needs', title: 'Sign in to Claude', body: 'Sign in.', blocker_type: 'sign_in', session: t.sessions[0].name, at, answered: false, system: true });
       t.cards.push({ id: 'held', kind: 'needs', title: 'Permission held', body: 'Open.', session: t.sessions[0].name, at, answered: false, system: true });
       t.sessions[0].needs_card = 'held';
       t.sessions[0].needs_open = true;
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    const quiet = page.locator('.card-needs', { hasText: 'An agent stopped without reporting' });
+    const quiet = page.locator('.card-needs', { hasText: 'Sign in to Claude' });
     const held = page.locator('.card-needs', { hasText: 'Permission held' });
     await expect(held).toBeVisible();
     await expect(held.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
@@ -72,6 +89,102 @@ test.describe('needs cards', () => {
     await quiet.getByRole('button', { name: 'Dismiss' }).click();
     await expect(quiet).toHaveClass(/is-answered/);
     await expect(quiet.locator('.answered-tag')).toContainText('Dismissed');
+  });
+
+  test('a real lead stall shows a refused restart and a healthy retry replaces the lead', async ({ page }) => {
+    const projectThread = await ctx.make({ cli: 'claude' });
+    await api(ctx, '/settings/preferences', { method: 'PUT', body: { assistant: 'off', project_leads: 'on' } });
+    const { body: { thread: id } } = await api(ctx, '/project-leads', { method: 'POST', body: { machine: 'hub', path: '/tmp/project' } });
+    const start = await api(ctx, `/threads/${id}/messages`, { method: 'POST', body: { text: 'Continue' } });
+    expect([200, 202]).toContain(start.status);
+    const chat = async () => (await api(ctx, `/threads/${id}/chat`)).body;
+    const currentLead = body => body.thread.sessions.find(session => session.role === 'lead' && session.live);
+    await expect.poll(async () => currentLead(await chat())?.name).toBeTruthy();
+    const oldName = currentLead(await chat()).name;
+    await ctx.patch(id, thread => {
+      const lead = thread.sessions.find(session => session.name === oldName);
+      Object.assign(lead, { live: true, ready: true, status: 'ready', turn_ended: true,
+        _stall: { id: 'failed-turn', reason: 'turn_failed', since: new Date().toISOString(), step: 1 } });
+      thread.active_lead = lead.name;
+      thread.sent = [{ id: 'earlier-message', session: lead.name, source: 'user', text: 'Continue', at: new Date().toISOString() }];
+    });
+    await ctx.server.reset({ stateDir: ctx.state });
+    await page.goto(`${ctx.server.url}/app/thread?id=${projectThread.id}`);
+    await page.locator('.wc-asst-float').click();
+    const popupCard = page.locator('.wc-asst-panel [data-card]', { hasText: 'Restart lead' });
+    await expect(popupCard.getByRole('button', { name: 'Restart lead' })).toBeEnabled();
+    await expect(popupCard.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+    await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+    const card = page.locator('.card-needs', { hasText: 'Restart lead' });
+    await expect(card).toContainText('The lead stopped responding. Restarting it keeps your messages and the work so far.');
+    const restart = card.getByRole('button', { name: 'Restart lead' });
+    await expect(restart).toBeEnabled();
+    await expect(card.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
+    await expect(card.getByRole('link', { name: 'Open terminal' })).toHaveCount(0);
+    if (process.env.WHEELCHAIR_T4_SCREENSHOTS) {
+      await captureRestartCard(page, card, 'restart-open-1280');
+      await page.setViewportSize({ width: 390, height: 800 });
+      await captureRestartCard(page, card, 'restart-open-390');
+      await page.setViewportSize({ width: 1280, height: 800 });
+    }
+    let release, reads = 0;
+    const hold = new Promise(resolve => { release = resolve; });
+    ctx.machine.statusOverride = async () => { reads++; await hold; return null; };
+    try {
+      await restart.click();
+      await expect.poll(() => reads).toBeGreaterThan(0);
+      await expect(card).toContainText('The lead is being restarted.');
+      await expect(restart).toBeDisabled();
+      await captureRestartCard(page, card, 'restart-running-1280');
+    } finally {
+      release(); ctx.machine.statusOverride = null;
+    }
+    await expect(card).toContainText('That restart did not work:');
+    await expect(card).toContainText('Try again.');
+    await expect(restart).toBeEnabled();
+    await captureRestartCard(page, card, 'restart-failed-1280');
+    expect(ctx.machine.sessions.get(oldName).running).toBe(true);
+    ctx.machine.status.live_restart = 1;
+    await restart.click();
+    await expect(card).toHaveClass(/is-answered/);
+    await expect(restart).toHaveCount(0);
+    const newName = currentLead(await chat())?.name;
+    expect(newName).toBeTruthy();
+    expect(newName).not.toBe(oldName);
+    expect(ctx.machine.sessions.get(newName)?.running).toBe(true);
+    expect(ctx.machine.sessions.get(oldName).running).toBe(false);
+  });
+
+  test('an ended lead restart card can be dismissed', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.patch(made.id, thread => {
+      const lead = thread.sessions[0];
+      Object.assign(lead, { live: false, ready: false, status: 'ended', turn_ended: true,
+        _stall: { id: 'ended-stall', reason: 'ended', since: new Date().toISOString(), step: 1 } });
+      thread.active_lead = lead.name;
+      thread.sent = [{ id: 'earlier-message', session: lead.name, source: 'user', text: 'Continue', at: new Date().toISOString() }];
+    });
+    // Rebuild the hub's work index after writing the isolated fixture.
+    await ctx.server.reset({ stateDir: ctx.state });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const card = page.locator('.card-needs', { hasText: 'Restart lead' });
+    await expect(card).toBeVisible();
+    let presses = 0, restarts = 0;
+    await page.route(`**/api/threads/${made.id}/cards/*/press`, async route => {
+      expect(route.request().postDataJSON()).toEqual({ action: 'stop-and-restart' });
+      presses++; await route.fulfill({ json: { ok: true, state: 'open' } });
+    });
+    await page.route(`**/api/threads/${made.id}/restart`, async route => {
+      restarts++; await route.fulfill({ json: { ok: true } });
+    });
+    await page.locator('#dead').getByRole('button', { name: 'Restart lead' }).click();
+    await expect.poll(() => presses).toBe(1);
+    expect(restarts).toBe(0);
+    await card.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(card).toHaveClass(/is-answered/);
+    await expect(card.locator('.answered-tag')).toContainText('Dismissed');
+    await page.locator('#dead').getByRole('button', { name: 'Restart lead' }).click();
+    await expect.poll(() => restarts).toBe(1);
   });
 
   test('gated needs cards offer Stop and restart without terminal access', async ({ page }) => {
@@ -83,14 +196,13 @@ test.describe('needs cards', () => {
       thread.active_lead = lead.name;
       thread.cards.push(...[
         ['permission_prompt', 'Permission needed'],
-        ['initialization_recovery', 'The new lead could not finish starting'],
       ].map(([reason, title]) => ({
         id: reason, reason, title, kind: 'needs', system: true, answered: false,
         body: 'Queued work stays held.', session: lead.name, at, init_submit_id: 'init',
       })));
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    for (const id of ['permission_prompt', 'initialization_recovery']) {
+    for (const id of ['permission_prompt']) {
       const card = page.locator('#card-' + id);
       await expect(card.getByRole('button', { name: 'Stop and restart' })).toBeVisible();
       await expect(card.getByRole('link', { name: 'Open terminal' })).toHaveCount(0);

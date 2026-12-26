@@ -551,6 +551,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     assert.equal((await calls()).filter(row => row[1] === text).length, 1);
   }
   await fs.writeFile(path.join(ctx.root, 'native-calls-question'), JSON.stringify({ to: lead.name, text: 'Can you check?', asks: true }));
+  // The limit above holds this account for every new agent. Let it end before the second thread starts.
+  const usageFile = path.join(ctx.state, 'usage.json');
+  const saved = JSON.parse(await fs.readFile(usageFile, 'utf8'));
+  const [heldAccount] = Object.keys(saved.recovery_limits);
+  assert.ok(Date.parse(saved.recovery_limits[heldAccount].limited_until) > Date.now(), 'the limit is recorded for placement');
+  saved.recovery_limits[heldAccount].limited_until = new Date(Date.now() - 1000).toISOString();
+  await fs.writeFile(usageFile, JSON.stringify(saved));
   const peerProject = children ? otherProject : ctx.project;
   const peer = await thread(ctx, { project: peerProject, cli: 'codex', message: 'different thread' });
   assert.ok(peer.id, JSON.stringify(peer));
@@ -645,12 +652,406 @@ test('native resumption carries the saved legacy plan rather than an agent-suppl
   assert.equal(body().resume_plan, undefined);
 });
 
+function nativeCompletion(thread, target, { turn = 'turn', seq = 1, at, limited = true } = {}) {
+  return require('../../machine/lib/native/lead').completion({
+    thread: thread.id, cli: target.cli, account: target.account,
+    launch: { name: target.name, instance: target.session_instance, generation: target.pane_generation },
+  }, { turn, seq, at, limited, status: limited ? 'failed' : 'completed' });
+}
+
+test('native usage failure records the account reset once for the current launch and turn', async (t) => {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const { adoptNativeLaunch } = require('../app/lead-input');
+  const usage = require('../app/usage');
+  for (const [role, provider, withReading] of [
+    ['lead', 'claude', false], ['lead', 'gpt', true], ['worker', 'gpt', false],
+    ['reviewer', 'claude', true], ['verifier', 'gpt', false],
+  ]) {
+    await t.test(role + '/' + provider, async () => {
+      const now = Date.parse('2025-05-20T12:00:00Z');
+      const hub = new Hub({ stateDir: await makeDir('native-limit-'), now: () => now });
+      t.after(() => hub.close());
+      await hub.state.init();
+      const at = new Date(now - 7200000).toISOString();
+      const reset = new Date(now + 7200000).toISOString();
+      const agent = { name: 'agent', role, provider, cli: provider === 'gpt' ? 'codex' : provider, account: `default-${provider}`,
+        transport: 'native', live: true, ready: true, turn_ended: false, queue: [],
+        started_by: role === 'lead' ? null : 'starter', session_instance: 'instance', pane_generation: 1 };
+      adoptNativeLaunch(agent, { ...agent, native_runtime: { version: 1 },
+        native_initial: { submit_id: 'role-instance', turn_id: 'turn' } });
+      const starter = { name: 'starter', role: 'lead', live: true, ready: false, queue: [] };
+      const thread = { id: 'limit', machine: 'hub', project: '/project',
+        active_lead: role === 'lead' ? agent.name : starter.name,
+        cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [agent, starter] };
+      await hub.save(thread);
+      if (withReading) await usage.record(hub, { account: agent.account, at, five_hour: { used: 100, resets_at: reset }, week: null });
+      const event = nativeCompletion(thread, agent, { at, seq: 3 });
+      assert.equal((await hub.event({ ...event, session_instance: 'old' })).ignored, 'stale native launch');
+      const stale = nativeCompletion(thread, agent, { turn: 'prior-turn', seq: 2, at });
+      assert.equal((await hub.event(stale)).ignored, 'stale native usage turn');
+      let saved = (await hub.thread(thread.id)).sessions[0];
+      assert.equal(saved.limited_until, undefined);
+      assert.equal(saved.turn_ended, false);
+      assert.equal(saved.active_completion_hold.turn_id, 'turn');
+      assert.equal((await usage.placementReadings(hub))[agent.account]?.limited_until, undefined);
+
+      assert.deepEqual(await hub.event(event), { ok: true });
+      saved = (await hub.thread(thread.id)).sessions[0];
+      assert.equal(saved.limited_until, withReading ? reset : new Date(now + 3600000).toISOString());
+      assert.equal(saved.limit_observed_at, at);
+      assert.equal(saved.turn_ended_at, new Date(now).toISOString());
+      assert.equal(saved.active_completion_hold, undefined);
+      assert.equal((await usage.placementReadings(hub))[agent.account].limited_until, saved.limited_until);
+      assert.deepEqual((await hub.thread(thread.id)).sessions[1].queue, []);
+      await hub.event(event);
+      assert.equal((await hub.thread(thread.id)).sessions[0].native_limit.key, saved.native_limit.key);
+    });
+  }
+});
+
+test('limit pass finds an old native hold and resumes it once across hub restart', async () => {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const stateDir = await makeDir('native-old-limit-');
+  const now = Date.now();
+  const at = new Date(now - 3600001).toISOString();
+  const hub = new Hub({ stateDir, now: () => now });
+  await hub.state.init();
+  const target = { name: 'lead', role: 'lead', provider: 'claude', account: 'default-claude', transport: 'native',
+    live: true, ready: false, turn_ended: true, native_limit: { key: 'old', at },
+    queue: [{ id: 'waiting', text: 'waiting', source: 'user', at }] };
+  const auth = { name: 'auth', role: 'worker', provider: 'claude', account: 'default-claude', transport: 'native',
+    live: true, ready: false, native_limit: { key: 'auth', at, authentication: true }, queue: [] };
+  await hub.save({ id: 'old-limit', machine: 'hub', project: '/project', active_lead: target.name,
+    cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [target, auth] });
+  await sessions.releaseLimits(hub);
+  let saved = await hub.thread('old-limit');
+  assert.equal(saved.sessions[0].native_limit, undefined);
+  assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['Continue.', 'waiting']);
+  assert.equal(saved.sessions[1].native_limit.authentication, true);
+  hub.close();
+  const reopened = new Hub({ stateDir, now: () => now });
+  await reopened.state.init();
+  await sessions.releaseLimits(reopened);
+  saved = await reopened.thread('old-limit');
+  assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['Continue.', 'waiting']);
+  reopened.close();
+});
+
+async function usageHoldFixture(t, { role = 'lead', room = false, evidence = true, request, waiting = [] } = {}) {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const settings = require('../app/settings');
+  const activity = require('../app/native-activity');
+  const stateDir = await makeDir('native-usage-');
+  const id = 'native-usage';
+  const start = Date.parse('2030-02-01T12:00:00Z');
+  let now = start, hub;
+  const at = () => new Date(now).toISOString();
+  const account = 'default-gpt';
+  const target = { name: `wc-${id}-${role}`, role, provider: 'gpt', cli: 'codex', account, transport: 'native',
+    live: true, ready: true, status: 'ready', turn_ended: false, session_instance: 'instance', pane_generation: 1,
+    queue: waiting.map((text, index) => ({ id: `entry-${index}`, source: 'app', text, at: at() })),
+    worktree: '/fixture/checkout', branch: 'fixture-branch', ...(request ? { _placement: { role, ...request } } : {}) };
+  require('../app/lead-input').adoptNativeLaunch(target, { ...target, native_runtime: { version: 1 },
+    native_initial: { submit_id: 'role-instance', turn_id: 'turn' } });
+  const starter = { name: `wc-${id}-starter`, role: 'lead', status: 'ready', live: true, ready: false, queue: [] };
+  if (role !== 'lead') target.started_by = starter.name;
+  const savedThread = { id, machine: 'hub', project: '/fixture/repo', provider: 'gpt', cli: 'codex',
+    active_lead: role === 'lead' ? target.name : starter.name, cards: [], pinned: {}, queues: { [target.name]: target.queue },
+    sent: [], delivered_ids: [], asides: [], sessions: role === 'lead' ? [target] : [starter, target] };
+  const row = { name: target.name, thread_id: id, session_instance: target.session_instance,
+    pane_generation: 1, transport: 'native', running: true, managed: true, ...(evidence ? { activity_at: start } : {}) };
+  const machine = { room, calls: [], received: [] };
+  const identity = { protocol: 1, enrolled: true, session_instance: target.session_instance,
+    pane_generation: 1, account, enrollment_id: target.session_instance, transport: 'native' };
+  async function reopen() {
+    hub?.close();
+    hub = new Hub({ stateDir, now: () => now });
+    await hub.state.init();
+    hub.initialized = true;
+    hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.client.prepareCall = async (...call) => () => hub.call(...call);
+    hub.call = async (_machine, route, method, body) => {
+      machine.calls.push([method, route, body]);
+      if (route === '/v1/status' && machine.inventoryUnavailable) throw Error('inventory unavailable');
+      if (route === '/v1/status') return { version: hub.codeVersion, codex: { installed: true }, claude: { installed: true },
+        live_restart: 1, native_restart_protocol: 1, native_restart_sessions: [{ name: target.name, instance: target.session_instance }],
+        accounts: [
+          { id: account, cli: 'codex', logged_in: true },
+          { id: 'gpt-other', cli: 'codex', logged_in: machine.room },
+          { id: 'default-claude', cli: 'claude', logged_in: true },
+        ] };
+      if (route === '/v1/preflight') return { ok: true };
+      if (route === '/v1/sessions' && method === 'GET') return [{ ...row }, { name: starter.name, running: true }];
+      if (route === '/v1/sessions' && method === 'POST') {
+        return machine.started = { name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready', restart_attempt: body.restart_attempt,
+          cli: body.cli, account: body.account?.id, model: body.model, worktree: body.worktree, transport: 'native',
+          native_runtime: { version: 1 }, session_instance: 'replacement', pane_generation: 1 };
+      }
+      if (route === '/v1/sessions/' + target.name + '/restart' && body.action === 'stop') {
+        row.running = false;
+        return { state: 'stopped' };
+      }
+      if (route === `/v1/sessions/${machine.started?.name}/restart` && body.action === 'inspect') return { state: 'running', session: machine.started };
+      if (route === '/v1/sessions/' + target.name && method === 'DELETE') {
+        row.running = false;
+        return { ok: true };
+      }
+      if (route === '/v1/lead-input/' + target.name && method === 'GET') return identity;
+      if (route === '/v1/lead-input/' + target.name + '/submit' && method === 'POST') {
+        machine.received.push(body.text.split('\n\n')[0]);
+        return { ...identity, disposition: 'accepted', turn_id: `message-${machine.received.length}`, turn_state: 'active' };
+      }
+      throw Error(`Unexpected ${method} ${route}`);
+    };
+  }
+  await reopen();
+  t.after(() => hub.close());
+  await settings.update(hub, settings => {
+    settings.accounts.push({ id: 'gpt-other', provider: 'gpt', name: 'Other', plan: 'unknown', weight: 1, paused: false });
+    settings.worker_order = ['gpt', 'claude'];
+    settings.review_families = 'both';
+    settings.save_for_leads = false;
+  });
+  await hub.save(savedThread);
+  const read = () => hub.thread(id);
+  const pass = () => sessions.retryQueues(hub);
+  const end = (turn, seq, limited) => hub.event(nativeCompletion(savedThread, target, { turn, seq, at: at(), limited }));
+  return { machine, target, starter, read, pass, reopen, at, hub: () => hub,
+    current: async () => (await read()).sessions.find(s => s.name === target.name),
+    clock: elapsed => { now = start + elapsed; },
+    hit: () => end('turn', 1, true),
+    prepareHit: () => {
+      const event = nativeCompletion(savedThread, target, { turn: 'turn', seq: 1, at: at(), limited: true });
+      return () => hub.event(event);
+    }, end: (turn, seq) => end(turn, seq, false),
+    observe: async () => activity.remember(hub, await read(), target, row, now) };
+}
+
+test('no native room keeps the watchdog silent and delivers the continuation and queued messages once after reset', async t => {
+ for (const role of ['lead', 'worker']) await t.test(role, async t => {
+  const f = await usageHoldFixture(t, { role, waiting: ['First waiting message.', 'Second waiting message.'] });
+  await f.hit();
+  f.clock(55 * 60_000);
+  await f.pass();
+  await f.pass();
+  await require('../app/quiet').checkQuiet(f.hub());
+  let current = await f.current();
+  assert.ok(current.native_limit);
+  assert.equal(current._stall, undefined);
+  assert.equal(current._watchdog_stalled, undefined);
+  assert.deepEqual((await f.read()).cards, []);
+  assert.deepEqual((await f.read())._stall_log, undefined);
+  assert.deepEqual((await f.read())._assistant_notices, []);
+  assert.deepEqual(f.machine.received, []);
+  assert.deepEqual(current.queue.map(q => q.text), ['First waiting message.', 'Second waiting message.']);
+
+  f.clock(60 * 60_000);
+  await f.reopen();
+  await f.pass();
+  assert.deepEqual(f.machine.received, ['Continue.']);
+  assert.equal((await f.current()).active_completion_hold?.turn_id, 'message-1');
+  assert.equal((await f.current()).native_limit, undefined);
+  await f.reopen();
+  await f.pass();
+  assert.deepEqual(f.machine.received, ['Continue.']);
+
+  await f.end('message-1', 2);
+  await until(async () => (await f.current()).active_completion_hold?.turn_id === 'message-2', 'first waiting message was accepted');
+  assert.deepEqual(f.machine.received, ['Continue.', 'First waiting message.']);
+  await f.end('message-2', 3);
+  await until(async () => (await f.current()).active_completion_hold?.turn_id === 'message-3', 'second waiting message was accepted');
+  assert.deepEqual(f.machine.received, ['Continue.', 'First waiting message.', 'Second waiting message.']);
+  await f.end('message-3', 4);
+  await f.pass();
+  assert.deepEqual((await f.current()).queue, []);
+  assert.equal(f.machine.received.length, 3);
+  if (role !== 'lead') assert.deepEqual((await f.read()).sessions[0].queue, []);
+ });
+});
+
+test('a native limit that was already over when its event arrived continues at once', async t => {
+  const usage = require('../app/usage');
+  for (const role of ['lead', 'worker']) for (const reopened of [false, true]) {
+    await t.test(`${role}, ${reopened ? 'reset passes during a hub restart' : 'late event'}`, async t => {
+      const f = await usageHoldFixture(t, { role, waiting: ['Waiting message.'] });
+      const start = Date.parse(f.at());
+      await usage.record(f.hub(), { account: 'default-gpt', machine: 'hub', at: f.at(), quota_bucket: 'ordinary',
+        five_hour: { used: 100, resets_at: new Date(start + 30 * 60_000).toISOString() }, week: null });
+      const send = f.prepareHit();
+      if (reopened) await send();
+      f.clock(40 * 60_000);
+      if (reopened) await f.reopen();
+      else await send();
+      await f.pass();
+      const current = await f.current();
+      assert.equal(current.native_limit, undefined);
+      assert.equal(current.limited_until, undefined);
+      assert.deepEqual(f.machine.received, ['Continue.']);
+      await f.reopen();
+      await f.pass();
+      assert.deepEqual(f.machine.received, ['Continue.']);
+      assert.deepEqual((await f.current()).queue.map(q => q.text), ['Waiting message.']);
+    });
+  }
+});
+
+test('a lead reports a native limit once when another pinned account has room, including later availability', async t => {
+  const { preparePlacement } = require('../app/sessions');
+  const usage = require('../app/usage');
+  for (const room of [true, false]) await t.test(room ? 'first pass' : 'later pass for a session without a placement request', async t => {
+    const f = await usageHoldFixture(t, { room, waiting: ['Keep this message.'], ...(room ? { request: { cli: 'codex' } } : {}) });
+    await f.hit();
+    assert.equal((await f.current())._stall, undefined);
+    await f.pass();
+    if (!room) {
+      assert.equal((await f.current())._stall, undefined);
+      f.machine.room = true;
+      usage.clearCache(f.hub());
+      const asked = () => f.machine.calls.filter(([, route]) => route === '/v1/status').length;
+      const before = asked();
+      f.clock(59_000);
+      await f.pass();
+      assert.equal(asked(), before);
+      assert.equal((await f.current())._stall, undefined);
+      f.clock(60_000);
+      await f.pass();
+    }
+    const stall = (await f.current())._stall;
+    assert.equal(stall?.reason, 'limit');
+    assert.deepEqual(stall.detail, { delivery: 'may_have_been_received' });
+    await f.pass();
+    assert.equal((await f.current())._stall.id, stall.id);
+    assert.equal((await f.read())._stall_log.filter(e => e.outcome === 'reported').length, 1);
+    assert.equal((await f.current()).live, true);
+    assert.ok(!f.machine.calls.some(([method, route]) => method === 'DELETE' || route === '/v1/sessions' && method === 'POST'));
+    const restart = await preparePlacement(f.hub(), await f.read(), 'lead', { role: 'lead', cli: 'codex' });
+    assert.equal(restart.selection.account.id, 'gpt-other');
+
+    // C7: the card's own press moves the lead there and keeps its waiting message.
+    const saved = await f.read();
+    saved.sent = [{ session: f.target.name, source: 'user', text: 'Start the work.' }];
+    Object.assign(saved, { worktree: f.target.worktree, branch: f.target.branch });
+    await f.hub().save(saved);
+    await require('../app/quiet').checkQuiet(f.hub());
+    const card = (await f.read()).cards.find(item => item.reason === 'lead_restart' && !item.answered);
+    assert.match(card.body, /usage limit. Restarting moves it to another account/);
+    assert.deepEqual(await f.hub().press(f.target.name.split('-').slice(1, -1).join('-'), card.id, { action: 'stop-and-restart' }), { ok: true, state: 'running' });
+    await until(async () => !f.hub()._leadRestartCalls.size, 'the press to finish');
+    await f.hub().withThread(saved.id, async () => {});
+    const moved = await f.read();
+    const lead = moved.sessions.find(s => s.name === moved.active_lead);
+    assert.notEqual(lead.name, f.target.name);
+    assert.equal(lead.account, 'gpt-other');
+    assert.equal(lead.live, true);
+    assert.equal((await f.current()).live, false);
+    assert.equal([...lead.queue, ...moved.sent].filter(entry => entry.text.includes('Keep this message.')).length, 1);
+    // The card closes with the press, or on the next pass if the launch was confirmed after it.
+    await require('../app/quiet').checkQuiet(f.hub());
+    assert.equal((await f.read()).cards.find(item => item.id === card.id).answered, true);
+  });
+});
+
+test('native helper limit uses the immediate stop ladder and keeps checkout and private messages', async t => {
+  for (const evidence of [true, false]) await t.test(evidence ? 'activity evidence' : 'unobservable', async t => {
+    const f = await usageHoldFixture(t, { role: 'worker', room: true, evidence,
+      request: { provider: 'gpt' }, waiting: ['Waiting for the helper.'] });
+    await f.hit();
+    assert.equal((await f.read()).sessions[0].queue.length, 0);
+    await f.observe();
+    await f.pass();
+    await f.pass();
+    const saved = await f.read();
+    const worker = saved.sessions[1];
+    const notices = saved.sessions[0].queue.map(entry => entry.text);
+    assert.equal(notices.filter(text => text.includes('its account hit its usage limit')).length, 1);
+    assert.ok(!notices.some(text => text.includes("'s turn failed")));
+    assert.equal(f.machine.calls.filter(([method]) => method === 'DELETE').length, evidence ? 1 : 0);
+    assert.equal(worker.worktree, f.target.worktree);
+    assert.equal(worker.branch, f.target.branch);
+    if (evidence) {
+      assert.equal(worker.live, false);
+      assert.deepEqual(worker.queue, []);
+      const recovery = await f.hub().sessionRequest({ action: 'recovery-read',
+        calling_session: f.starter.name, name: f.target.name }, async () => 'hub');
+      assert.equal(recovery.items[0].text, 'Waiting for the helper.');
+    } else {
+      assert.equal(worker.live, true);
+      assert.equal(worker._stall.reason, 'limit');
+      assert.equal(worker.queue[0].text, 'Waiting for the helper.');
+      // Without evidence it is never stopped, but its own reset still frees it, also after a hub restart.
+      f.clock(60 * 60_000);
+      await f.reopen();
+      await f.pass();
+      assert.deepEqual(f.machine.received, ['Continue.']);
+      assert.equal((await f.current()).native_limit, undefined);
+      assert.equal((await f.current())._stall, undefined);
+    }
+  });
+});
+
+test('native limit waits for a verifier avoidance constraint or an unanswerable placement', async t => {
+  for (const [name, options] of [
+    ['unavailable inventory', { role: 'worker', room: true }],
+    ['avoided provider', { role: 'verifier', request: { not_provider: 'claude' } }],
+    ['unanswerable tier', { role: 'worker', room: true, request: { tier: 'invalid' } }],
+  ]) await t.test(name, async t => {
+    const f = await usageHoldFixture(t, options);
+    if (name === 'unavailable inventory') {
+      await require('../app/usage').machineAccounts(f.hub());
+      f.machine.inventoryUnavailable = true;
+    }
+    await f.hit();
+    await f.observe();
+    await f.pass();
+    assert.ok((await f.current()).native_limit);
+    assert.equal((await f.current())._stall, undefined);
+    assert.deepEqual((await f.read()).sessions[0].queue, []);
+    assert.ok(!f.machine.calls.some(([method]) => method === 'DELETE'));
+    if (name === 'unavailable inventory') {
+      f.machine.inventoryUnavailable = false;
+      f.clock(60_000);
+      await f.observe();
+      await f.pass();
+      assert.equal((await f.current()).live, false);
+    }
+  });
+});
+
+test('native helper placement can move an unpinned request to another provider and preserves an explicit pin', async t => {
+  const { startSession } = require('../app/sessions');
+  for (const pinned of [false, true]) await t.test(pinned ? 'explicit provider' : 'any provider', async t => {
+    const f = await usageHoldFixture(t, { role: 'worker', request: pinned ? { provider: 'gpt' } : {} });
+    await f.hit();
+    await f.observe();
+    await f.pass();
+    const original = await f.current();
+    if (pinned) {
+      assert.equal(original.live, true);
+      assert.equal(original._stall, undefined);
+      assert.equal((await f.read()).sessions[0].queue.length, 0);
+      assert.ok(!f.machine.calls.some(([method]) => method === 'DELETE'));
+    } else {
+      assert.equal(original.live, false);
+      const replacement = await startSession(f.hub(), await f.read(), {
+        ...original._placement, started_by: f.starter.name, worktree: original.worktree, branch: original.branch,
+      });
+      assert.equal(replacement.account, 'default-claude');
+      assert.ok(f.machine.calls.some(([method]) => method === 'DELETE'));
+    }
+  });
+});
+
 test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions', async () => {
   const { makeDir } = require('./helpers/server');
   const { Hub } = require('../app/hub');
   const sessions = require('../app/sessions');
   const nativeControl = require('../app/native-control');
-  const succession = require('../app/succession');
+  const quiet = require('../app/quiet.js');
 
   async function makeHub(threadData, handlers = {}) {
     const hub = new Hub({ stateDir: await makeDir('app-agy-refusal-') });
@@ -851,17 +1252,19 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.equal(submits.length, 1);
   }
 
-  // 5. Exhaustion failure surfaces on lead and child starter; comparison verifier routes to comparison recovery; delayed init shows refusal on recovery card
+  // 5. Exhaustion reports a lead stall and a child failure; verifier and delayed init keep their recovery paths
   {
-    const lead = agySession('wc-t5-lead', 'lead', { turn_ended: true });
+    const lead = agySession('wc-t5-lead', 'lead', { turn_ended: true, _carry_on_at: new Date().toISOString() });
     const child = agySession('wc-t5-sub', 'sub-lead', { started_by: lead.name, owes_reply: true });
     const verifier = agySession('wc-t5-ver', 'verifier', {
       started_by: lead.name, owes_reply: true, attempt_id: 'att-v1',
       comparison_report: { round_id: 'round-1', slot: 2 }, _native_verifier_turn: 'v-turn-1',
     });
-    const { hub, submits } = await makeHub(baseThread('t5', [lead, child, verifier]));
+    const seeded = baseThread('t5', [lead, child, verifier]);
+    seeded.sent = [{ to: lead.name, source: 'user', text: 'Keep working' }];
+    const { hub, submits } = await makeHub(seeded);
 
-    // Child exhaustion failure notifies starter with plain reason; duplicate delivery_id does not repeat
+    // Child exhaustion: one carry-on for the child and nothing for its starter; duplicate delivery_id does not repeat
     const childFail = {
       thread_id: 't5', session: child.name, type: 'turn-failed', delivery_id: 'fail-c1',
       session_instance: child.session_instance, pane_generation: 1, account: 'default-gemini',
@@ -871,8 +1274,8 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     };
     await hub.withThread('t5', () => sessions.event(hub, childFail));
     await hub.withThread('t5', () => sessions.event(hub, childFail));
-    assert.equal(submits.filter(s => s.text.includes(child.name)).length, 1);
-    assert.match(submits[0].text, /Antigravity ended the turn after refusing run_command\. The automatic retry limit was reached/);
+    assert.deepEqual(submits.map(s => [s.name, /Carry on from where you stopped/.test(s.text)]), [[child.name, true]]);
+    assert.equal((await hub.thread('t5')).sessions[1]._stall, undefined);
 
     // Comparison verifier refusal fails immediately and directs starter to comparison recovery (not carry on)
     await hub.withThread('t5', async () => {
@@ -889,6 +1292,8 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
       error: 'Antigravity ended the turn after refusing run_command. This kind of turn is not retried automatically',
       native_refusal: { tool: 'run_command', declined: false, outcome: 'not_retried', comparison_verifier: true },
     }));
+    assert.equal(submits.some(s => s.name === verifier.name), false);
+    assert.equal((await hub.thread('t5')).sessions[2]._stall.reason, 'turn_failed');
     const vNotice = submits.find(s => s.text.includes(verifier.name));
     assert.ok(vNotice);
     assert.match(vNotice.text, /This kind of turn is not retried automatically/);
@@ -896,7 +1301,7 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.match(vNotice.text, /round round-1 slot 2 attempt att-v1/);
     assert.equal((await hub.thread('t5')).sessions.find(s => s.name === verifier.name).queue.length, 0);
 
-    // Lead exhaustion failure posts "The lead's turn failed" card with refusal reason; real input still delivers afterwards
+    // Lead exhaustion after a carry-on reports the refusal; real input still delivers afterwards.
     const leadTurnId = (await hub.thread('t5')).sessions[0].active_completion_hold.turn_id;
     await hub.withThread('t5', () => sessions.event(hub, {
       thread_id: 't5', session: lead.name, type: 'turn-failed', delivery_id: 'fail-l1',
@@ -906,17 +1311,28 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
       native_refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
     }));
     const afterLeadFail = await hub.thread('t5');
-    const leadCard = afterLeadFail.cards.find(c => c.title === "The lead's turn failed");
-    assert.ok(leadCard);
-    assert.match(leadCard.body, /after refusing run_command\. The automatic retry limit was reached/);
+    assert.equal(afterLeadFail.sessions[0]._stall?.reason, 'turn_failed');
+    assert.match(afterLeadFail.sessions[0]._stall.detail.error, /after refusing run_command\. The automatic retry limit was reached/);
+    await require('../app/quiet.js').checkQuiet(hub);
+    assert.deepEqual((await hub.thread('t5')).cards.filter(c => c.kind === 'needs' && !c.answered).map(c => c.reason), ['lead_restart']);
+    // The verifier's stuck notice waited behind that turn; end the turn it starts.
+    await hub.withThread('t5', async () => {
+      const t = await hub.thread('t5');
+      t.sessions[0].turn_ended = true;
+      delete t.sessions[0].active_completion_hold;
+      delete t.sessions[0].active_turns;
+      await hub.save(t);
+    });
     await hub.withThread('t5', async () => sessions.enqueue(hub, await hub.thread('t5'), lead.name, 'try again', 'user'));
     assert.ok(submits.some(s => s.text.includes('try again')));
 
-    // Delayed-initialization lead turn ending after refusal enters recovering with refusal cause on recovery card, no follow-up, no restart release
+    // A refusal during initialization keeps its cause and holds queued work without a follow-up.
     const initLead = agySession('wc-t6-lead', 'lead', {
       init_gate: { state: 'pending', submit_id: 'init-sub-1', turn_id: 'init-turn-1', restart_entry: { id: 'held-restart', text: '[wc:context restart]', source: 'context', restart_context: true } },
     });
-    const { hub: hub6, submits: submits6 } = await makeHub(baseThread('t6', [initLead]));
+    const { hub: hub6, submits: submits6 } = await makeHub({
+      ...baseThread('t6', [initLead]), sent: [{ source: 'user', text: 'Previous request' }],
+    });
     await hub6.withThread('t6', () => sessions.event(hub6, {
       thread_id: 't6', session: initLead.name, type: 'turn-failed', delivery_id: 'fail-init-1',
       session_instance: initLead.session_instance, pane_generation: 1, account: 'default-gemini',
@@ -924,6 +1340,7 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
       error: 'Antigravity ended the turn after refusing run_command. This kind of turn is not retried automatically',
       native_refusal: { tool: 'run_command', declined: false, outcome: 'not_retried' },
     }));
+    await quiet.checkQuiet(hub6);
     const t6 = await hub6.thread('t6');
     const l6 = t6.sessions[0];
     assert.equal(l6.init_gate.state, 'recovering');
@@ -932,11 +1349,11 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.ok(l6.init_gate.restart_entry);
     assert.equal(submits6.length, 0);
     assert.equal(t6.cards.some(c => c.title === "The lead's turn failed"), false);
-    succession.syncRecoveryNotice(t6, l6);
-    const recCard = t6.cards.find(c => c.reason === 'initialization_recovery');
-    assert.ok(recCard);
-    assert.match(recCard.body, /after refusing run_command\. This kind of turn is not retried automatically/);
-    assert.match(recCard.body, /Queued work is held until the lead finishes starting/);
+    assert.equal(t6.cards.some(c => c.reason === 'initialization_recovery'), false);
+    assert.equal(l6._stall.reason, 'startup');
+    assert.match(l6._stall.detail.error, /after refusing run_command\. This kind of turn is not retried automatically/);
+    const restartCard = t6.cards.find(c => c.reason === 'lead_restart');
+    assert.equal(restartCard.session, l6.name);
   }
 
   // 6. Non-refusal native comparison verifier failure (e.g. missingReport on Codex) still directs starter to comparison recovery; Kimi recoverable refusal retries

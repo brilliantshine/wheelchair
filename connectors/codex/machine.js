@@ -684,6 +684,10 @@ module.exports = {
     if (modelPickerObservation(pane)) return { focused: false, empty: false };
     return inspectCodexComposer(pane);
   },
+  dismissOverlayKeys(session, pane) {
+    const picker = modelPickerObservation(pane);
+    return picker && !picker.partial ? ['Escape'] : null;
+  },
   observeTerminalState(session, pane) {
     const picker = modelPickerObservation(pane);
     if (!picker) return observeCodexTerminalState(session, pane);

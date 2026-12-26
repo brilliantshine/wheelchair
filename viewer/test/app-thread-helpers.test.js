@@ -15,6 +15,26 @@ const fixture = (sessions, cards = [], extra = {}) => ({ id: 't', title: 'Featur
 const names = (thread) => helpers(thread, NOW).helpers.map((h) => h.name);
 const one = (thread, name) => helpers(thread, NOW).helpers.find((h) => h.name === name);
 
+test('roster evidence covers idle and terminal launches and expires or rejects mismatched identity', () => {
+  const activity = require('../app/native-activity');
+  for (const transport of ['native', 'terminal']) {
+    const hub = {}, s = child('helper', { transport, turn_ended: true, session_instance: 'instance', pane_generation: 3 });
+    const thread = fixture([s], [], { machine: 'machine' });
+    const row = { name: s.name, thread_id: thread.id, session_instance: 'instance', pane_generation: 3, running: true, activity_at: NOW - 400000, progress_at: NOW - 500000 };
+    activity.remember(hub, thread, s, row, NOW);
+    assert.equal(activity.evidence(hub, thread, s, NOW + 44999).activity_at, row.activity_at);
+    assert.equal(activity.evidence(hub, thread, { ...s, session_instance: 'new-instance' }, NOW), null);
+    assert.equal(activity.evidence(hub, thread, { ...s, pane_generation: 4 }, NOW), null);
+    assert.equal(activity.evidence(hub, thread, s, NOW + 45000), null);
+    for (const mismatch of [{ session_instance: 'other' }, { pane_generation: 4 }, { thread_id: 'other' }, { name: 'other' }]) {
+      activity.remember(hub, thread, s, { ...row, ...mismatch }, NOW);
+      assert.equal(activity.evidence(hub, thread, s, NOW), null);
+    }
+    activity.remember(hub, thread, s, { ...row, activity_at: 'invalid' }, NOW);
+    assert.equal(activity.evidence(hub, thread, s, NOW).activity_at, undefined);
+  }
+});
+
 test('selection leaves out leads, internal subagents, finished, stopped and idle sessions', () => {
   const thread = fixture([
     child('working'), child('done', { finished: true }), child('stopped', { live: false, ended_at: iso(5) }),
@@ -49,10 +69,10 @@ test('an idle helper that owes a report shows as Quiet with whole minutes', () =
   assert.deepEqual(one(fallback, 'q2').stuck, { reason: 'Quiet 12m' });
 });
 
-test('permission, startup and quiet needs cards name the reason, with precedence, only when open and app-posted', () => {
+test('a permission card names the reason only when open and app-posted, and old stuck-agent cards never do', () => {
   const quiet = child('h', { turn_ended: true, quiet_stage: 3, turn_ended_at: iso(15) });
-  assert.equal(one(fixture([quiet], [card('h', 'quiet_agent')]), 'h').stuck.reason, 'An agent stopped without reporting');
-  assert.equal(one(fixture([quiet], [card('h', 'startup_stuck')]), 'h').stuck.reason, 'Session stuck at startup');
+  assert.equal(one(fixture([quiet], [card('h', 'quiet_agent')]), 'h').stuck.reason, 'Quiet 15m');
+  assert.equal(one(fixture([quiet], [card('h', 'startup_stuck')]), 'h').stuck.reason, 'Quiet 15m');
   assert.equal(one(fixture([quiet], [card('h', 'permission_prompt'), card('h', 'quiet_agent')]), 'h').stuck.reason, 'Permission needed');
   assert.equal(one(fixture([child('w')], [card('w', 'permission_prompt')]), 'w').stuck.reason, 'Permission needed');
   assert.deepEqual(one(fixture([quiet], [card('h', 'permission_prompt', { answered: true })]), 'h').stuck, { reason: 'Quiet 15m' });
@@ -80,7 +100,7 @@ test('a helper whose question is with the user is not stuck; answering brings th
   const row = (thread) => helpers(thread, NOW, { quietEscalateMs: 600000 }).helpers.find((h) => h.name === 'h');
   assert.equal(row(ask({})), undefined);
   assert.equal(row(ask({ answered: true, answered_at: iso(5) })), undefined);
-  assert.equal(row(ask({ answered: true, answered_at: iso(11) })).stuck.reason, 'An agent stopped without reporting');
+  assert.equal(row(ask({ answered: true, answered_at: iso(11) })).stuck.reason, 'Quiet 20m');
 });
 
 test('a sub-lead at quiet stage 1 waiting on its workers is not stuck', () => {
@@ -91,14 +111,14 @@ test('a sub-lead at quiet stage 1 waiting on its workers is not stuck', () => {
   assert.equal(one(thread, 'sub').state, 'waiting'); assert.equal(one(thread, 'sub').stuck, null);
 });
 
-test('a sub-lead whose live worker ended its turn awaiting the sub-lead answer shows its quiet card reason; the worker is not listed', () => {
+test('a sub-lead whose live worker ended its turn awaiting the sub-lead answer shows as quiet; the worker is not listed', () => {
   const thread = fixture([
     child('sub', { role: 'sub-lead', turn_ended: true, quiet_stage: 1, turn_ended_at: iso(20) }),
     child('asker', { started_by: 'sub', turn_ended: true, quiet_stage: 1, turn_ended_at: iso(9) }),
   ], [{ kind: 'message', session: 'asker', to: 'sub', asks: true }, card('sub', 'quiet_agent')]);
   const result = Object.fromEntries(helpers(thread, NOW).helpers.map((h) => [h.name, h]));
   assert.equal(result.sub.state, 'waiting');
-  assert.deepEqual(result.sub.stuck, { reason: 'An agent stopped without reporting' });
+  assert.deepEqual(result.sub.stuck, { reason: 'Quiet 20m' });
   assert.equal(result.asker, undefined, 'waiting on its starter is excluded');
 });
 

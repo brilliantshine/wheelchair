@@ -132,7 +132,7 @@ test('confirming listing supplies ended reasons and pending stop stays live', as
   assert.equal(worker._helper_stop_pending, undefined);
   assert.equal(worker.end_reason, 'worker reason');
   assert.deepEqual(worker._helper_recovery.items.map(item => item.reason), ['worker reason']);
-  assert.match(thread.cards.find(c=>c.title==='Sessions ended').body,/lead reason/);
+  assert.equal(lead.end_reason, 'lead reason'); assert.equal(lead._stall.reason, 'ended'); assert.equal(thread.cards.length, 0);
 });
 
 test('ended workers send a private reasoned recovery notice or a generic private starter notice', async () => {
@@ -186,14 +186,17 @@ test('confirmed fatal stops notify once while ordinary stops stay silent', async
   assert.equal(thread.cards.length, 0);
   await sessions.stopManagedSession(hub,thread,lead);
   assert.equal(lead.end_reason,'lost');
-  assert.equal(thread.cards.length, 1);
-  assert.equal(thread.cards[0].title,'Sessions ended');
-  assert.match(thread.cards[0].body,/lost/);
+  assert.equal(lead._stall.reason, 'ended');
+  assert.equal(thread.cards.length, 0);
   assert.deepEqual(await sessions.stopManagedSession(hub,thread,ordinary), { ok: true });
   assert.equal(ordinary.status, 'stopped');
   assert.equal(ordinary.end_reason,undefined);
   assert.equal(ordinary._helper_recovery.items.length, 0);
   await sessions.pollDead(hub);
   assert.equal(starter.queue.length, 1);
-  assert.equal(thread.cards.length, 1);
+  assert.equal(thread.cards.length, 0);
+  // A lead held for its own restart is not reported.
+  const held = {name:'held-lead',role:'lead',live:false,restart_hold:true,queue:[]};
+  await sessions.notifyEnded(hub, thread, held);
+  assert.equal(held._stall, undefined);
 });
