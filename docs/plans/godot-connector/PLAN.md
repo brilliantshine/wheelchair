@@ -441,7 +441,7 @@ Filled by Stage 3. One row per worker brief.
 | T7 | Handoff tests across the merged parts | `win-service.test.js`, `win-tool-service.test.js`, `service-confirmed-archive.test.js` (new cases) | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-16 | the three suites | done |
 | T8 | Live Windows check: the script, the Godot fixture, `clean-quit` and `open-reuse` (C2) | `machine/test/windows-live-godot.js`, `windows-live.sh`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-19 | `windows-live-scenarios.test.js`; both scenarios on real Windows | in_progress |
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-15 | `win-launch`, viewer `protocol-rules` | done |
-| T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-20 | the three suites | in_progress |
+| T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-20 | the three suites | done |
 | T11 | Live Windows check: `dirty-quit`, `game-running`, `two-copies`, `worker-merge`, `guard` (C1, C4, C5) | `machine/test/windows-live-godot.js`, `fixtures/godot-min/` | Standard | — | the five scenarios on real Windows | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -518,3 +518,5 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — T10 first attempt returned one of eight test groups. Restarted on the same branch with effort xhigh and a brief that no longer allows a partial result.
 - 2026-12-25 — T7 accepted (band: scout). Its three failures were in the test setup; the sub-lead fixed them after the merge.
 - 2026-12-25 — Choice: T7, `win-service.test.js`: the fake Windows layer's one identity and quit answer serves both engines; the "tool removed" case uses a second session on the same checkout instead of relaunching the first.
+- 2026-12-25 — T10 accepted (band: bigger-scout). The review found two rules no test protected (merge check without extra scans, a game starting right after a close request); the sub-lead added both after the merge and saw them fail with the rule broken.
+- 2026-12-25 — Choice: T10, `win.test.js`: the tests use the service's own cleanup callback to run the real sweep.
