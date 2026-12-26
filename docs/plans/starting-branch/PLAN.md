@@ -319,6 +319,11 @@ They stay on disk. Agents never publish them, and no permission is saved: every 
 - A pick, revert or squash merge is also refused, by contents, on a branch that holds the path: when a commit it brings
   touches a protected file which that commit's own unpublished history added, unless contents and mode are those `HEAD`
   has. Arguments whose commits cannot be worked out are refused.
+- What a check cannot read is refused, never taken for "nothing found". The checks read git with the settings that change its
+  output or meaning switched off, and accept only output of the expected shape. While a member has protected files, a merge takes
+  only listed options in full, as a pick or revert does, `--continue`, `--abort`, `--quit` and `--skip` only alone, and only
+  revisions that resolve; the settings that would change what the command does are switched off for it. A thread without
+  protected files runs git as before.
 - While a merge, cherry-pick, revert or switch is stopped, a protected file that only one side holds is
   accepted only with that side's exact contents and mode. Otherwise the commit or `--continue` is refused, or a
   folder leaves the file out. The push check looks at such merges on its own.
@@ -332,6 +337,11 @@ They stay on disk. Agents never publish them, and no permission is saved: every 
 - Undoing a switch never puts into git a protected file whose contents match neither side. It is saved as a private
   copy outside git, beside the switch journals, before anything is removed; the answer names the files and the folder.
   Nothing deletes the copies.
+- A switch that moved anything and is then undone or contained leaves the thread's protection on: what was in force during the
+  switch, plus every file on disk that the new base ignored and the old side does not track, stays protected for the rest of the
+  thread. A switch refused before it moved adds nothing. An abort keeps the same files on disk and the same `git status`, and a
+  second switch starts normally. When the kept commits add a protected file, the answer names it and says not to bring them back
+  whole: the other changes are done again on the old base, then the thread is switched again.
 - Archive never puts into git a protected file its commit would newly add. It copies the file outside git the same way,
   before anything is committed or removed; if a copy fails, that checkout is kept unchanged. The archived thread's page and
   a reopened thread's lead name the files and the folder. Nothing is put back by itself.
@@ -642,6 +652,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R16 | A protected file no longer gets out through a push's other forms, an undone switch's backup, or commits a switch squashes (remediation 11); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-38 | REMEDIATION-11.md | done |
 | R17 | A private file in a local commit no longer gets out through a pick, revert or squash merge, a ref git takes for `HEAD`, or a replace ref (remediation 12); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `machine/API.md`, their tests, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-39 | REMEDIATION-12.md | done |
 | R18 | Archive copies protected files outside git instead of committing them, and says where they are (remediation 12); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`archiveCommit`, `teardownWorktrees`), `machine/lib/archive-confirmed.js`, `viewer/app/archive-confirmed.js`, the reopened lead's context, `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-40 | REMEDIATION-12.md | done |
+| R19 | An undone switch keeps its protection, and a check that cannot read its input refuses (remediation 13); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`), `machine/lib/native/integration.js`, `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | - | REMEDIATION-13.md | pending |
 
 ## Log
 
@@ -851,3 +862,5 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — Choice: R18, limits: over 20 checkouts the page shows 19 and a count; the lead's context names up to 2000 characters of file names per checkout, then a count.
 - 2026-12-26 — Choice: R18, tests: service.archiveFault is a test hook for the three stop points.
 - 2026-12-26 — The lead accepted deliberate copying of a private file's text as a risk (lead-check). Refusing `merge -F` and `--file` while files are protected is approved as part of R19, which waits for Collin's choice on attempt 13.
+- 2026-12-26 — Collin chose to fix everything attempt 13 found, task R19 (source: user, card f522bd83-81d2-2f8d-7e69-b5da9836a86e).
+- 2026-12-26 — Collin's rule for attempt 14, the last hunt for rare leaks (source: user, card f522bd83-81d2-2f8d-7e69-b5da9836a86e): a leak that needs an unusual setting, an odd command, raw git or a deliberate act goes to Accepted Risks and on the Done card, with no new round; a leak that takes only normal steps goes through the lead to Collin before any code changes; an unsure one goes to the lead with its exact steps. It covers leaks only: a failing Spec validation command, a full-run failure not already on main, or something broken in ordinary use is handled as before.
