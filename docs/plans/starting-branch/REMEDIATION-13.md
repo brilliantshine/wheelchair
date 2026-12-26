@@ -30,12 +30,15 @@ With temporary repositories and local bare remotes, on the same commit. The remo
 | `merge --squash -X theirs` with `-m --continue`, `--mes --abort` or `--mes --quit` | **leak**; with `-F --abort` refused |
 | `merge --squash -X theirs ':/text'` | **leak**; a plain merge and a pick of it are refused |
 | `branch.<name>.mergeOptions=--squash` in the git config, then a plain merge (found by the sub-lead) | **leak** |
+| `i18n.logOutputEncoding` set to `UTF-16LE`, `UTF-32` or `UTF-7`, then a push (found by the sub-lead) | **leak** |
+| `merge -F <private file>`, then a push (found by the sub-lead) | the file's text is in the commit message on the remote |
 
-Fifteen other git settings that change what `log` prints were tried on the push check: refused each time. The verifier tried seventeen.
+The sub-lead tried 74 setting values, each with the push check, a squash merge, a merge, a pick, and a switch with a folder commit and
+`--finish`. Only the ones above let anything through. The verifier tried seventeen.
 
 ## Cause
 
-- signed-log, merge-option-words, merge-unresolved and `mergeOptions`: a check that cannot read its input takes that for "nothing found". It
+- signed-log, merge-option-words, merge-unresolved, `mergeOptions` and the encodings: a check that cannot read its input takes that for "nothing found". It
   reads the text of `git log`, which settings can change, and the words of `git merge`, where only refused forms are listed.
 - abort-drops-list and abort-new-ignored: an undone switch counts as if the thread had never moved (`inForce`, `machine/lib/base-switch.js:69`),
   though its files and commits come back with it.
