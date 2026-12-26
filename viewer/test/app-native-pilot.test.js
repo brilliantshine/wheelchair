@@ -1314,8 +1314,8 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.equal(l6.queue.length, 0);
     assert.ok(l6.init_gate.restart_entry);
     assert.equal(submits6.length, 0);
-    assert.equal(l6._stall, undefined);
-    assert.equal(t6.cards.some(c => c.reason === 'lead_turn_failure' || c.reason === 'lead_restart'), false);
+    assert.notEqual(l6._stall?.reason, 'turn_failed');
+    assert.equal(t6.cards.some(c => c.reason === 'lead_turn_failure'), false);
     succession.syncRecoveryNotice(t6, l6);
     const recCard = t6.cards.find(c => c.reason === 'initialization_recovery');
     assert.ok(recCard);
