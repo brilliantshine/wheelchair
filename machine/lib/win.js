@@ -241,11 +241,17 @@ class WinBridge {
         let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
         const opening = !args.status && !args.close;
         const gates = this.gateList(ctx, true);
-        const selected = opening ? engineFor(ctx.worktree, session) : app ? null : gates[0] || (args.close ? null : engineFor(ctx.worktree, session));
+        let selected = null, selectionError = null;
+        if (opening) selected = engineFor(ctx.worktree, session);
+        else if (!app && args.close) selected = gates[0] || null;
+        else if (!app) {
+          try { selected = engineFor(ctx.worktree, session); } catch (err) { if (!(err instanceof godot.UserError)) throw err; selectionError = err.message; }
+          selected ||= gates.includes('godot') ? 'godot' : gates[0];
+        }
         let engine = app ? engineOf(app) : selected;
         if (!engine) return result('blocked', 'This checkout is not a Unity project.');
         let label = engines[engine].label;
-        let projectWindows = null, projectError = null;
+        let projectWindows = null, projectError = selectionError;
         let extra = {};
         if (!args.status && !args.close) {
           await this.create(ctx, session);
@@ -280,7 +286,7 @@ class WinBridge {
         }
         if (engine === 'godot' && !args.close) {
           let project;
-          try { project = godot.findProject(ctx.worktree); } catch (err) { if (!args.status || !(err instanceof godot.UserError)) throw err; projectError = err.message; }
+          if (!projectError) try { project = godot.findProject(ctx.worktree); } catch (err) { if (!args.status || !(err instanceof godot.UserError)) throw err; projectError = err.message; }
           projectWindows = project ? path.win32.join(ctx.copy.windows, ...path.relative(ctx.worktree, project).split(path.sep).filter(Boolean)) : null;
           extra = { project_windows: projectWindows };
         }
