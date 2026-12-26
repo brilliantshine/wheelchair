@@ -5,6 +5,7 @@ The machine roster now reports activity and progress for terminal and native age
 ## Changes
 
 - `machine/lib/activity.js:27` publishes terminal evidence for the exact session object and pane generation. The tracker attributes machine redraws separately from screen changes, active runs and transcript growth. Its idle-verdict clock still resets when a key or paste reaches the pane.
+- `machine/lib/terminal-typing.js:193`, added in the follow-up, marks browser Typing batch writes as human input. The physical-pane lookup at line 58 remains a read.
 - `machine/service.js:1622` attributes raw and enrolled terminal keys to the person using them. At `machine/service.js:3617` the readiness tick reads evidence ahead of lock-taking work, including during submission and compaction. Idle verdicts use the same sample under the session and hook locks and recheck the live pane before taking effect.
 - `machine/lib/native/runner.js:422` records provider-frame arrival time in runner memory. The predicates at `connectors/codex/native.js:67`, `connectors/claude/native.js:28`, `connectors/pi/native.js:23` and `connectors/native-acp.js:65` exclude client acknowledgements and input echoes. `machine/lib/native/owners.js:137` publishes the fields after authenticated inspect or replay from the matching runner.
 - `connectors/codex/machine.js:687` and `machine/service.js:3731` retain safe cancellation of the recognized model picker. The restored progress test verifies transcript mtime, growth and failure independently of spinner redraws.
@@ -13,9 +14,9 @@ The machine roster now reports activity and progress for terminal and native age
 
 The terminal tracker used its idle-verdict clock for observations and had no independent way to attribute repainting after machine input. The monitor waited on lock-taking readiness work before sampling and skipped submitting and compacting sessions. The detached native runner did not record raw frame arrival times. Those three sources now produce evidence at their own boundaries.
 
-## Scope note
+## Enrolled terminal controller audit
 
-Browser typing batches at `machine/lib/terminal-typing.js:193` still call the generic tmux write path without marking the input as the person's. This call is outside the files assigned to T1c. The lead was asked for permission to change that call. The raw key and enrolled terminal action routes explicitly mark the input.
+The callback at `machine/service.js:691` marks writes as human input. The only write using that callback is the scoped key handler’s `sendKey` at `machine/lib/lead-terminal.js:973`. The other tmux call in that controller is a client-activity read at line 1183. The relay hands off persisted events via `emitEvent` at line 637. Lead-input’s buffered delivery calls the service’s tmux boundary directly for paste and Enter at `machine/lib/lead-input.js:1318` and `machine/lib/lead-input.js:1519`. Neither automatic path uses the human marker.
 
 ## Commits
 
@@ -26,6 +27,7 @@ Browser typing batches at `machine/lib/terminal-typing.js:193` still call the ge
 | B. Lock-independent observation | `55728d377` |
 | C. Native provider time | `4703109f8` |
 | Read-only discovery and idle observer compatibility | `adfd31649` |
+| Browser Typing attribution | `648f8bc0d` |
 
 ## Numbered tests
 
@@ -34,7 +36,7 @@ Browser typing batches at `machine/lib/terminal-typing.js:193` still call the ge
 | 1 | terminal roster records activity at first sight and on screen, run and transcript activity | `machine/test/idle-backstop.test.js:647` |
 | 2 | Enter redraws every five seconds preserve activity evidence without agent output | `machine/test/idle-backstop.test.js:670` |
 | 3 | Enter redraws every five seconds preserve activity evidence with agent output | `machine/test/idle-backstop.test.js:670` |
-| 4 | a person pressing a raw key moves terminal roster activity without a redraw | `machine/test/idle-backstop.test.js:694` |
+| 4 | a person pressing a raw key moves terminal roster activity without a redraw. a browser Typing batch moves roster activity while machine paste and Enter redraws do not. | `machine/test/idle-backstop.test.js:694`, `machine/test/idle-backstop.test.js:806` |
 | 5 | failed pane and known transcript reads remove activity and restart the terminal window | `machine/test/idle-backstop.test.js:702` |
 | 6 | terminal activity expires after 30 seconds and service restart opens a fresh window | `machine/test/idle-backstop.test.js:726` |
 | 7 | monitor keeps terminal evidence fresh during a locked submission and compaction | `machine/test/idle-backstop.test.js:740` |
@@ -48,6 +50,8 @@ Browser typing batches at `machine/lib/terminal-typing.js:193` still call the ge
 The restored change replaces the prior test `through the service the picker spools idle-blocked model_picker, sends no key and no prompt hook` because the Spec requires safe cancellation of a recognized picker at `docs/plans/native-by-default/PLAN.md:254`.
 
 ## Choices
+
+- `machine/test/idle-backstop.test.js` exercises lease acquisition, batch typing and lease release over the machine HTTP route on loopback. It uses the same fake tmux and injected clock for the later machine paste and Enter.
 
 - `machine/lib/activity.js` passes a snapshot to transcript discovery. The Kimi adapter can otherwise bind the live session as a side effect of finding the transcript.
 - `machine/service.js` notifies the existing idle observer on every successful write, including on receivers that do not supply the roster tracker.
@@ -1532,4 +1536,210 @@ not ok 1 - terminal activity reads the Kimi transcript without binding the live 
 # skipped 0
 # todo 0
 # duration_ms 276.342612
+```
+
+## Browser Typing follow-up validation
+
+Before the change, the real batch route returned success with the ActivityTracker timestamp still at 0. With all tmux writes temporarily marked as a person's, the machine paste advanced the timestamp and failed the same test. The completed change limits human attribution to the batch write.
+
+### Before human attribution
+
+`node --test --test-name-pattern='browser Typing batch moves' machine/test/idle-backstop.test.js`
+
+```text
+exit 1
+TAP version 13
+# Subtest: a browser Typing batch moves roster activity while machine paste and Enter redraws do not
+not ok 1 - a browser Typing batch moves roster activity while machine paste and Enter redraws do not
+  ---
+  duration_ms: 153.246645
+  type: 'test'
+  location: '<worktree>/machine/test/idle-backstop.test.js:703:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    0 !== 5000
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 5000
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    <worktree>/machine/test/idle-backstop.test.js:735:14
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async <worktree>/machine/test/idle-backstop.test.js:643:7
+    async withClock (<worktree>/machine/test/idle-backstop.test.js:28:16)
+    async withInputActivity (<worktree>/machine/test/idle-backstop.test.js:637:5)
+    async TestContext.<anonymous> (<worktree>/machine/test/idle-backstop.test.js:709:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 382.868215
+```
+
+### Machine writes temporarily marked as human input
+
+`node --test --test-name-pattern='browser Typing batch moves' machine/test/idle-backstop.test.js`
+
+```text
+exit 1
+TAP version 13
+# Subtest: a browser Typing batch moves roster activity while machine paste and Enter redraws do not
+not ok 1 - a browser Typing batch moves roster activity while machine paste and Enter redraws do not
+  ---
+  duration_ms: 289.908812
+  type: 'test'
+  location: '<worktree>/machine/test/idle-backstop.test.js:806:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    10000 !== 5000
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 5000
+  actual: 10000
+  operator: 'strictEqual'
+  stack: |-
+    <worktree>/machine/test/idle-backstop.test.js:850:14
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async <worktree>/machine/test/idle-backstop.test.js:642:7
+    async withClock (<worktree>/machine/test/idle-backstop.test.js:27:16)
+    async withInputActivity (<worktree>/machine/test/idle-backstop.test.js:636:5)
+    async TestContext.<anonymous> (<worktree>/machine/test/idle-backstop.test.js:813:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1011.60033
+```
+
+### Focused validation
+
+`node --test machine/test/idle-backstop.test.js machine/test/native-runner.test.js machine/test/codex-lead-recovery.test.js machine/test/lead-terminal.test.js`
+
+```text
+exit 0
+  ---
+  duration_ms: 1144.690373
+  type: 'test'
+  ...
+# Subtest: native lead retains document, shell and restart access across a branch rename
+ok 183 - native lead retains document, shell and restart access across a branch rename
+  ---
+  duration_ms: 3720.968097
+  type: 'test'
+  ...
+# warning: could not open directory 'docs/plans/two/': No such file or directory
+# Subtest: released plan permits a new round document
+ok 184 - released plan permits a new round document
+  ---
+  duration_ms: 905.571531
+  type: 'test'
+  ...
+# Subtest: thread document scope follows the lead, not helpers or fixed plans
+ok 185 - thread document scope follows the lead, not helpers or fixed plans
+  ---
+  duration_ms: 3.223445
+  type: 'test'
+  ...
+# Subtest: lead round tool posts its exact start request
+ok 186 - lead round tool posts its exact start request
+  ---
+  duration_ms: 3.46697
+  type: 'test'
+  ...
+# Subtest: lead document instructions describe the round slug lifetime
+ok 187 - lead document instructions describe the round slug lifetime
+  ---
+  duration_ms: 0.474636
+  type: 'test'
+  ...
+# Subtest: codex native roster counts provider frames but excludes submission acknowledgements and echoes
+ok 188 - codex native roster counts provider frames but excludes submission acknowledgements and echoes
+  ---
+  duration_ms: 293.631099
+  type: 'test'
+  ...
+# Subtest: claude native roster counts provider frames but excludes submission acknowledgements and echoes
+ok 189 - claude native roster counts provider frames but excludes submission acknowledgements and echoes
+  ---
+  duration_ms: 375.352819
+  type: 'test'
+  ...
+# Subtest: pi native roster counts provider frames but excludes submission acknowledgements and echoes
+ok 190 - pi native roster counts provider frames but excludes submission acknowledgements and echoes
+  ---
+  duration_ms: 297.972762
+  type: 'test'
+  ...
+# Subtest: kimi native roster counts provider frames but excludes submission acknowledgements and echoes
+ok 191 - kimi native roster counts provider frames but excludes submission acknowledgements and echoes
+  ---
+  duration_ms: 254.612441
+  type: 'test'
+  ...
+# Subtest: agy native roster counts provider frames but excludes submission acknowledgements and echoes
+ok 192 - agy native roster counts provider frames but excludes submission acknowledgements and echoes
+  ---
+  duration_ms: 288.25492
+  type: 'test'
+  ...
+# Subtest: a fresh legacy runner without a provider clock publishes neither timestamp
+ok 193 - a fresh legacy runner without a provider clock publishes neither timestamp
+  ---
+  duration_ms: 15.670161
+  type: 'test'
+  ...
+1..193
+# tests 193
+# suites 0
+# pass 193
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 43217.753607
+```
+
+### Follow-up picker
+
+`node test-support/pick-tests.js --base 52979c41b`
+
+```text
+exit 0
+node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/idle-backstop.test.js machine/test/lead-terminal.test.js machine/test/name-guard.test.js machine/test/service.test.js machine/test/session-compaction.test.js
+```
+
+### Follow-up picker validation
+
+`node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/idle-backstop.test.js machine/test/lead-terminal.test.js machine/test/name-guard.test.js machine/test/service.test.js machine/test/session-compaction.test.js`
+
+```text
+exit 0
+[cache] machine: 0/5 cached (~0.0s CPU saved), 5 to run
+  PASS machine/test/lead-terminal.test.js (1.2s) [1/5]
+  PASS machine/test/idle-backstop.test.js (1.9s) [2/5]
+  PASS machine/test/name-guard.test.js (3.0s) [3/5]
+  PASS machine/test/session-compaction.test.js (3.4s) [4/5]
+  PASS machine/test/service.test.js (83.3s) [5/5]
+[cache] machine: 5 passed, 0 failed, 0 cached
 ```

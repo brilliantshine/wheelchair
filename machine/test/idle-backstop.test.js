@@ -627,9 +627,9 @@ test('sessionList reports transcript progress but not spinner redraws', async ()
   });
 });
 
-async function withInputActivity(fn) {
+async function withInputActivity(fn, tmuxScript = '#!/bin/sh\nexit 0\n') {
   const bin = await makeTemp('activity-fake-tmux-');
-  await fs.writeFile(path.join(bin, 'tmux'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  await fs.writeFile(path.join(bin, 'tmux'), tmuxScript, { mode: 0o755 });
   const previousPath = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${previousPath}`;
   try {
@@ -801,4 +801,62 @@ test('terminal activity reads the Kimi transcript without binding the live sessi
     assert.equal(await e.service.bindTranscript(s), file);
     assert.equal(s.source_transcript, file);
   });
+});
+
+test('a browser Typing batch moves roster activity while machine paste and Enter redraws do not', async () => {
+  const http = require('node:http');
+  const tmuxScript = [
+    '#!/bin/sh',
+    'if [ "$1" = display-message ]; then printf "wc-t-worker\t123\t@1\t%%2\t0\n"; fi',
+    'exit 0',
+  ].join('\n');
+  await withInputActivity(async ({ service, panes, s, setClock, settle }) => {
+    s.session_instance = 'typing-fixture';
+    service.secret = async () => 'machine-fixture';
+    const server = http.createServer((req, res) => service.handle(req, res));
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const url = `http://127.0.0.1:${server.address().port}/v1/sessions/${s.name}/typing`;
+      const post = async body => {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'machine-fixture' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(5000),
+        });
+        const result = await response.json();
+        assert.equal(response.status, 200, JSON.stringify(result));
+        return result.typing;
+      };
+      const activity = () => service.sessionList()[0].activity_at;
+      const scope = { ...service.typing.metadata(s), view: 'browser', generation: 'first' };
+      const acquired = await post({ ...scope, op: 'acquire' });
+      assert.equal(acquired.state, 'owned');
+      assert.equal(activity(), 0);
+      const lease = { ...scope, revision: acquired.revision };
+      setClock(5000);
+      await post({ ...lease, op: 'batch', seq: 1, entries: [{ text: 'typed from browser' }] });
+      assert.equal(activity(), 5000);
+      panes[s.name] = '› typed from browser\n';
+      setClock(5100); settle();
+      await post({ ...lease, op: 'release' });
+
+      setClock(10000);
+      assert.ok(service.tmux(['load-buffer', '-b', 'fixture', '-'], { input: 'machine text' }).ok);
+      assert.ok(service.tmux(['paste-buffer', '-p', '-d', '-b', 'fixture', '-t', s.name]).ok);
+      panes[s.name] = '› machine text\n';
+      await service.sampleActivity(s);
+      setClock(10100); settle();
+      assert.equal(activity(), 5000);
+
+      setClock(15000);
+      assert.ok(service.tmux(['send-keys', '-t', s.name, 'Enter']).ok);
+      panes[s.name] = '› machine text redrawn\n';
+      setClock(15100); settle();
+      setClock(20000); await service.sampleActivity(s);
+      assert.equal(activity(), 5000);
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  }, tmuxScript);
 });
