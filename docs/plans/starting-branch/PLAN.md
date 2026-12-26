@@ -433,6 +433,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | In that same state, a new round saves the private contents in its local commit and replaces the file on disk | Collin's choice (card 3679fcf6-3d28-12c2-54ab-2b5e7d2ccdaf): the same rare start; nothing is sent to GitHub and the contents stay in the saved commit | user, verification-6 |
 | A merge, cherry-pick or revert brings in the removal of an ignore rule: the file it hid becomes visible and a later folder commit can take it | Plain git does the same and this build did not add it | verification-6 |
 | The native document and edit commits do not record a file as committed by name, so a push of a file on the saved list made that way is refused | Needs the old base to have ignored that exact path; it only refuses | verification-6 |
+| A round to another base that is refused and rolled back keeps its new list in force: a file no longer ignored on purpose is then left out of a folder commit | Needs a refused round and then a removed ignore rule; nothing is lost or published and naming the file clears it | verification-8 |
+| The old base's rule names a whole folder and the new base tracks files in it: committing that folder by its own path fails with git's "ignored" message | Needs that shape of rule and base; committing `.` or the file works, and nothing is lost or published | verification-7 |
 
 ## Check Once Built
 
@@ -736,3 +738,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R11, base-switch.js: git refuses a commit by name during a cherry-pick, so that attempt records nothing.
 - 2026-12-25 — Choice: R11, base-switch.js: a switch begun by an older build has no saved starting names, so an abort drops them all; the push is then refused until the file is named again.
 - 2026-12-25 — Choice: R11, base-switch.js: whether the tip holds the file is judged in the checkout that ran the command, a worker's own branch for a worker.
+- 2026-12-25 — Verification attempt 8 on edf42ba4b: no gaps from the lead's half, FAIL from the Claude verifier (REMEDIATION-8.md): a worker's commit by name gives permission for the lead's private file. No fix starts before Collin's answer. Two rare paths accepted by the lead.
