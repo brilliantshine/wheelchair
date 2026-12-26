@@ -1029,3 +1029,24 @@ test('win stop names a refused Godot quit and user errors have no generic suffix
   const stopped = await bridge.handle(session, { op: 'stop', args: [app.id] });
   assert.equal(stopped.editors[0].result, 'blocked: Godot refused the quit request; close the editor or resolve its window and retry.');
 });
+
+test('verifier retirement sweep retries a restarted Godot once but not a cancelled prompt', async () => {
+  for (const restarted of [true, false]) {
+    const { bridge, session, service, fakeDir, calls, writeGodot } = lifecycleFixture();
+    fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+    fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+    const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+    const old = godotProcess(ctx.copy.windows), next = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, created: '133000000000000002' });
+    const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+    set([old]); bridge.retireTimeoutMs = 0;
+    const ps = bridge.winEnv.ps.bind(bridge.winEnv); let requests = 0;
+    bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) { requests++; if (restarted) set(requests === 1 ? [next] : []); } return result; };
+    const retire = () => bridge.retire(session, { kind: 'verifier', destroy: async () => ({ gone: true }) });
+    assert.equal((await retire()).kept, true); assert.equal(fs.existsSync(ctx.copy.linux), true);
+    service.retryWindowsRetirement = async () => retire();
+    await bridge.sweep();
+    assert.equal(requests, restarted ? 2 : 1); assert.equal(calls.filter(x => x === 'unityquit').length, requests);
+    assert.equal(fs.existsSync(ctx.copy.linux), !restarted);
+    if (!restarted) { assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/); assert.equal(requests, 2); }
+  }
+});
