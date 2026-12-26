@@ -808,6 +808,7 @@ test('a browser Typing batch moves roster activity while machine paste and Enter
   const tmuxScript = [
     '#!/bin/sh',
     'if [ "$1" = display-message ]; then printf "wc-t-worker\t123\t@1\t%%2\t0\n"; fi',
+    'if [ "$1" = load-buffer ]; then cat >/dev/null; fi',
     'exit 0',
   ].join('\n');
   await withInputActivity(async ({ service, panes, s, setClock, settle }) => {
