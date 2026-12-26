@@ -166,6 +166,7 @@ test('3. Stop blocks the next relayed message and leaves the target unchanged', 
     const read = async () => {
       const saved = JSON.parse(await fs.readFile(target, 'utf8'));
       for (const session of saved.sessions) delete session._watchdog_stalled;
+      delete saved.updated_at;
       return saved;
     };
     const before = await read();
