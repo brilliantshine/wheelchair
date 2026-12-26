@@ -201,8 +201,10 @@ To another session in the same thread, or, from a lead only, to another thread's
 | `asks` | boolean | no | True when this message needs an answer |
 | `passes_on` | string | no | The id of the question message this passes on; names only a question in your own thread |
 
-The app types it into that session when its turn ends, as one message starting
-`[wc:from <your session name>]`. The thread hides it and the receiver's whole reply.
+The app delivers a message between agents when the receiving session's turn ends, as one
+message starting `[wc:from <your session name>]`. The thread hides it and the receiver's
+whole reply. A helper's report follows the timing in
+[What reaches a session, and the markers](#what-reaches-a-session-and-the-markers).
 For a same-thread `message`, a live recipient and non-lead roles retain their existing delivery and addressing. When `to` names an ended lead on the same thread, the app routes it to the thread's current live lead, or queues it at that addressed lead until the next restart if no lead is live; historical ownership records are preserved.
 A message to another thread's lead goes to that thread's latest live lead and carries `[thread <id>: <title>]` (the sender's thread) after the `[wc:from <session>]` marker. It may name any lead session of that thread you already know, live or ended; when none is live it is held for that thread's next lead and the receipt shows `"held":true`.
 A lead that sends 20 messages to one thread within an hour is paused with that thread until the user writes in the sending thread; the refusal says so.
@@ -211,7 +213,7 @@ child `is stuck` and `"your session died"` (session-ended) notices all travel th
 
 ### `result`
 
-A finished task, carrying its report. The app delivers it to the session that started you. Live starters and non-lead roles retain their existing delivery and addressing; if the starter was a lead that has ended, the `result` routes to the thread's current live lead, or queues at that addressed lead until the next restart if no lead is live, while historical ownership stays unchanged. Only a `result` marks a task finished: a turn
+A finished task, carrying its report. The app delivers it to the session that started you, following [What reaches a session, and the markers](#what-reaches-a-session-and-the-markers). If the starter was a lead that has ended, the `result` routes to the thread's current live lead, or queues at that addressed lead until the next restart if no lead is live, while historical ownership stays unchanged. Only a `result` marks a task finished: a turn
 ending never does.
 
 | Field | Type | Required | Meaning |
@@ -255,6 +257,13 @@ their turn; the app reads it from the transcript when the turn ends and delivers
 session that started them as their `result`.
 
 ## What reaches a session, and the markers
+
+After you start a helper, carry on with other work you have. When only its report is left to wait
+for, end your turn. Never poll for it or hold a turn open. A report may reach you during your turn
+or after it ends. If it arrives during your turn, act on it at your next step. It needs no reply in
+chat, but an answer you already owe the user is still due.
+
+In a terminal, the app delivers a helper's report when your turn ends.
 
 The app types everything into a session as a message. A message starts with a marker the
 app uses to hide traffic the user did not write:

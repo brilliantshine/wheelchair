@@ -17,7 +17,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What does Send now do?](threads.md#what-does-send-now-do) Covers when busy leads answer, how to stop a lead instead, Typing pauses, and retained uncertain messages.
 - [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers the queue count and Retry delivery.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, terminal takeover, attachment draft recovery during a restart, and settlement-gated Take back.
-- [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers private reports, inactivity checks and helper replacement.
+- [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers when helper reports arrive, early returns from command waits, inactivity checks and helper replacement.
 - [What happens to messages when a helper stops?](threads.md#what-happens-to-messages-when-a-helper-stops) Covers private recovery of messages and drafts, and the status in Agents.
 - [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers safe Enter retries and private recovery.
 - [How do I report a problem?](threads.md#how-do-i-report-a-problem) Includes filtering, preview and saving.

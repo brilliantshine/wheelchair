@@ -207,6 +207,7 @@ a commit without a message is refused.
   see the Mockups section), **reviewer** and **researcher** sessions, a **sub-lead**
   for your own thread, and a **verifier** (for a small fix, for a fix you make in a
   done thread, or a steps-only one before `done`, step 10). Never a worker: the sub-lead starts those.
+  For helper reports, follow [What reaches a session, and the markers](cards.md#what-reaches-a-session-and-the-markers).
 - You may stop any helper in this thread. Stop one you did not start only when the app says it is stuck or its starter is not responding; its starter then replaces it. If the starter is the stuck one, stop that and start a new one. You stop the sub-lead, and each reviewer, verifier, mapper and researcher once its `result` arrives;
   stop the designer when the mockups are agreed, or on restart if its `PLAN.md` mockup assignment has ended. Reviewers and researchers run read-only in your thread's worktree; verifiers run in
   a throwaway copy; you do
