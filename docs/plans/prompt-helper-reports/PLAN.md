@@ -341,6 +341,19 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 | mechanics | minor | The proof fixture must also accept the worker report's steer | upheld | Validation |
 | mechanics | minor | Guide change conditional and index omitted | upheld | Docs |
 
+### Round 2 — 2026-12-26
+
+**Input:** `f553d2555d88137ec634aff76477a1c5f1eee089`. **State:** reserved.
+
+**Changed since Round 1:** `git diff a45d96dda f553d2555 -- docs/plans/prompt-helper-reports/`
+- Section 1 and 3: leads never join; non-leads skip `isSendNowBlocked`; same turn is judged by the
+  saved expected turn; which acceptance effects apply.
+- Section 4: who is nudged, the repeat key, owner admission, neutral wording, flag read on return.
+- Section 7: a 409 from an older machine service.
+- Section 8: Codex `-32600` only; same-id repeat when the journal has no row; quiet notices with a
+  pending receipt.
+- Owners, Docs, Validation and Suggested tasks to match. IDEA.md and D11.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
