@@ -6,6 +6,7 @@ const completion = require('./completion-merges.js');
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
+const { RETIRED_CARD_REASONS } = require('./stall-reasons.js');
 
 const PRIVATE_KEYS = Object.freeze([
   '_project_follow_journal',
@@ -37,15 +38,8 @@ const DECISION_LABELS = Object.freeze({
 });
 
 const NEEDS_REASON_LABELS = Object.freeze({
-  startup_stuck: 'Session stuck at startup',
   permission_prompt: 'Permission needed',
-  lead_turn_failure: 'Lead turn failed',
-  sessions_ended: 'Sessions ended',
-  quiet_agent: 'Agent needs attention',
-  message_start_failed: 'An agent may have missed a message',
-  prompt_stuck: 'An agent is stuck on its screen',
-  lead_recovery_failed: 'Model recovery paused',
-  initialization_recovery: 'The new lead could not finish starting',
+  lead_restart: 'Restart lead',
 });
 
 const BLOCKER_TYPE_LABELS = Object.freeze({
@@ -54,8 +48,6 @@ const BLOCKER_TYPE_LABELS = Object.freeze({
   wait_provider: 'Provider is left out in Settings',
   wait_models: 'Check provider settings in Models',
   wait_other: 'Lead is waiting to start',
-  failed_start: "Lead couldn't start",
-  usage_limit: 'Lead paused at a usage limit',
 });
 
 const ALLOWED_CARD_BLOCKER_TYPES = new Set(['sign_in', 'codex_preflight']);
@@ -107,6 +99,13 @@ function buildNeedFactFields(need, card) {
     ...(session ? { session } : {}),
     label,
   };
+}
+
+// Source is needed for older facts whose card reason was not retained in the journal.
+function mayReportFact(fact, source) {
+  const card = fact?.card_id && (source?.cards || []).find(c => c.id === fact.card_id);
+  return !RETIRED_CARD_REASONS.has(fact?.reason) && !RETIRED_CARD_REASONS.has(card?.reason)
+    && !['failed_start', 'usage_limit'].includes(fact?.blocker_type);
 }
 
 function makeFactId(threadId, key) {
@@ -387,6 +386,7 @@ function deriveSourceFacts(previous, thread, now = Date.now()) {
       signInWaitSessions.add(card.waiting_session);
     }
     if (previousNeeds.has(need.card_id)) continue;
+    if (RETIRED_CARD_REASONS.has(card?.reason)) continue;
     const fields = buildNeedFactFields(need, card);
     if (fields.blocker_type === 'sign_in') {
       emit(`need:${need.card_id}`, fields);
@@ -463,28 +463,7 @@ function deriveSourceFacts(previous, thread, now = Date.now()) {
       });
     }
 
-    const isFailed = session.status === 'failed' && !session.live;
-    emitRecurring(`failed:${sessionId}`, isFailed, {
-      category: 'blocker',
-      blocker_type: 'failed_start',
-      session: sessionId,
-      label: session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start",
-    });
 
-    const paused = Boolean(session.live && session.limited_until && Date.parse(session.limited_until) > now);
-    const deadline = Date.parse(prior?.limited_until);
-    const resumed = deadline <= now && (old.sent || []).some((m) => m.to === session.name && Date.parse(m.at) >= deadline);
-    const wasPaused = Boolean(prior?.limited_until && !resumed);
-    if (paused && !wasPaused) {
-      emitRecurring(`pause:${sessionId}`, true, {
-        category: 'blocker',
-        blocker_type: 'usage_limit',
-        session: sessionId,
-        label: 'Lead paused at a usage limit',
-      });
-    } else if (!paused && (!session.limited_until || !wasPaused || resumed)) {
-      emitRecurring(`pause:${sessionId}`, false, {});
-    }
   }
 
   thread._project_follow_journal = journal;
@@ -557,6 +536,7 @@ function collectOpenBaselineFacts(source, now, { includeDelegationOnly = false }
     seenCardIds.add(need.card_id);
     const card = (source.cards || []).find((c) => c.id === need.card_id);
     if (card?.blocker_type === 'sign_in' && card.waiting_session) signInWaitSessions.add(card.waiting_session);
+    if (RETIRED_CARD_REASONS.has(card?.reason)) continue;
     const fields = buildNeedFactFields(need, card);
     const existing = byCardId.get(need.card_id);
     if (existing) {
@@ -662,34 +642,7 @@ function collectOpenBaselineFacts(source, now, { includeDelegationOnly = false }
         });
       }
     }
-    if (latestLead.status === 'failed' && !latestLead.live) {
-      const key = `baseline:failed:${sessionId}`;
-      facts.push({
-        seq: 0,
-        fact_id: makeFactId(source.id, key),
-        key,
-        category: 'blocker',
-        at: latestLead.ended_at || new Date(now).toISOString(),
-        blocker_type: 'failed_start',
-        session: sessionId,
-        label: latestLead.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start",
-        baseline: true,
-      });
-    }
-    if (latestLead.live && latestLead.limited_until && Date.parse(latestLead.limited_until) > now) {
-      const key = `baseline:pause:${sessionId}`;
-      facts.push({
-        seq: 0,
-        fact_id: makeFactId(source.id, key),
-        key,
-        category: 'blocker',
-        at: new Date(now).toISOString(),
-        blocker_type: 'usage_limit',
-        session: sessionId,
-        label: 'Lead paused at a usage limit',
-        baseline: true,
-      });
-    }
+
   }
 
   return facts;
@@ -1594,7 +1547,7 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
           const activeDel = require('./project-delegation.js').activeDelegation(dest, sourceId);
           const isDelegationActive = Boolean(activeDel);
           for (const fact of fresh) {
-            if (fact.delegation_only && !isDelegationActive) {
+            if (!mayReportFact(fact, source) || (fact.delegation_only && !isDelegationActive)) {
               if (fact.seq > followEntry.observed_through_seq) {
                 followEntry.observed_through_seq = fact.seq;
               }
@@ -1808,6 +1761,7 @@ async function whenIdle(hub) {
 
 module.exports = {
   PRIVATE_KEYS,
+  mayReportFact,
   HISTORY_LIMIT,
   authorizeFollowWrite,
   withFollowAndSourceLock,
