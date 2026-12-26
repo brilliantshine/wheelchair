@@ -83,7 +83,7 @@ async function tell(hub, thread, session, reminder = false) {
     ? 'Wheelchair cannot tell whether it is working, so it will not stop it. If you agree it is stuck, stop it now.'
     : 'Wheelchair will stop it in 5 minutes unless it moves. To act sooner, stop it now.';
   const text = `[wc:from app] ${session.name} is ${reminder ? 'still ' : ''}stuck: ${plain}. ${delivery}. ${instruction} Do not resend its message.`;
-  for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false });
+  for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false, about: session.name });
   stall.told_at = new Date(hub.now?.() ?? Date.now()).toISOString();
   stall.step = 1;
   logStep(hub, thread, session, stall.reason, 1, reminder ? 'reminded' : 'told');
@@ -94,7 +94,7 @@ async function tellBusyQueue(hub, thread, session) {
   const lead = currentLiveLead(thread);
   const targets = [...new Map([starter, lead].filter(Boolean).map(s => [s.name, s])).values()];
   const text = `[wc:from app] ${session.name} has been working for 30 minutes with no visible output while ${session.queue.length} message(s) wait. Wheelchair will not stop it for this. If you agree it is stuck, you can stop it.`;
-  for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false });
+  for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false, about: session.name });
 }
 
 function clear(thread, session, cause, hub = {}) {
@@ -440,7 +440,14 @@ function reset(thread, s, stopped = false) {
   delete s.quiet_check_at;
   for (const target of thread.sessions) {
     if (!target.queue) continue;
-    target.queue = target.queue.filter(q => !(target.name === s.name && q.quiet === 'agent') && !(q.quiet === 'starter' && q.about === s.name));
+    target.queue = target.queue.filter(entry => {
+      const withdrawn = (target.name === s.name && entry.quiet === 'agent') || (entry.quiet === 'starter' && entry.about === s.name);
+      if (!withdrawn) return true;
+      const leadInput = require('./lead-input.js');
+      if (target.transport !== 'native' || !entry._lead_input || !leadInput.hasUnresolvedEntryReceipt(entry)) return false;
+      entry._lead_input.quiet_withdrawn = true;
+      return true;
+    });
     if (thread.queues) thread.queues[target.name] = target.queue;
   }
 }
