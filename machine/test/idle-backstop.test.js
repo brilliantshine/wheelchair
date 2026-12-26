@@ -516,19 +516,17 @@ test('Codex model picker blocks idle with the model_picker reason, full, partial
   assert.equal((await v.sample(s, codex, draftBelow, FIVE)).reason, 'draft');
 });
 
-test('through the service the picker spools idle-blocked model_picker, sends no key and no prompt hook', async () => {
+test('idle sampler safely dismisses a complete picker only without a typing lease', async () => {
   await withClock(async setClock => {
-    const e = await makeService();
-    const s = e.add({ name: 'wc-t-picker' }, pickerFull);
-    const hooks = []; const realHook = e.service.hook.bind(e.service);
-    e.service.hook = async (name, event, ...rest) => { hooks.push(event); return realHook(name, event, ...rest); };
-    setClock(0); await e.service.sampleActivity(s);
-    setClock(FIVE); await e.service.sampleActivity(s);
-    const mine = (await spooled(e.root)).filter(x => x.session === 'wc-t-picker');
-    assert.equal(mine.length, 1);
-    assert.equal(mine[0].type, 'idle-blocked'); assert.equal(mine[0].reason, 'model_picker');
-    assert.equal(e.calls.filter(c => c[0] === 'send-keys').length, 0);
-    assert.equal(hooks.filter(h => h.type === 'prompt').length, 0);
+    for (const [pane, lease, expected] of [[pickerFull, false, 1], [pickerFull, true, 0], [pickerPartial, false, 0], ['unknown screen', false, 0]]) {
+      const e = await makeService({ pastePollMs: 0 });
+      const s = e.add({ name: 'wc-t-picker' }, pane);
+      e.service.typing.isActive = () => lease;
+      setClock(0); await e.service.sampleActivity(s);
+      setClock(FIVE); await e.service.sampleActivity(s);
+      assert.equal(e.calls.filter(c => c[0] === 'send-keys' && c.at(-1) === 'Escape').length, expected, `${lease}: ${pane}`);
+      assert.equal(e.calls.filter(c => c[0] === 'send-keys').length, expected);
+    }
   });
 });
 
@@ -594,5 +592,37 @@ test('a confirmed missing worker stops producing idle events without silencing i
       await service.pollReadiness();
     }
     assert.deepEqual((await spooled(root)).map(event => event.session), [live.name, live.name]);
+  });
+});
+
+test('sessionList reports transcript progress but not spinner redraws', async () => {
+  await withClock(async setClock => {
+    const e = await makeService();
+    const file = path.join(e.root, 'transcript');
+    await fs.writeFile(file, 'first');
+    await fs.utimes(file, 1, 1);
+    const s = e.add({ source_transcript: file });
+    e.service.liveTmux = () => new Set([s.name]);
+    setClock(10000); await e.service.sampleActivity(s);
+    assert.equal(e.service.sessionList()[0].progress_at, 1000);
+    e.panes[s.name] = idle + '\nworking 1';
+    setClock(20000); await e.service.sampleActivity(s);
+    assert.equal(e.service.sessionList()[0].progress_at, 1000);
+    await fs.appendFile(file, ' second');
+    setClock(30000); await e.service.sampleActivity(s);
+    assert.equal(e.service.sessionList()[0].progress_at, 30000);
+    await fs.unlink(file);
+    setClock(40000); await e.service.sampleActivity(s);
+    assert.equal('progress_at' in e.service.sessionList()[0], false);
+    await fs.writeFile(file, 'new');
+    await fs.utimes(file, 60, 60);
+    setClock(50000); await e.service.sampleActivity(s);
+    assert.equal(e.service.sessionList()[0].progress_at, 50000);
+    delete e.panes[s.name];
+    setClock(60000); await e.service.sampleActivity(s);
+    assert.equal('progress_at' in e.service.sessionList()[0], false);
+    e.panes[s.name] = idle;
+    setClock(70000); await e.service.sampleActivity(s);
+    assert.equal(e.service.sessionList()[0].progress_at, 60000);
   });
 });

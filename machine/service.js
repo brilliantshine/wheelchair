@@ -3688,6 +3688,7 @@ class MachineService {
       if (!result || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation || result.state.inputVersion !== result.version) return;
       let freshPane = null; try { freshPane = this.pane(current.name); } catch {}
       if (freshPane?.replace(/\d+/g, '#') !== pane?.replace(/\d+/g, '#')) { this.activity.input(current.name); return; }
+      if (result.reason === 'model_picker' && await this.dismissSafeOverlay(current)) return;
       if (!result.reason && isSessionEnrolled(current)) {
         await this.prepareOfflineHooksForSession(current.name);
         await leadInput.revisitPendingCandidates(this, current, { adapter });
@@ -7544,7 +7545,11 @@ class MachineService {
     const live = this.liveTmux();
     const others = [...(live || [])].filter(name => !name.startsWith('wc-login-') && !this.sessions[name]).map(name => ({ name, managed: false, running: true }));
     return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
-      && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(s.transport === 'native' ? this.nativeOwners.running(s) : live ? { running: live.has(s.name) } : {}) })), ...others];
+      && (!s.comparison_launch || s.comparison_launch === 'started')).map(s => {
+        const { project_tools, ...visible } = s;
+        return { ...publicSession(visible), codex_thread_id: s.codex_thread_id || null, managed: true,
+          ...(s.transport === 'native' ? this.nativeOwners.running(s) : { ...(this.activity?.evidence(s) || {}), ...(live ? { running: live.has(s.name) } : {}) }) };
+      }), ...others];
   }
   async observeSplitStatus(adapter, dir) {
     const before = JSON.stringify(this.signInGeneration.data);
