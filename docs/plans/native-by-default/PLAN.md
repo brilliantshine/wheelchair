@@ -699,7 +699,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | T4a | tricky. Notices, project follow and problem report without stuck-agent alerts | `viewer/app/assistant-notices.js`, `project-follow.js`, `problem-report.js`, tests | standard, effort xhigh (gpt-6.1-terra) | wc-a720a0dfee42-worker-13 | Spec 9 last line; case 6 | done |
 | T4 | Thread, Agents and popup pages; browser test | pages, `delivery-status.js`, `agents.js`, `app-needs.spec.js` | standard, effort xhigh (gpt-6.1-terra) | wc-a720a0dfee42-worker-27 | browser test | in_progress |
 | T5a | Protocol text for stuck agents (Spec 3.3) | `protocol/app/*`, `protocol/AGENTS.md`, `viewer/test/protocol-rules.test.js` | standard (gpt-6.1-terra) | wc-a720a0dfee42-worker-8 | protocol-rules test | done |
-| T5 | Guide, routers, API docs, `Source:` remap | `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard | | remap script | pending |
+| T5 | Guide, routers, API docs, `Source:` remap | `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard, effort xhigh (gpt-6.1-terra) | wc-a720a0dfee42-worker-29 | remap script | in_progress |
 
 ## Log
 
