@@ -1187,6 +1187,7 @@ test('retired cards and lead stalls are omitted from new and ongoing follow fact
     assert.equal(projectFollow.mayReportFact({ card_id: 'card' }, after), false, reason);
     assert.equal(projectFollow.mayReportFact({ reason }, after), false, reason);
   }
+  for (const blocker_type of ['failed_start', 'usage_limit']) assert.equal(projectFollow.mayReportFact({ blocker_type }, {}), false);
   for (const session of [
     { name: 'lead', role: 'lead', live: true, limited_until: '2099-01-01T00:00:00Z' },
     { name: 'lead', role: 'lead', live: false, status: 'failed' },
@@ -1213,7 +1214,13 @@ test('saved retired facts advance follow cursor and leave the next fact once', a
   const src = await seedThread(c, { cards });
   const leadId = await createProjectLead(c);
   const hub = await makeHubFromSetup(c); t.after(() => hub.close());
+  hub.followDelivery = { schedule() {} };
   await projectFollow.follow(hub, leadId, src.id);
+  assert.deepEqual(Object.values((await hub.thread(leadId))._project_follow_pending), []);
+  await hub.updateThread(src.id, doc => {
+    doc.cards.push(...reasons.map((reason, i) => ({ id: `live-${i}`, kind: 'needs', reason, title: 'Old alert' })));
+  });
+  await projectFollow.reconcileSource(hub, src.id);
   assert.deepEqual(Object.values((await hub.thread(leadId))._project_follow_pending), []);
   await hub.updateThread(src.id, doc => {
     doc._project_follow_journal = { seq: reasons.length + 1, compacted_before_seq: 0, episodes: {}, facts: [
@@ -1227,4 +1234,13 @@ test('saved retired facts advance follow cursor and leave the next fact once', a
   const dest = await hub.thread(leadId);
   assert.equal(dest._project_follows[src.id].observed_through_seq, reasons.length + 1);
   assert.deepEqual(Object.values(dest._project_follow_pending).map(f => f.fact_id), ['new']);
+  await hub.updateThread(leadId, doc => addReadyProjectLead(doc, 'wc-pl'));
+  const key = Object.keys(dest._project_follow_pending)[0];
+  const reserved = await projectFollow.reservePending(hub, leadId, [key], { attempt_id: 'attempt', session_name: 'wc-pl' });
+  assert.equal(reserved.reserved.length, 1);
+  await projectFollow.settleAttempt(hub, leadId, 'attempt', { outcome: 'delivered' });
+  await projectFollow.reconcileSource(hub, src.id);
+  const settled = await hub.thread(leadId);
+  assert.equal(Object.keys(settled._project_follow_pending).length, 0);
+  assert.deepEqual(settled._project_follows[src.id].recent_facts.map(f => f.fact_id), ['new']);
 });

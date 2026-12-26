@@ -854,7 +854,7 @@ test('notice boundaries exclude unopened stubs, coordinators and handoff imports
   await state.updateThread('member', t => { t.sessions[0].limited_until = '2026-01-04'; });
   await state.updateThread('member', t => { delete t.sessions[0].limited_until; });
   await state.updateThread('member', t => { t.sessions[0].limited_until = '2026-01-05'; });
-  assert.equal((await state.thread('member'))._assistant_notices.filter(n => n.text.includes('usage limit')).length, 2);
+  assert.equal((await state.thread('member'))._assistant_notices.filter(n => n.text.includes('usage limit')).length, 0);
 });
 
 test('assistant chat retains notices across hub restart while busy or stopped', async () => {
@@ -1387,6 +1387,11 @@ test('retired cards are silent and Restart lead remains a notice', () => {
 
 test('only an unqueued first lead start failure retains its notice', () => {
   const { derive } = require('../app/assistant-notices.js');
+  const queued = { name: 'lead', role: 'lead', status: 'starting', live: true, queue: [{ source: 'user' }] };
+  const beforeQueued = { id: 'queued', cards: [], sessions: [queued] };
+  const afterQueued = { ...beforeQueued, sessions: [{ ...queued, status: 'failed', live: false }] };
+  derive(beforeQueued, afterQueued, true, Date.now());
+  assert.deepEqual(afterQueued._assistant_notices, []);
   for (const unanswered of [false, true]) {
     const prior = { name: 'lead', role: 'lead', status: 'starting', live: true };
     const failed = { ...prior, status: 'failed', live: false, ...(unanswered ? { unanswered_start: {} } : {}) };
