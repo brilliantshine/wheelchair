@@ -301,9 +301,12 @@ function syncRestartCards(hub, thread, failure) {
 }
 
 function leadCardHeld(hub, thread, session, now) {
+  const waitingForLimit = session._stall.reason !== 'limit'
+    && !(session._stall.reason === 'startup' && session.init_gate?.state === 'recovering')
+    && Date.parse(session.limited_until) > now;
   return permissionOpen(thread, session) || require('./typing-transfers.js').active(hub, thread.id, session.name)
     || session.switching || require('./sessions.js').isCompacting(session) || session.status === 'waiting'
-    || (session._stall.reason !== 'limit' && Date.parse(session.limited_until) > now)
+    || waitingForLimit
     || leadRecoveryPending(hub, thread, session) || restartInProgress(hub, thread);
 }
 
@@ -441,11 +444,17 @@ async function retireOldCards(hub, thread) {
   }
   return changed;
 }
+function recoveringSetupLead(thread) {
+  const lead = cardLead(thread);
+  return lead?.live && lead.init_gate?.state === 'recovering' && !lead._stall ? lead : null;
+}
+
 function needsCheck(thread) {
   if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
   if (require('./helper-recovery.js').needsWork(thread)) return true;
   if ((thread.cards || []).some(c => openRestartCard(c)
       || (!c.answered && !c.retracted_at && !c.replaced && retiredReasons.has(c.reason)))) return true;
+  if (!thread.handed_off && recoveringSetupLead(thread)) return true;
   const leads = thread.sessions.filter(s => s?.role === 'lead');
   if (leads.length && !leads.some(s => s.live) && leads.some(s => s.live === false)) return true;
   return thread.sessions.some((s) => {
@@ -479,6 +488,13 @@ async function checkQuiet(hub) {
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
       let changed = await retireOldCards(hub, thread);
       changed = syncRestartCards(hub, thread) || changed; const targets = new Set();
+      const recovering = recoveringSetupLead(thread);
+      if (recovering) {
+        const gate = recovering.init_gate;
+        const error = gate.failure_detail || gate.failure;
+        await report(hub, thread, recovering, 'startup', { delivery: 'not_sent', ...(error ? { error } : {}) });
+        changed = true;
+      }
       if (!require('./handoff.js').frozen(hub, thread) && !thread._archive_input_hold) {
         changed = await require('./helper-recovery.js').reconcile(hub, thread) || changed;
       }
@@ -501,7 +517,7 @@ async function checkQuiet(hub) {
           const evidence = activity.evidence(hub, thread, s, hub.now?.() ?? Date.now());
           const clearable = !s._helper_stop_pending && (s.role === 'lead' || s._stall.step < 2);
           if (clearable && s._stall.reason === 'startup' && !s.needs_open
-              && !(s.role === 'lead' && s._stall.detail?.error)
+              && !(s.role === 'lead' && s._stall.detail?.error && s.init_gate?.state !== 'open')
               && !require('./succession.js').gateClosed(s)) {
             clear(thread, s, 'ready', hub);
             changed = true;
