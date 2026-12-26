@@ -58,6 +58,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D11 | An open editor that never appears in the list is closed normally and reopened once, then reported | The only remedy the live trial showed; the cause is unknown | defaulted |
 | D12 | Wheelchair blocks the Godot AI calls that quit without saving or do not name an editor | Collin's choice | user |
 | D13 | MAP.md's Not checked items are closed for this Spec: `unity_open` display and the remaining Unity branches are traced in section 8; the server entry has no env or `${}`, so per-CLI interpolation is not relied on; `cmd.exe` quoting is not used; its gdharness items no longer apply; locked files keep today's Unity handling; live Godot behavior is covered by the trial, the live check and C1-C5 | Closing check before review | defaulted |
+| D14 | A running editor's recorded engine beats fresh detection; merge gates use `usesEditor`; a replacement editor found during a quit wait blocks cleanup | Otherwise removing the tool, a hand-opened copy or a Godot restart could skip the save check | review-round-1 |
+| D15 | The wait before D11's reopen is ten minutes, as for Unity | A real game's first import takes minutes | review-round-1 |
+| D16 | The guard also refuses a game add-on's promoted `custom_` tools | They ignore `session_id` | review-round-1 |
 
 ## Spec
 
@@ -65,8 +68,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ### 1. Engine rules (`machine/lib/win-engines.js`, new)
 - `toolEngine(args)`: `unity` if args include `mcp-for-unity`; `godot` if they include both `godot-ai` and `attach`; else null. It replaces the literals at `win-tool-wrap.js:11`, `folder-tools.js:79`, `service.js:3106` and `win-prompt.js:8`.
-- `engineFor(worktree, session)`: Unity if root `ProjectSettings/ProjectVersion.txt` exists. Else Godot if `session.editor_tools` includes `godot` and a Godot project is found. Else null, returning today's "This checkout is not a Unity project." A repo that is both is Unity only.
-- `prepareLaunch` (`service.js:3163`) sets the persisted `session.editor_tools` from loaded entries: `.mcp.json` args by name, and an `engine` field on folder entries read from `projectExtraServers`. Connectors need no change for this.
+- `engineFor(worktree, session)`: Unity if root `ProjectSettings/ProjectVersion.txt` exists. Else Godot if `session.editor_tools` includes `godot` and a Godot project is found. Else null, returning today's "This checkout is not a Unity project." A repo that is both is Unity only. This chooses the engine for a new launch only. For status, close, reopening and every gate, a running editor record's own `engine` wins (none recorded = Unity), even if the tool was removed or a Unity marker appeared since. Opening one engine while the other's editor is still running on the copy is blocked: "<Engine> is still open on this copy; close it first."
+- `prepareLaunch` (`service.js:3163`) sets the persisted `session.editor_tools` from loaded entries: `.mcp.json` args by name, and an `engine` field that `serverEntry` puts on folder entries. Connectors drop unknown fields from `loaded`, so the service joins each loaded name back to `projectExtraServers` (in scope there, `service.js:3167`) and passes `engine` on to `promptLines`. Connectors need no change for this. It is recomputed on every launch, resume and account switch.
 - **Off unless added:** with no Godot tool loaded, no Godot scan, gate, prompt line or launch redirect runs. `win start -- Godot.exe` stays an ordinary tracked app.
 - `register()` (`win.js:77`) sets `state.godot_tool` when the session has the tool. `usesEditor(state)` = `unity_used || godot_used || godot_tool`, plus the existing record and ProjectVersion checks.
 
@@ -77,7 +80,7 @@ In `builtin-tools.js`:
 - match: `{kind:'stdio', args_include:['godot-ai','attach']}`
 - args: `['--from','godot-ai==4.6.3','godot-ai','attach','--disable-telemetry']`
 - link: https://github.com/hi-godot/godot-ai#readme
-- setup text: "Needs Godot 4.7 or newer, and uv. Install the Godot AI 4.6.3 add-on in your game, enable it, and turn off Telemetry in its settings. Skip its Configure step. Open the game once, then commit the add-on and the changes Godot made, and keep `.godot/` out of git. Each agent opens Godot on its own copy."
+- setup text: "Needs Godot 4.7 or newer, and uv. Install the Godot AI 4.6.3 add-on in your game, enable it, and turn off Telemetry in its settings. Skip its Configure step. Open the game once, then commit the add-on and the changes Godot made, and keep `.godot/` out of git. With Wheelchair in WSL, each agent opens Godot on its own copy; on Mac and Linux, you open each agent's checkout yourself."
 
 Prep:
 - Rename `unity-prep.js` to `uvx-prep.js`, exporting `createUvxPrep({detected, winEnv, fetchArgs, label})`. One `uvx.exe` lookup and 10-minute cache is shared; fetch state is per tool. `createUnityPrep` and the `/unity-prep` route keep their exact results.
@@ -90,7 +93,7 @@ Prep:
 - **Codex start limit:** the trial's first server start took 10.9 s and Codex's default limit is about 10 s†. For Godot entries only, add `startup_timeout_sec=60`†.
 - **Kimi/Pi:** no server tools, so no Godot features.
 - **Multi-repo:** on WSL, withhold the entry (`replaceEntries[name]=null`) with the existing "Windows tools are not supported on multi-repo threads yet" line. Today only marked HTTP entries are withheld (`service.js:3161`).
-- **Sandboxed Codex:** a `.mcp.json` entry loads, but `win editor` open and close are refused (`win.js:755`); the starter does both with `--for-worker`. A folder tool is skipped, as today.
+- **Sandboxed Codex:** a `.mcp.json` entry loads, but `win editor` open and close are refused (`win.js:755`); a worker's starter does both with `--for-worker`. If the starter is sandboxed too, the existing rule applies (`sub-lead.md:223`): it tells the lead, who asks the user to open or close that copy by hand. A sandboxed verifier has no such helper and reports COULD NOT TRY. A folder tool is skipped, as today.
 
 ### 4. Finding the project
 - Root `project.godot` wins. Otherwise use the only `project.godot` from `git ls-files -co --exclude-standard`, ignoring `addons/`. Several: blocked, "Several Godot projects found: <paths>. Wheelchair needs one, or one at the top of the repository."
@@ -114,7 +117,7 @@ Choosing:
 - Major.minor must equal the project's. C# requires .NET; otherwise prefer the standard build. Then stable over preview, highest patch, search order.
 - None: "Godot X was not found on this PC. Install it, or set its location under Projects → Settings → Tools."
 
-**Saved location:** `<stateDir>/godot.json` `{path, version, dotnet, saved_at}`, mode 0600, written atomically by `win-godot.js` only. It is used first when its major.minor matches the project. If the file is gone: blocked, naming the path. If the version differs: search instead, and if nothing matches say "The saved Godot is X, but this project uses Y, and Y was not found." This avoids silently upgrading a game.
+**Saved location:** `<stateDir>/godot.json` `{path, version, dotnet, saved_at}`, mode 0600, written atomically by `win-godot.js` only. At each launch the file's version and .NET are read again (the stored ones are only for display). It is used first when its major.minor matches the project and, for a C# project, it is a .NET build. If the file is gone: blocked, naming the path. If it does not fit: search instead, and if nothing matches say "The saved Godot is X, but this project uses Y, and Y was not found." (or "The saved Godot has no .NET support, which this C# project needs, and no .NET build was found.") This avoids silently upgrading a game.
 
 **API:** `POST /v1/project-tools/godot-location` (hub auth), added to the hub allowlist (`viewer/app/routes.js:209`).
 - Body `{path, action: 'read'|'save'|'clear', location?}`; `path` is the project.
@@ -132,20 +135,20 @@ Choosing:
 - State is `open` when there is a window and the title ends in ` - Godot Engine`†, else `starting`. A leading `(*)` sets `unsaved: true`. That is information only, never permission to close: it may not cover every unsaved file.
 
 ### 7. Open, reuse, status, close
-`win editor` options and result states are unchanged; Godot results add `program` and `unsaved`.
+`win editor` options and result states are unchanged; Godot results add `program`, `unsaved` and `project_windows`: the folder in the copy that holds `project.godot`, which is what the add-on reports as its project path. Status returns it even when no editor is open.
 - **Open:** the existing order (copy lock, sync, scan, record, launch; `win.js:218-275`). Args: `--editor --path <project dir in the copy>`. Env: `GODOT_AI_DISABLE_TELEMETRY=true`. Record: `engine:'godot'`, `projectPath` = copy root.
 - **Reuse:** any matching editor. One Wheelchair did not open is `owned:false` and never asked to quit.
-- **Restart:** if the recorded editor is gone and the only match has it as `parent` and started later, keep the record and ownership with the new PID. Godot restarts itself after some settings changes†. Godot only.
-- **Redirect:** `win start -- <Godot> --editor --path <copy>` goes to the managed editor, as Unity does (`win.js:783-787`); relative paths resolve against the copy. `win run` of the same returns "Use win editor for an interactive Godot editor." Headless and game runs stay ordinary.
+- **Restart:** if the recorded editor is gone and the only match has it as `parent` and started later, keep the record and ownership with the new PID. Godot restarts itself after some settings changes†. This also applies while waiting for a quit: when the old process is gone, `waitForExit` scans again before marking the record exited, so a replacement keeps the record and the caller sees Godot as still open. Godot only.
+- **Redirect:** `win start` of an interactive editor, as section 6 recognises one (`--editor`, `-e` or a `project.godot` argument, path equal to or inside the copy, relative paths resolved against the copy), does what `win editor` does; its own program and extra arguments are not used. Otherwise it would be an ordinary job, killed when the session stops. `win run` of the same returns "Use win editor for an interactive Godot editor." Headless and game runs stay ordinary.
 - **Close:** existing `quitEditor`: a normal window close, wait for exit, never force. Shared messages take the engine label; Unity's text must not change.
 
 ### 8. Merge, retirement, sweep, archive
 The existing gates run for Godot with the label swapped:
-- **Merge preparation and check** (`win.js:439`, `:467`): when `unity_used` or `godot_used`.
+- **Merge preparation and check** (`win.js:439`, `:467`): when `usesEditor`, so a copy the user opened by hand is covered too.
 - **Retirement** (`:535`) and the archive pre-sync skip (`:617`): when `usesEditor`. `godot_tool` counts because the user may have opened an agent's copy by hand.
 - **Quit gate:** each engine in use is checked. For Godot, once the editor is gone, a surviving game or batch process blocks.
-- **Sweep:** unchanged; it never closes editors and retries kept verifier and planning copies (`:668`).
-- **Code:** `retire()` returns its engine; `service.js:6018` and `archive-confirmed.js:516` use `godot_open` for Godot and keep `unity_open` otherwise. The thread page shows only the message (`thread.js:1478-1481`), so no UI change.
+- **Sweep:** unchanged. It retries kept verifier and planning copies (`:668`), and a retry does not ask again while a quit request is outstanding (`win-apps.js:425`), so a cancelled save prompt is not reopened.
+- **Code:** `retire()` returns its engine and stores it in `state.retire`; `archiveFailed` (`win.js:628`) passes it on; `service.js:6018` and `archive-confirmed.js:516` use `godot_open` for Godot and keep `unity_open` otherwise. The thread page shows only the message (`thread.js:1478-1481`), so no UI change.
 
 Text the user can see, inside today's "Windows copy <path>: … Cleanup finishes on its next retry.":
 - "Godot is still open. Finish or cancel the save prompt and close Godot by hand."
@@ -159,12 +162,12 @@ Text the user can see, inside today's "Windows copy <path>: … Cleanup finishes
 All bridge roles:
 1. "Godot: your project copy on Windows is `<copy>`." (or the `win info` form)
 2. "Check `win editor --status` first. If absent, run `win editor`. If starting, wait. Never open Godot another way."
-3. "Then call `session_manage` with op `list` and find the session whose `project_path` is your copy (ignore case and slash direction). Pass its `session_id` on every Godot call; calls without it are refused. List again after any reopen."
+3. "Then call `session_manage` with op `list` and find the session whose `project_path` is `project_windows` from `win editor --status` (ignore case and slash direction). Pass its `session_id` on every Godot call; calls without it are refused. List again after any reopen."
 4. "Wheelchair blocks `session_activate`, `client_manage`, Godot AI's own quit, calls without `session_id` and `godot://` resources other than `godot://sessions`. Close only with `win editor --close`; it lets Godot ask about unsaved work."
-5. "If the editor is open but not listed after 90 seconds, run `win editor --close`, wait for absent, then `win editor` once. If it is still not listed, <role action> with the status you saw."
+5. "A first open imports every asset and can take several minutes. If the editor is still not listed after ten minutes, run `win editor --close`, wait for absent, then `win editor` once. If the close is refused because the editor was opened outside Wheelchair, or it is still not listed ten minutes after reopening, <role action> with the status you saw."
 6. "Save your scenes before closing or finishing. Leave Godot open between tasks. Close it before a headless import or export."
 
-Role action: worker asks its starter and pauses; verifier returns COULD NOT TRY; lead and sub-lead report it and stop. Sandboxed Codex replaces "run `win editor`" and step 5 with asking the starter (worker), COULD NOT TRY (verifier) or reporting it. Researcher, which the bridge refuses (`win.js:749`): "Godot can't be opened from this session; don't use its tools." Mac and Linux: lines 3 and 4 with the checkout path and no `win` commands, plus "If your checkout isn't listed, ask the user to open it in Godot."
+Role action: worker asks its starter and pauses; verifier returns COULD NOT TRY; lead and sub-lead report it and stop. Sandboxed Codex replaces "run `win editor`" and step 5 with asking the starter (worker), COULD NOT TRY (verifier) or reporting it. Researcher, which the bridge refuses (`win.js:749`): "Godot can't be opened from this session; don't use its tools." Mac and Linux: lines 3 and 4 with the path of the checkout folder that holds `project.godot` and no `win` commands, plus "If your checkout isn't listed, ask the user to open it in Godot."
 
 ### 9a. Guard (`machine/lib/godot-guard.js`, new)
 A small stdio go-between, so an agent that forgets a rule in section 9 is stopped rather than trusted. Run as `node godot-guard.js -- <command> <args…>`.
@@ -179,10 +182,11 @@ A small stdio go-between, so an agent that forgets a rule in section 9 is stoppe
 2. `tools/call` for `editor_manage` with `op` `quit`: always.
 3. `tools/call` for `batch_execute` when any item's `command` is `quit_editor`. `commands` may be a list or a JSON string of one; if it is neither, refuse.
 4. `tools/call` for anything else except `session_manage`, including tools it does not know, without a non-empty string `arguments.session_id`. This applies to `editor_manage` and `batch_execute` too.
-5. `resources/read` for any URI except `godot://sessions`: resources cannot name an editor, so they read the active one.
-6. A JSON-RPC array: an error for each request in it.
+5. `tools/call` for any name starting `custom_` except `custom_manage`: always, even with a `session_id`. Those are a game add-on's own tools and run in whichever editor is active (GAI `promoted_tools.py:62`). The message says to use `custom_manage` with op `invoke` and a `session_id`.
+6. `resources/read` for any URI except `godot://sessions`: resources cannot name an editor, so they read the active one.
+7. A JSON-RPC array: an error for each request in it.
 
-A refused `tools/call` is answered with a normal tool result, `isError: true`, and one sentence saying what to do instead: "Close Godot with `wc.js win editor --close`; this command would drop unsaved work." / "Pass the session_id of your own copy; find it with session_manage op list." Outside WSL the first says "Ask the user to close Godot." A refused resource gets a JSON-RPC error naming the tool to use. Refused messages never reach the server.
+A refused `tools/call` is answered with a normal tool result, `isError: true`, and one sentence saying what to do instead: "Close Godot with `wc.js win editor --close` (if that is refused, ask your starter); this command would drop unsaved work." / "Pass your own copy's session_id. Run `wc.js win editor --status`; if it is absent, run `wc.js win editor`; then find the session whose project_path is its project_windows with session_manage op list." The second carries the whole procedure because an agent resumed after the tool was added keeps its old role prompt, as with Unity (`service.js:3230`). Outside WSL they say "Ask the user to close Godot." and leave out the `win` steps. A refused resource gets a JSON-RPC error naming the tool to use. Refused messages never reach the server.
 
 **Everything else** passes unchanged in both directions, including server output and unknown methods. An unparseable line is dropped and logged to stderr. The guard removes `WHEELCHAIR_SESSION_TOKEN` from the child's environment, ends the child when its own input closes or it is signalled (the stop sequence in `win-tool-proxy.js:stopTool`), and exits with the child's code. If the child cannot start it says so on stderr and exits non-zero.
 
@@ -230,7 +234,17 @@ npm --prefix viewer test -- test/app-project-tools.test.js test/protocol-rules.t
 npm --prefix viewer run test:browser -- app-project-tools.spec.js
 node test-support/pick-tests.js --base <merge-base>
 ```
-- `win-godot.test.js` is the new module's own file: argument parsing (quoted, relative, inside the copy, other project), game/manager/console/batch, titles, version matching, several/none found, saved location. `godot-guard.test.js` runs the guard against a fake stdio server that records what reaches it: each refusal, a string `commands`, an unknown tool, pass-through of a valid call and its reply, child exit code and shutdown. Everything else extends existing files, including one service test per connector that a Godot entry launches guarded, is not `wrapped`, and leaves the Unity entry as it was.
+- `win-godot.test.js` is the new module's own file: argument parsing (quoted, relative, inside the copy, other project), game/manager/console/batch, titles, version matching, several/none found, saved location. `godot-guard.test.js` runs the guard against a fake stdio server that records what reaches it: each refusal (including `custom_<name>` with a `session_id`), a string `commands`, an unknown tool, pass-through of a valid call and its reply, child exit code and shutdown. Everything else extends existing files, including one service test per connector that a Godot entry launches guarded, is not `wrapped`, and leaves the Unity entry as it was.
+- Handoffs, each fed by the real producer:
+  - Folder tool only, through each connector: `editor_tools` holds `godot`, the prompt has the Godot lines and `win editor` opens Godot.
+  - `beforeLaunch` with guarded Godot alone, and beside a proxied Windows server: the copy is prepared both times and only the proxy waits for the ready file. Multi-repo leaves Godot out. Codex gets the start limit for project and folder entries.
+  - Nested game: `project_windows` in status is the nested folder; `win start` with `-e` or a `project.godot` path there becomes the managed editor and survives a session stop.
+  - Tool removed, or a Unity marker added, while Godot runs: status, close and retirement still act on Godot.
+  - A hand-opened editor, with no `win editor` call: merge preparation and the merge itself are blocked.
+  - A replacement process appearing during the quit wait: cleanup stays blocked and ownership is kept.
+  - A cancelled save prompt followed by a sweep: no second quit request.
+  - A kept Godot copy through real archive attention gives `godot_open`; an old record gives `unity_open`.
+  - Location: add the prepared entry, save a path through the allowlisted route, open with it, clear it, and automatic search is used again. Saved standard build with a C# game, and a saved file upgraded in place, both fall back to search.
 - The fake `powershell.exe` gains `godotscan` and `godotfind`; its Unity cases stay unedited.
 - Must be proven: Unity prompts, reasons and scripts unchanged; an old `apps.json` record without `engine` works as Unity; a Godot repo without the tool triggers no scan.
 
@@ -253,6 +267,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | An agent deliberately passes another copy's `session_id` | Needs a wrong choice, not a forgotten step; Unity has the same limit | planning |
+| A session already running with a hand-added Godot AI entry when wheelchair is updated stays unguarded, and its copy has no Godot marker, until its next launch | Rare path: needs a hand-added entry from before this feature and an update mid-session; the next launch fixes it | review-round-1 |
 
 ## Check Once Built
 
@@ -279,9 +294,9 @@ a round's reports for a reopened plan.
 
 ### Round 1 — 2026-12-25
 
-**Lanes:** <family / model>; <family / model>; cross-family: <yes|no>.
+**Lanes:** intent: claude / opus; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
-**Input:** `cca87ee6ed7fa3ce959a02542096f6304da49e3c`. **State:** reserved.
+**Input:** `cca87ee6ed7fa3ce959a02542096f6304da49e3c`. **Outcome:** unclean.
 <!-- Replace **State:** reserved with **Outcome:** clean | unclean on triage, or **State:** abandoned if discarded. -->
 
 Written for every round, including one where the table below stays empty. The table gets a row
@@ -294,6 +309,25 @@ round where knowing it matters most.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | blocking | Sandboxed starter or verifier cannot use `--close` | downgraded (minor) | `sub-lead.md:223` already covers a starter without permission; sections 3 and 9a now say it |
+| mechanics | blocking | Folder tool's engine is lost before it is saved | downgraded (minor) | `projectExtraServers` is in scope at `service.js:3167`; section 1 now states the join, with a test |
+| mechanics | major | Resumed agents keep old instructions | downgraded (minor) | Same as Unity today; the guard refuses and its message now carries the procedure |
+| mechanics | major | `godot_used` undefined for a hand-opened copy at merge | upheld | Merge gates use `usesEditor` |
+| mechanics | major | Engine choice changes while an editor runs | upheld | Recorded engine wins; conflicting open blocked |
+| mechanics | major | Ownership lost when Godot restarts during close | upheld | Rescan before marking exited |
+| mechanics | major | Redirect misses nested and `-e` forms | upheld | Uses section 6 matching |
+| mechanics | major | Nested game cannot match the copy root | upheld | `project_windows` |
+| mechanics | major | Saved build trusted without .NET or fresh version check | upheld | Read again at each launch |
+| mechanics | major | Sessions running across the upgrade | accepted-risk | Rare path; see Accepted Risks |
+| mechanics | minor | COULD NOT TRY spelling | declined | The plan, `win-prompt.js:13` and `verifier.md:192` use the same words |
+| mechanics | minor | Sweep may ask to quit again | upheld | Wording fixed; `win-apps.js:425` already returns `outstanding` |
+| mechanics | minor | Archive loses the engine | upheld | `archiveFailed` carries it |
+| mechanics | minor | Mixed ready-file handoff untested | upheld | Test added |
+| mechanics | minor | Location route has no end-to-end test | upheld | Test added |
+| intent | major | `custom_` tools ignore `session_id` | upheld | Refused (confirmed in `promoted_tools.py:62`) |
+| intent | major | 90 seconds is too short for a first import | upheld | Ten minutes |
+| intent | minor | No branch when close is refused | upheld | Added to line 5 |
+| intent | minor | Setup text wrong on Mac and Linux | upheld | Reworded |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
