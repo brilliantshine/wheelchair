@@ -377,13 +377,16 @@ test('machine and hub never re-paste an empty box with unreadable evidence', asy
   const payload = await f.api.prepareSubmit(f.thread, f.target);
   await f.api.settle(f.thread, f.target, await machine.submit(payload));
   assert.equal(screen.text, '');
-  for (let i = 0; i < 24; i++) {
-    clock += 600_000; f.advance(600_000);
+  for (let i = 0; i < 720; i++) {
+    clock += 10_000; f.advance(10_000);
     await machine.sample('instance');
     const result = await machine.status({ session_instance: 'instance', chain_id: chain.chain_id, attempt_id: chain.current, scan: true });
     await f.api.settle(f.thread, f.target, result, { status: true });
-    assert.equal(await f.api.bind(f.thread, f.target, 1), null);
+    const retry = await f.api.bind(f.thread, f.target, 1);
+    assert.equal(retry?.payload.allow.paste ?? false, false);
+    if (retry) await f.api.settle(f.thread, f.target, await machine.submit(await f.api.prepareSubmit(f.thread, f.target)));
   }
+  assert.ok(Object.keys(chain.attempts).length > 1, 'retries really reached the machine');
   assert.equal(pastes, 1); assert.equal(enters, 1); assert.equal(chain.settled, false);
 });
 
