@@ -322,7 +322,7 @@ test('an active typing transfer holds retries until it ends', async t => {
 
 // The pane and tmux boundary are scripted; the service, connector evidence and hub
 // delivery state are the same implementations used by the running application.
-async function joinedTerminal(t) {
+async function joinedTerminal(t, { ignoreEnter = false } = {}) {
   const fs = require('node:fs/promises');
   const path = require('node:path');
   const { MachineService } = require('../../machine/service');
@@ -346,6 +346,7 @@ async function joinedTerminal(t) {
     if (args[0] === 'load-buffer') draft = opts.input;
     if (args[0] === 'paste-buffer') pane = `› ${draft}\n${busy ? '• Working (2s • esc to interrupt)\n' : ''}`;
     if (args[0] === 'send-keys' && args.includes('Enter')) {
+      if (ignoreEnter) return { ok: true, status: 0, stdout: '', stderr: '' };
       pane = '› Ask Codex to do anything\n';
       const rows = [{ type: 'task_started', turn_id: 'one' }, { type: 'user_message', message: draft },
         { type: 'task_complete', turn_id: 'one' }];
@@ -362,7 +363,8 @@ async function joinedTerminal(t) {
   };
   return { ...f, service, calls, events, setReady() { busy = false; pane = `› ${draft}\n`; },
     advanceMachine(ms) { now += ms; },
-    async drain() { while (events.length) await f.hub.event(events.shift(), 'hub'); } };
+    async drain() { while (events.length) await f.hub.event(events.shift(), 'hub'); },
+    now: () => now };
 }
 
 test('joined post-paste busy screen retains custody until one Enter starts the message', async t => {
