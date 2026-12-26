@@ -727,7 +727,7 @@ test('native activity keeps preventing false busy stalls on a worker running a f
 });
 
 
-test('priority insertion clears the stall when the queue head changes', async t => {
+test('priority insertion keeps the stall and its original clock', async t => {
   const hub = new Hub({ stateDir: await makeTemp('queue-head-change-') });
   await hub.init(); t.after(() => hub.close());
   const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
@@ -735,8 +735,10 @@ test('priority insertion clears the stall when the queue head changes', async t 
   thread.sessions = [target]; thread.queues = { [target.name]: target.queue };
   await sessions.enqueue(hub, thread, target.name, 'old head', 'app', false, { deliver: false });
   target._stall = { id: 'open', reason: 'queue', since: new Date(Date.now() - 600_000).toISOString(), step: 1 };
+  const since = target._stall.since;
   await sessions.enqueue(hub, thread, target.name, 'new head', 'app', true, { deliver: false });
   const saved = await hub.thread(thread.id);
   assert.equal(saved.sessions[0].queue[0].text, 'new head');
-  assert.equal(saved.sessions[0]._stall, undefined);
+  assert.equal(saved.sessions[0]._stall.id, 'open');
+  assert.equal(saved.sessions[0]._stall.since, since);
 });

@@ -1611,7 +1611,6 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
-  const oldHead = target.queue[0];
   thread.queues ||= {};
   if (source !== REFUSAL_RECOVERY_SOURCE && source !== EMPTY_TURN_RECOVERY_SOURCE && source !== followThrough.SOURCE && quietTag !== 'agent') {
     dropUnpinnedRefusalFollowUps(thread, target);
@@ -1654,7 +1653,6 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
     else target.queue.push(message);
   } else target.queue.push(message);
   thread.queues[name] = target.queue;
-  if (oldHead && target.queue[0] !== oldHead) quiet.clear(thread, target, 'queue', hub);
   helperRecovery.capture(thread, target);
   if (restartContext) restoreUnresolvedEntriesToOriginals(hub, thread, target);
   if (save) await hub.save(thread);
@@ -2300,7 +2298,6 @@ function nativeCorrection(hub, thread, target) {
 // session can use the hub's exact turn hold as admission evidence.
 async function steerNative(hub, thread, target, entry, split) {
   const turn = target.active_completion_hold.turn_id;
-  if (target.queue[0] !== entry) quiet.clear(thread, target, 'queue', hub);
   target.queue.unshift(...target.queue.splice(target.queue.indexOf(entry), 1));
   (thread.queues ||= {})[target.name] = target.queue;
   return deliverEnrolled(hub, thread, target, entry, { midTurn: true, split, admissionStatus: {
@@ -2448,10 +2445,8 @@ async function deliverInitialization(hub, thread, target) {
 
 async function filterDeliveryHead(hub, thread, target, midTurn = false) {
   if (target.queue?.some((entry) => entry.follow?.carried)) {
-    const oldHead = target.queue[0];
     target.queue = followThrough.firstLast(thread, target.queue);
     (thread.queues ||= {})[target.name] = target.queue;
-    if (oldHead && target.queue[0] !== oldHead && quiet.clear(thread, target, 'queue', hub)) await hub.save(thread);
   }
   let dropped = false;
   while (target.queue?.length) {
@@ -3450,7 +3445,6 @@ async function prioritize(hub, thread, at) {
   if (!lead.ready || blockedForSendNow) throw appError(409, 'the lead cannot take a message right now');
   if (splitState(hub).inflight.has(thread.id)) return false;
   const targetEntry = lead.queue[index];
-  const oldHead = lead.queue[0];
   targetEntry.send_now_priority = true;
   targetEntry.send_now_at ||= new Date().toISOString();
   if (!targetEntry._send_now_boundary && lead.active_completion_hold?.turn_id) {
@@ -3464,7 +3458,6 @@ async function prioritize(hub, thread, at) {
   } else lead.queue.unshift(...lead.queue.splice(index, 1));
   thread.queues ||= {};
   thread.queues[lead.name] = lead.queue;
-  if (lead.queue[0] !== oldHead) quiet.clear(thread, lead, 'queue', hub);
   await hub.save(thread);
   return {
     machine: thread.machine, name: lead.name, session_instance: lead.session_instance,
