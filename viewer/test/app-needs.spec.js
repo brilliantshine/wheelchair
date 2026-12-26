@@ -8,7 +8,7 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 test.describe('needs cards', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   let ctx;
-  test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+  test.beforeAll(async () => { ctx = await startWorld({ allowReset: true, env: { WHEELCHAIR_QUEUE_RETRY_MS: '50' } }); });
   test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
   test.afterAll(async () => { await ctx?.close(); });
 
@@ -72,6 +72,25 @@ test.describe('needs cards', () => {
     await quiet.getByRole('button', { name: 'Dismiss' }).click();
     await expect(quiet).toHaveClass(/is-answered/);
     await expect(quiet.locator('.answered-tag')).toContainText('Dismissed');
+  });
+
+  test('an ended lead restart card can be dismissed', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.patch(made.id, thread => {
+      const lead = thread.sessions[0];
+      Object.assign(lead, { live: false, ready: false, status: 'ended', turn_ended: true,
+        _stall: { id: 'ended-stall', reason: 'ended', since: new Date().toISOString(), step: 1 } });
+      thread.active_lead = lead.name;
+      thread.sent = [{ id: 'earlier-message', session: lead.name, source: 'user', text: 'Continue', at: new Date().toISOString() }];
+    });
+    // Rebuild the hub's work index after writing the isolated fixture.
+    await ctx.server.reset({ stateDir: ctx.state });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const card = page.locator('.card-needs', { hasText: 'Restart lead' });
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(card).toHaveClass(/is-answered/);
+    await expect(card.locator('.answered-tag')).toContainText('Dismissed');
   });
 
   test('gated needs cards offer Stop and restart without terminal access', async ({ page }) => {
