@@ -74,7 +74,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 **What moves.** Only this thread's own changes, replayed on the new branch as one combined commit. Other work on the old branch does not come along. The originals are kept in a local backup.
 
-**Conflicts.** The lead fixes them and carries on, or aborts. Aborting puts the old branch and base back and keeps anything new in the backup. Files that only the old branch ignored, such as a `.env`, stay in the checkout through the switch and later new rounds, are not backed up, and are committed or published only if one is committed by name, which is meant only for a file you want to share. Once GitHub has the moved branch, the switch can only be finished.
+**Conflicts.** The lead fixes them and carries on, or aborts. Aborting puts the old branch and base back and keeps anything new in the backup. Files that only the old branch ignored, such as a `.env`, stay in the checkout through the switch and later new rounds, are not backed up, and are committed or published only if one is committed by name in the thread's own checkout (a worker doing so in its own copy does not count), which is meant only for a file you want to share. Once GitHub has the moved branch, the switch can only be finished.
 
 **What is checked again.** Earlier test runs, verification, screen comparisons and done cards count as history. The lead rechecks the plan or verifies again, depending on how far the thread got; on **Full**, a fresh verifier and full run come before the move is pushed. An open pull request is pointed at the new branch when the switch finishes, and the lead tells you what moved, any conflicts and what was checked.
 
@@ -86,7 +86,7 @@ Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:403-444`, `m
 
 ### Can a new round start from another branch?
 
-A new round keeps the thread's branch unless you ask for another. When you do, the lead puts it in the question you approve, so you can see it. It applies to that round and the later ones, including a saved next round. If the branch is gone, the round does not start and the lead asks whether to create it again or pick another. Work merged in earlier rounds does not come along to a different branch. Files that only the old branch ignored, such as a `.env`, stay in the checkout, and are committed or published only if one is committed by name, which is meant only for a file you want to share. The same holds when a round moves because the project's default branch changed.
+A new round keeps the thread's branch unless you ask for another. When you do, the lead puts it in the question you approve, so you can see it. It applies to that round and the later ones, including a saved next round. If the branch is gone, the round does not start and the lead asks whether to create it again or pick another. Work merged in earlier rounds does not come along to a different branch. Files that only the old branch ignored, such as a `.env`, stay in the checkout, and are committed or published only if one is committed by name in the thread's own checkout (a worker doing so in its own copy does not count), which is meant only for a file you want to share. The same holds when a round moves because the project's default branch changed.
 
 Source: `protocol/app/lead.md:105-107`, `protocol/app/cards-lead.md:81`, `machine/lib/thread-round.js:118-140`, `viewer/app/round-start.js:122-126`, `protocol/app/lead.md:127`
 

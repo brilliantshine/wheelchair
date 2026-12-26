@@ -1027,10 +1027,73 @@ test('after a finished switch, git push refuses such commits from every session 
   assert.equal(run(f.bare, 'for-each-ref', 'refs/heads/other', `refs/heads/${BRANCH}`), '');
   assert.deepEqual(inHistory(f.bare), []);
   await pushesByGit(f);
-  // Named by the worker, it is the member's choice.
-  write(worktree, { 'conf/local.log': 'log\n' });
-  await f.m.git(worker, { operation: 'commit', paths: ['conf/local.log'], message: 'Edit' });
+  // Named by the worker, it stays refused; named in the checkout that moved, it goes through.
+  write(worktree, { 'conf/local.log': 'worker\n' });
+  const named = await f.m.git(worker, { operation: 'commit', paths: ['conf/local.log'], message: 'Edit' });
+  assert.equal(named.ok, true, named.stderr);
+  assert.equal(records(f).primary.named, undefined);
+  await refuses(['origin', 'side:other']);
+  // Checking the thread's branch out again took the file off its disk.
+  write(f.worktree, { 'conf/local.log': 'log\n' });
+  assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
   await pushesByGit(f, ['origin', 'side:other']);
+});
+
+// A worker of the thread commits `name` by name in a checkout of its own, with contents of its own.
+async function workerCommits(f, name) {
+  const worktree = path.join(path.dirname(f.repo), 'worker'), branch = `wc-${ID}-w1`;
+  run(f.repo, 'worktree', 'add', '-q', '-b', branch, worktree, f.head());
+  write(worktree, { [name]: 'worker\n' });
+  const worker = { name: `wc-${ID}-worker`, role: 'worker', thread_id: ID, worktree };
+  const result = await f.m.git(worker, { operation: 'commit', paths: [name], message: 'Worker edit' });
+  assert.equal(result.ok, true, result.stderr);
+  assert.equal(run(worktree, 'show', `HEAD:${name}`), 'worker');
+  return branch;
+}
+
+for (const [state, when] of [['pending', 'while a switch is pending'], ['finished', 'after a finished switch'], ['round', 'after a round on another base']]) {
+  test(`a worker's commit of a listed file by name gives the thread's own file no permission, ${when}`, async () => {
+    const f = fixture(); ignoring(f);
+    commit(f.worktree, { 'conf/app.txt': 'app\n' }, 'add conf');
+    write(f.worktree, IGNORED);
+    if (state === 'round') await newRound(f, { bases: { primary: 'main' } });
+    else assert.equal((await f.call('start')).outcome, 'moved');
+    if (state === 'finished') await f.call('clear');
+    await workerCommits(f, '.env');
+    write(f.worktree, { 'conf/app.txt': 'edited\n' });
+    await leavesOutEnv(f, ['conf/app.txt']);
+    const branch = state === 'round' ? NEXT : BRANCH;
+    if (state === 'pending') {
+      assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
+      assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
+    } else await pushesByGit(f, ['origin', branch]);
+    assert.equal(f.remote(branch), f.head());
+    assert.deepEqual(inHistory(f.bare), []);
+    onDisk(f);
+  });
+}
+
+test("a worker's listed file merged into the thread's branch is refused until the thread's own checkout names it", async () => {
+  const f = await movedWithIgnored();
+  await f.call('clear');
+  run(f.worktree, 'commit', '-q', '-am', 'edit');
+  // Listed by its ignored folder, and not on the thread's disk.
+  const branch = await workerCommits(f, 'out/shared.txt');
+  assert.equal(fs.existsSync(path.join(f.worktree, 'out/shared.txt')), false);
+  const added = run(f.repo, 'log', '-1', '--format=%h', branch);
+  const merged = await f.m.git(f.lead, { operation: 'merge', args: ['--no-ff', '--no-edit', branch] });
+  assert.equal(merged.ok, true, merged.stderr);
+  const refused = await gitPush(f);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.stderr, `${refusalOf(`out/shared.txt (commit ${added})`, 'was', ASK)}.\n`);
+  assert.equal(f.remote(BRANCH), '');
+  const named = await commitPaths(f, ['out/shared.txt']);
+  assert.equal(named.ok, false, 'the merge already committed it');
+  assert.match(named.stdout, /nothing|no changes/);
+  await pushesByGit(f);
+  assert.equal(f.remote(BRANCH), f.head());
+  assert.deepEqual(inHistory(f.bare), []);
+  onDisk(f);
 });
 
 test('both handoff pushes refuse such a commit and push nothing', async () => {

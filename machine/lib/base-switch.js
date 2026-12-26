@@ -142,16 +142,18 @@ function savingGit(service, id, key, cwd, { command }) {
 }
 
 // Stages the paths a session of member `key` names in the checkout `cwd`, answering as `command`
-// does, with `note` naming what was left out. Naming a file is a deliberate choice: the caller runs
-// `record`, when there is one, once its commit is done, and the name is remembered if the tip then
-// holds the file. A folder or pattern leaves out what a switch of that checkout keeps out, also when
-// staged already. `command` is the synchronous runner, so no other request comes between this and the commit.
+// does, with `note` naming what was left out. Only the checkout that moved holds the files ignored
+// before it did, so only a command there leaves any out or gives one its permission by naming it: the
+// caller runs `record`, when there is one, once its commit is done, and the name is remembered if the
+// tip then holds the file. A folder or pattern leaves out what a switch of that checkout keeps out,
+// also when staged already. `command` is the synchronous runner, so no other request comes between
+// this and the commit.
 async function stage(service, id, { key, cwd }, paths, { command }) {
   const journal = THREAD.test(id) ? read(service, id) : null;
   const rec = journal?.members[key];
   const list = inForce(rec);
   const add = items => ['add', '--', ...items];
-  if (!list.length) return command('git', add(paths), { cwd });
+  if (!list.length || path.resolve(rec.worktree) !== path.resolve(cwd)) return command('git', add(paths), { cwd });
   const files = paths.filter(name => isFile(cwd, String(name)));
   const chosen = files.map(name => path.relative(cwd, path.resolve(cwd, String(name))).split(path.sep).join('/'))
     .filter(name => listed(list, name));
@@ -168,11 +170,9 @@ async function stage(service, id, { key, cwd }, paths, { command }) {
   return { ...staged, record };
 }
 
-// `stage` for a checkout with a saved list: `files` are the paths that name one.
+// `stage` for the checkout that moved: `files` are the paths that name one.
 async function stageListed(service, id, rec, cwd, paths, files, list, command) {
   const add = items => ['add', '--', ...items];
-  // Only the checkout that moved holds the files ignored before it did.
-  if (path.resolve(rec.worktree) !== cwd) return command('git', add(paths), { cwd });
   const others = paths.filter(name => !files.includes(name));
   let skipped = [];
   if (others.length) {
