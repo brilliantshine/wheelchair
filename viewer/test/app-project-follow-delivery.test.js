@@ -300,6 +300,55 @@ test('write-driven follow delivery pauses once and wakes an idle lead when the m
   assert.equal(followDelivery.status(hub, latest), null);
 });
 
+test('a real Restart lead card reaches the project lead for an ordinary stall and for a usage limit', async (t) => {
+  const quiet = require('../app/quiet.js');
+  for (const reason of ['turn_failed', 'limit']) await t.test(reason, async (st) => {
+    const { hub } = await setupHub(st, { automaticFollowWrites: true });
+    const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });
+    const submissions = [];
+    hub.call = async (_machine, route, _method, body) => {
+      if (route === '/v1/status') return { follow_update_protocol: 1 };
+      if (route.endsWith('/submit')) {
+        submissions.push(body.text);
+        return { id: body.id, session_instance: 'inst-1', pane_generation: 7, account: 'acct-1',
+          follow_update: { state: 'consumed', turn_ended: true } };
+      }
+      return {};
+    };
+    await hub.withThread('src-1', async () => {
+      const source = await hub.thread('src-1');
+      source.cards = [];
+      source.stub = true;
+      source.sessions = [{ name: 'wc-src-1-lead', role: 'lead', cli: 'codex', provider: 'gpt', live: true, ready: true,
+        status: 'ready', turn_ended: true, created_at: new Date().toISOString(), queue: [{ id: 'waiting', source: 'user', text: 'Private text' }] }];
+      source.queues = { 'wc-src-1-lead': source.sessions[0].queue };
+      await hub.save(source);
+    });
+    await projectFollow.follow(hub, thread.id, 'src-1');
+    await followDelivery.whenIdle(hub);
+    assert.deepEqual(submissions, []);
+    await hub.withThread('src-1', async () => {
+      const source = await hub.thread('src-1');
+      await quiet.report(hub, source, source.sessions[0], reason);
+      await hub.save(source);
+    });
+    await quiet.checkQuiet(hub);
+    const card = (await hub.thread('src-1')).cards.find(item => item.reason === 'lead_restart');
+    assert.match(card.body, reason === 'limit' ? /usage limit/ : /stopped responding/);
+    const deadline = Date.now() + 3000;
+    while (!submissions.length && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(submissions.length, 1);
+    assert.match(submissions[0], /Restart lead/);
+    assert.doesNotMatch(submissions[0], /Private text/);
+    let latest = await hub.thread(thread.id);
+    while (!latest._project_follows['src-1'].recent_facts.length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      latest = await hub.thread(thread.id);
+    }
+    assert.equal(latest._project_follows['src-1'].recent_facts[0].card_id, card.id);
+  });
+});
+
 test('ordinary project lead activity does not take a follow delivery lock', async (t) => {
   const { hub } = await setupHub(t);
   const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });

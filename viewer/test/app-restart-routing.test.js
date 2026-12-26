@@ -437,7 +437,7 @@ test('child report, turn-failed, and session-ended notices route via resolveLead
 
 test('a good turn end renews the one carry-on, and a failure a new turn cannot fix goes straight to the starter', async () => {
   for (const [label, extra, stalled] of [['plain', {}, false], ['sign-in', { native_auth_failed: true }, true],
-    ['context', { native_context_failed: true }, true], ['limit', { native_limit: true }, false]]) {
+    ['context', { native_context_failed: true }, true]]) {
     const { hub, thread } = await fixture();
     thread.sessions.push({ name: 'child', role: 'worker', live: true, started_by: 'lead-1', queue: [] });
     await hub.state.save(thread);

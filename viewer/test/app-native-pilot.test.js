@@ -774,10 +774,12 @@ async function usageHoldFixture(t, { role = 'lead', room = false, evidence = tru
     await hub.state.init();
     hub.initialized = true;
     hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.client.prepareCall = async (...call) => () => hub.call(...call);
     hub.call = async (_machine, route, method, body) => {
       machine.calls.push([method, route, body]);
       if (route === '/v1/status' && machine.inventoryUnavailable) throw Error('inventory unavailable');
       if (route === '/v1/status') return { version: hub.codeVersion, codex: { installed: true }, claude: { installed: true },
+        live_restart: 1, native_restart_protocol: 1, native_restart_sessions: [{ name: target.name, instance: target.session_instance }],
         accounts: [
           { id: account, cli: 'codex', logged_in: true },
           { id: 'gpt-other', cli: 'codex', logged_in: machine.room },
@@ -786,8 +788,15 @@ async function usageHoldFixture(t, { role = 'lead', room = false, evidence = tru
       if (route === '/v1/preflight') return { ok: true };
       if (route === '/v1/sessions' && method === 'GET') return [{ ...row }, { name: starter.name, running: true }];
       if (route === '/v1/sessions' && method === 'POST') {
-        return { name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready' };
+        return machine.started = { name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready', restart_attempt: body.restart_attempt,
+          cli: body.cli, account: body.account?.id, model: body.model, worktree: body.worktree, transport: 'native',
+          native_runtime: { version: 1 }, session_instance: 'replacement', pane_generation: 1 };
       }
+      if (route === '/v1/sessions/' + target.name + '/restart' && body.action === 'stop') {
+        row.running = false;
+        return { state: 'stopped' };
+      }
+      if (route === `/v1/sessions/${machine.started?.name}/restart` && body.action === 'inspect') return { state: 'running', session: machine.started };
       if (route === '/v1/sessions/' + target.name && method === 'DELETE') {
         row.running = false;
         return { ok: true };
@@ -820,7 +829,8 @@ async function usageHoldFixture(t, { role = 'lead', room = false, evidence = tru
 }
 
 test('no native room keeps the watchdog silent and delivers the continuation and queued messages once after reset', async t => {
-  const f = await usageHoldFixture(t, { waiting: ['First waiting message.', 'Second waiting message.'] });
+ for (const role of ['lead', 'worker']) await t.test(role, async t => {
+  const f = await usageHoldFixture(t, { role, waiting: ['First waiting message.', 'Second waiting message.'] });
   await f.hit();
   f.clock(55 * 60_000);
   await f.pass();
@@ -856,13 +866,15 @@ test('no native room keeps the watchdog silent and delivers the continuation and
   await f.pass();
   assert.deepEqual((await f.current()).queue, []);
   assert.equal(f.machine.received.length, 3);
+  if (role !== 'lead') assert.deepEqual((await f.read()).sessions[0].queue, []);
+ });
 });
 
 test('a lead reports a native limit once when another pinned account has room, including later availability', async t => {
   const { preparePlacement } = require('../app/sessions');
   const usage = require('../app/usage');
   for (const room of [true, false]) await t.test(room ? 'first pass' : 'later pass for a session without a placement request', async t => {
-    const f = await usageHoldFixture(t, { room, ...(room ? { request: { cli: 'codex' } } : {}) });
+    const f = await usageHoldFixture(t, { room, waiting: ['Keep this message.'], ...(room ? { request: { cli: 'codex' } } : {}) });
     await f.hit();
     assert.equal((await f.current())._stall, undefined);
     await f.pass();
@@ -870,6 +882,13 @@ test('a lead reports a native limit once when another pinned account has room, i
       assert.equal((await f.current())._stall, undefined);
       f.machine.room = true;
       usage.clearCache(f.hub());
+      const asked = () => f.machine.calls.filter(([, route]) => route === '/v1/status').length;
+      const before = asked();
+      f.clock(59_000);
+      await f.pass();
+      assert.equal(asked(), before);
+      assert.equal((await f.current())._stall, undefined);
+      f.clock(60_000);
       await f.pass();
     }
     const stall = (await f.current())._stall;
@@ -882,6 +901,25 @@ test('a lead reports a native limit once when another pinned account has room, i
     assert.ok(!f.machine.calls.some(([method, route]) => method === 'DELETE' || route === '/v1/sessions' && method === 'POST'));
     const restart = await preparePlacement(f.hub(), await f.read(), 'lead', { role: 'lead', cli: 'codex' });
     assert.equal(restart.selection.account.id, 'gpt-other');
+
+    // C7: the card's own press moves the lead there and keeps its waiting message.
+    const saved = await f.read();
+    saved.sent = [{ session: f.target.name, source: 'user', text: 'Start the work.' }];
+    Object.assign(saved, { worktree: f.target.worktree, branch: f.target.branch });
+    await f.hub().save(saved);
+    await require('../app/quiet').checkQuiet(f.hub());
+    const card = (await f.read()).cards.find(item => item.reason === 'lead_restart' && !item.answered);
+    assert.match(card.body, /usage limit. Restarting moves it to another account/);
+    assert.deepEqual(await f.hub().press(f.target.name.split('-').slice(1, -1).join('-'), card.id, { action: 'stop-and-restart' }), { ok: true, state: 'running' });
+    await until(async () => !f.hub()._leadRestartCalls.size, 'the press to finish');
+    const moved = await f.read();
+    const lead = moved.sessions.find(s => s.name === moved.active_lead);
+    assert.notEqual(lead.name, f.target.name);
+    assert.equal(lead.account, 'gpt-other');
+    assert.equal(lead.live, true);
+    assert.equal((await f.current()).live, false);
+    assert.equal([...lead.queue, ...moved.sent].filter(entry => entry.text.includes('Keep this message.')).length, 1);
+    assert.equal(moved.cards.find(item => item.id === card.id).answered, true);
   });
 });
 
@@ -912,6 +950,13 @@ test('native helper limit uses the immediate stop ladder and keeps checkout and 
       assert.equal(worker.live, true);
       assert.equal(worker._stall.reason, 'limit');
       assert.equal(worker.queue[0].text, 'Waiting for the helper.');
+      // Without evidence it is never stopped, but its own reset still frees it, also after a hub restart.
+      f.clock(60 * 60_000);
+      await f.reopen();
+      await f.pass();
+      assert.deepEqual(f.machine.received, ['Continue.']);
+      assert.equal((await f.current()).native_limit, undefined);
+      assert.equal((await f.current())._stall, undefined);
     }
   });
 });
@@ -936,6 +981,8 @@ test('native limit waits for a verifier avoidance constraint or an unanswerable 
     assert.ok(!f.machine.calls.some(([method]) => method === 'DELETE'));
     if (name === 'unavailable inventory') {
       f.machine.inventoryUnavailable = false;
+      f.clock(60_000);
+      await f.observe();
       await f.pass();
       assert.equal((await f.current()).live, false);
     }

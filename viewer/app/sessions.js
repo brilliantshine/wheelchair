@@ -1831,6 +1831,20 @@ async function restoreNativeUsageDeadline(hub, thread, target) {
   await hub.save(thread);
 }
 
+// Asking for room reads every sign-in on the machine, so a held agent asks once a minute, not every pass.
+const LIMIT_ROOM_MS = 60_000;
+const limitRoomAsked = new WeakMap();
+function limitRoomDue(hub, thread, target) {
+  if (!limitRoomAsked.has(hub)) limitRoomAsked.set(hub, new Map());
+  const asked = limitRoomAsked.get(hub);
+  const now = hub.now?.() ?? Date.now();
+  for (const [key, at] of asked) if (at + LIMIT_ROOM_MS <= now) asked.delete(key);
+  const key = `${thread.id} ${target.name} ${target.native_limit.key}`;
+  if (asked.has(key)) return false;
+  asked.set(key, now);
+  return true;
+}
+
 async function checkNativeUsageHold(hub, thread, target) {
   if (require('./handoff.js').frozen(hub, thread) || thread._archive_input_hold) return;
   await restoreNativeUsageDeadline(hub, thread, target);
@@ -1838,6 +1852,7 @@ async function checkNativeUsageHold(hub, thread, target) {
   if (target.recovery || target.pending_submit_reconcile
       || target._helper_stop_pending || (target.role === 'lead' && target._stall?.reason === 'limit')) return;
   if (target.role === 'lead' && (thread.active_lead && target.name !== thread.active_lead)) return;
+  if (!limitRoomDue(hub, thread, target)) return;
   const selection = await replacementPlacement(hub, thread, target);
   if (!selection || selection.account.id === target.account) return;
   if (Date.parse(target.limited_until) <= (hub.now?.() ?? Date.now())) {
