@@ -25,6 +25,10 @@ Found by the sub-lead while the lead's questions were answered, reproduced the s
   Archive's `WIP: archived` commit takes it. After a reopen an ordinary push refuses it, but a switch squashes the thread's commits onto the
   new base, where the file is a change, and `--finish` publishes it. Any local commit "the push refuses" gets out this way.
 
-## With the lead
+## Decided
 
-Leaks go to Collin before a fix.
+Collin chose to fix all four (card 771273f3-41b7-2a2c-921b-aa4ecaf1fda5), task R16:
+
+- a push accepts only a short list of forms (short-options, and a push of the backup ref);
+- an undone switch saves private contents as copies outside git (backup-push, backup-merge);
+- a switch asks the push check about the thread's unpublished commits before it moves anything, and `--finish` asks again (archive-switch).
