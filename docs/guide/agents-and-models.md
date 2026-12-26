@@ -110,6 +110,6 @@ Source: `viewer/app/agents.js:185`, `viewer/pages/agents.js:6`, `viewer/pages/ag
 
 ### How do I use a new model?
 
-Wheelchair keeps the agent programs it installed current, checking once a day when their agents are idle. This does not switch your model. In **Settings → Models**, choose Claude's **Latest <family>** or enter its exact name in **Other**. For GPT, Kimi and OpenRouter, choose a listed model or enter one in **Other**. Antigravity can use only models its catalog lists; updating its program alone does not add a model to that catalog.
+Wheelchair keeps the agent programs it installed current, along with Codex installed with its own installer, checking once a day when their agents are idle. This does not switch your model. In **Settings → Models**, choose Claude's **Latest <family>** or enter its exact name in **Other**. For GPT, Kimi and OpenRouter, choose a listed model or enter one in **Other**. Antigravity can use only models its catalog lists; updating its program alone does not add a model to that catalog.
 
 Source: `viewer/app/harness-update.js:43-55`, `viewer/pages/settings.js:574-578`, `viewer/pages/settings.js:705-723`, `connectors/claude/manifest.js:41`, `viewer/app/agy-catalog.js:44-95`
