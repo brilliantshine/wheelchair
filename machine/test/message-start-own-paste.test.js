@@ -141,7 +141,7 @@ test('2. Truncated ellipsis box -> Enter sent', async () => {
 
 test('3. Slow echo (400 ms) -> Enter sent after landed; never echoes -> paste_unconfirmed, no Enter, no_keys false, action paste', async () => {
   const emptyPane = 'auto mode on\n❯ \n';
-  const pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false;
+  const pastedPane = 'auto mode on\n❯ hello\n';
   const h = await fixture({
     emptyPane,
     pastedPane,
@@ -526,7 +526,7 @@ test('14. Replay of an attempt with a different allow -> identity conflict', asy
 
 test('15. Paste lands after land timeout -> paste_unconfirmed; next automatic attempt -> enter_only continuation', async () => {
   const emptyPane = 'auto mode on\n❯ \n';
-  const pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false;
+  const pastedPane = 'auto mode on\n❯ hello\n';
   const h = await fixture({
     emptyPane,
     pastedPane,
