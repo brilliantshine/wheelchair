@@ -36,16 +36,16 @@ Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:481`, `protocol/a
 
 Yes, through WSL2 (untested; macOS Docker Desktop is not covered here). Turn on **Docker Desktop → Settings → Resources → WSL Integration** for your WSL2 distribution so `docker` and `docker compose` work natively inside WSL2, and keep repositories under your Linux home folder (`~/...`). Because each thread gets its own separate working copy (a git worktree), two threads running at once can collide on hardcoded ports or container names unless your Compose setup isolates them. You do not need the Windows bridge just for Docker Desktop. See [Docker Desktop on Windows](../../README.md#docker-desktop-on-windows).
 
-Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `README.md:131`, `machine/service.js:1679`
+Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `README.md:131`, `machine/service.js:1685`
 
 ### How does wheelchair clean up temporary files?
 
 Each session gets its own temporary folder. Wheelchair checks for ended sessions at startup and periodically, then removes their folders after a grace period; files in live sessions are kept except for stale Claude temporary output. It also sweeps stale (24 hours by default) `/tmp/claude-<uid>`, `wc-*`, `*-verifier*`, and `playwright*` leftovers. `WHEELCHAIR_TMP_ROOT`, `WHEELCHAIR_TMP_SWEEP_MS`, and `WHEELCHAIR_TMP_STALE_MS` configure the root and timing; `WHEELCHAIR_BROWSER_WORKERS_DIR` sets the shared browser worker coordination directory.
 
-Source: `machine/service.js:556`, `machine/service.js:570`, `machine/service.js:1167`, `machine/service.js:2315`, `machine/service.js:2973`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:431`, `machine/lib/tmp-cleanup.js:450`, `test-support/browser-workers.js:49`
+Source: `machine/service.js:556`, `machine/service.js:570`, `machine/service.js:1173`, `machine/service.js:2321`, `machine/service.js:2979`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:431`, `machine/lib/tmp-cleanup.js:450`, `test-support/browser-workers.js:49`
 
-### What happens to a reusable Unity editor?
+### What happens to a reusable editor?
 
-A reusable Unity editor stays open when its session ends, so another agent can reuse it on the same project copy. Before a worker merge or copy retirement, Wheelchair asks the editor it opened to quit normally. A save prompt pauses the merge or cleanup and keeps the files until you answer it. Wheelchair never force-quits a reusable editor, and it doesn't ask one you opened yourself to quit; close that one by hand.
+A reusable Unity or Godot editor stays open when its session ends, so another agent can reuse it on the same project copy. Before a worker merge or copy retirement, Wheelchair asks the editor it opened to quit normally. A save prompt pauses the merge or cleanup and keeps the files until you answer it. If a Godot game is running, stop it and retry; Wheelchair keeps the copy and does not stop the game. Wheelchair never force-quits a reusable editor, and it doesn't ask one you opened yourself to quit; close that one by hand.
 
 Source: `machine/lib/win-apps.js:418`, `machine/lib/win-apps.js:505`, `machine/lib/win.js:406`, `machine/lib/win.js:439`, `machine/lib/win.js:510`, `protocol/app/worker.md:77`
