@@ -3884,6 +3884,117 @@ test('Restart lead C8: a waiting message starts after the press and before resta
   assert.equal(f.countStarts(), 0);
 });
 
+// Lets the press pass its own first check, then runs `change` before restart admission is granted.
+function changeBeforeAdmission(f, change) {
+  const admit = f.hub.withCoordinatedThread.bind(f.hub);
+  let changed;
+  f.hub.withCoordinatedThread = async (...args) => {
+    if (!changed) { changed = true; await change(); }
+    return admit(...args);
+  };
+  return () => changed;
+}
+const stopsAndStarts = f => f.machine.calls.filter(call => call.method === 'POST'
+  && (call.route === '/v1/sessions' || call.route.endsWith('/restart') || call.route.endsWith('/stop'))).length;
+
+test('Restart lead C8: a message that starts while the press waits for admission keeps the lead', async () => {
+  const f = await restartCardFixture();
+  const changed = changeBeforeAdmission(f, () => f.hub.withThread(f.thread.id, async () => {
+    const saved = await f.read();
+    assert.ok(saved.sessions[0]._stall, 'the press passed its own check with the stall still open');
+    await require('../app/sessions.js').deliver(f.hub, saved, saved.sessions[0], { coordinated: true });
+  }));
+  await f.press();
+  await f.settled();
+  assert.equal(changed(), true);
+  const state = await f.read();
+  assert.equal(state.sessions.length, 1);
+  assert.equal(state.sessions[0].live, true);
+  assert.equal(state._live_restart, undefined);
+  assert.equal(stopsAndStarts(f), 0);
+  const card = await f.card();
+  assert.equal(card.resolved_by, 'app');
+  assert.doesNotMatch(card.body, /did not work/);
+});
+
+test('Restart lead press that is no longer needed leaves a pending succession alone', async () => {
+  const f = await restartCardFixture();
+  const changed = changeBeforeAdmission(f, () => f.hub.withThread(f.thread.id, async () => {
+    const saved = await f.read();
+    quiet.clear(saved, saved.sessions[0], 'turn', f.hub);
+    saved._succession = { attempt_id: 'handover', predecessor: f.lead.name, phase: 'reserved' };
+    await f.hub.save(saved);
+  }));
+  await f.press();
+  await f.settled();
+  assert.equal(changed(), true);
+  const state = await f.read();
+  assert.equal(state._succession.cancel_for, undefined);
+  assert.equal(state._succession.decision, undefined);
+  assert.equal(stopsAndStarts(f), 0);
+});
+
+test('Restart lead press starts nothing once the lead or the press it answers has changed', async t => {
+  for (const ended of [false, true]) for (const change of ['lead', 'attempt', 'stall']) {
+    await t.test(`${ended ? 'ended' : 'live'} lead, changed ${change}`, async () => {
+      const f = await restartCardFixture({ ended });
+      const changed = changeBeforeAdmission(f, () => f.hub.withThread(f.thread.id, async () => {
+        const saved = await f.read();
+        if (change === 'lead') {
+          saved.sessions.push({ ...saved.sessions[0], name: `${f.lead.name}-2`, live: true, ready: true, status: 'ready',
+            queue: [], _stall: undefined, created_at: new Date(f.hub.now() + 1000).toISOString() });
+          saved.active_lead = `${f.lead.name}-2`;
+        } else if (change === 'attempt') saved.cards.find(card => card.id === f.cardId).attempt.id = 'a-later-press';
+        else saved.sessions[0]._stall.id = 'a-later-stall';
+        await f.hub.save(saved);
+      }));
+      await f.press();
+      await f.settled();
+      assert.equal(changed(), true);
+      assert.equal(stopsAndStarts(f), 0);
+      assert.equal((await f.read())._live_restart, undefined);
+      if (change === 'lead') assert.equal((await f.card()).resolved_by, 'app');
+      else assert.doesNotMatch((await f.card()).body, /did not work/);
+    });
+  }
+});
+
+test('Archive closes the Restart lead card and a press waiting for admission starts nothing', async t => {
+  const archive = require('../app/archive-confirmed.js');
+  for (const ended of [false, true]) for (const route of ['archive', 'archive-confirmed']) {
+    await t.test(`${ended ? 'ended' : 'live'} lead, ${route}`, async () => {
+      const f = await restartCardFixture({ ended });
+      f.hub.archiveAutoSchedule = false;
+      const save = f.hub.save.bind(f.hub);
+      const openWhenArchived = [];
+      f.hub.save = async (thread, ...rest) => {
+        if (thread.archived) openWhenArchived.push(thread.cards.some(card => card.reason === 'lead_restart' && !card.answered));
+        return save(thread, ...rest);
+      };
+      let before;
+      const changed = changeBeforeAdmission(f, async () => {
+        const body = route === 'archive' ? {} : { confirmation_id: 'archive-the-card', incarnation: archive.incarnationOf(await f.read()) };
+        const reply = await api(f.hub, 'POST', `/threads/${f.thread.id}/${route}`, body);
+        assert.ok([200, 202].includes(reply.status), JSON.stringify(reply.body));
+        const card = await f.card();
+        assert.equal(card.answered, true);
+        assert.equal(card.resolved_note, 'Archived');
+        before = stopsAndStarts(f);
+      });
+      await f.press();
+      await f.settled();
+      assert.equal(changed(), true);
+      assert.ok(!openWhenArchived.includes(true), 'the archive and the closed card are one save');
+      assert.equal(stopsAndStarts(f), before);
+      assert.equal((await f.read())._live_restart?.state, undefined);
+      const restored = await f.read();
+      restored.archived = false;
+      quiet.syncRestartCards(f.hub, restored);
+      assert.equal(restored.cards.find(card => card.id === f.cardId).resolved_note, 'Archived');
+    });
+  }
+});
+
 test('Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure', async t => {
   for (const fail of [false, true]) await t.test(fail ? 'slot start fails' : 'slot start succeeds', async () => {
     const f = await restartCardFixture({ ended: true, accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }] });

@@ -1,6 +1,6 @@
 'use strict';
 
-const { activeLead, currentLiveLead } = require('./lead-recipient.js');
+const { currentLiveLead } = require('./lead-recipient.js');
 const { randomUUID } = require('node:crypto');
 const { stripVTControlCharacters, isDeepStrictEqual } = require('node:util');
 const activity = require('./native-activity.js');
@@ -21,6 +21,8 @@ const reasons = {
   recovery: 'it did not act on a stopped agent',
   limit: 'its account hit its usage limit',
 };
+// The lead a restart would replace. The card and its press must name the same one.
+const cardLead = thread => require('./live-restart.js').latestRootLead(thread);
 const quietNativeKinds = new Set(['turn', 'response']);
 const leadCardWait = {
   ended: 0, startup: 0, turn_failed: 0, limit: 0,
@@ -203,7 +205,7 @@ function leadCardDue(stall, session, observation, now) {
     return since + leadCardWait.midTurn <= now;
   }
   const reason = stall.reason === 'queue' ? stall.detail?.case : stall.reason;
-  const wait = leadCardWait[reason];
+  const wait = leadCardWait[reason] ?? leadCardWait.idle;
   return since + wait <= now && (!wait || lastActivity === null || lastActivity + wait <= now);
 }
 
@@ -232,14 +234,25 @@ function restartInProgress(hub, thread) {
 }
 
 function restartCardLead(thread, card) {
-  const lead = activeLead(thread);
+  const lead = cardLead(thread);
   return !thread.archived && card?.system && openRestartCard(card)
     && lead?.name === card.session && lead._stall?.card === card.id ? lead : null;
 }
 
+// A press stands only while the same lead has the same open stall and this is the card's latest press.
+function pressedLead(thread, { cardId, attemptId, stallId }) {
+  const card = (thread.cards || []).find(item => item.id === cardId);
+  const lead = restartCardLead(thread, card);
+  return card?.attempt?.id === attemptId && lead?._stall.id === stallId ? lead : null;
+}
+
+function closeForArchive(card) {
+  if (openRestartCard(card)) require('./cards.js').resolveCard(card, 'user', 'Archived');
+}
+
 function syncRestartCards(hub, thread, failure) {
   const cards = require('./cards.js');
-  const lead = activeLead(thread);
+  const lead = cardLead(thread);
   const running = restartInProgress(hub, thread);
   let changed = false;
   for (const card of (thread.cards || []).filter(openRestartCard)) {
@@ -300,7 +313,7 @@ function answeredEnd(thread, session) {
 }
 
 function leadStall(hub, thread, session, now, observation) {
-  if (activeLead(thread) !== session) {
+  if (cardLead(thread) !== session) {
     return restartInProgress(hub, thread) ? false : clear(thread, session, 'replaced', hub);
   }
   const stall = session._stall;
@@ -512,4 +525,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead, syncRestartCards };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead, pressedLead, closeForArchive, syncRestartCards };

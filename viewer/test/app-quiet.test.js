@@ -1440,6 +1440,7 @@ test('Restart lead 1: each stall reaches its card at the specified time', async 
     ['draft', { reason: 'draft' }, 5 * minute],
     ['prompt', { reason: 'prompt' }, 5 * minute],
     ['recovery', { reason: 'queue', detail: { case: 'recovery' } }, 5 * minute],
+    ['queue with no named case', { reason: 'queue' }, 5 * minute],
     ['mid-turn', { reason: 'progress', open: true, queued: false, since: 30 * minute }, 35 * minute],
     ['open step', { reason: 'progress', open: true, step: true, queued: false, since: 30 * minute }, 120 * minute],
     ['spinner', { reason: 'progress', open: true, since: 30 * minute }, 120 * minute, elapsed => ({ activity_at: elapsed })],
@@ -1461,6 +1462,33 @@ test('Restart lead 1: each stall reaches its card at the specified time', async 
     assert.equal((await f.read()).sessions[0]._stall.card, card.id);
     assert.equal((await tick(due + 1000)).id, card.id);
     if (name === 'limit') assert.match(card.body, /usage limit/);
+  });
+});
+
+test('Restart lead names the lead a restart would replace', async t => {
+  const extra = (lead, over) => ({ ...lead, name: `${lead.name}-2`, queue: [], _stall: undefined, ...over });
+  const cards = async f => (await f.read()).cards.filter(card => card.reason === 'lead_restart' && !card.answered);
+  await t.test('no active lead saved and the last lead ended', async () => {
+    const f = await leadStallFixture({ reason: 'ended', live: false });
+    await f.edit(thread => { delete thread.active_lead; });
+    assert.equal((await f.tick(minute))?.session, f.lead.name);
+  });
+  await t.test('an older ended lead beside a newer live one', async () => {
+    const f = await leadStallFixture({ reason: 'ended', live: false });
+    await f.edit(thread => {
+      delete thread.active_lead;
+      thread.sessions.push(extra(thread.sessions[0], { live: true, ready: true, created_at: new Date(f.start + 1000).toISOString() }));
+    });
+    await f.tick(minute);
+    assert.deepEqual(await cards(f), []);
+  });
+  for (const mark of ['succession_failed', 'succession_candidate', 'retired_unadmitted']) await t.test(`a ${mark} replacement is never chosen`, async () => {
+    const f = await leadStallFixture({ reason: 'ended', live: false });
+    await f.edit(thread => {
+      delete thread.active_lead;
+      thread.sessions.push(extra(thread.sessions[0], { [mark]: true, created_at: new Date(f.start + 1000).toISOString() }));
+    });
+    assert.equal((await f.tick(minute))?.session, f.lead.name);
   });
 });
 

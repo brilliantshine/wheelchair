@@ -1964,15 +1964,16 @@ function advanceAttempt(hub, id, attemptId) {
   return work;
 }
 
-async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id: attemptId, quota_pool: explicitPool }) {
+async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id: attemptId, quota_pool: explicitPool }, { guard } = {}) {
   if (typeof expectedLead !== 'string' || !expectedLead.trim()) throw appError(400, 'expected_lead is required');
   if (typeof attemptId !== 'string' || !attemptId) throw appError(400, 'attempt_id is required');
   if (!ATTEMPT_ID_RE.test(attemptId)) throw appError(400, 'invalid attempt_id');
   if (explicitPool !== undefined && !validPool(explicitPool)) throw appError(400, 'invalid quota_pool; use gemini or third-party');
   const targetLead = expectedLead.trim();
 
+  const succession = require('./succession.js');
   let action = null;
-  await require('./succession.js').withRestartAdmission(hub, id, async ({ preparationCancelled } = {}) => {
+  await succession.withRestartAdmission(hub, id, async ({ preparationCancelled } = {}) => {
     const thread = await hub.thread(id);
     const existing = findAttempt(thread, attemptId);
     if (existing) {
@@ -1986,8 +1987,8 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
       action = { replay: publicOutcome(existing) };
       return;
     }
+    succession.checkGuard(guard, thread);
     await require('./branch-name.js').requireSettled(hub, thread);
-    const succession = require('./succession.js');
     if (isPending(thread) || succession.gatedPending(thread)) {
       throw appError(409, 'A lead restart is already in progress');
     }
@@ -2031,13 +2032,14 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
         throw appError(409, 'Machine cannot initialize a replacement lead');
       }
       // The explicit pool is passed on for gated succession to apply under its own rules.
-      const op = await succession.requestGatedRestart(hub, thread, currentLead, { attemptId, quotaPool: explicitPool });
+      const op = await succession.requestGatedRestart(hub, thread, currentLead, { attemptId, quotaPool: explicitPool, guard });
       action = { replay: publicOutcome(op.request) };
       return;
     }
 
     const quotaPool = await sourceQuotaPool(hub, currentLead, explicitPool);
     await checkSourceLeadCell(hub, quotaPool, thread);
+    await succession.checkGuardNow(hub, id, guard);
     thread._live_restart = {
       ...(quotaPool ? { quota_pool: quotaPool } : {}),
       attempt_id: attemptId,
@@ -2061,7 +2063,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     if (special(thread) && !saved) throw appError(409, 'Restart admission changed; refresh and try again');
     action = { advance: true, attemptId };
   }, thread => !special(thread) && !findAttempt(thread, attemptId) && latestRootLead(thread)?.name === targetLead,
-  thread => require('./branch-name.js').requireSettled(hub, thread));
+  thread => require('./branch-name.js').requireSettled(hub, thread), guard);
 
   if (action.replay) return action.replay;
   return advanceAttempt(hub, id, action.attemptId);
@@ -2122,6 +2124,7 @@ async function resumeWaiting(hub, threadOrId, targetOrName, restartAttempt) {
 module.exports = {
   checkMachineCompatibility, checkNativeSource,
   isPending,
+  latestRootLead,
   retireForArchive,
   publicOutcome,
   latestOutcome,

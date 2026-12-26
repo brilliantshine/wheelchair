@@ -22,8 +22,8 @@ function threadDetails(thread, planStatus, deliveries = new Map()) {
     lines.push('Stall', `time: ${date(entry.at)}`, `session: ${text(word(entry.session, sessionNames))}`,
       `reason: ${word(entry.reason, ['queue', 'draft', 'progress', 'prompt', 'startup', 'ended', 'turn_failed', 'quiet', 'limit', 'recovery'])}`,
       `step: ${word(entry.step, [0, 1, 2])}`,
-      `outcome: ${word(entry.outcome, ['reported', 'told', 'reminded', 'cleared', 'pending', 'stopped', 'refused'])}`);
-    if (entry.cause !== undefined) lines.push(`cause: ${word(entry.cause, ['ended', 'progress', 'message', 'turn', 'queue', 'result', 'report', 'screen', 'ready'])}`);
+      `outcome: ${word(entry.outcome, ['reported', 'told', 'reminded', 'cleared', 'pending', 'stopped', 'refused', 'card'])}`);
+    if (entry.cause !== undefined) lines.push(`cause: ${word(entry.cause, ['ended', 'progress', 'message', 'turn', 'queue', 'result', 'report', 'screen', 'ready', 'replaced', 'dismissed'])}`);
   }
   for (const card of (Array.isArray(thread.cards) ? thread.cards : []).slice(-40)) {
     lines.push('Card', `kind: ${word(card.kind, [...Object.keys(cardFields), ...legacyKinds])}`, `time: ${date(card.created_at || card.at)}`, `answered: ${bool(Boolean(card.answered))}`);

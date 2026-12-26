@@ -621,6 +621,7 @@ class Hub {
         await projectLead.recordStart(this, id, null);
         return lead;
       } catch (error) {
+        if (error?.restartNotNeeded) throw error;
         // A refusal because a lead is live (running or waiting for a slot) is not a failed start.
         const current = await this.thread(id);
         if (!current.sessions.some((item) => item.role === 'lead' && item.live)) await projectLead.recordStart(this, id, error);
@@ -628,10 +629,10 @@ class Hub {
       } finally {
         this._restartPreserved.delete(id);
       }
-    });
+    }, undefined, undefined, options?.guard);
   }
-  liveRestartLead(id, body) {
-    return require('./live-restart.js').startOrReplay(this, id, body || {});
+  liveRestartLead(id, body, options) {
+    return require('./live-restart.js').startOrReplay(this, id, body || {}, options);
   }
   async archive(id, by) {
     const confirmed = require('./archive-confirmed.js');
@@ -673,11 +674,8 @@ class Hub {
   async runLeadRestartPress(id, { cardId, attemptId, stallId, by }) {
     const succession = require('./succession.js');
     const quiet = require('./quiet.js');
-    const stalledLead = thread => {
-      const card = thread.cards.find(item => item.id === cardId);
-      const lead = quiet.restartCardLead(thread, card);
-      return card?.attempt?.id === attemptId && lead?._stall.id === stallId ? lead : null;
-    };
+    const stalledLead = thread => quiet.pressedLead(thread, { cardId, attemptId, stallId });
+    const guard = thread => Boolean(stalledLead(thread));
     let failure;
     try {
       if (this.closed) return;
@@ -688,16 +686,16 @@ class Hub {
           const thread = await this.thread(id);
           const current = stalledLead(thread);
           if (current?.live && succession.gateClosed(current)) {
-            await succession.requestGatedRestart(this, thread, current, { recovery: true, by, attemptId });
+            await succession.requestGatedRestart(this, thread, current, { recovery: true, by, attemptId, guard });
           }
         }, () => false);
       } else if (lead.live) {
-        await this.liveRestartLead(id, { expected_lead: lead.name, attempt_id: attemptId });
+        await this.liveRestartLead(id, { expected_lead: lead.name, attempt_id: attemptId }, { guard });
       } else {
-        await this.restartLead(id, by);
+        await this.restartLead(id, by, { guard });
       }
     } catch (error) {
-      failure = { id: attemptId, message: error?.message || String(error) };
+      if (!error?.restartNotNeeded) failure = { id: attemptId, message: error?.message || String(error) };
     } finally {
       try {
         await this.withThread(id, async () => {

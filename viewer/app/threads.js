@@ -648,6 +648,8 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
 
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
+  const { checkGuard, checkGuardNow } = require('./succession.js');
+  checkGuard(options.guard, thread);
   await require('./branch-name.js').requireSettled(hub, thread);
   if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
   const liveRestart = require('./live-restart.js');
@@ -665,7 +667,7 @@ async function restartLead(hub, id, by, options = {}) {
   await assertPackageMemberStartAllowed(hub, thread);
   const previous = thread.sessions.find(session => session.name === thread.active_lead);
   if (!options.preparationCancelled && !previous?.live && succession.inSuccessionLineage(thread, previous)) {
-    await succession.requestGatedRestart(hub, thread, previous, { by, quotaPool: options.quota_pool });
+    await succession.requestGatedRestart(hub, thread, previous, { by, quotaPool: options.quota_pool, guard: options.guard });
     return previous;
   }
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);
@@ -678,6 +680,7 @@ async function restartLead(hub, id, by, options = {}) {
   const { PHYSICAL_PROVIDER, PHYSICAL_CLI } = antigravitySelection;
   const restartAntigravityInput = restartQuotaPool ? { provider: PHYSICAL_PROVIDER, quota_pool: restartQuotaPool } : {};
   const leadInput = require('./lead-input.js');
+  await checkGuardNow(hub, id, options.guard);
   const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session)
     && !liveRestart.isEndedRestartIdentity(thread, session.name));
   for (const session of inheritedPermissionHolds) {
@@ -727,6 +730,7 @@ async function restartLead(hub, id, by, options = {}) {
       ...(firstImport ? {} : { restart_context: true }),
       at: new Date().toISOString(),
     };
+    await checkGuardNow(hub, id, options.guard);
     thread.local_run_id ||= crypto.randomUUID();
     const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, local_run_id: thread.local_run_id, ...(restartQuotaPool ? { provider: PHYSICAL_PROVIDER, cli: PHYSICAL_CLI, quota_pool: restartQuotaPool } : {}), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [contextEntry, ...queued] };
     require('./planning.js').inherit(pending, queued);
@@ -743,6 +747,7 @@ async function restartLead(hub, id, by, options = {}) {
   const endedLeadsPreview = thread.sessions.filter((session) => session.role === 'lead' && !session.live);
   const queuedPreview = mergeQueuesByHead(endedLeadsPreview.map((session) => endedLeadQueueItems(thread, session)));
   const context = buildRestartContext(thread, by, queuedPreview);
+  await checkGuardNow(hub, id, options.guard);
   // The thread keeps its worktree across leads; asking for a new one would fail on the
   // existing saved branch.
   const lead = await startSession(hub, thread, {
@@ -955,6 +960,7 @@ async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cance
   thread.kept_files = Array.isArray(result.kept_uploads) ? result.kept_uploads.filter((name) => typeof name === 'string') : [];
   for (const card of thread.cards) {
     if (card.kind === 'merged' && !card.answered) require('./cards.js').resolveCard(card, 'user', 'Archived');
+    require('./quiet.js').closeForArchive(card);
   }
   for (const session of thread.sessions) { session.live = false; session.ended_at ||= new Date().toISOString(); }
   require('./sessions.js').refreshProjectTools(thread);
