@@ -595,3 +595,85 @@ test('S1 watched-route provider matrix covers Codex, Claude, Agy, and Kimi layou
     } finally { await h.close(); }
   }
 });
+
+test('retained owned draft permits Enter when evidence and boundary are unavailable', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', enterCount = 0, pasteCount = 0;
+  const controller = createMessageStart({
+    now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0, boundaryTimeoutMs: 0,
+    pasteLandStableMs: 0, cadenceMs: 10000,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => null, evidence: async () => ({ disposition: 'unavailable' }),
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true,
+      readable: true, focused: true, empty: !draft, text: draft }),
+    paste: async (_, __, text) => { pasteCount++; draft = text; },
+    enter: async () => { enterCount++; },
+  });
+  const initial = { version: 1, session_instance: 's', chain_id: 'a', attempt_id: 'a', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
+  await controller.submit(initial);
+  const result = await controller.submit({ ...initial, attempt_id: 'b', kind: 'automatic' });
+  assert.equal(result.action, 'enter_only');
+  assert.equal(enterCount, 2);
+  assert.equal(pasteCount, 1);
+});
+
+test('paste refusal reports custody on the reply, verdict and recovery', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', busy = false;
+  const controller = createMessageStart({
+    now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0, pasteLandStableMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({}), observe: async () => ({ session_instance: 's', pane_generation: 1,
+      eligible: true, readable: true, focused: true, empty: !draft, text: draft, working: busy }),
+    paste: async (_, __, text) => { draft = text; busy = true; }, enter: async () => assert.fail('unexpected Enter'),
+  });
+  const request = { version: 1, session_instance: 's', chain_id: 'a', attempt_id: 'a', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
+  const result = await controller.submit(request);
+  assert.equal(result.reason, 'paste_pending');
+  assert.equal(result.pasted, true);
+  assert.equal(result.verdicts[0].pasted, true);
+  busy = false;
+  const attempt = data.chains.a.attempts.a;
+  attempt.state = 'watching'; attempt.reason = undefined; attempt.verdicts = [];
+  await controller.recover('s');
+  assert.equal(data.chains.a.attempts.a.reason, 'paste_pending');
+  assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).pasted, true);
+});
+
+test('ignored Enter is pending immediately, while a working agent suppresses it', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', working = false, calls = 0;
+  const controller = createMessageStart({ now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0,
+    pasteLandStableMs: 0, cadenceMs: 10000, load: async () => data, save: async (_, d) => { data = d; },
+    spool: async () => {}, boundary: async () => ({}), evidence: async () => ({ disposition: 'no_match' }),
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true, readable: true,
+      focused: true, empty: !draft, text: draft, working }),
+    paste: async (_, __, text) => { draft = text; }, enter: async () => { calls++; working = true; },
+  });
+  const input = { version: 1, session_instance: 's', chain_id: 'a', attempt_id: 'a', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
+  assert.equal((await controller.submit(input)).state, 'watching');
+  await controller.sample('s');
+  assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).state, 'watching');
+  working = false;
+  await controller.sample('s');
+  assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).reason, 'paste_pending');
+  assert.equal(calls, 1);
+});
+
+test('boundary retries use a transiently available boundary', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', clock = 0, reads = 0;
+  const controller = createMessageStart({ now: () => clock, pollNow: () => clock,
+    sleep: async ms => { clock += ms; }, settleMs: 0, pasteLandStableMs: 0, boundaryPollMs: 100,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ++reads < 3 ? null : { offset: 3 },
+    evidence: async () => ({ disposition: 'no_match' }),
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true,
+      readable: true, focused: true, empty: !draft, text: draft }),
+    paste: async (_, __, text) => { draft = text; }, enter: async () => { draft = ''; },
+  });
+  const input = { version: 1, session_instance: 's', chain_id: 'a', attempt_id: 'a', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
+  await controller.submit(input);
+  assert.equal(reads, 3);
+  assert.deepEqual(data.chains.a.attempts.a.boundary, { offset: 3 });
+});

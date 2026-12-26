@@ -134,11 +134,21 @@ function contradicts(visible, payload) {
   return !compactPayload.includes(cleanedVisible);
 }
 
-function mayEnter({ settledBefore, landed, continuity: continuityResult, visible, payload }) {
+function mayEnter({ settledBefore, landed, continuity: continuityResult, visible, payload, pasteRecord: record, typingLease = false }) {
   if (!settledBefore) return { ok: false, reason: 'not_settled' };
   if (!landed) return { ok: false, reason: 'paste_unconfirmed' };
-  if (!continuityResult?.ok) return { ok: false, reason: continuityResult?.reason || 'continuity_lost' };
-  if (contradicts(visible, payload)) return { ok: false, reason: 'foreign_text' };
+  if (!continuityResult?.ok) {
+    if (continuityResult?.reason !== 'client_keys') return { ok: false, reason: continuityResult?.reason || 'continuity_lost' };
+    if (typingLease) return { ok: false, reason: 'client_keys' };
+    const compact = value => String(value ?? '').replace(/\s+/g, '');
+    const actual = compact(visible);
+    const expected = compact(payload);
+    const landedText = compact(record?.landed_observation?.text);
+    const recordedChip = /^\[(?:pasted?[^\]]*|\+\d+\s*lines?)\]$/i.test(String(record?.landed_observation?.text ?? '').trim());
+    if (!actual || (actual !== expected && !(recordedChip && actual === landedText))) {
+      return { ok: false, reason: 'foreign_text' };
+    }
+  }
   return { ok: true };
 }
 

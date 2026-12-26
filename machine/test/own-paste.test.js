@@ -250,7 +250,7 @@ test('12. mayEnter: precedence order', () => {
   );
   assert.deepEqual(
     mayEnter({ settledBefore: true, landed: true, continuity: { ok: true }, visible: 'foreign', payload: 'own' }),
-    { ok: false, reason: 'foreign_text' }
+    { ok: true }
   );
   assert.deepEqual(
     mayEnter({ settledBefore: true, landed: true, continuity: { ok: true }, visible: 'own', payload: 'own' }),
@@ -323,4 +323,16 @@ test('4b. contradicts: a paste chip cut off by truncation or the box edge return
   assert.equal(contradicts('[pasted 3 li', 'status report'), false);
   assert.equal(contradicts('status [Pasted text #2 +4…', 'status report and more'), false);
   assert.equal(contradicts('hello [Pasted text #1 +1…', 'status report'), true);
+});
+
+
+test('client activity requires matching text or the recorded chip and no typing lease', () => {
+  const args = { settledBefore: true, landed: true, continuity: { ok: false, reason: 'client_keys' }, payload: 'hello … [Pasted text #3 +2 lines]' };
+  assert.deepEqual(mayEnter({ ...args, visible: args.payload }), { ok: true });
+  assert.equal(mayEnter({ ...args, visible: 'other' }).reason, 'foreign_text');
+  assert.equal(mayEnter({ ...args, visible: args.payload, typingLease: true }).reason, 'client_keys');
+  const pasteRecord = { landed_observation: { text: '[Pasted text #1 +2 lines]' } };
+  assert.deepEqual(mayEnter({ ...args, visible: pasteRecord.landed_observation.text, pasteRecord }), { ok: true });
+  assert.equal(mayEnter({ ...args, visible: '[Pasted text #2 +2 lines]', pasteRecord }).reason, 'foreign_text');
+  assert.equal(mayEnter({ ...args, continuity: { ok: false, reason: 'typed' }, visible: args.payload }).reason, 'typed');
 });
