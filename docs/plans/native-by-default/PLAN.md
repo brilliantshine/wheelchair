@@ -536,6 +536,15 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 3.7: saved project-follow facts filtered. Section 6: movement delays a stop.
 - Section 9: cases 1, 6, 12, 15. Check Once Built C3 to C5.
 
+**Lanes:** intent, claude / opus; mechanics, gpt; cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | R4-1 "Turn finished: settled" also covers failed, limited and cut-off turns, so an assistant or project lead can lose the message. `machine/lib/native/lead.js` `receipt()`, `viewer/app/threads.js` `restartContextState` | pending | |
+| intent | major | R4-2 The killed-runner proof misses detached `wheelchair_shell` jobs, whose pids are never recorded. `machine/lib/native/shell.js` `create()` | pending | |
+| intent | minor | R4-3 A late replacement cannot be retired through `retiring` once its try has failed. `viewer/app/live-restart.js` `runRetireStep`, `viewer/app/succession.js` `gatedPending` | pending | |
+| intent | minor | R4-4 Rare path: a very large handoff may start for up to 15 minutes, past the 10-minute limit. `viewer/app/succession.js` `initializationDeadline` | pending | |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
