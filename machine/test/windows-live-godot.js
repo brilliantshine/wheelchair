@@ -229,9 +229,9 @@ async function run() {
     if (!ok) throw new Error(`${description}: ${JSON.stringify(detail)}`);
     step(description);
   }
-  async function drive(op) {
+  async function drive(op, projectCopy = copy) {
     const commandId = crypto.randomBytes(12).toString("hex"),
-      folder = path.join(copy, ".godot"),
+      folder = path.join(projectCopy, ".godot"),
       temp = path.join(folder, `command-${commandId}.tmp`),
       target = path.join(folder, "wheelchair-live-command.json"),
       output = path.join(folder, `wheelchair-live-out-${commandId}.json`);
@@ -474,7 +474,7 @@ async function run() {
       "service startup",
     );
     session = await api("/v1/sessions", {
-      role: "lead",
+      role: name === "two-copies" ? "sub-lead" : "lead",
       cli: "claude",
       thread_id: thread,
       token,
@@ -665,6 +665,76 @@ async function run() {
       "saved scene synced to checkout",
     );
   }
+  async function twoCopies() {
+    const origin = path.join(dir, "origin.git");
+    command("git", ["clone", "--bare", repo, origin]);
+    command("git", ["-C", repo, "remote", "add", "origin", origin]);
+    const workerToken = crypto.randomUUID();
+    const worker = await api("/v1/sessions", {
+      role: "worker",
+      cli: "claude",
+      thread_id: thread,
+      token: workerToken,
+      project_dir: repo,
+      base: "HEAD",
+      started_by: session.name,
+    });
+    check(
+      worker.created_worktree && worker.worktree !== repo && worker.branch,
+      "separate worker checkout created",
+      worker,
+    );
+    fs.appendFileSync(sessions, `${worker.name}\n`);
+    const lead = await open();
+    const workerWin = (...args) => client("win", args, workerToken);
+    const info = await workerWin("info");
+    check(
+      info.ok && info.ready && info.copy_linux !== copy,
+      "worker copy ready",
+      info,
+    );
+    const started = await workerWin("editor");
+    const opened = await poll(
+      async () => {
+        const status = await workerWin("editor", "--status");
+        return status.state === "open" && status;
+      },
+      600000,
+      "worker editor open",
+    );
+    const leadStatus = await win("editor", "--status");
+    check(
+      opened.owned &&
+        opened.pid === started.pid &&
+        opened.pid !== lead.pid &&
+        opened.project_windows.toLowerCase() ===
+          info.copy_windows.toLowerCase() &&
+        leadStatus.pid === lead.pid &&
+        leadStatus.project_windows.toLowerCase() === copyWindows.toLowerCase(),
+      "editors report their distinct processes and project paths",
+      { leadStatus, opened },
+    );
+    check(
+      (await drive("ping", info.copy_linux)).op === "ping",
+      "worker driver responds",
+    );
+    await workerWin("editor", "--close");
+    await poll(
+      async () => (await workerWin("editor", "--status")).state === "absent",
+      60000,
+      "worker editor absent",
+    );
+    const remaining = await win("editor", "--status");
+    check(
+      remaining.state === "open" &&
+        remaining.pid === lead.pid &&
+        (await drive("ping")).op === "ping",
+      "lead editor remains open and responds",
+      remaining,
+    );
+    await close();
+    check(!fs.existsSync(info.copy_linux), "archive removed worker copy");
+  }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.on(signal, () => {
       interrupted = true;
@@ -690,7 +760,9 @@ async function run() {
       }
     }
     step("preflight: no Godot or Unity processes");
-    if (!["clean-quit", "open-reuse", "dirty-quit"].includes(name)) {
+    if (
+      !["clean-quit", "open-reuse", "dirty-quit", "two-copies"].includes(name)
+    ) {
       console.log(`not covered - ${name}: not built yet`);
       process.exitCode = 77;
       return;
@@ -698,6 +770,7 @@ async function run() {
     await setup();
     if (name === "open-reuse") await reuseScenario();
     else if (name === "dirty-quit") await dirtyQuit();
+    else if (name === "two-copies") await twoCopies();
     else await cleanQuit();
     code = 0;
     if (interrupted) throw new Error("interrupted");
