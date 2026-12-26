@@ -687,7 +687,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | T3a | tricky. Restart lead card, its press and times; retired lead cards (C5, C8, C9) | `quiet.js` lead step, `hub.js`, `threads.js` press, `succession.js`, `lead-recovery.js`, `lead-input.js` card, turn-failed parts of `sessions.js`, tests | standard | | Spec 9 restart line; case 7; C5, C8, C9 | pending |
 | T3b | tricky. Usage limits for native agents; project-follow check at sending (C3, C7) | limit parts of `sessions.js`, `usage.js`, `quota-pending.js`, `routes.js`, `project-follow-delivery.js`, tests | standard | | case 8, sending part of case 6; C3, C7 | pending |
 | T4 | Pages, notices, project follow, problem report, browser test | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `project-follow.js`, `problem-report.js`, `app-needs.spec.js` | standard | | Spec 9 last line; case 6; browser test | pending |
-| T5a | Protocol text for stuck agents (Spec 3.3) | `protocol/app/*`, `protocol/AGENTS.md`, `viewer/test/protocol-rules.test.js` | standard | | protocol-rules test | pending |
+| T5a | Protocol text for stuck agents (Spec 3.3) | `protocol/app/*`, `protocol/AGENTS.md`, `viewer/test/protocol-rules.test.js` | standard (gpt-6.1-terra) | wc-a720a0dfee42-worker-8 | protocol-rules test | in_progress |
 | T5 | Guide, routers, API docs, `Source:` remap | `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard | | remap script | pending |
 
 ## Log
