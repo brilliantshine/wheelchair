@@ -66,6 +66,12 @@ verified-by:
   - round: 10
     lane: the lead (no gaps; the diff since round 9, machine tests and five viewer files; less independent)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 11
+    lane: claude opus (FAIL; everything its sandbox can do)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 11
+    lane: the lead (no gaps; the diff since round 10, machine tests and five viewer files; less independent)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -542,3 +548,34 @@ holds, and a forged `origin` ref. Suites on the final code:
 
 The same two halves as attempt 10: one Claude verifier, given the list of every place where a path stood in for contents, and the
 lead on the same commit. The lead's half is less independent.
+
+### Attempt 11
+
+Checked commit: `9b7788e549c01d9f892e69f2a14cb380c17631c1`. Result: **FAIL**, on the Claude half. The lead's half is less independent.
+Two leaks, both reproduced by the sub-lead and with the lead and Collin; `REMEDIATION-11.md` has the steps. Two rare paths that publish
+nothing are in Accepted Risks.
+
+| Gap | At | State |
+|---|---|---|
+| The backup an abort keeps can be pushed with a private file in it | `machine/lib/base-switch.js:345`, `:771-775` | reproduced; not fixed |
+| A shortened push option (`--al`, `--branch`, `--mirr`, `--tag`) skips the check of the other branches or tags it sends | `machine/lib/base-switch.js:434-437` | reproduced; not fixed |
+
+On that commit, Remediation 10 claims too much: an abort's backup is refused only when its commit adds the file, and `--mirror` only when spelled in full.
+
+The verifier's tests passed except three `native-runner` sandbox tests that cannot run in its environment. It doubted two guide
+references (`handoffs.md:53`, `projects-and-tools.md:9`); both pointed at the same code before this branch, so this build did not cause them.
+
+#### Attempt 11, the lead's half
+
+> PASS, no must-fix gaps, on 9b7788e549c01d9f892e69f2a14cb380c17631c1 (my own clone).
+> - Read the whole base-switch.js, service.js, API.md, lead.md and guide diff since 2056556f5. For the tests I read the names of the new cases, not each body.
+> - Machine, same nine files as attempt 10: 403 passed, 0 failed, 0 skipped.
+> - Viewer Node, same five files: 332 passed, 0 failed, 0 skipped.
+> - viewer/pages and viewer/app are unchanged since edf42ba4b. No browser specs or Firefox on this commit from me.
+> - I did not run attack cases of my own beyond the suite. That is the Claude verifier's half.
+>
+> Accepted Risks row for the unusual stopped states: confirmed.
+>
+> One rare path from my reading, not run: 'git push origin :' (or '+:') pushes every branch that also exists on the remote, but pushRefusal skips the empty source and reads only HEAD. A leak needs another local branch that is already on GitHub and holds an unpublished commit of a protected file. Record it in Accepted Risks as lead-check, no fix.
+
+The `:` push was in Accepted Risks already (verification-5).
