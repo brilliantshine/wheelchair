@@ -115,6 +115,49 @@ test('Codex retries a retained matching draft above the status line without past
   } finally { await h.close(); }
 });
 
+test('Codex sends the owned draft once with an unknown footer row still visible', async () => {
+  const footer = '  GPT-6.1 Terra medium · ~/example\n  Workspace indexing paused\n';
+  const emptyPane = `› Ask Codex to do anything\n\n${footer}`;
+  const pastedPane = `› hello\n\n${footer}`;
+  const h = await fixture({ cli: 'codex', emptyPane, pastedPane });
+  try {
+    const codex = require('../../connectors').machine('codex');
+    const composer = codex.observeTerminalState(h.session, pastedPane).composer;
+    assert.equal(composer.focused, true);
+    assert.equal(composer.empty, false);
+    assert.match(composer.draft_text, /Workspace indexing paused/);
+
+    const tmux = h.service.tmux;
+    h.service.tmux = (args, opts) => {
+      const result = tmux(args, opts);
+      if (args[0] === 'paste-buffer') h.setPane(`• Working\n${pastedPane}`);
+      return result;
+    };
+    const first = (await h.api('POST', `${prefix}/submit`, input)).body;
+    assert.equal(first.reason, 'paste_pending');
+    assert.equal(enters(h), 0);
+
+    h.setPane(pastedPane);
+    const retry = (await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'next', kind: 'automatic' })).body;
+    assert.equal(retry.state, 'watching');
+    assert.equal(retry.action, 'enter_only');
+    assert.equal(enters(h), 1);
+    assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+    const cleared = codex.observeTerminalState(h.session, h.service.pane()).composer;
+    assert.equal(cleared.focused, true);
+    assert.equal(cleared.empty, true);
+
+    await fs.appendFile(h.transcript, [
+      { type: 'task_started', turn_id: 'one-turn' },
+      { type: 'user_message', message: input.text },
+      { type: 'task_complete', turn_id: 'one-turn' },
+    ].map(payload => JSON.stringify({ type: 'event_msg', payload }) + '\n').join(''));
+    const result = (await h.api('GET', status(true))).body;
+    assert.equal(result.verdicts.filter(v => v.state === 'started').length, 1);
+    assert.equal(enters(h), 1);
+  } finally { await h.close(); }
+});
+
 test('Codex submits a freshly pasted designer message wrapped above a warning', async () => {
   const first = '[wc:from wc-t-lead] Please repost the finished mockups with artifact names without the extension.';
   const second = 'Publication rejected the previous result. Keep the mockup files as they are.';
