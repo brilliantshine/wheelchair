@@ -702,7 +702,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | T4b | tricky. The page learns when a restart runs and when Dismiss is allowed; browser test through a successful restart | `chat.js`, `chat-cache.js`, `dismiss` in `threads.js`, one export in `quiet.js`, test machine, tests | heavy, effort xhigh (gpt-6.2-sol) | wc-a720a0dfee42-worker-32 | C9, browser test | done |
 | T5a | Protocol text for stuck agents (Spec 3.3) | `protocol/app/*`, `protocol/AGENTS.md`, `viewer/test/protocol-rules.test.js` | standard (gpt-6.1-terra) | wc-a720a0dfee42-worker-8 | protocol-rules test | done |
 | T5 | Guide, routers, API docs, `Source:` remap | `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard, effort xhigh (gpt-6.1-terra) | wc-a720a0dfee42-worker-29 | remap script | done |
-| R1 | A redraw must not close the report of a stuck lead (REMEDIATION-1) | one clear condition in `viewer/app/quiet.js`, `app-quiet.test.js`, `app-queue-watchdog.test.js` | standard (gpt-6.1-terra) | - | 2-hour rule through the queue check | pending |
+| R1 | A redraw must not close the report of a stuck lead (REMEDIATION-1) | one clear condition in `viewer/app/quiet.js`, `app-quiet.test.js`, `app-queue-watchdog.test.js` | standard (gpt-6.1-terra) | wc-a720a0dfee42-worker-33 | 2-hour rule through the queue check | in_progress |
 
 ## Log
 
