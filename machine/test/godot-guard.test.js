@@ -56,9 +56,10 @@ test('child exit, start failure, closed input and signal', async () => {
 test('large overlapping calls and replies remain complete', async () => {
   const { p, done } = start();
   const calls = [1, 2].map(id => JSON.stringify(call('unknown', { session_id: 'mine', payload: 'x'.repeat(100000) }, id)) + '\n');
-  await new Promise(resolve => p.stderr.once('data', resolve));
+  p.stdin.write(calls[0]);
+  await new Promise(resolve => p.stdout.once('data', resolve));
   p.stdout.pause();
-  p.stdin.write(calls[0]); p.stdin.write(calls[1]); p.stdin.end();
+  p.stdin.write(calls[1]); p.stdin.end();
   setTimeout(() => p.stdout.resume(), 30);
   const r = await done; assert.equal(r.code, 0); assert.equal(r.out.toString(), calls.join(''));
 });
@@ -106,8 +107,8 @@ test('refusal follows a large partial line before the next server line', async (
 
 test('closed input stops the server while the output reader is stalled', async () => {
   const program = `process.stdin.resume(); process.stdout.write('x'.repeat(1000000)); process.stdin.on('end', () => { require('fs').writeFileSync(process.argv[1], 'ended'); });`;
-  const fs = require('node:fs'), os = require('node:os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-stall-')), marker = path.join(dir, 'ended');
+  const fs = require('node:fs');
+  const dir = require('../../test-support/run-dir').makeTempSync('guard-stall-'), marker = path.join(dir, 'ended');
   const p = spawn(process.execPath, [guard, '--stop-ms', '100,100,100', '--', process.execPath, '-e', program, marker]);
   await new Promise(resolve => p.stdout.once('data', () => { p.stdout.pause(); resolve(); }));
   p.stdin.end();
