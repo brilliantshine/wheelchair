@@ -115,7 +115,8 @@ no `delivery_error`.
 Used when the runner advertises `report_notice`, the turn is open, and the report would otherwise pass
 but its starter is a lead or its provider cannot steer (Kimi, Antigravity). A lead in a follow-update
 turn is not nudged. A `quiet: 'starter'` notice causes no nudge: it is withdrawn when the helper moves
-again, and the agent would wrap up for nothing.
+again, and the agent would wrap up for nothing. Skip such notices and announce the first other report
+in the queue.
 
 1. The hub calls a new machine route with the launch identity and exact turn id. No report text, no
    submit id, nothing reserved. It returns `{ noted: true }`, or 409 for a stale turn. The call carries
@@ -177,7 +178,7 @@ tool, come on top.
 | Codex answers `turn/steer` with an error | Code `-32600` (invalid request) covers no active turn, wrong turn, a turn that cannot be steered and bad input, all decided before the input is taken (`turn_steer_inner` in Codex 0.178.0): emit `refused`. Today it stays `uncertain` and blocks all later input. Any other error, or no answer, stays `uncertain` |
 | Pi reports a failed steer, or answers after the turn ended | Today both throw and can end the runner (`connectors/pi/native.js`). A failed steer is `refused`; a late success settles the receipt without failing the runner. Interrupt and submit keep today's handling |
 | Reply lost; hub or machine restart | The reservation is saved before the call and the same submit id is reconciled from the journal. A new id only after proof of no effect |
-| The hub stopped before the call went out, or a refusal that is not journalled lost its reply | Today a live runner with no journal row answers `pending` for ever (`machine/lib/native/lead.js:113-154`). The machine now says the id has no journal row (`recorded: false`). For a mid-turn submit the hub then clears the way for ordinary dispatch to send the **same id, saved payload and saved expected turn** again. It goes through every admission check a first try does, never from receipt reconciliation, which runs before those checks (`sessions.js:2371,5690`). If admission no longer allows it, it stays reserved for the existing retirement and restart rules. The journal returns the first receipt for a repeated id, so this cannot deliver twice, and a turn that has ended refuses it. This covers the user's mid-turn messages too |
+| The hub stopped before the call went out, or a refusal that is not journalled lost its reply | Today a live runner with no journal row answers `pending` for ever (`machine/lib/native/lead.js:113-154`). For an id with no row, the machine now adds `recorded: false` and the runner's current turn id to that answer. **Saved expected turn still open:** ordinary dispatch sends the same id, payload and expected turn again, through every admission check a first try has, never from receipt reconciliation (`sessions.js:2371,5690`). The journal returns the first receipt for a repeated id, so this cannot deliver twice. **No longer open:** clear the reservation, and ordinary delivery follows with a new id. A steer for an ended turn is always refused before it is written, so a late first try cannot also land. Retired and restarting sessions keep their existing rules. This covers the user's mid-turn messages too |
 | Journal row exists, still uncertain | The report stays reserved, is never resent, and holds the queue until settled |
 | A quiet helper moves again or finishes while its notice is being sent | `quiet.reset` (`quiet.js:438`) must not remove an entry with an unresolved receipt. If the try had no effect, drop the notice then |
 | Mid-turn refusal of a recovery notice | `refusedReceipt` and `definitiveRefusal` (`helper-recovery.js:178-190`) treat native no-effect as final. For a mid-turn try it is not final: keep the notice and its custody |
@@ -256,13 +257,14 @@ agent and that a command wait can return early. Update its line in `docs/guide/R
 2. Two reports go separately and in order.
 3. Every row of section 2 qualifies; a helper question and an agent's own reminder do not.
 4. A lead, visible or hidden, gets a nudge call and no submit for a result card that has no entry id; a
-   `quiet: 'starter'` notice causes none. Its open request stays unshared, its answer visible, and the report follows
+   `quiet: 'starter'` notice causes none and does not hide a result queued behind it. Its open request stays unshared, its answer visible, and the report follows
    after the turn. A project lead's researcher report keeps today's visible reply.
 5. A sub-lead's same-turn receipt that arrives with or after the turn's end still counts as same-turn,
    and the completion is applied once, as the original input's. Acceptance into a new turn is ordinary
    delivery.
 6. A lost reply after acceptance settles by receipt with no second send. A reservation saved but never
-   sent goes out with the same id, payload and turn after a hub restart, and later messages flow. A
+   sent goes out with the same id, payload and turn after a hub restart if the turn is still open; if it
+   ended meanwhile, the report arrives once by ordinary delivery. Later messages flow in both. A
    user message saved for a project lead that has since been retired is not sent.
 7. A mid-turn refusal of a recovery notice keeps the notice and its custody. A quiet helper that
    finishes while its notice is pending leaves no stuck reservation.
@@ -283,7 +285,8 @@ the worker's report may now arrive this way before the verifier starts. Keep the
 
 It must fail on the unchanged code at step 2. The same file also checks, through the real machine
 handlers, that a nudge for a result card without an entry id reaches a lead's tool result, and that a
-report whose accepted reply was lost is written to the provider once.
+report whose accepted reply was lost is written to the provider once. A reservation that was never sent
+is dispatched once with the same id, driven by the real `recorded: false` answer.
 
 ```bash
 node --test machine/test/native-runner.test.js
@@ -371,12 +374,21 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 
 ### Round 3 — 2026-12-26
 
-**Input:** `a9b2fe3efee6b1e2db06fd97a2d6d08ffe28e081`. **State:** reserved.
+**Input:** `a9b2fe3efee6b1e2db06fd97a2d6d08ffe28e081`. **Outcome:** unclean.
 
 **Changed since Round 2:** `git diff f553d2555 a9b2fe3ef -- docs/plans/prompt-helper-reports/`
 - Section 2: user-first ordering cut. Section 4: no nudge for quiet notices; successful results only.
 - Section 8: a same-id repeat goes through ordinary dispatch; "Known cost" cut.
 - Validation: hub tests 2, 4, 5 and 6, and the required proof file.
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | A never-sent reservation is stranded once its turn has ended | upheld | Section 8: cleared for ordinary delivery when the expected turn is no longer open; hub test 6 |
+| mechanics | major | The same gap | upheld | As above |
+| intent | minor | A quiet notice could hide a result queued behind it from the nudge | upheld | Section 4, hub test 4 |
+| mechanics | minor | The real `recorded: false` answer is not tested end to end | upheld | Added to the required proof file |
 
 ## Implementation Tasks
 
