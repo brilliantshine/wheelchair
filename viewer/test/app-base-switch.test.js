@@ -734,7 +734,8 @@ async function reincluding(t, extra = {}) {
 const copied = f => ` Protected files were copied out of the checkout to ${path.join(f.context.instance.stateDir, 'base-switches', 'copies', f.id)}`;
 const assertCopied = (f, result) => {
   assert.ok(result.message.includes(copied(f)), result.message);
-  assert.ok(result.message.includes(': .env. They are now only there, not in the checkout: tell the user, and never commit them.'), result.message);
+  assert.ok(result.message.includes('. Still in the checkout, and also copied there: .env. Tell the user where the copies are, and never commit these files.'), result.message);
+  assert.doesNotMatch(result.message, /Now only there/);
 };
 
 test('an abort tells the lead which files were copied out of the checkout', { timeout: 90000 }, async t => {
@@ -762,4 +763,36 @@ test('a failed replay tells the lead which files were copied out of the checkout
   assert.deepEqual([result.ok, result.code], [false, 'replay_failed'], result.message);
   assertCopied(f, result);
   assert.equal((await f.read())._base_switch, undefined);
+});
+
+test('an abort tells files still in the checkout from those only in the copy, alone and together', { timeout: 90000 }, async t => {
+  const f = await world(t, { ignore: '.env\n*.key\n' });
+  // `dev` tracks `conf.json`, which `main` ignores.
+  const dir = path.join(f.root, 'two-kinds');
+  execFileSync('git', ['clone', '-q', path.join(f.root, 'origin.git'), dir], { stdio: 'ignore' });
+  gitIn(dir, 'config', 'user.name', 'Test'); gitIn(dir, 'config', 'user.email', 'test@example.test');
+  for (const [branch, name, content] of [['dev', 'conf.json', 'shared\n'], ['main', '.gitignore', 'conf.json\n']]) {
+    gitIn(dir, 'checkout', '-q', '-B', branch, `origin/${branch}`);
+    fs.writeFileSync(path.join(dir, name), content);
+    gitIn(dir, 'add', '-f', name); gitIn(dir, 'commit', '-qm', `${branch} ${name}`); gitIn(dir, 'push', '-q', 'origin', branch);
+  }
+  f.git('fetch', '-q', 'origin');
+  f.git('merge', '-q', '--no-edit', 'origin/dev');
+  const put = (name, content) => fs.writeFileSync(path.join(f.members.main, name), content);
+  assert.equal((await f.to('main')).outcome, 'moved');
+  put('conf.json', 'private\n');
+  const only = await f.abort();
+  assert.ok(only.message.includes('. Now only there, not in the checkout: conf.json. Tell the user'), only.message);
+  assert.doesNotMatch(only.message, /Still in the checkout/);
+
+  assert.equal((await f.to('main')).outcome, 'moved');
+  put('.env', 'secret\n');
+  f.git('add', '-f', '.env');
+  f.git('commit', '-qm', 'raw');
+  put('a.key', 'secret\n');
+  put('conf.json', 'private two\n');
+  const all = await f.abort();
+  assert.match(all.message, /Still in the checkout, and also copied there: a\.key\. Now only there, not in the checkout: conf\.json\./);
+  assert.match(all.message, /The commits kept at [^ ]+ add \.env, /);
+  assert.doesNotMatch(all.message, /Bring that work back from there/);
 });

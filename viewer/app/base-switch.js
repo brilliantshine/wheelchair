@@ -151,14 +151,20 @@ function restoreBases(thread, key, mark) {
   delete mark.prior;
 }
 
-const restoredText = (mark, reply) => `The thread is back on \`${mark.from}\`.${reply.new_work && reply.ref ? ` Work done since the switch began is kept at ${reply.ref}.` : ''}${copiedText(reply)}${keptText(mark, reply)}`;
+const restoredText = (mark, reply) => `The thread is back on \`${mark.from}\`.${reply.new_work && reply.ref ? ` Work done since the switch began is kept at ${reply.ref}.${reply.copies && !reply.protected?.length ? ' Bring that work back from there.' : ''}` : ''}${copiedText(reply)}${keptText(mark, reply)}`;
 // The kept commits add a protected file: bringing them back whole would publish it.
 const keptText = (mark, reply) => (reply.protected?.length
   ? ` The commits kept at ${reply.ref} add ${listed(reply.protected)}, which ${reply.protected.length === 1 ? 'was' : 'were'} ignored before the thread moved to another base, so ${reply.protected.length === 1 ? 'it stays' : 'they stay'} protected: do not pick, merge or revert that commit back whole. Do the other changes again on \`${mark.from}\` without ${reply.protected.length === 1 ? 'that file' : 'those files'} (\`git show ${reply.ref}:<path>\` reads them), then switch again.`
   : '');
-const copiedText = reply => (reply.copies
-  ? ` Protected files were copied out of the checkout to ${reply.copies.folder}: ${listed(reply.copies.files)}. They are now only there, not in the checkout: tell the user, and never commit them.`
-  : '');
+// Copies of private files: those the checkout still holds, and those that are now only copies.
+const copiedText = reply => {
+  if (!reply.copies) return '';
+  const { folder, files, in_checkout: stays = [] } = reply.copies;
+  const only = files.filter(file => !stays.includes(file));
+  return ` Protected files were copied out of the checkout to ${folder}.${stays.length
+    ? ` Still in the checkout, and also copied there: ${listed(stays)}.` : ''}${only.length
+    ? ` Now only there, not in the checkout: ${listed(only)}.` : ''} Tell the user where the copies are, and never commit these files.`;
+};
 
 // The machine kept nothing for this operation, so nothing is pending.
 async function nothingKept(hub, thread, key, mark, reply) {

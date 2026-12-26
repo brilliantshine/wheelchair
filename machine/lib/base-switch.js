@@ -59,8 +59,21 @@ const READ_SETTINGS = ['--no-pager', ...Object.entries({
 }).flatMap(([name, value]) => ['-c', `${name}=${value}`])];
 // `argv` for git, with those settings off in front when it only reads.
 const reads = argv => READING.has(argv[0]) ? [...READ_SETTINGS, '--no-replace-objects', ...argv] : argv;
+// A list with `except`: the files an old tip tracked under its folders, which are ordinary files.
+const withExcept = (list, except) => Object.assign([...(list || [])], { except: new Set(except || []) });
 // Whether `name` is on a saved list; an entry ending in `/` covers what is under it.
-const listed = (list, name) => list.some(entry => entry.endsWith('/') ? name.startsWith(entry) : name === entry);
+const listed = (list, name) => list.some(entry => entry.endsWith('/') ? name.startsWith(entry) && !list.except?.has(name) : name === entry);
+// The folders above `name`, the topmost first.
+const ancestors = name => name.split('/').slice(0, -1).map((part, i, parts) => parts.slice(0, i + 1).join('/'));
+// The exclude patterns of a list. Git cannot take a file back from an excluded folder, so where a
+// folder has exceptions what is in it is excluded instead, level by level.
+const patterns = list => list.flatMap(entry => {
+  const held = entry.endsWith('/') ? [...(list.except || [])].filter(name => name.startsWith(entry)) : [];
+  if (!held.length) return [excluded(entry)];
+  const inner = [...new Set(held.flatMap(name => ancestors(name).map(folder => `${folder}/`)
+    .filter(folder => folder.length > entry.length)))].sort((a, b) => a.length - b.length);
+  return [`${excluded(entry)}*`, ...inner.flatMap(folder => [`!${excluded(folder)}`, `${excluded(folder)}*`]), ...held.map(name => `!${excluded(name)}`)];
+});
 // Ten names at most, then how many more.
 const shown = list => `${list.slice(0, 10).join(', ')}${list.length > 10 ? ` and ${list.length - 10} more` : ''}`;
 const were = count => count === 1 ? 'was' : 'were';
@@ -103,11 +116,12 @@ function isFile(worktree, name) {
 // anything) keeps its protection: `restored` is what was in force during it, with the files the new base
 // ignored on disk, saved before anything moved back. One refused before it moved leaves none, so what
 // a finished switch before it left applies (`kept`).
-const inForce = rec => !rec ? [] : (rec.restored || (['aborted', 'contained'].includes(rec.step) ? rec.kept : rec.ignored)) || [];
+const inForce = rec => withExcept(rec && (rec.restored || (['aborted', 'contained'].includes(rec.step) ? rec.kept : rec.ignored)), rec?.except);
 
 // Runs git with the files on `list` ignored, beside what the user's own excludes file names. `run`
-// is `command` or `commandAsync`, and the answer is its own.
-async function keepingIgnored(run, worktree, list, file, args, options) {
+// is `command` or `commandAsync`, and the answer is its own. `options.feed` names a file git reads
+// as its input.
+async function keepingIgnored(run, worktree, list, file, args, { feed, ...options } = {}) {
   const git = argv => run('git', ['-C', worktree, ...argv], options);
   const configured = await git(['config', '--path', '--get', 'core.excludesFile']);
   const own = configured.ok ? configured.stdout.replace(/\r?\n$/, '')
@@ -117,9 +131,29 @@ async function keepingIgnored(run, worktree, list, file, args, options) {
     try { theirs = fs.readFileSync(path.resolve(worktree, own), 'utf8'); }
     catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; }
   }
-  fs.writeFileSync(file, [theirs, ...list.map(excluded), ''].join('\n'), { mode: 0o600 });
-  try { return await git(['-c', `core.excludesFile=${file}`, ...reads(args)]); }
-  finally { fs.rmSync(file, { force: true }); }
+  fs.writeFileSync(file, [theirs, ...patterns(list), ''].join('\n'), { mode: 0o600 });
+  const argv = ['-c', `core.excludesFile=${file}`, ...reads(args)];
+  try {
+    return await (feed ? run('sh', ['-c', 'input=$1; shift; exec git "$@" < "$input"', 'sh', feed, '-C', worktree, ...argv], options) : git(argv));
+  } finally { fs.rmSync(file, { force: true }); }
+}
+
+// Which of the paths `asked` the ignore rules take, as git reads them: the rules checked out in
+// `worktree`, or those of the folder that `at` points git to. A folder is asked about by its name
+// without a slash, and has to exist there. Answers `{ok, ignored}`, or git's failure.
+async function ruledOut(run, service, id, worktree, asked, options, at = []) {
+  if (!asked.length) return { ok: true, ignored: [] };
+  const feed = scratchFile(service, id, 'paths');
+  // `./` keeps a name that starts with `:` from being read as a pattern.
+  fs.writeFileSync(feed, asked.map(name => `./${name}\0`).join(''), { mode: 0o600 });
+  try {
+    const result = await keepingIgnored(run, worktree, [], scratchFile(service, id, 'exclude'),
+      [...at, 'check-ignore', '--no-index', '-z', '--stdin'], { ...options, maxBuffer: MANY, feed });
+    // Exit 1: the rules take none of them.
+    if (!result.ok && result.status !== 1) return result;
+    return { ok: true, ignored: names(result.stdout).map(name => name.slice(2)) };
+  } catch (error) { return asFailure(error); }
+  finally { fs.rmSync(feed, { force: true }); }
 }
 
 // Writes `rec` as member `key`'s record at `step`.
@@ -133,23 +167,44 @@ function saveRecord(service, id, key, rec, step) {
 // The one place the files ignored before a change of base are read and saved, for a switch and for a
 // round start, while the checkout `rec.worktree` is still on the old base. They are added to the
 // list in force for member `key`, and `rec` is saved with it at `step`. A folder is one entry only
-// when a rule names the folder itself. `run` is `command` or `commandAsync`; answers git's result.
+// when a rule names the folder itself, also one that holds tracked files; those stay ordinary files,
+// saved in `rec.except`. `run` is `command` or `commandAsync`; answers git's result.
 async function saveIgnored(run, service, id, key, rec, step, options) {
   const earlier = inForce(read(service, id).members[key]);
   const result = await readIgnored(run, service, id, rec.worktree, earlier, options);
   if (!result.ok) return result;
   rec.ignored = [...new Set([...earlier, ...result.ignored])];
+  rec.except = [...new Set([...earlier.except, ...result.except])];
   saveRecord(service, id, key, rec, step);
   return result;
 }
 // The files git reports ignored in `worktree`, by the rules checked out now and by the list `earlier`.
-// Answers git's result with `ignored` added, or a failure.
-async function readIgnored(run, service, id, worktree, earlier, options) {
+// Answers git's result with `ignored` added, and `except`, or a failure. With `whole`, a folder a rule
+// names is the entry also when git names the files in it one by one, or none of them.
+async function readIgnored(run, service, id, worktree, earlier, options, whole = true) {
   const result = await keepingIgnored(run, worktree, earlier, scratchFile(service, id, 'exclude'),
     ['status', '--porcelain', '-z', '--no-renames', '--ignored=matching', '--untracked-files=all'], { ...options, maxBuffer: MANY });
   if (!result.ok) return result;
-  try { return { ...result, ignored: statusLines(result.stdout).filter(line => line.startsWith('!! ')).map(line => line.slice(3)) }; }
-  catch (error) { return asFailure(error); }
+  try {
+    const ignored = statusLines(result.stdout).filter(line => line.startsWith('!! ')).map(line => line.slice(3));
+    if (!whole) return { ...result, ignored, except: [] };
+    const tree = await run('git', [...asStored(worktree), 'ls-tree', '-r', '-z', '--name-only', 'HEAD'], { ...options, maxBuffer: MANY });
+    if (!tree.ok) return tree;
+    const tracked = names(tree.stdout);
+    const folders = [...new Set([...tracked, ...ignored.map(name => name.replace(/\/$/, ''))].flatMap(ancestors))]
+      .filter(folder => isFolder(worktree, folder));
+    const answer = await ruledOut(run, service, id, worktree, folders, options);
+    if (!answer.ok) return answer;
+    const taken = new Set(answer.ignored);
+    const named = answer.ignored.filter(folder => !ancestors(folder).some(above => taken.has(above))).map(folder => `${folder}/`);
+    return { ...result, ignored: [...named, ...ignored.filter(name => !named.some(folder => name.startsWith(folder)))],
+      // What an earlier list protects stays protected.
+      except: tracked.filter(name => named.some(folder => name.startsWith(folder)) && !listed(earlier, name)) };
+  } catch (error) { return asFailure(error); }
+}
+function isFolder(worktree, name) {
+  try { return fs.lstatSync(path.resolve(worktree, name)).isDirectory(); }
+  catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; }
 }
 
 // Copies of protected files, kept outside git beside the journals. Nothing deletes them.
@@ -518,7 +573,7 @@ async function stageFiles(service, id, { key, cwd }, paths, { command }) {
     // listed folder only the files left out of it are excluded, by name.
     const tracked = held.filter(name => listed(list, name));
     const folders = list.filter(entry => !tracked.some(name => listed([entry], name)));
-    const exclude = [...folders, ...skipped.filter(name => !listed(folders, name))];
+    const exclude = withExcept([...folders, ...skipped.filter(name => !listed(folders, name))], list.except);
     result = await keepingIgnored(command, cwd, exclude, scratchFile(service, id, 'exclude'), add(others), { cwd });
   }
   return { ...result, whole, note: skipped.length
@@ -548,12 +603,12 @@ function tokensOf(output, what) {
 // Answers `{found, touched}`, or `{failed}` with git's words, also when its output is of a shape it does
 // not know. `touched` is every listed file added or changed: `commit` to name, `source` whose contents
 // arrive, and whether it `adds` the file.
-async function additions(run, cwd, rec, { log, commits = [], mainline, revert }) {
+async function additions(run, cwd, rec, { log, commits = [], mainline, revert, all }) {
   const git = args => run('git', [...asStored(cwd), ...args], { maxBuffer: MANY });
   // Each name with the commits that add it, the oldest last.
   const found = new Map(), touched = [];
   const note = (name, commit, source, status) => {
-    if (!listed(inForce(rec), name) || !/[^D]/.test(status)) return;
+    if ((!all && !listed(inForce(rec), name)) || !/[^D]/.test(status)) return;
     const adds = status.includes('A');
     touched.push({ name, commit, source, adds });
     if (adds) found.set(name, [...(found.get(name) || []), commit]);
@@ -1002,22 +1057,23 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   // even if it is staged meanwhile. `continue` commits the conflicted files, edits and deletions of
   // tracked files and what else the lead staged. `abort` removes or overwrites nothing that it has not
   // first saved at `after`. A listed file the branch held when the switch began is the thread's change.
-  async function ignoredAtStart() {
+  const atStart = () => withExcept(rec.ignored, rec.except);
+  async function ignoredAtStart(list = atStart()) {
     const before = new Set(rec.before ? await tracked(rec.before) : []);
-    return name => listed(rec.ignored || [], name) && !before.has(name);
+    return name => listed(list, name) && !before.has(name);
   }
   const tracked = async commit => names(await raw(['ls-tree', '-r', '-z', '--name-only', commit]));
   // Takes files ignored at the start out of an index, never off the disk. Answers their names.
-  async function unstageIgnored(extra, held = []) {
+  async function unstageIgnored(extra, held = [], list) {
     const onBase = new Set([...await tracked(rec.base), ...held]);
-    const wasIgnored = await ignoredAtStart();
+    const wasIgnored = await ignoredAtStart(list);
     const staged = [...new Set(names(await raw(['ls-files', '-z'], extra)))].filter(name => wasIgnored(name) && !onBase.has(name));
     if (staged.length) await git(rec.worktree, ['--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...staged], extra);
     return staged;
   }
   // Every command that looks at untracked files runs through here.
   async function looking(args, extra) {
-    const result = await keepingIgnored(commandAsync, rec.worktree, rec.ignored || [], scratchFile(service, id, 'exclude'), args, { env: env(extra), timeout: 120000 });
+    const result = await keepingIgnored(commandAsync, rec.worktree, atStart(), scratchFile(service, id, 'exclude'), args, { env: env(extra), timeout: 120000 });
     if (!result.ok) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
     return result.stdout;
   }
@@ -1060,19 +1116,29 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       await unstageIgnored(copy, await tracked('HEAD'));
       const staged = await scratch(['write-tree']);
       // A path the old tip tracks and this index lacks is overwritten by checking the old branch out,
-      // also when the new base ignores what was written there.
+      // also when the new base ignores what was written there. Where it does and the file differs, it
+      // may be private: it is `hidden`, in no tree, and copied by `setAside`.
       const indexed = new Set(names(await raw(['ls-files', '-z'], copy)));
       const overwritten = (await tracked(rec.before)).filter(name => !indexed.has(name) && isFile(rec.worktree, name));
-      if (overwritten.length) await scratch(['--literal-pathspecs', 'add', '-f', '--', ...overwritten]);
+      let hidden = [];
+      if (overwritten.length) {
+        await scratch(['--literal-pathspecs', 'add', '-f', '--', ...overwritten]);
+        const old = await entries(rec.before), present = indexEntries(await raw(['ls-files', '-s', '-z'], copy)).entries;
+        const changed = overwritten.filter(name => present.get(name) !== old.get(name));
+        const answer = await ruledOut(commandAsync, service, id, rec.worktree, changed, { env: env(), timeout: 120000 });
+        if (!answer.ok) throw new Error(answer.stderr.trim() || 'git check-ignore failed');
+        hidden = answer.ignored;
+        if (hidden.length) await scratch(['update-index', '--force-remove', '--', ...hidden]);
+      }
       await looking(['add', '-A'], copy);
-      return { staged, working: await scratch(['write-tree']) };
+      return { staged, working: await scratch(['write-tree']), hidden };
     } finally { fs.rmSync(file, { force: true }); }
   }
 
   // The push check on the thread's own commits, with the list in force before this switch: the
   // switch squashes them, and an added file would reach the new base as an edit the check passes.
   const ownRefusal = () => publishRefusal(service, id, key, rec.worktree, [rec.before], commandAsync,
-    { tip: rec.remote_tip, record: { ignored: rec.kept || [] }, advice: files => `Ask the user about ${shown(files)} before switching` });
+    { tip: rec.remote_tip, record: { ignored: rec.kept || [], except: rec.except }, advice: files => `Ask the user about ${shown(files)} before switching` });
 
   async function updateRecords(base) {
     for (const session of sessions()) {
@@ -1209,49 +1275,105 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       return await git(rec.worktree, ['write-tree'], copy);
     } finally { fs.rmSync(file, { force: true }); }
   }
+  // The files only the old branch's rules take, among what was written during the switch: staged, on
+  // disk, or added by its commits. A file either side tracks is an ordinary file. Git reads the rules,
+  // from the old tip's `.gitignore` files alone in a scratch folder. Answers `{ok, stays, except}`,
+  // the list entries and the files the old tip tracks under its folders, or `{ok: false, stderr}`.
+  async function ignoredBefore(head, { staged, working }, old) {
+    const oldSide = new Set(old);
+    const folder = scratchFile(service, id, 'rules'), index = scratchFile(service, id, 'index');
+    const copy = { GIT_INDEX_FILE: index };
+    try {
+      const added = await additions(commandAsync, rec.worktree, {}, { log: [head, '--not', rec.before, rec.base, '--remotes=origin'], all: true });
+      if (!added.found) return { ok: false, stderr: added.failed };
+      const onBase = new Set(await tracked(rec.base));
+      const asked = [...new Set([...await tracked(staged), ...await tracked(working), ...added.found.keys()])]
+        .filter(name => !oldSide.has(name) && !onBase.has(name));
+      if (!asked.length) return { ok: true, stays: [], except: [] };
+      fs.mkdirSync(folder, { mode: 0o700 });
+      await git(rec.worktree, ['read-tree', rec.before], copy);
+      const rules = names(await raw(['ls-files', '-z'], copy)).filter(name => path.posix.basename(name) === '.gitignore');
+      for (let i = 0; i < rules.length; i += 100) await git(rec.worktree, ['checkout-index', '-f', `--prefix=${folder}/`, '--', ...rules.slice(i, i + 100)], copy);
+      const folders = [...new Set(asked.flatMap(ancestors))];
+      for (const name of folders) {
+        try { fs.mkdirSync(path.join(folder, name), { recursive: true }); }
+        catch (error) { if (!['EEXIST', 'ENOTDIR'].includes(error.code)) throw error; }
+      }
+      const answer = await ruledOut(commandAsync, service, id, rec.worktree, [...folders, ...asked], { env: env(), timeout: 120000 },
+        ['-C', folder, `--git-dir=${gitDir(rec.worktree)}`, `--work-tree=${folder}`]);
+      if (!answer.ok) return answer;
+      const taken = new Set(answer.ignored);
+      const stays = [...new Set(asked.flatMap(name => {
+        const above = ancestors(name).find(part => taken.has(part));
+        return above ? [`${above}/`] : taken.has(name) ? [name] : [];
+      }))];
+      return { ok: true, stays, except: old.filter(name => stays.some(entry => entry.endsWith('/') && name.startsWith(entry)) && !listed(atStart(), name)) };
+    } catch (error) { return { ok: false, stderr: error.message }; }
+    finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.rmSync(index, { force: true });
+    }
+  }
+
   // A backup is a ref, which can be pushed or merged. So a protected file whose staged or working
   // version is neither side's nor `HEAD`'s is copied outside git, and the trees are answered without
   // it, with what the answer says about the copies. `failed` says why a copy could not be written.
-  async function setAside(head, { staged, working }) {
+  // `hidden` is copied too (see `snapshot`). The copies of `stays` are `in_checkout`: the restore
+  // leaves those files where they are, unless the old branch `old` has something else at the path.
+  async function setAside(head, { staged, working, hidden }, list, stays, old) {
     const own = await entries(head), sides = [await entries(rec.base), await entries(rec.before)];
-    const list = inForce(rec);
     const only = async content => [...await entries(content)].filter(([name, entry]) => listed(list, name)
       && !entry.startsWith('160000') && entry !== own.get(name) && standing(sides, name, entry) !== 'edit');
     const inWorking = await only(working), inStaged = await only(staged);
     const disk = new Map(inWorking);
     const root = path.dirname(journalFile(service, id)), relative = path.join('copies', id, input.operation, key);
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    const fromDisk = name => ({ name, make: file => copyDisk(path.join(rec.worktree, name), file) });
+    const onDiskItems = inWorking.map(([name]) => fromDisk(name));
     let files;
     try {
       files = keepCopies(root, relative, [
-        ...inWorking.map(([name]) => ({ name, make: file => copyDisk(path.join(rec.worktree, name), file) })),
+        ...onDiskItems,
+        ...hidden.map(fromDisk),
         // A staged version the disk no longer shows is kept too, told apart by name.
         ...inStaged.filter(([name, entry]) => disk.get(name) !== entry)
           .map(([name, entry]) => ({ name: `${name}.staged`, make: file => copyBlob(rec.worktree, name, entry, file) })),
       ], () => scratchFile(service, id, 'copy'));
     } catch (error) { return { failed: error.message }; }
+    const oldSide = new Set(old), folder = path.join(root, relative);
+    const replaced = name => ancestors(name).some(above => oldSide.has(above)) || old.some(other => other.startsWith(`${name}/`));
+    const inCheckout = onDiskItems.filter(item => listed(stays, item.name) && !replaced(item.name))
+      .map(item => path.relative(folder, item.target).split(path.sep).join('/')).sort();
     return { staged: await asIn(own, staged, inStaged), working: await asIn(own, working, inWorking),
-      ...(files.length ? { copies: { folder: path.join(root, relative), files } } : {}) };
+      ...(files.length ? { copies: { folder, files, ...(inCheckout.length ? { in_checkout: inCheckout } : {}) } } : {}) };
   }
 
   // Keeps what the checkout holds now at `after`, then puts the old branch and base back.
   async function restore(end) {
     if (rec.step !== 'restoring') {
       const head = await rev('HEAD');
-      // Before the ref, the step and anything on disk: a failure here has changed nothing.
-      const { staged, working, copies, failed } = await setAside(head, await snapshot());
-      if (failed) return refused('copy_failed', `a protected file could not be copied out of the checkout, so nothing was changed (${failed})`);
+      const seen = await snapshot();
       // What the new base ignores on disk now, read while it is still checked out, joins what was in force
       // during the switch, except what the old side tracks. Saved with the step that follows, before
       // anything moves back, so a repeated abort ends with the same list.
-      const now = await readIgnored(commandAsync, service, id, rec.worktree, rec.ignored || [], { env: env(), timeout: 120000 });
+      const now = await readIgnored(commandAsync, service, id, rec.worktree, atStart(), { env: env(), timeout: 120000 }, false);
       if (!now.ok) throw new Error(now.stderr.trim() || 'git status failed');
       const old = await tracked(rec.before), oldSide = new Set(old);
       // Of an ignored folder the old side tracks files in, each other file on disk counts by itself.
       const apart = name => name.endsWith('/') && old.some(file => file.startsWith(name)) ? filesUnder(path.join(rec.worktree, name), name) : [name];
       // A switch whose checkout never left the old branch adds nothing to what an earlier one left.
       const still = ['backup', 'replay'].includes(rec.step) && await onBranch() === rec.branch && head === rec.before && !await dirty();
-      rec.restored = still ? rec.kept || [] : [...new Set([...(rec.ignored || []), ...now.ignored.flatMap(apart).filter(name => !oldSide.has(name))])];
+      // What only the old base ignores joins the list too, and `stays` on disk.
+      const before = still ? { ok: true, stays: [], except: [] } : await ignoredBefore(head, seen, old);
+      if (!before.ok) return refused('check_failed', `the old branch's ignore rules could not be read, so nothing was changed (${String(before.stderr).trim().split('\n')[0]})`);
+      const except = [...new Set([...atStart().except, ...before.except])];
+      // Before the ref, the step and anything on disk: a failure here has changed nothing.
+      const { staged, working, copies, failed } = await setAside(head, seen,
+        withExcept([...new Set([...atStart(), ...before.stays])], except), withExcept(before.stays, except), old);
+      if (failed) return refused('copy_failed', `a protected file could not be copied out of the checkout, so nothing was changed (${failed})`);
+      rec.restored = still ? rec.kept || [] : [...new Set([...(rec.ignored || []), ...now.ignored.flatMap(apart).filter(name => !oldSide.has(name)), ...before.stays])];
+      rec.stays = before.stays;
+      rec.except = except;
       if (copies) fault?.('copied');
       const headTree = await tree(head);
       const keep = (content, parent, message) => git(rec.worktree, [...identity(), 'commit-tree', content, '-p', parent, '-m', message]);
@@ -1266,7 +1388,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       else if (rec.step === 'replay' && !await onBranch()) { heads = [head]; trees = [staged, working]; }
       await here('update-ref', backup('after'), kept);
       // The protected files the commits kept at `after` add, which GitHub's branch does not hold the same.
-      const adds = await additions(commandAsync, rec.worktree, { restored: rec.restored }, { log: [kept, '--not', '--remotes=origin'] });
+      const adds = await additions(commandAsync, rec.worktree, { restored: rec.restored, except: rec.except }, { log: [kept, '--not', '--remotes=origin'] });
       if (!adds.found) throw new Error(unchecked(adds.failed));
       if (adds.found.size && rec.remote_tip) {
         const against = await againstTip(commandAsync, rec.worktree, adds.found, rec.remote_tip);
@@ -1280,9 +1402,11 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     await tryGit(rec.worktree, ['cherry-pick', '--quit']);
     await tryGit(rec.worktree, ['merge', '--quit']);
     // What goes is in `after`: cleaned while the checkout still has the rules `after` was made by.
-    await looking(['clean', '-q', '-f', '-d']);
+    // `-e` also beats a `!` rule of the new base.
+    const stays = rec.stays || [];
+    await looking(['clean', '-q', '-f', '-d', ...stays.flatMap(entry => ['-e', excluded(entry)])]);
     // So the reset leaves them on disk.
-    await unstageIgnored();
+    await unstageIgnored(undefined, [], withExcept([...(rec.ignored || []), ...stays], rec.except));
     // Detached first, so the reset moves no branch.
     await here('update-ref', '--no-deref', 'HEAD', await rev('HEAD'));
     await here('reset', '-q', '--hard', rec.before);
@@ -1336,7 +1460,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       if (!trees.ok) throw new Error(trees.stderr.trim() || 'git ls-tree failed');
       const listing = await commandAsync('git', [...asStored(rec.worktree), 'ls-files', '-s', '-z'], { env: env(copy), maxBuffer: MANY });
       if (!listing.ok) throw new Error(listing.stderr.trim() || 'git ls-files failed');
-      return broken(rec.ignored || [], trees.sides, indexEntries(listing.stdout).entries);
+      return broken(atStart(), trees.sides, indexEntries(listing.stdout).entries);
     } finally { fs.rmSync(file, { force: true }); }
   }
 
@@ -1483,7 +1607,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (input.action === 'start') {
       if (rec) return resume();
       // `prepare` works with the previous list in force; what is ignored now is then added to it.
-      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), ignored: inForce(saved) };
+      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), ignored: inForce(saved), except: saved?.except };
       const refusal = await prepare();
       if (refusal) return refusal;
       const listing = await saveIgnored(commandAsync, service, id, key, rec, 'backup', { env: env(), timeout: 120000 });
@@ -1496,7 +1620,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       if (input.action === 'check' && !input.commit) return { outcome: 'ready' };
       if (input.action !== 'abort') return refused('not_pending', 'no base switch is pending');
       // Nothing was recorded, so nothing moved. Keeping the answer stops a late start.
-      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), answer: { new_work: false, ref: null } };
+      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), except: saved?.except, answer: { new_work: false, ref: null } };
       save('aborted');
       return { outcome: 'aborted', ...rec.answer };
     }

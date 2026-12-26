@@ -651,10 +651,18 @@ test('lead.md says what a publish refused after a switch or a round allows', () 
     'otherwise, or with no switch pending, ask the user',
     'push only as `wc.js git push -u origin HEAD:<branch>` (add `--repo <alias>` with several repositories)', 'any other push needs a `command` card for the user',
     'refused before it starts when the thread\'s unpublished commits add such a file: ask the user about the named file',
-    'tell the user which file is in which folder and never commit it',
+    'Tell the user which file is in which folder, never commit it',
     'would put other contents or another mode at such a path than `HEAD` has and an unpublished commit of what it brings added the file: ask the user about the named file',
     'Name the commits to pick or revert', 'sends the checked-out branch by its full name, and is refused while no branch is checked out']) assert.ok(section.includes(part), part);
   assert.doesNotMatch(section, /by name/);
+});
+
+test('the switch rules say what an undone switch does with private files and whole folders', () => {
+  const text = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '../..', file), 'utf8').replace(/\s+/g, ' ');
+  for (const part of ['copies private files written during the switch outside git and names them: those still in the checkout, and those now only in the copy',
+    'bring the other work back from the ref the answer names', 'a new file there is left out of a folder commit and named']) assert.ok(text('protocol/app/lead.md').includes(part), part);
+  for (const part of ['`copies.in_checkout`', '`check_failed`', 'A folder a rule names is one entry also when it holds tracked files']) assert.ok(text('machine/API.md').includes(part), part);
+  for (const part of ['Private files written during the switch are not put in the backup', 'also stays in the checkout', 'is left out of commits and named']) assert.ok(text('docs/guide/threads.md').includes(part), part);
 });
 
 test('thread base rules name command syntax and define the base once', () => {
