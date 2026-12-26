@@ -513,7 +513,7 @@ class ArchiveConfirmed {
       else attention.push(item(entry.code || 'worktree_kept', entry.reason, entry.worktree));
     }
     await service.win.archiveFinish(id, outcome.kept).catch(error => service.log(error));
-    for (const failed of service.win.archiveFailed(id)) attention.push(item(failed.retire ? 'unity_open' : 'windows_reconcile_failed', failed.reason || 'A Windows copy could not be reconciled; both the copy and the checkout are kept', failed.copy));
+    for (const failed of service.win.archiveFailed(id)) attention.push(item(failed.retire ? (failed.engine === 'godot' ? 'godot_open' : 'unity_open') : 'windows_reconcile_failed', failed.reason || 'A Windows copy could not be reconciled; both the copy and the checkout are kept', failed.copy));
 
     // Forget only what is settled: verified transcript, no kept checkout, no unconfirmed input.
     const keptWorktrees = new Set(outcome.kept.map(entry => path.resolve(entry.worktree)));

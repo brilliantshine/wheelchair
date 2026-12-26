@@ -14,7 +14,9 @@ const { loadRecipes, providers } = require('../lib/harness-recipes');
 const { classify } = require('../lib/steps');
 const { createProjectTools } = require('../lib/project-tools');
 const { WinBridge } = require('../lib/win');
-const { promptLines } = require('../lib/win-prompt');
+const { promptLines: promptLinesWithEngines } = require('../lib/win-prompt');
+const { toolEngine } = require('../lib/win-engines');
+const promptLines = options => promptLinesWithEngines({ ...options, loaded: options.loaded.map(entry => ({ ...entry, engine: entry.engine || toolEngine(options.mcp?.servers?.[entry.name]?.args) })) });
 
 const root = path.resolve(__dirname, '../..');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));

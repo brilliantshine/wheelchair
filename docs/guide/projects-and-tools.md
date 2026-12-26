@@ -6,7 +6,7 @@ Projects give threads a place to work. Tools give agents extra capabilities.
 
 A project is a Git repository, a folder with version history; setting up an existing folder also checks its GitHub origin remote when present. A [multi-repo project](multi-repo.md) brings several repositories together.
 
-Source: `machine/service.js:8247`, `machine/lib/projects.js:414-415`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
+Source: `machine/service.js:8272`, `machine/lib/projects.js:414-415`, `machine/lib/projects.js:528`, `viewer/app/multi-repo.js:21`
 
 ### What can I see on the Projects page?
 
@@ -58,13 +58,21 @@ Give agents tools by adding folder tools or project tool servers to the project.
 
 Codex and Antigravity are AI tools wheelchair can run. For `.mcp.json` servers, Codex sees each as `project_<name>`; give both names in project instructions. Calls are pre-approved. Codex accepts `Authorization: Bearer ${NAME}`, a whole header value `${NAME}`, and literal headers; an `env` value exactly `${KEY}` passes that variable through. It skips SSE servers (a streaming connection type), duplicate headers, unsupported `${...}` forms, and names outside letters, digits, `_` and `-`. A stdio server is a program communicating through standard input and output. Antigravity receives a private per-agent configuration file, removed after the agent ends; it accepts `${...}` only in a stdio `env` entry `KEY: ${KEY}` and skips the same SSE, duplicate-header and name cases. A missing stdio program is reported. A Project tools problem card lists skipped or broken tools and closes after a clean start; `wc.js session list` shows `project_tools.problems` on the lead's entry. The startup problems check covers configuration and whether programs exist.
 
-Source: `protocol/tools.md:3`, `machine/service.js:2786`, `machine/service.js:2794`, `machine/service.js:2822`, `viewer/pages/project-tools.js:156`, `viewer/pages/project-tools.js:342`, `machine/lib/project-tools.js:262`, `connectors/codex/machine.js:157`, `connectors/codex/machine.js:167`, `connectors/codex/machine.js:170`, `connectors/codex/machine.js:185`, `connectors/codex/machine.js:191`, `connectors/codex/machine.js:204`, `connectors/codex/machine.js:219`, `connectors/agy/machine.js:357`, `connectors/agy/machine.js:362`, `connectors/agy/machine.js:367`, `connectors/agy/machine.js:381`, `connectors/agy/machine.js:385`, `machine/API.md:12`, `machine/lib/project-programs.js:42`, `viewer/app/sessions.js:234`, `viewer/app/sessions.js:268`, `viewer/app/sessions.js:295`, `viewer/app/sessions.js:4507-4511`, `viewer/app/sessions.js:246-256`
+Source: `protocol/tools.md:3`, `machine/service.js:2792`, `machine/service.js:2800`, `machine/service.js:2828`, `viewer/pages/project-tools.js:156`, `viewer/pages/project-tools.js:342`, `machine/lib/project-tools.js:262`, `connectors/codex/machine.js:157`, `connectors/codex/machine.js:167`, `connectors/codex/machine.js:170`, `connectors/codex/machine.js:185`, `connectors/codex/machine.js:191`, `connectors/codex/machine.js:204`, `connectors/codex/machine.js:220`, `connectors/agy/machine.js:357`, `connectors/agy/machine.js:362`, `connectors/agy/machine.js:367`, `connectors/agy/machine.js:381`, `connectors/agy/machine.js:385`, `machine/API.md:12`, `machine/lib/project-programs.js:42`, `viewer/app/sessions.js:234`, `viewer/app/sessions.js:268`, `viewer/app/sessions.js:295`, `viewer/app/sessions.js:4507-4511`, `viewer/app/sessions.js:246-256`
 
 ### How do I add tools that come with wheelchair?
 
 Under Projects → Settings → Tools, choose **Browse wheelchair tools** to see built-in tools such as MCP for Unity. Add a tool, then use the Save PR flow to add its entry to the project's `.mcp.json`; new threads get the change after the pull request is merged.
 
-Source: `machine/lib/builtin-tools.js:5`, `machine/lib/builtin-tools.js:24`, `viewer/pages/project-tools.js:344`, `viewer/pages/project-tools.js:466`, `viewer/pages/project-tools.js:1064`, `viewer/pages/project-tools.js:1100`, `machine/lib/project-tools.js:262`
+Source: `machine/lib/builtin-tools.js:8`, `machine/lib/builtin-tools.js:27`, `viewer/pages/project-tools.js:344`, `viewer/pages/project-tools.js:472`, `viewer/pages/project-tools.js:1134`, `viewer/pages/project-tools.js:1170`, `machine/lib/project-tools.js:262`
+
+### How do I add Godot AI?
+
+Under Projects → Settings → Tools, choose **Browse wheelchair tools** and add Godot AI. Install Godot 4.7 or newer, uv, and the Godot AI add-on at the version shown in the catalog. On WSL, install Godot and uv on Windows. Enable the add-on, turn off Telemetry in its settings, and skip its Configure step. Open the game once, commit the add-on and Godot's changes, and ignore `.godot/`. On WSL, each agent opens Godot on its own copy. On Mac and Linux, open each agent's checkout yourself.
+
+On WSL, the Godot AI card shows where Godot is on this PC. Choose **Change** to save an executable path or use automatic discovery. Wheelchair looks for the project's Godot version; a saved location is used when it matches.
+
+Source: `machine/lib/builtin-tools.js:33`, `machine/lib/win-godot.js:130`, `viewer/pages/project-tools.js:677`
 
 ### Which agents get project tools?
 
@@ -76,7 +84,7 @@ Source: `machine/lib/project-mcp.js:9`, `protocol/tools.md:127`, `connectors/kim
 
 Put a tool's API key in the key settings for its machine. Set a project tool's secret key under Projects, the project's Settings tab, Tools, **Keys on this machine**. A shared tool is offered to other projects from a selected shared tools project; set its key under Settings, Shared tools, **Shared keys on this machine**. Each machine has its own keys; a folder tool declares the key names it needs, and a tool missing a key is not offered. Do not put secrets in committed tool files. See the [key details](../../protocol/tools.md#keys). For an owner-approved HTTPS operation that needs a production credential, use [private key entry](private-credentials.md#how-do-i-enter-a-private-api-key).
 
-Source: `viewer/pages/projects.html:55`, `viewer/pages/project-tools.js:1157`, `viewer/pages/settings.js:3633`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
+Source: `viewer/pages/projects.html:55`, `viewer/pages/project-tools.js:1227`, `viewer/pages/settings.js:3633`, `protocol/tools.md:101`, `protocol/tools.md:72`, `protocol/tools.md:89`, `protocol/tools.md:93`, `protocol/tools.md:95`
 
 ### Can I share tools across projects?
 

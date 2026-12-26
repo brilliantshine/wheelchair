@@ -653,6 +653,47 @@ test('confirmed archive reports a Unity save prompt and includes the final save 
   } finally { await e.close(); }
 });
 
+test('confirmed archive keeps a hand-opened Godot copy and reports Godot attention', async () => {
+  const f = await editorSetup(); const { e, dir, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'confirmed-godot-worker');
+    git(dir, 'worktree', 'add', '-b', 'confirmed-godot-worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    session.editor_tools = ['godot'];
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+    const ctx = await e.instance.win.context(session);
+    e.instance.win.register(ctx, session);
+    const row = { name: 'Godot.exe', pid: 901, parent: 1, created: '133000000000000002', commandLine: `Godot.exe --editor --path "${ctx.copy.windows}"`, handle: '1', title: 'Game - Godot Engine' };
+    write(path.join(e.root, 'apps/godot.json'), JSON.stringify({ processes: [row] }));
+    const confirm = step => api(e, '/v1/archive-confirmed', { thread_id: session.thread_id, operation_id: 'op-1', incarnation: 'inc-1', step }, 'correct-secret', true);
+    let stopped;
+    for (let i = 0; i < 5; i++) {
+      stopped = await confirm('stop');
+      await Promise.all([...e.instance.win.stopTasks.values()].map(item => item.task));
+      if (stopped.body.stopped) break;
+    }
+    assert.equal(stopped.body.stopped, true, JSON.stringify(stopped));
+    const kept = await confirm('preserve');
+    assert.ok(kept.body.attention.some(item => item.code === 'godot_open' && /external Godot/.test(item.message)), JSON.stringify(kept.body));
+    assert.ok(fs.existsSync(checkout)); assert.ok(fs.existsSync(ctx.copy.linux));
+    assert.equal(e.instance.win.apps.apps.filter(a => a.copyKey === ctx.key && a.kind === 'editor').length, 0);
+  } finally { await e.close(); }
+});
+
+test('a persisted editor record without an engine is restored as Unity', async () => {
+  const f = await editorSetup(); const { e, ctx } = f;
+  try {
+    assert.equal((await win(e, 'lead-token', 'editor')).body.state, 'starting');
+    const app = e.instance.win.apps.apps.find(a => a.kind === 'editor' && a.copyKey === ctx.key);
+    assert.equal(app.engine, undefined);
+    e.instance.win.apps.save();
+    await restartEditor(f);
+    const status = await win(e, 'lead-token', 'editor', ['--status']);
+    assert.equal(status.body.state, 'starting', JSON.stringify(status.body));
+    assert.equal(status.body.pid, app.pid); assert.match(status.body.reason, /Unity/);
+  } finally { await e.close(); }
+});
+
 
 test('comparison verifier retry retires only the copy while evidence is held', async () => {
   const f = await editorSetup(); const { e, dir, unityFile, worker } = f;

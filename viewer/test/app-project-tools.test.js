@@ -182,3 +182,13 @@ test('built-in preparation forwards to the selected machine and returns its resp
   assert.deepEqual(args, ['remote', '/v1/project-tools/builtin-prep', 'POST', { id: 'unity', path: '/project', poll: true }, 120_000]);
   assert.equal(status, reply.status); assert.deepEqual(body, reply.body);
 });
+
+test('hub forwards Godot location requests unchanged', async () => {
+  let args;
+  const hub = { client: { passThrough: async (...a) => { args = a; return { status: 200, body: {} }; } } };
+  const request = Readable.from([Buffer.from(JSON.stringify({ machine: 'remote', path: '/project', action: 'save', location: 'C:\\Godot.exe' }))]);
+  request.method = 'POST';
+  const response = { writeHead() {}, end() {} };
+  await handle(hub, request, response, new URL('http://localhost/wheelchair/api/project-tools/godot-location'), false);
+  assert.deepEqual(args, ['remote', '/v1/project-tools/godot-location', 'POST', { path: '/project', action: 'save', location: 'C:\\Godot.exe' }, 120_000]);
+});

@@ -13,7 +13,10 @@ function fits(candidate, project) { return candidate.version === project.version
 function nameKey(name) { return path.win32.basename(name).replace(/\.exe$/i, '').toLowerCase(); }
 function findProject(root) {
   if (fs.existsSync(path.join(root, 'project.godot'))) return root;
-  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(p => p && fs.existsSync(path.join(root, p)) && p.split('/').at(-1) === 'project.godot' && !p.split('/').includes('addons')).sort();
+  let listed;
+  try { listed = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); }
+  catch (e) { throw new UserError(`Git could not list this checkout's files: ${String(e.stderr || e.message).trim().split('\n')[0]}`); }
+  const files = listed.split('\0').filter(p => p && fs.existsSync(path.join(root, p)) && p.split('/').at(-1) === 'project.godot' && !p.split('/').includes('addons')).sort();
   if (files.length > 1) throw new UserError(`Several Godot projects found: ${files.join(', ')}. Wheelchair needs one, or one at the top of the repository.`);
   return files.length ? path.dirname(path.join(root, files[0])) : null;
 }
@@ -47,7 +50,7 @@ function classify(program, args, base, known = false) {
   const batch = lower.some(a => ['--headless', '--import', '--build-solutions', '--script', '-s'].includes(a) || a.startsWith('--export-'));
   return { folder: path.win32.normalize(folder), kind: batch ? 'batch' : lower.includes('--editor') || lower.includes('-e') || !!file ? 'editor' : 'game' };
 }
-function interactiveEditor(program, args, copyRoot, names = []) { const editor = program.replace(/_console(?=\.exe$)/i, ''); const result = classify(editor, args, copyRoot, names.some(n => nameKey(n) === nameKey(editor))); return result?.kind === 'editor' ? result.folder : null; }
+function interactiveEditor(program, args, copyRoot, names = []) { const editor = program.replace(/_console(?=\.exe$)/i, ''); const hasPath = args.some(a => a.toLowerCase() === '--path' || /(?:^|[\\/])project\.godot$/i.test(a)); const effective = !hasPath && args.some(a => ['--editor', '-e'].includes(a.toLowerCase())) ? [...args, '--path', copyRoot] : args; const result = classify(editor, effective, copyRoot, names.some(n => nameKey(n) === nameKey(editor))); return result?.kind === 'editor' ? result.folder : null; }
 function inside(folder, root) { const p = normalizePath(folder), r = normalizePath(root); return p === r || p.startsWith(r + '\\'); }
 async function call(winEnv, op, args, body) {
   const data = Buffer.from(JSON.stringify(args)).toString('base64');
@@ -168,4 +171,4 @@ async function locationImpl({ winEnv, stateDir, project, action, location: input
   return { supported: true, project_version: facts?.version || null, saved: saved ? { path: saved.path, version: saved.version } : null, found: found ? { path: found.path, version: found.version } : null, ...(message ? { message } : {}) };
 }
 async function location(args) { try { return await locationImpl(args); } catch (e) { if (e instanceof UserError) e.status = 400; throw e; } }
-module.exports = { findProject, readVersion, checkProject, classify, interactiveEditor, discover, findCandidates, choose, readSaved, resolveEditor, location, identityAlive, requestQuit };
+module.exports = { UserError, findProject, readVersion, checkProject, classify, interactiveEditor, discover, findCandidates, choose, readSaved, resolveEditor, location, identityAlive, requestQuit };
