@@ -72,6 +72,12 @@ verified-by:
   - round: 11
     lane: the lead (no gaps; the diff since round 10, machine tests and five viewer files; less independent)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 12
+    lane: claude opus (FAIL; everything its sandbox can do)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 12
+    lane: the lead (no gaps; the diff since round 11, machine tests and six viewer files; less independent)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -616,7 +622,7 @@ prompt; before it, the branch rename with a hanging remote), then passed all 172
 | `wc.js git commit` | `stage` leaves it out or refuses it |
 | Undone switch (`restore`) | copied outside git instead |
 | `--continue` | contents compared with both sides |
-| Archive's WIP commit | takes it; push, merge, cherry-pick and a later switch refuse |
+| Archive's WIP commit | takes it; a push, a plain merge and a later switch refuse it. **Not covered:** a pick or squash merge onto a branch that holds the path (attempt 12) |
 | Round start's save | leaves it out, except a conflicted squash or pick (Accepted Risks) |
 | Native document and edit commits | one named file; push and a later switch refuse |
 | Windows copy, sync conflict | ref under `refs/wheelchair/conflicts` (Accepted Risks, read, not run) |
@@ -628,3 +634,28 @@ prompt; before it, the branch rename with a hanging remote), then passed all 172
 
 The same two halves: one Claude verifier with this list, asked to read the Windows path in the code, and the lead on the same commit.
 The lead's half is less independent.
+
+### Attempt 12
+
+Checked commit: `178a2c7be601a5fe9f4084676d9d0e3ceb1c96a1`. Result: **FAIL**, on the Claude half. The lead's half is less independent.
+`REMEDIATION-12.md` has the steps.
+
+| Gap | At | State |
+|---|---|---|
+| A private file in a local commit, such as Archive's, is published after a cherry-pick or squash merge onto a branch that holds the path | `machine/lib/base-switch.js:568` (`bringRefusal`), `:408` (`additions`) | reproduced, also by three routes the verifier did not name; not fixed |
+| A ref written at `refs/remotes/HEAD/HEAD` can be sent in place of `HEAD` | `machine/lib/base-switch.js:518` | published in the verifier's run; the sub-lead's run sent nothing; a forged ref (Accepted Risks) |
+
+Remediation 11 claims too much on that commit: its "none publishes the private file" did not cover a pick or squash merge of Archive's commit.
+
+The verifier's base-switch tests passed (130), and its other tests passed except three `native-runner` sandbox tests that cannot run in its
+environment. It read the Windows path in the code and did not run it.
+
+#### Attempt 12, the lead's half
+
+> PASS, no must-fix gaps, on 178a2c7be601a5fe9f4084676d9d0e3ceb1c96a1 (my own clone).
+> - Read the whole diff of base-switch.js, service.js, viewer/app/base-switch.js, API.md, lead.md and the guide since 9b7788e54. For the new tests I read the names, not each body.
+> - Machine, eleven files (the usual nine plus service.test.js and screen.test.js): 644 passed, 1 skipped (the openbox test, because openbox is installed here), 1 failed. The failure was "Codex command line has session-name notify and inline projects trust": EADDRINUSE, a port collision between tests. That test alone passed 3 of 3, and service.test.js alone passed 172 of 172. Not caused by this change.
+> - Viewer Node, six files including app-codex-missed-turn-end: 351 passed, 0 failed.
+> - viewer/pages unchanged since edf42ba4b. viewer/app/base-switch.js did change since my browser run, only in texts for the lead. No browser specs or Firefox from me on this commit, and no attack cases of my own beyond the suite.
+>
+> Confirmed: leaving out the second check in --finish; the refs/HEAD and refs/tags/HEAD refusal; refs/replace as tampering, in the forged ref row (if attempt 12 needs another code change anyway, include the small fix then); the new rows for Try's backup, the Windows conflict copy and the staged version. The Windows row still depends on what the verifier reads.
