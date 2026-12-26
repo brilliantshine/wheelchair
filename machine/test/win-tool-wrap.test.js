@@ -16,7 +16,7 @@ const servers = {
   linux: { command: '/usr/bin/tool' },
 };
 const cacheFile = name => `/cache/${name}.json`;
-const options = { servers, wsl: true, mount, readyFile: '/ready', cacheFile };
+const options = { servers, wsl: true, mount, readyFile: '/ready', cacheFile, engines: { unity: 'unity', godot: 'godot' } };
 const replacements = wrapEntries(options);
 const session = { name: 'wc-test', cli_session_id: 'test' };
 const context = { tools: true, stateDir: '/state', promptPath: '/prompt', mount, wsl: true, mcp: { names: Object.keys(servers), servers }, replaceEntries: replacements };
@@ -67,5 +67,17 @@ test('null withholds entries without warnings and replacement validation and bud
     const result = call(name, { replaceEntries: { win: { command: '${BAD}' } } });
     assert.ok(!result.loaded.some(entry => entry.name === 'win'));
     assert.ok(result.warnings.some(warning => warning.names.includes('win')));
+  }
+});
+
+test('Godot guard is not a ready-file proxy for any connector', () => {
+  const godot = { command: win, args: ['godot-ai', 'attach'], env: { A: 'B' } };
+  const guard = path.join(__dirname, '../lib/godot-guard.js');
+  const original = { godot, unity: servers.unity };
+  assert.deepEqual(wrapEntries({ ...options, servers: original }), {});
+  const replacement = { ...godot, command: process.execPath, args: [guard, '--', godot.command, ...godot.args] };
+  for (const name of Object.keys(adapters)) {
+    const result = call(name, { mcp: { names: Object.keys(original), servers: original }, replaceEntries: { godot: replacement } });
+    assert.deepEqual(result.loaded, [{ name: 'godot', windows: true, wrapped: false }, { name: 'unity', windows: true, wrapped: false }]);
   }
 });

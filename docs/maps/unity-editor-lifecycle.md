@@ -1,4 +1,6 @@
 # Map: Unity Editor session lifecycle
+> Relevant connector flows were rechecked for Godot planning at worktree `958d31ec6309ec2d028a2c04c9126e3e79434cd6`; see [Godot connector map](../plans/godot-connector/MAP.md). Other claims retain their original checked commit.
+
 
 Checked against: `e94871488c4191b202f6f03433b6ba264b5a9a77` (origin/main). Files covered: `machine/lib/builtin-tools.js`, `machine/lib/unity-prep.js`, `machine/lib/win-prompt.js`, `machine/lib/win-tool-wrap.js`, `machine/lib/win.js`, `machine/lib/win-apps.js`, `machine/service.js`, `machine/test/win-launch.test.js`, `machine/test/win-service.test.js`, `machine/test/connectors-char.test.js`, `machine/test/win-tool-wrap.test.js`, `machine/test/unity-prep.test.js`, `machine/test/windows-live.js`.
 

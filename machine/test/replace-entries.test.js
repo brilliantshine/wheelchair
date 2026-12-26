@@ -52,3 +52,19 @@ test('Claude preserves original Windows classification and JSON drops internal s
   assert.equal(result.mcpConfig.path, '/state/settings/wc-test.mcp.json');
   assert.deepEqual(JSON.parse(JSON.stringify(result.mcpConfig.data)), { mcpServers: { win: http('http://new.test') } });
 });
+test('Godot guard replacement is not classified as wrapped across connectors', () => {
+  const { guardCommand } = require('../lib/win-tool-wrap');
+  for (const cli of Object.keys(adapters)) {
+    const guard = guardCommand('godot', []);
+    const replacement = { command: process.execPath, args: guard.slice(1) };
+    const result = call(cli, { win: { command: '/mnt/c/tool.exe' } }, map([['win', replacement]]), true, { wsl: true });
+    assert.deepEqual(result.loaded, [{ name: 'win', windows: true, wrapped: false }]);
+  }
+});
+test('a tool with no replacement is not classified as wrapped', () => {
+  const { loadedTools } = require('../../connectors/common');
+  const mcp = { servers: { win: { command: '/mnt/c/tool.exe' } } };
+  for (const replacements of [undefined, null, {}, { win: null }, { win: undefined }]) {
+    assert.deepEqual(loadedTools(['win'], mcp, '/mnt', replacements), [{ name: 'win', windows: true, wrapped: false }]);
+  }
+});
