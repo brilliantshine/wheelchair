@@ -815,5 +815,19 @@ with signed commits, two log encodings and `mergeOptions`.
 |---|---|---|
 | The six new sources before R20, plain | 234 | 198 |
 | All sixteen after R20, five settings | 3,120 | 0 |
+| Archive's two again, with the commit made by hand, five settings | 390 | 0 |
 
 The scripts are not in the branch.
+
+Suites on `eda17747a`, run with nothing beside them (the one later commit before attempt 15 changes only this file):
+
+```
+[cache] machine: 100 passed, 0 failed, 39 cached
+[cache] viewer-node: 178 passed, 0 failed, 36 cached
+[cache] test-support: 3 passed, 0 failed, 7 cached
+```
+
+### Who checks attempt 15
+
+Limited to the changed code and A, B and D, as agreed with the lead: one Claude verifier, and the lead on the same commit. The lead's half is
+less independent. A leak that does not go through the changed code goes to Accepted Risks. The rest of the build was checked in attempt 14.
