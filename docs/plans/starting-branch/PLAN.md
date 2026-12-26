@@ -497,6 +497,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | The machine service is killed between two saved steps at the start of a switch, a file only the old base ignores is written before the switch is run again, and a folder commit and a push then publish it | Needs a crash at that moment and a new private file before the retry | verification-14 |
 | A thread's own `.gitignore` edit that was not merged is gone after a new round on the same base, so the file it covered is published by a folder commit and a push | Not caused by this build: the same happens on the comparison commit `1ce85a268` (run). On the Done card as something to start a thread about | verification-14 |
 | A file created after the thread moved to another base, which only the old base would have ignored, is an ordinary file: a folder commit and a push publish it. The same for a new file in a folder whose rule names its contents, like `out/*` with `!out/.gitkeep` | Accepted by Collin (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644). A thread that was always on that base does the same | user |
+| Undoing a switch copies a whole folder that only the old base ignores file by file, when it was written during the switch: 4,000 files took 16 seconds, and beyond the hub's five minutes the lead has to run the abort again | Needs a build or package folder that one base ignores and the other does not, filled during the switch; the repeat rejoins the running abort and nothing is lost | R20 |
 | A protected file whose folder is renamed after the move is an ordinary file at its new path: a folder commit and a push publish it | Accepted by Collin (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644). A thread that was always on that base does the same | user |
 
 ## Check Once Built
@@ -666,7 +667,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R17 | A private file in a local commit no longer gets out through a pick, revert or squash merge, a ref git takes for `HEAD`, or a replace ref (remediation 12); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `machine/API.md`, their tests, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-39 | REMEDIATION-12.md | done |
 | R18 | Archive copies protected files outside git instead of committing them, and says where they are (remediation 12); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`archiveCommit`, `teardownWorktrees`), `machine/lib/archive-confirmed.js`, `viewer/app/archive-confirmed.js`, the reopened lead's context, `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-40 | REMEDIATION-12.md | done |
 | R19 | An undone switch keeps its protection, and a check that cannot read its input refuses (remediation 13); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`), `machine/lib/native/integration.js`, `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-41 | REMEDIATION-13.md | done |
-| R20 | An undone switch keeps private files out of the kept work, and an ignored folder is protected as a whole (remediation 14); tricky | `machine/lib/base-switch.js`, `machine/lib/thread-round.js` (its call), `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-42 | REMEDIATION-14.md | in_progress |
+| R20 | An undone switch keeps private files out of the kept work, and an ignored folder is protected as a whole (remediation 14); tricky | `machine/lib/base-switch.js`, `machine/lib/thread-round.js` (its call), `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-42 | REMEDIATION-14.md | done |
 
 ## Log
 
@@ -891,3 +892,11 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — The lead: E and N from verification attempt 14 go to Accepted Risks; A, B, D, S and K are with Collin. N was run on the comparison commit and leaks there too.
 - 2026-12-26 — Collin chose to fix A, B and D from attempt 14 and to accept S and K (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644); the protected-files part of S7 says so. R20 added.
 - 2026-12-26 — R20 dispatched to worker-42 (Standard, Claude).
+- 2026-12-26 — R20 accepted (band: self): commit 86e38415a. The sub-lead read the whole change, ran the attempt 14 steps again (A, B and D publish nothing), both changed suites, and broke five parts once.
+- 2026-12-26 — Choice: R20, answer: copies gets a field in_checkout beside files.
+- 2026-12-26 — Choice: R20, answer: a new refusal code check_failed when the old rules cannot be read.
+- 2026-12-26 — Choice: R20, B: what the new base ignores is asked of the checked-out rules, without the saved list.
+- 2026-12-26 — Choice: R20, A: a folder the old rules name is listed whole also for files written during the switch, with the old tip's files as exceptions.
+- 2026-12-26 — Choice: R20, D: a file an earlier list protects does not become an exception because a later tip tracks it.
+- 2026-12-26 — Choice: R20, D: what only the new base ignores is still listed file by file after an abort.
+- 2026-12-26 — Choice: R20, protocol-rules.test.js: one asserted phrase follows the rewritten sentence in lead.md.
