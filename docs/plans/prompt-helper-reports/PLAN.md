@@ -1,6 +1,6 @@
 ---
 slug: prompt-helper-reports
-status: planning
+status: ready-for-review
 created: 2026-12-26
 ---
 
@@ -11,12 +11,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-### Q1: May a report be announced instead of delivered in two cases?
-- **Context:** A lead turn that is answering Collin, and any Kimi or Antigravity turn. Entering the
-  first would show the lead's side remarks about the report in chat, or risk hiding the answer.
-  The second needs a mid-turn call we have not been able to test.
-- **Options:** announce it, so the agent wraps up and gets the report right after; or always deliver it.
-- **Recommendation:** announce it. It narrows IDEA.md's "without its turn having to end first".
+None.
 
 ## Watch List
 
@@ -26,7 +21,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | W2 | Delivering a result to a lead mid-turn makes the turn private and marks its open requests shared (`viewer/app/follow-through.js:153-174`) | A reply Collin is waiting for must stay visible | no | Spec 3: a visible lead turn is never joined |
 | W3 | Input during an agent's first turn is excluded (`hold.initial_role`) | Whether a sub-lead does its build in that turn, which would leave the main case unfixed | no | Confirmed: the first turn is normally the whole build. Spec 3 |
 | W4 | A helper that fails or dies sends an app notice, not a result | A starter waiting mid-turn needs these too | no | Spec 2 |
-| W5 | The Kimi and Antigravity mid-turn call is known from published documents only; Kimi is not installed here, and Google does not name the call | What we can rely on, and what happens when it is missing | no | Not used in this round; Spec 4 (pending Q1) |
+| W5 | The Kimi and Antigravity mid-turn call is known from published documents only; Kimi is not installed here, and Google does not name the call | What we can rely on, and what happens when it is missing | no | Not used in this round; Spec 4 (D10) |
 | W6 | An open tool call delays when the AI sees new input; a command wait lasts up to 60 seconds | Whether an arriving report should end that wait early | no | Spec 6 |
 
 ## Decision Log
@@ -42,6 +37,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | D7 | A lead turn that shows in chat is never joined. The planning draft proposed joining it with special marks so the answer still showed | The nudge already exists for other agents, and this drops the most fragile part of the draft | defaulted |
 | D8 | A waiting shell command returns early, still running, when a message or report arrives. This also applies to the user's own mid-turn messages | One rule for both; answers come sooner | defaulted |
 | D9 | Notices that a helper failed, died or stalled count as reports. Helper questions and cross-thread messages do not | A starter waits on a dead helper just the same. Questions carry extra reply rules and are a possible follow-up | defaulted |
+| D10 | In two cases a report is announced instead of delivered into the open turn: a lead turn that shows in chat, and any Kimi or Antigravity agent. The agent is told to wrap up and gets the report when its turn ends (card a5347fee-0786-ff8d-3fa8-f7090a244b3a). IDEA.md, What good looks like, says so | Collin agreed: the chat stays clean, and the Kimi and Antigravity mid-turn call cannot be tested here | idea-change |
 
 ## Spec
 
