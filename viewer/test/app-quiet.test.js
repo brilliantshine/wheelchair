@@ -1697,3 +1697,112 @@ test('Restart lead can only be dismissed when the lead ended', async () => {
   await assert.rejects(failed.hub().dismiss('stall', open.id), { status: 422, message: 'This closes itself when the lead moves again' });
   assert.equal((await failed.card()).id, open.id);
 });
+
+// Saved shapes from 7b19fb0ff~40: delivery-checks.js blocked() and sessions.js stuck.
+test('old retired cards are resolved through the real index without new needs or notices', async () => {
+  const f = await stallFixture({ reported: false });
+  const { RETIRED_CARD_REASONS } = require('../app/stall-reasons.js');
+  await f.edit((thread, worker) => {
+    worker.queue = thread.queues[worker.name] = [];
+    thread.cards = [...RETIRED_CARD_REASONS].map((reason, i) => ({ id: `old-${i}`, kind: 'needs', reason,
+      title: reason, system: true, session: worker.name, created_at: '2000-01-01T00:00:00.000Z' }));
+  });
+  const before = await f.read();
+  assert.equal(require('../app/quiet.js').needsCheck(before), true);
+  assert.equal(f.hub().threadWork.has('quiet_check', before.id), true);
+  await f.restart(); // Seed from disk, just as a newly started hub does.
+  await ladder.checkQuiet(f.hub());
+  const after = await f.read();
+  assert.equal(after.cards.length, RETIRED_CARD_REASONS.size);
+  for (const card of after.cards) {
+    assert.equal(card.answered, true, card.reason);
+    assert.equal(card.resolved_by, 'app'); assert.equal(card.resolved_note, 'Handled by Wheelchair');
+  }
+  assert.equal(after.sessions.some(s => s._stall), false);
+  assert.deepEqual(require('../app/status.js').collectNeeds(after), []);
+  const noticeView = structuredClone(after);
+  require('../app/assistant-notices.js').derive(before, noticeView, true, f.start);
+  assert.deepEqual(noticeView._assistant_notices, []);
+  const saved = structuredClone(after);
+  await ladder.checkQuiet(f.hub()); await f.restart(); await ladder.checkQuiet(f.hub());
+  assert.deepEqual(await f.read(), saved);
+});
+
+test('old held helpers start a fresh stall and get the full five minutes', async t => {
+  for (const [name, hold, reason] of [
+    ['draft', { prompt_hold: { card: 'old', reason: 'draft' } }, 'draft'],
+    ['prompt', { prompt_hold: { card: 'old', reason: 'prompt' } }, 'prompt'],
+    ['new prompt shape', { prompt_hold: { reason: 'unknown' } }, 'prompt'],
+    ['startup', { needs_open: true, needs_card: 'old' }, 'startup'],
+  ]) await t.test(name, async () => {
+    const f = await stallFixture({ reported: false });
+    await f.edit((thread, worker) => {
+      Object.assign(worker, hold);
+      thread.cards.push({ id: 'old', kind: 'needs', reason: reason === 'startup' ? 'startup_stuck' : 'prompt_stuck',
+        session: worker.name, system: true, created_at: '2000-01-01T00:00:00.000Z' });
+    });
+    await f.pass(0);
+    let thread = await f.read();
+    assert.equal(thread.cards[0].resolved_note, 'Handled by Wheelchair');
+    assert.equal(thread.sessions.filter(s => s._stall).length, 1);
+    assert.equal(thread.sessions[2]._stall.reason, reason);
+    assert.equal(thread.sessions[2]._stall.since, new Date(f.start).toISOString());
+    for (const supervisor of [f.starter, f.lead]) {
+      assert.equal(thread.sessions.find(s => s.name === supervisor.name).queue.filter(q => q.text.includes(`${f.worker.name} is stuck:`)).length, 1);
+    }
+    await f.pass(5 * minute - 1); assert.equal(f.deletes(), 0);
+    await f.pass(5 * minute); assert.equal(f.deletes(), 1);
+    thread = await f.read();
+    assert.equal(thread.sessions.find(s => s.name === f.starter.name).queue.filter(q => q.text.includes(`${f.worker.name} is stuck:`)).length, 1);
+  });
+});
+
+test('old ended lead card reports only a queued lead outside restart hold', async t => {
+  for (const [name, restartHold, queued] of [['waiting', false, true], ['restart hold', true, true], ['no message', false, false]]) await t.test(name, async () => {
+    const f = await stallFixture({ reported: false });
+    await f.edit(thread => {
+      const lead = thread.sessions[0];
+      lead.live = false; lead.ready = false; lead.restart_hold = restartHold;
+      lead.queue = thread.queues[lead.name] = queued ? [{ id: 'lead-message', source: 'user', text: 'Continue' }] : [];
+      thread.stub = true;
+      thread.cards.push({ id: 'old', kind: 'needs', reason: 'sessions_ended', session: lead.name,
+        system: true, created_at: '2000-01-01T00:00:00.000Z' });
+    });
+    await ladder.checkQuiet(f.hub());
+    const thread = await f.read();
+    assert.equal(thread.cards[0].resolved_note, 'Handled by Wheelchair');
+    assert.equal(thread.sessions[0]._stall?.reason, !restartHold && queued ? 'ended' : undefined);
+    if (!restartHold && queued) assert.equal(thread.sessions[0]._stall.since, new Date(f.start).toISOString());
+  });
+});
+
+test('old recovered and limited agents and current cards keep their state', async () => {
+  const f = await stallFixture({ reported: false });
+  await f.edit((thread, worker) => {
+    worker.queue = thread.queues[worker.name] = [];
+    worker.native_limit = { key: 'limit', at: '2000-01-01T00:00:00.000Z' };
+    thread.cards = [
+      { id: 'old', kind: 'needs', reason: 'prompt_stuck', session: worker.name },
+      ...['permission_prompt', 'signin', 'other'].map(reason => ({ id: reason, kind: 'needs', reason, session: worker.name })),
+    ];
+  });
+  const before = await f.read(); await ladder.checkQuiet(f.hub()); const after = await f.read();
+  assert.equal(after.cards[0].resolved_note, 'Handled by Wheelchair');
+  assert.deepEqual(after.cards.slice(1), before.cards.slice(1));
+  assert.deepEqual(after.sessions[2].native_limit, before.sessions[2].native_limit);
+  assert.equal(after.sessions[2]._stall, undefined);
+});
+
+test('old cards in archived or handed-off threads wait until reopened', async t => {
+  for (const flag of ['archived', 'handed_off']) await t.test(flag, async () => {
+    const f = await stallFixture({ reported: false });
+    await f.edit((thread, worker) => {
+      worker.queue = thread.queues[worker.name] = [];
+      thread[flag] = flag === 'archived' ? true : { at: '2000-01-01T00:00:00.000Z' };
+      thread.cards.push({ id: 'old', kind: 'needs', reason: 'prompt_stuck', session: worker.name });
+    });
+    const before = await f.read(); await ladder.checkQuiet(f.hub()); assert.deepEqual(await f.read(), before);
+    await f.edit(thread => { delete thread[flag]; });
+    await ladder.checkQuiet(f.hub()); assert.equal((await f.read()).cards[0].resolved_note, 'Handled by Wheelchair');
+  });
+});
