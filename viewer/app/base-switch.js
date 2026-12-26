@@ -151,7 +151,11 @@ function restoreBases(thread, key, mark) {
   delete mark.prior;
 }
 
-const restoredText = (mark, reply) => `The thread is back on \`${mark.from}\`.${reply.new_work && reply.ref ? ` Work done since the switch began is kept at ${reply.ref}.` : ''}${copiedText(reply)}`;
+const restoredText = (mark, reply) => `The thread is back on \`${mark.from}\`.${reply.new_work && reply.ref ? ` Work done since the switch began is kept at ${reply.ref}.` : ''}${copiedText(reply)}${keptText(mark, reply)}`;
+// The kept commits add a protected file: bringing them back whole would publish it.
+const keptText = (mark, reply) => (reply.protected?.length
+  ? ` The commits kept at ${reply.ref} add ${listed(reply.protected)}, which ${reply.protected.length === 1 ? 'was' : 'were'} ignored before the thread moved to another base, so ${reply.protected.length === 1 ? 'it stays' : 'they stay'} protected: do not pick, merge or revert that commit back whole. Do the other changes again on \`${mark.from}\` without ${reply.protected.length === 1 ? 'that file' : 'those files'} (\`git show ${reply.ref}:<path>\` reads them), then switch again.`
+  : '');
 const copiedText = reply => (reply.copies
   ? ` Protected files were copied out of the checkout to ${reply.copies.folder}: ${listed(reply.copies.files)}. They are now only there, not in the checkout: tell the user, and never commit them.`
   : '');
@@ -214,7 +218,7 @@ async function move(hub, id, key, action) {
   if (dropped) await forget(hub, id, key, mark);
   const create = reply.code === 'base_missing' ? ` To create it, ask the user first, then run \`wc.js session create-branch ${mark.to}${flag(thread, key)}\`.` : '';
   // A switch the machine dropped itself may still have kept something.
-  const back = reply.new_work || reply.copies ? ` ${restoredText(mark, reply)}` : '';
+  const back = reply.new_work || reply.copies || reply.protected ? ` ${restoredText(mark, reply)}` : '';
   const next = dropped ? back || ' Nothing changed.' : `${back} The switch is still pending; fix that and run the command again, or \`${abortCommand(thread, key)}\`.`;
   return no(`${reply.reason}${/[.!?]$/.test(reply.reason) ? '' : '.'}${create}${next}`, { code: reply.code, ...(reply.files ? { files: reply.files } : {}) });
 }

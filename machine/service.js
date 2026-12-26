@@ -7430,10 +7430,12 @@ class MachineService {
       const candidate = path.resolve(cwd, String(item));
       return candidate !== cwd && !candidate.startsWith(`${cwd}${path.sep}`);
     })) throw Object.assign(new Error('path is outside the calling session worktree'), { status: 403 });
-    const run = (program, argv) => command(program, argv, { cwd });
+    const run = (program, argv, env) => command(program, argv, { cwd, ...(env ? { env: { ...process.env, ...env } } : {}) });
     let result;
     // The member a base switch's journal keys its state by.
     const member = session.repos ? input.repo : 'primary';
+    // How git runs this operation while files are protected: the settings that change it are off.
+    const protection = what => require('./lib/base-switch').bringOptions(this, session.thread_id, member, cwd, commandAsync, what);
     let note = '';
     if (operation === 'commit') {
       result = await require('./lib/base-switch').stage(this, session.thread_id, { key: member, cwd }, input.paths, { command });
@@ -7441,7 +7443,8 @@ class MachineService {
     }
     if (operation === 'commit' && result.ok) {
       const merging = run('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).ok;
-      result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging || result.whole ? [] : ['--', ...input.paths])]);
+      const options = await protection('commit');
+      result = run('git', [...options.prefix, ...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging || result.whole ? [] : ['--', ...input.paths])], options.env);
     }
     const base = session.repos ? session.repos[input.repo]?.default_branch : session.default_branch;
     const failedBase = async (output) => {
@@ -7454,19 +7457,22 @@ class MachineService {
       result = run('git', ['fetch', ...args]);
       if (!args.length && base && result.ok) result = await failedBase(result) || result;
     }
-    // Bringing in a file ignored before the thread moved is refused before anything happens.
-    const bringing = ['merge', 'cherry-pick', 'revert'].includes(operation)
-      && await require('./lib/base-switch').bringRefusal(this, session.thread_id, member, cwd, operation, args, commandAsync);
-    const bringOptions = require('./lib/base-switch').bringOptions(this, session.thread_id, member);
-    if (bringing) result = { ok: false, status: 1, stdout: '', stderr: `${bringing}.\n` };
-    else if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...bringOptions, ...gitIdentityArgs(cwd), 'merge', ...args]));
-    else if (operation === 'cherry-pick') result = run('git', [...bringOptions, ...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
-    else if (operation === 'revert') result = run('git', [...bringOptions, ...gitIdentityArgs(cwd), 'revert', ...args]);
+    // Bringing in a file ignored before the thread moved is refused before anything happens, and git runs
+    // with what was checked.
+    const brought = ['merge', 'cherry-pick', 'revert'].includes(operation)
+      ? await require('./lib/base-switch').bringing(this, session.thread_id, member, cwd, operation, args, commandAsync) : null;
+    if (brought?.refusal) result = { ok: false, status: 1, stdout: '', stderr: `${brought.refusal}.\n` };
+    else if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...brought.prefix, ...gitIdentityArgs(cwd), 'merge', ...brought.args], brought.env));
+    else if (operation === 'cherry-pick') result = run('git', [...brought.prefix, ...gitIdentityArgs(cwd), 'cherry-pick', ...brought.args], brought.env);
+    else if (operation === 'revert') result = run('git', [...brought.prefix, ...gitIdentityArgs(cwd), 'revert', ...brought.args], brought.env);
     if (operation === 'push' || operation === 'pr') {
       // A pull request can publish the branch too, so it gets the push's check, on HEAD.
       const { refusal, args: sent } = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, operation === 'push' ? args : null, commandAsync);
       if (refusal) result = { ok: false, status: 1, stdout: '', stderr: `${refusal}.\n` };
-      else if (operation === 'push') result = run('git', ['push', ...sent]);
+      else if (operation === 'push') {
+        const options = await protection('push');
+        result = run('git', [...options.prefix, 'push', ...sent], options.env);
+      }
       else {
         const argv = base ? prBaseArgs(args, base) : args;
         result = (base && await failedBase()) || run('gh', ['pr', 'create', ...argv]);

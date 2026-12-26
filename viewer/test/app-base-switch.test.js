@@ -572,6 +572,19 @@ test('a file only the old base ignores is never published, even staged, and stay
   assert.equal(fs.readFileSync(env, 'utf8'), 'secret\n');
 });
 
+test('an abort whose kept commits add a protected file tells the lead not to bring them back whole', { timeout: 90000 }, async t => {
+  const f = await world(t, { ignore: '.env\n' });
+  fs.writeFileSync(path.join(f.members.main, '.env'), 'secret\n');
+  assert.equal((await f.to('main')).outcome, 'moved');
+  f.git('add', '.env');
+  f.git('commit', '-qm', 'raw');
+  assert.equal((await f.finish()).ok, false);
+  const result = await f.abort();
+  assert.equal(result.outcome, 'aborted', result.message);
+  assert.match(result.message, /The commits kept at refs\/wheelchair\/base-switch\/[^ ]+\/after add \.env, which was ignored before the thread moved to another base, so it stays protected: do not pick, merge or revert that commit back whole\. Do the other changes again on `dev` without that file \(`git show refs\/wheelchair\/base-switch\/[^ ]+\/after:<path>` reads them\), then switch again\./);
+  assert.equal((await f.abort()).message, result.message);
+});
+
 test('--finish on a tip that adds a file ignored before the switch changes nothing and names it', { timeout: 90000 }, async t => {
   const f = await world(t, { ignore: '.env\n' });
   fs.writeFileSync(path.join(f.members.main, '.env'), 'secret\n');
@@ -581,7 +594,10 @@ test('--finish on a tip that adds a file ignored before the switch changes nothi
   const added = f.git('log', '-1', '--format=%h');
   const result = await f.finish();
   assert.equal(result.ok, false);
-  assert.equal(result.message, `The push did not happen: these commits add .env (commit ${added}), which was ignored before the thread moved to another base. Run \`wc.js session switch-base --abort\`, then \`wc.js session switch-base main\` to switch again. The switch is still pending; fix that and run \`wc.js session switch-base --finish <commit>\` again.`);
+  const reason = `The push did not happen: these commits add .env (commit ${added}), which was ignored before the thread moved to another base. Run \`wc.js session switch-base --abort\`, which keeps this work at refs/wheelchair/base-switch/${f.id}/`;
+  assert.ok(result.message.startsWith(reason), result.message);
+  assert.ok(result.message.includes('never bring that commit back whole'), result.message);
+  assert.ok(result.message.endsWith(', then run `wc.js session switch-base main` to switch again. The switch is still pending; fix that and run `wc.js session switch-base --finish <commit>` again.'), result.message);
   assert.equal(f.prBase(), 'dev');
   assert.doesNotMatch(f.gh(), /pr edit/);
   assert.equal(f.remote(), f.heads.main);

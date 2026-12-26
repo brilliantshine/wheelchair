@@ -84,10 +84,11 @@ async function integrate(service, caller, input, run, identity) {
     }
     const { revision: current } = await authorize();
     check(require('node:util').isDeepStrictEqual(current, revision), 'accepted report changed');
-    const { bringRefusal, bringOptions } = require('../base-switch'), member = multi ? alias : 'primary';
-    const refusal = await bringRefusal(service, caller.thread_id, member, cwd, 'merge', [sha], run);
-    check(!refusal, refusal);
-    const result = await service.win.withMergeCheck(caller, cwd, [sha], () => run('git', [...bringOptions(service, caller.thread_id, member), ...identity(cwd), 'merge', '--no-edit', sha], { cwd }));
+    const { bringing } = require('../base-switch'), member = multi ? alias : 'primary';
+    const brought = await bringing(service, caller.thread_id, member, cwd, 'merge', [sha], run);
+    check(!brought.refusal, brought.refusal);
+    const result = await service.win.withMergeCheck(caller, cwd, [sha], () => run('git', [...brought.prefix, ...identity(cwd), 'merge', '--no-edit', ...brought.args],
+      { cwd, ...(brought.env ? { env: { ...process.env, ...brought.env } } : {}) }));
     check(result.ok, 'merge failed, inspect the build checkout before continuing');
     await git(cwd, 'merge-base', '--is-ancestor', sha, 'HEAD');
     return { ok: true, commit: sha, head: await git(cwd, 'rev-parse', 'HEAD'), ...(multi && { repo: alias, remaining }) };
