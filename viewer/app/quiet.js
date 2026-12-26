@@ -2,7 +2,7 @@
 
 const { currentLiveLead } = require('./lead-recipient.js');
 const { randomUUID } = require('node:crypto');
-const { stripVTControlCharacters } = require('node:util');
+const { stripVTControlCharacters, isDeepStrictEqual } = require('node:util');
 const activity = require('./native-activity.js');
 const recovery = require('./helper-recovery.js');
 
@@ -32,7 +32,10 @@ function logStep(hub, thread, session, reason, step, outcome, cause) {
 // Callers hold the thread lock and save the authoritative thread after reporting.
 async function report(hub, thread, session, reason, detail) {
   if (session._stall) {
-    if (reason !== 'progress' || session._stall.reason === 'progress') {
+    const general = new Set(['queue', 'progress']);
+    const current = session._stall.reason;
+    const replace = !general.has(reason) || (general.has(current) && (reason === 'queue' || current === 'progress'));
+    if (replace && (reason !== current || !isDeepStrictEqual(detail, session._stall.detail))) {
       session._stall.reason = reason;
       session._stall.detail = detail;
     }
@@ -63,6 +66,14 @@ async function tell(hub, thread, session, reminder = false) {
   stall.told_at = new Date(hub.now?.() ?? Date.now()).toISOString();
   stall.step = 1;
   logStep(hub, thread, session, stall.reason, 1, reminder ? 'reminded' : 'told');
+}
+
+async function tellBusyQueue(hub, thread, session) {
+  const starter = thread.sessions.find(s => s.name === session.started_by && s.live);
+  const lead = currentLiveLead(thread);
+  const targets = [...new Map([starter, lead].filter(Boolean).map(s => [s.name, s])).values()];
+  const text = `[wc:from app] ${session.name} has been working for 30 minutes with no visible output while ${session.queue.length} message(s) wait. Wheelchair will not stop it for this. If you agree it is stuck, you can stop it.`;
+  for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false });
 }
 
 function clear(thread, session, cause, hub = {}) {
@@ -292,4 +303,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue };

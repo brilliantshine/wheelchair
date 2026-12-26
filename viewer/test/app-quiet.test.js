@@ -37,6 +37,27 @@ test('repeat stall reports keep their identity and clock; clear retains an ended
     assert.equal(lead._stall.id, id);
   } finally { console.info = original; }
 });
+test('general stall reports preserve specific reasons and queue takes precedence over progress', async () => {
+  const quiet = require('../app/quiet.js');
+  const helper = { name: 'helper', role: 'worker' }, thread = { id: 'thread', sessions: [helper], cards: [] };
+  for (const reason of ['draft', 'prompt', 'startup', 'turn_failed', 'limit']) {
+    delete helper._stall;
+    const first = await quiet.report({ now: () => 1000 }, thread, helper, reason, { original: true });
+    const before = structuredClone(first);
+    for (const general of ['queue', 'progress']) {
+      await quiet.report({ now: () => 2000 }, thread, helper, general, { other: true });
+      assert.deepEqual(helper._stall, before);
+    }
+  }
+  delete helper._stall;
+  const first = await quiet.report({ now: () => 1000 }, thread, helper, 'progress');
+  const id = first.id, since = first.since;
+  await quiet.report({ now: () => 2000 }, thread, helper, 'queue', { delivery: 'not_sent' });
+  assert.equal(helper._stall.reason, 'queue');
+  await quiet.report({ now: () => 3000 }, thread, helper, 'draft', {});
+  assert.equal(helper._stall.reason, 'draft');
+  assert.equal(helper._stall.id, id); assert.equal(helper._stall.since, since);
+});
 test('stall notice reaches starter and lead once, deduplicating a shared recipient', async () => {
   const quiet = require('../app/quiet.js');
   const lead = { name: 'lead', role: 'lead', live: true, queue: [] };
@@ -596,6 +617,7 @@ async function stallFixture({ transport = 'tmux', reason = 'queue', reported = t
   };
   return {
     machine, worker, starter, lead, start, route, pass, edit, read, restart,
+    setTime: elapsed => { now = start + elapsed; },
     hub: () => hub,
     session: async () => findWorker(await read()),
     notices: async () => (await read()).sessions.find(s => s.name === starter.name).queue.map(q => q.text),
@@ -1054,6 +1076,30 @@ test('a report after an accepted result opens a clean new stall', () => run(asyn
   });
 }));
 
+
+test('accepted result is followed by a new watchdog stall and a fresh five-minute stop window', async () => {
+  const f = await stallFixture();
+  await f.edit((thread, worker) => {
+    worker.retain_queue = true;
+    worker._watchdog_stalled = { case: 'idle', head_id: 'waiting-message', since: f.start - 3 * minute };
+    for (const supervisor of thread.sessions.filter(s => s.name !== worker.name)) supervisor.retain_queue = true;
+  });
+  const old = (await f.session())._stall;
+  await f.hub().acceptCard({ thread_id: 'stall', session: f.worker.name, kind: 'result', task: 'T1', outcome: 'done', summary: 'done', delivery_id: 'result-one' });
+  assert.equal((await f.session())._stall, undefined);
+  f.setTime(minute);
+  await managed.retryQueues(f.hub());
+  const after = await f.read(), worker = after.sessions.find(s => s.name === f.worker.name);
+  assert.equal(worker.queue[0].id, 'waiting-message');
+  assert.notEqual(worker._stall.id, old.id);
+  assert.equal(worker._stall.since, new Date(f.start + minute).toISOString());
+  for (const name of [f.starter.name, f.lead.name]) {
+    assert.equal(after.sessions.find(s => s.name === name).queue.filter(q => q.text.includes(`${f.worker.name} is stuck`)).length, 2);
+  }
+  await f.pass(6 * minute - 1); assert.equal(f.deletes(), 0);
+  await f.pass(6 * minute); assert.equal(f.deletes(), 1);
+  await f.pass(7 * minute); assert.equal(f.deletes(), 1);
+});
 
 test('an open turn with an empty queue reports at thirty minutes and clears on progress', async () => {
   const f = await stallFixture({ reported: false });
