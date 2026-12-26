@@ -443,7 +443,7 @@ Filled by Stage 3. One row per worker brief.
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-15 | `win-launch`, viewer `protocol-rules` | done |
 | T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-20 | the three suites | done |
 | T11 | Live Windows check: `dirty-quit`, `game-running`, `two-copies`, `worker-merge`, `guard` (C1, C4, C5) | `machine/test/windows-live-godot.js`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-22 | the five scenarios on real Windows | done |
-| T12 | Remediation 1: `wrapped` stays as it was for every replacement except the Godot guard | `connectors/common.js`, `machine/lib/win-tool-wrap.js`, `machine/test/replace-entries.test.js` | Light (gpt) | | `replace-entries`, `win-tool-wrap`, `folder-tools-launch`, `win-tool-service` | pending |
+| T12 | Remediation 1: `wrapped` stays as it was for every replacement except the Godot guard | `connectors/common.js`, `machine/lib/win-tool-wrap.js`, `machine/test/replace-entries.test.js` | Light (gpt-6-luna) | wc-330997182fc0-worker-23 | `replace-entries`, `win-tool-wrap`, `folder-tools-launch`, `win-tool-service` | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
