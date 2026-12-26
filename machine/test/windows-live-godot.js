@@ -5,6 +5,7 @@ const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
+const godot = require('../lib/win-godot');
 const names = ['clean-quit', 'open-reuse', 'dirty-quit', 'game-running', 'two-copies', 'worker-merge', 'guard'];
 function parseScenarios(value = 'all') {
   const list = value.split(',');
@@ -31,7 +32,6 @@ async function run() {
     process.exitCode = code; return;
   }
   const name = selected[0];
-  if (!['clean-quit', 'open-reuse'].includes(name)) { console.log(`not covered - ${name}: not built yet`); process.exitCode = 77; return; }
   const started = Date.now(), id = crypto.randomBytes(6).toString('hex');
   const unit = `wc-godot-live-${id}`, thread = `godotlive${id}`, token = `live-${id}`, secret = `secret-${id}`;
   const root = path.resolve(__dirname, '../..'), wc = path.join(root, 'viewer/app/wc.js');
@@ -45,7 +45,7 @@ async function run() {
   }
   function ps(script) { return command('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]); }
   const quote = s => `'${s.replace(/'/g, "''")}'`;
-  function processes() { const raw = ps("@(Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'godot|unity' } | Select-Object Name,ProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"); if (!raw) return []; const parsed = JSON.parse(raw.replace(/^\uFEFF/, '')); return Array.isArray(parsed) ? parsed : [parsed]; }
+  function processes() { const raw = ps("@(Get-CimInstance Win32_Process | Select-Object Name,ProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"); if (!raw) return []; const parsed = JSON.parse(raw.replace(/^\uFEFF/, '')); return Array.isArray(parsed) ? parsed : [parsed]; }
   function ownProcesses() { return processes().filter(p => p.ExecutablePath && p.ExecutablePath.toLowerCase().startsWith(winDirWindows.toLowerCase() + '\\')); }
   async function poll(fn, timeout, description) { const until = Date.now() + timeout; while (Date.now() < until) { if (interrupted) throw new Error('interrupted'); const v = await fn(); if (v) return v; await delay(1000); } throw new Error(`timed out waiting for ${description}`); }
   async function api(route, body, method = 'POST') { const r = await fetch(`${env.WHEELCHAIR_MACHINE_ORIGIN}${route}`, { method, headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': secret }, body: body === undefined ? undefined : JSON.stringify(body) }); const data = await r.json(); if (!r.ok) throw new Error(`${route}: ${r.status} ${JSON.stringify(data)}`); return data; }
@@ -74,7 +74,12 @@ async function run() {
   try {
     const running = blockedProcesses(processes());
     if (running.length) { console.error(`Refusing: Godot or Unity processes are running: ${JSON.stringify(running)}`); process.exitCode = 2; return; }
+    if (name === 'guard') {
+      const listening = ps("@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -in 8642,9500 } | Select-Object LocalAddress,LocalPort) | ConvertTo-Json -Compress");
+      if (listening && listening !== '[]') { console.error(`Refusing: Godot AI ports are listening: ${listening}`); process.exitCode = 2; return; }
+    }
     step('preflight: no Godot or Unity processes');
+    if (!['clean-quit', 'open-reuse'].includes(name)) { console.log(`not covered - ${name}: not built yet`); process.exitCode = 77; return; }
     const liveRoot = path.join(process.env.HOME, '.local/state/wheelchair-windows-live'); fs.mkdirSync(liveRoot, { recursive: true }); dir = path.join(liveRoot, id); fs.mkdirSync(dir);
     const tempWindows = ps('[IO.Path]::GetTempPath()'); winDirWindows = path.win32.join(tempWindows, `wheelchair-godot-live-${id}`); winDir = command('wslpath', ['-u', winDirWindows]); fs.mkdirSync(winDir);
     const source = path.resolve(process.env.WHEELCHAIR_GODOT); for (const entry of fs.readdirSync(path.dirname(source), { withFileTypes: true })) if (entry.isFile() && /\.exe$/i.test(entry.name)) fs.copyFileSync(path.join(path.dirname(source), entry.name), path.join(winDir, entry.name));
@@ -101,7 +106,9 @@ async function run() {
       const answer = await drive('ping'); check(answer.op === 'ping', 'fixture driver answered ping', answer);
       if (name === 'open-reuse') {
         const again = await win('editor'); check(again.pid === first.pid && again.owned, 'same session reuses editor', again);
-        const owned = ownProcesses().filter(p => /--editor(?:\s|$)/i.test(p.CommandLine || '')); check(owned.length === 1, 'one editor process', owned);
+        const owned = ownProcesses();
+        const scan = await godot.discover({ ps: async script => { const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 30000 }); return { code: r.status === 0 ? 0 : 1, stdout: r.stdout || '', stderr: r.stderr || String(r.error || '') }; } }, copyWindows, [path.basename(source)], state);
+        check(owned.length === 1 && owned[0].ProcessId === first.pid && !scan.ambiguous && scan.editors.length === 1 && scan.editor?.pid === first.pid, 'one owned editor process', { owned, scan });
         const secondToken = crypto.randomUUID(); const other = await api('/v1/sessions', { role: 'worker', cli: 'claude', thread_id: thread, token: secondToken, worktree: repo }); fs.appendFileSync(sessions, `${other.name}\n`); const shared = await client('win', ['editor'], secondToken); check(shared.pid === first.pid && shared.owned, 'second session reuses editor', shared);
         await win('stop'); const status = await client('win', ['editor', '--status'], secondToken); check(status.state === 'open' && status.pid === first.pid, 'win stop leaves editor open', status);
       }
