@@ -31,4 +31,5 @@ Collin chose to fix all four (card 771273f3-41b7-2a2c-921b-aa4ecaf1fda5), task R
 
 - a push accepts only a short list of forms (short-options, and a push of the backup ref);
 - an undone switch saves private contents as copies outside git (backup-push, backup-merge);
-- a switch asks the push check about the thread's unpublished commits before it moves anything, and `--finish` asks again (archive-switch).
+- a switch asks the push check about the thread's unpublished commits before it moves anything (archive-switch). `--finish` does not ask again:
+  that would refuse a finish that works today, when a thread committed a file by mistake and then untracked and ignored it.
