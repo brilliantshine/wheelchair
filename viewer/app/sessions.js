@@ -1824,8 +1824,8 @@ async function restoreNativeUsageDeadline(hub, thread, target) {
   if (!hasNativeUsageHold(target) || target.limited_until) return;
   const reading = splitProvider(target.provider) && target.quota_pool !== PHYSICAL_PROVIDER
     ? null : (await usage.readings(hub))[target.account];
-  const resolved = reading ? await leadRecovery.resolveOrdinaryLimit(hub, target.account, { ...reading, quota_bucket: 'ordinary' }) : {};
   const at = target.native_limit.at;
+  const resolved = reading ? await leadRecovery.resolveOrdinaryLimit(hub, target.account, { ...reading, quota_bucket: 'ordinary' }, Date.parse(at)) : {};
   target.limited_until = resolved.quotaBucket ? resolved.limitedUntil : new Date(Date.parse(at) + 3600000).toISOString();
   target.limit_observed_at = at;
   await hub.save(thread);
@@ -4000,7 +4000,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     const observedAt = observedAtForLimit || receivedAt;
     const reading = accountReading ? ((await loadReadings())[target.account] || payload.reading) : null;
     const { limitedUntil } = await leadRecovery.resolveOrdinaryLimit(hub, accountReading ? target.account : null,
-      reading && { ...reading, quota_bucket: 'ordinary' });
+      reading && { ...reading, quota_bucket: 'ordinary' }, Date.parse(observedAt));
     limit = limitedUntil;
     target.native_limit = { key: crypto.randomUUID(), at: observedAt };
     target.limited_until = limit;

@@ -74,15 +74,18 @@ function ordinaryResetFromReading(reading, now) {
   return anyReset[0] || null;
 }
 
-async function resolveOrdinaryLimit(hub, accountId, reading) {
+// `hitAt` is when the limit was hit. A late event may name a reset that has passed since: that
+// limit is over, and must not be mistaken for one whose reset is unknown.
+async function resolveOrdinaryLimit(hub, accountId, reading, hitAt) {
   const now = hub.now?.() ?? Date.now();
+  const since = Number.isFinite(hitAt) ? Math.min(hitAt, now) : now;
   if (reading?.quota_bucket === 'ordinary') {
-    const direct = ordinaryResetFromReading(reading, now);
+    const direct = ordinaryResetFromReading(reading, since);
     if (direct) return { limitedUntil: direct, quotaBucket: 'ordinary' };
   }
   if (typeof usage.recoveryReading === 'function' && accountId) {
     const persisted = await usage.recoveryReading(hub, accountId);
-    const fromPersisted = ordinaryResetFromReading(persisted, now);
+    const fromPersisted = ordinaryResetFromReading(persisted, since);
     if (fromPersisted) return { limitedUntil: fromPersisted, quotaBucket: 'ordinary' };
   }
   return { limitedUntil: fallbackWaitIso(now), quotaBucket: null };

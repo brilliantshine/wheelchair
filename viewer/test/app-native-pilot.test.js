@@ -824,7 +824,11 @@ async function usageHoldFixture(t, { role = 'lead', room = false, evidence = tru
   return { machine, target, starter, read, pass, reopen, at, hub: () => hub,
     current: async () => (await read()).sessions.find(s => s.name === target.name),
     clock: elapsed => { now = start + elapsed; },
-    hit: () => end('turn', 1, true), end: (turn, seq) => end(turn, seq, false),
+    hit: () => end('turn', 1, true),
+    prepareHit: () => {
+      const event = nativeCompletion(savedThread, target, { turn: 'turn', seq: 1, at: at(), limited: true });
+      return () => hub.event(event);
+    }, end: (turn, seq) => end(turn, seq, false),
     observe: async () => activity.remember(hub, await read(), target, row, now) };
 }
 
@@ -868,6 +872,32 @@ test('no native room keeps the watchdog silent and delivers the continuation and
   assert.equal(f.machine.received.length, 3);
   if (role !== 'lead') assert.deepEqual((await f.read()).sessions[0].queue, []);
  });
+});
+
+test('a native limit that was already over when its event arrived continues at once', async t => {
+  const usage = require('../app/usage');
+  for (const role of ['lead', 'worker']) for (const reopened of [false, true]) {
+    await t.test(`${role}, ${reopened ? 'reset passes during a hub restart' : 'late event'}`, async t => {
+      const f = await usageHoldFixture(t, { role, waiting: ['Waiting message.'] });
+      const start = Date.parse(f.at());
+      await usage.record(f.hub(), { account: 'default-gpt', machine: 'hub', at: f.at(), quota_bucket: 'ordinary',
+        five_hour: { used: 100, resets_at: new Date(start + 30 * 60_000).toISOString() }, week: null });
+      const send = f.prepareHit();
+      if (reopened) await send();
+      f.clock(40 * 60_000);
+      if (reopened) await f.reopen();
+      else await send();
+      await f.pass();
+      const current = await f.current();
+      assert.equal(current.native_limit, undefined);
+      assert.equal(current.limited_until, undefined);
+      assert.deepEqual(f.machine.received, ['Continue.']);
+      await f.reopen();
+      await f.pass();
+      assert.deepEqual(f.machine.received, ['Continue.']);
+      assert.deepEqual((await f.current()).queue.map(q => q.text), ['Waiting message.']);
+    });
+  }
 });
 
 test('a lead reports a native limit once when another pinned account has room, including later availability', async t => {
