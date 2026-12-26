@@ -923,16 +923,17 @@ for (const cli of ['claude', 'codex', 'agy']) test(`${cli} real launch guards Go
   const exe = '/mnt/c/tools/tool.exe';
   const unity = { command: exe, args: ['mcp-for-unity'] };
   const godot = { command: exe, args: ['godot-ai', 'attach'], env: { SAMPLE: 'value' }, extra: 'kept' };
+  const ordinary = { ...godot, args: ['serve'] };
   const writeServers = servers => fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
   let captured;
   const commandFor = f.machine.commandFor.bind(f.machine);
   f.machine.commandFor = (...args) => { const built = commandFor(...args); captured = { built, context: args[6] }; return built; };
-  await writeServers({ unity });
+  await writeServers({ unity, ordinary });
   const baseline = await f.start({ cli });
   const baselinePrompt = await fs.readFile(f.promptPath(baseline.name), 'utf8');
   const baselineContext = captured.context;
   const baselineBuilt = captured.built;
-  await writeServers({ unity, godot });
+  await writeServers({ unity, ordinary, godot });
   const session = await f.start({ cli });
   const { context, built } = captured;
   assert.deepEqual(context.replaceEntries.godot, { ...godot, command: process.execPath, args: [path.join(__dirname, '../lib/godot-guard.js'), '--', exe, ...godot.args] });
@@ -945,11 +946,14 @@ for (const cli of ['claude', 'codex', 'agy']) test(`${cli} real launch guards Go
   assert.match(prompt, /Godot: your project copy on Windows/);
   if (cli === 'codex') {
     assert.deepEqual(built.argv.filter(arg => arg.startsWith('mcp_servers.project_unity.')), baselineBuilt.argv.filter(arg => arg.startsWith('mcp_servers.project_unity.')));
+    const fields = name => built.argv.filter(arg => arg.startsWith(`mcp_servers.project_${name}.`)).map(arg => arg.slice(`mcp_servers.project_${name}.`.length).split('=')[0]).filter(key => key !== 'startup_timeout_sec').sort();
+    assert.deepEqual(fields('godot'), fields('ordinary'));
     assert.ok(built.argv.includes('mcp_servers.project_godot.startup_timeout_sec=60'));
     assert.ok(built.argv.includes('mcp_servers.project_godot.env={"SAMPLE"="value"}'));
     assert.ok(built.argv.includes(`mcp_servers.project_godot.args=${JSON.stringify(context.replaceEntries.godot.args)}`));
   } else {
     const entries = cli === 'claude' ? built.mcpConfig.data.mcpServers : JSON.parse(built.toolFiles.files[1].text).mcpServers;
+    assert.deepEqual(Object.keys(entries.godot).sort(), Object.keys(entries.ordinary).sort());
     assert.equal(entries.godot.command, process.execPath);
     assert.deepEqual(entries.godot.args, context.replaceEntries.godot.args);
     assert.deepEqual(entries.godot.env, godot.env);
