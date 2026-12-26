@@ -56,7 +56,7 @@ The coordinator shell is not a sandbox grant: it starts Bash as the local user i
 | macOS | Native runtime is separate from Linux-only Bubblewrap; those bwrap-dependent profiles cannot be enabled there (`machine/lib/native/check.js:15`). Installer uses launchd (`install.sh:408`). |
 | Windows through WSL | Linux sandbox availability still depends on WSL's kernel and namespaces; the Windows bridge has separate native-owner exclusion for shared workspaces (`machine/lib/native/check.js:15`, `machine/lib/win.js:363`). |
 
-Native sessions cannot use the terminal endpoint (`machine/service.js:1621`) or in-place account switching (`machine/service.js:2755`); account login continues to use tmux (`machine/service.js:8341`, `machine/API.md:519`). Screen and Windows implementations track live native owners, but role instructions still prescribe shell CLI screen/win operations (`machine/lib/screen.js:129`, `machine/lib/win.js:363`, `protocol/app/worker.md:73`, `protocol/app/verifier.md:166`). The scoped native profile must be checked before assuming those commands or folder tools are available. Native comparison admission explicitly checks comparison mode for workers and verifiers; do not assume non-comparison builds have equivalent native coverage (`machine/lib/native/selection.js:179`).
+Native sessions cannot use the terminal endpoint (`machine/service.js:1621`) or in-place account switching (`machine/service.js:2755`); account login continues to use tmux (`machine/service.js:8341`, `machine/API.md:519`). Screen and Windows implementations track live native owners, but role instructions still prescribe shell CLI screen/win operations (`machine/lib/screen.js:129`, `machine/lib/win.js:363`, `protocol/app/worker.md:73`, `protocol/app/verifier.md:166`). Scoped screen, Windows and folder tools are available to native leads and sub-leads; worker and verifier profiles differ (see execution table below). Native comparison admission explicitly checks comparison mode for workers and verifiers; do not assume non-comparison builds have equivalent native coverage (`machine/lib/native/selection.js:179`).
 
 ## Project catalog, install and transition
 
@@ -84,6 +84,74 @@ The injected native instructions offer scoped alternatives for mapper/designer d
 
 Existing maps for message delivery, lead receipt, project catalog, auto-update, install, multi-repo, account switching and Windows bridge were compared with `git diff --stat <map commit> a397c5521 -- <covered paths>`; all had changes. Their old claims are not treated as current without the source checks above.
 
+
+## Admission matrix and build modes
+
+The assumption “every capability on” needs a platform qualification: `sandbox` is a path. macOS or Linux/WSL without valid bwrap cannot configure it: startup rejects the option, rather than falling back. Omit it to evaluate other capabilities; a configured but nonworking sandbox fails its runtime probe (`machine/lib/native/selection.js:340`, `machine/lib/native/check.js:14`, `machine/API.md:506`). The matrix assumes installed JSON, required native, all additional CLIs selected, eligible enrolled project, matching parent and checkout, compatible CLI, and exact configured group for multi-repo. N = native, 409 = required launch refused. If required is off, an unselected launch can instead fall back to tmux (`machine/service.js:2592`).
+
+| Role / launch | Codex, all platforms | Claude, Antigravity, Kimi, Pi/OpenRouter: working Linux/WSL bwrap | Same providers: Linux/WSL without bwrap or macOS |
+|---|---|---|---|
+| Ordinary lead | N | N | N |
+| Planning sub-lead | N | N | N |
+| Mapper, designer, reviewer, researcher of native lead | N | N, with matching reader workspace | N, with matching reader workspace |
+| Assistant / project lead / project-lead researcher helper | N | N, subject to special eligibility | N, subject to special eligibility |
+| Guarded comparison build sub-lead | N | N, matching coordinator binding | N; bwrap is not the coordinator predicate |
+| Guarded comparison worker / verifier | N, isolated checkout and binding | N, sandbox probe and pinned binding | 409 |
+| Guarded standalone build sub-lead | N, with matching native parent/worktree | 409 | 409 |
+| Guarded standalone worker / verifier | 409 | 409 | 409 |
+| Ordinary unguarded worker / verifier | N; writable worker requires own checkout | N, ordinary profile; eligible verifier may get sandbox check | N, ordinary profile without sandbox check |
+
+Selection: `machine/lib/native/selection.js:129`, `machine/lib/native/selection.js:143`, `machine/lib/native/selection.js:173`, `machine/lib/native/selection.js:193`, `machine/lib/native/selection.js:199`, `machine/lib/native/selection.js:214`; standalone non-Codex verifier check: `machine/lib/native/lead.js:432`. Provider version and launch validation can still fail (`machine/lib/native/lead.js:463`, `connectors/codex/native.js:9`).
+
+The machine accepts build modes `comparison` and `standalone` (`machine/service.js:1999`). The hub binds approval and chooses comparison when the machine advertises comparison launch and the run was not already standalone; otherwise it records standalone (`viewer/app/threads.js:1323`, `viewer/app/threads.js:1341`, `viewer/app/sessions.js:526`). Codex's guarded sub-lead branch does not test mode, but guarded workers and verifiers require comparison. Non-Codex coordinator and check predicates also require comparison (`machine/lib/native/selection.js:74`, `machine/lib/native/selection.js:85`, `machine/lib/native/selection.js:179`). Thus a standalone Codex coordinator can start while its guarded standalone children cannot. Standalone workflow may launch ordinary unguarded children, which follow the ordinary row (`viewer/app/comparison-workflow.js:28`, `viewer/app/sessions.js:1258`).
+
+Quick/skip are role instructions, not native selection predicates (`viewer/app/settings.js:305`, `machine/lib/native/selection.js:129`); skip avoids required verification by workflow, quick changes its scope. Multi-repo additionally requires the single configured ordered member list and inherited workspace/checkout binding; mismatch is 409 under required native (`machine/lib/native/selection.js:150`, `machine/lib/native/documents.js:19`, `machine/service.js:2597`).
+
+## Execution without coordinator shell grant
+
+The grant controls `wheelchair_shell`; it does not itself force Codex read-only. Unrestricted Codex gets `danger-full-access` and no review-command gate regardless of this grant (`machine/lib/native/lead.js:318`, `machine/lib/native/lead.js:325`, `connectors/codex/native.js:12`). Sandboxed Codex leads use a read-only profile with command approval requests; writable Codex workers use workspace-write with no network (`connectors/codex/native.js:10`, `connectors/codex/native.js:28`). Claude disables built-in tools and exposes scoped MCP tools; Pi exposes selected tools and stream/ACP profiles are validated (`connectors/claude/native.js:11`, `connectors/pi/native.js:10`, `connectors/native-stream.js:10`).
+
+| Profile | Tools without grant |
+|---|---|
+| Lead, all selected providers | Scoped `wheelchair_git` offers fetch, named-path commit, push and PR, and `wheelchair_card` allowed cards. Scoped project folder tools, screen and win are present and enforce their own checks (`machine/lib/native/tools.js:191`, `machine/lib/native/tools.js:200`, `machine/lib/native/tools.js:216`). |
+| Codex lead | Unrestricted built-ins can run tests and edit; sandboxed profile is read-only with command approvals (`machine/lib/native/lead.js:318`, `connectors/codex/native.js:25`). |
+| Claude / Antigravity / Kimi / Pi lead | Scoped profile has no general built-in shell. It can request a user-approved command, or use configured project tools and screen/win under their checks; neither is an unconditional silent test runner (`connectors/claude/native.js:11`, `machine/lib/native/lead.js:8`, `machine/lib/native/tools.js:191`, `machine/lib/native/tools.js:417`). |
+| Sub-lead | Scoped screen, win and folder tools and build/verification tools; comparison integrator gets accepted-worker merge, but not lead's general Git/PR tool (`machine/lib/native/tools.js:128`, `machine/lib/native/tools.js:136`, `machine/lib/native/tools.js:246`). Codex built-ins depend on sandbox. |
+| Codex worker | Workspace-write can edit its isolated checkout and named-path `wheelchair_git_commit`; no scoped push/PR. The sandbox excludes network (`connectors/codex/native.js:10`, `machine/lib/native/tools.js:156`, `machine/lib/native/tools.js:164`). Unrestricted configuration is stronger (`machine/lib/native/lead.js:318`). |
+| Stream/ACP comparison worker | With bwrap, `wheelchair_check` tests a disposable pinned copy and `wheelchair_edit` commits one text file at an exact base; no network, host dependencies or credentials, and no scoped push/PR (`machine/lib/native/tools.js:77`, `machine/API.md:506`, `machine/API.md:507`). |
+| Verifier | Report-only tools; selected stream/ACP sandbox verifier adds `wheelchair_check`. Screen/win/folder are absent from verifier profile; Codex command behavior depends on sandbox (`machine/lib/native/tools.js:82`, `machine/lib/native/tools.js:258`, `machine/lib/native/lead.js:325`). |
+
+A lead can use scoped Git and cards to push and open a PR, but must first edit and validate the change. Unrestricted Codex can do so directly. A stream/ACP lead without grant lacks a general edit/test command tool and depends on an admitted worker, configured project tool or user-approved command; the Git/PR endpoint itself does not require the grant (`machine/lib/native/tools.js:191`, `machine/lib/native/tools.js:202`, `machine/lib/native/tools.js:71`).
+
+Terminal sessions are not inherently OS-sandboxed: machine defaults are Bypass and Codex unrestricted (`machine/service.js:480`), with Codex using the bypass flag and Claude using `bypassPermissions` (`connectors/codex/machine.js:579`, `connectors/claude/machine.js:386`). Auto and sandboxed Codex are narrower. The grant can match existing local-user authority in an unrestricted tmux session, but is a distinct trust decision and can widen a restricted configuration (`machine/lib/native/shell.js:5`).
+
+## Project readers, members and versions
+
+All direct production readers of `nativePilotProject` are in selection and inventory: enrollment, historical single-string fallback for unbound identity, required gate, discovery, startup validation and fleet enrolled status (`machine/lib/native/selection.js:11`, `machine/lib/native/selection.js:25`, `machine/lib/native/selection.js:231`, `machine/lib/native/selection.js:272`, `machine/lib/native/selection.js:299`, `machine/native-inventory.js:270`). Indirect consumers recheck enrollment during document assignment and writes, sandbox edits and shell authorization (`machine/lib/native/documents.js:19`, `machine/lib/native/documents.js:205`, `machine/lib/native/edit.js:38`, `machine/lib/native/shell.js:10`). Replacing the list with “all” or a live list affects active operations and older unbound session identity, not merely initial launch.
+
+The hub supplies `project_dir` on ordinary project starts and ordered member data for groups (`viewer/app/sessions.js:826`); project-lead starts additionally require an absolute path (`machine/service.js:2335`). The authenticated hub's supplied path is used for Git worktree creation; the machine does not consult hub `projects.json` as an authorization list (`machine/service.js:1751`, `machine/service.js:1779`, `machine/service.js:2472`). Enrollment and checkout/branch checks are separate.
+
+One ordered `nativePilotMembers` array is configured per machine; every group is compared with that same array (`machine/lib/native/selection.js:342`, `machine/lib/native/selection.js:162`). Several groups need group-indexed authorization and exact per-launch selection, with corresponding document workspace and sandbox changes (`machine/lib/native/documents.js:19`, `machine/lib/native/selection.js:74`); a primary path alone cannot identify overlapping groups.
+
+A new hub and old machine can use legacy launch when unpinned. A hub or parent pin sends the dedicated native route and converts a missing route to 409, never terminal fallback (`viewer/app/machine-client.js:78`, `viewer/app/machine-client.js:89`). An old hub sends ordinary requests; the new machine still applies local selection, but an old hub cannot be assumed to understand native session and event contracts (`machine/service.js:2194`). Auto-update checks out the target then invokes the local installer (`machine/update-runner.js:72`), which restarts local viewer and machine services (`install.sh:477`, `install.sh:408`); remote installs are not atomically updated by that local runner. Active turns can defer or require confirmation (`viewer/app/auto-update.js:89`).
+
+## Mid-thread transition and incident follow-up
+
+| Existing tmux lead when project becomes required | Outcome |
+|---|---|
+| New child | Native selection requires a native parent; required admission returns 409. Existing live children retain transport (`machine/lib/native/selection.js:135`, `machine/service.js:2597`, `machine/API.md:519`). |
+| Stopped lead restart | A matching stopped single-repo lead can restart native; failed eligibility returns 409 (`machine/lib/native/selection.js:103`, `machine/service.js:2592`). |
+| Live restart / succession | A tmux source carries no native protocol pin; replacement selection can select native with `restart_attempt`. Failed required project/provider/workspace admission returns 409. Restart machinery retains operation and identity checks (`viewer/app/live-restart.js:2015`, `viewer/app/succession.js:178`, `machine/lib/native/selection.js:214`). |
+| Account switch | Existing tmux switch continues through normal provider and idle checks; explicit native switch guard applies only after transport is native. Normal busy cases can return 409 (`machine/service.js:2743`, `machine/service.js:2754`). |
+| Queued delivery | Existing tmux owner retains terminal receipt/queue protocol; restart and succession have their own holds and reconciliation (`machine/API.md:519`, `viewer/app/sessions.js:1697`, `viewer/app/succession.js:1094`). |
+| Live build | Existing tmux coordinator/worker stays tmux, but new required children of that tmux parent fail 409 (`machine/lib/native/selection.js:135`, `machine/API.md:519`). |
+
+Import validates and claims branch ownership on the destination, with 409 for ownership/checkout conflicts (`viewer/app/handoff-import.js:39`, `viewer/app/handoff-import.js:51`, `viewer/app/handoff-ops.js:208`). Handoff is data, not a live session (`viewer/app/handoff.js:3`); subsequent launch uses destination enrollment and can return 409 (`machine/service.js:2472`, `machine/service.js:2597`).
+
+After the terminal alert, the hub scans the retained chain on queue retry, default five seconds; machine sampling has a default ten-second throttle (`viewer/app/hub.js:100`, `viewer/app/hub.js:193`, `viewer/app/sessions.js:2593`, `viewer/app/sessions.js:5842`, `machine/service.js:4345`). A scan can find provider start evidence and settle the card (`machine/lib/message-start.js:60`, `viewer/app/message-start.js:93`). A bare turn-end marks the target ended and can wake ordinary delivery, but does not prove this watched message started or authorize a resend after an alert; automatic rebinding is blocked pending user dismissal (`viewer/app/sessions.js:4093`, `viewer/app/message-start.js:205`, `viewer/app/message-start.js:225`). The reported turn-end 442 ms later is not itself a retry or delivery proof.
+
+A native receipt that never starts remains pending under periodic reconciliation: absence during an in-flight request is not proof of non-delivery (`machine/lib/native/lead.js:113`, `viewer/app/lead-input.js:861`, `viewer/app/lead-input.js:1091`). A lead's user-message queue can show delayed after 30 seconds, but that projection is neither a message-start needs card nor a supervisor notice (`viewer/app/delivery-status.js:24`, `viewer/app/delivery-status.js:281`). The separate queue watchdog may open a stalled card when its hold conditions allow, but is not guaranteed escalation for every unresolved receipt (`viewer/app/delivery-checks.js:41`, `viewer/app/delivery-checks.js:129`). An actual native turn-failed event separately notifies the starter (`viewer/app/sessions.js:3988`).
+
 ## Not checked
 
-Full per-consumer audit of native option references; exact new-project machine flow and remote catalog distribution; all mixed-version update paths; full handoff/import and non-comparison-build behavior; native receipt timeout/escalation details; exact later turn-end correlation in the cited incident; and exhaustive test/default-tmux fixture inventory. These remain necessary before treating the map as complete.
+The default-tmux test fixture inventory remains in progress.
