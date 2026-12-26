@@ -94,6 +94,16 @@ edit(API, "A path that is an existing listed file is committed as named, and the
 
 TEST = 'machine/test/base-switch.test.js'
 
+# The file named beside a folder, staged by hand, is committed and not reported as left out.
+edit(TEST, """  run(f.worktree, 'add', '.env');
+  assert.deepEqual(await committed(f, ['.', '.env']), ['.env']);
+""", """  run(f.worktree, 'add', '.env');
+  const beside = await commitPaths(f, ['.', '.env']);
+  assert.equal(beside.ok, true, beside.stderr);
+  assert.deepEqual(changed(f), ['.env']);
+  assert.ok(beside.stdout.includes(`${LEFT_OUT}out/x. `), beside.stdout);
+""")
+
 # A raw commit already holds the file: the answer, `check` and the push.
 edit(TEST, """    assert.equal(named.ok, removed, 'a file already committed leaves nothing to commit');
     assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
@@ -103,8 +113,7 @@ edit(TEST, """    assert.equal(named.ok, removed, 'a file already committed leav
     assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
 """)
 
-NEW_TESTS = r"""
-// A commit of the whole checkout that leaves `.env` out, on disk, and says so.
+NEW_TESTS = r"""// A commit of the whole checkout that leaves `.env` out, on disk, and says so.
 async function leavesOutEnv(f, expected) {
   const result = await commitPaths(f, ['.']);
   assert.equal(result.ok, true, result.stderr);
@@ -189,7 +198,7 @@ test('a naming that commits nothing, for a file the tip does not hold, gives no 
 
 test('an abort takes back the naming of a file a raw commit held', async () => {
   const f = await movedWithIgnored();
-  rawCommit(f, '.env');
+  rawCommit(f, 'conf/app.txt', '.env');
   assert.equal((await commitPaths(f, ['.env'])).ok, false);
   assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
   await abortsSwitch(f);
@@ -234,17 +243,6 @@ test('an abort interrupted after each saved step ends with the names the switch 
     const f = await namedEarlier('switch');
     assert.equal((await f.next('start')).outcome, 'moved');
     assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
-    await assert.rejects(f.next('abort', killAt(step).fault), /invalid|killed at/).catch(() => {});
-  }
-});
-"""
-
-# The last test above takes its fault through `call`'s third argument.
-NEW_TESTS = NEW_TESTS[:NEW_TESTS.index("test('an abort interrupted after each saved step")] + r"""test('an abort interrupted after each saved step ends with the names the switch began with', async () => {
-  for (const step of ['restoring', 'aborted']) {
-    const f = await namedEarlier('switch');
-    assert.equal((await f.next('start')).outcome, 'moved');
-    assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
     const abort = deps => f.call('abort', { operation: 'op2', from_base: 'main', to_base: 'rel' }, deps);
     await assert.rejects(abort(killAt(step)), /killed at/);
     f.reboot();
@@ -257,7 +255,7 @@ NEW_TESTS = NEW_TESTS[:NEW_TESTS.index("test('an abort interrupted after each sa
 """
 
 ANCHOR = "// A thread of two repositories; the lead's checkout of `a` is the fixture's.\n"
-edit(TEST, ANCHOR, NEW_TESTS.lstrip('\n') + '\n' + ANCHOR)
+edit(TEST, ANCHOR, NEW_TESTS + '\n' + ANCHOR)
 
 for name, replacements in EDITS.items():
     path = pathlib.Path(name)
