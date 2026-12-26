@@ -251,9 +251,11 @@ Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/
 
 Select a link to `IDEA.md`, `MAP.md` or `PLAN.md` in chat to open the full document for its thread in Wheelchair. If Wheelchair cannot identify the thread or open the document, the document page explains that it is unavailable. If Wheelchair is still finding the plan, select **Retry** on the document page.
 
+Mermaid diagrams in the document are drawn as pictures. A wide one scrolls sideways. If a diagram cannot be drawn, its source text stays in place. Markdown files opened from **Files** work the same way.
+
 To find the same documents on the thread, look under **Project documents** in **Files**. On a phone, tap **Files** in the thread header.
 
-Source: `viewer/pages/thread.js:2228`, `viewer/pages/thread.js:2264-2310`, `viewer/pages/thread.js:1131`, `viewer/pages/thread.js:1788-1789`, `viewer/pages/thread.js:2367`, `viewer/pages/thread.html:145-157`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
+Source: `viewer/pages/thread.js:2228`, `viewer/pages/thread.js:2264-2310`, `viewer/pages/thread.js:1131`, `viewer/pages/thread.js:1788-1789`, `viewer/pages/thread.js:2367`, `viewer/pages/thread.html:145-157`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`, `viewer/pages/markdown.js:378-476`
 
 ### What if the lead stops or I am finished with a thread?
 

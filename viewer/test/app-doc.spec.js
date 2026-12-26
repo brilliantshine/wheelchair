@@ -138,6 +138,34 @@ for (const [label, size] of SIZES) {
   });
 }
 
+test('Mermaid blocks are drawn in the theme colors; one that cannot be read keeps its source', { tag: '@firefox' }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const made = await ctx.make({ cli: 'claude' });
+  const repo = await planRepo('dark', []);
+  await fs.writeFile(path.join(repo, 'docs/plans/dark/PLAN.md'), [
+    '# Diagrams', '', '```mermaid', 'flowchart TD', '  A[An agent stops] --> B{Still<br/>stuck?}',
+    '  B -- yes --> C[Press Enter again]', '  B -- no --> D[Work carries on]', '```', '',
+    '```mermaid', 'flowchart TD', '  A[never closed', '```', '',
+    '```mermaid', 'sequenceDiagram', '  Lead->>Worker: Start', '```', '', '```js', 'const x = 1;', '```', '',
+  ].join('\n'));
+  await ctx.patch(made.id, (x) => { x.worktree = repo; });
+  await fetch(`${ctx.server.url}/api/threads/${made.id}/chat?token=${ctx.server.token}`);
+  await page.goto(`${ctx.server.url}/app/doc?thread=${made.id}&file=PLAN.md`);
+  const drawings = page.locator('#content .diagram-wrap svg');
+  // The first drawing waits for a library of several megabytes, slow to start on a busy machine.
+  await expect(drawings).toHaveCount(2, { timeout: 20000 });
+  for (const label of ['An agent stops', 'Press Enter again', 'yes', 'no']) await expect(drawings.first()).toContainText(label);
+  await expect(drawings.first()).not.toContainText('<br');
+  await expect(page.locator('#content pre code')).toHaveText([/A\[never closed/, /const x = 1;/]);
+  await noSideScroll(page);
+  const fill = () => drawings.first().locator('.node rect').first().evaluate((x) => getComputedStyle(x).fill);
+  const before = await fill();
+  const light = await page.evaluate(() => window.wcTheme.current().resolvedMode === 'light');
+  await page.evaluate((mode) => window.wcTheme.preview(window.wcTheme.acquire(), { mode, preset: 'default', accent: null, custom: [], revision: 1 }), light ? 'dark' : 'light');
+  await expect.poll(fill).not.toBe(before);
+  await expect(drawings).toHaveCount(2);
+});
+
 test('standalone Retry opens the remote plan after discovery without reopening chat', async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
   const record = path.join(ctx.state, 'threads', made.id + '.json');

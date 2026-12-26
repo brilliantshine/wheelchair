@@ -9,8 +9,8 @@
   // A small hand-rolled parser covering exactly what the workflow's documents use:
   // YAML-ish frontmatter, ATX headings, paragraphs, bullet/numbered lists (nested
   // by indentation), GitHub-style pipe tables, fenced and inline code, bold,
-  // italic and links. No dependency, and the renderer below never assigns to
-  // innerHTML — every bit of document text reaches the DOM through textContent.
+  // italic and links. Document text reaches the DOM through textContent; the one
+  // innerHTML is a Mermaid drawing, which the vendored library sanitizes (see "diagrams").
 
   function isBlank(line) {
     return line.trim() === '';
@@ -340,6 +340,7 @@
       code.textContent = block.text;
       pre.appendChild(code);
       container.appendChild(pre);
+      if (block.lang.toLowerCase() === 'mermaid') ctx.diagrams.push({ source: block.text, pre: pre, figure: null });
     } else if (block.type === 'list') {
       const list = document.createElement(block.ordered ? 'ol' : 'ul');
       renderListItems(block.items, list, ctx);
@@ -374,6 +375,106 @@
     }
   }
 
+  // ---- diagrams -------------------------------------------------------------------
+  //
+  // A ```mermaid block is first rendered as its source, then replaced by the drawing. The source
+  // stays when the library cannot load or cannot read the diagram.
+
+  // `v` is viewer/vendor/mermaid/VERSION; the server lets browsers keep a versioned vendor file.
+  const MERMAID_URL = '/wheelchair/assets/vendor/mermaid/mermaid.min.js?v=12.4.1';
+  // A drawing wider than the page shrinks to this share of its size, then scrolls sideways.
+  const MIN_SCALE = 0.7;
+  let mermaidReady = null;
+  let drawn = [];
+  let diagramCount = 0;
+
+  function loadMermaid() {
+    if (!mermaidReady) {
+      mermaidReady = new Promise(function (resolve, reject) {
+        const script = document.createElement('script');
+        script.src = MERMAID_URL;
+        script.onload = function () { resolve(window.mermaid); };
+        script.onerror = function () { script.remove(); mermaidReady = null; reject(new Error('Could not load the diagram library')); };
+        document.head.appendChild(script);
+      });
+    }
+    return mermaidReady;
+  }
+
+  function diagramConfig() {
+    const style = getComputedStyle(document.documentElement);
+    const color = function (name) { return style.getPropertyValue(name).trim(); };
+    return {
+      startOnLoad: false,
+      securityLevel: 'strict',
+      suppressErrorRendering: true,
+      // SVG text: HTML labels would pick up the page's own #content rules after being measured.
+      htmlLabels: false,
+      theme: 'base',
+      look: 'classic', // flat boxes, like the rest of the app
+      themeVariables: {
+        darkMode: style.colorScheme.indexOf('dark') !== -1,
+        fontFamily: getComputedStyle(document.body).fontFamily,
+        fontSize: '14px',
+        background: color('--bg'),
+        primaryColor: color('--panel-2'),
+        primaryTextColor: color('--ink'),
+        primaryBorderColor: color('--accent'),
+        secondaryColor: color('--panel'),
+        tertiaryColor: color('--panel'),
+        lineColor: color('--dim'),
+        textColor: color('--ink'),
+        edgeLabelBackground: color('--bg')
+      }
+    };
+  }
+
+  async function drawDiagram(mermaid, diagram) {
+    let svg;
+    try {
+      svg = (await mermaid.render('md-diagram-' + (++diagramCount), diagram.source)).svg;
+    } catch (e) { return; } // unreadable diagram: its source stays on the page
+    const figure = document.createElement('div');
+    figure.className = 'diagram-wrap';
+    figure.innerHTML = svg; // sanitized by mermaid under securityLevel 'strict'
+    const links = figure.querySelectorAll('a');
+    for (let i = 0; i < links.length; i++) {
+      const href = links[i].getAttribute('href') || links[i].getAttribute('xlink:href') || '';
+      if (!/^https?:\/\//i.test(href)) { links[i].removeAttribute('href'); links[i].removeAttribute('xlink:href'); }
+      else { links[i].setAttribute('target', '_blank'); links[i].setAttribute('rel', 'noopener noreferrer'); }
+    }
+    const el = figure.querySelector('svg');
+    const width = el.viewBox.baseVal && el.viewBox.baseVal.width;
+    if (width) { el.style.width = '100%'; el.style.maxWidth = width + 'px'; el.style.minWidth = Math.round(width * MIN_SCALE) + 'px'; }
+    (diagram.figure || diagram.pre).replaceWith(figure);
+    diagram.figure = figure;
+  }
+
+  async function drawDiagrams(diagrams) {
+    let mermaid;
+    try {
+      mermaid = await loadMermaid();
+      // Labels are measured while drawing, so the page's font has to be there first.
+      await document.fonts.load('14px ' + getComputedStyle(document.body).fontFamily);
+    } catch (e) { if (!mermaid) return; }
+    mermaid.initialize(diagramConfig());
+    for (let i = 0; i < diagrams.length; i++) await drawDiagram(mermaid, diagrams[i]);
+  }
+
+  // One batch at a time, so a theme change cannot recolor half of a batch still being drawn.
+  let drawing = Promise.resolve();
+  function queueDiagrams(diagrams) {
+    drawing = drawing.then(function () { return drawDiagrams(diagrams); })
+      .catch(function (e) { console.error('Could not draw the diagrams', e); });
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('wc-theme-change', function () {
+      drawn = drawn.filter(function (d) { return (d.figure || d.pre).isConnected; });
+      if (drawn.length) queueDiagrams(drawn);
+    });
+  }
+
   // ---- the one entry point -----------------------------------------------------------
   //
   // renderMarkdown(raw, resolveLink) -> DocumentFragment. `resolveLink(href)` is the page's
@@ -383,7 +484,7 @@
 
   function renderMarkdown(raw, resolveLink) {
     const parsed = parseMarkdown(raw);
-    const ctx = { resolveLink: resolveLink || function () { return null; } };
+    const ctx = { resolveLink: resolveLink || function () { return null; }, diagrams: [] };
     const out = document.createDocumentFragment();
 
     if (parsed.frontmatter && parsed.frontmatter.length) {
@@ -405,6 +506,7 @@
     }
 
     for (let i = 0; i < parsed.blocks.length; i++) renderBlock(parsed.blocks[i], out, ctx);
+    if (ctx.diagrams.length) { drawn = drawn.concat(ctx.diagrams); queueDiagrams(ctx.diagrams); }
     return out;
   }
 

@@ -20,6 +20,8 @@
   padding: 10px 12px; overflow-x: auto; max-width: 100%; }
 #content li pre { margin: .4em 0; }
 #content pre code { background: none; padding: 0; overflow-wrap: normal; }
+#content .diagram-wrap { overflow-x: auto; max-width: 100%; margin: .8em 0; }
+#content .diagram-wrap svg { display: block; margin: 0 auto; }
 #content .table-wrap { overflow-x: auto; max-width: 100%; margin: .8em 0; border: 1px solid var(--line); border-radius: 6px; }
 #content table { border-collapse: collapse; font-size: 13px; width: max-content; }
 #content th, #content td { border-top: 1px solid var(--line); border-left: 1px solid var(--line);

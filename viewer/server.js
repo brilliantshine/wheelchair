@@ -1805,7 +1805,9 @@ async function handleAsset(response, url) {
   let bytes;
   try { bytes = await fsp.readFile(path.join(__dirname, name)); }
   catch { fail(404, 'no-route', 'The requested route does not exist.'); }
-  sendFile(response, 200, bytes, name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8');
+  // A vendored library asked for by version never changes, and Mermaid is several megabytes.
+  const headers = name.startsWith('vendor/') && url.searchParams.has('v') ? { 'cache-control': 'public, max-age=31536000, immutable' } : {};
+  sendFile(response, 200, bytes, name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8', headers);
 }
 
 function redirectToApp(response) {
