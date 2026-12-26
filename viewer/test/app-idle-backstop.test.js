@@ -510,3 +510,20 @@ test('idle backstop preserves queue and draft clocks through the stop deadline, 
     assert.equal(deletes, 1, reason);
   }
 }));
+
+test('idle progress clear respects the launch identity carried by the machine', () => app(async f => {
+  const { worker } = await asWorker(f);
+  for (const [instance, clears] of [['old-instance', false], [undefined, true], ['current-instance', true]]) {
+    await f.change(thread => {
+      const target = thread.sessions.find(s => s.name === worker.name);
+      Object.assign(target, { live: true, ready: true, status: 'ready', session_instance: 'current-instance', pane_generation: 1,
+        turn_ended: false, turn_started_at: new Date(Date.now() - 60_000).toISOString(),
+        _stall: { id: 'open', reason: 'progress', since: new Date(Date.now() - 600_000).toISOString(), step: 1 } });
+      delete target.turn_end_reason; delete target.idle_ended_at;
+    });
+    await applyVerdict(f, worker, 'idle', { pane_generation: 1, ...(instance ? { session_instance: instance } : {}) });
+    const target = await f.sess(worker);
+    assert.equal(target.turn_end_reason, 'idle');
+    assert.equal(target._stall?.id, clears ? undefined : 'open', String(instance));
+  }
+}));

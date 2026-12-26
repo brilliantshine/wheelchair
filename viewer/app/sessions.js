@@ -3658,6 +3658,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       end: () => event(hub, {
         type: 'turn-ended', session: payload.session, thread_id: payload.thread_id,
         pane_generation: payload.pane_generation, delivery_id: payload.delivery_id, end_reason: 'idle',
+        ...(payload.session_instance !== undefined ? { session_instance: payload.session_instance } : {}),
         ...(Number.isInteger(payload.context_tokens) ? { context_tokens: payload.context_tokens } : {}),
         ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
       }, receivedAt, { thread, deliver: shouldDeliver, deferDelivery }),
