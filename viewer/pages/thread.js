@@ -2802,7 +2802,7 @@
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.archive_available_files, t.archive_retained_worktree, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings, nextAsk[card.id], t.round_start, t.next_round, savedLists().map((list) => [list, cardErrors[list.id], pressing[list.id]])] : null,
       card.kind === 'next_round' ? t.next_round : card.kind === 'deferred' && card.saved ? [t.round_start, t.next_round] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
-      card.kind === 'needs' && cardHasTerminal(card),
+      card.kind === 'needs' && [cardHasTerminal(card), archiveBusy()],
       card.kind === 'progress' ? [Boolean(chatProgressOpen[card.id]), Boolean(chatGapProgressOpen[card.id]), chatGapDetails[card.id]] : null,
       card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
@@ -4070,6 +4070,7 @@
       return;
     }
     const once = card.kind === 'question' || card.kind === 'offer' || card.kind === 'reach' || card.kind === 'permit';
+    if (card.reason === 'lead_restart') { pressing[card.id] = true; sigs.chat = null; sigs.pinned = null; render(); }
     if (once) { pressing[card.id] = true; card.answered = true; sigs.chat = null; sigs.pinned = null; render(); }
     try {
       await post(T + '/cards/' + encodeURIComponent(card.id) + '/press',
@@ -5713,7 +5714,9 @@
         // One that no live session is held on (not blocking) can also be dismissed.
         if (card.system && !card.answered && (card.session || !card.blocking || card.auto_merge)) {
           const actions = el('div', 'actions');
-          if (card.init_submit_id) {
+          if (card.reason === 'lead_restart') {
+            actions.appendChild(button('Restart lead', 'primary', () => press(live(card), 'stop-and-restart'), Boolean(card.restarting || pressing[card.id] || archiveBusy() || thread().archived || frozen())));
+          } else if (card.init_submit_id) {
             actions.appendChild(button('Stop and restart', 'primary', () => press(live(card), 'stop-and-restart'), thread().archived || frozen()));
           } else if (cardHasTerminal(card)) {
             const a = el('a', 'btn primary', 'Open terminal');
