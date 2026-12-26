@@ -1,7 +1,7 @@
 ---
 slug: starting-branch
 date: 2026-12-25
-implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R11); sub-lead integration on Claude
+implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R12); sub-lead integration on Claude
 verified-by:
   - round: 1
     lane: claude opus (FAIL)
@@ -260,7 +260,7 @@ session failed without a verdict and was replaced in its slot.
 
 | Gap | Fixed at | Test |
 |-----|----------|------|
-| staged-folder, and the rare path of a folder commit during conflicts (R8) | `machine/lib/base-switch.js:149` (`stage`), `:201` (`publishRefusal`), `:227` (`pushRefusal`); called at `machine/service.js:7419`, `:7445`, `:8091`, `:8121` | `machine/test/base-switch.test.js` "a listed file staged by hand is taken out", "a folder commit while stopped on conflicts", "check and push refuse commits", "after a finished switch, git push refuses", "both handoff pushes refuse", "nothing is refused for"; `viewer/test/app-base-switch.test.js` "--finish on a tip that adds" |
+| staged-folder, and the rare path of a folder commit during conflicts (R8) | `machine/lib/base-switch.js:151` (`stage`), `:201` (`publishRefusal`), `:227` (`pushRefusal`); called at `machine/service.js:7419`, `:7445`, `:8091`, `:8121` | `machine/test/base-switch.test.js` "a listed file staged by hand is taken out", "a folder commit while stopped on conflicts", "check and push refuse commits", "after a finished switch, git push refuses", "both handoff pushes refuse", "nothing is refused for"; `viewer/test/app-base-switch.test.js` "--finish on a tip that adds" |
 | The refusal steered to publishing a private file (lead, R9) | `machine/lib/base-switch.js:201`; `protocol/app/lead.md:116` | `machine/test/base-switch.test.js` "a publish refused while the switch is pending", "the refusal names each file"; `viewer/test/protocol-rules.test.js` |
 | round-saves-ignored, found by R8's worker (R9) | `machine/lib/base-switch.js:134` (`savingGit`), `machine/lib/thread-round.js:167-186` | `machine/test/base-switch.test.js` "a new round after a finished switch", "a new round with nothing unsaved" |
 | stale-default (R7) | `machine/service.js:1970` (`startDefault`), `machine/lib/thread-round.js:138`, `viewer/app/sessions.js:499` | `machine/test/char-service-branches.test.js:380-412`, `machine/test/multi-repo-workspace.test.js:481`, `:492`, `machine/test/thread-round.test.js` "a round with no named base", `viewer/test/app-new-thread.test.js:644` |
@@ -392,3 +392,29 @@ Screens: I did NOT look at these by eye. The image reader and the image card bot
 Diff and repo law: I read the non-test code, protocol and guide changes from merge-base 1ce85a268; tests by name list, helper changes and parts of the browser specs, not line by line. No band-aid, named shortcut, duplicate owner or CONTRIBUTING.md breach found.
 
 Not run: the full run, Firefox.
+
+### Remediation 8
+
+| Gap | Fixed at | Test |
+|-----|----------|------|
+| worker-name-gives-permission (R12) | `machine/lib/base-switch.js` (`stage`): a command outside the checkout that moved adds as git does and records no name | `machine/test/base-switch.test.js` "a worker's commit of a listed file by name gives the thread's own file no permission" (switch pending, finished, round), "a worker's listed file merged into the thread's branch is refused until the thread's own checkout names it", "after a finished switch, git push refuses" |
+
+This was the third leak through the saved names, so `reports/R12.md` lists every place that writes or reads them and who can
+reach it. The sub-lead compared it with a search of the code and found nothing missing. New names are made in one place (`record` in
+`stage`), behind the check of the checkout. Sessions that share the thread's own checkout (the lead, the sub-lead, a designer,
+mapper or reviewer) can still name a file there: they commit that very file. A name stands for a path, so a file shared on
+purpose stays shared if it is made private again later.
+
+After the fix, the leak cases of attempts 7 and 8 were run again by the sub-lead on the fixed code: the private file reached
+the remote in none. Whole suites:
+
+```
+[cache] machine: 34 passed, 0 failed, 105 cached
+[cache] viewer-node: 22 passed, 0 failed, 192 cached
+[cache] test-support: 3 passed, 0 failed, 7 cached
+```
+
+### Who checks attempt 9
+
+One Claude verifier with the scope of attempt 8, and the lead on the same commit: the diff since `edf42ba4b`, the machine tests,
+`app-base-switch`, `app-round-start`, and that `viewer/pages` is unchanged. The lead's half is less independent.
