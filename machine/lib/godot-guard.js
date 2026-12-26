@@ -3,6 +3,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { detectWsl } = require('./win-env');
+const { stopTool } = require('./win-tool-proxy');
 
 function messages(wsl) {
   const cmd = `node ${path.resolve(__dirname, '../../viewer/app/wc.js')} win`;
@@ -35,34 +36,65 @@ module.exports = { messages, refusal };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
+  let stopTimes;
+  if (argv[0] === '--stop-ms' && /^\d+,\d+,\d+$/.test(argv[1] || '')) stopTimes = argv.splice(0, 2)[1].split(',').map(Number);
   if (argv[0] !== '--' || !argv[1]) { console.error('Usage: node godot-guard.js -- <command> <args...>'); process.exit(2); }
   const env = { ...process.env }; delete env.WHEELCHAIR_SESSION_TOKEN;
   const words = messages(detectWsl().wsl);
-  let child, stopping = false, startFailed = false;
+  let child, stopping = false, startFailed = false, started = false;
   try { child = spawn(argv[1], argv.slice(2), { stdio: ['pipe', 'pipe', 'inherit'], env }); }
   catch (err) { console.error(`Cannot start Godot tool: ${err.message}`); process.exit(1); }
   child.stdin.on('error', () => {});
-  child.on('error', err => { startFailed = true; console.error(`Cannot start Godot tool: ${err.message}`); });
-  child.stdout.pipe(process.stdout, { end: false });
-  child.on('close', (code, signal) => { process.stdin.destroy(); process.exitCode = startFailed ? 1 : signal ? 128 + (os.constants.signals[signal] || 0) : (code ?? 1); });
-  function stopTool() {
-    return new Promise(resolve => {
-      if (!child || child.exitCode !== null || child.signalCode !== null || startFailed) return resolve();
-      let done = false, timer;
-      const end = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
-      child.once('exit', end);
-      child.stdin.end();
-      timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} timer = setTimeout(end, 1000); }, 3000); }, 2000);
-    });
+  child.on('spawn', () => { started = true; });
+  child.on('error', err => { if (!started) { startFailed = true; console.error(`Cannot start Godot tool: ${err.message}`); } else console.error(`Godot tool error: ${err.message}`); });
+  let atBoundary = true, outputBlocked = false, childEnded = false;
+  const replies = [];
+  function writeOutput(bytes) {
+    if (!process.stdout.write(bytes)) {
+      outputBlocked = true;
+      child.stdout.pause();
+      process.stdin.pause();
+    }
   }
-  function shutdown() { if (stopping) return; stopping = true; process.stdin.pause(); stopTool(); }
+  function flushReplies(force = false) {
+    if (!atBoundary || (outputBlocked && !force)) return;
+    while (replies.length && (!outputBlocked || force)) writeOutput(replies.shift());
+  }
+  process.stdout.on('drain', () => {
+    outputBlocked = false;
+    flushReplies();
+    if (!outputBlocked) { if (!childEnded) child.stdout.resume(); if (!stopping && !child.stdin.writableNeedDrain) process.stdin.resume(); }
+  });
+  child.stdin.on('drain', () => { if (!outputBlocked && !stopping) process.stdin.resume(); });
+  child.stdout.on('data', chunk => {
+    if (replies.length && !atBoundary) {
+      const newline = chunk.indexOf(10);
+      if (newline !== -1) {
+        writeOutput(chunk.subarray(0, newline + 1));
+        atBoundary = true;
+        flushReplies(true);
+        chunk = chunk.subarray(newline + 1);
+      }
+    }
+    if (chunk.length) { writeOutput(chunk); atBoundary = chunk[chunk.length - 1] === 10; }
+    flushReplies();
+  });
+  child.stdout.on('end', () => {
+    childEnded = true;
+    if (replies.length && !atBoundary) { writeOutput('\n'); atBoundary = true; }
+    flushReplies();
+  });
+  child.on('close', (code, signal) => { process.stdin.destroy(); process.exitCode = startFailed ? 1 : signal ? 128 + (os.constants.signals[signal] || 0) : (code ?? 1); });
+  function shutdown() { if (stopping) return; stopping = true; process.stdin.pause(); stopTool(child, stopTimes); }
   for (const signal of ['SIGHUP', 'SIGTERM', 'SIGINT']) process.on(signal, shutdown);
   process.stdin.on('error', shutdown);
   process.stdout.on('error', shutdown);
   function reply(msg, why) {
     if (!msg || typeof msg !== 'object' || !Object.hasOwn(msg, 'id')) return;
     const response = why.tool ? { jsonrpc: '2.0', id: msg.id, result: { isError: true, content: [{ type: 'text', text: why.tool }] } } : { jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: why.error } };
-    process.stdout.write(JSON.stringify(response) + '\n');
+    replies.push(JSON.stringify(response) + '\n');
+    if (childEnded && !atBoundary) { writeOutput('\n'); atBoundary = true; }
+    flushReplies();
   }
   let pending = Buffer.alloc(0);
   function line(bytes) {
@@ -71,7 +103,7 @@ if (require.main === module) {
     if (Array.isArray(msg)) { for (const item of msg) if (item && typeof item.method === 'string') reply(item, { error: words.batch }); return; }
     const why = refusal(msg, words);
     if (why) return reply(msg, why);
-    if (!child.stdin.destroyed) child.stdin.write(bytes);
+    if (!child.stdin.destroyed && !child.stdin.write(bytes)) process.stdin.pause();
   }
   process.stdin.on('data', chunk => {
     pending = Buffer.concat([pending, chunk]);
