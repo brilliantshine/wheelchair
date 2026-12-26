@@ -1,6 +1,6 @@
 ---
 slug: starting-branch
-status: verifying
+status: done
 created: 2026-12-25
 ---
 
@@ -923,3 +923,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — Merged origin/main a09eb0b3c as c1d0b8707: 26 conflicts resolved keeping both sides, one fix in viewer/app/quiet.js; suites, browser specs and the leak matrix pass; attempt 17 checks it
 - 2026-12-26 — Attempt 17 passed on a6eb6307f, both halves, no gaps; the full run is next
 - 2026-12-26 — Full run on 547e069ae: six failed tests, each also failing on main a09eb0b3c with the same error (one of them only with a slowed program); recorded in COMPLETION.md
+- 2026-12-26 — The lead accepts the full run on 547e069ae: the reuse query from it to the tip is eligible with no focused commands. The umask failure is a race in the test on code this branch does not change. Status done.
