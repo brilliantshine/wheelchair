@@ -412,6 +412,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | A CLI that puts an already-sent message back in its box while its transcript is unreadable could send it twice | Needs two unlikely things together | planning |
 | A person's half-typed text in a stopped helper's terminal survives only as a copy in the recovery record | Typing in a helper that is then replaced is rare, and the text is kept | planning |
 | Someone who starts typing in a silent helper's terminal in the instant between the last check and the stop can lose those characters | Sub-second window, and the helper has been silent for 5 minutes | build |
+| An old generic follow update whose source card no longer exists is still sent once | Saved threads keep their cards; the worst case is one extra update to a project lead | build |
 
 ## Check Once Built
 
