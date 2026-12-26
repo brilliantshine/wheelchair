@@ -1847,6 +1847,7 @@ test('Godot location survives repaints, retries and keyboard changes', async ({ 
   await expect(input).toHaveValue('C:\\Godot\\Godot.exe');
   await input.fill('bad'); await input.press('Enter');
   await expect(card.getByRole('alert')).toHaveText('Choose an executable.');
+  await expect(input).toBeFocused();
   await input.fill('typed path'); await input.evaluate(el => el.setSelectionRange(2, 5));
   await page.locator('#pt-browse-builtin').evaluate(el => el.click());
   await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).evaluate(el => el.click());

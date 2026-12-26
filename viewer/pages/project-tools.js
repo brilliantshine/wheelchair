@@ -710,8 +710,9 @@
         } else if (action === 'read') loc.readError = true;
         else loc.error = result.body?.error || 'Could not update the Godot location.';
         // The card may have been replaced while the request was in flight.
-        if (loc.host !== host) { paintActiveTools(); if (action !== 'read' && !loc.open) els.tools.querySelector('.pt-location button')?.focus(); }
-        else paint(action !== 'read' && !loc.open);
+        if (loc.host !== host) paintActiveTools(); else paint();
+        // Disabling the controls dropped focus to the page; put it back unless the user has moved on.
+        if (action !== 'read' && document.activeElement === document.body) loc.host.querySelector(loc.open ? 'input' : 'button')?.focus();
       }
       paint();
       if (!loc.started) request('read');
