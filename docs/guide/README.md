@@ -15,11 +15,11 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing) Includes automatic Antigravity refused-tool recovery and failure reporting.
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
 - [What does Send now do?](threads.md#what-does-send-now-do) Covers when busy leads answer, how to stop a lead instead, Typing pauses, and retained uncertain messages.
-- [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers delivery status, Typing pauses, safe resumption and Retry delivery.
+- [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers the queue count and Retry delivery.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, terminal takeover, attachment draft recovery during a restart, and settlement-gated Take back.
-- [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-screen card, the queue-stalled watchdog, the Codex model picker and waiting for lead delivery evidence.
-- [What happens to messages when a helper stops?](threads.md#what-happens-to-messages-when-a-helper-stops) Covers send refusals, private queue recovery, the status in Agents and when the thread asks you to act.
-- [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers own-paste Enter delivery, automatic Enter-only recovery, Antigravity feedback survey auto-skip, terminal takeover holds, alert dismissal, stopped agents, and transcript recovery across all four providers.
+- [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers private reports, inactivity checks and helper replacement.
+- [What happens to messages when a helper stops?](threads.md#what-happens-to-messages-when-a-helper-stops) Covers private recovery of messages and drafts, and the status in Agents.
+- [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers safe Enter retries and private recovery.
 - [How do I report a problem?](threads.md#how-do-i-report-a-problem) Includes filtering, preview and saving.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
@@ -84,7 +84,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ) Covers when a forecast can warn and when it can hold agents back.
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
-- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes direct Typing, ownership and timeout, queued chat, and Back for the Codex model picker.
+- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes direct Typing, ownership and timeout, queued chat, and the Codex model picker.
 - [How do I read an agent's report?](agents-and-models.md#how-do-i-read-an-agents-report) Covers formatting and which links open.
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree) Includes opening a stack and finding finished agents.

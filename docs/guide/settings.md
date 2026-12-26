@@ -29,7 +29,7 @@ Source: `viewer/pages/projects.html:111`, `viewer/pages/projects.html:112`, `vie
 
 Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/app/balancer.js:353`
+Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/app/balancer.js:360`
 
 ### Can I set model tiers and escalation?
 
@@ -47,7 +47,7 @@ Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`,
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider reserved for leads. The checkboxes choose which roles go elsewhere or wait when current capacity is below the margin and a refill is known. Once current capacity falls below **Warn me below (%)**, a forecast of capacity below the margin at refill can also hold those roles. Forecast warnings may appear earlier. **Save for leads** changes which provider is tried first for sessions without a provider preference.
 
-Source: `viewer/pages/settings.js:2768`, `viewer/pages/settings.js:2899-2905`, `viewer/app/balancer.js:148-150`, `viewer/app/usage.js:257-266`
+Source: `viewer/pages/settings.js:2768`, `viewer/pages/settings.js:2899-2905`, `viewer/app/balancer.js:148-150`, `viewer/app/usage.js:258-267`
 
 ### How often will agents draw diagrams?
 
@@ -71,7 +71,7 @@ Source: `viewer/pages/settings.js:2212`, `viewer/pages/settings.js:2218`, `viewe
 
 Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. Turning a switch off starts stopping the running session, but that acknowledgment alone does not confirm the stop has finished. For a session with waiting messages or an inherited permission hold when you turn it off, wait for **Stop confirmed** in **Agents** before turning the switch back on and starting a replacement. Eligible queued messages stay with the original session while it remains live. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
-Source: `viewer/pages/settings.js:1463`, `viewer/pages/settings.js:1466`, `viewer/app/project-lead.js:461`, `viewer/app/agents.js:238-259`, `viewer/pages/agents.js:271-274`
+Source: `viewer/pages/settings.js:1463`, `viewer/pages/settings.js:1466`, `viewer/app/project-lead.js:461`, `viewer/app/agents.js:239-260`, `viewer/pages/agents.js:271-274`
 
 ### Why did updating wheelchair stop with "Local uncommitted changes"?
 

@@ -341,7 +341,7 @@ A session's own `wc.js` and `card.js` calls go to its own machine service (defau
 
 Wheelchair refuses new same-thread messages to a helper whose exit has been confirmed.
 A replay of an admitted card keeps its existing receipt. Queue entries left behind at
-exit are saved privately, along with known card links, source and delivery evidence.
+exit are saved privately, along with known card links, source and delivery evidence. A recovery item can also be a draft found in the helper’s input box.
 A private notice gives the live supervisor the helper name. The notice does not
 repeat the messages and its delivery does not settle any item.
 

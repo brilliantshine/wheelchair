@@ -24,7 +24,7 @@ Source: `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `protocol/app/as
 
 Once a feature has a plan directory, the lead draws or updates a proposed flow, a sequence or arrangement of steps, when a turn discusses that design. Under Settings, You, Diagrams, Ask draws only when you ask or a lead draws a proposed flow, Default draws when the arrangement itself is the answer, and High draws whenever the answer has a shape. A shape means three or more related things, a branch, or an order that matters; an answer without one gets no picture at any setting.
 
-Source: `protocol/app/lead.md:1965-1969`, `viewer/pages/settings.js:490`, `viewer/pages/settings.js:491`, `viewer/pages/settings.js:492`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
+Source: `protocol/app/lead.md:1958-1962`, `viewer/pages/settings.js:490`, `viewer/pages/settings.js:491`, `viewer/pages/settings.js:492`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
 
 ### Where can I find pictures?
 
@@ -42,7 +42,7 @@ Source: `viewer/pages/image-popup.js:15-75`, `viewer/pages/thread.js:2254`, `vie
 
 Yes. For a feature that changes something visible, a designer normally makes mockups during planning. A trivial visible part may be skipped, and planning stays open until you agree. From the designer's first set on, mockups appear in chat as replies (see [what a mockup update changed](#how-do-i-see-what-a-mockup-update-changed)). A thread that already has older mockups keeps them in one gallery in chat, at the first mockup's place. The gallery shows the screen title, its position as N of M, and a version line. **Previous** and **Next** change the screen shown. **Open full size** and **Comment on a spot** act on that screen. Choose Comment on a spot, then click or tap a spot or drag a rectangle and send feedback. On a phone, open the mockup full size to drag an area; inline cards remain scrollable. Spot comments name the exact file shown. **Version history** lists earlier versions and offers **Return to latest**.
 
-Source: `protocol/app/lead.md:1652-1654`, `protocol/app/lead.md:1657-1660`, `viewer/app/gallery.js:11-12`, `viewer/app/gallery.js:39`, `viewer/app/compact.js:86-100`, `viewer/pages/thread.js:4272-4276`, `viewer/pages/thread.js:4301-4306`, `viewer/pages/thread.js:4292-4296`, `viewer/pages/thread.js:4320-4339`, `viewer/pages/thread.js:4347-4353`, `viewer/pages/thread.js:5869-5875`, `viewer/pages/thread.js:5877-5887`, `viewer/pages/diagram.js:104-109`, `viewer/pages/diagram.js:117`, `viewer/pages/diagram.js:194-195`, `viewer/pages/diagram.js:214-220`, `viewer/pages/diagram.js:228-234`, `viewer/pages/picture.js:107`, `viewer/pages/thread.css:665`
+Source: `protocol/app/lead.md:1651-1653`, `protocol/app/lead.md:1656-1659`, `viewer/app/gallery.js:11-12`, `viewer/app/gallery.js:39`, `viewer/app/compact.js:86-100`, `viewer/pages/thread.js:4272-4276`, `viewer/pages/thread.js:4301-4306`, `viewer/pages/thread.js:4292-4296`, `viewer/pages/thread.js:4320-4339`, `viewer/pages/thread.js:4347-4353`, `viewer/pages/thread.js:5869-5875`, `viewer/pages/thread.js:5877-5887`, `viewer/pages/diagram.js:104-109`, `viewer/pages/diagram.js:117`, `viewer/pages/diagram.js:194-195`, `viewer/pages/diagram.js:214-220`, `viewer/pages/diagram.js:228-234`, `viewer/pages/picture.js:107`, `viewer/pages/thread.css:665`
 
 ### How do I get back to the mockups?
 
@@ -64,4 +64,4 @@ In a supported new build, comparison groups appear in chat when a task passes an
 
 A build already started before comparison support continues to share individual screenshots with its existing behavior, including after an upgrade or restart. Comparison delivery can arrive after task merge or verification triage.
 
-Source: `viewer/pages/thread.js:4585-4593`, `viewer/pages/thread.js:4594-4616`, `viewer/pages/thread.js:4629-4718`, `viewer/pages/thread.js:4758-4787`, `viewer/app/comparison-delivery.js:40-46`, `viewer/app/sessions.js:1029-1034`, `viewer/app/sessions.js:4519-4526`
+Source: `viewer/pages/thread.js:4585-4593`, `viewer/pages/thread.js:4594-4616`, `viewer/pages/thread.js:4629-4718`, `viewer/pages/thread.js:4758-4787`, `viewer/app/comparison-delivery.js:40-46`, `viewer/app/sessions.js:1097-1102`, `viewer/app/sessions.js:4645-4652`

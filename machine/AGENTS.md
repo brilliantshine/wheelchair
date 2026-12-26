@@ -50,7 +50,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/selection.js` | Installed machine.json enrollment, startup option validation, machine-local eligibility and tool permissions for enrolled projects, multi-repository planning groups, child roles and workspace identity on restart. |
 | `lib/native/lifecycle.js` | Native restart inspection, retirement and idle checks for lead succession. |
 | `lib/native/lead.js` | Scratch lead and child launch, provider role input, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |
-| `lib/native/owners.js`, `lib/native/runner.js` | Internal native pilot. Private launch ownership, detached CLI process, socket controls, replay cursor, archive fencing and exit evidence. |
+| `lib/native/owners.js`, `lib/native/runner.js` | Internal native pilot. Private launch ownership, detached CLI process, socket controls, provider activity timestamps, replay cursor, archive fencing and exit evidence. |
 | `lib/native/protocol.js`, `lib/native/journal.js` | Native control and event state, durable reservations, receipts and ordered replay. `test/native-runner.test.js` exercises them with a fake CLI. |
 | `lib/aside-turns.js` | Durable headless aside turns, CLI spawning, parsing and restart recovery. |
 | `lib/sudo.js` | Durable sudo request registration, polling, outcome delivery and cancellation. |
@@ -102,11 +102,11 @@ agents own neither tmux nor the machine secret.
 | `lib/project-programs.js` | Synchronous check that each project stdio server's program exists, for the thread's project-tools lines. |
 | `lib/tmp-cleanup.js` | Isolates session temp directories and safely sweeps dead sessions and stale leftovers. |
 | `lib/limits.js` | Pure exhausted-window reset calculation. |
-| `lib/activity.js` | Process-local pane, transcript and input activity tracker for periodic idle verdicts. |
+| `lib/activity.js` | Process-local pane and transcript observation for idle verdicts and roster activity and progress timestamps; Wheelchair input and redraws do not count as activity. |
 | `test/runtime-stability.test.js` | Idle write suppression, archive retries, missing workers, transcript offsets, Stop size and timer overlap. |
 | `test/idle-backstop.test.js` | Idle backstop activity and event spool fixtures. |
-| `lib/message-start.js`, `test/message-start.test.js` | Durable ordinary-message watch, verdict and acknowledgement state; authenticated service route and transport integration coverage. |
-| `lib/own-paste.js`, `test/own-paste.test.js` | Shared own-paste Enter authority rule (`settled`, `pasteLanded`, `continuity`, `contradicts`, `mayEnter`, `normalize`) used by `message-start.js`, `lead-input.js`, and legacy `runSubmit`. |
+| `lib/message-start.js`, `test/message-start.test.js` | Durable ordinary-message watch, paste evidence, verdict and acknowledgement state; authenticated service route and transport integration coverage. |
+| `lib/own-paste.js`, `test/own-paste.test.js` | Shared own-paste Enter authority and typing-continuity rule (`settled`, `pasteLanded`, `continuity`, `contradicts`, `mayEnter`, `normalize`) used by `message-start.js`, `lead-input.js`, and legacy `runSubmit`. |
 | `lib/managed-turns.js` | Managed-turn guard and baseline preparation in the shared legacy submission window, exact settlement, recovery, hook correlation and suppression, and metadata-only diagnostics. |
 | `lib/lead-input.js` | Durable lead-input enrollment, receipt persistence and finalization, safe paste/Enter and buffered draft retry, private consultation admission, stop/loss settlement, and atomic completion preparation/replay. |
 | `lib/terminal-typing.js` | Manual terminal ownership, per-pane generation and expiry fencing, pinned tmux pane targeting, bounded literal/key batches, and scoped action dispatch under the shared mutation locks. The focused lead-terminal tests exercise literal bytes on a detached, unique tmux socket. |
