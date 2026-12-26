@@ -146,7 +146,7 @@ async function stopStalled(hub, thread, session, { wait = true } = {}) {
 async function leadStall(hub, thread, session) {}
 
 const roles = new Set(['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'verifier', 'researcher']);
-const retiredReasons = new Set(['message_start_failed', 'queue_stalled', 'prompt_stuck', 'startup_stuck', 'quiet_agent', 'sessions_ended', 'takeover_ended', 'lead_turn_failure', 'lead_empty_turn', 'initialization_recovery', 'lead_recovery_failed']);
+const { RETIRED_CARD_REASONS: retiredReasons } = require('./stall-reasons.js');
 const reportRole = s => ['reviewer', 'verifier', 'researcher'].includes(s.role);
 const watched = s => Boolean(s.live && s.started_by && roles.has(s.role) && !(reportRole(s) && s.finished));
 const waiting = (thread, s) => thread.sessions.some(c => c.started_by === s.name && c.live && (c.owes_reply || c.awaiting_answer || c.status === 'waiting' || c.queue?.length));

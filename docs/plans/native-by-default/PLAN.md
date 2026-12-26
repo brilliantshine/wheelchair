@@ -390,7 +390,8 @@ Existing tests that change on purpose: own-paste 7 and 8; recovery T4, T8, T9, T
 | T2 Ladder and helper stalls | `quiet.js`, `message-start.js`, `delivery-checks.js`, `helper-recovery.js`, the alert, stuck and ended parts of `sessions.js`, tests | - (roster contract fixed here) |
 | T3 Lead recovery and limits | the project-follow check at sending (`project-follow-delivery.js`, `sessions.js`), the Restart lead card and its press (`hub.js`, `threads.js` `press`, `succession.js`), the retired cards in `viewer/app/lead-input.js`, `succession.js` and `lead-recovery.js`, `routes.js`, limit and turn-failed parts of `sessions.js`, tests | T2 |
 | T4 Pages and record | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `project-follow.js`, `problem-report.js`, browser test | T3 |
-| T5 Protocol and guide | `protocol/app/*`, `docs/guide/*`, routers, API docs | T4 |
+| T5 Protocol and guide | `protocol/app/*`, `docs/guide/*`, routers, API docs | T4a | tricky. Notices, project follow and problem report without stuck-agent alerts | `viewer/app/assistant-notices.js`, `project-follow.js`, `problem-report.js`, tests | standard, effort xhigh | | Spec 9 last line; case 6 | pending |
+| T4 | Thread, Agents and popup pages; browser test | pages, `delivery-status.js`, `agents.js`, `app-needs.spec.js` | standard | | browser test | pending |
 
 T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outgrows one PR, T1 stands alone and fixes the incident's cause.
 
@@ -733,3 +734,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 2026-12-26: T2a accepted (band: self): I read the whole diff and re-ran its four test files, 165 of 165 pass. The stop reads the roster, then the pane with the typing lease, then sends the stop, proven by call order. One gap goes to T2c: a stuck planning helper is never stopped.
 - 2026-12-26: Choice: T2c is split. T2c wires `clear`, reports hung turns and covers planning helpers; T2e moves the detectors and retires the cards. T2c starts at effort xhigh because every attempt of this size at the default effort came back partial.
 - 2026-12-26: Choice: T2a, an unknown kind of running native work holds the stop. Choice: T2a, a refused stop is retried at most once a minute. Choice: T2a, reminders are logged as `reminded`. Choice: T2a, the copied draft stays private and is dropped again if the stop is refused. Choice: T2a, the whole recovery record is now hidden from browser data, not only the new field.
+- 2026-12-26: Choice: T4 is split. The notices, project follow and problem report (T4a) run beside T2c, because they share no file with it. The pages and the browser test stay after T3. The list of retired card reasons now has one home, `viewer/app/stall-reasons.js`, which I moved out of `quiet.js`.
