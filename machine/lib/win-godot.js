@@ -94,15 +94,16 @@ $a=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$WC_ARGS')) | Co
 $files=[Collections.Generic.List[string]]::new()
 function Usable($p, $type) { if ([string]::IsNullOrWhiteSpace($p)) { return $false }; try { if (-not (Test-Path -LiteralPath $p -PathType $type -ErrorAction Stop)) { return $false }; return $true } catch { return $false } }
 function AddFile($p) { if ((Usable $p Leaf) -and $p -match '(?i)godot.*\\.exe$') { $f=Get-Item -LiteralPath $p -Force -ErrorAction Stop; if ($f.LinkType -eq 'SymbolicLink' -and $f.Target) { $target=@($f.Target)[0]; if (-not [IO.Path]::IsPathRooted($target)) { $target=[IO.Path]::Combine($f.DirectoryName,$target) }; $p=[IO.Path]::GetFullPath($target) }; $files.Add($p) } }
-function AddDir($p) { if (Usable $p Container) { Get-ChildItem -LiteralPath $p -Filter '*godot*.exe' -File -ErrorAction Stop | ForEach-Object { AddFile $_.FullName } } }
-function AddChildren($p) { if (Usable $p Container) { Get-ChildItem -LiteralPath $p -Filter 'Godot*' -Directory -ErrorAction Stop | ForEach-Object { AddDir $_.FullName } } }
+function ListIn($p, $filter, $type) { if (-not (Usable $p Container)) { return }; $o=@{ LiteralPath=$p; Filter=$filter; ErrorAction='Stop' }; $o[$type]=$true; try { Get-ChildItem @o } catch [IO.IOException], [UnauthorizedAccessException] { return } }
+function AddDir($p) { ListIn $p '*godot*.exe' File | ForEach-Object { AddFile $_.FullName } }
+function AddChildren($p) { ListIn $p 'Godot*' Directory | ForEach-Object { AddDir $_.FullName } }
 foreach ($p in $a.paths) { if (Usable $p Leaf) { $files.Add($p) } }
 Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*godot*.exe' } | ForEach-Object { AddFile $_.ExecutablePath }
 foreach ($dir in ($env:PATH -split ';')) { $dir=[Environment]::ExpandEnvironmentVariables($dir.Trim().Trim('"')); if ($dir -notmatch '(?i)\\\\scoop\\\\shims(?:\\\\|$)') { AddDir $dir } }
 $winget=[IO.Path]::Combine($env:LOCALAPPDATA, 'Microsoft\\WinGet\\Packages')
-if (Usable $winget Container) { Get-ChildItem -LiteralPath $winget -Filter 'GodotEngine.*' -Directory -ErrorAction Stop | ForEach-Object { AddDir $_.FullName } }
+ListIn $winget 'GodotEngine.*' Directory | ForEach-Object { AddDir $_.FullName }
 $scoop=[IO.Path]::Combine($env:USERPROFILE, 'scoop\\apps')
-if (Usable $scoop Container) { Get-ChildItem -LiteralPath $scoop -Filter 'godot*' -Directory -ErrorAction Stop | ForEach-Object { AddDir ([IO.Path]::Combine($_.FullName,'current')) } }
+ListIn $scoop 'godot*' Directory | ForEach-Object { AddDir ([IO.Path]::Combine($_.FullName,'current')) }
 $steam=(Get-ItemProperty 'HKCU:\\Software\\Valve\\Steam' -ErrorAction SilentlyContinue).SteamPath
 if ($steam) { $libs=@($steam); $vdf=[IO.Path]::Combine($steam,'steamapps\\libraryfolders.vdf'); if (Usable $vdf Leaf) { $libs += @(Get-Content -LiteralPath $vdf -ErrorAction Stop | ForEach-Object { if ($_ -match '"path"\\s+"([^"]+)"') { $matches[1].Replace('\\\\','\\') } }) }; foreach ($lib in $libs) { AddDir ([IO.Path]::Combine($lib,'steamapps\\common\\Godot Engine')) } }
 foreach ($dir in @($env:ProgramFiles, [Environment]::GetFolderPath('ProgramFilesX86'), [IO.Path]::Combine($env:LOCALAPPDATA,'Programs'), 'C:\\')) { AddChildren $dir }
