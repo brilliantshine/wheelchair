@@ -437,3 +437,98 @@ test('Ready and dispatch resolve the installer-registered hostname for a local A
   assert.ok(catalogs.length);
   assert.ok(catalogs.every(machine => machine === 'workstation'));
 });
+
+test('native third-party limit fences its pool through an inventory failure and attributes after retry', async t => {
+  const { drain } = require('../app/quota-pending');
+  const { replacementPlacement, startSession } = require('../app/sessions');
+  const { adoptNativeLaunch } = require('../app/lead-input');
+  const { completion } = require('../../machine/lib/native/lead');
+  let now = Date.now();
+  const at = () => new Date(now).toISOString();
+  const hub = new Hub({ stateDir: await makeDir('native-pool-limit-'), now: () => now });
+  t.after(() => hub.close());
+  await hub.state.init();
+  const model = 'claude-sonnet-4';
+  runModelSh(['reset']);
+  runModelSh(['set', 'gemini-third-party', 'light', model, 'medium']);
+  runModelSh(['set', 'gemini', 'light', 'gemini-3.8-flash', 'medium']);
+  t.after(() => runModelSh(['reset']));
+  await settings.update(hub, value => {
+    value.worker_order = ['gemini-third-party', 'gemini'];
+    value.harnesses.gemini = true;
+    value.harnesses['gemini-third-party'] = true;
+    value.save_for_leads = false;
+  });
+  const account = 'default-gemini';
+  const machine = 'hub';
+  const sign_in_generation = 'generation';
+  const quota_pool = 'third-party';
+  const status = { version: hub.codeVersion, split_quotas: 1, sign_in_generation,
+    agy: { installed: true }, accounts: [{ id: account, cli: 'agy', logged_in: true }] };
+  let failInventory = false, failures = 0;
+  const starts = [];
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') {
+      if (failInventory) {
+        failInventory = false;
+        failures++;
+        throw Error('inventory unavailable');
+      }
+      return status;
+    }
+    if (route === '/v1/model-catalog') return { state: 'known', models: [
+      { value: model, label: 'Claude', pool: quota_pool, efforts: ['medium'] },
+      { value: 'gemini-3.8-flash', label: 'Gemini', pool: 'gemini', efforts: ['medium'] },
+    ] };
+    if (method === 'POST' && route === '/v1/sessions') {
+      starts.push(body);
+      return { name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready' };
+    }
+    throw Error(`Unexpected machine call ${route}`);
+  };
+  const id = 'native-pool';
+  const target = { name: 'wc-native-pool-worker', role: 'worker', provider: 'gemini', cli: 'agy', quota_pool,
+    account, model, sign_in_generation, transport: 'native', status: 'ready', live: true, ready: true,
+    turn_ended: false, session_instance: 'instance', pane_generation: 1, queue: [], _placement: { role: 'worker', tier: 'light', quota_pool } };
+  adoptNativeLaunch(target, { ...target, native_runtime: { version: 1 },
+    native_initial: { submit_id: 'role-instance', turn_id: 'turn' } });
+  const thread = { id, machine, provider: 'gemini', cli: 'agy', project: '/fixture/project',
+    sessions: [target], cards: [], pinned: {}, sent: [], asides: [], queues: {} };
+  await hub.save(thread);
+  const available = { state: 'present', five_hour: { used: 10, resets_at: null } };
+  await usage.recordSplitProbe(hub, { account, machine, generation: sign_in_generation,
+    at: at(), pools: { gemini: available, 'third-party': available } });
+  const placement = pool => choose(hub, thread, 'worker', 'light', { quota_pool: pool });
+  assert.equal((await placement(quota_pool)).account.id, account);
+  failInventory = true;
+  const event = completion({ thread: id, cli: 'agy', account,
+    launch: { name: target.name, instance: target.session_instance, generation: 1 } },
+  { status: 'failed', limited: true, turn: 'turn', seq: 1, at: at() });
+  assert.deepEqual(await hub.event(event), { ok: true });
+  await drain(hub, id);
+  const held = await hub.thread(id);
+  assert.equal(failures, 1);
+  assert.equal(held.pending_quota[0].attempts, 1);
+  assert.equal(held.sessions[0].limited_until, new Date(now + 3600000).toISOString());
+  assert.equal(held.pending_quota[0].quota_pool, quota_pool);
+  assert.match((await placement(quota_pool)).wait.reason, /attribution is pending/);
+  assert.equal((await placement('gemini')).quota_pool, 'gemini');
+  assert.equal(await replacementPlacement(hub, held, held.sessions[0]), null);
+  assert.deepEqual(starts, []);
+  const waiting = await startSession(hub, await hub.thread(id), target._placement);
+  assert.equal(waiting.status, 'waiting');
+  assert.deepEqual(starts, []);
+  const started = await startSession(hub, await hub.thread(id), { role: 'worker', tier: 'light', quota_pool: 'gemini' });
+  assert.equal(started.account, account);
+  assert.equal(started.quota_pool, 'gemini');
+  assert.equal(starts.length, 1);
+
+  now += 2000;
+  await drain(hub, id);
+  assert.equal((await hub.thread(id)).pending_quota, undefined);
+  const attributed = await usage.thirdPartyEligibility(hub, { account, machine, sign_in_generation, now });
+  assert.equal(attributed.eligible, false);
+  assert.equal(attributed.blocked_until, held.sessions[0].limited_until);
+  assert.equal((await placement('gemini')).account.id, account);
+});

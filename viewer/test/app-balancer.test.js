@@ -868,3 +868,114 @@ test('split placement rechecks the model placement chose and keeps a pool-less C
     assert.equal(explicit.explicit, true);
   } finally { balancer.choose = originalChoose; admission.resolveAntigravityAdmission = originalAdmission; }
 });
+
+test('replacement placement previews the same account as a real start without saving or reserving', async t => {
+  const fs = require('node:fs/promises');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const { replacementPlacement, retryWaiting, retryQueues, startSession, publicSession } = require('../app/sessions');
+  const { serializeChatJson } = require('../app/chat-cache');
+  const { makeDir } = require('./helpers/server');
+  const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+  const inputs = [
+    ['pinned lead', { role: 'lead', cli: 'codex' }, 'claude', 'gpt', 'default-gpt'],
+    ['avoided provider', { role: 'verifier', not_provider: 'gpt' }, 'gpt', 'gpt', 'default-claude'],
+    ['comparison sub-lead', { role: 'sub-lead', comparison_build: build }, 'gpt', 'gpt', 'gpt-other'],
+    ['paused account', { role: 'worker', provider: 'gpt' }, 'claude', 'gpt', 'gpt-other'],
+  ];
+  for (const [name, input, provider, pinned, expected] of inputs) await t.test(name, async t => {
+    let now = Date.parse('2030-02-01T12:00:00Z');
+    const stateDir = await makeDir('replacement-placement-');
+    const hub = new Hub({ stateDir, now: () => now });
+    t.after(() => hub.close());
+    await hub.state.init();
+    const { comparison_build, ...request } = input;
+    await settings.update(hub, value => {
+      value.accounts.push({ id: 'gpt-other', provider: 'gpt', name: 'Other', plan: 'unknown', weight: 1, paused: false });
+      value.accounts.find(account => account.id === 'default-gpt').paused = name === 'paused account';
+      value.worker_order = ['gpt', 'claude'];
+      value.lead_order = ['gpt', 'claude'];
+      value.review_families = 'both';
+      value.save_for_leads = false;
+    });
+    const starts = [];
+    const stops = [];
+    const usage = require('../app/usage');
+    hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.call = async (_machine, route, method, body) => {
+      if (route === '/v1/status') return { version: hub.codeVersion, comparison_launch: 1,
+        claude: { installed: true }, codex: { installed: true },
+        accounts: ['default-gpt', 'gpt-other', 'default-claude'].map(id => ({
+          id, cli: id.includes('gpt') ? 'codex' : 'claude', logged_in: true,
+        })) };
+      if (route === '/v1/preflight') return { ok: true };
+      if (route === '/v1/sessions' && method === 'POST') {
+        starts.push(body);
+        return {
+          name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready',
+          ...(body.role === 'verifier' ? { transport: 'native', native_runtime: { version: 1 },
+            session_instance: 'verifier-instance', pane_generation: 1,
+            native_initial: { submit_id: 'role-verifier-instance', turn_id: 'verifier-turn' } } : {}),
+        };
+      }
+      if (method === 'DELETE') stops.push(route);
+      throw Error(`Unexpected ${method} ${route}`);
+    };
+    const target = { name: `wc-placement-${input.role}`, role: input.role, provider, account: `default-${provider}`,
+      status: 'ready', live: true, ready: true, launch_confirmed: true, transport: 'native', queue: [],
+      local_run_id: 'run', _placement: request, ...(comparison_build ? { comparison_build, _native_build_limit: 'default-gpt' } : {}) };
+    const thread = { id: 'placement', machine: 'hub', project: '/fixture/project', provider: pinned, local_run_id: 'run',
+      sessions: [target], cards: [], pinned: {}, queues: {}, sent: [], asides: [], ...(comparison_build ? { comparison_build } : {}) };
+    await hub.save(thread);
+    if (name === 'paused account') {
+      await usage.recordRecoveryLimit(hub, { account: 'gpt-other', at: new Date(now).toISOString(),
+        limited_until: new Date(now + 60000).toISOString() });
+      const waited = await startSession(hub, await hub.thread(thread.id), { ...input, brief: 'fixture private brief' });
+      assert.equal(waited.status, 'waiting');
+      assert.deepEqual(waited._placement, request);
+      assert.deepEqual(starts, []);
+      now += 60000;
+      await retryWaiting(hub);
+      const launched = (await hub.thread(thread.id)).sessions.find(s => s.name === waited.name);
+      assert.equal(launched.status, 'ready');
+      assert.equal(launched.account, expected);
+      assert.deepEqual(launched._placement, request);
+      assert.equal(Object.hasOwn(publicSession(launched), '_placement'), false);
+      // Reset only call observation. The preview must not reserve another dispatch.
+      starts.length = 0;
+    }
+    const before = await hub.threadSnapshot(thread.id);
+    const usagePath = path.join(stateDir, 'usage.json');
+    const readUsage = () => fs.readFile(usagePath, 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    const usageBefore = await readUsage();
+    const choice = await replacementPlacement(hub, thread, target);
+    assert.equal(choice?.account.id, expected);
+    assert.deepEqual(await hub.threadSnapshot(thread.id), before);
+    assert.equal(await readUsage(), usageBefore);
+    assert.deepEqual(starts, []);
+
+    const fresh = await hub.thread(thread.id);
+    Object.assign(fresh.sessions[0], { status: 'stopped', live: false });
+    const started = await startSession(hub, fresh, input);
+    assert.equal(started.account, choice.account.id);
+    assert.equal(starts[0].account.id, choice.account.id);
+    assert.deepEqual((await hub.thread(thread.id)).sessions.find(session => session.name === started.name)._placement, request);
+    assert.equal(Object.hasOwn(publicSession(started), '_placement'), false);
+    assert.doesNotMatch(serializeChatJson({ nested: started }), /_placement/);
+    if (name === 'avoided provider') {
+      const { completion } = require('../../machine/lib/native/lead');
+      await hub.event(completion({ thread: thread.id, cli: started.cli, account: started.account,
+        launch: { name: started.name, instance: started.session_instance, generation: started.pane_generation } },
+      { status: 'failed', limited: true, turn: 'verifier-turn', seq: 1, at: new Date(now).toISOString() }));
+      await retryQueues(hub);
+      const held = (await hub.thread(thread.id)).sessions.find(s => s.name === started.name);
+      assert.ok(held.native_limit);
+      assert.equal(held._stall, undefined);
+      assert.equal(held.live, true);
+      assert.deepEqual(stops, []);
+    }
+  });
+});

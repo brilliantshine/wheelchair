@@ -14,7 +14,7 @@ const publicCard = (card) => {
   return out;
 };
 const PRIVATE_KEYS = new Set(['_project_lead_memory', 'comparison_groups', 'comparison_receipts', 'comparison_receipt_index', 'comparison_build', 'comparison_report', 'comparison_rounds', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', '_comparison_build', '_comparison_results', '_comparison_group', '_comparison_plan', '_report_lookup_work', '_report_recovery', '_archive_operation', '_archive_incarnation', '_archived_queue', '_handoff_exports', '_handoff_export_revision', '_handed_off_export']);
-for (const field of ['_helper_recovery', '_helper_recovery_draft', '_stall', '_stall_log', '_idle_check_at', '_idle_nudged']) PRIVATE_KEYS.add(field);
+for (const field of ['_placement', '_helper_recovery', '_helper_recovery_draft', '_stall', '_stall_log', '_idle_check_at', '_idle_nudged']) PRIVATE_KEYS.add(field);
 function publicRecord(record) {
   const seen = new WeakMap();
   function filter(value) {

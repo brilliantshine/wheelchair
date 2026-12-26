@@ -652,40 +652,61 @@ test('native resumption carries the saved legacy plan rather than an agent-suppl
   assert.equal(body().resume_plan, undefined);
 });
 
-test('native usage failure records the account reset once for the current launch and turn', async () => {
+function nativeCompletion(thread, target, { turn = 'turn', seq = 1, at, limited = true } = {}) {
+  return require('../../machine/lib/native/lead').completion({
+    thread: thread.id, cli: target.cli, account: target.account,
+    launch: { name: target.name, instance: target.session_instance, generation: target.pane_generation },
+  }, { turn, seq, at, limited, status: limited ? 'failed' : 'completed' });
+}
+
+test('native usage failure records the account reset once for the current launch and turn', async (t) => {
   const { makeDir } = require('./helpers/server');
   const { Hub } = require('../app/hub');
-  const sessions = require('../app/sessions');
+  const { adoptNativeLaunch } = require('../app/lead-input');
   const usage = require('../app/usage');
-  for (const provider of ['claude', 'codex']) {
-    for (const withReading of [false, true]) {
-      const hub = new Hub({ stateDir: await makeDir('native-limit-') });
+  for (const [role, provider, withReading] of [
+    ['lead', 'claude', false], ['lead', 'gpt', true], ['worker', 'gpt', false],
+    ['reviewer', 'claude', true], ['verifier', 'gpt', false],
+  ]) {
+    await t.test(role + '/' + provider, async () => {
+      const now = Date.parse('2025-05-20T12:00:00Z');
+      const hub = new Hub({ stateDir: await makeDir('native-limit-'), now: () => now });
+      t.after(() => hub.close());
       await hub.state.init();
-      const now = Date.now();
-      const at = new Date(now).toISOString();
+      const at = new Date(now - 7200000).toISOString();
       const reset = new Date(now + 7200000).toISOString();
-      const lead = { name: 'lead', role: 'lead', provider, cli: provider, account: `default-${provider}`,
+      const agent = { name: 'agent', role, provider, cli: provider === 'gpt' ? 'codex' : provider, account: `default-${provider}`,
         transport: 'native', live: true, ready: true, turn_ended: false, queue: [],
-        session_instance: 'instance', pane_generation: 1,
-        active_completion_hold: { turn_id: 'turn', submit_id: 'submit' } };
-      const thread = { id: 'limit', machine: 'hub', project: '/project', active_lead: lead.name,
-        cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [lead] };
+        started_by: role === 'lead' ? null : 'starter', session_instance: 'instance', pane_generation: 1 };
+      adoptNativeLaunch(agent, { ...agent, native_runtime: { version: 1 },
+        native_initial: { submit_id: 'role-instance', turn_id: 'turn' } });
+      const starter = { name: 'starter', role: 'lead', live: true, ready: false, queue: [] };
+      const thread = { id: 'limit', machine: 'hub', project: '/project',
+        active_lead: role === 'lead' ? agent.name : starter.name,
+        cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [agent, starter] };
       await hub.save(thread);
-      if (withReading) await usage.record(hub, { account: lead.account, at, five_hour: { used: 100, resets_at: reset }, week: null });
-      const event = { thread_id: thread.id, session: lead.name, type: 'turn-failed', delivery_id: 'event',
-        session_instance: lead.session_instance, pane_generation: 1, account: lead.account,
-        native_outcome: 'failed', native_limit: true, receipt_turn_id: 'turn', error: 'limit' };
-      await hub.withThread(thread.id, () => sessions.event(hub, { ...event, session_instance: 'old' }, at, { deliver: false }));
-      assert.equal((await hub.thread(thread.id)).sessions[0].limited_until, undefined);
-      await hub.withThread(thread.id, () => sessions.event(hub, event, at, { deliver: false }));
-      const saved = (await hub.thread(thread.id)).sessions[0];
+      if (withReading) await usage.record(hub, { account: agent.account, at, five_hour: { used: 100, resets_at: reset }, week: null });
+      const event = nativeCompletion(thread, agent, { at, seq: 3 });
+      assert.equal((await hub.event({ ...event, session_instance: 'old' })).ignored, 'stale native launch');
+      const stale = nativeCompletion(thread, agent, { turn: 'prior-turn', seq: 2, at });
+      assert.equal((await hub.event(stale)).ignored, 'stale native usage turn');
+      let saved = (await hub.thread(thread.id)).sessions[0];
+      assert.equal(saved.limited_until, undefined);
+      assert.equal(saved.turn_ended, false);
+      assert.equal(saved.active_completion_hold.turn_id, 'turn');
+      assert.equal((await usage.placementReadings(hub))[agent.account]?.limited_until, undefined);
+
+      assert.deepEqual(await hub.event(event), { ok: true });
+      saved = (await hub.thread(thread.id)).sessions[0];
       assert.equal(saved.limited_until, withReading ? reset : new Date(now + 3600000).toISOString());
       assert.equal(saved.limit_observed_at, at);
-      assert.equal((await usage.placementReadings(hub))[lead.account].limited_until, saved.limited_until);
-      await hub.withThread(thread.id, () => sessions.event(hub, event, at, { deliver: false }));
+      assert.equal(saved.turn_ended_at, new Date(now).toISOString());
+      assert.equal(saved.active_completion_hold, undefined);
+      assert.equal((await usage.placementReadings(hub))[agent.account].limited_until, saved.limited_until);
+      assert.deepEqual((await hub.thread(thread.id)).sessions[1].queue, []);
+      await hub.event(event);
       assert.equal((await hub.thread(thread.id)).sessions[0].native_limit.key, saved.native_limit.key);
-      hub.close();
-    }
+    });
   }
 });
 
@@ -717,6 +738,232 @@ test('limit pass finds an old native hold and resumes it once across hub restart
   saved = await reopened.thread('old-limit');
   assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['Continue.', 'waiting']);
   reopened.close();
+});
+
+async function usageHoldFixture(t, { role = 'lead', room = false, evidence = true, request, waiting = [] } = {}) {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const settings = require('../app/settings');
+  const activity = require('../app/native-activity');
+  const stateDir = await makeDir('native-usage-');
+  const id = 'native-usage';
+  const start = Date.parse('2030-02-01T12:00:00Z');
+  let now = start, hub;
+  const at = () => new Date(now).toISOString();
+  const account = 'default-gpt';
+  const target = { name: `wc-${id}-${role}`, role, provider: 'gpt', cli: 'codex', account, transport: 'native',
+    live: true, ready: true, status: 'ready', turn_ended: false, session_instance: 'instance', pane_generation: 1,
+    queue: waiting.map((text, index) => ({ id: `entry-${index}`, source: 'app', text, at: at() })),
+    worktree: '/fixture/checkout', branch: 'fixture-branch', ...(request ? { _placement: { role, ...request } } : {}) };
+  require('../app/lead-input').adoptNativeLaunch(target, { ...target, native_runtime: { version: 1 },
+    native_initial: { submit_id: 'role-instance', turn_id: 'turn' } });
+  const starter = { name: `wc-${id}-starter`, role: 'lead', status: 'ready', live: true, ready: false, queue: [] };
+  if (role !== 'lead') target.started_by = starter.name;
+  const savedThread = { id, machine: 'hub', project: '/fixture/repo', provider: 'gpt', cli: 'codex',
+    active_lead: role === 'lead' ? target.name : starter.name, cards: [], pinned: {}, queues: { [target.name]: target.queue },
+    sent: [], delivered_ids: [], asides: [], sessions: role === 'lead' ? [target] : [starter, target] };
+  const row = { name: target.name, thread_id: id, session_instance: target.session_instance,
+    pane_generation: 1, transport: 'native', running: true, managed: true, ...(evidence ? { activity_at: start } : {}) };
+  const machine = { room, calls: [], received: [] };
+  const identity = { protocol: 1, enrolled: true, session_instance: target.session_instance,
+    pane_generation: 1, account, enrollment_id: target.session_instance, transport: 'native' };
+  async function reopen() {
+    hub?.close();
+    hub = new Hub({ stateDir, now: () => now });
+    await hub.state.init();
+    hub.initialized = true;
+    hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.call = async (_machine, route, method, body) => {
+      machine.calls.push([method, route, body]);
+      if (route === '/v1/status' && machine.inventoryUnavailable) throw Error('inventory unavailable');
+      if (route === '/v1/status') return { version: hub.codeVersion, codex: { installed: true }, claude: { installed: true },
+        accounts: [
+          { id: account, cli: 'codex', logged_in: true },
+          { id: 'gpt-other', cli: 'codex', logged_in: machine.room },
+          { id: 'default-claude', cli: 'claude', logged_in: true },
+        ] };
+      if (route === '/v1/preflight') return { ok: true };
+      if (route === '/v1/sessions' && method === 'GET') return [{ ...row }, { name: starter.name, running: true }];
+      if (route === '/v1/sessions' && method === 'POST') {
+        return { name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready' };
+      }
+      if (route === '/v1/sessions/' + target.name && method === 'DELETE') {
+        row.running = false;
+        return { ok: true };
+      }
+      if (route === '/v1/lead-input/' + target.name && method === 'GET') return identity;
+      if (route === '/v1/lead-input/' + target.name + '/submit' && method === 'POST') {
+        machine.received.push(body.text.split('\n\n')[0]);
+        return { ...identity, disposition: 'accepted', turn_id: `message-${machine.received.length}`, turn_state: 'active' };
+      }
+      throw Error(`Unexpected ${method} ${route}`);
+    };
+  }
+  await reopen();
+  t.after(() => hub.close());
+  await settings.update(hub, settings => {
+    settings.accounts.push({ id: 'gpt-other', provider: 'gpt', name: 'Other', plan: 'unknown', weight: 1, paused: false });
+    settings.worker_order = ['gpt', 'claude'];
+    settings.review_families = 'both';
+    settings.save_for_leads = false;
+  });
+  await hub.save(savedThread);
+  const read = () => hub.thread(id);
+  const pass = () => sessions.retryQueues(hub);
+  const end = (turn, seq, limited) => hub.event(nativeCompletion(savedThread, target, { turn, seq, at: at(), limited }));
+  return { machine, target, starter, read, pass, reopen, at, hub: () => hub,
+    current: async () => (await read()).sessions.find(s => s.name === target.name),
+    clock: elapsed => { now = start + elapsed; },
+    hit: () => end('turn', 1, true), end: (turn, seq) => end(turn, seq, false),
+    observe: async () => activity.remember(hub, await read(), target, row, now) };
+}
+
+test('no native room keeps the watchdog silent and delivers the continuation and queued messages once after reset', async t => {
+  const f = await usageHoldFixture(t, { waiting: ['First waiting message.', 'Second waiting message.'] });
+  await f.hit();
+  f.clock(55 * 60_000);
+  await f.pass();
+  await f.pass();
+  await require('../app/quiet').checkQuiet(f.hub());
+  let current = await f.current();
+  assert.ok(current.native_limit);
+  assert.equal(current._stall, undefined);
+  assert.equal(current._watchdog_stalled, undefined);
+  assert.deepEqual((await f.read()).cards, []);
+  assert.deepEqual((await f.read())._stall_log, undefined);
+  assert.deepEqual((await f.read())._assistant_notices, []);
+  assert.deepEqual(f.machine.received, []);
+  assert.deepEqual(current.queue.map(q => q.text), ['First waiting message.', 'Second waiting message.']);
+
+  f.clock(60 * 60_000);
+  await f.reopen();
+  await f.pass();
+  assert.deepEqual(f.machine.received, ['Continue.']);
+  assert.equal((await f.current()).active_completion_hold?.turn_id, 'message-1');
+  assert.equal((await f.current()).native_limit, undefined);
+  await f.reopen();
+  await f.pass();
+  assert.deepEqual(f.machine.received, ['Continue.']);
+
+  await f.end('message-1', 2);
+  await until(async () => (await f.current()).active_completion_hold?.turn_id === 'message-2', 'first waiting message was accepted');
+  assert.deepEqual(f.machine.received, ['Continue.', 'First waiting message.']);
+  await f.end('message-2', 3);
+  await until(async () => (await f.current()).active_completion_hold?.turn_id === 'message-3', 'second waiting message was accepted');
+  assert.deepEqual(f.machine.received, ['Continue.', 'First waiting message.', 'Second waiting message.']);
+  await f.end('message-3', 4);
+  await f.pass();
+  assert.deepEqual((await f.current()).queue, []);
+  assert.equal(f.machine.received.length, 3);
+});
+
+test('a lead reports a native limit once when another pinned account has room, including later availability', async t => {
+  const { preparePlacement } = require('../app/sessions');
+  const usage = require('../app/usage');
+  for (const room of [true, false]) await t.test(room ? 'first pass' : 'later pass for a session without a placement request', async t => {
+    const f = await usageHoldFixture(t, { room, ...(room ? { request: { cli: 'codex' } } : {}) });
+    await f.hit();
+    assert.equal((await f.current())._stall, undefined);
+    await f.pass();
+    if (!room) {
+      assert.equal((await f.current())._stall, undefined);
+      f.machine.room = true;
+      usage.clearCache(f.hub());
+      await f.pass();
+    }
+    const stall = (await f.current())._stall;
+    assert.equal(stall?.reason, 'limit');
+    assert.deepEqual(stall.detail, { delivery: 'may_have_been_received' });
+    await f.pass();
+    assert.equal((await f.current())._stall.id, stall.id);
+    assert.equal((await f.read())._stall_log.filter(e => e.outcome === 'reported').length, 1);
+    assert.equal((await f.current()).live, true);
+    assert.ok(!f.machine.calls.some(([method, route]) => method === 'DELETE' || route === '/v1/sessions' && method === 'POST'));
+    const restart = await preparePlacement(f.hub(), await f.read(), 'lead', { role: 'lead', cli: 'codex' });
+    assert.equal(restart.selection.account.id, 'gpt-other');
+  });
+});
+
+test('native helper limit uses the immediate stop ladder and keeps checkout and private messages', async t => {
+  for (const evidence of [true, false]) await t.test(evidence ? 'activity evidence' : 'unobservable', async t => {
+    const f = await usageHoldFixture(t, { role: 'worker', room: true, evidence,
+      request: { provider: 'gpt' }, waiting: ['Waiting for the helper.'] });
+    await f.hit();
+    assert.equal((await f.read()).sessions[0].queue.length, 0);
+    await f.observe();
+    await f.pass();
+    await f.pass();
+    const saved = await f.read();
+    const worker = saved.sessions[1];
+    const notices = saved.sessions[0].queue.map(entry => entry.text);
+    assert.equal(notices.filter(text => text.includes('its account hit its usage limit')).length, 1);
+    assert.ok(!notices.some(text => text.includes("'s turn failed")));
+    assert.equal(f.machine.calls.filter(([method]) => method === 'DELETE').length, evidence ? 1 : 0);
+    assert.equal(worker.worktree, f.target.worktree);
+    assert.equal(worker.branch, f.target.branch);
+    if (evidence) {
+      assert.equal(worker.live, false);
+      assert.deepEqual(worker.queue, []);
+      const recovery = await f.hub().sessionRequest({ action: 'recovery-read',
+        calling_session: f.starter.name, name: f.target.name }, async () => 'hub');
+      assert.equal(recovery.items[0].text, 'Waiting for the helper.');
+    } else {
+      assert.equal(worker.live, true);
+      assert.equal(worker._stall.reason, 'limit');
+      assert.equal(worker.queue[0].text, 'Waiting for the helper.');
+    }
+  });
+});
+
+test('native limit waits for a verifier avoidance constraint or an unanswerable placement', async t => {
+  for (const [name, options] of [
+    ['unavailable inventory', { role: 'worker', room: true }],
+    ['avoided provider', { role: 'verifier', request: { not_provider: 'claude' } }],
+    ['unanswerable tier', { role: 'worker', room: true, request: { tier: 'invalid' } }],
+  ]) await t.test(name, async t => {
+    const f = await usageHoldFixture(t, options);
+    if (name === 'unavailable inventory') {
+      await require('../app/usage').machineAccounts(f.hub());
+      f.machine.inventoryUnavailable = true;
+    }
+    await f.hit();
+    await f.observe();
+    await f.pass();
+    assert.ok((await f.current()).native_limit);
+    assert.equal((await f.current())._stall, undefined);
+    assert.deepEqual((await f.read()).sessions[0].queue, []);
+    assert.ok(!f.machine.calls.some(([method]) => method === 'DELETE'));
+    if (name === 'unavailable inventory') {
+      f.machine.inventoryUnavailable = false;
+      await f.pass();
+      assert.equal((await f.current()).live, false);
+    }
+  });
+});
+
+test('native helper placement can move an unpinned request to another provider and preserves an explicit pin', async t => {
+  const { startSession } = require('../app/sessions');
+  for (const pinned of [false, true]) await t.test(pinned ? 'explicit provider' : 'any provider', async t => {
+    const f = await usageHoldFixture(t, { role: 'worker', request: pinned ? { provider: 'gpt' } : {} });
+    await f.hit();
+    await f.observe();
+    await f.pass();
+    const original = await f.current();
+    if (pinned) {
+      assert.equal(original.live, true);
+      assert.equal(original._stall, undefined);
+      assert.equal((await f.read()).sessions[0].queue.length, 0);
+      assert.ok(!f.machine.calls.some(([method]) => method === 'DELETE'));
+    } else {
+      assert.equal(original.live, false);
+      const replacement = await startSession(f.hub(), await f.read(), {
+        ...original._placement, started_by: f.starter.name, worktree: original.worktree, branch: original.branch,
+      });
+      assert.equal(replacement.account, 'default-claude');
+      assert.ok(f.machine.calls.some(([method]) => method === 'DELETE'));
+    }
+  });
 });
 
 test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions', async () => {

@@ -47,44 +47,45 @@ function isConfirmedAssignment(target, payload) {
   return payload.effort !== undefined;
 }
 
-function futureIso(iso) {
+function futureIso(iso, now) {
   const ms = Date.parse(iso);
-  return Number.isFinite(ms) && ms > Date.now() ? new Date(ms).toISOString() : null;
+  return Number.isFinite(ms) && ms > now ? new Date(ms).toISOString() : null;
 }
 
-function fallbackWaitIso() {
-  return new Date(Date.now() + FALLBACK_WAIT_MS).toISOString();
+function fallbackWaitIso(now = Date.now()) {
+  return new Date(now + FALLBACK_WAIT_MS).toISOString();
 }
 
-function ordinaryResetFromReading(reading) {
+function ordinaryResetFromReading(reading, now) {
   if (!reading) return null;
-  const direct = futureIso(reading.limited_until);
+  const direct = futureIso(reading.limited_until, now);
   if (direct) return direct;
   const windows = ['five_hour', 'week'].map((k) => reading[k]).filter(Boolean);
   const exhausted = windows
     .filter((w) => w.used >= 100)
-    .map((w) => futureIso(w.resets_at))
+    .map((w) => futureIso(w.resets_at, now))
     .filter(Boolean)
     .sort();
   if (exhausted.length) return exhausted[0];
   const anyReset = windows
-    .map((w) => futureIso(w.resets_at))
+    .map((w) => futureIso(w.resets_at, now))
     .filter(Boolean)
     .sort();
   return anyReset[0] || null;
 }
 
 async function resolveOrdinaryLimit(hub, accountId, reading) {
+  const now = hub.now?.() ?? Date.now();
   if (reading?.quota_bucket === 'ordinary') {
-    const direct = ordinaryResetFromReading(reading);
+    const direct = ordinaryResetFromReading(reading, now);
     if (direct) return { limitedUntil: direct, quotaBucket: 'ordinary' };
   }
   if (typeof usage.recoveryReading === 'function' && accountId) {
     const persisted = await usage.recoveryReading(hub, accountId);
-    const fromPersisted = ordinaryResetFromReading(persisted);
+    const fromPersisted = ordinaryResetFromReading(persisted, now);
     if (fromPersisted) return { limitedUntil: fromPersisted, quotaBucket: 'ordinary' };
   }
-  return { limitedUntil: fallbackWaitIso(), quotaBucket: null };
+  return { limitedUntil: fallbackWaitIso(now), quotaBucket: null };
 }
 
 async function recordSourceLimit(hub, thread, accountId, at, reading) {

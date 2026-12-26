@@ -5,9 +5,9 @@ const { historyText, buildHandoffFile, validateHandoffFile, handoffFileName } = 
 const at = '2026-11-17T12:00:00.000Z';
 const id = 'abcdef123456';
 function sample() { return buildHandoffFile({ id, title: 'A'.repeat(120), slug: 'a-plan', sent: [], cards: [] }, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' }); }
-test('handoff excludes saved stall state', () => {
-  const file = buildHandoffFile({ id, title: 'Title', slug: 'plan', sent: [], cards: [], _stall_log: [{ outcome: 'private' }], sessions: [{ _stall: { detail: 'private' } }] }, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
-  assert.doesNotMatch(JSON.stringify(file), /_stall|private/);
+test('handoff excludes saved stall state and placement requests', () => {
+  const file = buildHandoffFile({ id, title: 'Title', slug: 'plan', sent: [], cards: [], _stall_log: [{ outcome: 'private' }], sessions: [{ _stall: { detail: 'private' }, _placement: { provider: 'private-placement' } }] }, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
+  assert.doesNotMatch(JSON.stringify(file), /_stall|_placement|private/);
 });
 function valid(value) { return validateHandoffFile(JSON.stringify(value)).ok; }
 test('handoff validator checks schema, limits and unknown fields', () => {

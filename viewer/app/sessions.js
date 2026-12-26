@@ -18,6 +18,7 @@ const planning = require('./planning.js');
 const comparisonWorkflow = require('./comparison-workflow.js');
 const comparisonFallback = require('./comparison-fallback.js');
 const { isPlanningNotice } = require('./planning-contract.js');
+const { placementRequest } = require('./launch-admission.js');
 const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
@@ -381,7 +382,7 @@ function publicQueues(queues) {
 function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, roster_ready_pending, roster_startup_completion, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
-  for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
+  for (const key of ['_placement', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
   delete value._native_stop;
   delete value._native_build_limit;
   delete value._native_verifier_turn;
@@ -843,6 +844,65 @@ function sessionProject(thread, { helper = false } = {}) {
   };
 }
 
+async function checkWorkerTier(hub, role, tier) {
+  if (role !== 'worker') return;
+  const maxTier = (await settingsStore.load(hub)).escalation.max_tier;
+  const slot = await slotFor(hub, role, tier);
+  if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) {
+    throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
+  }
+}
+
+function choosePlacement(hub, thread, role, input) {
+  const constraints = thread.project_lead && role === 'researcher'
+    ? { ...input, providerFilter: provider => helperEligible(provider) && (!input.providerFilter || input.providerFilter(provider)) }
+    : input;
+  return balancer.choose(hub, thread, role, input.tier, constraints);
+}
+
+async function replacementPlacement(hub, thread, target) {
+  if (!target.account || !Object.hasOwn(PROVIDERS, target.provider) || !SESSION_ROLES.has(target.role)) return null;
+  const request = target._placement || placementRequest({
+    role: target.role, cli: target.cli, quota_pool: target.quota_pool,
+    provider: ['worker', 'reviewer', 'verifier'].includes(target.role) ? target.provider : undefined,
+    verification_round: target.comparison_report?.round_id, verification_slot: target.comparison_report?.slot,
+    post_verify: target.post_verify_card,
+  });
+  if (request.role !== target.role || (splitProvider(target.provider) && !validPool(target.quota_pool))
+      || (target.comparison_build && !isDeepStrictEqual(target.comparison_build, thread.comparison_build))) return null;
+  if (target.role === 'verifier' && target.comparison_report
+      && (request.verification_round !== target.comparison_report.round_id || request.verification_slot !== target.comparison_report.slot)) return null;
+  // Old settings need their normal migration before the decision can be made read-only.
+  try {
+    const saved = await hub.state.settings(null);
+    if (saved && saved.agy_order_split !== true) return null;
+    const replacement = structuredClone(thread);
+    if (target.role === 'sub-lead' && target.comparison_build) {
+      const previous = replacement.sessions.find(session => session.name === target.name);
+      if (!previous) return null;
+      Object.assign(previous, { live: false, status: 'stopped' });
+    }
+    await checkWorkerTier(hub, target.role, request.tier);
+    const requiredProvider = request.provider ?? (target._placement ? null : target.provider);
+    const constraints = {
+      ...request,
+      freshInventory: true,
+      providerFilter: provider => (!requiredProvider || provider === requiredProvider) && provider !== request.not_provider,
+      ...(splitProvider(target.provider)
+        ? { excludeQuotaPool: target.quota_pool }
+        : { excludeAccounts: [target.account] }),
+    };
+    const selection = await usage.withPlacementSnapshot(hub, () => choosePlacement(hub, replacement, target.role, constraints));
+    if (!selection.account || selection.account.id === target.account) return null;
+    const settings = await settingsStore.load(hub);
+    checkEffort(settings, target.role, cliOf(selection.provider), request.effort);
+    return selection;
+  } catch {
+    // Model, settings or inventory evidence can be unavailable. Keep the original hold.
+    return null;
+  }
+}
+
 async function preparePlacement(hub, thread, role, input = {}, { saveOnError = true } = {}) {
   if (input.quota_pool !== undefined) {
     // An explicit entry request: refuse a bad pool or a conflicting provider or CLI before
@@ -850,14 +910,12 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
     if (input.not_provider !== undefined) throw appError(400, `quota_pool "${input.quota_pool}" conflicts with not_provider "${input.not_provider}"`);
     await agyPlacement.resolveSelection(hub, { quota_pool: input.quota_pool, provider: input.provider, cli: input.cli });
   }
+  if (input._waiting) input._waiting._placement ??= placementRequest({ ...(input._waiting.pending_start || input), role });
   if (role === 'lead' && input._waiting?.sign_in_request?.active) {
     const local = await require('./signin-requests.js').reconcileLocal(hub, thread, input._waiting, input.tier);
     if (local.changed && saveOnError) await hub.save(thread);
   }
-  const placementConstraints = thread.project_lead && role === 'researcher'
-    ? { ...input, providerFilter: helperEligible }
-    : input;
-  let selection = await balancer.choose(hub, thread, role, input.tier, placementConstraints);
+  let selection = await choosePlacement(hub, thread, role, input);
   if (selection.wait) {
     if (thread.project_lead && role === 'researcher' && (
       selection.wait.reason === "No enabled provider in this role's provider ladder in Settings → Models"
@@ -882,7 +940,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
       const resolvedMachine = await hub.state.resolveMachine(configured, thread.machine);
       const machineName = Object.keys(configured).find((name) => configured[name] === resolvedMachine || configured[name].name === resolvedMachine?.name) || thread.machine;
       if (machineState[machineName]) machineState[machineName].accounts[selection.account.id] = false;
-      selection = await balancer.choose(hub, thread, role, input.tier, placementConstraints);
+      selection = await choosePlacement(hub, thread, role, input);
       // Fallback selection can observe a newer machine snapshot. Only reconcile clearance here.
       if (role === 'lead' && input._waiting?.sign_in_request?.active) {
         const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection, { offerRequest: false });
@@ -1083,12 +1141,8 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   const role = input.role;
   const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
   if (!SESSION_ROLES.has(role)) throw appError(400, 'unknown role');
-  // Spec §2: the highest tier in Settings is checked before a provider is chosen or a wait is queued.
-  if (role === 'worker') {
-    const maxTier = (await settingsStore.load(hub)).escalation.max_tier;
-    const slot = await slotFor(hub, role, input.tier);
-    if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
-  }
+  // Spec §2: check the highest tier before a provider is chosen or a wait is queued.
+  await checkWorkerTier(hub, role, input.tier);
   thread.local_run_id ||= crypto.randomUUID();
   const reserved = input._waiting;
   if (role === 'sub-lead' && reserved) {
@@ -1158,6 +1212,7 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
       token: crypto.randomBytes(32).toString('hex'), attempt_id: input.attempt_id || null,
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
+    waiting._placement ??= placementRequest(input);
     if (input._launch_binding) waiting._launch_binding = input._launch_binding;
     waiting.local_run_id ||= thread.local_run_id;
     if (binding) waiting.comparison_build = binding;
@@ -1226,6 +1281,7 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
     template_id: layers.template?.id || null,
     ...(role === 'lead' ? { style_version: settings.style_version } : {}),
   };
+  session._placement ??= placementRequest(input);
   if (input._launch_binding) session._launch_binding = input._launch_binding;
   if (input.task) session._helper_task = input.task;
   if (input.role === 'worker' && input.replaces) {
@@ -1759,12 +1815,47 @@ function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, r
   return !deliveryBlockReason(hub, thread, target, midTurn, ignoreLimit, revalidatingSuccession, { head, ignoreRetainQueue });
 }
 
+function hasNativeUsageHold(target) {
+  return target.transport === 'native' && target.native_limit?.key
+    && !target.native_limit.authentication && !target.native_limit.context;
+}
+
+async function restoreNativeUsageDeadline(hub, thread, target) {
+  if (!hasNativeUsageHold(target) || target.limited_until) return;
+  const reading = splitProvider(target.provider) && target.quota_pool !== PHYSICAL_PROVIDER
+    ? null : (await usage.readings(hub))[target.account];
+  const resolved = reading ? await leadRecovery.resolveOrdinaryLimit(hub, target.account, { ...reading, quota_bucket: 'ordinary' }) : {};
+  const at = target.native_limit.at;
+  target.limited_until = resolved.quotaBucket ? resolved.limitedUntil : new Date(Date.parse(at) + 3600000).toISOString();
+  target.limit_observed_at = at;
+  await hub.save(thread);
+}
+
+async function checkNativeUsageHold(hub, thread, target) {
+  if (require('./handoff.js').frozen(hub, thread) || thread._archive_input_hold) return;
+  await restoreNativeUsageDeadline(hub, thread, target);
+  if (await settleExpiredLimit(hub, thread, target)) return;
+  if (target.recovery || target.pending_submit_reconcile
+      || target._helper_stop_pending || (target.role === 'lead' && target._stall?.reason === 'limit')) return;
+  if (target.role === 'lead' && (thread.active_lead && target.name !== thread.active_lead)) return;
+  const selection = await replacementPlacement(hub, thread, target);
+  if (!selection || selection.account.id === target.account) return;
+  if (Date.parse(target.limited_until) <= (hub.now?.() ?? Date.now())) {
+    await settleExpiredLimit(hub, thread, target);
+    return;
+  }
+  if (target._stall?.reason !== 'limit') {
+    await quiet.report(hub, thread, target, 'limit', { delivery: 'may_have_been_received' });
+    await hub.save(thread);
+  }
+  if (target.role !== 'lead' && await quiet.stopStalled(hub, thread, target, { wait: false })) await hub.save(thread);
+}
+
 async function settleExpiredLimit(hub, thread, target, { deliver: deliverNow = false } = {}) {
   if (!target.live || target.recovery || !target.limited_until || !(Date.parse(target.limited_until) <= (hub.now?.() ?? Date.now()))) return false;
   if (require('./handoff.js').frozen(hub, thread)) return false;
   if (target.switching && target.limit_resume === false) return false;
-  const nativeUsage = target.transport === 'native' && target.native_limit?.key
-    && !target.native_limit.authentication && !target.native_limit.context;
+  const nativeUsage = hasNativeUsageHold(target);
   delete target.limited_until;
   if (nativeUsage) {
     delete target.native_limit;
@@ -1862,11 +1953,11 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   const pending = splitState(hub).inflight.get(thread.id);
   if (!initializing && !midTurn && !(next.send_now_priority && !target.turn_ended)
       && pending && (split || pending.name === target.name)) return false;
-  // Check effective account limit for this lead before releasing delivery.
-  if (target.account) {
+  // The Antigravity account reading describes Gemini, even on a split sign-in.
+  if (target.account && !(splitProvider(target.provider) && target.quota_pool === 'third-party')) {
     const readings = await usage.readings(hub);
     const acctLimit = readings[target.account]?.limited_until;
-    if (acctLimit && Date.parse(acctLimit) > Date.now()) {
+    if (acctLimit && Date.parse(acctLimit) > (hub.now?.() ?? Date.now())) {
       target.limited_until = acctLimit;
       if (initializing) succession.recoverInitialization(target, 'initialization hit an account limit');
       await hub.save(thread);
@@ -3734,6 +3825,14 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     await hub.save(thread);
     return { ok: true, deferred: true };
   }
+  const nativeUsageLimit = type === 'turn-failed' && target.transport === 'native'
+    && payload.native_outcome === 'failed' && payload.native_limit === true
+    && !payload.native_auth_failed && !payload.native_context_failed;
+  if (nativeUsageLimit && (!target.live || endedRestartIdentity || !payload.receipt_turn_id
+      || !(matchesHoldTurn || (receiptResult && skipFollowBoundary))
+      || (target.active_completion_hold?.turn_id && target.active_completion_hold.turn_id !== payload.receipt_turn_id))) {
+    return { ok: true, ignored: 'stale native usage turn' };
+  }
   const alreadyAppliedSeq = needsRestartEndEvidence(target) && Number.isInteger(payload.turn_end_seq) && Array.isArray(target.applied_turn_end_seqs) && target.applied_turn_end_seqs.includes(payload.turn_end_seq);
   if ((type === 'ready' || type === 'switch-failed') && ((target.switching && payload.switch_id !== target.switching.id) || (!target.switching && type === 'switch-failed'))) return { ok: true };
   const restartContextReplay = isTurnHook && !matchesTrackedTurn && Number.isInteger(payload.turn_end_seq) && (
@@ -3880,22 +3979,18 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const downgradeHandled = (!recovered || structured) && (!structured || !effectiveStaleTurnEnd) && !target.restart_hold && !endedRestartIdentity && !succession.blocksDelivery(thread, target)
     && await leadRecovery.handleDowngradeEvent(hub, thread, target, structured ? { ...payload, recovered } : payload, receivedAt);
-  const nativeUsageLimit = type === 'turn-failed' && target.transport === 'native'
-    && payload.native_outcome === 'failed' && payload.native_limit === true
-    && !payload.native_auth_failed && !payload.native_context_failed
-    && !staleOrMismatchedLimit && !effectiveStaleTurnEnd && !lateIdleEnd
-    && payload.receipt_turn_id && (matchesHoldTurn || (receiptResult && skipFollowBoundary));
   let limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   if (nativeUsageLimit) {
+    if (staleOrMismatchedLimit || effectiveStaleTurnEnd || lateIdleEnd) return { ok: true, ignored: 'stale native usage limit' };
+    const observedAt = observedAtForLimit || receivedAt;
     const reading = accountReading ? ((await loadReadings())[target.account] || payload.reading) : null;
-    const resolved = accountReading
-      ? await leadRecovery.resolveOrdinaryLimit(hub, target.account, reading && { ...reading, quota_bucket: 'ordinary' })
-      : {};
-    limit = resolved.quotaBucket ? resolved.limitedUntil : new Date(Date.parse(receivedAt) + 3600000).toISOString();
-    target.native_limit = { key: crypto.randomUUID(), at: receivedAt };
+    const { limitedUntil } = await leadRecovery.resolveOrdinaryLimit(hub, accountReading ? target.account : null,
+      reading && { ...reading, quota_bucket: 'ordinary' });
+    limit = limitedUntil;
+    target.native_limit = { key: crypto.randomUUID(), at: observedAt };
     target.limited_until = limit;
-    target.limit_observed_at = receivedAt;
-    if (!splitTarget) await usage.recordRecoveryLimit(hub, { account: target.account, at: receivedAt, limited_until: limit });
+    target.limit_observed_at = observedAt;
+    if (!splitTarget) await usage.recordRecoveryLimit(hub, { account: target.account, at: observedAt, limited_until: limit });
   }
   const limitEnded = nativeUsageLimit || (structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit));
   if (splitTarget && limitEnded && !staleOrMismatchedLimit && !effectiveStaleTurnEnd) {
@@ -3964,7 +4059,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-  } else if (limitEnded && limit && Date.parse(limit) <= Date.now()) {
+  } else if (!nativeUsageLimit && limitEnded && limit && Date.parse(limit) <= Date.now()) {
     let hasNewerHold = Boolean(target.limited_until && Date.parse(target.limited_until) > Date.now());
     if (!hasNewerHold && target.account) {
       const readings = await loadReadings();
@@ -3992,15 +4087,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   if (type === 'turn-failed') {
     if (!effectiveStaleTurnEnd) {
-      endTurn(target, new Date().toISOString());
+      const endedAt = nativeUsageLimit ? new Date(hub.now?.() ?? Date.now()).toISOString() : new Date().toISOString();
+      endTurn(target, endedAt);
       target.turn_ended = true;
-      target.turn_ended_at = new Date().toISOString();
+      target.turn_ended_at = endedAt;
       dropUnpinnedRefusalFollowUps(thread, target);
       delete target._native_empty_turn_streak;
     }
     if (nativeUsageLimit) {
-      // The failed turn is held until its reset or a replacement has room.
-    } else if (target.role === 'lead' && (payload.native_limit || payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
+      quiet.clear(thread, target, 'turn', hub);
+      quiet.reset(thread, target);
+    } else if (target.role === 'lead' && (payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
       // A failed turn consumed its submission. Preserve subsequent input and
       // wait for the owner. No inferred reset time, account switch or resubmit.
       if (!effectiveStaleTurnEnd && !stalePaneEvent && payload.receipt_turn_id
@@ -4018,11 +4115,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         const failText = isPinnedComparisonVerifierFailure
           ? `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}. This comparison verifier is pinned to its launch turn and cannot recover on a later turn; reconcile and replace round ${target.comparison_report.round_id} slot ${target.comparison_report.slot} attempt ${target.attempt_id} using the comparison recovery procedure.`
           : `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`;
-        const direct = isPinnedComparisonVerifierFailure || payload.native_limit || payload.native_auth_failed || payload.native_context_failed || planning.is(target);
+        const direct = isPinnedComparisonVerifierFailure || payload.native_auth_failed || payload.native_context_failed || planning.is(target);
         if (direct) {
           const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false });
           deliveryTargets.add(starter.name);
-          if (!payload.native_limit) await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
+          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
         } else if (target._carry_on_at) {
           await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
         } else {
@@ -4286,8 +4383,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
   const appliedTurnEnd = !lateIdleEnd && !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || (type === 'limit-hit' && legacyCompletion) || appliedLimit);
-  // A native limit without a reset time is evidence for replacement placement
-  // only. Never manufacture an expiry or replay the failed submission.
+  // A native usage failure holds later input until reset and records which account
+  // the comparison build exhausted. The failed submission has already been consumed.
   if (appliedTurnEnd && !stalePaneEvent && payload.native_outcome && target.role === 'sub-lead' && target.comparison_build) {
     if (payload.native_outcome === 'failed' && payload.native_limit === true) target._native_build_limit = target.account;
     else if (payload.native_outcome === 'completed') delete target._native_build_limit;
@@ -4333,9 +4430,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const wasInitializing = succession.gateClosed(target);
   succession.applyInitializationEvent(thread, target, payload, {
     appliedTurnEnd, receiptSubmitId,
-    held: !staleOrMismatchedLimit && (Date.parse(limit) > Date.now() || type === 'limit-hit' || (appliedTurnEnd && appliedLimit)),
+    held: !staleOrMismatchedLimit && (Date.parse(limit) > (nativeUsageLimit ? (hub.now?.() ?? Date.now()) : Date.now()) || type === 'limit-hit' || (appliedTurnEnd && appliedLimit)),
   });
-  const followEndReason = type === 'turn-failed' ? 'failed'
+  const followEndReason = nativeUsageLimit ? 'limit' : type === 'turn-failed' ? 'failed'
     : type === 'limit-hit' || downgradeHandled || target.recovery || (limit && !staleOrMismatchedLimit) ? 'limit'
       : payload.interrupted ? 'stopped' : null;
   if (appliedTurnEnd && eventSubmitId) {
@@ -4432,7 +4529,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     const freshTarget = freshThread.sessions.find((s) => s.name === target.name);
     if (freshTarget?.recovery && !freshTarget.restart_hold) await leadRecovery.tick(hub, freshThread, freshTarget, { applyProjectTools, enqueue, deliver });
   }).catch(() => {}));
-  if (!effectiveStaleTurnEnd && !lateIdleEnd) deliveryTargets.add(target.name);
+  if (!nativeUsageLimit && !effectiveStaleTurnEnd && !lateIdleEnd) deliveryTargets.add(target.name);
   if (shouldDeliver && deferDelivery) {
     for (const name of deliveryTargets) setImmediate(() => {
       if (hub.closed) return;
@@ -5144,7 +5241,7 @@ function needsQueueRetry(thread) {
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
     )) return true;
     if (target.restart_hold) return false;
-    if (target.live && (target.recovery || target.pending_submit_reconcile || target.limit_resume === true)) return true;
+    if (target.live && (target.recovery || target.pending_submit_reconcile || target.limit_resume === true || hasNativeUsageHold(target))) return true;
     if (target.managed_turn_guard) return true;
     if (target.live && target.turn_ended === false && isValidGeneration(target.managed_turn_generation)
       && target.managed_turn_retry_generation === target.managed_turn_generation) return true;
@@ -5465,17 +5562,7 @@ async function releaseLimits(hub) {
     const thread = await hub.thread(listed.id);
     if (require('./handoff.js').frozen(hub, thread)) return;
     for (const target of thread.sessions) if (target.live && !target.restart_hold && !succession.blocksDelivery(thread, target)) {
-      const oldNativeUsage = target.transport === 'native' && target.native_limit?.key
-        && !target.native_limit.authentication && !target.native_limit.context && !target.limited_until;
-      if (oldNativeUsage) {
-        const reading = splitProvider(target.provider) && target.quota_pool !== PHYSICAL_PROVIDER
-          ? null : (await usage.readings(hub))[target.account];
-        const resolved = reading ? await leadRecovery.resolveOrdinaryLimit(hub, target.account, { ...reading, quota_bucket: 'ordinary' }) : {};
-        const at = target.native_limit.at;
-        target.limited_until = resolved.quotaBucket ? resolved.limitedUntil : new Date(Date.parse(at) + 3600000).toISOString();
-        target.limit_observed_at = at;
-        await hub.save(thread);
-      }
+      await restoreNativeUsageDeadline(hub, thread, target);
       if (!target.limited_until || Date.parse(target.limited_until) > (hub.now?.() ?? Date.now())) continue;
       if (target.recovery) {
         delete target.limited_until;
@@ -5867,7 +5954,8 @@ async function retryQueues(hub) {
                 const previous = thread._succession;
                 const ownedReset = target.limited_until && previous?.predecessor === target.name
                   && previous.limit_owned?.limited_until === target.limited_until;
-                if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
+                if (target.live && hasNativeUsageHold(target)) await checkNativeUsageHold(hub, thread, target);
+                else if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
                 if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
                 const correction = nativeCorrection(hub, thread, target);
                 if (correction) await steerNative(hub, thread, target, correction, split);
@@ -5948,6 +6036,7 @@ module.exports = {
   resolveModel,
   resolveScout,
   preparePlacement,
+  replacementPlacement,
   buildStartBody,
   sessionProject,
   adoptLeadReceipt,
