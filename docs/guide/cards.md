@@ -34,9 +34,9 @@ Source: `protocol/app/cards-lead.md:135`, `protocol/app/cards-lead.md:136`, `pro
 
 ### What does Needs you mean?
 
-**Needs you** points to work waiting for your attention, including a needs card when something is stuck or needs your decision. A lead's needs card offers **Keep going** and **Talk about it**. You can dismiss system needs cards except a permission or startup hold while its session is still held.
+**Needs you** points to work waiting for your attention. A lead’s needs card offers **Keep going** and **Talk about it**. The app can also ask for permission, sign-in or a lead restart. A Restart lead card closes when the lead moves or the restart succeeds; it can be dismissed when the lead has ended. A live permission hold closes when it is settled.
 
-Source: `viewer/pages/nav.js:210`, `protocol/app/cards-lead.md:149`, `protocol/app/cards-lead.md:151`, `protocol/app/cards-lead.md:199`, `protocol/app/cards.md:86`
+Source: `viewer/app/quiet.js:292-329`, `viewer/app/threads.js:1465-1468`, `viewer/pages/nav.js:210`, `protocol/app/cards-lead.md:149`, `protocol/app/cards-lead.md:151`, `protocol/app/cards-lead.md:199`, `protocol/app/cards.md:86`
 
 ### What are sudo reach and permit cards?
 

@@ -40,7 +40,7 @@ With **Personal assistant** on, the app records short notices about ordinary pro
 
 **Needs you** reports each newly actionable request, even if another is already open, including a roadmap confirmation or a blocked archive. New requests saved together are combined with the first title and a count of the rest. Replays, cleared requests and rewrites of an already open card do not add notices; a distinct new request does.
 
-**Stalled** reports specific system needs such as startup holds, permission prompts, lead turn failures, unexpectedly ended leads and quiet agents. It also reports a lead waiting to start, a failed or uncertain start, and a usage-limit pause that holds delivery. A wait may later produce a failure notice. Repeated updates to the same wait, blocker or pause do not repeat it; a new blocker category or a later pause after delivery resumes can qualify.
+The assistant reports actionable **Permission needed** and **Restart lead** cards, and a lead waiting to start. A first start that fails can also produce a notice. Repeated updates to the same request do not repeat the notice.
 
 A lead that needs sign-in shows **Waiting for sign-in** in its thread. The request names the provider, account, and the machine as it appears in Settings. Follow **Settings → AI providers → Accounts → Sign in** for that account and machine. If two accounts under a provider share a name, Settings and the request show their stable account IDs in parentheses.
 
@@ -180,6 +180,6 @@ Source: `viewer/app/project-lead.js:318-358`, `viewer/app/project-lead.js:297-30
 
 ### Where do I see a failed start, and how do I restart?
 
-If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
+If a lead cannot start or finish starting, its thread shows a **Restart lead** card. Press it to try again. The card shows the reason if that restart fails, and the queue stays available.
 
-Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:613-622`, `viewer/app/hub.js:623-627`, `viewer/pages/thread.js:2657`, `viewer/pages/thread.js:2668`, `viewer/pages/assistant-popup.js:1252`, `viewer/pages/assistant-popup.js:1260`
+Source: `viewer/app/quiet.js:260-294`, `viewer/app/quiet.js:317-329`, `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:613-622`, `viewer/app/hub.js:623-627`, `viewer/pages/thread.js:2657`, `viewer/pages/thread.js:2668`, `viewer/pages/assistant-popup.js:1252`, `viewer/pages/assistant-popup.js:1260`
