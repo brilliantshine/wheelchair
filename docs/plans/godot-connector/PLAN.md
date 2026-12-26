@@ -439,7 +439,7 @@ Filled by Stage 3. One row per worker brief.
 | T5 | Launch wiring: guard insertion, `editor_tools`, multi-repo, Codex start limit, agent instructions | `prepareLaunch` in `service.js`, `win-tool-wrap.js`, `folder-tools.js`, `tool-launch.js`, `win-prompt.js`, `connectors/`, their tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-11 | `win-launch`, `win-tool-wrap`, `folder-tools*`, `connectors-char`, `project-mcp-codex`, `win-tool-service` | in_progress |
 | T6 | Godot location route and its line on the card | location route in `service.js`, `viewer/app/routes.js`, `viewer/pages/project-tools.js`, `app-project-tools` tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-10 | viewer `app-project-tools` node and browser, `win-service` | done |
 | T7 | Handoff tests across the merged parts | `win-service.test.js`, `win-tool-service.test.js`, `service-confirmed-archive.test.js` (new cases) | Standard | — | the three suites | pending |
-| T8 | Live Windows check scenarios and the Godot fixture (C1, C2, C4, C5) | `machine/test/windows-live*`, `fixtures/godot-min/` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-13 | `windows-live-scenarios.test.js`; live run by the sub-lead | in_progress |
+| T8 | Live Windows check scenarios and the Godot fixture (C1, C2, C4, C5) | `machine/test/windows-live*`, `fixtures/godot-min/` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-13 | `windows-live-scenarios.test.js`; live run by the sub-lead | pending |
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard | — | `win-launch`, viewer `protocol-rules` | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -496,3 +496,4 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — Choice: T6, `project-tools.js`: only one location request runs at a time; the box, its text and its error survive page redraws, and Reload clears them.
 - 2026-12-25 — Choice: T6, `project-tools.js`: wording not in the Spec: "Could not check where Godot is on this PC." with **Try again**, "Could not update the Godot location.", and a **Cancel** button.
 - 2026-12-25 — Choice: T6, `service.js`: the location counts as supported only when the Windows bridge itself is usable, the same test `win editor` uses.
+- 2026-12-25 — T8 first attempt stopped unfinished, as its worker said: the scenarios could not be tried before the code they test was in. It waits for T4 and T5, then restarts with permission to run on real Windows, one scenario at a time.
