@@ -903,6 +903,25 @@ test('a real completed turn clears a stall but stale launch and failed turns do 
 
 
 
+test('a real result card clears the posting helper stall', () => run(async f => {
+  const thread = await f.read();
+  thread.sessions.find(s => s.name === f.worker.name)._stall = { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 };
+  await f.hub.save(thread);
+  assert.equal((await f.result(f.worker)).status, 202);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+}));
+
+test('a planning result accepted through the card route clears the stall', () => run(async f => {
+  const thread = await f.read();
+  const worker = thread.sessions.find(s => s.name === f.worker.name);
+  worker.role = 'sub-lead'; worker.purpose = 'planning'; worker.planning = { launch: 'launched' };
+  worker._stall = { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 };
+  await f.hub.save(thread);
+  const result = await card(f.c, f.t.id, f.worker.name, { kind: 'result', task: 'planning', outcome: 'done', summary: 'ready', report: 'draft' });
+  assert.equal(result.status, 202);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+}));
+
 test('a stalled planning helper retires its exact attempt and tells its starter', async () => {
   const f = await stallFixture();
   await f.edit((_t, s) => { s.purpose = 'planning'; s.attempt_id = 'planning-attempt'; s.planning = { launch: 'launched' }; });
