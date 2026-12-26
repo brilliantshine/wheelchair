@@ -1,918 +1,531 @@
-# T3b — native usage limits and follow delivery (partial)
+# T3b — Native usage limits and replacement placement
 
-The committed changes implement part of the requested behavior. This task is **not complete**. The required combined suite failed twice in the same two native pilot cases; the attempted fixture adjustment was reverted and no third attempt was made. The lead was asked about two ownership questions and informed of the partial result.
+Current native usage failures hold the agent and its queued input. The queue pass reports a limit when normal placement finds another eligible account. It asks the existing ladder to stop a helper immediately when activity evidence permits. A lead stays live for the Restart lead action. If placement cannot find another eligible account, the queue waits silently, receives one `Continue.` at reset and delivers the waiting messages in order.
 
-## Changes and cause
+## Changes
 
-- `viewer/app/sessions.js:3877` records a current native usage failure's deadline, records ordinary provider limits using `usage.recordRecoveryLimit`, and sends Antigravity limits through the existing pool attribution path. `usage.placementReadings` merges `recovery_limits` into ordinary placement readings. Authentication and context holds remain separate. Cause: native failures were saved as indefinite holds and did not publish the limit used by placement.
-- `viewer/app/sessions.js:1762,5457`, `viewer/app/thread-work.js:31` and `viewer/app/routes.js:1594` clear native usage holds and queue `Continue.` at reset, find legacy holds without an expiry, and clear the deadline on manual usage release. Cause: reset settlement neither found old native holds nor removed the native delivery hold.
-- `viewer/app/project-follow-delivery.js:682` checks the follow owner's predicate on reserved pending facts, looks up older entries in the source journal, drops retired facts while advancing the follow cursor, and attempts the same check for prepared facts. Cause: pending facts were reserved without rechecking the current source.
-- `viewer/test/app-native-pilot.test.js` adds account deadline and old-hold/restart tests. `viewer/test/app-project-follow-delivery.test.js` adds pending fact tests and supplies the existing predicate to its mock follow module.
+- `viewer/app/sessions.js` admits a native limit only for the current launch and tracked turn or its verified completion receipt. Worker, reviewer and verifier role launches already use the same completion hold as leads. The hub uses the provider event's observation time for ordering and its own clock for deadlines. It clears quiet reminders from the failed turn and leaves subsequent queue entries held.
+- `viewer/app/lead-recovery.js` interprets the ordinary reset and its one-hour fallback on the injected clock. `viewer/app/agy-admission.js` uses that clock when checking pool eligibility. `viewer/app/quota-pending.js` uses it for retry backoff and due work.
+- `viewer/app/sessions.js` and `viewer/app/balancer.js` share the initial account choice with the indexed queue pass. The pass reads the original placement request in `_placement`, or the saved provider, pool and comparison binding for old sessions. `viewer/app/usage.js` runs lazy quota migration against a private snapshot during a preview so the choice writes no usage or reservation. Enrolled third-party delivery skips the Gemini account-wide reading.
+- `viewer/app/sessions.js` and `viewer/app/chat-comparisons.js` exclude `_placement` from public records. The existing problem-report and handoff projections already allowlist the fields they emit. The tests exercise both projections with a populated placement request.
+- The lead test runs through native event intake and the real queue pass, then uses the same placement entry point as a restart and verifies the alternate account. The sub-lead owns pressing the merged Restart lead card for C7.
 
-## Missing and risks
+## Cause
 
-- Part 2 is not implemented: `viewer/app/sessions.js:846,5093,5783` has no shared replacement placement dry run or room-based report/stop. The live session does not save the original explicit placement constraints (`viewer/app/sessions.js:1213`); the lead was asked whether persistence is within scope. Consequently C7 and numbered tests 3, 4 and 6 remain unimplemented, and no-room semantics are not fully established.
-- Prepared follow entries are still bypassed by the enrolled dispatch path: `viewer/app/sessions.js:1928` calls the check only when `_lead_input` is absent. The lead was asked whether that out-of-bound call site may be changed. The check at `viewer/app/project-follow-delivery.js:708` is therefore not proof of F4 through the actual sender.
-- The old-hold test checks queued continuation and restart, not actual delivery and its ordering. No test exercises C3 through real intake with a failed inventory, and no fresh hub/reconcile test proves F5. The deadline test uses the current clock to construct its timestamps rather than an injected clock; its stale case covers an older launch, not a distinct older turn.
-- The existing tests `scratch thread creates a native lead with legacy children` and `scratch thread creates a native lead with native children` failed in the required suite. Initially the account hold prevents the later peer launch (`viewer/test/app-native-pilot.test.js:557`); moving the limit fixture to the end resulted in a `usage hold` timeout for both. The attempted move was reverted. No existing behavior assertion was weakened or removed. Spec 3.7 requires recording the account limit, so the fixture needs adaptation.
-- The prior `resolveOrdinaryLimit` helper uses wall clock rather than the hub's injected clock; old-hold reading selection and deadline cases have not been verified under a shifted injected clock (`viewer/app/sessions.js:5466`).
-- The pre-existing comment at `viewer/app/sessions.js:4283` says never manufacture an expiry, which is now obsolete; it was not changed in this partial result.
+- `sessions.js` calculated its fallback from the event receipt timestamp, and `lead-recovery.js` evaluated resets against wall time. The terminal expired-event branch also used wall time on native failures. A valid delayed limit could therefore be treated as already expired. The usage-limit owner now calculates the deadline from the hub clock. The pool retry clock follows the same source.
+- `sessions.js` let unmatched native limit completions fall through to generic failure. That path could end a newer turn or tell a helper's starter. Native usage failure now requires the current turn and never falls through to generic failure.
+- Placement chose an account in launch preparation and then discarded the original constraints. The queue pass could neither ask about the actual replacement nor revisit the question for an empty queue. It now calls the same choice, using the original request, from the indexed native hold. Usage migration also used to persist a write during the choice, so the preview applies the same migration to a private copy.
+- `sessions.js` checked the Gemini reading for all enrolled sessions on the Antigravity account. Third-party delivery now avoids that Gemini-only blocker.
 
 ## Numbered tests
 
-| Brief | Test and coverage |
-|---|---|
-| 1 | `native usage failure records the account reset once for the current launch and turn`, `viewer/test/app-native-pilot.test.js`: Claude and Codex, saved reading or fallback, older launch, replay; older turn and injected clock missing. |
-| 2 | `limit pass finds an old native hold and resumes it once across hub restart`, `viewer/test/app-native-pilot.test.js`: queue order and no duplicate after restart only; real delivery, no-room stall/notice, and watchdog checks missing. |
-| 3 | Missing: room detection and delayed availability. |
-| 4 | Missing: helper report, stop and activity evidence cases. |
-| 5 | Missing: C3 end-to-end failed inventory and isolated pool attribution. |
-| 6 | Missing: dry-run and real placement parity. |
-| 7 | `limit pass finds an old native hold and resumes it once across hub restart`, `viewer/test/app-native-pilot.test.js`: old index hold and untouched authentication hold. |
-| 8 F1 | `delivery drops retired saved facts and sends the next eligible update`, `viewer/test/app-project-follow-delivery.test.js`: usage limit and failed start subtests. |
-| 8 F2 | Same test: retired source card subtest. |
-| 8 F3 | Same test: journal lookup and compacted journal subtests. |
-| 8 F4 | Missing through real send path; see dispatch bypass above. |
-| 8 F5 | Same test verifies good fact behind retired fact in one pass and cursor advancement; reconcile and new-hub assertions missing. |
+| # | Existing file | Test |
+|---|---|---|
+| 1 | `viewer/test/app-native-pilot.test.js` | `native usage failure records the account reset once for the current launch and turn` exercises machine completion output through `Hub.event` for lead, worker, reviewer and verifier, an older launch, an older turn, delayed delivery and replay. |
+| 2 | `viewer/test/app-native-pilot.test.js` | `no native room keeps the watchdog silent and delivers the continuation and queued messages once after reset` checks the watchdog, cards, notices, actual machine submits and two Hub reopenings. |
+| 3 and C7 placement | `viewer/test/app-native-pilot.test.js` | `a lead reports a native limit once when another pinned account has room, including later availability` covers the first pass, room appearing later and the account chosen by restart placement. |
+| 4 | `viewer/test/app-native-pilot.test.js` | `native helper limit uses the immediate stop ladder and keeps checkout and private messages` checks one limit notice, immediate confirmed stop, authenticated custody, and refusal without roster activity. |
+| 5 and C3 | `viewer/test/app-agy-balancer.test.js` | `native third-party limit fences its pool through an inventory failure and attributes after retry` drives real intake, pending attribution, other-pool placement and successful retry. |
+| 6 | `viewer/test/app-balancer.test.js`, `viewer/test/app-agy-balancer.test.js` | `replacement placement previews the same account as a real start without saving or reserving` covers a pinned lead, verifier avoidance, comparison sub-lead and paused account. The C3 test also compares a quota-pool preview with its real start. |
+| 7 | `viewer/test/app-native-pilot.test.js` | `native limit waits for a verifier avoidance constraint or an unanswerable placement` checks both refusal cases through intake and pass. The later-room subtest of test 3 omits `_placement` and exercises the saved binding. |
+| 8 | `viewer/test/app-balancer.test.js`, `viewer/test/problem-report.test.js`, `viewer/test/app-handoff.test.js` | The placement parity test checks `publicSession` and shared serialization. `1: thread details allowlist excludes private fields` checks the problem report. `handoff excludes saved stall state and placement requests` checks the export. |
+
+## Integration finding
+
+The picker found one stale expectation in `viewer/test/app-restart-routing.test.js:438`, outside this task's ownership. The `limit` row creates a helper without a native launch, injects only `native_limit: true` and expects a separate direct turn-failed message. Spec 3.7 replaces that behavior with a silent hold or a ladder report after placement. The isolated rerun reproduced the failure. The lead has the location and the proposed removal of the stale row. The real-machine-format tests cover both limit outcomes and preserve the independent plain, authentication and context behavior.
+
+The earlier test for an old lead hold remains. The lead-only fixture for current usage failure now uses real completion output, an injected clock and helper cases. The handoff and problem-report privacy checks retain their previous assertions. No existing behavior assertion was removed in this task.
 
 ## Choices
 
-- `project-follow-delivery.js`: when a prepared entry contains multiple facts, drop it only if every fact is rejected; retain it if any cannot be judged or might be reportable.
-- `project-follow-delivery.js`: treat any prepared receipt state other than reserved, no-effect or unsent as potentially sent, in addition to explicit pasted and uncertain evidence.
-- `sessions.js`: for split quotas on a non-Gemini pool, avoid using the Gemini account reading as that pool's reset and use the one-hour fallback.
+- `sessions.js` preserves the observed machine event time separately from the hub decision clock. Legacy undated holds keep the established historical one-hour fallback from their saved observation.
+- `sessions.js` runs settlement before the room query, then rechecks the deadline after placement I/O. One lead report remains open for the ladder. If a helper still lacks evidence, later passes can ask the same stop owner again without repeating the first limit notice.
+- `sessions.js` retains verification round and slot coordinates plus the existing placement options affecting purpose, post-verification and model availability. The original text and other start payload fields are excluded. An old session stays within its saved provider. A legacy settings file awaiting migration, a mismatched comparison binding or a failed placement query leaves the hold in place.
+- `sessions.js` evaluates a comparison sub-lead replacement on a copied thread with the original marked stopped, so the normal comparison replacement preference applies.
+- `usage.js` isolates the preview's usage snapshot to its async call. The existing quota migration can interpret legacy readings without changing the saved file or scheduling a refresh.
+- `app-native-pilot.test.js` waits for the persisted acceptance receipt between fixture completions because the real event route schedules delivery asynchronously. The private recovery notice after a confirmed stop is distinct from the one limit report and keeps its existing custody function.
 
 ## Documentation for T5
 
-- `viewer/app/API.md:37` says a failed turn is never replayed automatically; native usage failure now queues `Continue.` at reset.
-- `docs/guide/agents-and-models.md:41` describes live switching at a usage limit without distinguishing native agents, which do not live-switch in this path.
-- `viewer/AGENTS.md` describes the thread-work limited index without mentioning old native holds; it needs the new index behavior.
+- `docs/guide/agents-and-models.md:41` describes live account switching without qualifying the terminal path. Add the native wait, restart card and helper outcome.
+- `viewer/app/API.md:37` should mention automatic reset settlement and the single `Continue.` while retaining the distinction between continuation and replay. `viewer/app/API.md:242` should distinguish confirmed native limits from generic turn failure and document the tracked-turn requirement.
+- `protocol/app/sub-lead.md:207` and `protocol/app/lead.md:1714` describe the five-minute wait. A native usage failure with eligible room attempts stop immediately and still requires activity evidence.
+- `viewer/AGENTS.md` should describe the native limit candidates in the `queue_retry` index and the read-only placement preview on quota data. Remap shifted source references in the guide and router at T5.
 
 ## Validation
 
-Each command wrote a log in the session scratch directory. The picker selected a large dependency set; the additional run below covers the selected suites in this task's limit, follow, index and switch area. No full run was performed.
-
 ### Part 1 focused
 
-`node --test --test-name-pattern='native usage failure records' viewer/test/app-native-pilot.test.js`
+`node --test --test-name-pattern='native usage failure records|limit pass finds' viewer/test/app-native-pilot.test.js`
 
 ```text
 exit 0
 TAP version 13
 # Subtest: native usage failure records the account reset once for the current launch and turn
+    # Subtest: lead/claude
+    ok 1 - lead/claude
+      ---
+      duration_ms: 113.372443
+      type: 'test'
+      ...
+    # Subtest: lead/codex
+    ok 2 - lead/codex
+      ---
+      duration_ms: 40.773882
+      type: 'test'
+      ...
+    # Subtest: worker/codex
+    ok 3 - worker/codex
+      ---
+      duration_ms: 40.072059
+      type: 'test'
+      ...
+    # Subtest: reviewer/claude
+    ok 4 - reviewer/claude
+      ---
+      duration_ms: 28.935483
+      type: 'test'
+      ...
+    # Subtest: verifier/codex
+    ok 5 - verifier/codex
+      ---
+      duration_ms: 25.684946
+      type: 'test'
+      ...
+    1..5
 ok 1 - native usage failure records the account reset once for the current launch and turn
   ---
-  duration_ms: 110.371093
+  duration_ms: 332.109036
   type: 'test'
   ...
-1..1
-# tests 1
+# Subtest: limit pass finds an old native hold and resumes it once across hub restart
+ok 2 - limit pass finds an old native hold and resumes it once across hub restart
+  ---
+  duration_ms: 42.52674
+  type: 'test'
+  ...
+1..2
+# tests 7
 # suites 0
-# pass 1
+# pass 7
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 226.899127
+# duration_ms 585.998945
 ```
 
-### Part 3 focused
+### Part 2 focused
 
-`node --test --test-name-pattern='limit pass finds an old' viewer/test/app-native-pilot.test.js`
+`node --test --test-name-pattern='native room|pinned account|native helper limit|native limit waits|native third-party limit|replacement placement previews' viewer/test/app-native-pilot.test.js viewer/test/app-agy-balancer.test.js viewer/test/app-balancer.test.js`
 
 ```text
 exit 0
-TAP version 13
-# Subtest: limit pass finds an old native hold and resumes it once across hub restart
-ok 1 - limit pass finds an old native hold and resumes it once across hub restart
+# Subtest: no native room keeps the watchdog silent and delivers the continuation and queued messages once after reset
+ok 3 - no native room keeps the watchdog silent and delivers the continuation and queued messages once after reset
   ---
-  duration_ms: 79.60157
+  duration_ms: 215.820518
   type: 'test'
   ...
-1..1
-# tests 1
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-lead","reason":"limit","step":0,"outcome":"reported"}
+# Subtest: a lead reports a native limit once when another pinned account has room, including later availability
+    # Subtest: first pass
+    ok 1 - first pass
+      ---
+      duration_ms: 97.544602
+      type: 'test'
+      ...
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-lead","reason":"limit","step":0,"outcome":"reported"}
+    # Subtest: later pass
+    ok 2 - later pass
+      ---
+      duration_ms: 24.839176
+      type: 'test'
+      ...
+    1..2
+ok 4 - a lead reports a native limit once when another pinned account has room, including later availability
+  ---
+  duration_ms: 123.184443
+  type: 'test'
+  ...
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":0,"outcome":"reported"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":1,"outcome":"told"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":1,"outcome":"cleared","cause":"ended"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":2,"outcome":"stopped"}
+# Subtest: native helper limit uses the immediate stop ladder and keeps checkout and private messages
+    # Subtest: activity evidence
+    ok 1 - activity evidence
+      ---
+      duration_ms: 59.601547
+      type: 'test'
+      ...
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":0,"outcome":"reported"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":1,"outcome":"told"}
+    # Subtest: unobservable
+    ok 2 - unobservable
+      ---
+      duration_ms: 17.620534
+      type: 'test'
+      ...
+    1..2
+ok 5 - native helper limit uses the immediate stop ladder and keeps checkout and private messages
+  ---
+  duration_ms: 77.738491
+  type: 'test'
+  ...
+# Subtest: native limit waits for a verifier avoidance constraint or an unanswerable placement
+    # Subtest: avoided provider
+    ok 1 - avoided provider
+      ---
+      duration_ms: 14.777125
+      type: 'test'
+      ...
+    # Subtest: unanswerable tier
+    ok 2 - unanswerable tier
+      ---
+      duration_ms: 12.177233
+      type: 'test'
+      ...
+    1..2
+ok 6 - native limit waits for a verifier avoidance constraint or an unanswerable placement
+  ---
+  duration_ms: 27.564729
+  type: 'test'
+  ...
+1..6
+# tests 16
 # suites 0
-# pass 1
+# pass 16
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 185.839579
+# duration_ms 562.421074
 ```
 
-### Part 4 focused, first attempt
+### Required combined suite
 
-`node --test --test-name-pattern='delivery drops retired saved facts' viewer/test/app-project-follow-delivery.test.js`
-
-```text
-exit 1
-TAP version 13
-# Subtest: delivery drops retired saved facts and sends the next eligible update
-    # Subtest: usage limit without card
-    ok 1 - usage limit without card
-      ---
-      duration_ms: 104.026079
-      type: 'test'
-      ...
-    # Subtest: failed start without card
-    ok 2 - failed start without card
-      ---
-      duration_ms: 23.168352
-      type: 'test'
-      ...
-    # Subtest: retired source card
-    ok 3 - retired source card
-      ---
-      duration_ms: 21.196862
-      type: 'test'
-      ...
-    # Subtest: journal lookup
-    not ok 4 - journal lookup
-      ---
-      duration_ms: 18.768659
-      type: 'test'
-      location: '<worktree>/viewer/test/app-project-follow-delivery.test.js:125:37'
-      failureType: 'testCodeFailure'
-      error: |-
-        The input did not match the regular expression /good update/. Input:
-        
-        '[wc:follow-update 6ec839b0-48a4-4977-954d-361997a0b72f]\n' +
-          '[wc:from app]\n' +
-          'Followed thread updates (informational only; no state-changing actions or cards):\n' +
-          '- [src-1] Earlier event — retired update (no longer needs attention)'
-        
-      code: 'ERR_ASSERTION'
-      name: 'AssertionError'
-      expected:
-      actual: |-
-        [wc:follow-update 6ec839b0-48a4-4977-954d-361997a0b72f]
-        [wc:from app]
-        Followed thread updates (informational only; no state-changing actions or cards):
-        - [src-1] Earlier event — retired update (no longer needs attention)
-      operator: 'match'
-      stack: |-
-        TestContext.<anonymous> (<worktree>/viewer/test/app-project-follow-delivery.test.js:160:12)
-        async Test.run (node:internal/test_runner/test:1054:7)
-        async TestContext.<anonymous> (<worktree>/viewer/test/app-project-follow-delivery.test.js:125:29)
-        async Test.run (node:internal/test_runner/test:1054:7)
-        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-      ...
-    # Subtest: compacted journal
-    ok 5 - compacted journal
-      ---
-      duration_ms: 22.241084
-      type: 'test'
-      ...
-    1..5
-not ok 1 - delivery drops retired saved facts and sends the next eligible update
-  ---
-  duration_ms: 190.734373
-  type: 'test'
-  location: '<worktree>/viewer/test/app-project-follow-delivery.test.js:117:1'
-  failureType: 'subtestsFailed'
-  error: '1 subtest failed'
-  code: 'ERR_TEST_FAILURE'
-  ...
-1..1
-# tests 6
-# suites 0
-# pass 4
-# fail 2
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 300.589686
-```
-
-Failure detail (grep -n -A30):
-
-```text
-    not ok 4 - journal lookup
-      ---
-      duration_ms: 18.768659
-      type: 'test'
-      location: '<worktree>/viewer/test/app-project-follow-delivery.test.js:125:37'
-      failureType: 'testCodeFailure'
-      error: |-
-        The input did not match the regular expression /good update/. Input:
-        
-        '[wc:follow-update 6ec839b0-48a4-4977-954d-361997a0b72f]\n' +
-          '[wc:from app]\n' +
-          'Followed thread updates (informational only; no state-changing actions or cards):\n' +
-          '- [src-1] Earlier event — retired update (no longer needs attention)'
-        
-      code: 'ERR_ASSERTION'
-      name: 'AssertionError'
-      expected:
-      actual: |-
-        [wc:follow-update 6ec839b0-48a4-4977-954d-361997a0b72f]
-        [wc:from app]
-        Followed thread updates (informational only; no state-changing actions or cards):
-        - [src-1] Earlier event — retired update (no longer needs attention)
-      operator: 'match'
-      stack: |-
-        TestContext.<anonymous> (<worktree>/viewer/test/app-project-follow-delivery.test.js:160:12)
-        async Test.run (node:internal/test_runner/test:1054:7)
-        async TestContext.<anonymous> (<worktree>/viewer/test/app-project-follow-delivery.test.js:125:29)
-        async Test.run (node:internal/test_runner/test:1054:7)
-        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-      ...
-      name: 'AssertionError'
-      expected:
-      actual: |-
-        [wc:follow-update 6ec839b0-48a4-4977-954d-361997a0b72f]
-        [wc:from app]
-        Followed thread updates (informational only; no state-changing actions or cards):
-        - [src-1] Earlier event — retired update (no longer needs attention)
-      operator: 'match'
-      stack: |-
-        TestContext.<anonymous> (<worktree>/viewer/test/app-project-follow-delivery.test.js:160:12)
-        async Test.run (node:internal/test_runner/test:1054:7)
-        async TestContext.<anonymous> (<worktree>/viewer/test/app-project-follow-delivery.test.js:125:29)
-        async Test.run (node:internal/test_runner/test:1054:7)
-        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-      ...
-    # Subtest: compacted journal
-    ok 5 - compacted journal
-      ---
-      duration_ms: 22.241084
-      type: 'test'
-      ...
-    1..5
-not ok 1 - delivery drops retired saved facts and sends the next eligible update
-  ---
-  duration_ms: 190.734373
-  type: 'test'
-  location: '<worktree>/viewer/test/app-project-follow-delivery.test.js:117:1'
-  failureType: 'subtestsFailed'
-  error: '1 subtest failed'
-  code: 'ERR_TEST_FAILURE'
-not ok 1 - delivery drops retired saved facts and sends the next eligible update
-  ---
-  duration_ms: 190.734373
-  type: 'test'
-  location: '<worktree>/viewer/test/app-project-follow-delivery.test.js:117:1'
-  failureType: 'subtestsFailed'
-  error: '1 subtest failed'
-  code: 'ERR_TEST_FAILURE'
-  ...
-1..1
-# tests 6
-# suites 0
-# pass 4
-# fail 2
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 300.589686
-  code: 'ERR_TEST_FAILURE'
-  ...
-1..1
-# tests 6
-# suites 0
-# pass 4
-# fail 2
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 300.589686
-```
-
-### Part 4 focused, after authorizing the fixture journal write
-
-`node --test --test-name-pattern='delivery drops retired saved facts' viewer/test/app-project-follow-delivery.test.js`
+`cd viewer && node --test test/app-native-pilot.test.js test/app-balancer.test.js test/app-agy-balancer.test.js test/app-hub-delivery.test.js test/app-quiet.test.js test/app-handoff.test.js test/problem-report.test.js`
 
 ```text
 exit 0
-TAP version 13
-# Subtest: delivery drops retired saved facts and sends the next eligible update
-    # Subtest: usage limit without card
-    ok 1 - usage limit without card
-      ---
-      duration_ms: 111.253023
-      type: 'test'
-      ...
-    # Subtest: failed start without card
-    ok 2 - failed start without card
-      ---
-      duration_ms: 21.491267
-      type: 'test'
-      ...
-    # Subtest: retired source card
-    ok 3 - retired source card
-      ---
-      duration_ms: 20.984516
-      type: 'test'
-      ...
-    # Subtest: journal lookup
-    ok 4 - journal lookup
-      ---
-      duration_ms: 16.338971
-      type: 'test'
-      ...
-    # Subtest: compacted journal
-    ok 5 - compacted journal
-      ---
-      duration_ms: 16.504918
-      type: 'test'
-      ...
-    1..5
-ok 1 - delivery drops retired saved facts and sends the next eligible update
   ---
-  duration_ms: 187.773907
+  duration_ms: 38.409291
   type: 'test'
   ...
-1..1
-# tests 6
+# Subtest: 11 and 19: chat filters before cutting, reports incomplete and refuses an absent machine
+ok 341 - 11 and 19: chat filters before cutting, reports incomplete and refuses an absent machine
+  ---
+  duration_ms: 8.567197
+  type: 'test'
+  ...
+# Subtest: 12: size cut removes oldest whole lines and combines minimum counts
+ok 342 - 12: size cut removes oldest whole lines and combines minimum counts
+  ---
+  duration_ms: 1107.872947
+  type: 'test'
+  ...
+# machine service listening on 127.0.0.1:40093
+# Subtest: 15, 21, 22 and 23: real machine and server filter stored keys and rotating tokens
+ok 343 - 15, 21, 22 and 23: real machine and server filter stored keys and rotating tokens
+  ---
+  duration_ms: 1046.558315
+  type: 'test'
+  ...
+# Subtest: R3.10 note combines saved ranges with full secret values
+ok 344 - R3.10 note combines saved ranges with full secret values
+  ---
+  duration_ms: 7.952008
+  type: 'test'
+  ...
+# Subtest: R3.11 base shifts saved ranges across non-ASCII log lines
+ok 345 - R3.11 base shifts saved ranges across non-ASCII log lines
+  ---
+  duration_ms: 10.212639
+  type: 'test'
+  ...
+# Subtest: chat leaves code blocks out before the machines, the filter and the cut; a note keeps them
+ok 346 - chat leaves code blocks out before the machines, the filter and the cut; a note keeps them
+  ---
+  duration_ms: 5.085925
+  type: 'test'
+  ...
+# Subtest: R3.12 chat combines saved ranges with full secret values
+ok 347 - R3.12 chat combines saved ranges with full secret values
+  ---
+  duration_ms: 6.777968
+  type: 'test'
+  ...
+# Subtest: R4.5 base filters the printed command of a failing execFile
+ok 348 - R4.5 base filters the printed command of a failing execFile
+  ---
+  duration_ms: 37.782821
+  type: 'test'
+  ...
+# Subtest: R4.6 base, note and chat filter printed breaks and quoted headers
+ok 349 - R4.6 base, note and chat filter printed breaks and quoted headers
+  ---
+  duration_ms: 15.977707
+  type: 'test'
+  ...
+# Subtest: R5.5 base, note and chat filter IPv6 errors, written punctuation and shell defaults
+ok 350 - R5.5 base, note and chat filter IPv6 errors, written punctuation and shell defaults
+  ---
+  duration_ms: 15.158577
+  type: 'test'
+  ...
+# Subtest: stall history prints named safe fields and rejects forged values
+ok 351 - stall history prints named safe fields and rejects forged values
+  ---
+  duration_ms: 2.61469
+  type: 'test'
+  ...
+1..351
+# tests 386
 # suites 0
-# pass 6
+# pass 386
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 293.678007
+# duration_ms 38345.714105
 ```
 
-### Required combined suite, first attempt
+### Test picker
 
-`cd viewer && node --test test/app-native-pilot.test.js test/app-balancer.test.js test/app-agy-balancer.test.js test/app-project-follow-delivery.test.js test/app-project-follow-recovery.test.js test/app-hub-delivery.test.js test/app-quiet.test.js`
-
-```text
-exit 1
-ok 242 - ordinary accepted delivery clears the helper stall
-  ---
-  duration_ms: 51.632525
-  type: 'test'
-  ...
-# stall {"thread":"bb233f841da4","at":"2026-12-26T11:13:32.162Z","session":"wc-bb233f841da4-worker","reason":"queue","step":0,"outcome":"reported"}
-# stall {"thread":"bb233f841da4","at":"2026-12-26T11:13:32.162Z","session":"wc-bb233f841da4-worker","reason":"queue","step":1,"outcome":"told"}
-# Subtest: a report after an accepted result opens a clean new stall
-ok 243 - a report after an accepted result opens a clean new stall
-  ---
-  duration_ms: 44.942851
-  type: 'test'
-  ...
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"cleared","cause":"result"}
-# stall {"thread":"stall","at":"1970-01-01T00:21:00.000Z","session":"wc-stall-worker","reason":"queue","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:21:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"1970-01-01T00:26:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"cleared","cause":"ended"}
-# stall {"thread":"stall","at":"1970-01-01T00:26:00.000Z","session":"wc-stall-worker","reason":"queue","step":2,"outcome":"stopped"}
-# Subtest: accepted result is followed by a new watchdog stall and a fresh five-minute stop window
-ok 244 - accepted result is followed by a new watchdog stall and a fresh five-minute stop window
-  ---
-  duration_ms: 30.658881
-  type: 'test'
-  ...
-# stall {"thread":"stall","at":"1970-01-01T00:50:00.000Z","session":"wc-stall-worker","reason":"progress","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:50:00.000Z","session":"wc-stall-worker","reason":"progress","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"1970-01-01T00:51:00.000Z","session":"wc-stall-worker","reason":"progress","step":1,"outcome":"cleared","cause":"progress"}
-# Subtest: an open turn with an empty queue reports at thirty minutes and clears on progress
-ok 245 - an open turn with an empty queue reports at thirty minutes and clears on progress
-  ---
-  duration_ms: 12.847467
-  type: 'test'
-  ...
-# Subtest: unknown progress and legitimate waits do not report a hung turn
-ok 246 - unknown progress and legitimate waits do not report a hung turn
-  ---
-  duration_ms: 55.782712
-  type: 'test'
-  ...
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"progress","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"progress","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"2026-12-26T11:13:32.272Z","session":"wc-stall-worker","reason":"progress","step":1,"outcome":"cleared","cause":"progress"}
-# Subtest: the roster sweep clears a progress stall only for the matching launch
-ok 247 - the roster sweep clears a progress stall only for the matching launch
-  ---
-  duration_ms: 11.654351
-  type: 'test'
-  ...
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"cleared","cause":"ended"}
-# Subtest: confirmed helper exit in the roster sweep clears its stall
-ok 248 - confirmed helper exit in the roster sweep clears its stall
-  ---
-  duration_ms: 10.785084
-  type: 'test'
-  ...
-# Subtest: a reviewer report through the machine event clears the reporter stall
-ok 249 - a reviewer report through the machine event clears the reporter stall
-  ---
-  duration_ms: 50.1641
-  type: 'test'
-  ...
-# Subtest: a stale reviewer report does not clear the current launch stall
-ok 250 - a stale reviewer report does not clear the current launch stall
-  ---
-  duration_ms: 54.893035
-  type: 'test'
-  ...
-1..250
-# tests 278
-# suites 0
-# pass 276
-# fail 2
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 29185.506792
-```
-
-Failure detail (grep -n -A30):
-
-```text
-not ok 121 - scratch thread creates a native lead with legacy children
-  ---
-  duration_ms: 13418.940852
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: "Cannot read properties of undefined (reading 'native_project')"
-  code: 'ERR_TEST_FAILURE'
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-# machine service listening on 127.0.0.1:37631
-# machine service listening on 127.0.0.1:37631
-# Subtest: scratch thread creates a native lead with native children
-not ok 122 - scratch thread creates a native lead with native children
-  ---
-  duration_ms: 15357.449547
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: "Cannot read properties of undefined (reading 'native_project')"
-  code: 'ERR_TEST_FAILURE'
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-  code: 'ERR_TEST_FAILURE'
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-# machine service listening on 127.0.0.1:37631
-# machine service listening on 127.0.0.1:37631
-# Subtest: scratch thread creates a native lead with native children
-not ok 122 - scratch thread creates a native lead with native children
-  ---
-  duration_ms: 15357.449547
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: "Cannot read properties of undefined (reading 'native_project')"
-  code: 'ERR_TEST_FAILURE'
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 123 - native resumption carries the saved legacy plan rather than an agent-supplied slug
-  ---
-  duration_ms: 23.001432
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-# machine service listening on 127.0.0.1:37631
-# machine service listening on 127.0.0.1:37631
-# Subtest: scratch thread creates a native lead with native children
-not ok 122 - scratch thread creates a native lead with native children
-  ---
-  duration_ms: 15357.449547
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: "Cannot read properties of undefined (reading 'native_project')"
-  code: 'ERR_TEST_FAILURE'
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 123 - native resumption carries the saved legacy plan rather than an agent-supplied slug
-  ---
-  duration_ms: 23.001432
-  type: 'test'
-not ok 122 - scratch thread creates a native lead with native children
-  ---
-  duration_ms: 15357.449547
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: "Cannot read properties of undefined (reading 'native_project')"
-  code: 'ERR_TEST_FAILURE'
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 123 - native resumption carries the saved legacy plan rather than an agent-supplied slug
-  ---
-  duration_ms: 23.001432
-  type: 'test'
-  ...
-# Subtest: native usage failure records the account reset once for the current launch and turn
-ok 124 - native usage failure records the account reset once for the current launch and turn
-  ---
-  duration_ms: 70.605054
-  type: 'test'
-  ...
-# Subtest: limit pass finds an old native hold and resumes it once across hub restart
-ok 125 - limit pass finds an old native hold and resumes it once across hub restart
-  ---
-  code: 'ERR_TEST_FAILURE'
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 123 - native resumption carries the saved legacy plan rather than an agent-supplied slug
-  ---
-  duration_ms: 23.001432
-  type: 'test'
-  ...
-# Subtest: native usage failure records the account reset once for the current launch and turn
-ok 124 - native usage failure records the account reset once for the current launch and turn
-  ---
-  duration_ms: 70.605054
-  type: 'test'
-  ...
-# Subtest: limit pass finds an old native hold and resumes it once across hub restart
-ok 125 - limit pass finds an old native hold and resumes it once across hub restart
-  ---
-  duration_ms: 22.227899
-  type: 'test'
-  ...
-# stall {"thread":"t5","at":"2026-12-26T11:13:46.960Z","session":"wc-t5-ver","reason":"turn_failed","step":0,"outcome":"reported"}
-# stall {"thread":"t5","at":"2026-12-26T11:13:46.961Z","session":"wc-t5-ver","reason":"turn_failed","step":1,"outcome":"told"}
-# stall {"thread":"t7","at":"2026-12-26T11:13:46.997Z","session":"wc-t7-ver","reason":"turn_failed","step":0,"outcome":"reported"}
-# stall {"thread":"t7","at":"2026-12-26T11:13:46.997Z","session":"wc-t7-ver","reason":"turn_failed","step":1,"outcome":"told"}
-  name: 'TypeError'
-  stack: |-
-    TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:557:56)
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 123 - native resumption carries the saved legacy plan rather than an agent-supplied slug
-  ---
-  duration_ms: 23.001432
-  type: 'test'
-  ...
-# Subtest: native usage failure records the account reset once for the current launch and turn
-ok 124 - native usage failure records the account reset once for the current launch and turn
-  ---
-  duration_ms: 70.605054
-  type: 'test'
-  ...
-# Subtest: limit pass finds an old native hold and resumes it once across hub restart
-ok 125 - limit pass finds an old native hold and resumes it once across hub restart
-  ---
-  duration_ms: 22.227899
-  type: 'test'
-  ...
-# stall {"thread":"t5","at":"2026-12-26T11:13:46.960Z","session":"wc-t5-ver","reason":"turn_failed","step":0,"outcome":"reported"}
-# stall {"thread":"t5","at":"2026-12-26T11:13:46.961Z","session":"wc-t5-ver","reason":"turn_failed","step":1,"outcome":"told"}
-# stall {"thread":"t7","at":"2026-12-26T11:13:46.997Z","session":"wc-t7-ver","reason":"turn_failed","step":0,"outcome":"reported"}
-# stall {"thread":"t7","at":"2026-12-26T11:13:46.997Z","session":"wc-t7-ver","reason":"turn_failed","step":1,"outcome":"told"}
-# Subtest: native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions
-```
-
-### Required combined suite, fixture moved after peer checks (reverted)
-
-`cd viewer && node --test test/app-native-pilot.test.js test/app-balancer.test.js test/app-agy-balancer.test.js test/app-project-follow-delivery.test.js test/app-project-follow-recovery.test.js test/app-hub-delivery.test.js test/app-quiet.test.js`
-
-```text
-exit 1
-ok 242 - ordinary accepted delivery clears the helper stall
-  ---
-  duration_ms: 57.615033
-  type: 'test'
-  ...
-# stall {"thread":"e2a58e596cb2","at":"2026-12-26T11:14:51.022Z","session":"wc-e2a58e596cb2-worker","reason":"queue","step":0,"outcome":"reported"}
-# stall {"thread":"e2a58e596cb2","at":"2026-12-26T11:14:51.022Z","session":"wc-e2a58e596cb2-worker","reason":"queue","step":1,"outcome":"told"}
-# Subtest: a report after an accepted result opens a clean new stall
-ok 243 - a report after an accepted result opens a clean new stall
-  ---
-  duration_ms: 43.832714
-  type: 'test'
-  ...
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"cleared","cause":"result"}
-# stall {"thread":"stall","at":"1970-01-01T00:21:00.000Z","session":"wc-stall-worker","reason":"queue","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:21:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"1970-01-01T00:26:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"cleared","cause":"ended"}
-# stall {"thread":"stall","at":"1970-01-01T00:26:00.000Z","session":"wc-stall-worker","reason":"queue","step":2,"outcome":"stopped"}
-# Subtest: accepted result is followed by a new watchdog stall and a fresh five-minute stop window
-ok 244 - accepted result is followed by a new watchdog stall and a fresh five-minute stop window
-  ---
-  duration_ms: 24.278009
-  type: 'test'
-  ...
-# stall {"thread":"stall","at":"1970-01-01T00:50:00.000Z","session":"wc-stall-worker","reason":"progress","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:50:00.000Z","session":"wc-stall-worker","reason":"progress","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"1970-01-01T00:51:00.000Z","session":"wc-stall-worker","reason":"progress","step":1,"outcome":"cleared","cause":"progress"}
-# Subtest: an open turn with an empty queue reports at thirty minutes and clears on progress
-ok 245 - an open turn with an empty queue reports at thirty minutes and clears on progress
-  ---
-  duration_ms: 13.373235
-  type: 'test'
-  ...
-# Subtest: unknown progress and legitimate waits do not report a hung turn
-ok 246 - unknown progress and legitimate waits do not report a hung turn
-  ---
-  duration_ms: 55.31282
-  type: 'test'
-  ...
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"progress","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"progress","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"2026-12-26T11:14:51.129Z","session":"wc-stall-worker","reason":"progress","step":1,"outcome":"cleared","cause":"progress"}
-# Subtest: the roster sweep clears a progress stall only for the matching launch
-ok 247 - the roster sweep clears a progress stall only for the matching launch
-  ---
-  duration_ms: 15.422614
-  type: 'test'
-  ...
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":0,"outcome":"reported"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"told"}
-# stall {"thread":"stall","at":"1970-01-01T00:20:00.000Z","session":"wc-stall-worker","reason":"queue","step":1,"outcome":"cleared","cause":"ended"}
-# Subtest: confirmed helper exit in the roster sweep clears its stall
-ok 248 - confirmed helper exit in the roster sweep clears its stall
-  ---
-  duration_ms: 12.918624
-  type: 'test'
-  ...
-# Subtest: a reviewer report through the machine event clears the reporter stall
-ok 249 - a reviewer report through the machine event clears the reporter stall
-  ---
-  duration_ms: 59.606541
-  type: 'test'
-  ...
-# Subtest: a stale reviewer report does not clear the current launch stall
-ok 250 - a stale reviewer report does not clear the current launch stall
-  ---
-  duration_ms: 55.816166
-  type: 'test'
-  ...
-1..250
-# tests 278
-# suites 0
-# pass 276
-# fail 2
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 60838.048861
-```
-
-Failure detail (grep -n -A30):
-
-```text
-not ok 121 - scratch thread creates a native lead with legacy children
-  ---
-  duration_ms: 26684.084209
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: 'usage hold'
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  operator: 'fail'
-  stack: |-
-    until (<worktree>/viewer/test/app-native-pilot.test.js:18:10)
-    async TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:619:16)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-# machine service listening on 127.0.0.1:33499
-# machine service listening on 127.0.0.1:33499
-# Subtest: scratch thread creates a native lead with native children
-not ok 122 - scratch thread creates a native lead with native children
-  ---
-  duration_ms: 33563.958925
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: 'usage hold'
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  operator: 'fail'
-  stack: |-
-  name: 'AssertionError'
-  operator: 'fail'
-  stack: |-
-    until (<worktree>/viewer/test/app-native-pilot.test.js:18:10)
-    async TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:619:16)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-# machine service listening on 127.0.0.1:33499
-# machine service listening on 127.0.0.1:33499
-# Subtest: scratch thread creates a native lead with native children
-not ok 122 - scratch thread creates a native lead with native children
-  ---
-  duration_ms: 33563.958925
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: 'usage hold'
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  operator: 'fail'
-  stack: |-
-    until (<worktree>/viewer/test/app-native-pilot.test.js:18:10)
-    async TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:619:16)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 123 - native resumption carries the saved legacy plan rather than an agent-supplied slug
-  ---
-not ok 122 - scratch thread creates a native lead with native children
-  ---
-  duration_ms: 33563.958925
-  type: 'test'
-  location: '<worktree>/viewer/test/app-native-pilot.test.js:21:39'
-  failureType: 'testCodeFailure'
-  error: 'usage hold'
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  operator: 'fail'
-  stack: |-
-    until (<worktree>/viewer/test/app-native-pilot.test.js:18:10)
-    async TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:619:16)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 123 - native resumption carries the saved legacy plan rather than an agent-supplied slug
-  ---
-  duration_ms: 45.291599
-  type: 'test'
-  ...
-# Subtest: native usage failure records the account reset once for the current launch and turn
-ok 124 - native usage failure records the account reset once for the current launch and turn
-  ---
-  duration_ms: 117.096157
-  type: 'test'
-  ...
-# Subtest: limit pass finds an old native hold and resumes it once across hub restart
-ok 125 - limit pass finds an old native hold and resumes it once across hub restart
-  name: 'AssertionError'
-  operator: 'fail'
-  stack: |-
-    until (<worktree>/viewer/test/app-native-pilot.test.js:18:10)
-    async TestContext.<anonymous> (<worktree>/viewer/test/app-native-pilot.test.js:619:16)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 123 - native resumption carries the saved legacy plan rather than an agent-supplied slug
-  ---
-  duration_ms: 45.291599
-  type: 'test'
-  ...
-# Subtest: native usage failure records the account reset once for the current launch and turn
-ok 124 - native usage failure records the account reset once for the current launch and turn
-  ---
-  duration_ms: 117.096157
-  type: 'test'
-  ...
-# Subtest: limit pass finds an old native hold and resumes it once across hub restart
-ok 125 - limit pass finds an old native hold and resumes it once across hub restart
-  ---
-  duration_ms: 36.068101
-  type: 'test'
-  ...
-# stall {"thread":"t5","at":"2026-12-26T11:15:35.558Z","session":"wc-t5-ver","reason":"turn_failed","step":0,"outcome":"reported"}
-# stall {"thread":"t5","at":"2026-12-26T11:15:35.558Z","session":"wc-t5-ver","reason":"turn_failed","step":1,"outcome":"told"}
-# stall {"thread":"t7","at":"2026-12-26T11:15:35.625Z","session":"wc-t7-ver","reason":"turn_failed","step":0,"outcome":"reported"}
-# stall {"thread":"t7","at":"2026-12-26T11:15:35.625Z","session":"wc-t7-ver","reason":"turn_failed","step":1,"outcome":"told"}
-```
-
-### Picker
-
-`node test-support/pick-tests.js --base 67456759d43ba8210f4aa4e4228e7b804121237e`
+`node test-support/pick-tests.js --base bf28d5d59d44addc4453f6f740e637b7a91a315c`
 
 ```text
 exit 0
-node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- viewer/test/app-activity.test.js viewer/test/app-agy-balancer.test.js viewer/test/app-agy-succession.test.js viewer/test/app-archive-confirmed-gaps.test.js viewer/test/app-asides.test.js viewer/test/app-auto-update.test.js viewer/test/app-balancer.test.js viewer/test/app-chat.test.js viewer/test/app-codex-missed-turn-end.test.js viewer/test/app-codex-stop.test.js viewer/test/app-command-card.test.js viewer/test/app-compaction.test.js viewer/test/app-comparison-fallback.test.js viewer/test/app-comparison-launch-integration.test.js viewer/test/app-comparison-launch.test.js viewer/test/app-comparison-publication-integration.test.js viewer/test/app-comparison-verifier-delivery.test.js viewer/test/app-comparison-workflow-integration.test.js viewer/test/app-comparisons.test.js viewer/test/app-durable-delivery-admission.test.js viewer/test/app-durable-lead-delivery.test.js viewer/test/app-ended.test.js viewer/test/app-follow-through-http.test.js viewer/test/app-follow-through-publication.test.js viewer/test/app-follow-through-quota.test.js viewer/test/app-follow-through-restart.test.js viewer/test/app-follow-through.test.js viewer/test/app-follow-up-recovery.test.js viewer/test/app-follow-up-reservation.test.js viewer/test/app-handoff-import.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-handoff.test.js viewer/test/app-harnesses.test.js viewer/test/app-hub-delivery.test.js viewer/test/app-hub-planning-typing.test.js viewer/test/app-hub-runtime.test.js viewer/test/app-idle-backstop.test.js viewer/test/app-internal-agents.test.js viewer/test/app-kimi-hub.test.js viewer/test/app-lead-messages.test.js viewer/test/app-lead-receipt-limits.test.js viewer/test/app-lead-succession-init.test.js viewer/test/app-lead-succession-routing.test.js viewer/test/app-lead-succession.test.js viewer/test/app-live-restart.test.js viewer/test/app-message-start-core.test.js viewer/test/app-message-start-recovery.test.js viewer/test/app-message-start.test.js viewer/test/app-mockup-access.test.js viewer/test/app-native-history.test.js viewer/test/app-native-pilot.test.js viewer/test/app-native-special.test.js viewer/test/app-openrouter-hub.test.js viewer/test/app-planning-remote-single.test.js viewer/test/app-planning-split.test.js viewer/test/app-polling-admission.test.js viewer/test/app-polling-index.test.js viewer/test/app-post-verify.test.js viewer/test/app-project-delegation-ui.test.js viewer/test/app-project-delegation.test.js viewer/test/app-project-follow-delivery.test.js viewer/test/app-project-follow-recovery.test.js viewer/test/app-project-follow.test.js viewer/test/app-project-lead-helpers.test.js viewer/test/app-project-lead-parity.test.js viewer/test/app-project-schedule-delivery.test.js viewer/test/app-project-schedule-e2e.test.js viewer/test/app-project-schedule-routes.test.js viewer/test/app-project-schedule.test.js viewer/test/app-project-tools-card.test.js viewer/test/app-project-tools.test.js viewer/test/app-queue-watchdog.test.js viewer/test/app-quiet.test.js viewer/test/app-remove-project.test.js viewer/test/app-repo-law.test.js viewer/test/app-report-retry.test.js viewer/test/app-restart-queue.test.js viewer/test/app-restart-routing.test.js viewer/test/app-round-start.test.js viewer/test/app-rounds.test.js viewer/test/app-scan-hot-paths.test.js viewer/test/app-session-history.test.js viewer/test/app-session-meta.test.js viewer/test/app-settings.test.js viewer/test/app-shared-tools-setting.test.js viewer/test/app-snapshot.test.js viewer/test/app-succession-policy.test.js viewer/test/app-switch.test.js viewer/test/app-thread-helpers.test.js viewer/test/app-thread-storage.test.js viewer/test/app-thread-work.test.js viewer/test/app-verification-options.test.js viewer/test/assistant.test.js viewer/test/branch-name.test.js viewer/test/char-hub-dispatch.test.js viewer/test/multi-repo-projects.test.js viewer/test/problem-report.test.js viewer/test/project-lead-handoffs.test.js viewer/test/project-lead.test.js viewer/test/report-default.test.js viewer/test/routes.test.js
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- viewer/test/app-activity.test.js viewer/test/app-agy-admission-aside-integration.test.js viewer/test/app-agy-admission.test.js viewer/test/app-agy-balancer.test.js viewer/test/app-agy-catalog.test.js viewer/test/app-agy-placement.test.js viewer/test/app-agy-succession.test.js viewer/test/app-archive-confirmed-gaps.test.js viewer/test/app-asides.test.js viewer/test/app-balancer.test.js viewer/test/app-chat-wire.test.js viewer/test/app-chat.test.js viewer/test/app-codex-missed-turn-end.test.js viewer/test/app-codex-stop.test.js viewer/test/app-compaction.test.js viewer/test/app-comparison-fallback.test.js viewer/test/app-comparison-launch-integration.test.js viewer/test/app-comparison-launch.test.js viewer/test/app-comparison-publication-integration.test.js viewer/test/app-comparison-rounds.test.js viewer/test/app-comparison-verifier-delivery.test.js viewer/test/app-comparison-workflow-integration.test.js viewer/test/app-comparisons.test.js viewer/test/app-durable-delivery-admission.test.js viewer/test/app-durable-lead-delivery.test.js viewer/test/app-ended.test.js viewer/test/app-follow-through-http.test.js viewer/test/app-follow-through-publication.test.js viewer/test/app-follow-through-quota.test.js viewer/test/app-follow-through-restart.test.js viewer/test/app-follow-through.test.js viewer/test/app-follow-up-recovery.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-handoff.test.js viewer/test/app-harnesses.test.js viewer/test/app-hub-delivery.test.js viewer/test/app-hub-planning-typing.test.js viewer/test/app-hub-runtime.test.js viewer/test/app-idle-backstop.test.js viewer/test/app-internal-agents.test.js viewer/test/app-kimi-hub.test.js viewer/test/app-kimi-settings.test.js viewer/test/app-lead-messages.test.js viewer/test/app-lead-receipt-limits.test.js viewer/test/app-lead-succession-init.test.js viewer/test/app-lead-succession-routing.test.js viewer/test/app-lead-succession.test.js viewer/test/app-live-restart.test.js viewer/test/app-message-start-core.test.js viewer/test/app-message-start-recovery.test.js viewer/test/app-message-start.test.js viewer/test/app-native-history.test.js viewer/test/app-native-pilot.test.js viewer/test/app-native-special.test.js viewer/test/app-openrouter-hub.test.js viewer/test/app-openrouter-usage.test.js viewer/test/app-planning-remote-multi.test.js viewer/test/app-planning-remote-single.test.js viewer/test/app-planning-split.test.js viewer/test/app-polling-index.test.js viewer/test/app-post-verify.test.js viewer/test/app-private-secret-card.test.js viewer/test/app-project-delegation.test.js viewer/test/app-project-follow-delivery.test.js viewer/test/app-project-follow-recovery.test.js viewer/test/app-project-lead-helpers.test.js viewer/test/app-project-lead-parity.test.js viewer/test/app-project-schedule-delivery.test.js viewer/test/app-project-schedule-e2e.test.js viewer/test/app-project-tools-card.test.js viewer/test/app-queue-watchdog.test.js viewer/test/app-quiet.test.js viewer/test/app-remove-project.test.js viewer/test/app-repo-law.test.js viewer/test/app-report-retry.test.js viewer/test/app-restart-queue.test.js viewer/test/app-restart-routing.test.js viewer/test/app-round-start.test.js viewer/test/app-rounds.test.js viewer/test/app-scan-hot-paths.test.js viewer/test/app-session-history.test.js viewer/test/app-settings.test.js viewer/test/app-shared-tools-setting.test.js viewer/test/app-signin-diagnosis.test.js viewer/test/app-succession-policy.test.js viewer/test/app-switch.test.js viewer/test/app-usage.test.js viewer/test/app-verification-options.test.js viewer/test/assistant.test.js viewer/test/branch-name.test.js viewer/test/char-hub-dispatch.test.js viewer/test/multi-repo-projects.test.js viewer/test/problem-report.test.js viewer/test/project-lead-handoffs.test.js viewer/test/project-lead-memory.test.js viewer/test/project-lead.test.js viewer/test/report-default.test.js
 node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser -- viewer/test/app-assistant-popup.spec.js viewer/test/app-message-start.spec.js viewer/test/app-project-lead.spec.js viewer/test/app-send-now.spec.js
 node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/lead-input.test.js machine/test/name-guard.test.js machine/test/session-compaction.test.js machine/test/switch-http.test.js
 ```
 
-### Picker-selected task-area suites
+### Picker-selected placement, quota, privacy and restart checks
 
-`node --test viewer/test/app-thread-work.test.js viewer/test/app-lead-receipt-limits.test.js viewer/test/app-follow-through-quota.test.js viewer/test/app-codex-stop.test.js viewer/test/app-project-follow.test.js viewer/test/app-switch.test.js`
+`node test-support/supervised-run.js --timeout-ms 900000 --label t3b-picker -- node --test viewer/test/app-agy-{admission-aside-integration,admission,catalog,placement,succession}.test.js viewer/test/app-{chat-wire,comparison-fallback,comparison-launch,comparison-rounds,comparison-verifier-delivery,comparison-workflow-integration,follow-through-quota,handoff-restart,lead-receipt-limits,lead-succession-init,lead-succession-routing,live-restart,native-special,openrouter-usage,polling-index,queue-watchdog,restart-routing,switch,usage}.test.js viewer/test/report-default.test.js`
 
 ```text
-exit 0
-ok 80 - destination reassessment compares against recovered original effort when configured pin is blank
+exit 1
+ok 395 - third-party observations are generation and machine scoped, with independent missing-window blockers
   ---
-  duration_ms: 56.282397
+  duration_ms: 7.896983
   type: 'test'
   ...
-# Subtest: ordinary switch rollback uses classified ordinary reset instead of later unclassified general cap
-ok 81 - ordinary switch rollback uses classified ordinary reset instead of later unclassified general cap
+# Subtest: Check Once Built \#1: a split probe begun before sign-out and sign-in cannot authorize that generation
+ok 396 - Check Once Built \#1: a split probe begun before sign-out and sign-in cannot authorize that generation
   ---
-  duration_ms: 39.986608
+  duration_ms: 5.476435
   type: 'test'
   ...
-# Subtest: legacy active cap followed by classified ordinary no-window reading uses one-hour fallback
-ok 82 - legacy active cap followed by classified ordinary no-window reading uses one-hour fallback
+# Subtest: split probes retain good siblings, failed timestamps and order independent holds
+ok 397 - split probes retain good siblings, failed timestamps and order independent holds
   ---
-  duration_ms: 34.295702
+  duration_ms: 11.996068
   type: 'test'
   ...
-# Subtest: durable ready outcome effort overrides null hub request in continuation and saved source_effort
-ok 83 - durable ready outcome effort overrides null hub request in continuation and saved source_effort
+# Subtest: legacy generic holds migrate using bound session machine, aside evidence, and measured Gemini blockers
+ok 398 - legacy generic holds migrate using bound session machine, aside evidence, and measured Gemini blockers
   ---
-  duration_ms: 39.880945
+  duration_ms: 18.955535
   type: 'test'
   ...
-# Subtest: subsequent downgrade after machine-confirmed high launch keeps high effort over copied low context
-ok 84 - subsequent downgrade after machine-confirmed high launch keeps high effort over copied low context
+# Subtest: third-party blockers have a null ETA when any exhausted window lacks a reset
+ok 399 - third-party blockers have a null ETA when any exhausted window lacks a reset
   ---
-  duration_ms: 121.551229
+  duration_ms: 4.6235
   type: 'test'
   ...
-# Subtest: quiet index seeds open stalls, live turns, ended leads, idle checks and retired cards
-ok 85 - quiet index seeds open stalls, live turns, ended leads, idle checks and retired cards
+# Subtest: one split poll publishes both pools while legacy machines leave third party inactive
+ok 400 - one split poll publishes both pools while legacy machines leave third party inactive
   ---
-  duration_ms: 12.837508
+  duration_ms: 14.461272
   type: 'test'
   ...
-# Subtest: ThreadWork indexes each scheduled work kind and respects archived boundaries
-ok 86 - ThreadWork indexes each scheduled work kind and respects archived boundaries
+# Subtest: old and unproven admissions cannot hold a new generation with a partial probe
+ok 401 - old and unproven admissions cannot hold a new generation with a partial probe
   ---
-  duration_ms: 1.442832
+  duration_ms: 3.820752
   type: 'test'
   ...
-# Subtest: ThreadWork probe guards 404 pruning against concurrent writes without retaining idle metadata
-ok 87 - ThreadWork probe guards 404 pruning against concurrent writes without retaining idle metadata
+# Subtest: third-party weekly forecast is scoped to its machine and current generation
+ok 402 - third-party weekly forecast is scoped to its machine and current generation
   ---
-  duration_ms: 0.416167
+  duration_ms: 9.009164
   type: 'test'
   ...
-# Subtest: ThreadWork startup seeding does not regress writes or deletions committed during seed
-ok 88 - ThreadWork startup seeding does not regress writes or deletions committed during seed
+# Subtest: pool helpers expose reserve eligibility, absent history retention, retry holds, and conflict withholding
+ok 403 - pool helpers expose reserve eligibility, absent history retention, retry holds, and conflict withholding
   ---
-  duration_ms: 0.48015
+  duration_ms: 12.040684
   type: 'test'
   ...
-# Subtest: ThreadWork.candidateIds seeds once lazily and avoids subsequent allThreads scans
-ok 89 - ThreadWork.candidateIds seeds once lazily and avoids subsequent allThreads scans
+# Subtest: Gemini partial split probes show omitted windows as unknown while keeping blockers, forecast, and failed-probe preservation
+ok 404 - Gemini partial split probes show omitted windows as unknown while keeping blockers, forecast, and failed-probe preservation
   ---
-  duration_ms: 0.351182
+  duration_ms: 17.195551
   type: 'test'
   ...
-# Subtest: queue retry index retains only the exact running retried generation with an empty queue
-ok 90 - queue retry index retains only the exact running retried generation with an empty queue
+# Subtest: third-party resetless retry holds publish retry_at across stale, absent, and unusable probes while rejecting old generations and clearing expired holds
+ok 405 - third-party resetless retry holds publish retry_at across stale, absent, and unusable probes while rejecting old generations and clearing expired holds
   ---
-  duration_ms: 0.481512
+  duration_ms: 19.100172
   type: 'test'
   ...
-# Subtest: each S2/S3 kind enters and leaves its bucket on apply and remove, and a throwing predicate counts the thread in
-ok 91 - each S2/S3 kind enters and leaves its bucket on apply and remove, and a throwing predicate counts the thread in
+# Subtest: a manifest without report takes hook text before reading the transcript
+ok 406 - a manifest without report takes hook text before reading the transcript
   ---
-  duration_ms: 6.984121
+  duration_ms: 29.333702
   type: 'test'
   ...
-1..91
-# tests 91
+1..406
+# tests 409
 # suites 0
-# pass 91
-# fail 0
+# pass 408
+# fail 1
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 5858.664856
+# duration_ms 14933.210225
 ```
+
+### Isolated rerun of the external test file
+
+`node --test viewer/test/app-restart-routing.test.js`
+
+```text
+exit 1
+ok 12 - a closed or missing draft is never offered to a replacement lead
+  ---
+  duration_ms: 0.127163
+  type: 'test'
+  ...
+# Subtest: a result that lands while a replacement lead is still on inherited input waits
+ok 13 - a result that lands while a replacement lead is still on inherited input waits
+  ---
+  duration_ms: 0.449191
+  type: 'test'
+  ...
+# Subtest: only the current live lead reads, closes or supersedes a draft after succession
+ok 14 - only the current live lead reads, closes or supersedes a draft after succession
+  ---
+  duration_ms: 0.578048
+  type: 'test'
+  ...
+# Subtest: new messages on a replacement lead never hold back a later result
+ok 15 - new messages on a replacement lead never hold back a later result
+  ---
+  duration_ms: 0.249648
+  type: 'test'
+  ...
+# Subtest: a gated restart still counts its predecessor messages and held context as inherited
+ok 16 - a gated restart still counts its predecessor messages and held context as inherited
+  ---
+  duration_ms: 0.363607
+  type: 'test'
+  ...
+# Subtest: input a predecessor releases late is inherited, and adoption waits for it to move
+ok 17 - input a predecessor releases late is inherited, and adoption waits for it to move
+  ---
+  duration_ms: 0.44892
+  type: 'test'
+  ...
+# Subtest: the first newer delivery ends the inheritance even when no turn end announced it
+ok 18 - the first newer delivery ends the inheritance even when no turn end announced it
+  ---
+  duration_ms: 12.475107
+  type: 'test'
+  ...
+# Subtest: pending restart guards project lead background starts and queue consolidation
+ok 19 - pending restart guards project lead background starts and queue consolidation
+  ---
+  duration_ms: 8.977374
+  type: 'test'
+  ...
+# Subtest: special live migration preserves open cards and annotates queued answers
+ok 20 - special live migration preserves open cards and annotates queued answers
+  ---
+  duration_ms: 13.117778
+  type: 'test'
+  ...
+# Subtest: pending restart skips auto-group and holds direct project lead messages
+ok 21 - pending restart skips auto-group and holds direct project lead messages
+  ---
+  duration_ms: 25.845899
+  type: 'test'
+  ...
+# Subtest: assistant holds a receipt through live replacement and retains open and answered cards
+ok 22 - assistant holds a receipt through live replacement and retains open and answered cards
+  ---
+  duration_ms: 361.431628
+  type: 'test'
+  ...
+# Subtest: project_lead holds a receipt through live replacement and retains open and answered cards
+ok 23 - project_lead holds a receipt through live replacement and retains open and answered cards
+  ---
+  duration_ms: 78.171311
+  type: 'test'
+  ...
+1..23
+# tests 23
+# suites 0
+# pass 22
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 886.685301
+```
+
+Relevant failure from each log:
+
+```text
+not ok 300 - a good turn end renews the one carry-on, and a failure a new turn cannot fix goes straight to the starter
+  ---
+  duration_ms: 108.320694
+  type: 'test'
+  location: '<worktree>/viewer/test/app-restart-routing.test.js:438:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    limit
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<worktree>/viewer/test/app-restart-routing.test.js:450:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+```
+
+```text
+not ok 9 - a good turn end renews the one carry-on, and a failure a new turn cannot fix goes straight to the starter
+  ---
+  duration_ms: 53.542725
+  type: 'test'
+  location: '<worktree>/viewer/test/app-restart-routing.test.js:438:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    limit
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<worktree>/viewer/test/app-restart-routing.test.js:450:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+```
+
+The focused fixture iterations exposed a wall-clock comparison in the terminal expiry branch, a detached queue wake that raced the next pass and a test that sent the next completion before its acceptance was durable. The final focused and required suites above include the corrections. No full run was performed.
