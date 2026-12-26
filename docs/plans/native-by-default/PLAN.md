@@ -1,6 +1,6 @@
 ---
 slug: native-by-default
-status: verifying
+status: done
 created: 2026-12-25
 ---
 
