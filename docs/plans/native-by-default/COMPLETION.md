@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: gemini-4-neon (FAIL, one gap)
     checks: gpt-6.1-terra and gpt-6.2-sol workers
+  - round: 2
+    lane: gemini-4-neon (PASS)
+    checks: gpt-6.1-terra and gpt-6.2-sol workers
 ---
 
 # Completion Report — Agents never sit stuck waiting for the user
@@ -94,7 +97,22 @@ These include every file in Spec 9's command list. The Restart lead card was als
 
 ### Full run and later checks
 
-- Full run: not run yet. The sub-lead runs it on the verified commit after the verifiers pass.
+- Full run on `961bb0ead`, the commit verification attempt 2 passed, through the file-level cache (its default). No failures.
+
+```text
+commit 961bb0ead64443168d7275418a4fe75877899743
+suite viewer-browser exit 0 seconds 146
+suite viewer-node exit 0 seconds 18
+suite machine exit 0 seconds 1
+suite test-support exit 0 seconds 60
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+```
+
+Focused checks on later commits: None. The commit that records this evidence changes only files in `docs/plans/`.
 
 ## Known gaps / residual risks
 
