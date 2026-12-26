@@ -448,7 +448,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | A round to another base that is refused and rolled back keeps its new list in force: a file no longer ignored on purpose is then left out of a folder commit | Needs a refused round and then a removed ignore rule; nothing is lost or published, and Collin can publish the file with a command card | verification-8 |
 | Finishing a merge or cherry-pick commits a protected file that was staged by hand, and no note says so | Needs a conflict and a raw `git add -A`; the push is refused, so nothing is published | verification-9 |
 | A thread edits a file its base tracks under a listed folder, then switches to a base without that file and keeps the edit: the push is refused, also after switching again | Needs two switches and an edit to such a file; it only refuses, and `--abort` puts the work back; lead.md says to stay on the old base and ask the user | verification-9 |
-| A `refs/remotes/origin/*` ref written on purpose, with raw git or `wc.js git fetch . HEAD:refs/remotes/origin/x`, can hide an unpublished commit from the push check | Tampering, and it also needs a raw commit of the protected file, which our rules forbid | verification-9 |
+| A `refs/remotes/origin/*` ref written on purpose, with raw git or `wc.js git fetch . HEAD:refs/remotes/origin/x`, can hide an unpublished commit from the push check | Tampering, and it also needs a raw commit of the protected file, which our rules forbid | lead-check |
 | The old base's rule names a whole folder and the new base tracks files in it: committing that folder by its own path fails with git's "ignored" message | Needs that shape of rule and base; committing `.` or the file works, and nothing is lost or published | verification-7 |
 
 ## Check Once Built
@@ -772,3 +772,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R13, rounds: a file Collin published is protected again on a new round's branch that does not hold it.
 - 2026-12-25 — Choice: R13, messages: the publishing refusal's last sentence starts with a capital, and the commit refusal ends with a period.
 - 2026-12-25 — Choice: R13, tests: the native worker merge is tested in base-switch.test.js with its fixtures.
+- 2026-12-25 — Attempt 10 on `2056556f5`: the lead's half found no gaps; the Claude verifier FAILED it. During a merge or cherry-pick that stopped on a conflict, a private file at a path the thread had deleted counts as the other side's file, is committed by our own command, and the push check does not notice it. The sub-lead reproduced it. No fix starts before Collin's answer.
