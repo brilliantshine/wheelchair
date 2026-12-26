@@ -8,7 +8,7 @@ const input = { role: 'worker', model: 'test-model' };
 const session = { name: 'wc-test', effort: 'high' };
 const worktree = '/work/tree';
 const base = ['codex', '-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'projects={"/work/tree"={trust_level="trusted"}}', '-c', 'check_for_update_on_startup=false', '-m', 'test-model', '-c', 'model_reasoning_effort=high'];
-const call = servers => command(input, session, worktree, { tools: true, mcp: { names: Object.keys(servers), servers } });
+const call = servers => command(input, session, worktree, { tools: true, mcp: { names: Object.keys(servers), servers }, engines: Object.fromEntries(Object.entries(servers).map(([name, entry]) => [name, Array.isArray(entry.args) ? require('../lib/win-engines').toolEngine(entry.args) : null])) });
 const pairs = (...values) => values.flatMap(value => ['-c', value]);
 const { serverLabel } = require('../lib/project-mcp');
 const warning = (name, reason) => ({ names: [name], text: `${serverLabel(name)}: skipped on Codex: ${reason}` });

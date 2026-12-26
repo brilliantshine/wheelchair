@@ -187,3 +187,16 @@ for (const alongside of [false, true]) test(`Godot prepares its copy${alongside 
     await f.machine.stop(f.name);
   } finally { await finish(f); }
 });
+
+test('HTTP entries with stray args do not acquire Godot behavior', async () => {
+  const f = fixture(); try {
+    const servers = { number: { type: 'http', url: 'https://example.test/mcp', args: 5 }, text: { type: 'http', url: 'https://example.test/mcp', args: 'godot-ai attach' } };
+    write(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
+    const session = await start(f);
+    assert.deepEqual(session.editor_tools, []);
+    const config = JSON.parse(fs.readFileSync(f.config));
+    assert.ok(!Object.hasOwn(config.mcpServers, 'number'));
+    assert.ok(!Object.hasOwn(config.mcpServers, 'text'));
+    await f.machine.stop(f.name);
+  } finally { f.release(); f.restore(); }
+});

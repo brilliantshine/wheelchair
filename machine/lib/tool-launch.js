@@ -41,7 +41,7 @@ if (keyed) {
 if (keyed && (win || winReadyFile)) { const entries = (env.WSLENV || '').split(':').filter(Boolean); for (const key of keys) if (!entries.some(e => e.split('/')[0] === key)) entries.push(key); env.WSLENV = entries.join(':'); }
 const program = tool.start[0].includes('/') ? path.resolve(dir, tool.start[0]) : tool.start[0];
 let child;
-const command = toolEngine(tool.start.slice(1)) === 'godot' ? [process.execPath, path.join(__dirname, 'godot-guard.js'), '--', program, ...tool.start.slice(1)] : winReadyFile ? [process.execPath, path.join(__dirname, 'win-tool-proxy.js'), '--ready-file', winReadyFile, ...(winListCache ? ['--list-cache', winListCache] : []), '--name', tool.name, '--', program, ...tool.start.slice(1)] : [program, ...tool.start.slice(1)];
+const command = toolEngine(tool.start.slice(1)) === 'godot' ? require('./win-tool-wrap').guardCommand(program, tool.start.slice(1)) : winReadyFile ? [process.execPath, path.join(__dirname, 'win-tool-proxy.js'), '--ready-file', winReadyFile, ...(winListCache ? ['--list-cache', winListCache] : []), '--name', tool.name, '--', program, ...tool.start.slice(1)] : [program, ...tool.start.slice(1)];
 const argv = sandboxCli ? require('../../connectors').machine(sandboxCli).sandboxWrapTool(command, { worktree: projectDir, toolDir: dir }) : command;
 try { child = spawn(argv[0], argv.slice(1), { cwd: sandboxCli ? projectDir : dir, env, detached: true, stdio: keyed ? ['pipe','pipe','pipe'] : ['pipe','pipe','inherit'] }); } catch (e) { console.error(`tool ${tool.name}: cannot start ${tool.start[0]}: ${keyed ? e.code : e.message.replace(/[\r\n]+/g, ' ')}`); process.exit(1); }
 let killed = false;

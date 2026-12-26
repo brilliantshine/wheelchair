@@ -16,7 +16,7 @@ const servers = {
   linux: { command: '/usr/bin/tool' },
 };
 const cacheFile = name => `/cache/${name}.json`;
-const options = { servers, wsl: true, mount, readyFile: '/ready', cacheFile };
+const options = { servers, wsl: true, mount, readyFile: '/ready', cacheFile, engines: { unity: 'unity', godot: 'godot' } };
 const replacements = wrapEntries(options);
 const session = { name: 'wc-test', cli_session_id: 'test' };
 const context = { tools: true, stateDir: '/state', promptPath: '/prompt', mount, wsl: true, mcp: { names: Object.keys(servers), servers }, replaceEntries: replacements };

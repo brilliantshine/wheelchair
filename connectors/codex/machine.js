@@ -173,7 +173,7 @@ function codexEntryReason(name, entry) {
   return null;
 }
 // The -c overrides for every server Codex can take, measured against the budget as a whole.
-function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, primaryWorktree = null } = {}) {
+function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, primaryWorktree = null, engines = {} } = {}) {
   const args = [], warnings = [], included = [];
   for (const name of Object.keys(mcp?.servers || {})) {
     const original = mcp.servers[name];
@@ -216,7 +216,7 @@ function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {},
       add('env', `{${literal.join(',')}}`);
       add('env_vars', `[${passthrough.join(',')}]`);
     }
-    if (require('../../machine/lib/win-engines').toolEngine(Array.isArray(original.args) ? original.args : []) === 'godot') add('startup_timeout_sec', '60');
+    if (engines[name] === 'godot') add('startup_timeout_sec', '60');
     add('default_tools_approval_mode', '"approve"');
     add('enabled', 'true');
   }

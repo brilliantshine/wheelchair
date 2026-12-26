@@ -3136,8 +3136,10 @@ class MachineService {
         context.extraServers.push(privateSecret.privateToolsEntry({ socketPath: this.privateSecretSocket, sandbox }));
       }
     }
+    const engines = Object.fromEntries(Object.entries(mcp?.servers || {}).map(([name, entry]) => [name, (entry.type === undefined || entry.type === 'stdio') && Array.isArray(entry.args) ? require('./lib/win-engines').toolEngine(entry.args) : null]));
+    context.engines = engines;
     if (wsl && tools && mcp && !session.repos && connectors.manifest(input.cli).wrapProjectTools) {
-      context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount,
+      context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount, engines,
         readyFile: path.join(this.stateDir, 'win-ready', name),
         cacheFile: (n, e) => path.join(this.stateDir, 'win-tool-lists', `${cacheKey(commonDir, n, e)}.json`) });
     }
@@ -3164,20 +3166,20 @@ class MachineService {
     }
     if (tools && mcp && connectors.manifest(input.cli).wrapProjectTools) {
       for (const [name, entry] of Object.entries(mcp.servers)) {
-        if (require('./lib/win-engines').toolEngine(entry.args || []) !== 'godot') continue;
+        if (engines[name] !== 'godot') continue;
         context.replaceEntries ||= Object.create(null);
-        context.replaceEntries[name] = { ...entry, command: process.execPath, args: [path.join(__dirname, 'lib', 'godot-guard.js'), '--', entry.command, ...(entry.args || [])] };
+        context.replaceEntries[name] = { ...entry, command: process.execPath, args: require('./lib/win-tool-wrap').guardCommand(entry.command, entry.args).slice(1) };
       }
     }
     if (session.repos && mcp) {
       context.replaceEntries ||= Object.create(null);
       if (wsl) for (const [name, entry] of Object.entries(mcp.servers)) {
-        if (require('./lib/win-engines').toolEngine(entry.args || []) === 'godot') { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
+        if (engines[name] === 'godot') { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
       }
       for (const name of mcp.windows || []) { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
     }
     const built = this.commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context);
-    const loaded = (built.loaded || []).map(entry => ({ ...entry, engine: require('./lib/win-engines').toolEngine(mcp?.servers?.[entry.name]?.args || []) || projectExtraServers.find(extra => extra.name === entry.name)?.engine }));
+    const loaded = (built.loaded || []).map(entry => ({ ...entry, engine: engines[entry.name] || projectExtraServers.find(extra => extra.name === entry.name)?.engine }));
     session.editor_tools = [...new Set(loaded.map(entry => entry.engine).filter(Boolean))];
     const windowsTools = loaded.some(entry => entry.windows);
     const wrappedTools = loaded.some(entry => entry.wrapped);

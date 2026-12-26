@@ -6,7 +6,7 @@ const path = require('node:path');
 const { promptLines } = require('../lib/win-prompt');
 
 const base = { wsl: true, loaded: [], copy: 'C:\\copy', cli: 'claude', root: '/root', health: { ok: null } };
-const prompt = options => promptLines({ ...base, ...options }).join('\n');
+const prompt = options => promptLines({ ...base, ...options, loaded: (options.loaded || base.loaded).map(entry => ({ ...entry, engine: entry.engine || (entry.windows && options.mcp?.servers?.[entry.name]?.args?.includes('mcp-for-unity') ? 'unity' : undefined) })) }).join('\n');
 
 test('Unity project and loaded tool independently enable guidance', () => {
   const project = prompt({ unityProject: true });
