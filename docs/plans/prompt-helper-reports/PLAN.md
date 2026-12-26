@@ -461,3 +461,7 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 - 2026-12-26 — Choice: T2, `lead-input.js`: a new private state, `mid_turn_unrecorded`, marks a reservation the live runner has no row for; only that state may be sent again.
 - 2026-12-26 — Choice: T2, `lead-input.js`: a withdrawn quiet notice stays in the queue until its receipt settles.
 - 2026-12-26 — Choice: T2, `sessions.js`: when a receipt has no turn id, only non-report input falls back to the expected turn.
+- 2026-12-26 — C1, Codex half: passed on 2c4b5f442's product code (Codex 0.180.0, throwaway hub and machine state). One turn throughout; the worker's report was steered in and accepted at 47.9 s while the sub-lead waited on a shell job, used by a tool call at 53.9 s, and the job ran to its normal end at about 117 s.
+- 2026-12-26 — C2: passed. 30 report steers aimed at the end of short real Codex turns: 21 joined, 6 were stopped by the runner as `stale turn`, 3 were refused by Codex itself (`-32600`). Refused ones went out as ordinary input with a new id. Every report was answered exactly once and every later input was accepted.
+- 2026-12-26 — C3: passed (Antigravity 1.6.4, gemini-4-neon). The nudge went out at 61.2 s, the waiting line appears once in the agent's transcript, its turn ended at 64.3 s, and the report arrived once in the next turn.
+- 2026-12-26 — C1, Claude half: not run yet. The test setup's personal Claude account is at its 5-hour limit until 15:20 Pacific. Run it before verification closes; script kept outside the repository.
