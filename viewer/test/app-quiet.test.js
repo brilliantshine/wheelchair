@@ -37,6 +37,27 @@ test('repeat stall reports keep their identity and clock; clear retains an ended
     assert.equal(lead._stall.id, id);
   } finally { console.info = original; }
 });
+test('general stall reports preserve specific reasons and queue takes precedence over progress', async () => {
+  const quiet = require('../app/quiet.js');
+  const helper = { name: 'helper', role: 'worker' }, thread = { id: 'thread', sessions: [helper], cards: [] };
+  for (const reason of ['draft', 'prompt', 'startup', 'turn_failed', 'limit']) {
+    delete helper._stall;
+    const first = await quiet.report({ now: () => 1000 }, thread, helper, reason, { original: true });
+    const before = structuredClone(first);
+    for (const general of ['queue', 'progress']) {
+      await quiet.report({ now: () => 2000 }, thread, helper, general, { other: true });
+      assert.deepEqual(helper._stall, before);
+    }
+  }
+  delete helper._stall;
+  const first = await quiet.report({ now: () => 1000 }, thread, helper, 'progress');
+  const id = first.id, since = first.since;
+  await quiet.report({ now: () => 2000 }, thread, helper, 'queue', { delivery: 'not_sent' });
+  assert.equal(helper._stall.reason, 'queue');
+  await quiet.report({ now: () => 3000 }, thread, helper, 'draft', {});
+  assert.equal(helper._stall.reason, 'draft');
+  assert.equal(helper._stall.id, id); assert.equal(helper._stall.since, since);
+});
 test('stall notice reaches starter and lead once, deduplicating a shared recipient', async () => {
   const quiet = require('../app/quiet.js');
   const lead = { name: 'lead', role: 'lead', live: true, queue: [] };

@@ -2,7 +2,7 @@
 
 const { currentLiveLead } = require('./lead-recipient.js');
 const { randomUUID } = require('node:crypto');
-const { stripVTControlCharacters } = require('node:util');
+const { stripVTControlCharacters, isDeepStrictEqual } = require('node:util');
 const activity = require('./native-activity.js');
 const recovery = require('./helper-recovery.js');
 
@@ -32,7 +32,10 @@ function logStep(hub, thread, session, reason, step, outcome, cause) {
 // Callers hold the thread lock and save the authoritative thread after reporting.
 async function report(hub, thread, session, reason, detail) {
   if (session._stall) {
-    if (reason !== 'progress' || session._stall.reason === 'progress') {
+    const general = new Set(['queue', 'progress']);
+    const current = session._stall.reason;
+    const replace = !general.has(reason) || (general.has(current) && (reason === 'queue' || current === 'progress'));
+    if (replace && (reason !== current || !isDeepStrictEqual(detail, session._stall.detail))) {
       session._stall.reason = reason;
       session._stall.detail = detail;
     }
