@@ -52,6 +52,9 @@ None.
 | D19 | A stuck lead is restarted automatically at most twice before the Restart lead card | One try lets a brief provider fault reach Collin; unlimited tries burn usage | defaulted |
 | D20 | A lead that ends its turn with unfinished work, nothing running and nothing asked gets one hidden reminder | It happened in this thread and nothing detects it today | defaulted |
 | D21 | Corrects D16: this plan still touches files thread 2d9edbe33ea9 changes (`viewer/app/sessions.js`, `live-restart.js`, `lead-recovery.js`, `routes.js`, `threads.js`, `machine/service.js`). D8's answer stands: keep the plan, and merge that work in once it lands | Different parts of the same files | defaulted |
+| D22 | A message whose fate on a dead lead is unknown goes to the new lead marked as possibly received, instead of waiting on the old one | Waiting blocks everything behind it; dropping it loses Collin's words | review-round-1 |
+| D23 | An agent hung mid-turn is reported after 30 minutes without progress. One with a step still running is left to its supervisors, and a lead in that state is restarted after 2 hours | A long test run looks the same as a hang from outside | review-round-1 |
+| D24 | Inactivity is proven by one roster field, `activity_at`, for both kinds of agent | Two proofs would drift, and native had none while idle | review-round-1 |
 
 ## Spec
 
@@ -72,7 +75,8 @@ Helper = any non-lead. "Ladder" = section 3. Unless noted, tmux and native behav
 | Stall | Told today, when | Recovers by itself today | Can sit forever today | New outcome |
 |---|---|---|---|---|
 | Message never started (tmux helper) | Collin at the first doubtful reading; the sender told to leave it | 2 Enters, 1 re-paste, only for some reasons | After any alert, until Dismiss | Enter until sent; ladder at 60 s |
-| Same, tmux lead or native | "Delayed" beside the queue (10 s; native 30 s) | Receipt polling | Receipt stays pending | Ladder after 3 min idle |
+| Same, tmux lead or native | "Delayed" beside the queue (10 s; native 30 s) | Receipt polling | Receipt stays pending | Terminal lead: Enter until sent, same rule. Then ladder after 3 min idle |
+| Hung mid-turn, nothing queued | Nobody | No | Yes | Reported after 30 min without progress (answer 2) |
 | Queue stalled | Collin, 3 min idle or 30 min busy (`delivery-checks.js:8`) | Closes if the queue moves | Yes | Idle: ladder. Busy: lead told every 30 min, never stopped automatically |
 | Stopped without reporting | Agent after 30 s, starter next, Collin 10 min later | The two reminders | At the card | Same reminders, then ladder |
 | Helper ended or died | Starter, private recovery notice | Messages kept in custody | If every supervisor ignores it | Same; an ignoring lead counts as stuck |
@@ -106,16 +110,21 @@ Two related defects:
 **Rule: a message Wheelchair typed, still in the box with nobody else typing, always ends up sent.**
 
 Machine (`lib/message-start.js`, `lib/own-paste.js`):
-1. **Ownership proof** is a paste record plus unbroken continuity (same session, pane and typing stamp; box empty before the paste). With it, text comparison cannot veto Enter. Without it, compare text normalised the same way on both sides; equal still counts as ours.
+1. **Ownership proof** is a paste record plus unbroken continuity (same session, pane and typing stamp; box empty before the paste). With it, text comparison cannot veto Enter. If continuity fails only as `client_keys` (someone opened or moved in the terminal), Enter is allowed when no typing lease is live and the box still holds what we pasted: the same text, normalised the same way on both sides, or only the same paste chip recorded when the paste landed. Any other content is `foreign_text`. `typed`, `pane_changed` and `session_changed` never pass on text alone.
 2. For a retry, scan for a start, then **look at the box before refusing**. Our text still there proves it was not sent, so Enter alone is allowed despite `evidence_unavailable`, `attempt_pending` or a missing boundary. A proven start still wins.
-3. Any refusal after a paste, including `not_ready`, is `paste_pending`.
+3. Every result says whether we pasted (`pasted: true|false`). A refusal after a paste, including `not_ready`, is `paste_pending`. A refusal before any paste (`not_ready`, `interrupted_before_enter`) stays "no effect", as today.
 4. After Enter, and in each `sample()`, if our text is still there and the agent is not working, report `paste_pending` now instead of after 60 s. Report `unverified` only when the box is empty.
-5. Boundary reads retry for up to 3 s. `sample()` reports `evidence_unavailable` only after the 60 s window.
+5. An Enter-only retry reuses the open attempt instead of adding one, so the attempts list stays bounded.
+6. **Terminal leads** use `machine/lib/lead-input.js` (buffered draft), not this path. Its retry takes the same decision from `own-paste.js`, so `focus_lost`, `draft_unverified` and `client_keys` no longer hold our own text.
+7. Boundary reads retry for up to 3 s. `sample()` reports `evidence_unavailable` only after the 60 s window.
 
 Hub (`message-start.js`):
-- `paste_pending`, `paste_unconfirmed`, `not_ready`, `interrupted_before_enter`: Enter-only every 5 s for the first minute, then every 30 s, until sent or the ladder replaces the agent. Remove `MAX_ENTER_ONLY` and `MAX_AUTOMATIC_ATTEMPTS`.
+- `pasted: false`: nothing was sent. Release the agent and requeue in place, as today; the next delivery pastes normally. A result without the field (old machine) keeps today's handling of that reason.
+- `paste_pending`, `paste_unconfirmed`: Enter-only every 5 s for the first minute, then every 30 s, until sent or the ladder replaces the agent. Remove `MAX_ENTER_ONLY` and `MAX_AUTOMATIC_ATTEMPTS`.
 - `typed`, `client_keys`, `takeover_ended`, `held_takeover`: wait for the typing lease to end, then try again. A box holding different text is never touched; it goes to the ladder as `draft`.
 - `unavailable`: ask again each tick.
+- `paste_pending` arriving after `watching` calls `releaseBusy`, so the agent is not shown or treated as working.
+- Buffered lead messages follow the same timing.
 - **Re-paste stays limited to one**, and only with an empty box and a complete scan showing no start. That is the duplicate-send guard.
 - `alert` becomes `report`, called at 60 s, or at once for `pane_changed`, `session_changed`, `stopped`, `retired`. Dismissal code goes.
 
@@ -127,8 +136,8 @@ Hub (`message-start.js`):
 | 0:02-0:05 | Text typed; a doubtful reading gives `paste_pending`, no card |
 | 0:05-0:10 | Next tick: our text is in the box, nobody typing, so Enter. Normally ends here |
 | 1:00 | If Enter keeps failing: sub-lead and lead are told |
-| 6:00 | Still stuck: Wheelchair stops the worker, keeps its checkout, moves the message to private recovery and tells the sub-lead |
-| next sub-lead turn | It starts the replacement with `--replaces`. If it ignores two notices, the lead gets the job |
+| 6:00 | Still stuck and no activity: Wheelchair stops the worker, keeps its checkout, moves the message to private recovery and tells the sub-lead |
+| next sub-lead turn | It starts the replacement with `--replaces`. If it ignores two notices, the lead gets the job (answer 3) |
 
 Collin sees nothing. Actual: 45 minutes.
 
@@ -138,7 +147,8 @@ Collin sees nothing. Actual: 45 minutes.
 **Recommend** `quiet.js`. It already runs on the queue-retry timer, has stages and calls `helper-recovery.reconcile`. Add:
 - `report(hub, thread, session, reason, detail)`: opens one stall per session; repeat reports update it.
 - `clear(thread, session)`: on a started message, a completed turn, a moved queue head, a result or an ended session.
-- One pass in `checkQuiet`; `needsCheck` includes open stalls.
+- One pass in `checkQuiet`. Its candidates come from the synchronous `needsCheck` index, so `needsCheck` is also true for: an open `_stall`; `thread._lead_recovery`; a lead with `_idle_check_at`; a live session whose turn is open; an ended lead with no live successor in an unarchived thread that has a stall report; and an open card with a retired reason. The index is rebuilt once when this version first starts, so old threads are found.
+- `recoverLead` runs after the pass has released the thread lock, because the restart routes take it themselves. It re-reads the thread first.
 
 | Step | Helper | Lead |
 |---|---|---|
@@ -157,7 +167,8 @@ The clock starts at the report, not when the lead reads it, so a busy lead canno
 **Recommend** stop, then a supervisor-started replacement, for every provider and transport.
 - *Uncommitted work:* `--replaces` reuses the dead worker's checkout and branch.
 - *Not repeated:* `helper-recovery.capture` marks each message `undelivered` or `uncertain`; the supervisor checks uncertain ones.
-- *Quiet workers:* stop only if, re-read under the thread lock, the same stall is open, no step is running, no typing lease is live, and there was **positive evidence of no activity since the report**. Native uses the roster's `native_activity`. For tmux, add `activity_at` to the roster from the existing `ActivityTracker`. Missing evidence means no stop: the lead is told again every 30 min.
+- *Quiet workers:* stop only if, re-read under the thread lock, the same stall is open, no step is running, no typing lease is live, and there was **positive evidence of no activity since the report**. The proof is one roster field for both transports, `activity_at`, for the exact launch (same instance and generation), older than the report. Terminal: from the existing `ActivityTracker`, where Wheelchair's own key presses and the redraw they cause do not count as activity. Native: the time of the last runner event that came from the provider (`journal.js` `lastEvent`, not our own submissions). So an idle agent that never picks a message up has proof. "A step is running" is the roster's `native_activity` for a tool or shell. Missing evidence means no stop: the lead is told again every 30 min.
+- *Hung mid-turn, empty queue:* the pass reads the roster for a live session with an open turn. For native, progress is `activity_at`; for a terminal, it is growth of its transcript (`progress_at`), because a spinner redraws forever. After 30 min without progress it is reported. With no step running and no activity it goes through the ladder like any stall. If a step is running or a spinner is still moving, the supervisors are told and decide; it is never stopped automatically. A lead in that state is restarted after 2 hours, since nobody else can decide for it.
 - A foreign draft is copied into the recovery record before the stop.
 
 **Alternative A:** relaunch on the same conversation through the switch path (`runSwitch` resumes with `respawn-pane`; lead model recovery already uses it on the same account). Keeps the agent's memory, but native cannot do it (`machine/service.js:2755`), so it adds a second path.
@@ -169,6 +180,7 @@ Notice text: `[wc:from app] <name> is stuck: <plain reason>. <Its message was no
 - The lead may stop any helper. The hub already allows this (`stopSession`); only the protocol forbids it.
 - Worker stuck: the lead stops it, the sub-lead replaces it. Sub-lead stuck: the lead stops it and starts a new one, which resumes from Implementation Tasks.
 - If the lead does nothing, step 2 happens anyway. If it also ignores the recovery notice and its reminder (`passed` in `helper-recovery.js`), it is reported as stuck, so the chain always ends.
+- A sub-lead that ignores both notices loses custody to the lead, as today. The lead's notice then adds: `<sub-lead> did not replace <name>. Message it once. If it does not act, stop it and start a new sub-lead, which replaces <name> from the plan's task table with --replaces.` `replacedWorker` already lets a new sub-lead of the same build do that. The worker's record stays readable to the lead, who puts what matters in the new brief.
 
 **Alternative:** let leads start workers. Rejected: two owners of one task table.
 
@@ -181,9 +193,9 @@ Notice text: `[wc:from app] <name> is stuck: <plain reason>. <Its message was no
 #### 4. The Restart lead card
 - System `needs` card, reason `lead_restart`, title **Restart lead**. Body: "The lead stopped and two automatic restarts did not work. Your messages and the work so far are saved." Button: **Restart lead**. No Dismiss.
 - **Shown** only after two failed tries. One per thread, updated in place.
-- **Press** calls the same `recoverLead` as the automatic path, with a new attempt id. Settled messages move to the new lead in order; uncertain ones stay until their receipt settles; helpers keep running; the checkout and branch stay (`live-restart.js`, `migrateWithUnresolvedPreserved`).
+- **Press** calls the same `recoverLead` as the automatic path, with a new attempt id. Every message moves to the new lead in order (answer 5); helpers keep running; the checkout and branch stay (`live-restart.js`, `migrateWithUnresolvedPreserved`).
 - **On failure** the card stays: "That restart did not work: <reason>. Try again." A double press replays the same attempt.
-- **Closes** when a lead completes a non-empty turn.
+- **Closes** when a lead completes a non-empty turn after the press, its restart reply included.
 
 **Alternative:** use the existing stopped-lead panel alone. It is hidden for a lead that is live but stuck.
 
@@ -195,9 +207,10 @@ Notice text: `[wc:from app] <name> is stuck: <plain reason>. <Its message was no
 
 The two existing restart routes call it too, so the choice lives in one place.
 
-- **Two tries per episode**, the second at least 2 minutes after the first fails. An episode ends only when a lead completes a non-empty turn; reaching "ready" does not reset it, which prevents loops.
+- **Two tries per episode**, the second at least 2 minutes after the first fails. Reaching "ready", or answering its own restart context, does not reset the count, because a lead can do both and stall again on the same message. The episode ends when a lead completes a non-empty turn on anything else, when the message that was stuck starts, or 30 minutes after a completed restart turn with no new report.
 - "Already restarting", "delivery settling", "switch in progress", an unreachable machine and waiting for an account are waits, not tries. Settling refusals become a failed try after 10 minutes.
-- A live lead passes the activity check in answer 2 first. A busy lead is never restarted automatically.
+- A live lead passes the activity check in answer 2 first. A lead making progress is never restarted automatically.
+- **No message is left on the old lead.** Today an unsettled receipt on an ended lead blocks the new lead's whole queue (`sessions.js` ~1572, `hasUnresolvedOtherLead`), and a native lead that accepted a message but never began its turn stays `pending` forever. New rule, in `viewer/app/lead-input.js`: once the machine confirms the old lead stopped, read each receipt one last time. Unsent moves over as is. Proven started or finished is settled. Anything else is settled `uncertain` and moves over in its original place, same chat bubble, with a new submit id and a hidden trailer: `[wc:maybe-received] The previous lead may already have acted on this. Check what was done first. If nothing was, carry it out now; if part was, finish it.` The bubble strips the trailer like `[wc:style]`. It moves once; a second restart repeats the same check. An unconfirmed stop is a wait, as below.
 
 **Alternatives:** one try (a brief provider fault reaches Collin) or unlimited (burns usage on a repeating failure).
 
@@ -210,10 +223,10 @@ The two existing restart routes call it too, so the choice lives in one place.
 **Alternative:** try Escape on anything. It can cancel a turn or decline a permission.
 
 #### 7. Usage limits
-Native reports `native_limit` without a reset time (`machine/lib/native/lead.js`, `completion`). On that event the hub records the account's limit in `usage.js`, using its reading's reset or 1 hour if unknown (the fallback `lead-recovery.js` uses), and sets `limited_until`.
-- **Another account has room.** Lead: `recoverLead`, not counted as a try. Helper: reported, and stopped without the 5-minute wait because its turn has already failed.
+Native reports `native_limit` without a reset time (`machine/lib/native/lead.js`, `completion`). On that event the hub records the limit in `usage.js`, using its reading's reset or 1 hour if unknown (the fallback `lead-recovery.js` uses), and sets `limited_until`. Antigravity has two quotas on one account, so there it is recorded for the session's quota pool with the existing `recordPoolLimit`; other providers use `recordRecoveryLimit`. A limit on one pool never blocks the other.
+- **Another account has room**, meaning one the normal placement code would give this replacement (its provider rules, quota pool and comparison arm included), not just any account. Lead: `recoverLead`, not counted as a try. Helper: reported, and stopped without the 5-minute wait because its turn has already failed.
 - **None has room.** Wait silently. `settleExpiredLimit` also clears `native_limit` and queues the same "Continue." tmux gets.
-- Remove the "Lead paused at a usage limit" notice.
+- Remove the "Lead paused at a usage limit" notice, and with it "Lead couldn't start" and "Couldn't confirm the lead started" (`assistant-notices.js` ~99-114). The project lead's blocker updates (`project-follow.js` ~466-483) skip the same three cases. Both still report the Restart lead card.
 
 **Alternative:** in-place account switching for native. Better continuity, but a separate project.
 
@@ -222,7 +235,7 @@ Helpers: `helper-recovery` already owns this. Change one thing: a queue-stall re
 **Alternative:** auto-forward to the replacement. Risks acting twice on `uncertain` messages.
 
 #### 9. Where stalls are recorded
-`thread._stall_log`, last 50: time, session, reason code, step, outcome. No message text. `problem-report.js` `threadDetails` prints them as named fields; each step also writes one hub log line. Remove the "delayed" label and the pending-recovery count from the pages; the log replaces both.
+`thread._stall_log`, last 50: time, session, reason code, step, outcome. No message text. `problem-report.js` `threadDetails` prints them as named fields; each step also writes one hub log line. Remove the "delayed" label from the pages. The quiet recovery count on the Agents page stays: it asks for nothing.
 
 #### 10. Versions, restarts, archive, handoff, update
 - **New hub, old machine:** old reasons map to the same retries. An old machine may keep refusing Enter, and has no `activity_at`, so tmux helpers are not stopped automatically and the lead is told. **Old hub, new machine:** same reason names, so it works as today.
@@ -233,19 +246,24 @@ Helpers: `helper-recovery` already owns this. Change one thing: a queue-stall re
 #### 11. A lead that stops without starting what it said it would
 A lead can end its turn with nothing running and nothing asked. No detector sees this today.
 
-- **Report** when all hold for 3 minutes: the lead is live, ready and its turn ended; its
+- **Armed** when a lead's turn ends, by saving `_idle_check_at` 3 minutes ahead; a new turn clears it. Threads already idle at the update are never armed.
+- **Checked** when due. The cheap conditions are read first and PLAN.md's status last, through `views.currentStatus`.
+- **Report** when all hold: the lead is live, ready and its turn ended; its
   queue is empty; no helper in the thread is live and working, starting or waiting to start;
   no usage limit applies; no open card waits on Collin (`question`, `approval`, `offer`,
-  `needs`, `permit`, `reach`, `sudo`, `command`, `private_secret`, sign-in or permission); and
+  `needs`, `permit`, `reach`, `sudo`, `command`, `private_secret`, sign-in or permission); no
+  `post_verify` card is running; and
   the thread has unfinished work: PLAN.md `status:` other than `done`, or a pinned `progress`
   card that is not `clean`.
 - **Action:** one hidden message to the lead: `[wc:from app] Nothing is running in this thread
   and no card is waiting on the user. If you meant to start something, start it now. If you
-  need the user, post a card. If the work is waiting on something else, end your turn.`
+  need the user, post a card. If the work is waiting on something else, or you were only
+  answering a question, end your turn.`
 - **Once only.** It is sent at most once until the lead completes a turn started by anything
   else. It is not a stall: it never leads to a restart or a card.
 - Owner: `viewer/app/quiet.js`, in the same pass. Alternative: rely on the role rules alone.
-  Rejected, because a lead in this very thread did it.
+  Rejected, because a lead in this very thread did it. A reply to ordinary chat can trigger it
+  once; that costs one hidden turn and is accepted, because the real case was exactly that.
 
 #### 12. What Collin can still see
 Removing cards does not hide state from someone who looks. A thread held by a usage limit
@@ -257,11 +275,12 @@ session's state. Neither notifies, badges, or counts under "Needs you".
 | Rule | Owner |
 |---|---|
 | Is this our text, may Enter be pressed | `machine/lib/own-paste.js` |
-| Send attempts and evidence | `machine/lib/message-start.js` |
+| Send attempts and evidence | `machine/lib/message-start.js`; for terminal leads `machine/lib/lead-input.js` |
 | Retry timing for one message | `viewer/app/message-start.js` |
 | Ladder, stop decision, `recoverLead`, idle-lead message, Restart lead card | `viewer/app/quiet.js` |
 | Detecting a stalled queue or blocked screen | `viewer/app/delivery-checks.js` |
 | Custody of an ended helper's messages | `viewer/app/helper-recovery.js` |
+| Messages left on an ended lead | `viewer/app/lead-input.js` |
 | How a lead restart runs | `live-restart.js`, `succession.js`, `threads.js` |
 | Recognising screens and cancel keys | each connector |
 
@@ -272,9 +291,9 @@ session's state. Neither notifies, badges, or counts under "Needs you".
 | `session._stall` `{id, reason, detail, since, told_at, step}` | Cleared, or session ended |
 | `thread._lead_recovery` `{tries, last_at, attempt, card}` | A completed lead turn |
 | `thread._stall_log` | Last 50 entries |
-| `session._idle_nudged` (lead only) | The lead completes a turn started by anything else |
+| `session._idle_check_at`, `_idle_nudged` (lead only) | A new turn starts; the lead completes a turn started by anything else |
 
-Removed: `quiet_card`, `_watchdog_rearmed`, and the message chain's alert, dismissal and automatic-count fields. Old values are ignored. Both `_` thread fields and `_stall` join the private-field lists.
+Removed: `quiet_card`, `_watchdog_rearmed`, and the message chain's alert, dismissal and automatic-count fields. Old values are ignored. All these `_` fields join the private-field lists.
 
 ### 6. Edge cases
 - The agent moves between report and stop: the re-read cancels the stop.
@@ -290,14 +309,14 @@ Removing terminals; native account switching in place; a new watcher or timer; h
 
 ### 8. Docs
 - `docs/guide/threads.md`: rewrite "quiet agent does not get my queued messages", "may have missed a message", "queue delivery status", "lead stops", "new lead cannot finish starting"; adjust "helper stops".
-- `docs/guide/cards.md` ("Needs you"), `agents-and-models.md` (restart, usage limit), `assistant-and-project-lead.md` (notices), and matching `README.md` lines.
+- `docs/guide/README.md` (its index of guide pages), `docs/guide/cards.md` ("Needs you"), `agents-and-models.md` (restart, usage limit), `assistant-and-project-lead.md` (notices), and matching `README.md` lines.
 - `viewer/AGENTS.md`, `machine/AGENTS.md`, `viewer/app/API.md`, `machine/API.md` where they describe these cards, the restart route or the roster.
 - Remap shifted `Source:` lines by script.
 
 ### 9. Validation (targeted, extend existing files, injected clocks)
 
 ```bash
-node --test machine/test/message-start.test.js machine/test/message-start-own-paste.test.js machine/test/own-paste.test.js
+node --test machine/test/message-start.test.js machine/test/message-start-own-paste.test.js machine/test/own-paste.test.js machine/test/lead-input.test.js machine/test/lead-input-s3.test.js machine/test/idle-backstop.test.js machine/test/native-runner.test.js
 npm --prefix viewer test -- test/app-message-start-recovery.test.js test/app-message-start.test.js test/app-message-start-core.test.js
 npm --prefix viewer test -- test/app-quiet.test.js test/app-queue-watchdog.test.js test/app-idle-backstop.test.js
 npm --prefix viewer test -- test/app-live-restart.test.js test/app-ended.test.js test/app-lead-succession-init.test.js test/app-native-pilot.test.js
@@ -306,20 +325,28 @@ npm --prefix viewer test -- test/problem-report.test.js test/assistant.test.js t
 
 One browser test in `app-needs.spec.js`: the card, its press and its failure text. Add whatever `pick-tests.js` selects.
 
-Must-have cases:
-1. Own text in the box with each of `evidence_unavailable`, a null boundary, an unknown footer row, and a message containing `…`: Enter once, one delivery.
-2. Post-paste `not_ready` never settles as no-effect.
+Must-have cases. Where a case crosses machine and hub (1, 2, 5), one test feeds the machine's real output, not a hand-written copy, into the hub code:
+1. Own text in the box with each of `evidence_unavailable`, a null boundary, an unknown footer row, and a message containing `…`: Enter once, one delivery. Same for a terminal lead's buffered message.
+2. Post-paste `not_ready` never settles as no-effect; `not_ready` before a paste requeues and is pasted on the next try.
 3. Typing during the hold: no key until the lease ends.
 4. Box empty, evidence unreadable: never re-pasted.
-5. Helper stalled 5 min: stopped once, message in recovery, checkout kept. With activity, or with no activity evidence: not stopped.
+5. Helper stalled 5 min: stopped once, message in recovery, checkout kept. With activity, or with no activity evidence: not stopped. Run it for a terminal helper, whose Enter retries must not count as activity, and for an idle native helper with an accepted message that never started. The `activity_at` row comes from the real roster.
 6. Every retired reason: no card and no assistant notice.
-7. Lead: two failed restarts give one card; "ready" does not reset the count; a press works for tmux and native.
-8. Native limit resumes at reset and moves when another account has room.
-9. An old thread with open stall cards is cleaned up on the first pass.
+7. Lead: two failed restarts give one card; "ready" and the restart reply do not reset the count when the same message stalls again; a press works for tmux and native.
+8. Native limit resumes at reset and moves when another eligible account has room; an Antigravity limit on one pool leaves the other usable.
+9. An old thread with open stall cards is cleaned up on the first pass, found through the real `needsCheck` index.
 10. Idle lead: one message after 3 minutes with unfinished work and nothing running; none
-    while a helper works or a card waits on Collin; no second message until another turn.
+    while a helper works, a card waits on Collin or a `post_verify` runs; no second message
+    until another turn; found through the real index.
 11. Opening an agent's terminal without typing never blocks the Enter for a message
-    Wheelchair typed (`client_keys` in `own-paste.js` `continuity()`).
+    Wheelchair typed (`client_keys` in `own-paste.js` `continuity()`); different text in the box
+    after that is never submitted.
+12. A lead dies after accepting a message whose turn never began: the message reaches the new
+    lead once, marked, in order, and later messages are not blocked.
+13. A helper hung mid-turn with an empty queue is reported after 30 minutes without progress;
+    one with a running step is not stopped.
+14. A sub-lead ignores both recovery notices: the lead is told what to do, and a new sub-lead
+    can start the worker's replacement on its checkout.
 
 Existing tests that change on purpose: own-paste 7 and 8; recovery T4, T8, T9, T10, E and F; quiet 3, 4, 10, 12, 16, 17 and the dismissed-card tests; watchdog card tests.
 
@@ -327,10 +354,10 @@ Existing tests that change on purpose: own-paste 7 and 8; recovery T4, T8, T9, T
 
 | Task | Owns | After |
 |---|---|---|
-| T1 Sending | `machine/lib/message-start.js`, `own-paste.js`, roster `activity_at` (sample every ready tmux session, idle or not, so a stalled one has evidence) and overlay cancel in `machine/service.js`, Codex connector, their tests | - |
+| T1 Sending | `machine/lib/message-start.js`, `own-paste.js`, `lead-input.js`, roster `activity_at` and `progress_at` for both transports (sample every ready tmux session, idle or not, so a stalled one has evidence) and overlay cancel in `machine/service.js`, Codex connector, their tests | - |
 | T2 Ladder and helper stalls | `quiet.js`, `message-start.js`, `delivery-checks.js`, `helper-recovery.js`, the alert, stuck and ended parts of `sessions.js`, tests | - (roster contract fixed here) |
-| T3 Lead recovery and limits | `recoverLead`, `live-restart.js`, `succession.js`, `threads.js`, `lead-recovery.js`, `routes.js`, limit and turn-failed parts of `sessions.js`, tests | T2 |
-| T4 Pages and record | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `problem-report.js`, browser test | T3 |
+| T3 Lead recovery and limits | `recoverLead`, `viewer/app/lead-input.js`, `live-restart.js`, `succession.js`, `threads.js`, `lead-recovery.js`, `routes.js`, limit and turn-failed parts of `sessions.js`, tests | T2 |
+| T4 Pages and record | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `project-follow.js`, `problem-report.js`, browser test | T3 |
 | T5 Protocol and guide | `protocol/app/*`, `docs/guide/*`, routers, API docs | T4 |
 
 T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outgrows one PR, T1 stands alone and fixes the incident's cause.
@@ -357,6 +384,8 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | A real terminal helper that ignores Enter: Wheelchair's repeated key presses and the redraws they cause do not count as activity, and it is stopped 5 minutes after the report | 1 |
+| C2 | `recoverLead` starts only after `checkQuiet` has released the thread lock, for ordinary threads and package members, with no deadlock | 1 |
 
 ## Review Rounds
 
@@ -364,20 +393,37 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 **Lanes:** intent, gpt; mechanics, claude / opus (replaced a gemini reviewer that could not read files); cross-family: yes.
 
-**Input:** `5b9c7717d5e3a2a335e12f10fb5b1b8dce4cbed6`. **State:** reserved.
+**Input:** `5b9c7717d5e3a2a335e12f10fb5b1b8dce4cbed6`. **State:** triaged.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | blocking | R1-1 An idle native helper with a submission that never starts gives no activity evidence (the roster emits `native_activity` only for an active job or tool), so it is never replaced. `machine/lib/native/owners.js:128-134`, `machine/lib/native/lead.js:113-141` | pending | |
-| intent | major | R1-2 A native lead that died after accepting a message but before its turn started leaves a pending receipt that blocks the new lead's queue forever. `viewer/app/sessions.js:1572,5497-5510` | pending | |
-| intent | major | R1-3 The Enter fix skips terminal leads, which use the separate buffered-input path. `viewer/app/sessions.js:2629-2631,2718-2742`, `machine/lib/lead-input.js:1079-1087` | pending | |
-| intent | major | R1-4 A helper that hangs mid-turn with an empty queue is never reported. `viewer/app/delivery-checks.js:100-103`, `viewer/app/quiet.js:15` | pending | |
-| intent | major | R1-5 When a sub-lead ignores recovery notices, nobody is told to replace it, so the worker's checkout sits idle. `viewer/app/helper-recovery.js:37-55,259-269` | pending | |
-| intent | minor | R1-6 "Lead couldn't start" and project-follow blocker updates still notify separately. `viewer/app/assistant-notices.js:99-114`, `viewer/app/project-follow.js:466-483` | pending | |
-| intent | minor | R1-7 Removing the passive recovery count goes beyond the request. `docs/guide/threads.md:144-146` | pending | |
-| intent | minor | R1-8 `docs/guide/README.md` index update missing from the docs task. `CONTRIBUTING.md:43` | pending | |
+| intent | blocking | R1-1 An idle native helper with a submission that never starts gives no activity evidence (the roster emits `native_activity` only for an active job or tool), so it is never replaced. `machine/lib/native/owners.js:128-134`, `machine/lib/native/lead.js:113-141` | upheld | One roster field `activity_at` for both kinds of agent (3.2) |
+| intent | major | R1-2 A native lead that died after accepting a message but before its turn started leaves a pending receipt that blocks the new lead's queue forever. `viewer/app/sessions.js:1572,5497-5510` | upheld | Every message leaves an ended lead, uncertain ones marked (3.5), case 12 |
+| intent | major | R1-3 The Enter fix skips terminal leads, which use the separate buffered-input path. `viewer/app/sessions.js:2629-2631,2718-2742`, `machine/lib/lead-input.js:1079-1087` | upheld | Terminal leads use the same Enter decision (section 2, item 6), case 1 |
+| intent | major | R1-4 A helper that hangs mid-turn with an empty queue is never reported. `viewer/app/delivery-checks.js:100-103`, `viewer/app/quiet.js:15` | upheld | 30-minute progress report (3.2), case 13 |
+| intent | major | R1-5 When a sub-lead ignores recovery notices, nobody is told to replace it, so the worker's checkout sits idle. `viewer/app/helper-recovery.js:37-55,259-269` | upheld | The lead is told what to do and a new sub-lead takes the worker over (3.3), case 14 |
+| intent | minor | R1-6 "Lead couldn't start" and project-follow blocker updates still notify separately. `viewer/app/assistant-notices.js:99-114`, `viewer/app/project-follow.js:466-483` | upheld | Both notices removed (3.7) |
+| intent | minor | R1-7 Removing the passive recovery count goes beyond the request. `docs/guide/threads.md:144-146` | upheld | The count stays (3.9) |
+| intent | minor | R1-8 `docs/guide/README.md` index update missing from the docs task. `CONTRIBUTING.md:43` | upheld | Added (section 8) |
+| mechanics | major | R1-9 Rules for `client_keys` contradict each other | upheld | One rule, collapsed paste included (section 2, item 1), case 11 |
+| mechanics | major | R1-10 `not_ready` before any paste was made Enter-only, so the message would never be sent | upheld | `pasted` field; unsent messages requeue as today, case 2 |
+| mechanics | major | R1-11 Same as R1-1: no proof of inactivity for an idle native agent | upheld | With R1-1 |
+| mechanics | major | R1-12 The `needsCheck` index would skip idle leads and old threads with retired cards | upheld | Wider predicate and one rebuild (3.1), cases 9 and 10 |
+| mechanics | major | R1-13 The two-try limit loops, because the restart turn resets the count | upheld | New end of episode (3.5), case 7 |
+| mechanics | major | R1-14 A user message with an uncertain outcome on a restarted lead has no final outcome | upheld | With R1-2 |
+| mechanics | major | R1-15 Limits recorded per account break Antigravity's two quotas | upheld | `recordPoolLimit` (3.7), case 8 |
+| mechanics | major | R1-16 No test joins real machine output to hub policy | upheld | Section 9, cases 1, 2 and 5 |
+| mechanics | minor | R1-17 Attempts list grows without limit | upheld | Attempt reused (section 2, item 5) |
+| mechanics | minor | R1-18 `paste_pending` after `watching` leaves the agent marked busy | upheld | `releaseBusy` (section 2) |
+| mechanics | minor | R1-19 Same as R1-6: "Lead couldn't start" notices | upheld | With R1-6 |
+| mechanics | minor | R1-20 "Another account has room" must mean an account the replacement may use | upheld | 3.7 |
+| mechanics | minor | R1-21 Idle-lead message fires on dormant threads, chat replies and a running post-merge check | upheld | Armed at turn end, `post_verify` excluded; a chat reply may trigger it once (3.11) |
+| mechanics | major | R1-22 Wheelchair's own key presses could count as activity | check-once-built | C1; the rule itself is now in 3.2 |
+| mechanics | major | R1-23 `recoverLead` could deadlock on the thread lock | check-once-built | C2; the rule itself is now in 3.1 |
+
+**Outcome:** unclean
 
 ## Implementation Tasks
 
