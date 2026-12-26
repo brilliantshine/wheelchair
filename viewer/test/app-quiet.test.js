@@ -940,6 +940,28 @@ test('a real result card clears the posting helper stall', () => run(async f => 
   assert.equal((await f.session(f.sub)).queue.length, before);
 }));
 
+test('replayed result delivery leaves a later stall untouched', () => run(async f => {
+  const delivery_id = require('node:crypto').randomUUID();
+  const result = { kind: 'result', task: 'T1', outcome: 'done', summary: 'done', delivery_id };
+  await f.hub.withThread(f.t.id, async () => {
+    const thread = await f.read();
+    thread.sessions.find(s => s.name === f.worker.name)._stall = { id: 'old', reason: 'queue', since: '2000-01-01T00:00:00.000Z', step: 1 };
+    await f.hub.save(thread);
+  });
+  assert.equal((await card(f.c, f.t.id, f.worker.name, result)).status, 202);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+  const since = '2001-01-01T00:00:00.000Z';
+  await f.hub.withThread(f.t.id, async () => {
+    const thread = await f.read();
+    thread.sessions.find(s => s.name === f.worker.name)._stall = { id: 'new', reason: 'queue', since, step: 1 };
+    await f.hub.save(thread);
+  });
+  assert.equal((await card(f.c, f.t.id, f.worker.name, result)).status, 200);
+  const stall = (await f.session(f.worker))._stall;
+  assert.equal(stall?.id, 'new');
+  assert.equal(stall?.since, since);
+}));
+
 test('a planning result accepted through the card route clears the stall', () => run(async f => {
   const thread = await f.read();
   const worker = thread.sessions.find(s => s.name === f.worker.name);
