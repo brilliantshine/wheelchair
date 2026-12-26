@@ -162,11 +162,17 @@ test('3. Stop blocks the next relayed message and leaves the target unchanged', 
     const stopped = await h.api(`/threads/${lead.threadId}/project-lead-delegation/stop`, { method: 'POST', body: { thread: lead.ordinary } });
     assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
     const target = path.join(h.hubStateDir, 'threads', `${lead.ordinary}.json`);
-    const before = await fs.readFile(target);
+    // The queue watchdog notes on its own clock which message it is timing; that is not the relay's doing.
+    const read = async () => {
+      const saved = JSON.parse(await fs.readFile(target, 'utf8'));
+      for (const session of saved.sessions) delete session._watchdog_stalled;
+      return saved;
+    };
+    const before = await read();
     const refused = await relay(h, lead, { action: 'message', thread: lead.ordinary, text: 'Must not arrive' });
     assert.equal(refused.status, 409, JSON.stringify(refused.body));
     assert.match(refused.body.error, /Collin stopped this handoff/);
-    assert.deepEqual(await fs.readFile(target), before);
+    assert.deepEqual(await read(), before);
   } finally { await h.close(); }
 });
 

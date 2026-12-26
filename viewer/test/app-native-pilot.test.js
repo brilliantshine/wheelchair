@@ -919,7 +919,9 @@ test('a lead reports a native limit once when another pinned account has room, i
     assert.equal(lead.live, true);
     assert.equal((await f.current()).live, false);
     assert.equal([...lead.queue, ...moved.sent].filter(entry => entry.text.includes('Keep this message.')).length, 1);
-    assert.equal(moved.cards.find(item => item.id === card.id).answered, true);
+    // The card closes with the press, or on the next pass if the launch was confirmed after it.
+    await require('../app/quiet').checkQuiet(f.hub());
+    assert.equal((await f.read()).cards.find(item => item.id === card.id).answered, true);
   });
 });
 
