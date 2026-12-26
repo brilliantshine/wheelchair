@@ -321,8 +321,15 @@ They stay on disk. Agents never publish them, and no permission is saved: every 
   folder leaves the file out. The push check looks at such merges on its own.
 - A push, `pr`, `--finish` and a handoff are refused when an unpublished commit adds one, unless the thread's
   branch on GitHub, read at that moment, holds that path with exactly the same contents and mode. So a shared file
-  edited but not pushed before a switch stops `--finish`: abort, push the edit and switch again. `--mirror` is
-  checked for every ref it sends.
+  edited but not pushed before a switch stops `--finish`: abort, push the edit and switch again.
+- While a member has protected files, `wc.js git push` accepts only `origin`, one explicit refspec whose source is
+  `HEAD` or the checked-out branch, and a short list of plain options. Any other form is refused before git runs,
+  naming the right command; the lead posts a `command` card for it.
+- Undoing a switch never puts into git a protected file whose contents match neither side. It is saved as a private
+  copy outside git, beside the switch journals, before anything is removed; the answer names the files and the folder.
+  Nothing deletes the copies.
+- Before a switch moves anything, the push check reads the thread's own unpublished commits. A refusal says to ask the
+  user about the named file. `--finish` reads those commits again.
 - When one is meant to be shared, only the lead asks: a `command` card with the exact commit and push of that
   one file, which names it and says who will see it. A pending switch is finished first.
 
@@ -623,6 +630,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R13 | A protected file is never published from a thread: no saved permission, and commits, merges and pushes refuse by what git holds (remediation 9); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()` and the handoff push checks), `machine/lib/native/integration.js` (its merge), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-35 | REMEDIATION-9.md | done |
 | R14 | While a merge, pick or switch is stopped, a protected file counts by its contents, and the push check notices such merges (remediation 10); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-36 | REMEDIATION-10.md | done |
 | R15 | A protected file taken out of the index counts as new also after `merge --squash` or `cherry-pick -n`; `git push --mirror` is checked for every ref it sends; and a path GitHub's branch holds is accepted only with GitHub's exact contents (remediation 10) | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-37 | REMEDIATION-10.md | done |
+| R16 | A protected file no longer gets out through a push's other forms, an undone switch's backup, or commits a switch squashes (remediation 11); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | - | REMEDIATION-11.md | pending |
 
 ## Log
 
@@ -802,3 +810,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R15, pushRefusal: `--mirror` is read with `git log --all`, which also reads the `HEAD` of other worktrees, more than the push sends.
 - 2026-12-25 — The worker's correction holds: `revert -n` does leave `REVERT_HEAD`, so the rule for stopped states covers it.
 - 2026-12-25 — Attempt 11 on `9b7788e54`: the lead's half no gaps; Claude FAIL with two leaks (the backup of an undone switch pushed; shortened push options), both reproduced by the sub-lead and with the lead for Collin. Two rare paths that publish nothing are in Accepted Risks.
+- 2026-12-25 — Collin chose to fix all four leaks of attempt 11 (source: user, card 771273f3-41b7-2a2c-921b-aa4ecaf1fda5): allow-listed push forms, private copies outside git for an undone switch, and the push check before a switch. Spec S7 says so. One task, R16, since all three change base-switch.js.
