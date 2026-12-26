@@ -11,22 +11,14 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-### Q2: What happens to agents already running in terminals?
-- **Context:** Running agents keep their terminals, but a terminal lead's new children are
-  refused with 409 once its project is required native, so its thread cannot start helpers.
-  A stopped single-repo lead can restart native on its own checkout.
-- **Options:** let each thread finish in terminals; move a thread when its lead next
-  restarts; offer a move for each thread.
-- **Recommendation:** none yet.
-
-### Q3: What happens where a role cannot run without a terminal yet?
-- **Context:** Under required native these are refused: comparison-build workers and
-  verifiers on Claude, Antigravity, Kimi or Pi without the Linux sandbox (every Mac, some
-  Linux and WSL); all guarded workers and verifiers of standalone builds; ordinary workers
-  in multi-repo groups. Codex covers the first case on every platform (MAP.md, Admission
-  matrix).
-- **Options:** to be written after Q1.
-- **Recommendation:** none yet.
+### Q4: Who hears about a stuck message first?
+- **Context:** Today the alert goes to the user and a notice goes to the message's sender,
+  which is told to leave it alone. The lead hears nothing, nothing escalates, and a native
+  message that never starts raises no alert at all (W2, W6).
+- **Options:** lead first, user only if the lead cannot clear it; both at once; user only
+  with a later nudge to the lead.
+- **Recommendation:** lead first. If the stuck agent is the lead itself, the user is told
+  at once.
 
 ### Overlap with 2d9edbe33ea9 (Choose the starting branch): both change how agents are admitted
 - **Context:** That thread is in verification and edits `machine/lib/native/selection.js`,
@@ -58,6 +50,9 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | D1 | Plan depth is thorough | A mistake could stop agents starting on every install | user |
 | D2 | Terminal-free agents keep the access terminal agents have today, in every project, with no per-project approval and no new off switch | Terminal agents already run as the local user without prompts by default, so this adds nothing new; asking per project would stall work in existing projects. Replaces the IDEA.md non-goal that wrongly treated this access as extra. A session set to a narrower mode keeps that mode | idea-change |
 | D3 | Screens need no separate rule (closes W4) | With D2 a lead that can run a screen command already has the same access through its shell | defaulted |
+| D4 | A thread already in terminals keeps them, helpers included, until its lead restarts; any lead restart moves it to terminal-free. New threads are terminal-free at once | Nothing running is interrupted, and Restart lead moves a thread sooner. Requires admitting terminal children of a live terminal lead, which required native refuses today | user |
+| D5 | Every role runs terminal-free on every platform and provider, in single and multi-repo work and in both build modes. Workers and verifiers get the same command access in their own checkout that terminal ones have, so none depends on the Linux sandbox | Follows from D2 and IDEA.md's "every agent"; the refusals in MAP.md's matrix are missing grants, not provider limits | defaulted |
+| D6 | When a terminal-free agent still cannot start (for example an outdated agent program), Wheelchair says what is wrong and how to fix it and does not fall back to a terminal | IDEA.md, What good looks like; a silent fallback is the problem being fixed | defaulted |
 
 ## Spec
 
