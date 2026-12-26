@@ -12,13 +12,14 @@ created: 2026-12-25
 ## What we're building
 
 When an agent stops moving, Wheelchair gets the work going again by itself: it retries,
-replaces the agent, or has the thread's lead do it. Collin sees a card only when there is
-something he can do, and the card's button does it.
+presses Enter on a message left unsent, replaces the agent, or has the thread's lead do it.
+Collin does not hear about stuck agents or unsent messages. The one thing he may ever be
+asked to do is restart the lead, as a last resort.
 
 ## Why — the problem
 
 A card says an agent missed its message. Collin opens the terminal, the agent is just
-sitting there, and nothing he can press helps. In the thread that prompted this, work
+sitting there, sometimes with the message typed in and waiting for Enter. In the thread that prompted this, work
 stood still for about 45 minutes until he asked what was going on; the lead then replaced
 the agent in seconds. Agents without terminals stall too, for example after a usage limit.
 
@@ -29,8 +30,10 @@ the agent in seconds. Agents without terminals stall too, for example after a us
 - An agent that stops without reporting, or sits idle with messages waiting, is handled
   the same way.
 - After a usage limit, work continues on another account or when the limit resets.
-- Any card about a stuck agent has a button that gets the work moving, so opening a
-  terminal is never the only way forward.
+- A message left typed but unsent in an agent's terminal gets sent without Collin.
+- No card tells Collin that an agent is stuck, missed a message or has messages waiting.
+- If the lead itself cannot be brought back automatically, one card offers Restart lead,
+  and pressing it works.
 - It works the same for agents with and without terminals.
 
 ## Not doing
@@ -38,7 +41,7 @@ the agent in seconds. Agents without terminals stall too, for example after a us
 - Removing terminals, or switching every project to agents without them. The design for
   that is saved for later.
 - Promising that nothing ever stops: AI providers go down and accounts run out. Those
-  stops are noticed and explained.
+  stops are handled as far as possible without Collin.
 
 ## Constraints
 

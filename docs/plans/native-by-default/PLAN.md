@@ -25,6 +25,7 @@ None open. The recovery design is being drafted.
 | W6 | A native message that never starts stays pending with no alert or lead notice (`machine/lib/native/lead.js:113`) | The stuck-message rule must cover native delivery, not only terminals | no | To settle in the recovery Spec |
 | W7 | The enrollment list is read once at startup, and older unbound sessions use it as identity (`machine/lib/native/selection.js:25`) | How "every project" replaces the list without breaking those sessions | no | Out of this plan (D14) |
 | W8 | Terminal-free Codex needs 0.178.0 (`connectors/codex/native.js:9`); the install in the problem report runs 0.171.0, so its GPT agents would stop starting after the switch | The switch must update agent programs first or say what to update before it takes effect | no | Out of this plan (D14) |
+| W9 | In the incident screenshot the held message sits in the Codex input box, typed but not sent, although Wheelchair retries Enter by itself | Why the Enter retry gave up; fix that cause as well as the recovery | yes | To settle in the recovery Spec |
 
 ## Decision Log
 
@@ -46,6 +47,7 @@ None open. The recovery design is being drafted.
 | D14 | This plan builds recovery only, for agents with and without terminals. Terminal-free by default is dropped from this plan; its design stays at commit 7e37c6802 (this file's Spec) with MAP.md. Supersedes D2, D3, D4, D5, D6, D9, D10 and D11 for this plan | Recovery helps every install at once and is one pull request; the switch is large and does not by itself stop stalls | defaulted |
 | D15 | D7 and D12 stand, extended: before or beside telling the lead, Wheelchair does any recovery that is safe without judgement, and every stuck-agent card carries an action that works | D13 | defaulted |
 | D16 | D8 stays as the record of the overlap answer. This plan no longer changes the group comparison code it was about | D14 | defaulted |
+| D17 | Collin is never told that an agent is stuck, stopped or has unsent messages. The only card he may get is Restart lead, when the lead is stuck and automatic recovery of it failed. Supersedes the user-card parts of D7, D12 and D15; the lead is still told | Collin: "the only thing I would ever do in a last resort is restart the lead. Nothing else matters. Otherwise I do not want to hear that agents are stuck, messages are unsent, and whatnot" | idea-change |
 
 ## Spec
 
