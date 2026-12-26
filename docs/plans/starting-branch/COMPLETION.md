@@ -1,7 +1,7 @@
 ---
 slug: starting-branch
 date: 2026-12-25
-implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R15); sub-lead integration on Claude
+implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R16); sub-lead integration on Claude
 verified-by:
   - round: 1
     lane: claude opus (FAIL)
@@ -100,7 +100,7 @@ verified-by:
 | S6 session list and restart context | this run | `viewer/app/threads.js:551` | `viewer/test/wc-cli.test.js:225`, `:236` |
 | S6 agent rules | this run | `protocol/app/lead.md:12`, `:114-129`; `sub-lead.md`, `verifier.md`, `mapper.md`, `reviewer.md`, `repo-law.md`, `cards-lead.md` | `viewer/test/protocol-rules.test.js` |
 | S7 command, refusals, pending mark, base and pull request (hub half) | this run | `viewer/app/base-switch.js:32`, `:129-155`, `:182`, `:224`, `:277`, `:361`, `:417`, `:438`, `:446`; callers in `round-start.js`, `auto-merge.js`, `sessions.js`, `cards.js`, `handoff.js`, `hub.js`, `archive-confirmed.js`, `wc.js` | `viewer/test/app-base-switch.test.js` (29 tests: real hub, machine and temporary repositories) |
-| S7 Git half | this run | `machine/lib/base-switch.js:674`, `:716`, `:766`, `:841`, `:942`; files ignored before a change of base `:25-29`, `:65-509`; pending push and pull request refusal `machine/service.js:7374`; last check before a push or a pull request `machine/service.js:7446`, `:8092`, `:8122` | `machine/test/base-switch.test.js` |
+| S7 Git half | this run | `machine/lib/base-switch.js:776`, `:819`, `:909`, `:995`, `:1096`; files ignored before a change of base `:26-30`, `:66-605`; pending push and pull request refusal `machine/service.js:7374`; last check before a push or a pull request `machine/service.js:7446`, `:8092`, `:8122` | `machine/test/base-switch.test.js` |
 | S8 what a switch means for the work | this run | `protocol/app/lead.md:114-129` | `viewer/test/protocol-rules.test.js`; read by the sub-lead |
 | S9 New thread, Projects settings, header, saved idea form, failed-start card; drawn arrows | this run | `viewer/pages/branch-picker.{js,css}`, `viewer/pages/new.js:383-422`, `viewer/pages/projects.js:894`, `viewer/pages/thread.js:1772`, `:2540`, icons `viewer/pages/branch-picker.js:23` | `viewer/test/app-new-thread.spec.js`, `app-repo-law.spec.js`, `app-edit-stub.spec.js`, `app-thread-header-menu.spec.js`; the 11 mockups compared with real screenshots |
 | Owners: API docs, routers, guide | this run | `viewer/app/API.md`, `machine/API.md`, `viewer/AGENTS.md`, `machine/AGENTS.md`, `docs/guide/` | every guide `Source:` line checked to exist; moved ones remapped from the merge-base |
@@ -278,9 +278,9 @@ session failed without a verdict and was replaced in its slot.
 
 | Gap | Fixed at | Test |
 |-----|----------|------|
-| staged-folder, and the rare path of a folder commit during conflicts (R8) | `machine/lib/base-switch.js:233` (`stage`), `:383` (`publishRefusal`), `:430` (`pushRefusal`); called at `machine/service.js:7419`, `:7446`, `:8092`, `:8122` | `machine/test/base-switch.test.js` "a listed file staged by hand is taken out", "a folder commit while stopped on conflicts", "check and push refuse commits", "after a finished switch, git push refuses", "both handoff pushes refuse", "nothing is refused for"; `viewer/test/app-base-switch.test.js` "--finish on a tip that adds" |
-| The refusal steered to publishing a private file (lead, R9) | `machine/lib/base-switch.js:383`; `protocol/app/lead.md:116` | `machine/test/base-switch.test.js` "a publish refused while the switch is pending", "the refusal names each file"; `viewer/test/protocol-rules.test.js` |
-| round-saves-ignored, found by R8's worker (R9) | `machine/lib/base-switch.js:203` (`savingGit`), `machine/lib/thread-round.js:167-186` | `machine/test/base-switch.test.js` "a new round after a finished switch", "a new round with nothing unsaved" |
+| staged-folder, and the rare path of a folder commit during conflicts (R8) | `machine/lib/base-switch.js:309` (`stage`), `:460` (`publishRefusal`), `:522` (`pushRefusal`); called at `machine/service.js:7419`, `:7446`, `:8092`, `:8122` | `machine/test/base-switch.test.js` "a listed file staged by hand is taken out", "a folder commit while stopped on conflicts", "check and push refuse commits", "after a finished switch, git push refuses", "both handoff pushes refuse", "nothing is refused for"; `viewer/test/app-base-switch.test.js` "--finish on a tip that adds" |
+| The refusal steered to publishing a private file (lead, R9) | `machine/lib/base-switch.js:460`; `protocol/app/lead.md:116` | `machine/test/base-switch.test.js` "a publish refused while the switch is pending", "the refusal names each file"; `viewer/test/protocol-rules.test.js` |
+| round-saves-ignored, found by R8's worker (R9) | `machine/lib/base-switch.js:279` (`savingGit`), `machine/lib/thread-round.js:167-186` | `machine/test/base-switch.test.js` "a new round after a finished switch", "a new round with nothing unsaved" |
 | stale-default (R7) | `machine/service.js:1970` (`startDefault`), `machine/lib/thread-round.js:138`, `viewer/app/sessions.js:499` | `machine/test/char-service-branches.test.js:380-412`, `machine/test/multi-repo-workspace.test.js:481`, `:492`, `machine/test/thread-round.test.js` "a round with no named base", `viewer/test/app-new-thread.test.js:644` |
 
 A file that was ignored before a switch had been published by three routes, so its rule now has a last check that
@@ -306,8 +306,8 @@ tracks the path are accepted. The pull request check was added on the lead's dec
 
 | Gap | Fixed at | Test |
 |-----|----------|------|
-| round-base-publishes-ignored (R10) | `machine/lib/base-switch.js:99` (`saveIgnored`), called by a switch and at `machine/lib/thread-round.js:216` | `machine/test/base-switch.test.js` "a round start on a named base, or on a new project default", "after a round that changed the base", "a round after a switch and a switch after a round", "only the repository that changes base", "a round refused by a later repository", "after archive", "a round stopped after the list was saved", "a round on the same base", "after a round, no switch is pending"; `viewer/test/app-base-switch.test.js` "a round started on another base" |
-| whole-folder-entry (R10) | `machine/lib/base-switch.js:99` | `machine/test/base-switch.test.js` "a folder that only held ignored files" |
+| round-base-publishes-ignored (R10) | `machine/lib/base-switch.js:100` (`saveIgnored`), called by a switch and at `machine/lib/thread-round.js:216` | `machine/test/base-switch.test.js` "a round start on a named base, or on a new project default", "after a round that changed the base", "a round after a switch and a switch after a round", "only the repository that changes base", "a round refused by a later repository", "after archive", "a round stopped after the list was saved", "a round on the same base", "after a round, no switch is pending"; `viewer/test/app-base-switch.test.js` "a round started on another base" |
+| whole-folder-entry (R10) | `machine/lib/base-switch.js:100` | `machine/test/base-switch.test.js` "a folder that only held ignored files" |
 | `wc.js git pr` had no such check (R10) | `machine/service.js:7444-7453` | "after a round that changed the base" |
 
 The worker's version let an abort take a file off disk once it was committed by name during the switch. The sub-lead
@@ -331,19 +331,19 @@ The list is the files ignored before the thread changed base. The sub-lead read 
 
 | Place | At | The list |
 |-------|----|----------|
-| Switch | `machine/lib/base-switch.js:674-713`, `:626`, `:766`, `:841`, `:874-894` | saved before the move; applied to the snapshot, abort, continue and push |
+| Switch | `machine/lib/base-switch.js:776-816`, `:722`, `:909`, `:995`, `:1028-1048` | saved before the move; applied to the snapshot, abort, continue and push |
 | Round start on another base, named or the default | `machine/lib/thread-round.js:145`, `:216`, checkout `:221` | saved before the move, added to an earlier one |
 | Round rollback | `machine/lib/thread-round.js:112` | back on the old base with the new list still in force; it can hold files back but publishes nothing (Accepted Risks) |
 | Start or continue on a published branch; handoff `fast-forward`, `set-branch`, `claim-commit` | `machine/service.js:1849`, `:1855`; `:8001-8010`, `:8012`, `:7965` | not needed: the thread's own branch, a branch name, or its parent's files |
 | New worktrees | `machine/service.js:1774-1943` | not needed: fresh checkouts |
 | `wc.js git commit` with a folder or pattern | `machine/service.js:7419` | applied |
 | Round save | `machine/lib/thread-round.js:167-186` | applied |
-| Archive's WIP commit | `machine/service.js:6007`, `:6044`, `:6053` | not applied; it pushes nothing and a push of it is refused (Accepted Risks) |
+| Archive's WIP commit | `machine/service.js:6007`, `:6044`, `:6053` | not applied; it pushes nothing, and a push of it or a switch over it is refused (Accepted Risks) |
 | `wc.js git merge`, `cherry-pick`, `revert`, native worker merge | `machine/service.js:7437-7443`, `machine/lib/native/integration.js:87` | refused before anything happens when they would newly bring in a listed file (`bringRefusal`); while one is stopped, a listed file only one side holds needs that side's contents (`stage`, `standing`); a removed ignore rule is in Accepted Risks |
 | Native document and edit commits | `machine/lib/native/documents.js:305-306`, `machine/lib/native/edit.js:108-109` | one named file each; not refused there, but a push after one is (Accepted Risks) |
-| Windows copy | `machine/lib/win-sync.js:153-163`, `:333-340` | not applied: private refs, pushed only to the copy on the same machine |
-| `wc.js git push`, `wc.js git pr`, both handoff pushes, `--finish` | `machine/service.js:7444-7453`, `:8092`, `:8122`; `machine/lib/base-switch.js:874-894` | checked against every unpublished commit |
-| Try, the project lead's clone, project tools | `machine/lib/try.js`, `machine/lib/project-lead.js`, `machine/lib/project-tools.js` | not the thread's checkout |
+| Windows copy | `machine/lib/win-sync.js:153-163`, `:333-340` | not applied: private refs, pushed only to the copy on the same machine (Accepted Risks) |
+| `wc.js git push`, `wc.js git pr`, both handoff pushes, `--finish` | `machine/service.js:7444-7453`, `:8092`, `:8122`; `machine/lib/base-switch.js:1028-1048` | checked against every unpublished commit |
+| Try, the project lead's clone, project tools | `machine/lib/try.js`, `machine/lib/project-lead.js`, `machine/lib/project-tools.js` | not the thread's checkout; Try's backup ref is in Accepted Risks |
 | Planning checkout | `machine/service.js:1715` | not needed: a checkout of its own |
 | Handoff claim and revoke pushes | `machine/service.js:7967-7991` | not needed: they push only a commit made from its parent's files |
 | `create-branch` | `machine/lib/branches.js:59` | not needed: it pushes the source branch's own commit |
@@ -466,9 +466,9 @@ any more, so what Remediations 5 to 8 say about names is history: `named`, `name
 
 | Rule | At | Test in `machine/test/base-switch.test.js` |
 |---|---|---|
-| A commit refuses a new protected file by name and leaves it out of folders, in every checkout | `machine/lib/base-switch.js:233` (`stage`) | "naming a file ignored before the move", "a folder commit leaves out and names", "a listed file HEAD holds is edited and deleted", "a published file that was deleted gives a private file at its path no permission" |
+| A commit refuses a new protected file by name and leaves it out of folders, in every checkout | `machine/lib/base-switch.js:309` (`stage`) | "naming a file ignored before the move", "a folder commit leaves out and names", "a listed file HEAD holds is edited and deleted", "a published file that was deleted gives a private file at its path no permission" |
 | Merge, cherry-pick, revert and the native worker merge refuse to bring one in | `:472` (`bringRefusal`), `machine/service.js:7437-7443`, `machine/lib/native/integration.js:87` | "a worker merge that would bring in a listed file", "merging the thread's own base", "a cherry-pick that would bring in", "a revert that would bring" |
-| A push is refused unless the thread's branch on GitHub, read then, holds the path | `:383` (`publishRefusal`) | "every way of publishing refuses", "an edited or stale copy of the branch", "GitHub is asked only when" |
+| A push is refused unless the thread's branch on GitHub, read then, holds the path | `:460` (`publishRefusal`) | "every way of publishing refuses", "an edited or stale copy of the branch", "GitHub is asked only when" |
 | What the branch held when a switch began is the thread's change | `ignoredAtStart` | "a published file is edited, pushed and carried through a further switch", "a switch that stops on conflicts keeps a published file" |
 
 The sub-lead read the whole change and ran its own cases on it, with local bare remotes. The leaks of attempts 7, 8 and 9 no longer
@@ -527,11 +527,11 @@ A path no longer stands in for contents. Collin chose both rules (cards dccaeca7
 
 | Rule | At | Test in `machine/test/base-switch.test.js` |
 |---|---|---|
-| While a merge, pick, revert or switch is stopped, a protected file only one side holds needs that side's exact contents and mode; `--continue` checks it too (R14) | `machine/lib/base-switch.js:131` (`stoppedIn`), `:168` (`standing`), `:233` (`stage`), `:825` (`refusedByContents`) | the tests named in `reports/R14.md` |
-| The push check reads what a merge itself adds, for every parent (R14) | `machine/lib/base-switch.js:332` (`additions`) | "a merge over an unpushed deletion", "a raw merge adding private contents" |
-| A path GitHub's branch holds is accepted only with GitHub's exact contents and mode, in every commit that adds it (R15) | `machine/lib/base-switch.js:383` (`publishRefusal`) | "the WIP commit of Archive", "an unpushed edit of a published file stops the finish", "a published file carried through a switch unchanged" |
-| `git push --mirror` is checked for every ref (R15) | `machine/lib/base-switch.js:430` (`pushRefusal`) | "an abort backup holding a private file", "push --mirror with no listed file" |
-| With nothing stopped, a protected file is an edit only when `HEAD` and the index both hold it (R15) | `machine/lib/base-switch.js:233` (`stage`) | "after a removal staged by merge --squash", "a listed file HEAD holds is edited and deleted after a commit a hook rejected" |
+| While a merge, pick, revert or switch is stopped, a protected file only one side holds needs that side's exact contents and mode; `--continue` checks it too (R14) | `machine/lib/base-switch.js:207` (`stoppedIn`), `:244` (`standing`), `:309` (`stage`), `:979` (`refusedByContents`) | the tests named in `reports/R14.md` |
+| The push check reads what a merge itself adds, for every parent (R14) | `machine/lib/base-switch.js:408` (`additions`) | "a merge over an unpushed deletion", "a raw merge adding private contents" |
+| A path GitHub's branch holds is accepted only with GitHub's exact contents and mode, in every commit that adds it (R15) | `machine/lib/base-switch.js:460` (`publishRefusal`) | "the WIP commit of Archive", "an unpushed edit of a published file stops the finish", "a published file carried through a switch unchanged" |
+| `git push --mirror` was checked for every ref (R15); replaced by the short list of push forms (R16) | `machine/lib/base-switch.js:522` (`pushRefusal`) | "push --mirror is refused also with no listed file" |
+| With nothing stopped, a protected file is an edit only when `HEAD` and the index both hold it (R15) | `machine/lib/base-switch.js:309` (`stage`) | "after a removal staged by merge --squash", "a listed file HEAD holds is edited and deleted after a commit a hook rejected" |
 
 The sub-lead read both changes in full and ran its own leak cases on the result, with local bare remotes: the routes of attempts 7
 to 10, the stopped switch, Archive's commit, an abort's backup pushed by name and by `--mirror`, `merge --squash` and `cherry-pick -n`.
@@ -579,3 +579,52 @@ references (`handoffs.md:53`, `projects-and-tools.md:9`); both pointed at the sa
 > One rare path from my reading, not run: 'git push origin :' (or '+:') pushes every branch that also exists on the remote, but pushRefusal skips the empty source and reads only HEAD. A leak needs another local branch that is already on GitHub and holds an unpublished commit of a protected file. Record it in Accepted Risks as lead-check, no fix.
 
 The `:` push was in Accepted Risks already (verification-5).
+
+### Remediation 11
+
+While the lead's questions were answered the sub-lead found two more leaks, so there were four. Collin chose to fix all of them
+(card 771273f3-41b7-2a2c-921b-aa4ecaf1fda5), task R16. `REMEDIATION-11.md` has the steps of each.
+
+| Leak | Fix | At | Test in `machine/test/base-switch.test.js` |
+|---|---|---|---|
+| Shortened push options, and any push of another ref | With protected files, a push accepts only `origin`, one refspec from `HEAD` or the checked-out branch, and plain options | `machine/lib/base-switch.js:507-540`, `machine/service.js:7446` | "with files protected, a push of any other form is refused", "a push naming no refspec", "the named push goes through", "`HEAD` is not pushed while git would take it" |
+| The backup of an undone switch, pushed or merged back | Private contents are copied to `base-switches/copies/` in the service's state and never put in the backup | `machine/lib/base-switch.js:111-184`, `:886` (`setAside`), `:909` (`restore`), `:949` (`abandon`); text `viewer/app/base-switch.js:154` | "an undone switch copies private contents out of git" and the nine tests after it; `viewer/test/app-base-switch.test.js` "tells the lead which files were copied" |
+| A local commit with a private file, such as Archive's, squashed by a later switch | The push check reads the thread's unpublished commits before a switch moves anything | `machine/lib/base-switch.js:745` (`ownRefusal`), `:776` (`prepare`), `:963` (`resume`) | "a switch does not start over", "a resumed switch that has moved nothing is asked again" |
+
+The second check in `--finish` was left out; `REMEDIATION-11.md` says why, and a test pins it.
+
+The sub-lead read the whole change and ran its cases for all four leaks and those of attempts 7 to 10 on it, with local bare remotes.
+None publishes the private file, except the two accepted routes: private contents put over a file the branch holds, and a forged
+ref (`origin` or `refs/replace`, the second found by the worker).
+
+Suites on the final code:
+
+```
+[cache] machine: 97 passed, 2 failed, 40 cached
+[cache] viewer-node: 118 passed, 1 failed, 95 cached
+[cache] test-support: 3 passed, 0 failed, 7 cached
+```
+
+The machine was under heavy load. The three failed files were run again alone: `screen.test.js` 47 passed and
+`app-codex-missed-turn-end.test.js` 16 passed. `service.test.js` first failed a different test than in the suite (the relayed permission
+prompt; before it, the branch rename with a hanging remote), then passed all 172. Neither test touches switching; the full run covers them again.
+
+#### Every place in our code that writes disk contents into git
+
+| Writer | Why a protected file there is not published |
+|---|---|
+| `wc.js git commit` | `stage` leaves it out or refuses it |
+| Undone switch (`restore`) | copied outside git instead |
+| `--continue` | contents compared with both sides |
+| Archive's WIP commit | takes it; push, merge, cherry-pick and a later switch refuse |
+| Round start's save | leaves it out, except a conflicted squash or pick (Accepted Risks) |
+| Native document and edit commits | one named file; push and a later switch refuse |
+| Windows copy, sync conflict | ref under `refs/wheelchair/conflicts` (Accepted Risks, read, not run) |
+| Try on this computer | backup ref of Collin's own files (Accepted Risks, read, not run) |
+| Handoff | commits nothing from the disk and refuses a dirty checkout |
+| Restart recovery | replays the journals; makes no commit of its own |
+
+### Who checks attempt 12
+
+The same two halves: one Claude verifier with this list, asked to read the Windows path in the code, and the lead on the same commit.
+The lead's half is less independent.
