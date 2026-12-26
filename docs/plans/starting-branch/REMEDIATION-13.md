@@ -33,7 +33,7 @@ With temporary repositories and local bare remotes, on the same commit. The remo
 | `i18n.logOutputEncoding` set to `UTF-16LE`, `UTF-32` or `UTF-7`, then a push (found by the sub-lead) | **leak** |
 | `merge -F <private file>`, then a push (found by the sub-lead) | the file's text is in the commit message on the remote |
 
-The sub-lead tried 74 setting values, each with the push check, a squash merge, a merge, a pick, and a switch with a folder commit and
+The sub-lead tried 75 setting values, each with the push check, a squash merge, a merge, a pick, and a switch with a folder commit and
 `--finish`. Only the ones above let anything through. The verifier tried seventeen.
 
 ## Cause
@@ -51,3 +51,17 @@ Collin chose to fix all of it, with attempt 14 as the last hunt for rare leaks (
 - B: a check that cannot read its input refuses. That includes the encodings, `mergeOptions` and `merge -F`.
 
 `pr --body-file` with a private file stays as it is: a deliberate copy (Accepted Risks).
+
+R19 is commit `fa3c42772`. While accepting it the sub-lead found that a file in a folder the new base ignores and the old base tracks files in was
+still published after an abort, and fixed that in the same commit.
+
+The matrix of `REMEDIATION-12.md` was extended with work kept from an undone switch, files only the new base ignores and odd option words:
+390 combinations, run plain and with signed commits, two log encodings and `mergeOptions`. Private text on the remote:
+
+| Setting | Before R19 | After |
+|---|---|---|
+| none | 146 of 390 | 0 |
+| signed commits and `log.showSignature` | 193 | 0 |
+| `i18n.logOutputEncoding=UTF-16LE` | 252 | 0 |
+| `i18n.logOutputEncoding=UTF-7` | 189 | 0 |
+| `branch.<name>.mergeOptions=--squash` | 150 | 0 |
