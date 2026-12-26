@@ -390,6 +390,15 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 | intent | minor | A quiet notice could hide a result queued behind it from the nudge | upheld | Section 4, hub test 4 |
 | mechanics | minor | The real `recorded: false` answer is not tested end to end | upheld | Added to the required proof file |
 
+### Round 4 — 2026-12-26
+
+**Input:** `3c865d17fac4d6e4bbcbf0a1be28ddbf277cc867`. **State:** reserved.
+
+**Changed since Round 3:** `git diff a9b2fe3ef 3c865d17f -- docs/plans/prompt-helper-reports/`
+- Section 8: what happens to an id with no journal row, with the turn open or ended.
+- Section 4: skip quiet notices and announce the next report.
+- Validation: hub tests 4 and 6, and one real-handler check.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
