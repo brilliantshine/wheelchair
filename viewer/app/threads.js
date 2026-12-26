@@ -1177,6 +1177,26 @@ async function press(hub, id, cardId, input, by) {
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
   if (input.action === 'stop-and-restart') {
     if (by === 'assistant' && attribution !== 'project-lead') throw appError(403, 'Restart needs you');
+    if (card.reason === 'lead_restart') {
+      const quiet = require('./quiet.js');
+      const lead = quiet.restartCardLead(thread, card);
+      if (card.answered || card.retracted_at) return { ok: true, state: 'closed' };
+      if (quiet.restartInProgress(hub, thread)) return { ok: true, state: 'running' };
+      if (!lead) return { ok: true, state: 'open' };
+      const at = new Date(hub.now()).toISOString();
+      const attemptId = crypto.randomUUID();
+      card.attempt = { id: attemptId, at };
+      const calls = hub._leadRestartCalls ||= new Set();
+      calls.add(id);
+      try {
+        quiet.syncRestartCards(hub, thread);
+        await hub.save(thread);
+      } catch (error) {
+        calls.delete(id);
+        throw error;
+      }
+      return { ok: true, state: 'running', _postLeadRestart: { cardId, attemptId, stallId: lead._stall.id, by: attribution || by } };
+    }
     return require('./succession.js').pressRecovery(hub, thread, card, attribution ? { by: attribution } : undefined);
   }
   if (card.kind === 'post_verify') {
@@ -1437,7 +1457,13 @@ async function dismiss(hub, id, cardId, options = {}) {
     if (card.answered || card.replaced) throw appError(422, 'card is already answered');
     if (card.reason === 'initialization_recovery' || card.init_submit_id) throw appError(422, 'Initialization recovery closes when the attempt settles');
     if (require('./card.js').blockingNeeds(thread, cardId)) throw appError(422, 'a session is waiting on this; it closes itself');
+    const quiet = require('./quiet.js');
+    const lead = card.reason === 'lead_restart' ? quiet.restartCardLead(thread, card) : null;
+    if (card.reason === 'lead_restart' && lead?._stall.reason !== 'ended') {
+      throw appError(422, 'This closes itself when the lead moves again');
+    }
     require('./cards.js').resolveCard(card, by, 'Dismissed');
+    if (lead) quiet.clear(thread, lead, 'dismissed', hub);
     if (by === 'project-lead') card.answered_by = 'project-lead';
     else thread.user_at = new Date().toISOString();
     await hub.save(thread);

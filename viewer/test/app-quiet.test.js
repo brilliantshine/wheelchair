@@ -1398,3 +1398,274 @@ test('a stale reviewer report does not clear the current launch stall', () => ru
   await f.end(reviewer, { session_instance: 'older', pane_generation: 1, 'last-assistant-message': 'A late report' });
   assert.equal((await f.session(reviewer))._stall?.id, 'open');
 }));
+
+async function leadStallFixture({ reason, detail, since = 0, live = true, open = false, step = false, queued = true } = {}) {
+  const f = await stallFixture({ reported: false });
+  await f.edit(async thread => {
+    const lead = thread.sessions[0];
+    Object.assign(lead, {
+      live, ready: live, turn_ended: !open, session_instance: 'lead-instance', pane_generation: 1,
+      ...(open && { turn_started_at: new Date(f.start).toISOString() }),
+      ...(step && { steps: [{ started_at: new Date(f.start).toISOString() }] }),
+    });
+    // A saved idea can be restarted before any user message has run.
+    thread.stub = true;
+    if (queued) lead.queue = thread.queues[lead.name] = [{ id: 'lead-message', source: 'user', text: 'Keep working' }];
+    if (reason) await ladder.report({ now: () => f.start + since }, thread, lead, reason, detail);
+  });
+  return {
+    ...f,
+    async tick(elapsed, observation = {}) {
+      f.setTime(elapsed);
+      const thread = await f.read();
+      const lead = thread.sessions[0];
+      rosterActivity.remember(f.hub(), thread, lead, {
+        name: lead.name, thread_id: thread.id, session_instance: lead.session_instance,
+        pane_generation: lead.pane_generation, running: true, ...observation,
+      }, f.start + elapsed);
+      await ladder.checkQuiet(f.hub());
+      return this.card();
+    },
+    async card() { return (await f.read()).cards.find(card => card.reason === 'lead_restart' && !card.answered); },
+  };
+}
+
+test('Restart lead 1: each stall reaches its card at the specified time', async t => {
+  for (const [name, options, due, evidence] of [
+    ['ended', { reason: 'ended', live: false, since: minute }, minute],
+    ['startup', { reason: 'startup', live: false, since: minute }, minute],
+    ['failed turn', { reason: 'turn_failed', since: minute }, minute],
+    ['limit', { reason: 'limit', since: minute }, minute],
+    ['idle queue', { reason: 'queue', detail: { case: 'idle' } }, 5 * minute],
+    ['draft', { reason: 'draft' }, 5 * minute],
+    ['prompt', { reason: 'prompt' }, 5 * minute],
+    ['recovery', { reason: 'queue', detail: { case: 'recovery' } }, 5 * minute],
+    ['mid-turn', { reason: 'progress', open: true, queued: false, since: 30 * minute }, 35 * minute],
+    ['open step', { reason: 'progress', open: true, step: true, queued: false, since: 30 * minute }, 120 * minute],
+    ['spinner', { reason: 'progress', open: true, since: 30 * minute }, 120 * minute, elapsed => ({ activity_at: elapsed })],
+    ['queued behind open step', { open: true, step: true }, 120 * minute],
+  ]) await t.test(name, async () => {
+    const f = await leadStallFixture(options);
+    if (!options.reason) {
+      await f.tick(30 * minute, { progress_at: f.start });
+      assert.equal((await f.read()).sessions[0]._stall?.reason, 'progress');
+    }
+    const tick = elapsed => f.tick(elapsed, { progress_at: f.start, ...evidence?.(f.start + elapsed) });
+    assert.equal(await tick(due - 1000), undefined);
+    const card = await tick(due);
+    assert.equal(card?.title, 'Restart lead');
+    assert.equal(card.kind, 'needs');
+    assert.equal(card.system, true);
+    assert.equal(card.session, f.lead.name);
+    assert.equal(card.blocker_type, undefined);
+    assert.equal((await f.read()).sessions[0]._stall.card, card.id);
+    assert.equal((await tick(due + 1000)).id, card.id);
+    if (name === 'limit') assert.match(card.body, /usage limit/);
+  });
+});
+
+test('Restart lead 2: idle waits five minutes from activity, and needs no roster evidence', async () => {
+  const options = { reason: 'queue', detail: { case: 'idle' } };
+  const active = await leadStallFixture(options);
+  const activity_at = active.start + minute;
+  assert.equal(await active.tick(5 * minute, { activity_at }), undefined);
+  assert.equal(await active.tick(6 * minute - 1000, { activity_at }), undefined);
+  assert.ok(await active.tick(6 * minute, { activity_at }));
+  const unknown = await leadStallFixture(options);
+  assert.ok(await unknown.tick(5 * minute));
+});
+
+test('Restart lead 3: each active hold defers the card until it ends', async t => {
+  for (const [name, hold, release] of [
+    ['permission', thread => thread.cards.push({ kind: 'needs', reason: 'permission_prompt', session: thread.active_lead }),
+      thread => { thread.cards[0].answered = true; }],
+    ['typing', (thread, _lead, f) => { f.release = require('../app/typing-transfers.js').begin(f.hub(), thread.id, thread.active_lead); },
+      (_thread, _lead, f) => f.release()],
+    ['switch', (_thread, lead) => { lead.switching = true; }, (_thread, lead) => { delete lead.switching; }],
+    ['compaction', (_thread, lead) => { lead.compacting = true; lead.compacting_since = new Date().toISOString(); },
+      (_thread, lead) => { delete lead.compacting; }],
+    ['slot', (_thread, lead) => { lead.status = 'waiting'; }, (_thread, lead) => { lead.status = 'ready'; }],
+    ['usage limit', (_thread, lead, f) => { lead.limited_until = new Date(f.start + 6 * minute).toISOString(); },
+      () => {}],
+    ['model recovery', (_thread, lead) => { lead.recovery = { attempt: {} }; }, (_thread, lead) => { delete lead.recovery.attempt; }],
+    ['succession', thread => { thread._succession = { state: 'pending' }; }, thread => { thread._succession.state = 'aborted'; }],
+    ['gated restart', thread => { thread._gated_restart = { phase: 'stopping' }; }, thread => { thread._gated_restart.phase = 'failed'; }],
+    ['live restart', thread => { thread._live_restart = { state: 'pending' }; }, thread => { thread._live_restart.state = 'failed'; }],
+    ['promoted recovery', thread => { thread._succession = { candidate: thread.active_lead, recovery_required: true }; },
+      thread => { delete thread._succession.recovery_required; }],
+    ['project recovery', (thread, _lead, f) => { f.hub()._recoveries = new Map([[thread.id, {}]]); },
+      (thread, _lead, f) => { f.hub()._recoveries.delete(thread.id); }],
+  ]) await t.test(name, async () => {
+    const f = await leadStallFixture({ reason: 'queue', detail: { case: 'idle' } });
+    await f.edit(thread => hold(thread, thread.sessions[0], f));
+    assert.equal(await f.tick(5 * minute), undefined);
+    await f.edit(thread => release(thread, thread.sessions[0], f));
+    assert.ok(await f.tick(6 * minute));
+  });
+});
+
+test('Restart lead 5: first start keeps the failure notice and later starts get the card', async t => {
+  for (const name of ['first start', 'second start', 'saved idea', 'imported thread']) await t.test(name, async () => {
+    const f = await leadStallFixture({ reason: 'startup', live: false, queued: false });
+    await f.edit(thread => {
+      const lead = thread.sessions[0];
+      lead.status = 'failed';
+      thread.stub = name === 'saved idea';
+      thread.imported = name === 'imported thread';
+      if (name === 'second start') thread.sessions.unshift({ name: 'old-lead', role: 'lead', live: false });
+      require('../app/assistant-notices.js').derive({}, thread, true, f.start);
+      assert.equal(thread._assistant_notices.some(notice => JSON.stringify(notice).includes("Lead couldn't start")), name === 'first start');
+    });
+    assert.equal(Boolean(await f.tick(0)), name !== 'first start');
+  });
+});
+
+test('Restart lead 6: an answered Sessions ended card suppresses only the same exit', async t => {
+  for (const [name, named, older, suppress] of [
+    ['named lead', true, false, true], ['legacy card', false, false, true], ['earlier exit', false, true, false],
+  ]) await t.test(name, async () => {
+    const f = await leadStallFixture({ reason: 'ended', live: false });
+    await f.edit(thread => {
+      thread.sessions[0].ended_at = new Date(f.start).toISOString();
+      thread.cards.push({
+        kind: 'needs', reason: 'sessions_ended', title: 'Sessions ended',
+        session: named ? thread.active_lead : null, answered: true,
+        created_at: new Date(f.start + (older ? -minute : 1)).toISOString(),
+      });
+    });
+    assert.equal(Boolean(await f.tick(0)), !suppress);
+    assert.equal((await f.read()).sessions[0]._stall.reason, 'ended');
+  });
+});
+
+test('Restart lead 7: progress, a moved queue and turn completion close their cards', async () => {
+  const f = await leadStallFixture({ reason: 'queue', detail: { case: 'busy' }, open: true });
+  const first = await f.tick(5 * minute);
+  assert.ok(first);
+  assert.equal(await f.tick(6 * minute, { progress_at: f.start + 6 * minute }), undefined);
+  assert.equal((await f.read()).cards.find(card => card.id === first.id).resolved_by, 'app');
+  assert.equal((await f.read()).sessions[0].turn_ended, false);
+
+  const report = reason => f.edit(thread => ladder.report(f.hub(), thread, thread.sessions[0], reason, { case: 'idle' }));
+  await report('queue');
+  const second = await f.tick(11 * minute);
+  assert.ok(second);
+  assert.notEqual(second.id, first.id);
+  assert.equal((await f.hub().takeBack('stall', { id: 'lead-message' })).taken_back, true);
+  assert.equal(await f.card(), undefined);
+
+  for (const identity of [{ session_instance: 'older' }, {}, { session_instance: 'lead-instance', pane_generation: 1 }]) {
+    await f.edit(thread => {
+      thread.sessions[0].turn_ended = false;
+      thread.sessions[0].turn_started_at = new Date(f.start).toISOString();
+    });
+    await report('turn_failed');
+    const card = await f.tick(11 * minute);
+    assert.ok(card);
+    assert.notEqual(card.id, second.id);
+    await f.hub().event({ thread_id: 'stall', session: f.lead.name, type: 'turn-ended', ...identity });
+    if (identity.session_instance === 'older') assert.equal((await f.card())?.id, card.id);
+    else {
+      assert.equal(await f.card(), undefined);
+      assert.equal((await f.read()).cards.find(item => item.id === card.id).resolved_by, 'app');
+    }
+  }
+});
+
+test('Restart lead card closes if its stall is gone or a replacement becomes lead', async t => {
+  for (const gone of ['stall', 'lead']) await t.test(gone, async () => {
+    const f = await leadStallFixture({ reason: 'ended', live: false });
+    const card = await f.tick(0);
+    assert.ok(card);
+    await f.edit(thread => {
+      if (gone === 'stall') delete thread.sessions[0]._stall;
+      else {
+        thread.active_lead = 'new-lead';
+        thread.sessions.push({ role: 'lead', name: 'new-lead', live: true, turn_ended: true });
+      }
+    });
+    assert.equal(await f.tick(minute), undefined);
+    assert.equal((await f.read()).cards.find(item => item.id === card.id).resolved_by, 'app');
+    assert.equal((await f.read()).sessions[0]._stall, undefined);
+  });
+});
+
+test('Restart lead 13: the project follow journal can report the card', async () => {
+  const f = await leadStallFixture({ reason: 'limit' });
+  const card = await f.tick(0);
+  assert.ok(card);
+  const source = await f.read();
+  const journal = source._project_follow_journal;
+  const fact = journal.facts.find(item => item.card_id === card.id);
+  assert.equal(fact?.label, 'Restart lead');
+  assert.equal(require('../app/project-follow.js').mayReportFact(fact, source), true);
+});
+
+test('Restart lead C5: Pi ignores Enter and its real failed submit leaves the message queued for the card', async () => {
+  const f = await leadStallFixture();
+  const { MachineService } = require('../../machine/service.js');
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const stateDir = await makeTemp('pi-ignored-enter-');
+  const machine = new MachineService({
+    stateDir, pasteSettleMs: 0, submitVerifyTimeoutMs: 0, submitMaxRetries: 0,
+    win: { procRoot: stateDir, etcRoot: stateDir, runRoot: stateDir },
+  });
+  let draft = '', buffer = '', enters = 0;
+  machine.tmux = (args, options) => {
+    if (args[0] === 'load-buffer') buffer = options.input;
+    if (args[0] === 'paste-buffer') draft = buffer;
+    if (args[0] === 'send-keys' && args.at(-1) === 'Enter') enters++;
+    const stdout = args[0] === 'display-message' ? `${f.lead.name}\t123\t@1\t%1\t0\n`
+      : args[0] === 'capture-pane' ? `────────────\n${draft}\n────────────\n` : '';
+    return { ok: true, stdout };
+  };
+  machine.persistSessions = async () => {};
+  await f.edit(thread => {
+    const lead = thread.sessions[0];
+    Object.assign(lead, { cli: 'pi', provider: 'openrouter', account: 'openrouter-fixture', transport: 'tmux' });
+    Object.assign(thread, { cli: 'pi', provider: 'openrouter' });
+    thread.sessions = [lead];
+    thread.queues = { [lead.name]: lead.queue };
+    machine.sessions[lead.name] = { ...lead, thread_id: thread.id };
+  });
+  const hub = f.hub();
+  hub.call = async (_host, route, method, body) => {
+    if (method === 'POST' && route === `/v1/sessions/${f.lead.name}/submit`) {
+      return machine.submit(f.lead.name, body.text, { submitId: body.submit_id });
+    }
+    if (method === 'GET' && route === '/v1/status') return {};
+    throw new Error(`Unexpected call ${method} ${route}`);
+  };
+  const tick = async elapsed => {
+    f.setTime(elapsed);
+    await managed.retryQueues(hub);
+    await ladder.checkQuiet(hub);
+  };
+  await tick(0);
+  const original = (await f.read()).sessions[0];
+  assert.equal(original.delivery_error?.text, 'session did not accept submitted message');
+  assert.equal(enters, 1);
+  assert.equal(original.queue[0].id, 'lead-message');
+  assert.equal(await f.card(), undefined);
+
+  await tick(3 * minute);
+  assert.equal((await f.read()).sessions[0]._stall?.detail.case, 'idle');
+  await tick(8 * minute - 1000);
+  assert.equal(await f.card(), undefined);
+  await tick(8 * minute);
+  assert.ok(await f.card());
+  assert.deepEqual((await f.read()).sessions[0].queue.map(entry => entry.id), ['lead-message']);
+});
+
+test('Restart lead can only be dismissed when the lead ended', async () => {
+  const ended = await leadStallFixture({ reason: 'ended', live: false });
+  const card = await ended.tick(0);
+  assert.deepEqual(await ended.hub().dismiss('stall', card.id), { ok: true });
+  assert.equal((await ended.read()).sessions[0]._stall, undefined);
+  assert.equal(await ended.tick(minute), undefined);
+
+  const failed = await leadStallFixture({ reason: 'turn_failed' });
+  const open = await failed.tick(0);
+  await assert.rejects(failed.hub().dismiss('stall', open.id), { status: 422, message: 'This closes itself when the lead moves again' });
+  assert.equal((await failed.card()).id, open.id);
+});

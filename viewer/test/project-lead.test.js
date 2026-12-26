@@ -3925,3 +3925,24 @@ test('schedule conflict responses include only cleaned schedule and handoff fiel
   assert.deepEqual((await send({ action: 'schedule-change', test_status: 400 })).body, { error: 'changed' });
   assert.deepEqual((await send({ action: 'delegate' })).body, { error: 'changed' });
 });
+
+test('Restart lead 4: automatic project lead recovery goes first and a failure exposes the card', async t => {
+  for (const fail of [false, true]) await t.test(fail ? 'failed recovery' : 'successful recovery', async t => {
+    const { c, id, hub } = await fixture(t);
+    const lead = await leadWithQueue(c, id, ['Recover this work']);
+    await edit(c, id, thread => { thread.active_lead = lead.name; });
+    const quiet = require('../app/quiet.js');
+    // Start the poll with the old lead live and a queued message. The real roster
+    // confirmation reports its exit and schedules the existing recovery.
+    kill(c, lead.name);
+    if (fail) hub.failStarts = 'automatic launch refused';
+    await settle(hub);
+    await quiet.checkQuiet(hub);
+    const saved = await hub.thread(id);
+    assert.equal(hub.startAttempts, 1);
+    assert.equal(saved.sessions.find(s => s.name === lead.name).live, false);
+    const card = saved.cards.find(item => item.reason === 'lead_restart' && !item.answered);
+    assert.equal(Boolean(card), fail);
+    if (!fail) assert.deepEqual(userTexts(leadsOf(saved).at(-1)), ['Recover this work']);
+  });
+});

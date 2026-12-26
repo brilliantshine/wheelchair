@@ -715,3 +715,37 @@ test('native startup permits only handoff review for its exact turn while follow
   thread._live_restart = { state: 'pending' };
   await assert.rejects(review(), { status: 409 });
 });
+
+test('Restart lead 8 and 10: a gated lead retries failed initialization and sends the queued work once', async t => {
+  const f = await fixture(t);
+  const quiet = require('../app/quiet.js');
+  await f.complete(successor, { interrupted: true });
+  await f.change((thread, lead) => quiet.report(f.hub, thread, lead, 'startup'));
+  await quiet.checkQuiet(f.hub);
+  const card = (await f.saved()).cards.find(item => item.reason === 'lead_restart');
+  assert.ok(card);
+  assert.equal((await f.click(card)).state, 'running');
+  const first = await f.waitLaunch();
+  await f.ready(first);
+  await f.complete(first.name, { interrupted: true });
+  await quiet.checkQuiet(f.hub);
+  const failed = await f.saved();
+  assert.equal(failed._gated_restart.request.state, 'failed');
+  const retry = failed.cards.find(item => item.id === card.id);
+  assert.equal(retry.answered, false);
+  assert.ok(retry.body.includes(failed._gated_restart.request.error));
+  assert.equal((await f.click(retry)).state, 'running');
+  const second = await f.waitLaunch();
+  assert.notEqual(first.name, second.name);
+  await f.ready(second);
+  await f.complete(second.name);
+  await until(async () => {
+    await f.tick();
+    return f.submits.some(item => item.name === second.name && item.text.includes('Pending work'));
+  });
+  await quiet.checkQuiet(f.hub);
+  const saved = await f.saved();
+  assert.equal(saved.active_lead, second.name);
+  assert.equal(saved.cards.find(item => item.id === card.id).resolved_by, 'app');
+  assert.equal(f.submits.filter(item => item.text.includes('Pending work')).length, 1);
+});
