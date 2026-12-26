@@ -540,3 +540,4 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — Verification attempt 1: the second verifier passed with no gaps; the full run found one break of ours, `machine/test/replace-entries.test.js` (REMEDIATION-1.md). T12 fixes it.
 - 2026-12-25 — Choice: T12, `loadedTools`: the exclusion compares the replacement's first argument with the guard's path.
 - 2026-12-25 — T12 accepted (band: scout). The scout found the restored rule treated an undefined or missing replacement differently from the original; the sub-lead corrected that (5b2adf7e4) with a test. Verification attempt 2 starts.
+- 2026-12-25 — Verification attempt 2 passed on 8fa098d3b with no gaps. The full run on it passes: every failure is also on the comparison commit (COMPLETION.md, Full run). One timeout in `app-native-pilot` during the first of two runs was not reproduced on either commit.

@@ -2,7 +2,13 @@
 slug: godot-connector
 date: 2026-12-25
 implemented-by: standard (gpt-6.1-terra, later tasks at effort xhigh); fixes and extra tests by the sub-lead (claude-opus-5-6)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: top (gemini-4-neon)
+    checks: standard (gpt-6.1-terra)
+  - round: 2
+    lane: top (gemini-4-neon)
+    checks: standard (gpt-6.1-terra), light (gpt-6-luna)
 ---
 
 # Completion Report — Optional Godot connector
@@ -303,7 +309,36 @@ agy    [18.3] status SUCCESS, response "CONNECTED 0"; session_manage call in its
 
 ### Full run and later checks
 
-- Full run: not run yet. It runs after the verifier passes.
+- Full run on the verified commit `8fa098d3b9d631ab17638679caf7776b546cafee`, whole `summary.txt`:
+
+```text
+commit 8fa098d3b9d631ab17638679caf7776b546cafee
+suite viewer-browser exit 1 seconds 103
+suite viewer-node exit 1 seconds 75
+suite machine exit 1 seconds 27
+suite test-support exit 0 seconds 172
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+```
+
+Every failure in it is confirmed on the comparison commit `1ce85a268dc078addc94199c221f3070b9ec6724` with the same test and the same error:
+
+| Suite | Test | Error on both |
+|---|---|---|
+| viewer-browser | `app-thread-search.spec.js:224` | `toHaveCount` failed |
+| viewer-browser | `app-project-board.spec.js:416` | `toHaveCount` failed |
+| viewer-node | `pi-chat-coordinates`, `pi-project-lead-delivery` | `pi is missing from PATH` |
+| viewer-node | `project-lead`, "actual Settings Off response while stop is pending" | expected undefined, actual true |
+| machine | `private-secret-tools`, "sandboxed Codex MCP bridge connects to protected Unix socket fixture" | `listen EINVAL` |
+| machine | `folder-tools-launch`, "shared refresh deadline" and "a partial copy never publishes" | expected `ready`, actual `starting`; only with the sub-lead's shell `PATH` |
+
+This was the second full run on that commit; test files that had passed came from the content cache. The first one had the same failures plus two more:
+
+- `app-assistant.spec.js:139`: intermittent on the comparison commit too, same error.
+- `app-native-pilot.test.js`, "scratch thread creates a native lead with native children": hit its own 90 s limit once. It then passed 4 of 4 alone here and in the second full run, and 4 of 4 alone plus 8 of 8 side by side on the comparison commit, taking about 32 s each time. The timeout was not reproduced on either commit, so its cause is not known.
 
 Focused checks on later commits: None.
 
@@ -337,3 +372,7 @@ Other failures of that full run, compared on the comparison commit `1ce85a268dc0
 | `app-project-board.spec.js:416` | same test, same error |
 | `app-assistant.spec.js:139` | intermittent: 7 of 15 repeats fail there with the same error, 3 of 15 here |
 | `switch-http`, "protected switch refuses launch on unreadable pre-respawn PID" | intermittent on both (1 of 8 each) with a 409 instead of 202; the full run's own error (`starting` instead of `ready`) was not reproduced on either |
+
+### Attempt 2
+
+The verifier passed `8fa098d3b9d631ab17638679caf7776b546cafee` with no gaps, including all seven live Godot scenarios and the two Unity ones. The full run on it is above; `replace-entries` and `switch-http` pass in it.
