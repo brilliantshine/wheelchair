@@ -736,3 +736,47 @@ test('terminal activity expires after 30 seconds and service restart opens a fre
     assert.equal(restarted.service.sessionList()[0].activity_at, 30001);
   });
 });
+
+test('monitor keeps terminal evidence fresh during a locked submission and compaction', { timeout: 2000 }, async ({ signal }) => {
+  await withClock(async setClock => {
+    const e = await makeService(); const s = e.add();
+    const activity = () => e.service.sessionList()[0].activity_at;
+    await e.service.pollReadiness();
+    assert.equal(activity(), 0);
+    let release;
+    try {
+      const held = new Promise(resolve => { release = resolve; });
+      let markEntered;
+      const entered = new Promise(resolve => { markEntered = resolve; });
+      signal.addEventListener('abort', release, { once: true });
+      const submission = e.service.withSessionLock(s.name, async () => {
+        e.service.submitting.add(s.name);
+        markEntered();
+        await held;
+        e.service.submitting.delete(s.name);
+      });
+      await entered;
+      assert.equal(e.service.submitting.has(s.name), true);
+      // An earlier part of this monitor pass needs the same lock.
+      e.service.sampleMessageStarts = () => e.service.withSessionLock(s.name, async () => {});
+      setClock(FIVE);
+      e.panes[s.name] = idle + 'agent output';
+      const firstPass = e.service.pollReadiness();
+      for (const now of [FIVE + 10000, FIVE + 30000, FIVE + 40000]) {
+        setClock(now);
+        await e.service.pollReadiness();
+        assert.ok(Number.isSafeInteger(activity()));
+      }
+      assert.deepEqual(await spooled(e.root), []);
+      release(); await submission; await firstPass;
+    } finally { release?.(); }
+    s.compacting = { started_at: FIVE + 40000 };
+    setClock(FIVE + 80000);
+    e.panes[s.name] = idle + 'compacting output';
+    await e.service.pollReadiness();
+    assert.equal(activity(), FIVE + 80000);
+    setClock(2 * FIVE); await e.service.pollReadiness();
+    assert.equal(activity(), FIVE + 80000);
+    assert.deepEqual(await spooled(e.root), []);
+  });
+});

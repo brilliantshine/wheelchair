@@ -1273,7 +1273,7 @@ class MachineService {
     }
     await this.leadTerminal.reconcileStartup();
     await this.recoverCompactions();
-    this.pollTimer = this.periodic(() => this.pollReadiness(), 2000);
+    this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
     this.pollTimer.unref();
     this.stepsTimer = this.periodic(async () => {
       const live = this.liveTmux();
@@ -3612,9 +3612,22 @@ class MachineService {
   // Only a session still coming up (or stuck coming up) is watched: a stopped one shutting down
   // never shows the ready screen and would otherwise be reported stuck.
   async pollReadiness() {
+    const watched = Object.values(this.sessions).filter(s => s.transport !== 'native');
+    const samples = Promise.all(watched.map(s => this.readActivitySample(s)));
+    // A previous pass can be waiting on a submission's lock. Keep observing
+    // panes, while allowing only one pass to do lock-taking readiness work.
+    if (this.readinessPending) { await samples; return; }
+    this.readinessPending = true;
+    try {
+      const [observations] = await Promise.all([samples, this.pollTerminalReadiness(watched)]);
+      await Promise.all(observations.map(sample => this.finishActivitySample(sample)));
+    } finally {
+      this.readinessPending = false;
+    }
+  }
+  async pollTerminalReadiness(watched) {
     this.idleSince ||= new Map();
     await this.sampleMessageStarts();
-    const watched = Object.values(this.sessions).filter(s => s.transport !== 'native');
     // A receipt can observe a finished transcript before the hub receives its completion.
     const mayNeedCompletion = s => s.turn_active || (isSessionEnrolled(s) &&
       Object.values(s.lead_input.receipts || {}).some(r => r?.disposition === 'accepted' && !r.completion && !r.no_completion_due));
@@ -3683,30 +3696,50 @@ class MachineService {
       }),
       this.reconcileLostLeadPanes(),
     ]);
-    await Promise.all(watched.filter(s => s.status === 'ready' && !s.end_reason && !s.compacting).map(s => this.sampleActivity(s)));
+  }
+  async readActivitySample(current) {
+    const { name } = current;
+    const generation = current.pane_generation;
+    const ready = () => this.sessions[name] === current && current.pane_generation === generation
+      && current.status === 'ready' && !current.end_reason && current.transport !== 'native';
+    const canVerdict = () => ready() && !current.compacting && !this.submitting?.has(name);
+    const now = Date.now();
+    if (!ready() || !this.activity.due(current, now)) return null;
+    const adapter = adapters[current.cli];
+    let pane = null; try { pane = this.pane(name); } catch {}
+    const idleEligible = canVerdict();
+    const sample = await this.activity.observe(current, adapter, pane, now, ready);
+    return sample && idleEligible && canVerdict() ? { current, generation, canVerdict, adapter, pane, sample } : null;
   }
   async sampleActivity(session) {
-    await this.withSessionLock(session.name, () => this.withHookLock(session.name, async () => {
-      const current = this.sessions[session.name];
-      if (current !== session || current.status !== 'ready' || current.end_reason || current.compacting || this.submitting?.has(current.name)) return;
-      if (!this.activity.due(current)) return;
-      const adapter = adapters[current.cli];
-      let pane = null; try { pane = this.pane(current.name); } catch {}
-      const generation = current.pane_generation || 1;
-      const result = await this.activity.sample(current, adapter, pane);
-      if (!result || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation || result.state.inputVersion !== result.version) return;
-      let freshPane = null; try { freshPane = this.pane(current.name); } catch {}
+    await this.finishActivitySample(await this.readActivitySample(session));
+  }
+  async finishActivitySample(observation) {
+    if (!observation) return;
+    const { current, generation, canVerdict, adapter, pane, sample } = observation;
+    const stillValid = () => canVerdict() && this.activity.validSample(sample);
+    if (!stillValid()) return;
+    await this.withSessionLock(current.name, () => this.withHookLock(current.name, async () => {
+      if (!stillValid()) return;
+      const result = this.activity.verdict(sample);
+      if (!result) return;
+      let freshPane = null; try { freshPane = this.pane(current.name); } catch { this.activity.paneUnavailable(current); }
       if (freshPane?.replace(/\d+/g, '#') !== pane?.replace(/\d+/g, '#')) { this.activity.input(current.name); return; }
-      if (result.reason === 'model_picker' && await this.dismissSafeOverlay(current)) return;
+      if (!stillValid()) return;
+      if (result.reason === 'model_picker') {
+        if (await this.dismissSafeOverlay(current) || !stillValid()) return;
+      }
       if (!result.reason && isSessionEnrolled(current)) {
         await this.prepareOfflineHooksForSession(current.name);
+        if (!stillValid()) return;
         await leadInput.revisitPendingCandidates(this, current, { adapter });
+        if (!stillValid()) return;
         for (const receipt of Object.values(current.lead_input?.receipts || {})) {
           if (receipt?.disposition !== 'accepted' || receipt.completion || receipt.no_completion_due || receipt.turn_id === null || receipt.turn_id === undefined) continue;
           const turnId = receipt.turn_id;
           if (leadInput.hasApplicablePendingCandidate(current, turnId) || leadInput.preparedGenuineCompletion(current, turnId)) continue;
           const sourceEvidence = await this.buildImplicitSourceEvidence(current, turnId, adapter);
-          if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
+          if (!stillValid()) return;
           const completionEvent = {
             type: 'turn-ended',
             turn_id: turnId,
@@ -3719,14 +3752,14 @@ class MachineService {
           if (completion?.ok && completion.event) await this.spool('events', completion.event);
         }
       }
-      if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
+      if (!stillValid()) return;
       const first = result.state.lastVerdict === null;
       const contextTokens = result.reason ? null : adapter?.contextTokens?.(current);
       await this.spool('events', {
         type: result.reason ? 'idle-blocked' : 'idle',
         session: current.name,
         thread_id: current.thread_id,
-        pane_generation: generation,
+        pane_generation: generation || 1,
         idle_since: new Date(result.idleSince).toISOString(),
         sampled_at: new Date(result.now).toISOString(),
         ...(Number.isInteger(contextTokens) ? { context_tokens: contextTokens } : {}),
@@ -3734,7 +3767,7 @@ class MachineService {
         prepared: true,
       });
       this.activity.commit(result);
-      if (first && result.state.inputVersion === result.version && this.sessions[current.name] === current && (current.pane_generation || 1) === generation) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
+      if (first && stillValid()) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
     }));
   }
   async buildImplicitSourceEvidence(session, turnId, adapter) {
