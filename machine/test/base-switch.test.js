@@ -752,19 +752,36 @@ async function movedWithIgnored() {
   write(f.worktree, { 'conf/app.txt': 'edited\n' });
   return f;
 }
-async function pushesWithout(f) {
-  assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
-  assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
+// The listed files that any commit reachable from any ref of `dir` names.
+const inHistory = dir => [...new Set(run(dir, 'log', '--all', '--name-only', '--format=').split('\n'))].filter(name => Object.hasOwn(IGNORED, name)).sort();
+const gitPush = (f, args = ['origin', BRANCH], session = f.lead) => f.m.git(session, { operation: 'push', args });
+async function pushesByGit(f, args, session) {
+  const result = await gitPush(f, args, session);
+  assert.equal(result.ok, true, result.stderr);
+}
+async function pushesWithout(f, finished = false) {
+  if (finished) await pushesByGit(f);
+  else {
+    assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
+    assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
+  }
   assert.equal(f.remote(BRANCH), f.head());
-  assert.deepEqual(tracked(f, f.remote(BRANCH)).filter(name => Object.hasOwn(IGNORED, name)), []);
+  assert.deepEqual(inHistory(f.bare), []);
   onDisk(f);
 }
+const LEFT_OUT = 'Left out of the commit because they were ignored before the switch: ';
 
-test('committing a folder or a pattern after a switch leaves out what was ignored before it', async () => {
-  for (const paths of [['conf'], ['.'], [':(glob)conf/*']]) {
-    const f = await movedWithIgnored();
-    assert.deepEqual(await committed(f, paths), ['conf/app.txt'], paths[0]);
-    await pushesWithout(f);
+test('committing a folder or a pattern after a switch leaves out and names what was ignored before it', async () => {
+  for (const finished of [false, true]) {
+    for (const [paths, skipped] of [[['conf'], 'conf/local.log'], [['.'], '.env, conf/local.log, out/x'], [[':(glob)conf/*'], 'conf/local.log']]) {
+      const f = await movedWithIgnored();
+      if (finished) await f.call('clear');
+      const result = await commitPaths(f, paths);
+      assert.equal(result.ok, true, result.stderr);
+      assert.ok(result.stdout.includes(`${LEFT_OUT}${skipped}. `), result.stdout);
+      assert.equal(run(f.worktree, 'diff', '--name-only', 'HEAD^', 'HEAD'), 'conf/app.txt', paths[0]);
+      await pushesWithout(f, finished);
+    }
   }
   const f = await movedWithIgnored();
   write(f.worktree, { 'conf/new.txt': 'new\n' });
@@ -776,18 +793,205 @@ test('committing a folder or a pattern after a switch leaves out what was ignore
   assert.equal(f.head(), tip);
 });
 
-test('a finished switch still keeps what was ignored out of a folder commit', async () => {
+test('a listed file staged by hand is taken out of a folder commit, and named', async () => {
+  for (const finished of [false, true]) {
+    const f = await movedWithIgnored();
+    if (finished) await f.call('clear');
+    run(f.worktree, 'add', '--', 'conf');
+    const result = await commitPaths(f, ['conf']);
+    assert.equal(result.ok, true, result.stderr);
+    assert.ok(result.stdout.includes(`${LEFT_OUT}conf/local.log. `), result.stdout);
+    assert.equal(run(f.worktree, 'diff', '--name-only', 'HEAD^', 'HEAD'), 'conf/app.txt');
+    await pushesWithout(f, finished);
+  }
+  // Ten names at most; a file the new base ignores anyway is not one git would have committed.
+  const f = fixture(); ignoring(f);
+  commit(f.worktree, { 'conf/app.txt': 'app\n' }, 'add conf');
+  write(f.worktree, { ...IGNORED, ...Object.fromEntries(Array.from({ length: 12 }, (_, n) => [`conf/m${n + 10}.log`, 'x\n'])) });
+  assert.equal((await f.call('start')).outcome, 'moved');
+  write(f.worktree, { '.gitignore': 'out/\n', 'conf/app.txt': 'edited\n' });
+  const result = await commitPaths(f, ['conf']);
+  assert.ok(result.stdout.includes(`${LEFT_OUT}conf/local.log, conf/m10.log, `), result.stdout);
+  assert.match(result.stdout, /conf\/m18\.log and 3 more\. /);
+  assert.doesNotMatch((await commitPaths(f, ['.'])).stdout, /out\/x/);
+});
+
+test('naming a file that was ignored before the switch commits it, and it can be published', async () => {
   const f = await movedWithIgnored();
-  assert.deepEqual(await f.call('clear'), { outcome: 'cleared' });
+  assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
+  // Named in an earlier commit, it now goes with its folder.
+  write(f.worktree, { 'conf/local.log': 'more\n' });
+  assert.deepEqual(await committed(f, ['conf']), ['conf/app.txt', 'conf/local.log']);
+  // Beside a folder too, also when staged by hand.
+  run(f.worktree, 'add', '.env');
+  assert.deepEqual(await committed(f, ['.', '.env']), ['.env']);
+  assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
+  assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
+  assert.deepEqual(inHistory(f.bare), ['.env', 'conf/local.log']);
+  onDisk(f, { '.env': 'secret\n', 'out/x': 'built\n', 'conf/local.log': 'more\n' });
+});
+
+test('a listed file staged by hand during a conflict is left out by --continue', async () => {
+  const f = fixture(); ignoredConflict(f);
+  await f.call('start');
+  write(f.worktree, { 'a.txt': 'one\nboth\nthree\n' });
+  run(f.worktree, 'add', 'conf/local.log', 'a.txt');
+  const moved = await f.call('continue');
+  assert.deepEqual(moved.unstaged, ['conf/local.log'], JSON.stringify(moved));
+  assert.equal(tracked(f, moved.tip).includes('conf/local.log'), false);
+  await pushesWithout(f);
+  assert.deepEqual(inHistory(f.repo), []);
+});
+
+test('a folder commit while stopped on conflicts keeps listed files out of every commit', async () => {
+  const f = fixture(), before = ignoredConflict(f);
+  assert.equal((await f.call('start')).outcome, 'conflicts');
+  write(f.worktree, { 'conf/app.txt': 'resolving\n' });
+  run(f.worktree, 'add', 'conf/local.log');
+  // Git refuses a partial commit during a cherry-pick; the staging has happened.
+  assert.equal((await commitPaths(f, ['conf'])).ok, false);
+  write(f.worktree, { 'a.txt': 'one\nboth\nthree\n' });
+  run(f.worktree, 'add', 'a.txt');
+  run(f.worktree, '-c', 'core.editor=true', 'cherry-pick', '--continue');
+  write(f.worktree, { 'conf/app.txt': 'by hand\n' });
   assert.deepEqual(await committed(f, ['conf']), ['conf/app.txt']);
+  const answer = await f.call('abort');
+  assert.equal(answer.outcome, 'aborted', JSON.stringify(answer));
+  assert.equal(f.head(), before);
+  assert.equal(show(f, `${answer.ref}:conf/app.txt`), 'by hand');
+  assert.deepEqual(inHistory(f.repo), []);
   onDisk(f);
 });
 
-test('naming a file that was ignored before the switch commits it', async () => {
+// Raw git, as no command of the machine's would: a commit that adds a listed file.
+const rawCommit = (f, ...paths) => { run(f.worktree, 'add', '-f', '--', ...paths); run(f.worktree, 'commit', '-q', '-m', 'raw'); };
+async function refusesBoth(f, name) {
+  for (const action of ['check', 'push']) {
+    const answer = await f.call(action, { commit: f.head() });
+    assert.deepEqual([answer.outcome, answer.code], ['refused', 'ignored_file'], JSON.stringify(answer));
+    assert.ok(answer.reason.startsWith(`these commits add ${name}, which was ignored before the switch.`), answer.reason);
+  }
+  assert.equal(f.remote(BRANCH), '');
+}
+
+test('check and push refuse commits that add a listed file, until it is committed by name', async () => {
+  for (const removed of [false, true]) {
+    const f = await movedWithIgnored();
+    rawCommit(f, 'conf/app.txt', 'conf/local.log');
+    await refusesBoth(f, 'conf/local.log');
+    if (removed) {
+      run(f.worktree, 'rm', '-q', '--cached', 'conf/local.log');
+      run(f.worktree, 'commit', '-q', '-m', 'take it out');
+      await refusesBoth(f, 'conf/local.log');
+    }
+    const named = await commitPaths(f, ['conf/local.log']);
+    assert.equal(named.ok, removed, 'a file already committed leaves nothing to commit');
+    assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
+  }
+});
+
+test('a rename to a listed name and a file a merge alone adds are refused, and so is git failing to tell', async () => {
+  const renamed = await movedWithIgnored();
+  run(renamed.worktree, 'commit', '-q', '-am', 'edit');
+  fs.rmSync(path.join(renamed.worktree, '.env'));
+  run(renamed.worktree, 'mv', 'conf/app.txt', '.env');
+  run(renamed.worktree, 'commit', '-q', '-m', 'rename');
+  await refusesBoth(renamed, '.env');
+
+  const merged = await movedWithIgnored();
+  run(merged.worktree, 'commit', '-q', '-am', 'edit');
+  run(merged.worktree, 'checkout', '-q', '-b', 'side', 'HEAD^');
+  run(merged.worktree, 'commit', '-q', '--allow-empty', '-m', 'side');
+  run(merged.worktree, 'checkout', '-q', BRANCH);
+  run(merged.worktree, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+  rawCommit(merged, '.env');
+  assert.equal(run(merged.worktree, 'rev-list', '--count', '--min-parents=2', '-1', 'HEAD'), '1');
+  await refusesBoth(merged, '.env');
+
   const f = await movedWithIgnored();
-  assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
-  // Beside a folder too.
-  assert.deepEqual(await committed(f, ['conf', '.env']), ['.env', 'conf/app.txt']);
+  run(f.worktree, 'commit', '-q', '-am', 'edit');
+  const failing = async (program, args, options) => args.includes('--diff-merges=combined')
+    ? { ok: false, status: 128, stdout: '', stderr: 'broken' } : commandAsync(program, args, options);
+  const answer = await f.call('push', { commit: f.head() }, { commandAsync: failing });
+  assert.equal(answer.code, 'ignored_file', JSON.stringify(answer));
+  assert.match(answer.reason, /couldn't check.*broken/);
+  assert.equal(f.remote(BRANCH), '');
+});
+
+test('after a finished switch, git push refuses such commits from every session and branch', async () => {
+  const f = await movedWithIgnored();
+  await f.call('clear');
+  run(f.worktree, 'commit', '-q', '-am', 'edit');
+  run(f.worktree, 'checkout', '-q', '-b', 'side');
+  rawCommit(f, 'conf/local.log');
+  run(f.worktree, 'checkout', '-q', BRANCH);
+  const worktree = path.join(path.dirname(f.repo), 'worker');
+  run(f.repo, 'worktree', 'add', '-q', '-b', `wc-${ID}-w1`, worktree, 'side');
+  const worker = { name: `wc-${ID}-worker`, role: 'worker', thread_id: ID, worktree };
+  const refuses = async (args, session) => {
+    const result = await gitPush(f, args, session);
+    assert.equal(result.ok, false, args.join(' '));
+    assert.match(result.stderr, /^these commits add conf\/local\.log, which was ignored before the switch\./);
+  };
+  await refuses(['origin', 'HEAD'], worker);
+  await refuses(['origin', 'side:other']);
+  await refuses(['origin', '+refs/heads/side']);
+  await refuses(['--all', 'origin']);
+  assert.equal(run(f.bare, 'for-each-ref', 'refs/heads/other', `refs/heads/${BRANCH}`), '');
+  assert.deepEqual(inHistory(f.bare), []);
+  await pushesByGit(f);
+  // Named by the worker, it is the member's choice.
+  write(worktree, { 'conf/local.log': 'log\n' });
+  await f.m.git(worker, { operation: 'commit', paths: ['conf/local.log'], message: 'Edit' });
+  await pushesByGit(f, ['origin', 'side:other']);
+});
+
+test('both handoff pushes refuse such a commit and push nothing', async () => {
+  const f = await movedWithIgnored();
+  await f.call('clear');
+  rawCommit(f, 'conf/local.log');
+  const input = { action: 'push', thread_id: ID, project: f.repo, worktree: f.worktree, branch: BRANCH, sha: f.head() };
+  const reply = await f.m.handoffAction({ ...input, export_id: 'e1', pre_push_remote_tip: null }, f.repo);
+  assert.deepEqual([reply.result, reply.remote_tip, reply.drained, reply.export_id], ['rejected', null, true, 'e1'], JSON.stringify(reply));
+  assert.match(reply.error, /these commits add conf\/local\.log/);
+  await assert.rejects(f.m.handoffAction(input, f.repo), /these commits add conf\/local\.log/);
+  assert.equal(f.remote(BRANCH), '');
+});
+
+test('nothing is refused for what the new base gained, without a switch, after an abort or for a named file', async () => {
+  // main gains a listed name, and is merged in with a folder commit.
+  const gained = await movedWithIgnored();
+  await gained.call('clear');
+  run(gained.worktree, 'commit', '-q', '-am', 'edit');
+  gained.elsewhere('main', { 'conf/local.log': 'theirs\n' }, 'main tracks the log');
+  fs.rmSync(path.join(gained.worktree, 'conf/local.log'));
+  run(gained.worktree, 'fetch', '-q', 'origin');
+  run(gained.worktree, 'merge', '-q', '--no-ff', '--no-commit', 'origin/main');
+  const merge = await commitPaths(gained, ['conf']);
+  assert.equal(merge.ok, true, merge.stderr);
+  assert.equal(tracked(gained, 'HEAD').includes('conf/local.log'), true);
+  await pushesByGit(gained);
+
+  const plain = fixture(); ignoring(plain);
+  write(plain.worktree, IGNORED);
+  rawCommit(plain, '.env');
+  await pushesByGit(plain);
+
+  const aborted = fixture(); ignoring(aborted);
+  write(aborted.worktree, IGNORED);
+  await aborted.call('start');
+  assert.equal((await aborted.call('abort')).outcome, 'aborted');
+  rawCommit(aborted, '.env');
+  await pushesByGit(aborted);
+
+  // A file named after one switch stays named through the next and its abort.
+  const f = await finishedThen('rel');
+  assert.deepEqual(await committed(f, ['.env']), ['.env']);
+  assert.equal((await f.next('start')).outcome, 'moved');
+  assert.deepEqual(await f.next('check', { commit: f.head() }), { outcome: 'ready' });
+  assert.equal((await f.next('abort')).outcome, 'aborted');
+  await pushesByGit(f);
+  assert.deepEqual(inHistory(f.bare), ['.env']);
 });
 
 test('without a switch, and after an aborted one, a folder is committed as before', async () => {

@@ -7412,7 +7412,13 @@ class MachineService {
     })) throw Object.assign(new Error('path is outside the calling session worktree'), { status: 403 });
     const run = (program, argv) => command(program, argv, { cwd });
     let result;
-    if (operation === 'commit') result = await require('./lib/base-switch').stage(this, session.thread_id, cwd, input.paths, { command });
+    // The member a base switch's journal keys its state by.
+    const member = session.repos ? input.repo : 'primary';
+    let note = '';
+    if (operation === 'commit') {
+      result = await require('./lib/base-switch').stage(this, session.thread_id, { key: member, cwd }, input.paths, { command });
+      note = result.note || '';
+    }
     if (operation === 'commit' && result.ok) {
       const merging = run('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).ok;
       result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);
@@ -7431,7 +7437,10 @@ class MachineService {
     if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
     if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
     if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
-    if (operation === 'push') result = run('git', ['push', ...args]);
+    if (operation === 'push') {
+      const refusal = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, args, commandAsync);
+      result = refusal ? { ok: false, status: 1, stdout: '', stderr: `${refusal}.\n` } : run('git', ['push', ...args]);
+    }
     if (operation === 'pr') {
       const argv = base ? prBaseArgs(args, base) : args;
       result = (base && await failedBase()) || run('gh', ['pr', 'create', ...argv]);
@@ -7440,6 +7449,7 @@ class MachineService {
         && cwd === path.resolve(session.primary_worktree || session.worktree)) {
       await this.publishCommittedProgress(session, cwd, input.paths, result);
     }
+    if (note) result[result.ok ? 'stdout' : 'stderr'] += note;
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
   async publishCommittedProgress(session, cwd, files, result) {
@@ -8072,7 +8082,9 @@ class MachineService {
       // push a previous run of the machine left behind.
       const drained = await this.pushesDrained(input.thread_id);
       const reply = (result, remote_tip, extra = {}) => ({ export_id: input.export_id, drained: drained.clear, result, remote_tip, ...extra });
-      const pushed = await guardedPush(['origin', `${input.sha}:refs/heads/${branch}`], worktree);
+      // This publishes the thread's branch, so a base switch's last check applies. Handoff has one repository.
+      const ignored = await require('./lib/base-switch').publishRefusal(this, input.thread_id, 'primary', worktree, [input.sha], commandAsync);
+      const pushed = ignored ? { ok: false } : await guardedPush(['origin', `${input.sha}:refs/heads/${branch}`], worktree);
       // What the child said. Only a child that ran to its own non-zero exit rejected the push;
       // a timeout, a signal or a child that never started says nothing about the remote.
       const refused = !pushed.ok && pushed.status !== null && pushed.status !== undefined && !pushed.timedOut && !pushed.signal && pushed.status !== 127;
@@ -8082,6 +8094,8 @@ class MachineService {
       // (a tip) or verified absent (null).
       const tip = remote ? (remote.remote_has_branch ? remote.remote_tip : null) : undefined;
       const baseline = input.pre_push_remote_tip;
+      // Nothing was sent.
+      if (ignored) return reply('rejected', tip ?? null, { error: ignored });
       const error = (pushed.stderr || pushed.stdout || '').trim().split('\n').pop() || 'git push failed';
       if (pushed.ok) {
         try { return reply('pushed', tip ?? input.sha, { head: input.sha, repository: await repository() }); }
@@ -8099,6 +8113,8 @@ class MachineService {
       return reply('unknown', tip);
     }
     if (action === 'push') {
+      const ignored = await require('./lib/base-switch').publishRefusal(this, input.thread_id, 'primary', worktree, [input.sha], commandAsync);
+      if (ignored) throw new Error(ignored);
       const owned = this.writers.admit('push', input.thread_id, { paths: [worktree, repo] });
       try {
         await owned.ready;

@@ -572,6 +572,21 @@ test('a file only the old base ignores is never published, even staged, and stay
   assert.equal(fs.readFileSync(env, 'utf8'), 'secret\n');
 });
 
+test('--finish on a tip that adds a file ignored before the switch changes nothing and names it', { timeout: 90000 }, async t => {
+  const f = await world(t, { ignore: '.env\n' });
+  fs.writeFileSync(path.join(f.members.main, '.env'), 'secret\n');
+  assert.equal((await f.to('main')).outcome, 'moved');
+  f.git('add', '.env');
+  f.git('commit', '-qm', 'raw');
+  const result = await f.finish();
+  assert.equal(result.ok, false);
+  assert.match(result.message, /^The push did not happen: these commits add \.env, which was ignored before the switch\..*take it out of those commits\. The switch is still pending/);
+  assert.equal(f.prBase(), 'dev');
+  assert.doesNotMatch(f.gh(), /pr edit/);
+  assert.equal(f.remote(), f.heads.main);
+  assert.ok((await f.read())._base_switch.primary);
+});
+
 test('a merged pull request whose branch was deleted is reported as merged; a moved branch is not', { timeout: 90000 }, async t => {
   const f = await world(t);
   await f.to('main');
