@@ -961,3 +961,43 @@ test('cancelled Godot save prompt is not requested again by retirement but expli
   assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/);
   assert.equal(calls.filter(x => x === 'unityquit').length, 2); assert.equal(fs.existsSync(ctx.copy.linux), true);
 });
+
+test('running Godot game blocks close, preparation and retirement until it ends', async () => {
+  const { bridge, session, fakeDir, calls, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+  const editor = godotProcess(ctx.copy.windows), game = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, commandLine: `Godot.exe --path "${ctx.copy.windows}" --remote-debug tcp://127.0.0.1:6007 --editor-pid 900 --scene res://main.tscn`, title: 'Game (DEBUG)', handle: '0' });
+  const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+  set([editor, game]); bridge.retireTimeoutMs = 0;
+  assert.match((await bridge.editor(session, ctx, { close: true })).reason, /game is still running/);
+  assert.match((await bridge.prepareMerge(session, ctx)).reason, /game is still running/);
+  const retire = () => bridge.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) });
+  assert.equal((await retire()).kept, true); assert.equal(fs.existsSync(ctx.copy.linux), true);
+  assert.equal(calls.filter(x => x === 'unityquit').length, 0);
+  set([editor]); const ps = bridge.winEnv.ps.bind(bridge.winEnv);
+  bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) set([]); return result; };
+  assert.equal((await retire()).kept, false); assert.equal(calls.filter(x => x === 'unityquit').length, 1);
+});
+
+test('a game starting after Godot quit and a surviving batch each block retirement', async () => {
+  for (const hazard of ['game', 'batch']) {
+    const { bridge, session, fakeDir, calls, writeGodot } = lifecycleFixture();
+    fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+    fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+    const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+    const editor = godotProcess(ctx.copy.windows);
+    const other = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, commandLine: hazard === 'game' ? `Godot.exe --path "${ctx.copy.windows}" --editor-pid 900 --scene res://main.tscn` : `Godot.exe --headless --path "${ctx.copy.windows}" --import`, handle: '0', title: '' });
+    const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+    set([editor]); bridge.retireTimeoutMs = 0; let requests = 0;
+    const ps = bridge.winEnv.ps.bind(bridge.winEnv);
+    bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) { requests++; set(requests === 1 ? (hazard === 'game' ? [editor, other] : [other]) : []); } return result; };
+    const retire = () => bridge.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) });
+    const blocked = await retire(); assert.equal(blocked.kept, true); assert.match(blocked.reason, hazard === 'game' ? /game is still running/ : /Godot command/);
+    assert.equal(fs.existsSync(ctx.copy.linux), true); assert.equal(requests, 1);
+    if (hazard === 'game') {
+      set([editor]); assert.equal((await retire()).kept, false); assert.equal(requests, 2);
+    } else { assert.equal((await retire()).kept, true); assert.equal(requests, 1); }
+    assert.equal(calls.filter(x => x === 'unityquit').length, requests);
+  }
+});
