@@ -1941,7 +1941,7 @@ class MachineService {
   commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context = {}) {
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
-    return adapter.command(input, session, worktree, { ...(context.launchExtras || {}), stateDir: this.stateDir, promptPath, rolePrompt, mcp, tools: TOOL_ROLES.has(input.role), accountDir: session.account_dir, wsl: context.wsl, mount: context.mount, replaceEntries: context.replaceEntries, extraServers: context.extraServers, resume: context.resume });
+    return adapter.command(input, session, worktree, { ...(context.launchExtras || {}), stateDir: this.stateDir, promptPath, rolePrompt, mcp, tools: TOOL_ROLES.has(input.role), accountDir: session.account_dir, wsl: context.wsl, mount: context.mount, replaceEntries: context.replaceEntries, engines: context.engines, extraServers: context.extraServers, resume: context.resume });
   }
 
   threadWorktree(input, worktree) {
@@ -3137,7 +3137,7 @@ class MachineService {
       }
     }
     const engines = Object.fromEntries(Object.entries(mcp?.servers || {}).map(([name, entry]) => [name, (entry.type === undefined || entry.type === 'stdio') && Array.isArray(entry.args) ? require('./lib/win-engines').toolEngine(entry.args) : null]));
-    context.launchExtras.engines = engines;
+    context.engines = engines;
     if (wsl && tools && mcp && !session.repos && connectors.manifest(input.cli).wrapProjectTools) {
       context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount, engines,
         readyFile: path.join(this.stateDir, 'win-ready', name),

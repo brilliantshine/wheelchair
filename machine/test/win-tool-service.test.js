@@ -69,6 +69,10 @@ test('folder entries detect symlinked Windows programs and carry proxy options',
     const wrapped = folder.serverEntry(f.worktree, row, { win: true, winReadyFile: f.ready, winListCache: '/cache' });
     assert.equal(wrapped.windows, true); assert.equal(wrapped.wrapped, true); assert.ok(wrapped.entry.args.includes('--win-list-cache'));
     row.tool.start.push('mcp-for-unity'); assert.equal(folder.shouldWrapWindowsProxy(row, dir, process.env.WC_FAKE_MOUNT), false);
+    const godotRow = { ...row, tool: { ...row.tool, start: ['alias', 'godot-ai', 'attach'] } };
+    assert.equal(folder.shouldWrapWindowsProxy(godotRow, dir, process.env.WC_FAKE_MOUNT), false);
+    const godot = folder.serverEntry(f.worktree, godotRow, { win: true });
+    assert.deepEqual([godot.windows, godot.wrapped, godot.engine], [true, false, 'godot']);
     const unity = folder.serverEntry(f.worktree, row, { win: true, unity: true });
     assert.equal(unity.wrapped, false); assert.equal(unity.unity, true);
     assert.match(require('../lib/win-prompt').promptLines({ wsl: true, loaded: [unity], cli: 'claude' }).join('\n'), /Unity/);

@@ -1029,7 +1029,7 @@ test('Codex has no Godot limit for an ordinary folder server', async t => {
 
 test('non-Godot HTTP arguments leave launch command environment and prompt unchanged', async t => {
   const f = await fixture(t);
-  const servers = { number: { type: 'http', url: 'https://example.test/mcp', args: 5 }, text: { type: 'http', url: 'https://example.test/mcp', args: 'godot-ai attach' } };
+  const servers = { number: { type: 'http', url: 'https://example.test/mcp', args: 5 }, text: { type: 'http', url: 'https://example.test/mcp', args: 'godot-ai attach' }, list: { type: 'http', url: 'https://example.test/mcp', args: ['godot-ai', 'attach'] } };
   const baseline = Object.fromEntries(Object.entries(servers).map(([name, { args, ...entry }]) => [name, entry]));
   const save = value => fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: value }));
   await save(baseline);
@@ -1042,6 +1042,7 @@ test('non-Godot HTTP arguments leave launch command environment and prompt uncha
   await f.machine.prepareLaunch(session, session, connectors.machine('claude'), f.worktree, f.promptPath(session.name), 'role prompt', false);
   assert.deepEqual(mcp.servers.number, servers.number);
   assert.deepEqual(mcp.servers.text, servers.text);
+  assert.deepEqual(mcp.servers.list, servers.list);
   assert.deepEqual(context.replaceEntries || {}, {});
   assert.deepEqual(session.editor_tools, []);
   assert.deepEqual({ argv: built.argv, env: built.env, prompt: await fs.readFile(f.promptPath(session.name), 'utf8') }, first);

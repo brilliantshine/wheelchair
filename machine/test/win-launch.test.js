@@ -4,9 +4,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { promptLines } = require('../lib/win-prompt');
+const { toolEngine } = require('../lib/win-engines');
 
 const base = { wsl: true, loaded: [], copy: 'C:\\copy', cli: 'claude', root: '/root', health: { ok: null } };
-const prompt = options => promptLines({ ...base, ...options, loaded: (options.loaded || base.loaded).map(entry => ({ ...entry, engine: entry.engine || (entry.windows && options.mcp?.servers?.[entry.name]?.args?.includes('mcp-for-unity') ? 'unity' : undefined) })) }).join('\n');
+const prompt = options => promptLines({ ...base, ...options, loaded: (options.loaded || base.loaded).map(entry => ({ ...entry, engine: entry.engine || toolEngine(options.mcp?.servers?.[entry.name]?.args) })) }).join('\n');
 
 test('Unity project and loaded tool independently enable guidance', () => {
   const project = prompt({ unityProject: true });
@@ -63,8 +64,8 @@ test('Godot guidance follows role and leaves other prompts unchanged', () => {
     assert.match(text, /session_id/);
   }
   assert.match(prompt({ loaded, role: 'researcher' }), /can't be opened/);
-  assert.match(prompt({ loaded, role: 'worker', cli: 'codex', codexMode: 'sandboxed' }), /ask your starter/);
-  assert.match(prompt({ loaded, role: 'verifier', cli: 'codex', codexMode: 'sandboxed' }), /COULD NOT TRY/);
+  assert.match(prompt({ loaded, role: 'worker', cli: 'codex', codexMode: 'sandboxed' }), /If absent, ask your starter to open Godot and pause\./);
+  assert.match(prompt({ loaded, role: 'verifier', cli: 'codex', codexMode: 'sandboxed' }), /If absent, return COULD NOT TRY\./);
   assert.match(prompt({ loaded, wsl: false, worktree: process.cwd() }), /ask the user to open it/);
   assert.equal(prompt({ loaded: [] }), '');
 });
