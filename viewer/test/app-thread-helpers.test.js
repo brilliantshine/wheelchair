@@ -15,6 +15,26 @@ const fixture = (sessions, cards = [], extra = {}) => ({ id: 't', title: 'Featur
 const names = (thread) => helpers(thread, NOW).helpers.map((h) => h.name);
 const one = (thread, name) => helpers(thread, NOW).helpers.find((h) => h.name === name);
 
+test('roster evidence covers idle and terminal launches and expires or rejects mismatched identity', () => {
+  const activity = require('../app/native-activity');
+  for (const transport of ['native', 'terminal']) {
+    const hub = {}, s = child('helper', { transport, turn_ended: true, session_instance: 'instance', pane_generation: 3 });
+    const thread = fixture([s], [], { machine: 'machine' });
+    const row = { name: s.name, thread_id: thread.id, session_instance: 'instance', pane_generation: 3, running: true, activity_at: NOW - 400000, progress_at: NOW - 500000 };
+    activity.remember(hub, thread, s, row, NOW);
+    assert.equal(activity.evidence(hub, thread, s, NOW + 44999).activity_at, row.activity_at);
+    assert.equal(activity.evidence(hub, thread, { ...s, session_instance: 'new-instance' }, NOW), null);
+    assert.equal(activity.evidence(hub, thread, { ...s, pane_generation: 4 }, NOW), null);
+    assert.equal(activity.evidence(hub, thread, s, NOW + 45000), null);
+    for (const mismatch of [{ session_instance: 'other' }, { pane_generation: 4 }, { thread_id: 'other' }, { name: 'other' }]) {
+      activity.remember(hub, thread, s, { ...row, ...mismatch }, NOW);
+      assert.equal(activity.evidence(hub, thread, s, NOW), null);
+    }
+    activity.remember(hub, thread, s, { ...row, activity_at: 'invalid' }, NOW);
+    assert.equal(activity.evidence(hub, thread, s, NOW).activity_at, undefined);
+  }
+});
+
 test('selection leaves out leads, internal subagents, finished, stopped and idle sessions', () => {
   const thread = fixture([
     child('working'), child('done', { finished: true }), child('stopped', { live: false, ended_at: iso(5) }),

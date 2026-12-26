@@ -1,8 +1,152 @@
 'use strict';
 
 const { currentLiveLead } = require('./lead-recipient.js');
+const { randomUUID } = require('node:crypto');
+const { stripVTControlCharacters } = require('node:util');
+const activity = require('./native-activity.js');
+const recovery = require('./helper-recovery.js');
+
+const stopWaitMs = 5 * 60_000;
+const refusedRetryMs = 60_000;
+const reminderMs = 30 * 60_000;
+const reasons = {
+  queue: 'a queued message has not started',
+  draft: 'text is in its input',
+  progress: 'it has made no progress',
+  prompt: 'its screen is blocked',
+  startup: 'it did not finish starting',
+  turn_failed: 'its turn failed',
+  quiet: 'it stopped without reporting back',
+  limit: 'its account hit its usage limit',
+};
+const quietNativeKinds = new Set(['turn', 'response']);
+
+// The log is deliberately limited to structured metadata; detail can contain message text.
+function logStep(hub, thread, session, reason, step, outcome, cause) {
+  const entry = { at: new Date(hub.now?.() ?? Date.now()).toISOString(), session: session.name, reason, step, outcome };
+  if (cause !== undefined) entry.cause = cause;
+  thread._stall_log = [...(thread._stall_log || []), entry].slice(-50);
+  console.info('stall', JSON.stringify({ thread: thread.id, ...entry }));
+}
+
+// Callers hold the thread lock and save the authoritative thread after reporting.
+async function report(hub, thread, session, reason, detail) {
+  if (session._stall) {
+    if (reason !== 'progress' || session._stall.reason === 'progress') {
+      session._stall.reason = reason;
+      session._stall.detail = detail;
+    }
+    return session._stall;
+  }
+  session._stall = { id: randomUUID(), reason, detail, since: new Date(hub.now?.() ?? Date.now()).toISOString(), told_at: null, step: 0 };
+  logStep(hub, thread, session, reason, 0, 'reported');
+  if (session.role !== 'lead') {
+    await tell(hub, thread, session);
+  }
+  return session._stall;
+}
+
+async function tell(hub, thread, session, reminder = false) {
+  const stall = session._stall;
+  const starter = thread.sessions.find(s => s.name === session.started_by && s.live);
+  const lead = currentLiveLead(thread);
+  const targets = [...new Map([starter, lead].filter(Boolean).map(s => [s.name, s])).values()];
+  const plain = reasons[stall.reason] || 'it has stopped responding';
+  const delivery = stall.detail?.delivery === 'not_sent' ? 'Its message was not sent' : 'Its message may have been received';
+  const instruction = reminder
+    ? 'Wheelchair cannot tell whether it is working, so it will not stop it. If you agree it is stuck, stop it now.'
+    : 'Wheelchair will stop it in 5 minutes unless it moves. To act sooner, stop it now.';
+  const text = `[wc:from app] ${session.name} is ${reminder ? 'still ' : ''}stuck: ${plain}. ${delivery}. ${instruction} Do not resend its message.`;
+  for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false });
+  stall.told_at = new Date(hub.now?.() ?? Date.now()).toISOString();
+  stall.step = 1;
+  logStep(hub, thread, session, stall.reason, 1, reminder ? 'reminded' : 'told');
+}
+
+function clear(thread, session, cause, hub = {}) {
+  const stall = session._stall;
+  if (!stall || (cause === 'ended' && session.role === 'lead')) return false;
+  delete session._stall;
+  logStep(hub, thread, session, stall.reason, stall.step, 'cleared', cause);
+  return true;
+}
+
+function inactive(observation, now, wait) {
+  const at = observation?.activity_at;
+  return Number.isSafeInteger(at) && at > 0 && at <= now
+    && (!wait || at + stopWaitMs <= now)
+    && (observation.native_activity === undefined || quietNativeKinds.has(observation.native_activity?.kind));
+}
+
+function mayStop(hub, thread, session, stall, now, wait) {
+  const since = Date.parse(stall?.since);
+  return Boolean(stall && session._stall === stall && session.live && recovery.helper(session)
+    && !recovery.terminal(session) && !session.planning && session.status !== 'waiting'
+    && Number.isFinite(since) && since <= now && (!wait || since + stopWaitMs <= now)
+    && stall.step < 2 && !session._helper_stop_pending
+    && !(Date.parse(stall.refused_at) + refusedRetryMs > now)
+    && !session.switching && !session.compacting && !thread.archived && !thread._archive_input_hold
+    && !require('./handoff.js').frozen(hub, thread)
+    && !require('./typing-transfers.js').active(hub, thread.id, session.name)
+    && !waiting(thread, session) && !waitingOnUser(thread, session, 0, now)
+    && !session.permission_open && !(thread.cards || []).some(card => card.session === session.name
+      && card.reason === 'permission_prompt' && !card.answered && !card.retracted_at)
+    && !(session.turn_ended === false && session.steps?.some(step => step && !step.ended_at)));
+}
+
+// Call under the thread lock and save the outcome with the authoritative thread.
+async function stopStalled(hub, thread, session, { wait = true } = {}) {
+  const stall = session._stall;
+  const clock = () => hub.now?.() ?? Date.now();
+  const now = clock();
+  if (!mayStop(hub, thread, session, stall, now, wait)
+      || !inactive(activity.evidence(hub, thread, session, now), now, wait)) return null;
+
+  const { stopManagedSession } = require('./sessions.js');
+  const route = `/v1/sessions/${encodeURIComponent(session.name)}`;
+  let remote, pane;
+  try {
+    const roster = await hub.call(thread.machine, '/v1/sessions', 'GET');
+    remote = recovery.exactObservation(thread, session, roster);
+    if (remote?.running !== true || !inactive(remote, clock(), wait)) return null;
+    if (session.transport !== 'native') {
+      pane = await hub.call(thread.machine, route + '/pane', 'GET');
+      const typing = pane?.typing;
+      // The machine returns idle metadata for an unowned pane when no view is supplied.
+      if (typing?.state !== 'idle' || typing.session_instance !== session.session_instance
+          || typing.pane_generation !== session.pane_generation) return null;
+    }
+  } catch {
+    return null;
+  }
+  const checkedAt = clock();
+  if (!mayStop(hub, thread, session, stall, checkedAt, wait) || !inactive(remote, checkedAt, wait)) return null;
+  if (pane && stall.reason === 'draft') {
+    if (typeof pane.pane !== 'string') return null;
+    const draft = stripVTControlCharacters(pane.pane).split(/\r?\n/).slice(-60).join('\n');
+    session._helper_recovery_draft = { id: stall.id, type: 'draft', text: draft };
+  }
+  let outcome;
+  try {
+    const result = await stopManagedSession(hub, thread, session);
+    outcome = result?.pending ? 'pending' : 'stopped';
+    stall.step = 2;
+  } catch (error) {
+    // A DELETE refusal leaves the original launch in place.
+    if (!error.status || error.status >= 500) throw error;
+    delete session._helper_recovery_draft;
+    stall.refused_at = new Date(clock()).toISOString();
+    outcome = 'refused';
+  }
+  logStep(hub, thread, session, stall.reason, 2, outcome);
+  return outcome;
+}
+
+// T3 supplies the Restart lead card here; this pass never restarts a lead.
+async function leadStall(hub, thread, session) {}
 
 const roles = new Set(['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'verifier', 'researcher']);
+const retiredReasons = new Set(['message_start_failed', 'queue_stalled', 'prompt_stuck', 'startup_stuck', 'quiet_agent', 'sessions_ended', 'takeover_ended', 'lead_turn_failure', 'lead_empty_turn', 'initialization_recovery', 'lead_recovery_failed']);
 const reportRole = s => ['reviewer', 'verifier', 'researcher'].includes(s.role);
 const watched = s => Boolean(s.live && s.started_by && roles.has(s.role) && !(reportRole(s) && s.finished));
 const waiting = (thread, s) => thread.sessions.some(c => c.started_by === s.name && c.live && (c.owes_reply || c.awaiting_answer || c.status === 'waiting' || c.queue?.length));
@@ -45,7 +189,11 @@ function alert(hub, thread, s, reason) {
 function needsCheck(thread) {
   if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
   if (require('./helper-recovery.js').needsWork(thread)) return true;
+  if ((thread.cards || []).some(c => c.kind === 'needs' && !c.answered && !c.retracted_at && retiredReasons.has(c.reason))) return true;
+  const leads = thread.sessions.filter(s => s?.role === 'lead');
+  if (leads.length && !leads.some(s => s.live) && leads.some(s => s.live === false)) return true;
   return thread.sessions.some((s) => {
+    if (s?._stall || (s?.role === 'lead' && s._idle_check_at) || (s?.live && s.turn_ended === false)) return true;
     if (!s || s.switching) return false;
     if (s.quiet_check_at) return true;
     return (s.quiet_stage || 0) === 2 && (Boolean(s.quiet_starter_at) || (watched(s) && Boolean(s.owes_reply)));
@@ -71,14 +219,34 @@ async function checkQuiet(hub) {
       } finally {
         if (probe) hub.threadWork?.endProbe?.(id, probe);
       }
-      if (thread.archived) return;
+      if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
       let changed = false; const targets = new Set();
       if (!require('./handoff.js').frozen(hub, thread) && !thread._archive_input_hold) {
         changed = await require('./helper-recovery.js').reconcile(hub, thread);
       }
       for (const s of thread.sessions) {
+        if (s._stall && !s.live && s.role !== 'lead') { clear(thread, s, 'ended', hub); changed = true; }
+        if (s._stall && s.live) {
+          const evidence = activity.evidence(hub, thread, s, hub.now?.() ?? Date.now());
+          if (!s._helper_stop_pending && s._stall.step < 2
+              && s._stall.reason === 'progress' && evidence?.progress_at > Date.parse(s._stall.since)) {
+            clear(thread, s, 'progress', hub);
+            changed = true;
+          }
+          else if (s.role !== 'lead') {
+            const outcome = await stopStalled(hub, thread, s);
+            if (outcome) changed = true;
+            if (s.live && s._stall.step < 2 && !s._helper_stop_pending
+                && Date.parse(s._stall.told_at) + reminderMs <= (hub.now?.() ?? Date.now())) {
+              await tell(hub, thread, s, true);
+              changed = true;
+            }
+          }
+        }
+        if (!s.live && s._stall?.step === 2) { clear(thread, s, 'ended', hub); changed = true; }
         if (s.switching || isCompacting(s)) continue;
+        if (s.role === 'lead' && s._stall) await module.exports.leadStall(hub, thread, s);
         const stage = s.quiet_stage || 0;
         const originalStarter = thread.sessions.find(x => x.name === s.started_by);
         const starter = originalStarter?.role === 'lead' && !originalStarter.live
@@ -100,4 +268,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, leadStall, stopStalled };

@@ -4,6 +4,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { ThreadWork } = require('../app/thread-work.js');
 
+test('quiet index seeds open stalls, live turns, ended leads, idle checks and retired cards', async () => {
+  const work = new ThreadWork();
+  const threads = [
+    { id: 'stall', sessions: [{ name: 'w', role: 'worker', _stall: { id: 's' } }] },
+    { id: 'turn', sessions: [{ name: 'w', role: 'worker', live: true, turn_ended: false }] },
+    { id: 'ended', sessions: [{ name: 'lead', role: 'lead', live: false }] },
+    { id: 'idle-check', sessions: [{ name: 'lead', role: 'lead', live: true, _idle_check_at: 'later' }] },
+    { id: 'card', sessions: [], cards: [{ kind: 'needs', reason: 'takeover_ended', answered: false }] },
+    { id: 'idle', sessions: [{ name: 'lead', role: 'lead', live: true, turn_ended: true }] },
+    { id: 'archived', archived: true, sessions: [{ _stall: { id: 's' } }] },
+  ];
+  let loads = 0;
+  const hub = { allThreads: async () => { loads++; return threads; } };
+  assert.deepEqual((await work.candidateIds(hub, 'quiet_check')).sort(), ['card', 'ended', 'idle-check', 'stall', 'turn']);
+  await work.candidateIds(hub, 'quiet_check');
+  assert.equal(loads, 1);
+});
+
 test('ThreadWork indexes each scheduled work kind and respects archived boundaries', () => {
   const work = new ThreadWork();
 
