@@ -441,6 +441,16 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 3.11: how the idle-lead check is armed.
 - Sections 4, 5, 8, 9, 10: matching owners, fields, docs, test cases and task ownership. Check Once Built C1 and C2. Decisions D22 to D24.
 
+**Lanes:** intent, claude / opus; mechanics, gpt; cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | R2-1 The two-try count resets before a mid-turn hang can be reported (30 minutes), so a lead that keeps hanging is restarted forever. 3.5 against 3.2 | pending | |
+| intent | major | R2-2 One screen change after the report protects a stuck helper for good, because activity only has to be newer than the report. `machine/lib/activity.js` `sample()` | pending | |
+| intent | major | R2-3 A lead that dies mid-turn leaves a completion hold that also blocks the new lead's queue. `viewer/app/lead-input.js:162-192,1113` | pending | |
+| intent | major | R2-4 A stop that can never be confirmed (native runner killed outright) is an endless wait with no card. `machine/lib/native/owners.js:303-348`, `viewer/app/live-restart.js:1404` | pending | |
+| intent | minor | R2-5 Section 5 says `_lead_recovery` ends on any completed lead turn, against 3.5 | pending | |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
