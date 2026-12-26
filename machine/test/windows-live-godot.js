@@ -1267,8 +1267,10 @@ async function run() {
       await mcpClient.init();
       await listed(mcpClient);
       step("both sessions remain for second mcpClient");
+      step(`ports before second client closes: ${JSON.stringify(ports())}`);
       await mcpClient.close();
       mcpClient = null;
+      step(`ports after second client closes: ${JSON.stringify(ports())}`);
     } finally {
       if (mcpClient) await mcpClient.close();
     }
@@ -1278,16 +1280,53 @@ async function run() {
       60000,
       "worker close",
     );
-    copy = leadCopy;
-    copyWindows = leadWindows;
-    await close();
-    check(!fs.existsSync(workerCopy), "guard worker copy removed");
+    step(`ports after worker closes: ${JSON.stringify(ports())}`);
+    await win("editor", "--close");
+    await poll(
+      async () => (await win("editor", "--status")).state === "absent",
+      60000,
+      "lead close",
+    );
+    const listening = ports();
+    step(`ports before archive: ${JSON.stringify(listening)}`);
+    const result = await archive();
+    const afterArchive = ports();
+    step(`ports after archive: ${JSON.stringify(afterArchive)}`);
+    for (const [label, folder] of [
+      ["lead", leadCopy],
+      ["worker", workerCopy],
+    ]) {
+      step(
+        `${label} copy after archive: ${fs.existsSync(folder) ? "retained" : "removed"} (${folder})`,
+      );
+    }
+    step(`archive result: ${JSON.stringify(result)}`);
     step(
       "waiting up to four minutes for Godot AI ports 8642 and 9500 to be free",
     );
     await poll(() => ports().length === 0, 240000, "Godot AI ports free");
     guardStarted = false;
     step("Godot AI ports are free");
+    if (fs.existsSync(leadCopy) || fs.existsSync(workerCopy)) {
+      const retry = await archive();
+      step(`archive retry after server exit: ${JSON.stringify(retry)}`);
+    }
+    check(
+      !fs.existsSync(leadCopy) && !fs.existsSync(workerCopy),
+      "both guard copies removed after server exit",
+      { leadCopy, workerCopy },
+    );
+    check(
+      listening.some((before) =>
+        afterArchive.some(
+          (after) =>
+            before.LocalPort === after.LocalPort &&
+            before.OwningProcess === after.OwningProcess,
+        ),
+      ),
+      "same server was listening through archive",
+      { listening, afterArchive },
+    );
   }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.on(signal, () => {
