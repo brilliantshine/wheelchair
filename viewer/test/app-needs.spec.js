@@ -10,6 +10,7 @@ test.describe('needs cards', () => {
   let ctx;
   test.beforeAll(async () => { ctx = await startWorld({ allowReset: true, env: { WHEELCHAIR_QUEUE_RETRY_MS: '50' } }); });
   test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   test.afterAll(async () => { await ctx?.close(); });
 
   test('Keep going shows on a lead needs card, not on a system one, and closes it', async ({ page }) => {
@@ -58,13 +59,13 @@ test.describe('needs cards', () => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => {
       const at = new Date().toISOString();
-      t.cards.push({ id: 'quiet', kind: 'needs', title: 'Sign in needed', body: 'Sign in.', session: t.sessions[0].name, at, answered: false, system: true });
+      t.cards.push({ id: 'quiet', kind: 'needs', title: 'Sign in to Claude', body: 'Sign in.', blocker_type: 'sign_in', session: t.sessions[0].name, at, answered: false, system: true });
       t.cards.push({ id: 'held', kind: 'needs', title: 'Permission held', body: 'Open.', session: t.sessions[0].name, at, answered: false, system: true });
       t.sessions[0].needs_card = 'held';
       t.sessions[0].needs_open = true;
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    const quiet = page.locator('.card-needs', { hasText: 'Sign in needed' });
+    const quiet = page.locator('.card-needs', { hasText: 'Sign in to Claude' });
     const held = page.locator('.card-needs', { hasText: 'Permission held' });
     await expect(held).toBeVisible();
     await expect(held.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
@@ -96,7 +97,17 @@ test.describe('needs cards', () => {
       await page.screenshot({ path: process.env.WHEELCHAIR_T4_SCREENSHOTS + '/restart-open-390.png' });
       await page.setViewportSize({ width: 1280, height: 800 });
     }
-    await restart.click();
+    let release, reads = 0;
+    const hold = new Promise(resolve => { release = resolve; });
+    ctx.machine.statusOverride = async () => { reads++; await hold; return null; };
+    try {
+      await restart.click();
+      await expect.poll(() => reads).toBeGreaterThan(0);
+      await expect(card).toContainText('The lead is being restarted.');
+      if (process.env.WHEELCHAIR_T4_SCREENSHOTS) await page.screenshot({ path: process.env.WHEELCHAIR_T4_SCREENSHOTS + '/restart-running-1280.png' });
+    } finally {
+      release(); ctx.machine.statusOverride = null;
+    }
     await expect(card).toContainText('That restart did not work:');
     await expect(card).toContainText('Try again.');
     await expect(restart).toBeEnabled();
@@ -117,9 +128,22 @@ test.describe('needs cards', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const card = page.locator('.card-needs', { hasText: 'Restart lead' });
     await expect(card).toBeVisible();
+    let presses = 0, restarts = 0;
+    await page.route(`**/api/threads/${made.id}/cards/*/press`, async route => {
+      expect(route.request().postDataJSON()).toEqual({ action: 'stop-and-restart' });
+      presses++; await route.fulfill({ json: { ok: true, state: 'open' } });
+    });
+    await page.route(`**/api/threads/${made.id}/restart`, async route => {
+      restarts++; await route.fulfill({ json: { ok: true } });
+    });
+    await page.locator('#dead').getByRole('button', { name: 'Restart lead' }).click();
+    await expect.poll(() => presses).toBe(1);
+    expect(restarts).toBe(0);
     await card.getByRole('button', { name: 'Dismiss' }).click();
     await expect(card).toHaveClass(/is-answered/);
     await expect(card.locator('.answered-tag')).toContainText('Dismissed');
+    await page.locator('#dead').getByRole('button', { name: 'Restart lead' }).click();
+    await expect.poll(() => restarts).toBe(1);
   });
 
   test('gated needs cards offer Stop and restart without terminal access', async ({ page }) => {
