@@ -592,6 +592,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R8 | A folder commit leaves out ignored files staged by hand, and publishing refuses a commit that adds one (remediation 5); tricky | `machine/lib/base-switch.js`, `machine/service.js` (commit, push and handoff push), `machine/API.md`, `machine/test/base-switch.test.js`, `viewer/test/app-base-switch.test.js` | Standard, Claude | worker-30 | REMEDIATION-5.md | done |
 | R9 | What a refused push says and what the lead does then, and a new round leaves ignored files alone (remediation 5) | `machine/lib/base-switch.js`, `machine/lib/thread-round.js` (saving work), the check's callers in `machine/service.js`, `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-31 | REMEDIATION-5.md | done |
 | R10 | A round start saves the list of ignored files as a switch does, the list names files instead of whole folders, and `wc.js git pr` runs the push check (remediation 6); tricky | `machine/lib/base-switch.js`, `machine/lib/thread-round.js`, `machine/service.js` (`gitOperation`), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-32 | REMEDIATION-6.md | done |
+| R11 | An abort takes back the names given during a switch, and a name counts only once the file is committed (remediation 7); tricky | `machine/lib/base-switch.js`, the commit part of `gitOperation` in `machine/service.js`, `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | - | REMEDIATION-7.md | pending |
 
 ## Log
 
@@ -729,3 +730,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R10, base-switch.js: a file committed by name before a switch stays part of the thread's change in `continue` and `abort`.
 - 2026-12-25 — Choice: R10, thread-round.js: a listing that fails refuses the round with "status failed".
 - 2026-12-25 — Choice: R10, tests: the hub test starts the round through the lead's question and the press, not the wc.js process.
+- 2026-12-25 — Verification attempt 7 on 92668ea4d: FAIL from the Claude verifier's extra check (REMEDIATION-7.md); no verdict from the complete check, whose GPT sessions OpenAI's safety filter stopped three times (verifier-14, -16, -17). No more GPT verifiers are started; the lead asks Collin who runs the complete check, and attempt 8 waits for that.
