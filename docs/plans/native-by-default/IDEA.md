@@ -36,8 +36,9 @@ minutes until Collin asked what was going on.
 ## Not doing
 
 - Removing the terminals used to sign in to AI accounts.
-- Quietly giving agents in every project the full-access command permission that is granted
-  to trusted projects by hand today.
+- Giving agents more access than terminal agents have today. By default those already edit
+  code, run tests and use Git as the user without asking, and terminal-free agents keep
+  that same access in every project.
 
 ## Constraints
 

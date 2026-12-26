@@ -11,19 +11,6 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-### Q1: What access do agents get when a project goes terminal-free?
-- **Context:** Terminal agents already run as the local user with no permission prompts by
-  default (`machine/service.js:480`, `connectors/claude/machine.js:386`,
-  `connectors/codex/machine.js:579`). The native shell grant gives the same reach, so
-  granting it everywhere matches today and does not widen it, except where someone chose a
-  narrower mode. Without the grant, Claude, Antigravity, Kimi and Pi leads have no general
-  way to edit code or run tests; Codex leads still do. IDEA.md's Not doing was written
-  before this was known.
-- **Options:** keep today's access everywhere; keep it with an off switch per project; ask
-  once per project.
-- **Recommendation:** keep today's access. An off switch must also cover screens (W4) and
-  unrestricted Codex, or it only looks like a boundary.
-
 ### Q2: What happens to agents already running in terminals?
 - **Context:** Running agents keep their terminals, but a terminal lead's new children are
   refused with 409 once its project is required native, so its thread cannot start helpers.
@@ -59,7 +46,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | W1 | Two native mappers were told to run `wc.js` commands their session has no token for; one stopped its work over it | Whether role instructions must match native tools before native becomes the default | no | |
 | W2 | The missed-message notice goes to the user and the message's sender, not the lead, and the queue watchdog stays quiet while that alert is open | Who acts, and after how long | no | |
 | W3 | Multi-repo groups need one exact member list per machine | How every group can be covered without a config edit | no | |
-| W4 | The shell grant is not the only way to run a command. A native lead or sub-lead without it still has `wheelchair_screen run`, which on Linux starts any command as the local user in the thread worktree and is wrapped only for a sandboxed Codex session (`machine/lib/screen.js:236-253`, `machine/lib/screen.js:3`, `connectors/codex/machine.js:455`); checked in source by the lead | Q1 must state the real boundary. Decide whether screens follow the same grant, and say so to Collin when Q1 is asked | no | |
+| W4 | The shell grant is not the only way to run a command. A native lead or sub-lead without it still has `wheelchair_screen run`, which on Linux starts any command as the local user in the thread worktree and is wrapped only for a sandboxed Codex session (`machine/lib/screen.js:236-253`, `machine/lib/screen.js:3`, `connectors/codex/machine.js:455`); checked in source by the lead | Q1 must state the real boundary. Decide whether screens follow the same grant, and say so to Collin when Q1 is asked | yes | Settled by D2 and D3 |
 | W5 | Native agents cannot switch accounts in place (`machine/service.js:2755`) | What a usage limit does to a native agent, now that every project depends on it | no | |
 | W6 | A native message that never starts stays pending with no alert or lead notice (`machine/lib/native/lead.js:113`) | The stuck-message rule must cover native delivery, not only terminals | no | |
 | W7 | The enrollment list is read once at startup, and older unbound sessions use it as identity (`machine/lib/native/selection.js:25`) | How "every project" replaces the list without breaking those sessions | no | |
@@ -69,6 +56,8 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | D1 | Plan depth is thorough | A mistake could stop agents starting on every install | user |
+| D2 | Terminal-free agents keep the access terminal agents have today, in every project, with no per-project approval and no new off switch | Terminal agents already run as the local user without prompts by default, so this adds nothing new; asking per project would stall work in existing projects. Replaces the IDEA.md non-goal that wrongly treated this access as extra. A session set to a narrower mode keeps that mode | idea-change |
+| D3 | Screens need no separate rule (closes W4) | With D2 a lead that can run a screen command already has the same access through its shell | defaulted |
 
 ## Spec
 
