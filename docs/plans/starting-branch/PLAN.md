@@ -434,6 +434,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | A merge, cherry-pick or revert brings in the removal of an ignore rule: the file it hid becomes visible and a later folder commit can take it | Plain git does the same and this build did not add it | verification-6 |
 | The native document and edit commits do not record a file as committed by name, so a push of a file on the saved list made that way is refused | Needs the old base to have ignored that exact path; it only refuses | verification-6 |
 | A round to another base that is refused and rolled back keeps its new list in force: a file no longer ignored on purpose is then left out of a folder commit | Needs a refused round and then a removed ignore rule; nothing is lost or published and naming the file clears it | verification-8 |
+| Finishing a merge or cherry-pick commits a protected file that was staged by hand, and no note says so | Needs a conflict and a raw `git add -A`; the push is refused, so nothing is published | verification-9 |
 | The old base's rule names a whole folder and the new base tracks files in it: committing that folder by its own path fails with git's "ignored" message | Needs that shape of rule and base; committing `.` or the file works, and nothing is lost or published | verification-7 |
 
 ## Check Once Built
@@ -745,3 +746,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R12, base-switch.js: sessions that share the thread's own checkout (sub-lead, designer, mapper, reviewer) can still give a name, because they commit that very file.
 - 2026-12-25 — Choice: R12, base-switch.js: the push refusal text is unchanged; lead.md says that a worker's commit does not count.
 - 2026-12-25 — Choice: R12, tests: the merged worker file is under the listed folder out/, so it is listed and not on the lead's disk.
+- 2026-12-25 — Attempt 9 on `d851f05c8`: the lead's half found no gaps; the Claude verifier FAILED it. A file committed by name keeps its permission after it is deleted from the branch, so a later private file at that path is published. The sub-lead reproduced it. Third attempt in a row with a leak through the saved names; with the lead for a decision on the design, no fix started. The second gap is accepted as a rare path.
