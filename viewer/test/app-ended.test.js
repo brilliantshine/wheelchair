@@ -3,7 +3,7 @@
 // let a replacement worker share a worktree with a worker whose tmux session still exists.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { setup, close, api, machinePost, event } = require('./helpers/app.js');
+const { setup, sharedSetup, close, api, machinePost, event } = require('./helpers/app.js');
 const { Hub } = require('../app/hub.js');
 
 async function threadWithWorker(c, project, attempt) {
@@ -55,60 +55,91 @@ test('a session started after the initial roster read is not reported ended', as
   }
 });
 
+const busy = sharedSetup({ machine: { identityRoles: ['worker'] } });
+
+// Runs one poll of a new hub while the thread's lock is held from the given moment until the poll has
+// either read the roster or given up.
+async function pollWhileBusy(t, c, id, moment) {
+  const hub = new Hub({ stateDir: c.state });
+  let release, rosterRead;
+  const hold = new Promise((resolve) => { release = resolve; });
+  const answered = new Promise((resolve) => { rosterRead = resolve; });
+  let held = false;
+  const takeLock = () => { if (!held) { held = true; hub.withThread(id, () => hold); } };
+  const snapshot = hub.threadSnapshot.bind(hub);
+  t.mock.method(hub, 'threadSnapshot', async (wanted) => {
+    const saved = await snapshot(wanted);
+    if (moment === 'during the saved read' && wanted === id) takeLock();
+    return saved;
+  });
+  const call = hub.call.bind(hub);
+  t.mock.method(hub, 'call', async (...args) => {
+    const response = await call(...args);
+    if (args[1] === '/v1/sessions' && args[2] === 'GET') {
+      if (moment === 'during the roster read') takeLock();
+      rosterRead();
+    }
+    return response;
+  });
+  if (moment === 'before the poll') takeLock();
+  const poll = hub.pollDead();
+  try {
+    await Promise.race([poll, answered]);
+    // Let the poll act on the answer while the lock is still held.
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(held, true);
+  } finally {
+    release();
+    await poll;
+  }
+  return hub.thread(id);
+}
+
+function die(c, target) {
+  Object.assign(c.machine.sessions.get(target.name), { status: 'stopped', running: false });
+}
+
 // Other timers take a thread's lock at the same moments as the roster poll.
 for (const role of ['lead', 'worker']) for (const moment of ['before the poll', 'during the saved read', 'during the roster read']) {
   test(`a ${role} that died is recorded when the thread becomes busy ${moment}`, async (t) => {
-    const c = await setup({ machine: { identityRoles: ['worker'] } });
-    let release;
-    const hold = new Promise((resolve) => { release = resolve; });
-    try {
-      const { made, lead, worker } = await threadWithWorker(c, '/tmp/ended-busy', 'busy');
-      const hub = new Hub({ stateDir: c.state });
-      const target = role === 'lead' ? lead : worker;
-      Object.assign(c.machine.sessions.get(target.name), { status: 'stopped', running: false });
-      let held = false;
-      const takeLock = () => { if (!held) { held = true; hub.withThread(made.id, () => hold); } };
-      const snapshot = hub.threadSnapshot.bind(hub);
-      t.mock.method(hub, 'threadSnapshot', async (id) => {
-        const saved = await snapshot(id);
-        if (moment === 'during the saved read' && id === made.id) takeLock();
-        return saved;
-      });
-      const call = hub.call.bind(hub);
-      t.mock.method(hub, 'call', async (...args) => {
-        const response = await call(...args);
-        if (moment === 'during the roster read' && args[1] === '/v1/sessions' && args[2] === 'GET') takeLock();
-        return response;
-      });
-      if (moment === 'before the poll') takeLock();
-      const poll = hub.pollDead();
-      await until(() => held);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      release();
-      await poll;
-      const ended = (await hub.thread(made.id)).sessions.find((s) => s.name === target.name);
-      assert.equal(ended.live, false);
-      assert.equal(ended.status, 'ended');
-      if (role === 'lead') assert.equal(ended._stall.reason, 'ended');
-    } finally {
-      release();
-      await close(c);
-    }
+    const c = await busy.setup();
+    const { made, lead, worker } = await threadWithWorker(c, '/tmp/ended-busy', 'busy');
+    const target = role === 'lead' ? lead : worker;
+    die(c, target);
+    const thread = await pollWhileBusy(t, c, made.id, moment);
+    const ended = thread.sessions.find((s) => s.name === target.name);
+    assert.equal(ended.live, false);
+    assert.equal(ended.status, 'ended');
+    if (role === 'lead') assert.equal(ended._stall.reason, 'ended');
   });
 }
 
+test('a pending post-verification cancellation does not take a busy thread\'s roster check', async (t) => {
+  const c = await busy.setup();
+  const { made, lead, worker } = await threadWithWorker(c, '/tmp/ended-cancel', 'cancel');
+  const hub = new Hub({ stateDir: c.state });
+  await hub.withThread(made.id, async () => {
+    const thread = await hub.thread(made.id);
+    Object.assign(thread.sessions.find((s) => s.name === worker.name), { post_verify_card: 'card', post_verify_cancel_pending: true });
+    await hub.save(thread);
+  });
+  die(c, lead);
+  const thread = await pollWhileBusy(t, c, made.id, 'before the poll');
+  assert.equal(thread.sessions.find((s) => s.name === lead.name).live, false);
+});
+
 test('a busy thread whose agents all run does not hold up the roster poll', async () => {
-  const c = await setup();
+  const c = await busy.setup();
+  const { made } = await threadWithWorker(c, '/tmp/ended-calm', 'calm');
+  const hub = new Hub({ stateDir: c.state });
   let release;
+  const held = hub.withThread(made.id, () => new Promise((resolve) => { release = resolve; }));
   try {
-    const { made } = await threadWithWorker(c, '/tmp/ended-calm', 'calm');
-    const hub = new Hub({ stateDir: c.state });
-    hub.withThread(made.id, () => new Promise((resolve) => { release = resolve; }));
     await hub.pollDead();
     assert.equal(hub.isThreadLocked(made.id), true);
   } finally {
-    release?.();
-    await close(c);
+    release();
+    await held;
   }
 });
 

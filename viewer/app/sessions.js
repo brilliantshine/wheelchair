@@ -5359,7 +5359,8 @@ async function pollDead(hub) {
     state.threads.set(id, promise);
     return promise;
   };
-  const cancellations = cancelIds.map(id => admit(id, async () => {
+  // A cancellation can wait for the next poll; its slot and its thread's turn go to the roster check.
+  const cancellations = cancelIds.map(id => hub.isThreadLocked?.(id) ? null : admit(id, async () => {
     const thread = await readSnapshotForWork(hub, id);
     if (!thread || hub.isThreadLocked?.(id)) return;
     for (const cardId of new Set((thread.sessions || []).filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, id, cardId).catch(() => {});
