@@ -917,3 +917,133 @@ test('native merge-worker requires Unity readiness and merges after preparation'
     assert.equal((await integrate(svc, caller, request, run, () => ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'])).ok, true);
   } finally { await e.close(); }
 });
+
+async function godotServiceSetup({ tool = 'mcp', nested = false } = {}) {
+  const e = await service();
+  try {
+    const dir = repo(e.root);
+    write(path.join(dir, nested ? 'game/project.godot' : 'project.godot'), 'config/features=PackedStringArray("4.8")\n');
+    write(path.join(dir, '.gitignore'), '.godot/\n');
+    if (tool === 'mcp') write(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { godot: { command: e.exe, args: ['godot-ai', 'attach'] } } }));
+    if (tool === 'folder') write(path.join(dir, '.wheelchair/tools/godot/tool.json'), JSON.stringify({ name: 'godot', description: 'Godot', kind: 'server', start: [e.exe, 'godot-ai', 'attach'] }));
+    git(dir, 'add', '.'); git(dir, 'commit', '-m', 'Godot project');
+    const godotFile = path.join(e.root, 'apps/godot.json');
+    const candidate = (p, version = '4.8.stable.official') => ({ path: p, productName: 'Godot Engine', productVersion: version, fileVersion: version.slice(0, 3), build: 0 });
+    const saved = 'C:\\saved\\Godot.exe', automatic = 'C:\\auto\\Godot.exe';
+    let candidates = [candidate(automatic), candidate(saved)];
+    const update = processes => write(godotFile, JSON.stringify({ processes, candidates }));
+    update([]);
+    const original = e.instance.win.winEnv.ps.bind(e.instance.win.winEnv);
+    let scans = [];
+    e.instance.win.winEnv.ps = async (script, options) => {
+      const op = script.match(/^# wc:(\w+)/)?.[1]; scans.push(op);
+      const result = await original(script, options);
+      if (op === 'unitylaunch') {
+        const args = JSON.parse(Buffer.from(script.split(' ')[2].split('\n')[0], 'base64').toString());
+        const project = args.argv[args.argv.indexOf('--path') + 1];
+        update([{ name: 'Godot.exe', pid: 900, parent: 1, created: '133000000000000001', commandLine: `Godot.exe --editor --path "${project}"`, handle: '1', title: 'Game - Godot Engine' }]);
+      }
+      return result;
+    };
+    const session = await start(e, 'worker', dir);
+    return { e, dir, session, godotFile, candidate, saved, automatic, update, scans, setCandidates(rows) { candidates = rows; update([]); } };
+  } catch (err) { await e.close(); throw err; }
+}
+
+test('folder Godot tool selects the editor through the service', async () => {
+  const f = await godotServiceSetup({ tool: 'folder' });
+  try {
+    assert.deepEqual(f.session.editor_tools, ['godot']);
+    const opened = await win(f.e, 'worker-token', 'editor');
+    assert.equal(opened.body.state, 'starting', JSON.stringify(opened.body));
+    assert.equal(opened.body.program, f.automatic);
+  } finally { await f.e.close(); }
+});
+
+test('Godot location route drives editor selection, clear and changed builds', async () => {
+  const f = await godotServiceSetup(); const { e, dir, saved, automatic, candidate, update } = f;
+  try {
+    const location = (action, value) => api(e, '/v1/project-tools/godot-location', { path: dir, action, ...(value ? { location: value } : {}) }, 'correct-secret', true);
+    assert.equal((await location('save', saved)).body.saved.path, saved);
+    const open = async expected => {
+      const result = await win(e, 'worker-token', 'editor');
+      assert.equal(result.body.state, 'starting', JSON.stringify(result.body)); assert.equal(result.body.program, expected);
+      update([]); await win(e, 'worker-token', 'editor', ['--status']);
+    };
+    await open(saved);
+    assert.equal((await location('clear')).body.saved, null); await open(automatic);
+    await location('save', saved);
+    write(path.join(dir, 'project.godot'), 'config/features=PackedStringArray("4.8", "C#")\n');
+    f.setCandidates([candidate(saved), candidate(automatic, '4.8.stable.mono.official')]); await open(automatic);
+    write(path.join(dir, 'project.godot'), 'config/features=PackedStringArray("4.8")\n');
+    f.setCandidates([candidate(saved, '4.9.stable.official'), candidate(automatic)]); await open(automatic);
+  } finally { await e.close(); }
+});
+
+test('nested project start is managed and survives session stop', async () => {
+  const f = await godotServiceSetup({ nested: true }); const { e, session } = f;
+  try {
+    const ctx = await e.instance.win.context(e.instance.sessions[session.name]);
+    const result = await win(e, 'worker-token', 'start', ['--', 'Godot.exe', 'game\\project.godot']);
+    assert.equal(result.body.state, 'starting', JSON.stringify(result.body));
+    const app = e.instance.win.apps.apps.find(a => a.copyKey === ctx.key && a.kind === 'editor');
+    assert.equal(app.engine, 'godot');
+    await e.instance.stop(session.name); await e.instance.win.stopTasks.get(session.name)?.task;
+    assert.equal(app.running, true);
+  } finally { await e.close(); }
+});
+
+test('Godot without its tool stays ordinary through service lifecycle', async () => {
+  const f = await godotServiceSetup({ tool: null }); const { e, session, scans } = f;
+  try {
+    const prompt = fs.readFileSync(path.join(e.state, 'prompts', `${session.name}.md`), 'utf8');
+    assert.doesNotMatch(prompt, /Godot/);
+    await win(e, 'worker-token', 'editor', ['--status']);
+    const started = await win(e, 'worker-token', 'start', ['--', 'Godot.exe', '{}']);
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    await win(e, 'worker-token', 'editor', ['--prepare-merge']);
+    await e.instance.stop(session.name); await e.instance.win.stopTasks.get(session.name)?.task;
+    const ctx = await e.instance.win.context(e.instance.sessions[session.name]);
+    await e.instance.win.retire(e.instance.sessions[session.name], { kind: 'verifier', destroy: async () => ({ gone: true }) });
+    assert.ok(ctx.key); assert.deepEqual(scans.filter(op => op === 'godotscan' || op === 'godotfind'), []);
+  } finally { await e.close(); }
+});
+
+test('removing the tool and launching another session keeps Godot lifecycle ownership', async () => {
+  const f = await godotServiceSetup(); const { e, dir, session } = f;
+  try {
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    fs.unlinkSync(path.join(dir, '.mcp.json'));
+    const next = await start(e, 'lead', dir);
+    assert.deepEqual(next.editor_tools, []);
+    const status = await win(e, 'lead-token', 'editor', ['--status']);
+    assert.equal(status.body.pid, 900); assert.equal(status.body.owned, true);
+    write(path.join(e.root, 'apps/unity.json'), JSON.stringify({ processes: [{ pid: 900, created: '133000000000000001', handle: '1' }] }));
+    const close = await win(e, 'lead-token', 'editor', ['--close']);
+    assert.match(close.body.reason, /Quit requested/);
+    const kept = await e.instance.win.retire(e.instance.sessions[session.name], { kind: 'verifier', destroy: async () => ({ gone: true }) });
+    assert.equal(kept.kept, true); assert.equal(kept.engine, 'godot');
+  } finally { await e.close(); }
+});
+
+test('retirement waits for the Godot game before requesting editor close', async () => {
+  const f = await godotServiceSetup(); const { e, session, update } = f;
+  try {
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(e.instance.sessions[session.name]);
+    const editor = { name: 'Godot.exe', pid: 900, parent: 1, created: '133000000000000001', commandLine: `Godot.exe --editor --path "${ctx.copy.windows}"`, handle: '1', title: 'Game - Godot Engine' };
+    const game = { name: 'Godot.exe', pid: 901, parent: 900, created: '133000000000000002', commandLine: `Godot.exe --path "${ctx.copy.windows}" --editor-pid 900`, handle: '0', title: '' };
+    update([editor, game]);
+    const app = e.instance.win.apps.apps.find(a => a.copyKey === ctx.key && a.kind === 'editor');
+    const retire = () => e.instance.win.retire(e.instance.sessions[session.name], { kind: 'verifier', destroy: async () => ({ gone: true }) });
+    const kept = await retire(); assert.equal(kept.kept, true); assert.match(kept.reason, /game is still running/);
+    assert.equal(app.events.filter(event => event.type === 'quit-request').length, 0); assert.ok(fs.existsSync(ctx.copy.linux));
+    update([editor]);
+    write(path.join(e.root, 'apps/unity.json'), JSON.stringify({ processes: [{ pid: 900, created: editor.created, handle: '1' }] }));
+    const ps = e.instance.win.winEnv.ps;
+    e.instance.win.winEnv.ps = async (...args) => { const result = await ps(...args); if (args[0].startsWith('# wc:unityquit ')) update([]); return result; };
+    e.instance.win.retireTimeoutMs = 20;
+    assert.equal((await retire()).kept, false);
+    assert.equal(app.events.filter(event => event.type === 'quit-request').length, 1); assert.equal(fs.existsSync(ctx.copy.linux), false);
+  } finally { await e.close(); }
+});
