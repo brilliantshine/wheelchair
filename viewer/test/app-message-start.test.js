@@ -330,7 +330,7 @@ async function joinedTerminal(t, { ignoreEnter = false } = {}) {
   const root = await makeTemp('joined-message-machine-');
   const transcript = path.join(root, 'transcript.jsonl');
   await fs.writeFile(transcript, JSON.stringify({ type: 'prior' }) + '\n');
-  let now = Date.now(), pane = '› Ask Codex to do anything\n', draft = '', busy = true;
+  let now = Date.now(), pane = '› Ask Codex to do anything\n', draft = '', busy = !ignoreEnter;
   const calls = [], events = [];
   const service = new MachineService({ stateDir: root, pasteSettleMs: 0, messageStartNow: () => now,
     messageStartEnterClearTimeoutMs: 0 });
@@ -382,4 +382,39 @@ test('joined post-paste busy screen retains custody until one Enter starts the m
   assert.equal(f.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length, 1);
   assert.equal(saved.sessions[0].queue.length, 0);
   assert.equal(saved.sent.filter(entry => entry.text === 'joined payload').length, 1);
+});
+
+test('joined Enter retry schedule survives a hub reload after five minutes', async t => {
+  async function run(reload) {
+    const f = await joinedTerminal(t, { ignoreEnter: true });
+    let hub = f.hub;
+    const route = hub.call;
+    await f.enqueue('held payload');
+    const tick = async () => {
+      await hub.retryQueues();
+      await Promise.all([...hub.queueRetryRuns]);
+      while (f.events.length) await hub.event(f.events.shift(), 'hub');
+    };
+    await tick();
+    for (let elapsed = 5000; elapsed <= 2 * 60 * 60 * 1000; elapsed += 5000) {
+      f.advance(5000); f.advanceMachine(5000);
+      if (reload && elapsed === 300_000) {
+        const stateDir = hub.stateDir;
+        await hub.close();
+        hub = new Hub({ stateDir, now: f.now, queueRetryInterval: 600_000 });
+        await hub.init(); hub.call = route;
+      }
+      await tick();
+    }
+    const saved = await hub.thread(f.thread.id);
+    assert.equal(saved.sessions[0].queue.length, 1);
+    assert.equal(f.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+    const count = f.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length;
+    if (reload) await hub.close();
+    return count;
+  }
+  const uninterrupted = await run(false);
+  const reloaded = await run(true);
+  assert.ok(uninterrupted > 20);
+  assert.equal(reloaded, uninterrupted);
 });
