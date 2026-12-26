@@ -4102,7 +4102,8 @@ test('helper reports dispatch one at a time and the next wakes when the first se
 
 test('helper reports classify real app notices and results while excluding helper questions and agent reminders', async t => {
   const { h, starter, worker } = await reportFixture(t, []);
-  const failed = await reportAgent(h, worker);
+  const failedName = 'wc-t1-failed';
+  const busy = 'wc-t1-busy';
   const planning = 'wc-t1-planning';
   const recovery = 'wc-t1-recovery';
   const exit = 'wc-t1-exit';
@@ -4111,17 +4112,21 @@ test('helper reports classify real app notices and results while excluding helpe
   await addReportAgent(h, recovery, { parent: starter });
   await addReportAgent(h, exit, { parent: starter });
   await addReportAgent(h, ended, { role: 'lead', parent: starter });
-  await h.hub.event(reportEnd(h, failed, 'fail-helper', { type: 'turn-failed', native_auth_failed: true, error: 'authentication fixture' }));
+  await addReportAgent(h, busy, { parent: starter, active: true });
+  const failed = await addReportAgent(h, failedName, { parent: starter, capabilities: [], active: true });
+  await endReportTurn(h, failedName, 'fail-helper', {
+    type: 'turn-failed', native_outcome: 'failed', native_auth_failed: true, error: 'authentication fixture',
+  });
   await editReports(h, async thread => {
-    const worker = thread.sessions.find(s => s.name === failed.name);
-    await reportQuiet.tellBusyQueue(h.hub, thread, worker);
-    await reportSessions.notifyEnded(h.hub, thread, thread.sessions.find(s => s.name === ended));
-    for (const name of [recovery, exit]) {
+    await h.hub.enqueue(thread, busy, 'Busy helper follow-up', 'session', false, { save: false, deliver: false });
+    await reportQuiet.tellBusyQueue(h.hub, thread, thread.sessions.find(s => s.name === busy));
+    for (const name of [recovery, exit, ended]) {
       const target = thread.sessions.find(s => s.name === name);
       const state = h.machineState.statusBySession.get(name);
       if (name === recovery) await h.hub.enqueue(thread, name, 'recover this', 'session', false, { save: false, deliver: false });
       target.live = false;
       target.status = 'ended';
+      target.ended_at = new Date().toISOString();
       state.running = false;
       helperRecovery.capture(thread, target, helperRecovery.rosterProof(target, state));
       await reportSessions.notifyEnded(h.hub, thread, target);
@@ -4148,9 +4153,9 @@ test('helper reports classify real app notices and results while excluding helpe
   const thread = await h.hub.thread(h.threadId);
   const queue = thread.sessions.find(s => s.name === starter).queue;
   const expected = [
-    ['failed', e => e.text.includes('turn failed:'), 'app', worker],
-    ['stalled', e => e.text.includes('is stuck:'), 'app', worker],
-    ['busy queue', e => e.text.includes('has been working for 30 minutes'), 'app', worker],
+    ['failed', e => e.text.includes('turn failed:'), 'app', failed.name],
+    ['stalled', e => e.text.includes('is stuck:'), 'app', failed.name],
+    ['busy queue', e => e.text.includes('has been working for 30 minutes'), 'app', busy],
     ['ended', e => e.text.includes(`session ${ended} ended`), 'app', ended],
     ['exit', e => e.source === helperRecovery.EXIT_NOTICE, helperRecovery.EXIT_NOTICE],
     ['recovery', e => e.source === 'helper_recovery_notice', 'helper_recovery_notice', recovery],
@@ -4463,13 +4468,24 @@ function loseUnrecordedSubmit(h, name, { inReply = false } = {}) {
     id, disposition: 'pending', recorded: false, current_turn_id: st.turn_id,
     account: st.account, session_instance: st.session_instance, pane_generation: st.pane_generation,
   });
-  h.machineState.onSubmitHook = ({ name: recipient, body, st, send, res }) => {
-    if (recipient !== name || body.intent !== 'send_now' || lost) return false;
-    lost = body;
-    if (inReply) send(200, noRow(st, body.id));
-    else res.destroy();
-    return true;
-  };
+  if (inReply) {
+    h.machineState.onSubmitHook = ({ name: recipient, body, st, send }) => {
+      if (recipient !== name || body.intent !== 'send_now' || lost) return false;
+      lost = body;
+      send(200, noRow(st, body.id));
+      return true;
+    };
+  } else {
+    const call = h.hub.call.bind(h.hub);
+    const submitRoute = `/v1/lead-input/${encodeURIComponent(name)}/submit`;
+    h.hub.call = async (...args) => {
+      if (args[1] === submitRoute && args[2] === 'POST' && args[3]?.report && !lost) {
+        lost = args[3];
+        throw new Error('Fixture stopped before the machine call');
+      }
+      return call(...args);
+    };
+  }
   h.machineState.onReceiptHook = ({ name: recipient, id, st, receipts, send }) => {
     if (recipient !== name || id !== lost?.id || receipts.has(id)) return false;
     send(200, noRow(st, id));
@@ -4501,10 +4517,10 @@ for (const stillOpen of [true, false]) {
     if (!stillOpen) saveMachineTurnEnd(h, await reportAgent(h, starter), 'ended-with-hub-down');
     await h.restartHub();
     // Startup may look up evidence but sends nothing.
-    assert.equal(reportAttempts(h, starter).length, 1);
+    assert.equal(reportAttempts(h, starter).length, 0);
     await h.hub.retryQueues();
     const accepted = await waitFor(() => reportWrites(h, starter)[0], { label: 'recovered report write' });
-    const next = reportAttempts(h, starter)[1];
+    const next = reportAttempts(h, starter)[0];
     if (stillOpen) {
       assert.deepEqual(next, attempt);
     } else {
@@ -4518,7 +4534,7 @@ for (const stillOpen of [true, false]) {
     await endReportTurn(h, starter, 'accepted-report-turn-ended');
     await waitFor(() => reportWrites(h, starter).length === 2, { label: 'later input flows' });
     assert.equal(reportWrites(h, starter)[1].text, '[wc:from app] later item');
-    assert.equal(reportAttempts(h, starter).length, 3);
+    assert.equal(reportAttempts(h, starter).length, 2);
   });
 }
 
