@@ -192,3 +192,22 @@ test('lookup deadline reopens once and a valid retry resolves the replacement', 
   assert.equal((await f.api.prepareSubmit(f.thread, f.target)).attempt_id, 'id-1');
   assert.equal(f.counts.resolved, 1); assert.deepEqual(f.counts.resolvedCards, ['card-2']); assert.equal(f.counts.notices, 1); assert.equal(c.alert, null);
 });
+
+test('chain remembers a paste when a later attempt says it pasted nothing', async () => {
+  const f = fixture(); const chain = await f.reserve();
+  await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'paste_pending', pasted: true });
+  const retry = await f.api.bind(f.thread, f.target, 'pane');
+  assert.deepEqual(retry.payload.allow, { enter_only: true, paste: false });
+  await f.api.settle(f.thread, f.target, { ...f.envelope('blocked', retry.payload.attempt_id), reason: 'not_ready', no_keys: true, pasted: false });
+  assert.equal(chain.pasted, true);
+  assert.equal(chain.settled, false);
+  assert.equal(f.target.retain_queue, true);
+});
+
+test('enter retry schedule changes cadence without a retry limit', () => {
+  const { enterRetryDue } = require('../app/message-start');
+  for (const [now, last, due] of [[4999, 0, false], [5000, 0, true], [60000, 55000, false],
+    [85000, 55000, true], [660000, 655000, false], [2455000, 655000, true]]) {
+    assert.equal(enterRetryDue(0, last, now), due, `${now}/${last}`);
+  }
+});

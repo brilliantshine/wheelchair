@@ -5,13 +5,18 @@
 const crypto = require('node:crypto');
 const WINDOW_MS = 60_000;
 const ENTER_ONLY_INTERVAL_MS = 5_000;
-const MAX_ENTER_ONLY = 2;
-const MAX_AUTOMATIC_ATTEMPTS = 3;
 const PROVIDER_QUEUED_ALERT_MS = 10 * 60 * 1000;
 const STATES = new Set(['absent', 'watching', 'started', 'unstarted', 'blocked', 'unavailable', 'unverified', 'stopped', 'retired']);
 const TERMINAL = new Set(['started', 'unverified']);
 const id = value => typeof value === 'string' && value.length > 0;
 const current = chain => chain.attempts[chain.current];
+// The first result starts the durable schedule; no retry is capped.
+function enterRetryDue(start, last, now) {
+  if (start == null || last == null) return true;
+  const elapsed = now - start;
+  const interval = elapsed < 60_000 ? ENTER_ONLY_INTERVAL_MS : elapsed < 660_000 ? 30_000 : 1_800_000;
+  return now - last >= interval;
+}
 
 function create(deps) {
   const { save, admit, firstDelivery, beginTurn, releaseBusy, blockedInitial, alert, resolveAlert, call } = deps;
@@ -38,7 +43,7 @@ function create(deps) {
     const chain = { version: 1, chain_id: attemptId, session_instance: sessionInstance, target: target.name,
       entry: structuredClone(entry), text, sender: sender ? structuredClone(sender) : null,
       attempts: {}, current: attemptId, first_delivered: false, settled: false, ack_pending: false,
-      automatic_used: false, automatic_attempts: 0, enter_only_count: 0, last_enter_only_at: null,
+      automatic_used: false, last_enter_only_at: null,
       consumed_cards: [], seen_negative: [], authorization: null };
     attempt(chain, 'initial', attemptId, paneGeneration);
     entry.submit_id = attemptId;
@@ -53,6 +58,7 @@ function create(deps) {
       && (value.reason === undefined || typeof value.reason === 'string')
       && (value.action === undefined || ['paste', 'enter_only', 'none'].includes(value.action))
       && (value.no_keys === undefined || typeof value.no_keys === 'boolean')
+      && (value.pasted === undefined || typeof value.pasted === 'boolean')
       && (value.pane_generation === undefined || (Number.isInteger(value.pane_generation) && value.pane_generation >= 0))
       && (value.turn_end_seq === undefined || (Number.isInteger(value.turn_end_seq) && value.turn_end_seq >= 0))
       && value.version === 1 && value.session_instance === chain.session_instance && value.chain_id === chain.chain_id
@@ -80,16 +86,6 @@ function create(deps) {
       chain.alert = { card_id: cardId, reason, ...(detailReason ? { detail_reason: detailReason } : {}), notified: true };
     }
   }
-  function autoRetryBudget(chain) {
-    if ((chain.automatic_attempts || 0) >= MAX_AUTOMATIC_ATTEMPTS) {
-      return { enterAllowed: false, pasteAllowed: false, waitingCooldown: false, canRetry: false };
-    }
-    const enterUsed = chain.enter_only_count || 0;
-    const waitingCooldown = enterUsed < MAX_ENTER_ONLY && chain.last_enter_only_at != null && (now() - chain.last_enter_only_at) < ENTER_ONLY_INTERVAL_MS;
-    const enterAllowed = enterUsed < MAX_ENTER_ONLY && !waitingCooldown;
-    const pasteAllowed = !chain.automatic_used;
-    return { enterAllowed, pasteAllowed, waitingCooldown, canRetry: enterUsed < MAX_ENTER_ONLY || pasteAllowed };
-  }
   async function finish(thread, target, chain, a, evidence) {
     if (chain.settled) return;
     await delivered(thread, target, chain, a, evidence);
@@ -106,24 +102,13 @@ function create(deps) {
     a.state = value.state;
     if (value.reason !== undefined) a.reason = value.reason;
     else delete a.reason;
+    if (value.pasted === true) chain.pasted = true;
+    if (value.action === 'paste' && a.payload.kind === 'automatic') chain.automatic_used = true;
     const isNotReady = value.state === 'blocked' && value.reason === 'not_ready';
     const isHeldTakeover = value.state === 'blocked' && value.reason === 'held_takeover';
-    const isActionableVerdict = value.state !== 'watching' && value.state !== 'absent';
-    if (a.payload.kind === 'automatic' && !isNotReady && !isHeldTakeover && !a.action_counted
-        && ((value.action && value.action !== 'none') || isActionableVerdict)) {
-      a.action_counted = value.action || 'none';
-      if (value.action === undefined && value.state === 'unstarted') {
-        chain.automatic_attempts = MAX_AUTOMATIC_ATTEMPTS;
-      } else {
-        chain.automatic_attempts = (chain.automatic_attempts || 0) + 1;
-      }
-      if (value.action === 'enter_only') {
-        chain.enter_only_count = (chain.enter_only_count || 0) + 1;
-        const dispatchedMs = a.dispatched_at ? Date.parse(a.dispatched_at) : NaN;
-        chain.last_enter_only_at = Number.isFinite(dispatchedMs) ? dispatchedMs : now();
-      } else if (value.action === 'paste') {
-        chain.automatic_used = true;
-      }
+    if (value.state === 'blocked' && ['paste_pending', 'paste_unconfirmed', 'not_ready',
+      'typed', 'client_keys', 'takeover_ended', 'held_takeover'].includes(value.reason)) {
+      chain.enter_retry_started_at ??= now();
     }
     // A dismissal authorizes one attempt, including a replay of a positively absent ID.
     // Once that attempt reaches a no-start outcome, another dismissal is required.
@@ -139,23 +124,26 @@ function create(deps) {
     if (value.state === 'unstarted') {
       await delivered(thread, target, chain, a, value);
       releaseBusy(thread, target, chain, a);
-      const budget = autoRetryBudget(chain);
-      if (a.payload.kind === 'user' || !budget.canRetry) await showAlert(thread, target, chain, 'unstarted', 'unstarted', { noKeys: value.no_keys === true });
+      if (a.payload.kind === 'user') await showAlert(thread, target, chain, 'unstarted', 'unstarted', { noKeys: value.no_keys === true });
     } else if (value.state === 'blocked') {
       if (isNotReady) {
-        if (a.payload.kind === 'initial' && !chain.first_delivered) {
+        if (!chain.pasted && !chain.first_delivered && (a.payload.kind === 'initial' || value.pasted === false)) {
           blockedInitial(thread, target, chain, a, value);
           chain.settled = true; chain.result = 'no-effect'; chain.ack_pending = true;
           releaseGate(target, chain);
         }
+      } else if (value.reason === 'interrupted_before_enter' && !chain.pasted && !chain.first_delivered && value.no_keys === true) {
+        blockedInitial(thread, target, chain, a, value);
+        chain.settled = true; chain.result = 'no-effect'; chain.ack_pending = true;
+        releaseGate(target, chain);
       } else if (isHeldTakeover) {
         // Hold quietly; status scan watches for started or takeover_ended.
       } else if (['paste_unconfirmed', 'paste_pending'].includes(value.reason)) {
-        const budget = autoRetryBudget(chain);
-        if (a.payload.kind === 'user' || !budget.canRetry) await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
+        releaseBusy(thread, target, chain, a);
+        if (a.payload.kind === 'user') await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
       } else if (['takeover_ended', 'typed', 'client_keys', 'pane_changed', 'session_changed', 'foreign_text', 'budget_exhausted', 'interrupted_before_enter'].includes(value.reason)) {
         await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
-      } else if (a.payload.kind === 'initial' && !chain.first_delivered && value.no_keys === true) {
+      } else if (a.payload.kind === 'initial' && !chain.pasted && !chain.first_delivered && value.no_keys === true) {
         blockedInitial(thread, target, chain, a, value);
         chain.settled = true; chain.result = 'no-effect'; chain.ack_pending = true;
         releaseGate(target, chain);
@@ -218,23 +206,16 @@ function create(deps) {
       auth.attempt_id = chain.current;
       await persist(thread); return a;
     }
-    if (a.state === 'blocked' && a.reason === 'held_takeover') return null;
-    const retryableBlocked = a.state === 'blocked' && ['paste_unconfirmed', 'paste_pending', 'not_ready'].includes(a.reason);
+    const retryableBlocked = a.state === 'blocked' && ['paste_unconfirmed', 'paste_pending', 'not_ready', 'typed', 'client_keys', 'takeover_ended', 'held_takeover'].includes(a.reason);
     if (a.state !== 'unstarted' && !retryableBlocked && !(a.state === 'blocked' && auth)) return null;
     let kind, allow;
     if (auth) {
       kind = 'user';
       allow = { enter_only: true, paste: true };
     } else if (!chain.alert && a.payload.kind !== 'user') {
-      if (a.state === 'blocked' && a.reason === 'not_ready') {
-        kind = a.payload.kind;
-        allow = a.payload.allow ? { ...a.payload.allow } : undefined;
-      } else {
-        const budget = autoRetryBudget(chain);
-        if (budget.waitingCooldown || (!budget.enterAllowed && !budget.pasteAllowed)) return null;
-        kind = 'automatic';
-        allow = { enter_only: budget.enterAllowed, paste: budget.pasteAllowed };
-      }
+      if (a.state === 'blocked' && !enterRetryDue(chain.enter_retry_started_at, chain.last_enter_only_at, now())) return null;
+      kind = 'automatic';
+      allow = { enter_only: true, paste: a.state === 'unstarted' && !chain.automatic_used };
     } else return null;
     const nextId = uuid();
     const next = attempt(chain, kind, nextId, paneGeneration, allow);
@@ -253,6 +234,7 @@ function create(deps) {
     }
     a.state = 'dispatching';
     a.dispatched_at = new Date(now()).toISOString();
+    if (a.payload.kind === 'automatic' && a.payload.allow?.enter_only) chain.last_enter_only_at = now();
     await persist(thread);
     return a.payload;
   }
@@ -311,4 +293,4 @@ function create(deps) {
   }
   return { get, ownsGate, releaseGate, reserve, settle, failure, consumeDismissal, bind, prepareSubmit, replay, lookup, acknowledge, retryAcks };
 }
-module.exports = { create, WINDOW_MS, ENTER_ONLY_INTERVAL_MS, MAX_ENTER_ONLY, MAX_AUTOMATIC_ATTEMPTS, PROVIDER_QUEUED_ALERT_MS };
+module.exports = { create, enterRetryDue, WINDOW_MS, ENTER_ONLY_INTERVAL_MS, PROVIDER_QUEUED_ALERT_MS };
