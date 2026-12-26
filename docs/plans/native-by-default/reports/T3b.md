@@ -529,3 +529,300 @@ not ok 9 - a good turn end renews the one carry-on, and a failure a new turn can
 ```
 
 The focused fixture iterations exposed a wall-clock comparison in the terminal expiry branch, a detached queue wake that raced the next pass and a test that sent the next completion before its acceptance was durable. The final focused and required suites above include the corrections. No full run was performed.
+
+## Saved placement request clarification
+
+The final change shares the model, verification and comparison placement fields with launch admission. Both the direct start and the waiting reservation preserve the requested values. A retry reads the saved pending request when it needs to backfill the field. The launch attempt digest retains its previous field order.
+
+The queue-pass query reads fresh inventory for the target machine. It filters a saved explicit provider or excluded provider before ranking, then excludes the exhausted account or Antigravity pool. A session with no original provider preference can move across providers. Older sessions are confined to their saved provider and applicable pool and comparison binding.
+
+| Addition | Test |
+|---|---|
+| a. Avoided provider is the only one with room | The `avoided provider` case in `app-balancer.test.js` starts a verifier, sends a real native completion and runs the queue pass. The verifier keeps its usage hold and the pass issues no stop. |
+| b and c. Any provider versus an explicit provider | `native helper placement can move an unpinned request to another provider and preserves an explicit pin` in `app-native-pilot.test.js`. The supervisor's replacement start selects Claude for the unpinned request. The same room is insufficient for an explicitly pinned GPT request. |
+| d. Antigravity pool isolation | The C3 test in `app-agy-balancer.test.js` checks that the dry query and a real third-party start both wait, and a real Gemini start uses the same physical account's healthy pool. |
+| e. Old session fallback | The later-room case in `app-native-pilot.test.js` reports a session with no `_placement` when a second account on its saved provider signs in. |
+| f. Waited start | The paused-account case in `app-balancer.test.js` checks a worker held in the wait state, then uses the real waiting pass to start it. Its saved request retains the original provider and excludes its brief. |
+
+### Additional choices
+
+- `balancer.js` scopes the fresh inventory read to the target machine for the room check. First placements continue to use the usual inventory behavior.
+- `sessions.js` filters explicit provider constraints before the account choice so a soft launch fallback cannot authorize a stop. Inventory failures leave the agent waiting even if a previous read showed room.
+- `app-balancer.test.js` uses a quota hold to make the waited fixture ineligible while signed in. This exercises waiting without changing normal provider fallback.
+
+### Focused clarification checks
+
+`node --test --test-name-pattern='native room|pinned account|native helper limit|native limit waits|native helper placement|native third-party limit|replacement placement previews' viewer/test/app-native-pilot.test.js viewer/test/app-agy-balancer.test.js viewer/test/app-balancer.test.js`
+
+```text
+exit 0
+  ---
+  duration_ms: 192.03364
+  type: 'test'
+  ...
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":0,"outcome":"reported"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":1,"outcome":"told"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":1,"outcome":"cleared","cause":"ended"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":2,"outcome":"stopped"}
+# Subtest: native helper limit uses the immediate stop ladder and keeps checkout and private messages
+    # Subtest: activity evidence
+    ok 1 - activity evidence
+      ---
+      duration_ms: 39.944071
+      type: 'test'
+      ...
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":0,"outcome":"reported"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":1,"outcome":"told"}
+    # Subtest: unobservable
+    ok 2 - unobservable
+      ---
+      duration_ms: 31.06279
+      type: 'test'
+      ...
+    1..2
+ok 5 - native helper limit uses the immediate stop ladder and keeps checkout and private messages
+  ---
+  duration_ms: 71.676443
+  type: 'test'
+  ...
+# Subtest: native limit waits for a verifier avoidance constraint or an unanswerable placement
+    # Subtest: avoided provider
+    ok 1 - avoided provider
+      ---
+      duration_ms: 22.04067
+      type: 'test'
+      ...
+    # Subtest: unanswerable tier
+    ok 2 - unanswerable tier
+      ---
+      duration_ms: 14.179604
+      type: 'test'
+      ...
+    1..2
+ok 6 - native limit waits for a verifier avoidance constraint or an unanswerable placement
+  ---
+  duration_ms: 36.900748
+  type: 'test'
+  ...
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":0,"outcome":"reported"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":1,"outcome":"told"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":1,"outcome":"cleared","cause":"ended"}
+# stall {"thread":"native-usage","at":"2030-02-01T12:00:00.000Z","session":"wc-native-usage-worker","reason":"limit","step":2,"outcome":"stopped"}
+# Subtest: native helper placement can move an unpinned request to another provider and preserves an explicit pin
+    # Subtest: any provider
+    ok 1 - any provider
+      ---
+      duration_ms: 144.054623
+      type: 'test'
+      ...
+    # Subtest: explicit provider
+    ok 2 - explicit provider
+      ---
+      duration_ms: 21.264341
+      type: 'test'
+      ...
+    1..2
+ok 7 - native helper placement can move an unpinned request to another provider and preserves an explicit pin
+  ---
+  duration_ms: 165.869679
+  type: 'test'
+  ...
+1..7
+# tests 19
+# suites 0
+# pass 19
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 966.97606
+```
+
+### Required combined suite after clarification
+
+`cd viewer && node --test test/app-native-pilot.test.js test/app-balancer.test.js test/app-agy-balancer.test.js test/app-hub-delivery.test.js test/app-quiet.test.js test/app-handoff.test.js test/problem-report.test.js`
+
+```text
+exit 0
+  ---
+  duration_ms: 40.107354
+  type: 'test'
+  ...
+# Subtest: 11 and 19: chat filters before cutting, reports incomplete and refuses an absent machine
+ok 342 - 11 and 19: chat filters before cutting, reports incomplete and refuses an absent machine
+  ---
+  duration_ms: 9.472824
+  type: 'test'
+  ...
+# Subtest: 12: size cut removes oldest whole lines and combines minimum counts
+ok 343 - 12: size cut removes oldest whole lines and combines minimum counts
+  ---
+  duration_ms: 1234.008646
+  type: 'test'
+  ...
+# machine service listening on 127.0.0.1:41599
+# Subtest: 15, 21, 22 and 23: real machine and server filter stored keys and rotating tokens
+ok 344 - 15, 21, 22 and 23: real machine and server filter stored keys and rotating tokens
+  ---
+  duration_ms: 1048.230883
+  type: 'test'
+  ...
+# Subtest: R3.10 note combines saved ranges with full secret values
+ok 345 - R3.10 note combines saved ranges with full secret values
+  ---
+  duration_ms: 8.309545
+  type: 'test'
+  ...
+# Subtest: R3.11 base shifts saved ranges across non-ASCII log lines
+ok 346 - R3.11 base shifts saved ranges across non-ASCII log lines
+  ---
+  duration_ms: 10.770351
+  type: 'test'
+  ...
+# Subtest: chat leaves code blocks out before the machines, the filter and the cut; a note keeps them
+ok 347 - chat leaves code blocks out before the machines, the filter and the cut; a note keeps them
+  ---
+  duration_ms: 4.631486
+  type: 'test'
+  ...
+# Subtest: R3.12 chat combines saved ranges with full secret values
+ok 348 - R3.12 chat combines saved ranges with full secret values
+  ---
+  duration_ms: 6.816894
+  type: 'test'
+  ...
+# Subtest: R4.5 base filters the printed command of a failing execFile
+ok 349 - R4.5 base filters the printed command of a failing execFile
+  ---
+  duration_ms: 37.019527
+  type: 'test'
+  ...
+# Subtest: R4.6 base, note and chat filter printed breaks and quoted headers
+ok 350 - R4.6 base, note and chat filter printed breaks and quoted headers
+  ---
+  duration_ms: 15.335059
+  type: 'test'
+  ...
+# Subtest: R5.5 base, note and chat filter IPv6 errors, written punctuation and shell defaults
+ok 351 - R5.5 base, note and chat filter IPv6 errors, written punctuation and shell defaults
+  ---
+  duration_ms: 12.734385
+  type: 'test'
+  ...
+# Subtest: stall history prints named safe fields and rejects forged values
+ok 352 - stall history prints named safe fields and rejects forged values
+  ---
+  duration_ms: 2.262345
+  type: 'test'
+  ...
+1..352
+# tests 390
+# suites 0
+# pass 390
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 36976.754689
+```
+
+### Clarification test picker
+
+`node test-support/pick-tests.js --base 9769b988e95a618c7ec447016ae61115efce3a0c`
+
+```text
+exit 0
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- viewer/test/app-activity.test.js viewer/test/app-agy-balancer.test.js viewer/test/app-agy-succession.test.js viewer/test/app-archive-confirmed-gaps.test.js viewer/test/app-balancer.test.js viewer/test/app-codex-missed-turn-end.test.js viewer/test/app-codex-stop.test.js viewer/test/app-compaction.test.js viewer/test/app-comparison-fallback.test.js viewer/test/app-comparison-launch-integration.test.js viewer/test/app-comparison-launch.test.js viewer/test/app-comparison-publication-integration.test.js viewer/test/app-comparison-verifier-delivery.test.js viewer/test/app-comparison-workflow-integration.test.js viewer/test/app-durable-delivery-admission.test.js viewer/test/app-durable-lead-delivery.test.js viewer/test/app-ended.test.js viewer/test/app-follow-through-http.test.js viewer/test/app-follow-through-publication.test.js viewer/test/app-follow-through-quota.test.js viewer/test/app-follow-through-restart.test.js viewer/test/app-follow-through.test.js viewer/test/app-follow-up-recovery.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-handoff.test.js viewer/test/app-harnesses.test.js viewer/test/app-hub-delivery.test.js viewer/test/app-hub-planning-typing.test.js viewer/test/app-hub-runtime.test.js viewer/test/app-idle-backstop.test.js viewer/test/app-internal-agents.test.js viewer/test/app-kimi-hub.test.js viewer/test/app-lead-messages.test.js viewer/test/app-lead-receipt-limits.test.js viewer/test/app-lead-succession-init.test.js viewer/test/app-lead-succession-routing.test.js viewer/test/app-lead-succession.test.js viewer/test/app-live-restart.test.js viewer/test/app-message-start-core.test.js viewer/test/app-message-start-recovery.test.js viewer/test/app-message-start.test.js viewer/test/app-native-history.test.js viewer/test/app-native-pilot.test.js viewer/test/app-native-special.test.js viewer/test/app-openrouter-hub.test.js viewer/test/app-planning-remote-single.test.js viewer/test/app-planning-split.test.js viewer/test/app-polling-index.test.js viewer/test/app-post-verify.test.js viewer/test/app-project-delegation.test.js viewer/test/app-project-follow-delivery.test.js viewer/test/app-project-follow-recovery.test.js viewer/test/app-project-lead-helpers.test.js viewer/test/app-project-lead-parity.test.js viewer/test/app-project-schedule-delivery.test.js viewer/test/app-project-schedule-e2e.test.js viewer/test/app-project-tools-card.test.js viewer/test/app-queue-watchdog.test.js viewer/test/app-quiet.test.js viewer/test/app-remove-project.test.js viewer/test/app-repo-law.test.js viewer/test/app-report-retry.test.js viewer/test/app-restart-queue.test.js viewer/test/app-restart-routing.test.js viewer/test/app-round-start.test.js viewer/test/app-rounds.test.js viewer/test/app-scan-hot-paths.test.js viewer/test/app-session-history.test.js viewer/test/app-shared-tools-setting.test.js viewer/test/app-signin-diagnosis.test.js viewer/test/app-succession-policy.test.js viewer/test/app-switch.test.js viewer/test/app-verification-options.test.js viewer/test/assistant.test.js viewer/test/branch-name.test.js viewer/test/char-hub-dispatch.test.js viewer/test/multi-repo-projects.test.js viewer/test/project-lead-handoffs.test.js viewer/test/project-lead.test.js viewer/test/report-default.test.js
+node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser -- viewer/test/app-assistant-popup.spec.js viewer/test/app-message-start.spec.js viewer/test/app-project-lead.spec.js viewer/test/app-send-now.spec.js
+node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/lead-input.test.js machine/test/name-guard.test.js machine/test/session-compaction.test.js machine/test/switch-http.test.js
+```
+
+### Picker-selected launch and placement checks
+
+`node test-support/supervised-run.js --timeout-ms 900000 --label t3b-placement-picker -- node --test viewer/test/app-comparison-launch-integration.test.js viewer/test/app-comparison-launch.test.js viewer/test/app-follow-through-quota.test.js viewer/test/app-project-lead-helpers.test.js viewer/test/app-switch.test.js`
+
+```text
+exit 0
+ok 65 - delayed downgrade completion holds queue without interrupting newer accepted Send Now turn or busy 409
+  ---
+  duration_ms: 105.578839
+  type: 'test'
+  ...
+# Subtest: restart after ambiguous switch response queries GET /switch/:id without starting a new switch
+ok 66 - restart after ambiguous switch response queries GET /switch/:id without starting a new switch
+  ---
+  duration_ms: 68.34414
+  type: 'test'
+  ...
+# Subtest: late evidence after completed switch with unconfirmed effort reassesses destination without capping it
+ok 67 - late evidence after completed switch with unconfirmed effort reassesses destination without capping it
+  ---
+  duration_ms: 64.6552
+  type: 'test'
+  ...
+# Subtest: lost submit response persists submit_id and reconciles accepted message before releasing recovery
+ok 68 - lost submit response persists submit_id and reconciles accepted message before releasing recovery
+  ---
+  duration_ms: 50.710806
+  type: 'test'
+  ...
+# Subtest: failure after earlier switch restores request source, updates one needs card, and resolves on recovery
+ok 69 - failure after earlier switch restores request source, updates one needs card, and resolves on recovery
+  ---
+  duration_ms: 44.938854
+  type: 'test'
+  ...
+# Subtest: protected recovery preserves assistant and project lead scope
+ok 70 - protected recovery preserves assistant and project lead scope
+  ---
+  duration_ms: 63.076305
+  type: 'test'
+  ...
+# Subtest: ordinary switch POST rejection with attached downgrade_evidence establishes protected hold with queue and effort
+ok 71 - ordinary switch POST rejection with attached downgrade_evidence establishes protected hold with queue and effort
+  ---
+  duration_ms: 43.239939
+  type: 'test'
+  ...
+# Subtest: destination reassessment compares against recovered original effort when configured pin is blank
+ok 72 - destination reassessment compares against recovered original effort when configured pin is blank
+  ---
+  duration_ms: 48.864157
+  type: 'test'
+  ...
+# Subtest: ordinary switch rollback uses classified ordinary reset instead of later unclassified general cap
+ok 73 - ordinary switch rollback uses classified ordinary reset instead of later unclassified general cap
+  ---
+  duration_ms: 38.81661
+  type: 'test'
+  ...
+# Subtest: legacy active cap followed by classified ordinary no-window reading uses one-hour fallback
+ok 74 - legacy active cap followed by classified ordinary no-window reading uses one-hour fallback
+  ---
+  duration_ms: 41.567544
+  type: 'test'
+  ...
+# Subtest: durable ready outcome effort overrides null hub request in continuation and saved source_effort
+ok 75 - durable ready outcome effort overrides null hub request in continuation and saved source_effort
+  ---
+  duration_ms: 36.955855
+  type: 'test'
+  ...
+# Subtest: subsequent downgrade after machine-confirmed high launch keeps high effort over copied low context
+ok 76 - subsequent downgrade after machine-confirmed high launch keeps high effort over copied low context
+  ---
+  duration_ms: 121.472209
+  type: 'test'
+  ...
+1..76
+# tests 80
+# suites 0
+# pass 80
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16088.02499
+```
+
+The required rerun includes the new unavailable-inventory case. The earlier out-of-bound restart-routing failure is recorded above. The clarification does not change that stale fixture or the generic turn-failure path.
