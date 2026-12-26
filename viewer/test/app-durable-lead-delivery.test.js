@@ -3982,7 +3982,8 @@ test('a build limit follows the admitted native coordinator and clears on succes
     thread.sessions.push({ name, role: 'sub-lead', started_by: h.leadName, status: 'ready', live: true,
       thread_id: thread.id, session_instance: 'instance', pane_generation: 1, account: 'default-claude',
       comparison_build: { mode: 'comparison', run_id: 'run', approval_id: 'approved' }, transport: 'native',
-      queue: [], turn_ended: false, launch_confirmed: true });
+      queue: [], turn_ended: false, launch_confirmed: true,
+      active_completion_hold: { session_instance: 'instance', pane_generation: 1, turn_id: 'first' } });
     await h.hub.save(thread);
   });
   const held = async () => (await h.hub.thread(h.threadId)).sessions.find(s => s.name === name)._native_build_limit;

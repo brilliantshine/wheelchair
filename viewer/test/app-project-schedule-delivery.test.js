@@ -927,6 +927,8 @@ test('4. usage-limit recovery submits Continue and publishes only an interrupted
     });
 
     const held = path !== 'expired at event';
+    // Event times below are real ones, so the hub's own clock must not lag behind them.
+    f.clock.now = Date.now();
     const limit = Date.now() + (held ? 60_000 : -60_000);
     const structured = ['queue retry', 'delivery at expiry'].includes(path);
     await eventFor(f, 'turn-ended', submitId, {
