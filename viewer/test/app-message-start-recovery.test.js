@@ -9,7 +9,7 @@ const sessions = require('../app/sessions');
 
 async function scriptedFixture(t) {
   let now = 1_700_000_000_000;
-  const hub = new Hub({
+  let hub = new Hub({
     stateDir: await makeTemp('message-start-s5-'),
     now: () => now,
     queueRetryInterval: 600_000,
@@ -73,13 +73,20 @@ async function scriptedFixture(t) {
       };
     },
   };
-  hub.call = async (_machine, route, method, body) => {
+  const machineCall = async (_machine, route, method, body) => {
     calls.push({ route, method, body: body && structuredClone(body) });
     if (route.endsWith('/capability')) return { version: 1, supported: true, session_instance: 'inst-1', pane_generation: 1 };
     if (route.includes('/status?')) return f.status(Object.fromEntries(new URL(route, 'http://machine.test').searchParams));
     if (route.endsWith('/v1/submit')) return f.submit(body);
     if (route.endsWith('/v1/ack')) return { ...body, acknowledged: true };
     throw new Error(`unexpected route ${route}`);
+  };
+  hub.call = machineCall;
+  f.rebuild = async () => {
+    const stateDir = hub.stateDir;
+    await hub.close();
+    hub = new Hub({ stateDir, now: () => now, queueRetryInterval: 600_000 });
+    await hub.init(); hub.call = machineCall; f.hub = hub;
   };
   return f;
 }
@@ -412,4 +419,21 @@ test('L: initial blocked draft_not_empty with no_keys sets prompt_hold (draft), 
   assert.equal(_stall.reason, 'draft'); assert.equal(_stall.detail.delivery, 'not_sent');
   await f.tick();
   assert.equal((await f.read()).sessions[0]._stall.id, _stall.id);
+});
+
+test('retry timing survives rebuilding the hub from disk', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'paste_pending', pasted: body.kind === 'initial' });
+  f.status = id => f.result(id, 'blocked', { reason: 'paste_pending', pasted: false });
+  await f.enqueue('msg'); await f.tick(); await f.tick();
+  f.advance(5000); await f.tick();
+  assert.equal(watchedSubmits(f).length, 3);
+  const before = (await f.read()).sessions[0]._message_start.enter_retry_started_at;
+  await f.rebuild();
+  f.advance(4999); await f.tick();
+  assert.equal(watchedSubmits(f).length, 3);
+  assert.equal((await f.read()).sessions[0]._message_start.enter_retry_started_at, before);
+  f.advance(1); await f.tick();
+  assert.equal(watchedSubmits(f).length, 4);
+  assert.deepEqual(watchedSubmits(f)[3].allow, { enter_only: true, paste: false });
 });

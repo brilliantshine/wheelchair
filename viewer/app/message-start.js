@@ -179,6 +179,7 @@ function create(deps) {
     const retryableBlocked = a.state === 'blocked' && ['paste_unconfirmed', 'paste_pending', 'not_ready', 'typed', 'client_keys', 'takeover_ended', 'held_takeover'].includes(a.reason);
     if (a.state !== 'unstarted' && !retryableBlocked) return null;
     if (a.state === 'blocked' && !enterRetryDue(chain.enter_retry_started_at, chain.last_enter_only_at, now())) return null;
+    if (!await admit(thread, target, chain, a)) return null;
     const nextId = uuid();
     const next = attempt(chain, 'automatic', nextId, paneGeneration,
       { enter_only: true, paste: a.state === 'unstarted' && !chain.automatic_used });

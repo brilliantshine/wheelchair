@@ -282,3 +282,40 @@ test('a reservation from before upgrade keeps the legacy ID and saved payload', 
   assert.equal(submitted.length, 1);
   assert.deepEqual(submitted[0].body, { text: 'immutable legacy payload', submit_id: 'legacy-pinned-id' });
 });
+
+test('paste_pending after watching releases provisional busy state and retries Enter', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'watching', { action: 'paste', pasted: true });
+  await f.enqueue(); await f.tick();
+  const [initial] = watchedSubmits(f);
+  let saved = await f.read();
+  assert.equal(saved.sessions[0].turn_ended, false);
+  await f.hub.event(f.proof(initial, 'blocked', 'pending-after-watch', { reason: 'paste_pending', pasted: true }), 'hub');
+  saved = await f.read();
+  assert.equal(saved.sessions[0].turn_ended, true);
+  assert.equal(saved.sessions[0]._message_start_busy, undefined);
+  f.status = identity => f.result(identity, 'blocked', { reason: 'paste_pending', pasted: true });
+  f.submit = body => f.result(body, 'started', { action: 'enter_only', pasted: false });
+  await f.tick();
+  assert.deepEqual(watchedSubmits(f)[1].allow, { enter_only: true, paste: false });
+  saved = await f.read();
+  assert.equal(saved.sent.filter(entry => entry.text === 'original payload').length, 1);
+});
+
+test('an active typing transfer holds retries until it ends', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'paste_pending', pasted: true });
+  f.status = identity => f.result(identity, 'blocked', { reason: 'paste_pending', pasted: true });
+  await f.enqueue(); await f.tick();
+  const endTyping = require('../app/typing-transfers').begin(f.hub, f.thread.id, f.target.name);
+  await f.tick();
+  assert.equal(watchedSubmits(f).length, 1);
+  f.advance(60_000); await f.tick();
+  assert.equal(watchedSubmits(f).length, 1);
+  assert.equal((await f.read()).sessions[0]._stall.reason, 'queue');
+  endTyping();
+  f.submit = body => f.result(body, 'started', { action: 'enter_only', pasted: false });
+  await f.tick();
+  assert.deepEqual(watchedSubmits(f)[1].allow, { enter_only: true, paste: false });
+  assert.equal((await f.read()).sent.filter(entry => entry.text === 'original payload').length, 1);
+});
