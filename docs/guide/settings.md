@@ -81,8 +81,8 @@ Source: `machine/update-runner.js:53`, `machine/update-runner.js:54`, `machine/u
 
 ### How do agent program updates work?
 
-Under **Settings → AI providers → Harnesses**, **Keep agent programs updated** controls daily updates of programs installed by wheelchair. Updates wait until the program's agents finish their turns. Programs installed another way must be updated yourself. Turning the switch off stops new scheduled updates; an update already running finishes.
+Under **Settings → AI providers → Harnesses**, **Keep agent programs updated** controls daily updates of programs installed by wheelchair, and of Codex installed with its own installer. Updates wait until the program's agents finish their turns. Programs installed another way must be updated yourself. Turning the switch off stops new scheduled updates; an update already running finishes.
 
 Each installed program shows its version and, when available, whether it was updated, already current, failed, is updating, is waiting for agents to finish, or was installed outside wheelchair. Failed updates show the error.
 
-Source: `viewer/pages/settings.js:3378-3387`, `viewer/pages/settings.js:3458-3465`, `viewer/app/harness-update.js:30-38`, `viewer/app/harness-update.js:43-55`
+Source: `viewer/pages/settings.js:3378-3387`, `viewer/pages/settings.js:3458-3465`, `viewer/app/harness-update.js:30-38`, `viewer/app/harness-update.js:43-55`, `machine/lib/harness-recipes.js:15-24`

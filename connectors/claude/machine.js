@@ -53,10 +53,10 @@ function parseUsage(raw, now = Date.now()) {
   if (raw?.num_turns !== 0 || typeof raw.result !== 'string') throw new Error('invalid Claude usage response');
   let five_hour = null, week = null;
   for (const line of raw.result.split(/\r?\n/)) {
-    const match = /^\s*(Current session|Current week \(all models\)): (\d+(?:\.\d+)?)% used(?:\s*·\s*resets (.+))?\s*$/.exec(line);
-    if (!match) continue;
-    const window = { used: +match[2], resets_at: match[3] ? resetTime(match[3].trim(), now) : null };
-    if (match[1] === 'Current session') five_hour = window; else week = window;
+    const [, label, used, details] = /^\s*(Current session|Current week \(all models\)): (\d+(?:\.\d+)?)% used\s*(?:·(.*))?$/.exec(line) || [];
+    if (!label) continue;
+    const reset = details?.split('·').map(part => part.trim()).find(part => part.startsWith('resets ')), window = { used: +used, resets_at: reset ? resetTime(reset.slice(7).trim(), now) : null };
+    if (label === 'Current session') five_hour = window; else week = window;
   }
   if (!five_hour && !week) throw new Error('no usage windows');
   return { five_hour, week, ...([five_hour, week].some(w => w && w.used >= 100) ? { reached: true } : {}) };

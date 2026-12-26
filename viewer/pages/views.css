@@ -373,7 +373,7 @@ button[aria-expanded="false"] > .project-chevron { transform: rotate(-90deg); }
 .agents-side h2 { margin: 10px 0; overflow-wrap: anywhere; }
 .agents-side[data-internal] p { margin: 0 0 10px; }
 .agents-report-head { font-size: 13px; margin: 18px 0 6px; }
-.agents-report { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); font-size: 13px; margin: 0; }
+.agents-report { overflow-wrap: anywhere; color: var(--ink-2); font-size: 13px; margin: 0; }
 .agents-side button:not(.agents-back) { margin: 8px 8px 0 0; }
 .agents-restart-status { margin: 10px 0 0; font-size: 13px; color: var(--dim); }
 .agents-restart-confirm { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--panel); font-size: 13px; }

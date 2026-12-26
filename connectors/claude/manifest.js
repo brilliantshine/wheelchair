@@ -153,5 +153,6 @@ module.exports = {
     }
   },
   "recoverRank": null,
-  "recoverFallback": true
+  "recoverFallback": true,
+  "usage": { "probeWhileLive": true }
 };

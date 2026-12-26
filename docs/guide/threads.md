@@ -63,7 +63,7 @@ Source: `viewer/pages/thread.html:76-82`, `viewer/pages/thread.js:109-111`, `vie
 
 The message box grows upward as you type. On desktop, a regular thread's box grows to seven lines and then scrolls inside; on a phone, and in the Assistant and project lead's own threads, it stops a little sooner. If you are at the latest message, it stays in view above the box. The box shrinks back once you send or clear the message.
 
-Source: `viewer/pages/thread.js:73-86`, `viewer/pages/thread.css:280-281`
+Source: `viewer/pages/thread.js:73-86`, `viewer/pages/thread.css:263-264`
 
 ### How can I see what the thread’s helpers are doing?
 
@@ -163,7 +163,7 @@ Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:550`, `view
 
 Tap **Copy** at the top of the code block. **Copied** confirms that the block's text is on your clipboard, with its line breaks and indentation intact. The button appears when your browser offers clipboard access.
 
-Source: `viewer/pages/md.js:177`
+Source: `viewer/pages/md.js:191`
 
 ### How does the lead choose between a small fix and a planned feature?
 
@@ -205,7 +205,7 @@ The **Group** picker sits near the top of the **⋯** menu for open, non-special
 
 A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens the browser terminal of those that have one. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread.js:1808-1835`, `viewer/pages/thread.js:1382`, `viewer/app/boards.js:131`, `viewer/pages/thread.html:42`, `viewer/pages/thread.html:116`, `viewer/pages/thread.css:662`, `viewer/pages/thread.css:669`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:670`, `viewer/pages/thread.css:671`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:974`, `viewer/pages/thread.js:985`, `viewer/pages/thread.js:994`, `viewer/pages/thread.js:995`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/app/status.js:14`, `viewer/pages/thread.js:1446-1462`, `viewer/pages/thread.js:1780-1792`, `viewer/pages/thread.js:1838-1910`, `viewer/pages/thread.js:2043-2060`, `viewer/pages/thread.js:2345-2362`, `viewer/pages/thread.css:294-310`, `viewer/pages/thread.css:328-333`, `viewer/pages/thread.css:379-396`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread.js:2255`, `viewer/pages/projects.html:55`, `viewer/pages/projects.html:47`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:315`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:111`, `viewer/pages/projects.js:293`
+Source: `viewer/pages/thread.js:1808-1835`, `viewer/pages/thread.js:1382`, `viewer/app/boards.js:131`, `viewer/pages/thread.html:42`, `viewer/pages/thread.html:116`, `viewer/pages/thread.css:645`, `viewer/pages/thread.css:652`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:653`, `viewer/pages/thread.css:654`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:974`, `viewer/pages/thread.js:985`, `viewer/pages/thread.js:994`, `viewer/pages/thread.js:995`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/app/status.js:14`, `viewer/pages/thread.js:1446-1462`, `viewer/pages/thread.js:1780-1792`, `viewer/pages/thread.js:1838-1910`, `viewer/pages/thread.js:2043-2060`, `viewer/pages/thread.js:2345-2362`, `viewer/pages/thread.css:277-293`, `viewer/pages/thread.css:311-316`, `viewer/pages/thread.css:362-379`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread.js:2255`, `viewer/pages/projects.html:55`, `viewer/pages/projects.html:47`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:315`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:111`, `viewer/pages/projects.js:293`
 
 ### How do I collapse projects, search, or sort the thread list?
 
@@ -253,7 +253,7 @@ Select a link to `IDEA.md`, `MAP.md` or `PLAN.md` in chat to open the full docum
 
 To find the same documents on the thread, look under **Project documents** in **Files**. On a phone, tap **Files** in the thread header.
 
-Source: `viewer/pages/thread.js:2228`, `viewer/pages/thread.js:2264-2310`, `viewer/pages/thread.js:1131`, `viewer/pages/thread.js:1788-1789`, `viewer/pages/thread.js:2367`, `viewer/pages/thread.html:145-157`, `viewer/pages/md.js:31-41`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
+Source: `viewer/pages/thread.js:2228`, `viewer/pages/thread.js:2264-2310`, `viewer/pages/thread.js:1131`, `viewer/pages/thread.js:1788-1789`, `viewer/pages/thread.js:2367`, `viewer/pages/thread.html:145-157`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
 
 ### What if the lead stops or I am finished with a thread?
 

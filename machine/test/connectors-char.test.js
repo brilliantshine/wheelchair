@@ -103,7 +103,7 @@ test('recipes and Node requirements for all providers', () => {
   assert.deepEqual(providers, ['claude', 'gpt', 'gemini', 'kimi', 'openrouter']);
   assert.deepEqual(loadRecipes(), {
     claude: { command: 't=$(mktemp) && curl -fsSL https://claude.ai/install.sh -o "$t" && bash "$t"; r=$?; rm -f "$t"; exit $r' },
-    gpt: { command: 'npm install -g --prefix "$HOME/.local" @openai/codex@latest', node: '16.0.0' },
+    gpt: { command: 'npm install -g --prefix "$HOME/.local" @openai/codex@latest', node: '16.0.0', selfUpdate: { prefix: '~/.codex/packages/standalone', command: 'codex update' } },
     gemini: { command: 't=$(mktemp) && curl -fsSL https://antigravity.google/cli/install.sh -o "$t" && bash "$t"; r=$?; rm -f "$t"; exit $r' },
     kimi: { command: 't=$(mktemp) && curl -fsSL https://code.kimi.com/kimi-code/install.sh -o "$t" && bash "$t"; r=$?; rm -f "$t"; exit $r' },
     openrouter: { command: 'npm install -g --prefix "$HOME/.local" @earendil-works/pi-coding-agent@latest', node: '22.19.0' },

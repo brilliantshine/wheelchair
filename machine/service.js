@@ -7,7 +7,7 @@ const planning = require('./lib/planning');
 const { matches, idOnly, identity } = require('./lib/thread-branch');
 const { wrapEntries, cacheKey } = require('./lib/win-tool-wrap');
 const { TryService } = require('./lib/try');
-const { providers, loadRecipes } = require('./lib/harness-recipes');
+const { providers, loadRecipes, homePath, installSource } = require('./lib/harness-recipes');
 const harnessInstall = require('./lib/harness-install');
 const { createProjectTools } = require('./lib/project-tools');
 const folderTools = require('./lib/folder-tools');
@@ -7659,15 +7659,10 @@ class MachineService {
   managedStatus(cli, status) {
     const manifest = connectors.manifest(cli);
     let managed = false;
-    if (status.installed && manifest.install.managedPrefix) {
+    if (status.installed && (manifest.install.managedPrefix || manifest.install.selfUpdate)) {
       const found = command('sh', ['-c', `command -v ${manifest.install.binary}`], {}, true);
-      const candidate = found.ok ? found.stdout.trim() : manifest.install.lookup === 'fallback' ? manifest.install.fallbackPath.replace(/^~/, os.homedir()) : null;
-      try {
-        const real = fs.realpathSync(candidate);
-        const prefix = path.resolve(manifest.install.managedPrefix.replace(/^~/, os.homedir()));
-        const relative = path.relative(prefix, real);
-        managed = !!relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-      } catch {}
+      const candidate = found.ok ? found.stdout.trim() : manifest.install.lookup === 'fallback' ? homePath(manifest.install.fallbackPath) : null;
+      managed = installSource(manifest.install, candidate) !== null;
     }
     return { ...status, managed };
   }

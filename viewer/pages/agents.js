@@ -559,7 +559,7 @@
       if (position) role.append(' ', el('span', `lead-badge ${positionIndex === lead.succession.length - 1 ? 'current' : 'past'}`, positionIndex === lead.succession.length - 1 ? 'Current' : 'Superseded'));
       const accountName = position && positionIndex < lead.succession.length - 1 ? position.account_name : selected.account_name;
       side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),role,el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(accountName ? [el('p','agents-muted',`Account: ${accountName}${position?.edge_from_previous ? ` · took over from ${position.edge_from_previous.from_account_name}` : ''}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',detailStatus(selected)));
-      if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary));
+      if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),window.WCMarkdown.renderReport(selected.result_summary, el('div','agents-report md'), lead.thread_id));
       if (canOpenTerminal) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
       const rs = restartStates.get(lead.thread_id);
       const pendingRestart = (rs && rs.phase === 'pending') || lead.restart?.state === 'pending';
