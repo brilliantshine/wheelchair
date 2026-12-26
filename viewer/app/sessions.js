@@ -392,6 +392,9 @@ function publicSession(session) {
   }
   delete value._helper_recovery;
   delete value._helper_stop_pending;
+  delete value._stall;
+  delete value._idle_check_at;
+  delete value._idle_nudged;
   delete value._helper_task;
   delete value._helper_replacement;
   delete value._launch_binding;

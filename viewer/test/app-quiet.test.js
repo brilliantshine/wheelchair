@@ -8,6 +8,120 @@ const longGrace = { WHEELCHAIR_QUIET_GRACE_MS: '250' };
 const sharedShort = sharedSetup({ env });
 const sharedLong = sharedSetup({ env: { ...env, ...longGrace } });
 const delay = ms => new Promise(r => setTimeout(r, ms));
+test('stall step log retains fifty metadata-only entries and logs each step', () => {
+  const { logStep } = require('../app/quiet.js');
+  const thread = { id: 'thread', _stall_log: [{ at: 'old', session: 'old', reason: 'old', step: 0, outcome: 'old' }] };
+  const lines = []; const original = console.info; console.info = (...args) => lines.push(args);
+  try { for (let i = 0; i < 51; i++) logStep({ now: () => i }, thread, { name: 'helper' }, 'queue', 1, 'told'); }
+  finally { console.info = original; }
+  assert.equal(thread._stall_log.length, 50);
+  assert.deepEqual(thread._stall_log[0], { at: new Date(1).toISOString(), session: 'helper', reason: 'queue', step: 1, outcome: 'told' });
+  assert.equal(lines.length, 51);
+});
+test('repeat stall reports keep their identity and clock; clear retains an ended lead', async () => {
+  const quiet = require('../app/quiet.js');
+  const helper = { name: 'helper', role: 'worker' }, thread = { id: 'thread', sessions: [helper], cards: [] };
+  const original = console.info; console.info = () => {};
+  try {
+    const first = await quiet.report({ now: () => 1000 }, thread, helper, 'queue', { status: 'unsent' });
+    const id = first.id;
+    await quiet.report({ now: () => 2000 }, thread, helper, 'draft', { status: 'uncertain' });
+    assert.deepEqual(helper._stall, { id, reason: 'draft', detail: { status: 'uncertain' }, since: new Date(1000).toISOString(), told_at: new Date(1000).toISOString(), step: 1 });
+    for (const cause of ['started', 'turn', 'head', 'result', 'progress', 'ended']) {
+      helper._stall = { id };
+      assert.equal(quiet.clear(thread, helper, cause), true);
+      assert.equal(helper._stall, undefined);
+    }
+    const lead = { role: 'lead', _stall: { id } };
+    assert.equal(quiet.clear(thread, lead, 'ended'), false);
+    assert.equal(lead._stall.id, id);
+  } finally { console.info = original; }
+});
+test('stall notice reaches starter and lead once, deduplicating a shared recipient', async () => {
+  const quiet = require('../app/quiet.js');
+  const lead = { name: 'lead', role: 'lead', live: true, queue: [] };
+  const starter = { name: 'starter', role: 'sub-lead', live: true, queue: [] };
+  const worker = { name: 'worker', role: 'worker', started_by: 'starter', live: true, queue: [] };
+  const thread = { id: 'thread', active_lead: 'lead', sessions: [lead, starter, worker], cards: [], queues: {} };
+  const hub = { now: () => 1000 };
+  const original = console.info; console.info = () => {};
+  try {
+    await quiet.report(hub, thread, worker, 'queue', { delivery: 'not_sent' });
+    await quiet.report(hub, thread, worker, 'queue', { delivery: 'not_sent' });
+    const expected = '[wc:from app] worker is stuck: a queued message has not started. Its message was not sent. Wheelchair will stop it in 5 minutes unless it moves. To act sooner, stop it now. Do not resend its message.';
+    assert.deepEqual(starter.queue.map(q => q.text), [expected]);
+    assert.deepEqual(lead.queue.map(q => q.text), [expected]);
+    const other = { name: 'other', role: 'worker', started_by: 'lead', live: true, queue: [] }; thread.sessions.push(other);
+    await quiet.report(hub, thread, other, 'draft', {});
+    assert.equal(lead.queue.length, 2);
+    assert.match(lead.queue[1].text, /Its message may have been received/);
+    await quiet.report(hub, thread, lead, 'queue', {});
+    assert.equal(lead.queue.length, 2);
+  } finally { console.info = original; }
+});
+test('an open lead stall invokes the card seam without restarting the lead', async () => {
+  const quiet = require('../app/quiet.js');
+  const lead = { name: 'lead', role: 'lead', live: true, turn_ended: true, _stall: { id: 'stall' } };
+  const thread = { id: 'thread', sessions: [lead], cards: [] };
+  let calls = 0; const original = quiet.leadStall;
+  quiet.leadStall = async (hub, actual, session) => { calls++; assert.equal(actual, thread); assert.equal(session, lead); };
+  const hub = { allThreads: async () => [thread], withThread: async (_, fn) => fn(), thread: async () => thread,
+    save: async () => assert.fail('nothing is due'), restartLead: () => assert.fail('lead restarted'), liveRestartLead: () => assert.fail('lead restarted') };
+  try { await quiet.checkQuiet(hub); assert.equal(calls, 1); }
+  finally { quiet.leadStall = original; }
+});
+test('archived and frozen threads skip the pass, and saved stalls do not repeat notices', async () => {
+  const quiet = require('../app/quiet.js');
+  const lead = { name: 'lead', role: 'lead', live: true, turn_ended: true, queue: [] };
+  const worker = { name: 'worker', role: 'worker', live: true, started_by: 'lead', queue: [] };
+  const original = console.info; console.info = () => {};
+  try {
+    const thread = { id: 'thread', sessions: [lead, worker], cards: [], queues: {} };
+    await quiet.report({ now: () => 1000 }, thread, worker, 'queue', {});
+    const restored = structuredClone(thread);
+    await quiet.report({ now: () => 2000 }, restored, restored.sessions[1], 'queue', {});
+    assert.equal(restored.sessions[0].queue.length, 1);
+    const seam = quiet.leadStall; let calls = 0;
+    quiet.leadStall = () => { calls++; };
+    try {
+      restored.sessions[0]._stall = { id: 'lead-stall' };
+      for (const disabled of [{ archived: true }, { handed_off: {} }]) {
+        const current = { ...restored, ...disabled };
+        const hub = { initialized: true, threadWork: { candidateIds: async () => [current.id] }, withThread: async (_, fn) => fn(), thread: async () => current,
+          save: () => assert.fail('disabled thread saved'), call: () => assert.fail('machine called') };
+        await quiet.checkQuiet(hub);
+      }
+      assert.equal(calls, 0);
+    } finally { quiet.leadStall = seam; }
+  } finally { console.info = original; }
+});
+test('stall and idle state stay private in session, polling and chat projections', () => {
+  const session = { name: 'lead', role: 'lead', live: true, turn_ended: true, _stall: { detail: 'private' }, _idle_check_at: 'private', _idle_nudged: 'private' };
+  const thread = { id: 'thread', sessions: [session], cards: [], _stall_log: [{ outcome: 'private' }] };
+  const outputs = [require('../app/sessions.js').publicSession(session), require('../app/polling.js').projectThread(thread),
+    JSON.parse(require('../app/chat-cache.js').serializeChatJson(thread))];
+  for (const output of outputs) assert.doesNotMatch(JSON.stringify(output), /_stall|_idle_check_at|_idle_nudged|private/);
+});
+test('missing activity reminds supervisors once per thirty minutes and progress or helper end clears a stall', async () => {
+  const quiet = require('../app/quiet.js'), activity = require('../app/native-activity.js');
+  let now = 1000000, saves = 0;
+  const lead = { name: 'lead', role: 'lead', live: true, turn_ended: true, queue: [] };
+  const worker = { name: 'worker', role: 'worker', live: true, turn_ended: true, started_by: 'lead', queue: [], transport: 'native', session_instance: 'instance', pane_generation: 1 };
+  const thread = { id: 'thread', machine: 'machine', sessions: [lead, worker], cards: [], queues: {} };
+  const hub = { now: () => now, allThreads: async () => [thread], withThread: async (_, fn) => fn(), thread: async () => thread, save: async () => { saves++; } };
+  const original = console.info; console.info = () => {};
+  try {
+    await quiet.report(hub, thread, worker, 'queue', {});
+    now += 1799999; await quiet.checkQuiet(hub); assert.equal(lead.queue.length, 1); assert.equal(saves, 0);
+    now++; await quiet.checkQuiet(hub); await quiet.checkQuiet(hub);
+    assert.equal(lead.queue.length, 2); assert.equal(saves, 1);
+    quiet.clear(thread, worker, 'started'); await quiet.report(hub, thread, worker, 'progress', {});
+    activity.remember(hub, thread, worker, { name: worker.name, thread_id: thread.id, session_instance: 'instance', pane_generation: 1, running: true, progress_at: now + 1 }, now + 1);
+    now++; await quiet.checkQuiet(hub); assert.equal(worker._stall, undefined);
+    await quiet.report(hub, thread, worker, 'queue', {}); worker.live = false;
+    await quiet.checkQuiet(hub); assert.equal(worker._stall, undefined);
+  } finally { console.info = original; }
+});
 async function until(fn, timeout = 8000) { const end = Date.now() + timeout; while (Date.now() < end) { const v = await fn(); if (v) return v; await delay(20); } assert.fail('timed out waiting for condition'); }
 async function fixture(extraEnv = {}) {
   const c = await (extraEnv === longGrace ? sharedLong : sharedShort).setup(); const t = await thread(c); const lead = t.sessions[0];

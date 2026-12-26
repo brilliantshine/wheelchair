@@ -1,8 +1,56 @@
 'use strict';
 
 const { currentLiveLead } = require('./lead-recipient.js');
+const { randomUUID } = require('node:crypto');
+
+// The log is deliberately limited to structured metadata; detail can contain message text.
+function logStep(hub, thread, session, reason, step, outcome) {
+  const entry = { at: new Date(hub.now?.() ?? Date.now()).toISOString(), session: session.name, reason, step, outcome };
+  thread._stall_log = [...(thread._stall_log || []), entry].slice(-50);
+  console.info('stall', JSON.stringify({ thread: thread.id, ...entry }));
+}
+
+// Callers hold the thread lock and save the authoritative thread after reporting.
+async function report(hub, thread, session, reason, detail) {
+  if (session._stall) {
+    session._stall.reason = reason;
+    session._stall.detail = detail;
+    return session._stall;
+  }
+  session._stall = { id: randomUUID(), reason, detail, since: new Date(hub.now?.() ?? Date.now()).toISOString(), told_at: null, step: 0 };
+  logStep(hub, thread, session, reason, 0, 'reported');
+  if (session.role !== 'lead') {
+    await tell(hub, thread, session);
+  }
+  return session._stall;
+}
+
+async function tell(hub, thread, session) {
+  const stall = session._stall;
+  const starter = thread.sessions.find(s => s.name === session.started_by && s.live);
+  const lead = currentLiveLead(thread);
+  const targets = [...new Map([starter, lead].filter(Boolean).map(s => [s.name, s])).values()];
+  const reasons = { queue: 'a queued message has not started', draft: 'text is in its input', progress: 'it has made no progress', prompt: 'its screen is blocked' };
+  const plain = reasons[stall.reason] || 'it has stopped responding';
+  const delivery = stall.detail?.delivery === 'not_sent' ? 'Its message was not sent' : 'Its message may have been received';
+  const text = `[wc:from app] ${session.name} is stuck: ${plain}. ${delivery}. Wheelchair will stop it in 5 minutes unless it moves. To act sooner, stop it now. Do not resend its message.`;
+  for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false });
+  stall.told_at = new Date(hub.now?.() ?? Date.now()).toISOString();
+  stall.step = 1;
+  logStep(hub, thread, session, stall.reason, 1, 'told');
+}
+
+function clear(thread, session, cause) {
+  if (!session._stall || (cause === 'ended' && session.role === 'lead')) return false;
+  delete session._stall;
+  return true;
+}
+
+// T3 supplies the Restart lead card here; this pass never restarts a lead.
+async function leadStall(hub, thread, session) {}
 
 const roles = new Set(['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'verifier', 'researcher']);
+const retiredReasons = new Set(['message_start_failed', 'queue_stalled', 'prompt_stuck', 'startup_stuck', 'quiet_agent', 'sessions_ended', 'takeover_ended', 'lead_turn_failure', 'lead_empty_turn', 'initialization_recovery', 'lead_recovery_failed']);
 const reportRole = s => ['reviewer', 'verifier', 'researcher'].includes(s.role);
 const watched = s => Boolean(s.live && s.started_by && roles.has(s.role) && !(reportRole(s) && s.finished));
 const waiting = (thread, s) => thread.sessions.some(c => c.started_by === s.name && c.live && (c.owes_reply || c.awaiting_answer || c.status === 'waiting' || c.queue?.length));
@@ -45,7 +93,11 @@ function alert(hub, thread, s, reason) {
 function needsCheck(thread) {
   if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
   if (require('./helper-recovery.js').needsWork(thread)) return true;
+  if ((thread.cards || []).some(c => c.kind === 'needs' && !c.answered && !c.retracted_at && retiredReasons.has(c.reason))) return true;
+  const leads = thread.sessions.filter(s => s?.role === 'lead');
+  if (leads.length && !leads.some(s => s.live) && leads.some(s => s.live === false)) return true;
   return thread.sessions.some((s) => {
+    if (s?._stall || (s?.role === 'lead' && s._idle_check_at) || (s?.live && s.turn_ended === false)) return true;
     if (!s || s.switching) return false;
     if (s.quiet_check_at) return true;
     return (s.quiet_stage || 0) === 2 && (Boolean(s.quiet_starter_at) || (watched(s) && Boolean(s.owes_reply)));
@@ -71,7 +123,7 @@ async function checkQuiet(hub) {
       } finally {
         if (probe) hub.threadWork?.endProbe?.(id, probe);
       }
-      if (thread.archived) return;
+      if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
       let changed = false; const targets = new Set();
       if (!require('./handoff.js').frozen(hub, thread) && !thread._archive_input_hold) {
@@ -79,6 +131,13 @@ async function checkQuiet(hub) {
       }
       for (const s of thread.sessions) {
         if (s.switching || isCompacting(s)) continue;
+        if (s._stall && !s.live && s.role !== 'lead') { clear(thread, s, 'ended'); changed = true; }
+        if (s._stall && s.live) {
+          const evidence = require('./native-activity.js').evidence(hub, thread, s, hub.now?.() ?? Date.now());
+          if (s._stall.reason === 'progress' && evidence?.progress_at > Date.parse(s._stall.since)) { clear(thread, s, 'progress'); changed = true; }
+          else if (s.role !== 'lead' && !evidence?.activity_at && Date.parse(s._stall.told_at) + 1800000 <= (hub.now?.() ?? Date.now())) { await tell(hub, thread, s); changed = true; }
+        }
+        if (s.role === 'lead' && s._stall) await module.exports.leadStall(hub, thread, s);
         const stage = s.quiet_stage || 0;
         const originalStarter = thread.sessions.find(x => x.name === s.started_by);
         const starter = originalStarter?.role === 'lead' && !originalStarter.live
@@ -100,4 +159,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, leadStall };
