@@ -574,6 +574,27 @@ async function run() {
     check(answer.op === "ping", "fixture driver answered ping", answer);
     return first;
   }
+  async function discover() {
+    return godot.discover(
+      {
+        ps: async (script) => {
+          const r = spawnSync(
+            "powershell.exe",
+            ["-NoProfile", "-NonInteractive", "-Command", script],
+            { encoding: "utf8", timeout: 30000 },
+          );
+          return {
+            code: r.status === 0 ? 0 : 1,
+            stdout: r.stdout || "",
+            stderr: r.stderr || String(r.error || ""),
+          };
+        },
+      },
+      copyWindows,
+      [path.basename(source)],
+      state,
+    );
+  }
   async function openReuse(first) {
     const again = await win("editor");
     check(
@@ -957,6 +978,60 @@ async function run() {
     );
     await archive();
   }
+  async function gameRunning() {
+    const first = await open();
+    await drive("play");
+    const playing = await poll(
+      async () => {
+        const scan = await discover();
+        return scan.games.length === 1 && scan;
+      },
+      60000,
+      "game process",
+    );
+    check(
+      playing.editor?.pid === first.pid,
+      "editor and one game running",
+      playing,
+    );
+    const blocked = await win("editor", "--close");
+    const reason =
+      "The game is still running from this copy. Close it and retry.";
+    check(
+      blocked.state === "blocked" && blocked.reason === reason,
+      "close blocked by game",
+      blocked,
+    );
+    check(requests(first.pid) === 0, "no quit request before archive");
+    const kept = await archive();
+    check(
+      kept.kept?.some(
+        (item) => item.worktree === repo && item.reason?.includes(reason),
+      ) && fs.existsSync(copy),
+      "archive keeps copy with game reason",
+      kept,
+    );
+    const still = await discover();
+    check(
+      still.editor?.pid === first.pid &&
+        still.games.length === 1 &&
+        requests(first.pid) === 0,
+      "editor and game remain without quit request",
+      still,
+    );
+    await drive("stop");
+    await poll(
+      async () => !(await discover()).games.length,
+      60000,
+      "game stop",
+    );
+    const finished = await archive();
+    check(
+      !fs.existsSync(copy) && requests(first.pid) === 1,
+      "second archive closes editor and removes copy",
+      finished,
+    );
+  }
   class McpClient {
     constructor(entry) {
       this.next = 0;
@@ -1244,6 +1319,7 @@ async function run() {
         "clean-quit",
         "open-reuse",
         "dirty-quit",
+        "game-running",
         "two-copies",
         "worker-merge",
         "guard",
@@ -1261,6 +1337,7 @@ async function run() {
     await setup();
     if (name === "open-reuse") await reuseScenario();
     else if (name === "dirty-quit") await dirtyQuit();
+    else if (name === "game-running") await gameRunning();
     else if (name === "two-copies") await twoCopies();
     else if (name === "worker-merge") await workerMerge();
     else if (name === "guard") await guard();
