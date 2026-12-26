@@ -345,7 +345,7 @@ The list is the files ignored before the thread changed base. The sub-lead read 
 | `wc.js git commit` with a folder or pattern | `machine/service.js:7441` | applied |
 | Round save | `machine/lib/thread-round.js:167-186` | applied |
 | Archive's WIP commit | `machine/service.js:6008`, `:6061`, `:6070`; `machine/lib/base-switch.js:250` (`keepFromArchive`) | applied since R18: a listed file the commit would newly take is copied outside git and left out; the commit is not pushed |
-| `wc.js git merge`, `cherry-pick`, `revert`, native worker merge | `machine/service.js:7460-7468`, `machine/lib/native/integration.js:88` | refused before anything happens when they would newly bring in a listed file (`bringing`); while one is stopped, a listed file only one side holds needs that side's contents (`stage`, `standing`); a removed ignore rule is in Accepted Risks |
+| `wc.js git merge`, `cherry-pick`, `revert`, native worker merge | `machine/service.js:7460-7467`, `machine/lib/native/integration.js:88` | refused before anything happens when they would newly bring in a listed file (`bringing`); while one is stopped, a listed file only one side holds needs that side's contents (`stage`, `standing`); a removed ignore rule is in Accepted Risks |
 | Native document and edit commits | `machine/lib/native/documents.js:305-306`, `machine/lib/native/edit.js:108-109` | one named file each; not refused there, but a push after one is (Accepted Risks) |
 | Windows copy | `machine/lib/win-sync.js:153-163`, `:333-340` | not applied: private refs, pushed only to the copy on the same machine (Accepted Risks) |
 | `wc.js git push`, `wc.js git pr`, both handoff pushes, `--finish` | `machine/service.js:7468-7480`, `:8119`, `:8149`; `machine/lib/base-switch.js:1376-1396` | checked against every unpublished commit |
@@ -473,7 +473,7 @@ any more, so what Remediations 5 to 8 say about names is history: `named`, `name
 | Rule | At | Test in `machine/test/base-switch.test.js` |
 |---|---|---|
 | A commit refuses a new protected file by name and leaves it out of folders, in every checkout | `machine/lib/base-switch.js:434` (`stage`) | "naming a file ignored before the move", "a folder commit leaves out and names", "a listed file HEAD holds is edited and deleted", "a published file that was deleted gives a private file at its path no permission" |
-| Merge, cherry-pick, revert and the native worker merge refuse to bring one in | `machine/lib/base-switch.js:830` (`bringing`), `machine/service.js:7460-7468`, `machine/lib/native/integration.js:88` | "a worker merge that would bring in a listed file", "merging the thread's own base", "a cherry-pick that would bring in", "a revert that would bring" |
+| Merge, cherry-pick, revert and the native worker merge refuse to bring one in | `machine/lib/base-switch.js:830` (`bringing`), `machine/service.js:7460-7467`, `machine/lib/native/integration.js:88` | "a worker merge that would bring in a listed file", "merging the thread's own base", "a cherry-pick that would bring in", "a revert that would bring" |
 | A push is refused unless the thread's branch on GitHub, read then, holds the path | `:460` (`publishRefusal`) | "every way of publishing refuses", "an edited or stale copy of the branch", "GitHub is asked only when" |
 | What the branch held when a switch began is the thread's change | `ignoredAtStart` | "a published file is edited, pushed and carried through a further switch", "a switch that stops on conflicts keeps a published file" |
 
@@ -736,7 +736,7 @@ Task R19, commit `fa3c42772`; `REMEDIATION-13.md` has the gaps, the causes and t
 | signed-log, and the log encodings | The checks read git with the settings that change its output off, from `rev-list` and `diff-tree`, and refuse output of an unexpected shape | `machine/lib/base-switch.js:51` (`READ_SETTINGS`), `:551` (`additions`) | "signed commits with log.showSignature", "settings that change what git prints", "a reader that cannot read git output refuses", "a failing git command in each check" |
 | merge-option-words, `merge -F` | A merge takes only listed options in full; `--continue` and the like only alone | `machine/lib/base-switch.js:760` (`WORDS`), `:772` (`revisionsIn`) | "with files protected, a merge takes only listed options" |
 | merge-unresolved | A revision that does not resolve is refused, and git runs with what was checked | `machine/lib/base-switch.js:843` (`checkedBring`) | "every revision a merge or pick names must resolve" |
-| `mergeOptions` | Switched off for a merge while files are protected | `machine/lib/base-switch.js:810` (`bringOptions`), `machine/service.js:7460-7468`, `machine/lib/native/integration.js:88` | "a plain merge stays a plain merge", "a native worker merge is checked" |
+| `mergeOptions` | Switched off for a merge while files are protected | `machine/lib/base-switch.js:810` (`bringOptions`), `machine/service.js:7460-7467`, `machine/lib/native/integration.js:88` | "a plain merge stays a plain merge", "a native worker merge is checked" |
 
 A thread without protected files runs git with the arguments it was given ("a thread without protected files runs git").
 
