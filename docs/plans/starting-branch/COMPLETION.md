@@ -60,6 +60,12 @@ verified-by:
   - round: 9
     lane: the lead (no gaps; the diff since round 8, machine tests and three viewer files; less independent)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 10
+    lane: claude opus (FAIL; everything its sandbox can do)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 10
+    lane: the lead (no gaps; the diff since round 9, machine tests and five viewer files; less independent)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -474,3 +480,31 @@ which writes a false copy of a GitHub branch. Whole suites:
 
 One Claude verifier with the scope of attempt 9, told to try every way a protected file could reach the remote through allowed
 commands, and the lead on the same commit. The lead's half is less independent.
+
+### Attempt 10
+
+Checked commit: `2056556f5c506f3a644da3685ccf09e326b5458f`. Result: **FAIL**, on the Claude half. The lead's half is less independent.
+
+The thread deletes a file at a protected path, a private file is written there, and a merge or cherry-pick from a side that still has
+the old file stops on a conflict. Not fixed; with the lead and Collin.
+
+| Gap | At | Reproduced by the sub-lead |
+|---|---|---|
+| A commit during a merge takes the private file for the other side's | `machine/lib/base-switch.js:111` (`arriving`) looks for the path, not the contents | yes: merging the thread's own base (folder commit and by name) and a worker's branch (by name); the remote has the private file |
+| The push check does not notice such a merge | `machine/lib/base-switch.js:187` (`additions`) reports only a path no side of a merge had | yes, by `wc.js git push`; the verifier's `--finish` case did not reproduce in the sub-lead's setup, where the commit was refused |
+| A commit during a cherry-pick is refused, but the file stays staged and `--continue` commits it | the same `arriving` | yes; published when the deletion was not pushed yet, refused by the push otherwise |
+
+Until this is fixed, two claims above and in `reports/R13.md` are too strong: that a commit always refuses or leaves out a new protected
+file, and that the push refuses one staged by hand while a merge is finished.
+
+The Claude verifier's tests passed except three `native-runner` sandbox tests that cannot run in its environment.
+
+#### Attempt 10, the lead's half
+
+> My half of attempt 10: PASS, no gaps, on commit 2056556f5c506f3a644da3685ccf09e326b5458f (my own clone).
+> - Read the whole code, protocol and guide diff since d851f05c8. The saved-permission list is gone. The refusals cover commit by name, merge/cherry-pick/revert, native worker merge, push, pr, handoff and --finish.
+> - Machine: base-switch, thread-round, native-runner, native-providers, projects-setup, char-service-branches, multi-repo-workspace, planning-sub-lead, service-live-restart: 381 passed, 0 failed, 0 skipped.
+> - Viewer Node: app-base-switch, app-round-start, app-handoff, app-handoff-import, protocol-rules: 332 passed, 0 failed, 0 skipped.
+> - viewer/pages and viewer/app are unchanged since edf42ba4b, so my attempt 8 browser run (160 passed, Chromium) and the 11-screen comparison (by measurement, not by eye) still describe this page code. I did not rerun browser specs on this commit, and Firefox has not been run; the full run must cover both.
+>
+> Forged origin ref row: yes, fine as an accepted risk. It needs a forbidden raw commit plus a deliberately forged ref, which is tampering under realism.md. Record it as round lead-check.
