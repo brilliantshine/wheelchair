@@ -184,5 +184,7 @@ test('Godot location route validates and reports unsupported outside WSL', async
   t.after(() => new Promise(resolve => server.close(resolve)));
   const post = async body => { const r = await fetch(`http://127.0.0.1:${server.address().port}/v1/project-tools/godot-location`, { method: 'POST', body: JSON.stringify(body) }); return [r.status, await r.json()]; };
   assert.deepEqual(await post({ path: '/p', action: 'read' }), [200, { supported: false, project_version: null, saved: null, found: null }]);
+  service.win.detected = { kernel: true, wsl: false };
+  assert.equal((await post({ path: '/p', action: 'read' }))[1].supported, false);
   assert.equal((await post({ path: '/p', action: 'wrong' }))[0], 400);
 });
