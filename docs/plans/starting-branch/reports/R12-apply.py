@@ -59,7 +59,9 @@ swap(TEST, """  // Named by the worker, it is the member's choice.
   assert.equal(named.ok, true, named.stderr);
   assert.equal(records(f).primary.named, undefined);
   await refuses(['origin', 'side:other']);
-  assert.equal((await commitPaths(f, ['conf/local.log'])).ok, true);
+  // Checking the thread's branch out again took the file off its disk.
+  write(f.worktree, { 'conf/local.log': 'log\\n' });
+  assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
   await pushesByGit(f, ['origin', 'side:other']);
 });
 
