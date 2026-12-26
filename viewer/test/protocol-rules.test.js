@@ -664,3 +664,14 @@ test('thread base rules name command syntax and define the base once', () => {
   for (const role of ['assistant', 'project-lead']) assert.ok(read(role).includes('[--base <branch>]'), role);
   assert.ok(read('cards-lead').includes('list?, base?'));
 });
+
+test('the Archive rules say protected files are copied out of git and not put back', () => {
+  const text = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '../..', file), 'utf8').replace(/\s+/g, ' ');
+  const lead = text('protocol/app/lead.md');
+  for (const part of ['Archive does not commit a file that is protected after a change of base: it copies it to a private folder outside git.',
+    'A reopened thread does not get it back by itself: tell the user which file is in which folder, and never commit it.',
+    'Archive likewise copies a protected file out of git instead of committing it']) assert.ok(lead.includes(part), part);
+  const api = text('machine/API.md');
+  for (const part of ['`copies: [{folder, files}]`, one entry per checkout', '`copies` names the protected files copied outside git instead of committed']) assert.ok(api.includes(part), part);
+  assert.ok(text('docs/guide/threads.md').includes("A file protected after a change of base is not committed: it is copied to a private folder in Wheelchair's own state"));
+});

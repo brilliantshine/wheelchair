@@ -6004,13 +6004,30 @@ class MachineService {
       return marker && fs.existsSync(marker);
     });
   }
-  archiveCommit(worktree, message) {
+  // Answers `{ok, commit}`, with no `commit` when the files kept out of git were the only change.
+  archiveCommit(worktree, message, session) {
+    const key = Object.entries(session?.repos || {}).find(([, member]) => path.resolve(member.worktree) === worktree)?.[0] || 'primary';
+    const kept = require('./lib/base-switch').keepFromArchive(this, session?.thread_id, { key, cwd: worktree }, { command });
+    if (!kept.ok) return { ok: false, reason: kept.reason, code: 'copy_failed' };
+    this.archiveFault?.('copied');
     const added = command('git', ['-C', worktree, 'add', '-A']);
     if (!added.ok) return { ok: false, reason: added.stderr.trim() || 'git add failed' };
-    const committed = command('git', ['-C', worktree, ...gitIdentityArgs(worktree), 'commit', '-m', message]);
-    if (!committed.ok) return { ok: false, reason: committed.stderr.trim() || 'git commit failed' };
-    const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-    return head.ok ? { ok: true, commit: head.stdout.trim() } : { ok: false, reason: head.stderr.trim() || 'git rev-parse failed' };
+    if (kept.names.length) {
+      const removed = command('git', ['-C', worktree, '--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--ignore-unmatch', '--', ...kept.names]);
+      if (!removed.ok) return { ok: false, reason: removed.stderr.trim() || 'git rm failed' };
+    }
+    let commit;
+    if (!kept.copied || this.mergeInProgress(worktree) || !command('git', ['-C', worktree, 'diff', '--cached', '--quiet']).ok) {
+      const committed = command('git', ['-C', worktree, ...gitIdentityArgs(worktree), 'commit', '-m', message]);
+      if (!committed.ok) return { ok: false, reason: committed.stderr.trim() || 'git commit failed' };
+      const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+      if (!head.ok) return { ok: false, reason: head.stderr.trim() || 'git rev-parse failed' };
+      commit = head.stdout.trim();
+    }
+    this.archiveFault?.('committed');
+    kept.remove();
+    this.archiveFault?.('removed');
+    return { ok: true, commit };
   }
   // Shared by legacy Archive and the confirmed Archive's preserve step. The hooks let the
   // confirmed path record its per-item custody manifest before and after each mutation, defer
@@ -6041,8 +6058,8 @@ class MachineService {
           const status = command('git', ['-C', worktree, 'status', '--porcelain']);
           if (!status.ok || status.stdout.trim()) { return { gone: false, reason: await keep(worktree, status.stderr.trim() || 'worktree has uncommitted changes', 'worktree_dirty'), alreadyKept: true }; }
         } else if (this.mergeInProgress(worktree)) {
-          const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
-          if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, 'commit_failed'), alreadyKept: true }; }
+          const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)', session);
+          if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, result.code || 'commit_failed'), alreadyKept: true }; }
           committed.push({ worktree, commit: result.commit });
         } else if (this.rebaseInProgress(worktree)) {
           return { gone: false, reason: await keep(worktree, 'rebase in progress', 'rebase_in_progress'), alreadyKept: true };
@@ -6050,10 +6067,12 @@ class MachineService {
           const status = command('git', ['-C', worktree, 'status', '--porcelain']);
           if (!status.ok) { return { gone: false, reason: await keep(worktree, status.stderr.trim() || 'git status failed', 'status_failed'), alreadyKept: true }; }
           if (status.stdout.trim()) {
-            const result = this.archiveCommit(worktree, 'WIP: archived');
-            if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, 'commit_failed'), alreadyKept: true }; }
-            committed.push({ worktree, commit: result.commit });
-            await after?.(worktree, { commit: result.commit });
+            const result = this.archiveCommit(worktree, 'WIP: archived', session);
+            if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, result.code || 'commit_failed'), alreadyKept: true }; }
+            if (result.commit) {
+              committed.push({ worktree, commit: result.commit });
+              await after?.(worktree, { commit: result.commit });
+            }
           }
         }
         const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
@@ -6215,7 +6234,8 @@ class MachineService {
     }
     const kept_uploads = [];
     for (const name of names) { try { if ((await fsp.lstat(path.join(this.stateDir, 'kept', threadId, name))).isFile()) kept_uploads.push(name); } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; } }
-    return { stopped, committed, removed, kept, kept_uploads, uploads_removed, ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}), ...(uploads_error ? { uploads_error } : {}) };
+    const copies = require('./lib/base-switch').archiveCopies(this, threadId);
+    return { stopped, committed, removed, kept, kept_uploads, uploads_removed, ...(copies.length ? { copies } : {}), ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}), ...(uploads_error ? { uploads_error } : {}) };
     } finally {
       // A confirmed fence installed meanwhile owns this marker.
       if (!this.archiveFenced(threadId)) this.archivingThreads.delete(threadId);

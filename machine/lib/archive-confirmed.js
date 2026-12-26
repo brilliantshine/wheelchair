@@ -95,6 +95,7 @@ class ArchiveConfirmed {
       revision: record.revision, legacy_drained: record.legacy_drained, stopped: record.stopped, complete: record.complete,
       pending: record.pending, attention: record.attention, stopped_sessions: record.stopped_sessions,
       kept_files: record.kept_files, worktrees: record.worktrees,
+      ...(record.copies ? { copies: record.copies } : {}),
     };
   }
   validate(input) {
@@ -504,6 +505,9 @@ class ArchiveConfirmed {
       },
       inspectFirst: async (worktree) => this.inspectInterrupted(manifest.worktrees[worktree], worktree),
     });
+    // Its own field, since an attention or pending item would keep the Archive from completing.
+    const copies = require('./base-switch').archiveCopies(service, id);
+    if (copies.length) record.copies = copies;
     // The manifest is the cumulative truth: a commit made before an interrupted removal stays recorded.
     record.worktrees = Object.entries(manifest.worktrees).filter(([, detail]) => ['removed', 'kept'].includes(detail.state)).map(([worktree, detail]) => ({
       worktree, removed: detail.state === 'removed', ...(detail.commit ? { commit: detail.commit } : {}), ...(detail.reason ? { reason: detail.reason } : {}),

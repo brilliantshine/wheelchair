@@ -576,6 +576,7 @@ function restartContextState(thread, by, queued = []) {
     slug: thread.slug,
     ...baseBranchField(thread),
     ...require('./base-switch.js').contextField(thread),
+    ...require('./archive-confirmed.js').copiesContext(thread),
     ...(thread.round ? { round: thread.round, earlier_rounds: rounds.earlier(thread).map(({n,title,slug,prs}) => ({n,title,slug,prs})) } : {}),
     cards: currentCards.filter((card) => !card.replaced).map(hidePrivateCode),
     pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card && (!thread.round || currentCards.some(c => c.id === card.id))).map(([kind, card]) => [kind, hidePrivateCode(card)])),

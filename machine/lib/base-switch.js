@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const branches = require('./branches');
 const { matches } = require('./thread-branch');
@@ -164,7 +164,8 @@ function keepCopies(root, relative, items, scratch) {
     return folder;
   };
   try {
-    for (const { name, make } of items) {
+    for (const item of items) {
+      const { name, make } = item;
       const folder = folderFor(name), temp = scratch();
       let target = path.join(folder, path.basename(name));
       try {
@@ -173,6 +174,7 @@ function keepCopies(root, relative, items, scratch) {
         for (let n = 2; onDisk(target) && !sameCopy(target, temp); n++) target = path.join(folder, `${path.basename(name)}.${n}`);
         if (!onDisk(target)) { fs.renameSync(temp, target); made.push(target); }
       } finally { fs.rmSync(temp, { force: true }); }
+      item.target = target;
       if (!fs.lstatSync(target).isSymbolicLink()) flush(target);
       for (let dir = folder; dir !== path.dirname(root); dir = path.dirname(dir)) flush(dir);
     }
@@ -180,6 +182,75 @@ function keepCopies(root, relative, items, scratch) {
   } catch (error) {
     for (const file of made) fs.rmSync(file, { force: true });
     throw error;
+  }
+}
+
+// Where Archive's copies of a thread's protected files are: one folder per checkout.
+const archiveRoot = (service, id) => path.join(path.dirname(journalFile(service, id)), 'copies', id, 'archive');
+
+// Every copy Archive has made for the thread, also for checkouts that are gone by now.
+function archiveCopies(service, id) {
+  if (!THREAD.test(id)) return [];
+  const root = archiveRoot(service, id);
+  let folders;
+  try { folders = fs.readdirSync(root).sort(); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  return folders.map(name => ({ folder: path.join(root, name), files: filesUnder(path.join(root, name)) })).filter(entry => entry.files.length);
+}
+
+// Asked before Archive commits the checkout `cwd` of member `key`. Every listed file that the commit
+// would newly take, by the rule `stage` uses, is copied out of git, with a staged version that differs.
+// Answers `{ok, copied, names, remove}`: `names` stay out of the commit, and `remove`, called after
+// it, takes each off the disk while it still equals its copy. Or `{ok: false, reason}` with the
+// checkout, its index and its branch as they were.
+function keepFromArchive(service, id, { key, cwd }, { command }) {
+  const nothing = { ok: true, copied: false, names: [], remove() {} };
+  const rec = THREAD.test(id) ? read(service, id).members[key] : null;
+  const list = inForce(rec);
+  if (!list.length) return nothing;
+  try {
+    const git = (args, env) => {
+      const result = command('git', args, { cwd, maxBuffer: MANY, ...(env ? { env } : {}) });
+      if (!result.ok) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
+      return result.stdout;
+    };
+    const stop = stoppedIn(rec, cwd);
+    const commits = stop ? stop.sides : ['HEAD'];
+    const tree = sidesFrom(commits, commits.map(commit => command('git', treeArgs(cwd, commit), { maxBuffer: MANY })));
+    if (!tree.ok) throw new Error(tree.stderr.trim() || 'git ls-tree failed');
+    const { sides } = tree;
+    const index = indexEntries(git(['ls-files', '-s', '-z']));
+    // What `git add -A` would commit, tried on a copy of the index.
+    const scratch = scratchFile(service, id, 'index');
+    let would;
+    try {
+      copyIndex(cwd, scratch);
+      const env = { ...process.env, GIT_INDEX_FILE: scratch };
+      git(['add', '-A'], env);
+      would = indexEntries(git(['ls-files', '-s', '-z'], env)).entries;
+    } finally { fs.rmSync(scratch, { force: true }); }
+    // A gitlink has no contents to copy.
+    const refused = ([name, entry]) => listed(list, name) && !entry.startsWith('160000') && (stop
+      ? standing(sides, name, entry) !== 'edit'
+      : entry !== sides[0].get(name) && (standing(sides, name) === 'new' || !index.all.has(name)));
+    const disk = [...would].filter(refused);
+    const staged = [...index.entries].filter(([name, entry]) => would.get(name) !== entry && refused([name, entry]));
+    if (!disk.length && !staged.length) return nothing;
+    const root = path.dirname(journalFile(service, id));
+    const checkout = `${path.basename(cwd)}-${createHash('sha256').update(path.resolve(cwd)).digest('hex').slice(0, 12)}`;
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    const onDiskItems = disk.map(([name]) => ({ name, make: file => copyDisk(path.join(cwd, name), file) }));
+    keepCopies(root, path.relative(root, path.join(archiveRoot(service, id), checkout)), [...onDiskItems,
+      ...staged.map(([name, entry]) => ({ name: `${name}.staged`, make: file => copyBlob(cwd, name, entry, file) }))],
+    () => scratchFile(service, id, 'copy'));
+    return { ok: true, copied: true, names: disk.map(([name]) => name), remove() {
+      for (const { name, target } of onDiskItems) {
+        const file = path.join(cwd, name);
+        if (onDisk(file) && sameCopy(file, target)) fs.rmSync(file);
+      }
+    } };
+  } catch (error) {
+    return { ok: false, reason: `a protected file could not be copied out of the checkout, so nothing was changed (${error.message.split('\n')[0]})` };
   }
 }
 
@@ -1226,4 +1297,4 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   return { act };
 }
 
-module.exports = { run, pending, preparing, guardRound, stage, savingGit, saveIgnored, publishRefusal, pushRefusal, bringRefusal, bringOptions };
+module.exports = { run, pending, preparing, guardRound, stage, savingGit, saveIgnored, publishRefusal, pushRefusal, bringRefusal, bringOptions, keepFromArchive, archiveCopies };
