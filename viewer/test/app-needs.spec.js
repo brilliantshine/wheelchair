@@ -74,6 +74,35 @@ test.describe('needs cards', () => {
     await expect(quiet.locator('.answered-tag')).toContainText('Dismissed');
   });
 
+  test('a real lead stall posts a restart card and shows a refused restart', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.patch(made.id, thread => {
+      const lead = thread.sessions[0];
+      Object.assign(lead, { live: true, ready: true, status: 'ready', turn_ended: true,
+        _stall: { id: 'failed-turn', reason: 'turn_failed', since: new Date().toISOString(), step: 1 } });
+      thread.active_lead = lead.name;
+      thread.sent = [{ id: 'earlier-message', session: lead.name, source: 'user', text: 'Continue', at: new Date().toISOString() }];
+    });
+    await ctx.server.reset({ stateDir: ctx.state });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const card = page.locator('.card-needs', { hasText: 'Restart lead' });
+    await expect(card).toContainText('The lead stopped responding. Restarting it keeps your messages and the work so far.');
+    const restart = card.getByRole('button', { name: 'Restart lead' });
+    await expect(restart).toBeEnabled();
+    await expect(card.getByRole('link', { name: 'Open terminal' })).toHaveCount(0);
+    if (process.env.WHEELCHAIR_T4_SCREENSHOTS) {
+      await page.screenshot({ path: process.env.WHEELCHAIR_T4_SCREENSHOTS + '/restart-open-1280.png' });
+      await page.setViewportSize({ width: 390, height: 800 });
+      await page.screenshot({ path: process.env.WHEELCHAIR_T4_SCREENSHOTS + '/restart-open-390.png' });
+      await page.setViewportSize({ width: 1280, height: 800 });
+    }
+    await restart.click();
+    await expect(card).toContainText('That restart did not work:');
+    await expect(card).toContainText('Try again.');
+    await expect(restart).toBeEnabled();
+    if (process.env.WHEELCHAIR_T4_SCREENSHOTS) await page.screenshot({ path: process.env.WHEELCHAIR_T4_SCREENSHOTS + '/restart-failed-1280.png' });
+  });
+
   test('an ended lead restart card can be dismissed', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, thread => {
