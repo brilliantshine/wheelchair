@@ -20,13 +20,6 @@ the north star this plan serves. Goal and Constraints live there, not here.
 - **Recommendation:** the first. It reuses the existing receipts, so a report is not lost or
   sent twice. The fallback only tells the agent to end its turn, and never carries the report.
 
-### Overlap with 2d9edbe33ea9 (Choose the starting branch): both change `viewer/app/sessions.js` and `machine/lib/native/tools.js`
-- **Context:** Its lead says it changes session starts, not delivery. One part touches the queue: when
-  a lead's first start fails over its branch, queued user and context messages move from
-  `session.queue` to `thread._base_held`. That must keep working. Its build is nearly finished.
-- **Options:** keep this plan and merge that work in once it lands; or leave the shared area out.
-- **Recommendation:** keep this plan.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -45,6 +38,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | D1 | Three rounds, one pull request each: prompt reports, closing the gaps, the switch (card c7866503-6c40-af8b-7fbd-f26eb233495e) | Each part is tested before the next relies on it | user |
 | D2 | Plan depth is thorough (card 33230cf4-022b-9a20-56b9-5e91edcdccee) | Rounds 2 and 3 put every project on this | user |
 | D3 | Overlap with fe85c7628f70: keep the plan as it is. The shared work is message delivery in `viewer/app/sessions.js`, which that thread may move; it had no approved plan at the time. New code goes where it fits best (overlap card fc34116b-957b-576b-f9c7-2f2c2323e926) | Collin chose this over a separate small file | user |
+| D4 | Overlap with 2d9edbe33ea9: keep the plan as it is. The shared work is `viewer/app/sessions.js` (session starts and the queue) and `machine/lib/native/tools.js`, which that thread was changing at the time. Merge its work in once it lands, and keep its move of queued user and context messages to `thread._base_held` working (overlap card 26a3f8a9-3c4c-ccc7-b278-587c958082d0) | Different parts of the same files | user |
 
 ## Spec
 
