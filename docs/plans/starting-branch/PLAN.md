@@ -583,6 +583,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R6 | The commit command leaves out files ignored before a switch (remediation 4) | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`, commit), `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | worker-28 | REMEDIATION-4.md | done |
 | R7 | A new thread starts from the default branch GitHub has now (remediation 5) | `machine/service.js` (starts), `machine/lib/branches.js`, `machine/lib/thread-round.js`, `viewer/app/sessions.js` (`adoptLeadReceipt`), their tests | Standard, Claude | worker-29 | REMEDIATION-5.md | done |
 | R8 | A folder commit leaves out ignored files staged by hand, and publishing refuses a commit that adds one (remediation 5); tricky | `machine/lib/base-switch.js`, `machine/service.js` (commit, push and handoff push), `machine/API.md`, `machine/test/base-switch.test.js`, `viewer/test/app-base-switch.test.js` | Standard, Claude | worker-30 | REMEDIATION-5.md | in_progress |
+| R9 | What a refused push says and what the lead does then (remediation 5), after R8 | the refusal in `machine/lib/base-switch.js`, its handoff answer, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | - | REMEDIATION-5.md | pending |
 
 ## Log
 
@@ -696,3 +697,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R7, machine/service.js: a lead start that creates a missing member of an existing workspace also asks GitHub.
 - 2026-12-25 — Choice: R7, machine/service.js: a multi-repo member being created no longer reads the clone's default before the fetch.
 - 2026-12-25 — Collin picked "Fix it" for the staged folder (card 21708ef2-9253-53ca-c8bb-533e84b5806f). R8 started: worker-30, Standard, Claude. The lead asked for a last check before a push; the two handoff pushes get it too, since they publish the same branch.
+- 2026-12-25 — Lead's decision for R9: a refused push names the file and the commit; says that naming the file publishes it and is only for a file meant to be shared; otherwise, during a switch, abort and switch again, and after a finished switch stop and ask the user. The rule goes in lead.md, a refused handoff shows the same message, and there is no new command for taking a file out of history.
