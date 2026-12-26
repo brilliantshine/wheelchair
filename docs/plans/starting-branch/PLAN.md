@@ -309,7 +309,8 @@ uncommitted edits at `.../after`, restores the old branch and base, and names th
 anything new. Once GitHub has the moved branch, only finishing is possible.
 
 **Protected files.** Files that were ignored when a thread moved to another base, by a switch or by a new
-round, are protected for the rest of the thread; a folder a rule ignores as a whole protects everything in it.
+round, are protected for the rest of the thread; a folder a rule ignores as a whole protects everything in it, also files that
+come later and also when it holds tracked files. Those tracked files stay ordinary files.
 They stay on disk. Agents never publish them, and no permission is saved: every answer is read from git.
 - A commit of a folder leaves out, and names, a protected file that `HEAD` does not hold; naming one refuses
   the commit. This holds in every checkout of the thread. A file `HEAD` and the index
@@ -342,6 +343,10 @@ They stay on disk. Agents never publish them, and no permission is saved: every 
   thread. A switch refused before it moved adds nothing. An abort keeps the same files on disk and the same `git status`, and a
   second switch starts normally. When the kept commits add a protected file, the answer names it and says not to bring them back
   whole: the other changes are done again on the old base, then the thread is switched again.
+- Undoing a switch also asks what the old base's rules ignore. Such a file written during the switch is copied outside git, named in
+  the answer, left out of the uncommitted work kept at `.../after`, protected from then on, and stays on disk where it was. A path the old side
+  tracks and the new base ignores, with other contents written during the switch, is copied and named too; the old branch's version
+  takes its place on disk. The answer tells the two apart. The rest of the kept work can be brought back and pushed.
 - Archive never puts into git a protected file its commit would newly add. It copies the file outside git the same way,
   before anything is committed or removed; if a copy fails, that checkout is kept unchanged. The archived thread's page and
   a reopened thread's lead name the files and the folder. Nothing is put back by itself.
@@ -491,6 +496,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | An ignored file whose name is not valid UTF-8 leaves a moved switch that can be neither finished nor undone | Needs such a name; nothing is published | verification-14 |
 | The machine service is killed between two saved steps at the start of a switch, a file only the old base ignores is written before the switch is run again, and a folder commit and a push then publish it | Needs a crash at that moment and a new private file before the retry | verification-14 |
 | A thread's own `.gitignore` edit that was not merged is gone after a new round on the same base, so the file it covered is published by a folder commit and a push | Not caused by this build: the same happens on the comparison commit `1ce85a268` (run). On the Done card as something to start a thread about | verification-14 |
+| A file created after the thread moved to another base, which only the old base would have ignored, is an ordinary file: a folder commit and a push publish it. The same for a new file in a folder whose rule names its contents, like `out/*` with `!out/.gitkeep` | Accepted by Collin (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644). A thread that was always on that base does the same | user |
+| A protected file whose folder is renamed after the move is an ordinary file at its new path: a folder commit and a push publish it | Accepted by Collin (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644). A thread that was always on that base does the same | user |
 
 ## Check Once Built
 
@@ -659,6 +666,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R17 | A private file in a local commit no longer gets out through a pick, revert or squash merge, a ref git takes for `HEAD`, or a replace ref (remediation 12); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `machine/API.md`, their tests, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-39 | REMEDIATION-12.md | done |
 | R18 | Archive copies protected files outside git instead of committing them, and says where they are (remediation 12); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`archiveCommit`, `teardownWorktrees`), `machine/lib/archive-confirmed.js`, `viewer/app/archive-confirmed.js`, the reopened lead's context, `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-40 | REMEDIATION-12.md | done |
 | R19 | An undone switch keeps its protection, and a check that cannot read its input refuses (remediation 13); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`), `machine/lib/native/integration.js`, `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-41 | REMEDIATION-13.md | done |
+| R20 | An undone switch keeps private files out of the kept work, and an ignored folder is protected as a whole (remediation 14); tricky | `machine/lib/base-switch.js`, `machine/lib/thread-round.js` (its call), `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | - | REMEDIATION-14.md | pending |
 
 ## Log
 
@@ -881,3 +889,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — Choice: R19, pull.twohead: left alone; with the value ours a switch answers that nothing was left to move and goes back, and nothing is lost or sent.
 - 2026-12-26 — Verification attempt 14 on 1f6457412: the lead's half PASS, the Claude half FAIL (REMEDIATION-14.md). Three unusual leak routes and one rare path are in Accepted Risks by Collin's rule; five routes with only normal steps and two unsure ones are with the lead. No code changes before the answer.
 - 2026-12-26 — The lead: E and N from verification attempt 14 go to Accepted Risks; A, B, D, S and K are with Collin. N was run on the comparison commit and leaks there too.
+- 2026-12-26 — Collin chose to fix A, B and D from attempt 14 and to accept S and K (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644); the protected-files part of S7 says so. R20 added.
