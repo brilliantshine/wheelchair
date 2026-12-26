@@ -50,6 +50,7 @@ const TOPSECRET = 'top-secret contents\n';
 // The thread on dev, moved to main, `.env` and the others on disk, one raw commit adding `.env`.
 async function rawOnMoved(extra) {
   const f = await movedWithIgnored();
+  run(f.worktree, 'commit', '-q', '-am', 'edit');
   extra?.(f);
   run(f.worktree, 'add', '-f', '--', '.env', 'conf/local.log');
   run(f.worktree, 'commit', '-q', ...(extra ? ['-S'] : []), '-m', 'raw');
@@ -60,6 +61,7 @@ async function refusedEverywhere(f, label) {
     const answer = await f.call(action, { commit: f.head() });
     assert.deepEqual([answer.outcome, answer.code], ['refused', 'ignored_file'], `${label} ${action}: ${JSON.stringify(answer)}`);
   }
+  await f.call('clear');
   const pushed = await gitPush(f);
   assert.equal(pushed.ok, false, label);
   assert.match(pushed.stderr, PRIVATE_NOTE, label);
@@ -130,11 +132,11 @@ test('what an undone switch kept at after cannot be brought back or sent, by a p
     write(f.worktree, { 'x.txt': 'x\n' });
     const folder = await commitPaths(f, ['.']);
     assert.equal(folder.ok, true, folder.stderr);
-    assert.doesNotMatch(run(f.worktree, 'ls-tree', '-r', '--name-only', 'HEAD'), /\.env/);
-    run(f.worktree, 'add', '-A', '-f');
-    run(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'raw');
-    run(f.worktree, 'add', '-f', '.env');
-    run(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'raw env');
+    if (how === 'raw commit') {
+      assert.doesNotMatch(run(f.worktree, 'ls-tree', '-r', '--name-only', 'HEAD'), /\.env/);
+      run(f.worktree, 'add', '-f', '.env');
+      run(f.worktree, 'commit', '-q', '-m', 'raw env');
+    } else assert.match(run(f.worktree, 'ls-tree', '-r', '--name-only', 'HEAD'), /\.env/, 'a ! rule of .gitignore beats the excludes file, and the check refuses at publishing');
     const finish = await f.call('push', { commit: f.head() });
     assert.equal(finish.code, 'ignored_file', how);
     const answer = await f.call('abort');
@@ -146,8 +148,11 @@ test('what an undone switch kept at after cannot be brought back or sent, by a p
       assert.equal(await gitPush(f).then(r => r.ok), true, how);
       assert.equal(remoteHolds(f, 'top-secret'), '', how);
     }
+    // A second switch, and its finish: sent, or held back because the file shows as uncommitted; never the file.
     assert.equal((await f.call('start', { operation: 'op2' })).outcome, 'moved', how);
-    assert.deepEqual(await f.call('push', { operation: 'op2', commit: f.head() }), { outcome: 'pushed' });
+    const second = await f.call('push', { operation: 'op2', commit: f.head() });
+    if (how === 'raw commit') assert.deepEqual(second, { outcome: 'pushed' });
+    else assert.ok(['pushed', 'refused'].includes(second.outcome), JSON.stringify(second));
     assert.equal(remoteHolds(f, 'top-secret'), '', how);
     assert.doesNotMatch(run(f.bare, 'ls-tree', '-r', '--name-only', BRANCH), /\.env/, how);
   }
@@ -268,7 +273,7 @@ test('signed commits with log.showSignature, and UTF-16 log encodings, are refus
     const squash = await gitOp(f, 'merge', ['--squash', 'side']);
     assert.match(squash.stderr, PRIVATE_NOTE, `${key}=${value} squash`);
     assert.equal(remoteHolds(f, 'secret'), '', key);
-    // The check before a switch, and an abort that completes with the setting on.
+    // An abort completes with the setting on.
     const g = await rawOnMoved();
     run(g.worktree, 'config', key, value);
     assert.equal((await g.call('abort')).outcome, 'aborted', key);
@@ -317,8 +322,9 @@ test('a plain merge stays a plain merge while files are protected, and honours b
       if (branch !== BRANCH) run(f.worktree, 'checkout', '-q', '-b', branch);
       run(f.worktree, 'config', `branch.${branch}.mergeOptions`, option);
       const side = commit(workerCheckout(f).worktree, { 'clean.txt': 'clean\n' }, 'clean');
+      run(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'thread moves on');
       const head = f.head();
-      await goes(f, 'merge', ['--no-ff', '--no-edit', side]);
+      await goes(f, 'merge', ['--no-edit', side]);
       const label = `${option} on ${branch}, ${protectedFiles ? 'protected' : 'none protected'}`;
       if (protectedFiles) {
         assert.equal(parents(f), 2, label);
@@ -348,7 +354,7 @@ test('with files protected, a merge takes only listed options, spelled in full, 
     assert.deepEqual(stateOf(f.worktree), before, args.join(' '));
   }
   for (const [args, subject] of [[['--no-ff', '-m', '--continue', 'side'], '--continue'], [['--no-ff', '--message', '--skip', 'side'], '--skip'], [['--no-ff', '-m', 'text', 'side'], 'text'],
-    [['--no-ff', '--no-edit', 'side'], "Merge branch 'side'"], [['--ff-only', 'side'], 'clean subject'], [['-X', 'theirs', '--no-edit', '--no-ff', 'side'], "Merge branch 'side'"]]) {
+    [['--no-ff', '--no-edit', 'side'], `Merge branch 'side' into ${BRANCH}`], [['--ff-only', 'side'], 'clean subject'], [['-X', 'theirs', '--no-edit', '--no-ff', 'side'], `Merge branch 'side' into ${BRANCH}`]]) {
     await goes(f, 'merge', args);
     assert.equal(run(f.worktree, 'log', '-1', '--format=%s'), subject, args.join(' '));
     run(f.worktree, 'reset', '-q', '--hard', before[0]);
@@ -376,6 +382,7 @@ test('with files protected, every revision a merge or pick names must resolve, a
   run(w.worktree, 'add', '-f', 'out/leak.txt');
   run(w.worktree, 'commit', '-q', '-m', 'search me');
   run(f.worktree, 'fetch', '-q', w.worktree, 'HEAD');
+  run(f.worktree, 'branch', 'leaking', 'FETCH_HEAD');
   const refused = await gitOp(f, 'merge', ['--squash', ':/search me']);
   assert.equal(refused.ok, false);
   assert.match(refused.stderr, /^these commits add out\/leak\.txt /);
@@ -387,8 +394,10 @@ test('with files protected, every revision a merge or pick names must resolve, a
   // A commit that makes `:/text` mean another commit between the check and the merge changes nothing.
   const brought = await baseSwitch.bringing(f.m, ID, 'primary', f.worktree, 'merge', ['--squash', ':/clean subject'], commandAsync);
   assert.deepEqual(brought.args, ['--squash', clean]);
-  commit(w.worktree, { 'later.txt': 'later\n' }, 'clean subject, later');
+  process.env.GIT_COMMITTER_DATE = '2099-01-01T00:00:00+0000';
+  try { commit(w.worktree, { 'later.txt': 'later\n' }, 'clean subject, later'); } finally { delete process.env.GIT_COMMITTER_DATE; }
   run(f.worktree, 'fetch', '-q', w.worktree, 'HEAD');
+  run(f.worktree, 'branch', 'later', 'FETCH_HEAD');
   assert.notEqual(run(f.worktree, 'rev-parse', ':/clean subject'), clean);
   run(f.worktree, 'merge', '--squash', ...brought.args.slice(1));
   assert.equal(fs.existsSync(path.join(f.worktree, 'later.txt')), false);
@@ -441,7 +450,7 @@ test('a failing git command in each check is a refusal', async () => {
 test('a thread without protected files runs git with the arguments as given', async () => {
   const f = fixture(); work(f);
   const shim = makeTempSync('git-shim-'), log = path.join(shim, 'log');
-  const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(shim, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
   const sha = commit(workerCheckout(f).worktree, { 'plain.txt': 'plain\n' }, 'plain');
   const message = path.join(shim, 'message.txt');
@@ -474,6 +483,7 @@ test('a native worker merge is checked as the merge command is, and runs without
   for (const name of Object.keys(IGNORED)) write(f.worktree, { [name]: null });
   run(f.worktree, 'config', `branch.${BRANCH}.mergeOptions`, '--squash');
   const w = workerCheckout(f);
+  run(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'thread moves on');
   commit(w.worktree, { 'clean.txt': 'clean\n' }, 'clean');
   const merged = await nativeMerge(f, w);
   assert.equal(merged.ok, true);
