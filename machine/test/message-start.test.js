@@ -641,6 +641,33 @@ test('paste refusal reports custody on the reply, verdict and recovery', async (
   assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).pasted, true);
 });
 
+test('Recovery locates the paste after interruption before the landed observation', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '';
+  const controller = createMessageStart({
+    now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0, pasteLandStableMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({}),
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true,
+      readable: true, focused: true, empty: !draft, text: draft }),
+    paste: async (_, __, text) => { draft = text; },
+    pasteDelay: async () => { throw new Error('interrupted'); },
+    enter: async () => assert.fail('unexpected Enter'),
+  });
+  const req = { ...input, session_instance: 's' };
+  await assert.rejects(controller.submit(req), /interrupted/);
+  const before = await controller.status(req);
+  assert.equal(before.state, 'watching');
+  assert.equal(before.verdicts.length, 0);
+  await controller.recover('s');
+  const after = await controller.status(req);
+  assert.equal(after.state, 'blocked');
+  assert.equal(after.reason, 'paste_pending');
+  assert.equal(after.pasted, true);
+  assert.equal(after.verdicts[0].pasted, true);
+  assert.equal(after.no_keys, undefined);
+});
+
 test('A typing lease acquired after client activity holds Enter until release', async () => {
   const { createMessageStart } = require('../lib/message-start');
   let data, draft = '', activity = 100, lease = false, leaseReads = 0, pastes = 0, enters = 0;

@@ -175,17 +175,27 @@ test('3. Slow echo (400 ms) -> Enter sent after landed; never echoes -> paste_un
   } finally { await h.close(); }
 });
 
-test('4. Busy screen before paste -> not_ready, no keys, no_keys true', async () => {
+test('4. Busy screen before paste -> not_ready, no keys, then a fresh attempt pastes', async () => {
   const busyPane = 'esc to interrupt\nauto mode on\n❯ \n';
-  const h = await fixture({ emptyPane: busyPane });
+  const h = await fixture();
   try {
+    h.setPane(busyPane);
     const res = await h.api('POST', `${prefix}/submit`, baseInput);
     assert.equal(res.body.state, 'blocked');
     assert.equal(res.body.reason, 'not_ready');
     assert.equal(res.body.no_keys, true);
+    assert.equal(res.body.pasted, false);
+    assert.equal(res.body.verdicts[0].pasted, false);
     assert.equal(res.body.action, 'none');
     assert.equal(pastes(h), 0);
     assert.equal(enters(h), 0);
+
+    h.setPane('auto mode on\n❯ \n');
+    const next = await h.api('POST', `${prefix}/submit`, { ...baseInput, kind: 'automatic', attempt_id: 'ready' });
+    assert.equal(next.body.state, 'watching');
+    assert.equal(next.body.pasted, true);
+    assert.equal(pastes(h), 1);
+    assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
 
@@ -475,6 +485,8 @@ test('12. recover() on pasted-not-entered attempt: continuity holds -> paste_pen
     const broken = await h.api('GET', `${prefix}/status?version=1&session_instance=instance-1&chain_id=a1&attempt_id=a1`);
     assert.equal(broken.body.state, 'blocked');
     assert.equal(broken.body.reason, 'interrupted_before_enter');
+    assert.equal(broken.body.pasted, true);
+    assert.equal(broken.body.no_keys, undefined);
   } finally { await h.close(); }
 });
 
