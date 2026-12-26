@@ -398,8 +398,10 @@ test('joined Enter retry schedule survives a hub reload after five minutes', asy
       while (f.events.length) await hub.event(f.events.shift(), 'hub');
     };
     await tick();
-    for (let elapsed = 5000; elapsed <= 2 * 60 * 60 * 1000; elapsed += 5000) {
-      f.advance(5000); f.advanceMachine(5000);
+    let previous = 0;
+    for (let elapsed = 5000; elapsed <= 2 * 60 * 60 * 1000; elapsed += elapsed >= 660_000 ? 30_000 : 5000) {
+      const step = elapsed - previous; previous = elapsed;
+      f.advance(step); f.advanceMachine(step);
       if (reload && elapsed === 300_000) {
         const stateDir = hub.stateDir;
         await hub.close();
@@ -481,6 +483,10 @@ async function joinedStall(t, { oldMachine = false } = {}) {
   const f = await joinedTerminal(t, { ignoreEnter: true });
   const dir = await makeTemp('joined-stall-pane-');
   const paneFile = path.join(dir, 'pane'), bufferFile = path.join(dir, 'buffer'), keysFile = path.join(dir, 'keys');
+  const checkout = path.join(dir, 'checkout');
+  fs.mkdirSync(checkout);
+  require('node:child_process').execFileSync('git', ['init', '-q', '-b', 'worker-branch', checkout]);
+  fs.writeFileSync(path.join(checkout, 'kept.txt'), 'checkout contents');
   fs.writeFileSync(paneFile, '› Ask Codex to do anything\n'); fs.writeFileSync(keysFile, '');
   fs.writeFileSync(path.join(dir, 'tmux'), `#!/bin/sh
 case "$1" in
@@ -504,7 +510,8 @@ esac
   const lead = { name: `wc-${f.thread.id}-lead`, role: 'lead', live: true, ready: false, status: 'ready', turn_ended: false, queue: [] };
   const starter = { name: `wc-${f.thread.id}-sub`, role: 'sub-lead', live: true, ready: false, status: 'ready', turn_ended: false, queue: [] };
   const sender = { name: `wc-${f.thread.id}-sender`, role: 'worker', live: true, ready: false, status: 'ready', turn_ended: false, queue: [] };
-  f.target.started_by = starter.name; f.target.worktree = '/tmp/checkouts/worker'; f.target.branch = 'worker-branch';
+  f.target.started_by = starter.name; f.target.worktree = checkout; f.target.branch = 'worker-branch';
+  f.session.worktree = checkout;
   f.thread.sessions = [lead, starter, sender, f.target]; f.thread.active_lead = lead.name;
   f.thread.queues = Object.fromEntries(f.thread.sessions.map(s => [s.name, s.queue]));
   const originalCall = f.hub.call;
@@ -534,6 +541,10 @@ esac
   return { ...f, tick, advanceClock, initialActivity, lead, starter, sender, deletes: () => deletes,
     keys: () => fs.readFileSync(keysFile, 'utf8').length,
     row: () => f.service.sessionList().find(row => row.name === f.session.name),
+    assertCheckout() {
+      assert.equal(fs.readFileSync(path.join(checkout, 'kept.txt'), 'utf8'), 'checkout contents');
+      assert.equal(require('node:child_process').execFileSync('git', ['-C', checkout, 'symbolic-ref', '--short', 'HEAD'], { encoding: 'utf8' }).trim(), 'worker-branch');
+    },
     redraw: () => fs.appendFileSync(paneFile, 'agent output\n'),
     failPane: value => { paneFails = value; } };
 }
@@ -557,13 +568,14 @@ test('joined ignored Enter remains inactive and the helper is stopped with priva
   assert.equal(saved.cards.length, 0);
   for (let elapsed = 5000; elapsed <= 295_000; elapsed += 5000) {
     await f.tick(5000); assert.equal(f.row().activity_at, f.initialActivity);
+    assert.equal(f.keys(), 12 + Math.floor((elapsed + 5000) / 30_000));
     assert.equal((await f.read()).cards.length, 0);
   }
   await f.tick(4000); assert.equal(f.deletes(), 0);
   await f.tick(1001); assert.equal(f.deletes(), 1);
   saved = await f.read();
   assert.equal(session(f.target.name).live, false);
-  assert.equal(session(f.target.name).worktree, '/tmp/checkouts/worker');
+  assert.equal(session(f.target.name).worktree, f.target.worktree); f.assertCheckout();
   assert.equal(session(f.target.name).branch, 'worker-branch');
   assert.equal(saved.cards.length, 0);
   assert.equal(session(f.lead.name).queue.length, 1);
@@ -630,7 +642,7 @@ for (const laterEvent of [false, true]) {
     const runner = require('../../machine/lib/native/runner');
     const native = require('../../machine/lib/native/lead');
     const f = await joinedStall(t);
-    const dir = await makeTemp('joined-native-provider-');
+    const dir = f.target.worktree;
     const nativeRoot = path.join(dir, 'native'), clock = path.join(dir, 'clock'), frames = path.join(dir, 'frames');
     fs.mkdirSync(nativeRoot); fs.writeFileSync(clock, String(f.now())); fs.writeFileSync(frames, '');
     const preload = path.join(dir, 'clock.js');
@@ -721,7 +733,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       assert.equal(deletes, 1);
       const stopped = await f.read();
       const target = stopped.sessions.find(s => s.name === f.target.name);
-      assert.equal(target.live, false); assert.equal(target.worktree, '/tmp/checkouts/worker');
+      assert.equal(target.live, false); assert.equal(target.worktree, f.target.worktree); f.assertCheckout();
       assert.equal(target.branch, 'worker-branch'); assert.equal(stopped.cards.length, 0);
       const recovery = await f.hub.sessionRequest({ action: 'recovery-read', calling_session: f.starter.name, name: f.target.name }, async () => 'hub');
       const entries = recovery.items.filter(item => item.text === 'private payload');
