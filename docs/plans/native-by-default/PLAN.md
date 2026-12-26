@@ -676,6 +676,13 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky. Sending at the cause; activity and progress evidence; Codex picker cancel | `machine/lib/{message-start,own-paste,lead-input,lead-terminal,activity}.js`, `machine/lib/native/` (provider time), related `machine/service.js` parts, `connectors/codex/`, `connectors/message-start-evidence.js`, machine tests | standard | | Spec 9 machine line; cases 1-4, 11 | pending |
+| T2a | tricky. The ladder in `quiet.js`: report, clear, stop, watchdog, recovery chain, idle lead, stall log | `viewer/app/{quiet,delivery-checks,helper-recovery,native-activity,thread-work}.js`, stuck and ended parts of `sessions.js`, tests | standard | | Spec 9 quiet line; cases 5, 9, 10, 12, 13 | pending |
+| T2b | tricky. Hub retry timing for a sent message, buffered lead timing, reports instead of alerts; joined machine and hub tests (C1) | `viewer/app/message-start.js`, its callers in `sessions.js`, buffered retry in `viewer/app/lead-input.js`, tests | standard | | Spec 9 message-start line; cases 1, 2, 5; C1 | pending |
+| T3a | tricky. Restart lead card, its press and times; retired lead cards (C5, C8, C9) | `quiet.js` lead step, `hub.js`, `threads.js` press, `succession.js`, `lead-recovery.js`, `lead-input.js` card, turn-failed parts of `sessions.js`, tests | standard | | Spec 9 restart line; case 7; C5, C8, C9 | pending |
+| T3b | tricky. Usage limits for native agents; project-follow check at sending (C3, C7) | limit parts of `sessions.js`, `usage.js`, `quota-pending.js`, `routes.js`, `project-follow-delivery.js`, tests | standard | | case 8, sending part of case 6; C3, C7 | pending |
+| T4 | Pages, notices, project follow, problem report, browser test | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `project-follow.js`, `problem-report.js`, `app-needs.spec.js` | standard | | Spec 9 last line; case 6; browser test | pending |
+| T5 | Protocol text, guide, routers, API docs, `Source:` remap | `protocol/app/*`, `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard | | protocol-rules test; remap script | pending |
 
 ## Log
 
@@ -685,3 +692,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - Round 8 triaged unclean; all its findings are fixed and nothing blocking or major is open. The eight-round limit is reached. Candidate for capped review: the Spec at the commit that adds this line, with checks C1, C3, C5, C7, C8 and C9 carried into the build. Pending: Move to build question, card `0c77b1c0-d3ab-826a-1630-2ece1b0231bf`, candidate dc1f2090c.
 - Ready check on hearth: preflight passed (Codex sign-in fresh), claude 2.1.358, codex 0.180.0, gh signed in, hub and machine service answering. Branch is 147 commits behind main, with small changes in shared files; the build merges main first.
 - Approval candidate: the commit that adds this line. Its approval card id is recorded in IDEA.md.
+- 2026-12-25: Merged origin/main (619a36312). Every function, card reason and test file the Spec names still exists; shared files changed only for the Godot connector.
+- 2026-12-25: Choice: decomposition: the plan's T2 is split into T2a (ladder) and T2b (hub sending), T3 into T3a (lead card) and T3b (limits). They run in order: T1 beside T2a, then T2b, T3a, T3b, T4, T5.
+- 2026-12-25: Choice: roster contract: `activity_at` and `progress_at` are epoch milliseconds on the machine clock, absent when observation does not work; message-start results carry `pasted`.
+- 2026-12-25: Check Once Built owners: C1 T2b; C5, C8, C9 T3a; C3, C7 T3b. No scout tool exists in this session, so the sub-lead reads every worker diff.
