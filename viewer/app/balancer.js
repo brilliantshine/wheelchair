@@ -210,7 +210,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   let requestedKey = requestedSelection ? requestedSelection.key : provider;
   let explicitPool = Boolean(requestedSelection?.explicit);
   const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session')]);
-  const now = constraints.now ?? Date.now();
+  const now = constraints.now ?? hub.now?.() ?? Date.now();
   const machineName = await machineNameOf(hub, thread);
   const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top', preview: constraints.preview });
   let fallbackReview = null, droppedProvider = null, strictReview = null;

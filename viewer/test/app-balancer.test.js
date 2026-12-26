@@ -868,3 +868,73 @@ test('split placement rechecks the model placement chose and keeps a pool-less C
     assert.equal(explicit.explicit, true);
   } finally { balancer.choose = originalChoose; admission.resolveAntigravityAdmission = originalAdmission; }
 });
+
+test('replacement placement previews the same account as a real start without saving or reserving', async t => {
+  const fs = require('node:fs/promises');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const { replacementPlacement, startSession, publicSession } = require('../app/sessions');
+  const { serializeChatJson } = require('../app/chat-cache');
+  const { makeDir } = require('./helpers/server');
+  const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+  const inputs = [
+    ['pinned lead', { role: 'lead', cli: 'codex' }, 'claude', 'gpt', 'default-gpt'],
+    ['avoided provider', { role: 'verifier', not_provider: 'gpt' }, 'gpt', 'gpt', 'default-claude'],
+    ['comparison sub-lead', { role: 'sub-lead', comparison_build: build }, 'gpt', 'gpt', 'gpt-other'],
+    ['paused account', { role: 'worker', provider: 'gpt' }, 'claude', 'gpt', 'gpt-other'],
+  ];
+  for (const [name, input, provider, pinned, expected] of inputs) await t.test(name, async t => {
+    const now = Date.parse('2030-02-01T12:00:00Z');
+    const stateDir = await makeDir('replacement-placement-');
+    const hub = new Hub({ stateDir, now: () => now });
+    t.after(() => hub.close());
+    await hub.state.init();
+    const { comparison_build, ...request } = input;
+    await settings.update(hub, value => {
+      value.accounts.push({ id: 'gpt-other', provider: 'gpt', name: 'Other', plan: 'unknown', weight: 1, paused: false });
+      value.accounts.find(account => account.id === 'default-gpt').paused = name === 'paused account';
+      value.worker_order = ['gpt', 'claude'];
+      value.lead_order = ['gpt', 'claude'];
+      value.review_families = 'both';
+      value.save_for_leads = false;
+    });
+    const starts = [];
+    hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.call = async (_machine, route, method, body) => {
+      if (route === '/v1/status') return { version: hub.codeVersion, comparison_launch: 1,
+        claude: { installed: true }, codex: { installed: true },
+        accounts: ['default-gpt', 'gpt-other', 'default-claude'].map(id => ({
+          id, cli: id.includes('gpt') ? 'codex' : 'claude', logged_in: true,
+        })) };
+      if (route === '/v1/preflight') return { ok: true };
+      if (route === '/v1/sessions' && method === 'POST') {
+        starts.push(body);
+        return { name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready' };
+      }
+      throw Error(`Unexpected ${method} ${route}`);
+    };
+    const target = { name: `wc-placement-${input.role}`, role: input.role, provider, account: `default-${provider}`,
+      status: 'ready', live: true, ready: true, launch_confirmed: true, transport: 'native', queue: [],
+      local_run_id: 'run', _placement: request, ...(comparison_build ? { comparison_build, _native_build_limit: 'default-gpt' } : {}) };
+    const thread = { id: 'placement', machine: 'hub', project: '/fixture/project', provider: pinned, local_run_id: 'run',
+      sessions: [target], cards: [], pinned: {}, queues: {}, sent: [], asides: [], ...(comparison_build ? { comparison_build } : {}) };
+    await hub.save(thread);
+    const before = await hub.threadSnapshot(thread.id);
+    const usagePath = path.join(stateDir, 'usage.json');
+    await assert.rejects(fs.access(usagePath), { code: 'ENOENT' });
+    const choice = await replacementPlacement(hub, thread, target);
+    assert.equal(choice?.account.id, expected);
+    assert.deepEqual(await hub.threadSnapshot(thread.id), before);
+    await assert.rejects(fs.access(usagePath), { code: 'ENOENT' });
+    assert.deepEqual(starts, []);
+
+    const fresh = await hub.thread(thread.id);
+    Object.assign(fresh.sessions[0], { status: 'stopped', live: false });
+    const started = await startSession(hub, fresh, input);
+    assert.equal(started.account, choice.account.id);
+    assert.equal(starts[0].account.id, choice.account.id);
+    assert.deepEqual((await hub.thread(thread.id)).sessions[1]._placement, request);
+    assert.equal(Object.hasOwn(publicSession(started), '_placement'), false);
+    assert.doesNotMatch(serializeChatJson({ nested: started }), /_placement/);
+  });
+});
