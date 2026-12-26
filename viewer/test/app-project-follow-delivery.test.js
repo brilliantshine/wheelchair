@@ -166,6 +166,98 @@ test('delivery drops retired saved facts and sends the next eligible update', as
   });
 });
 
+test('prepared retired updates drop only after a typing refusal and advance to the next update', async (t) => {
+  for (const state of ['typing_refusal', 'legacy_refusal', 'uncertain', 'reserved', 'buffered', 'pasted', 'unreadable', 'schedule', 'restart']) await t.test(state, async (st) => {
+    const { hub, stateDir } = await setupHub(st);
+    const thread = await makeProjectLeadThread(hub);
+    const leadName = thread.sessions[0].name;
+    const submitId = 'prepared-old';
+    const submissions = [];
+    const retryFlags = [];
+    if (state === 'restart') {
+      const source = await hub.thread('src-1');
+      source.cards.push({ id: 'restart', kind: 'needs', reason: 'lead_restart', title: 'Restart lead' });
+      await saveFixture(hub, source);
+    }
+    hub.call = async (_machine, route, _method, body) => {
+      if (route === '/v1/status') return { follow_update_protocol: 1 };
+      if (route.endsWith('/submit')) {
+        submissions.push(body.text);
+        retryFlags.push(Boolean(body.retry));
+        return { disposition: 'accepted', id: body.id || body.submit_id, session_instance: 'inst-1', pane_generation: 7,
+          account: 'acct-1', follow_update: { state: 'consumed', turn_ended: true } };
+      }
+      throw new Error('receipt unavailable');
+    };
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      const old = current._project_follow_pending['src-1:1:fact-1'];
+      Object.assign(old, { blocker_type: 'usage_limit', label: 'retired update', status: state === 'uncertain' ? 'uncertain' : 'reserved', attempt_id: submitId, session_name: leadName });
+      if (state === 'restart') Object.assign(old, { blocker_type: undefined, card_id: 'restart', reason: 'lead_restart', label: 'Restart lead' });
+      current._project_follows['src-1'].observed_through_seq = 0;
+      current._project_follow_pending['src-1:1:fact-2'] = { ...old, key: 'src-1:1:fact-2', fact_id: 'fact-2', seq: 2,
+        label: 'good update', blocker_type: undefined, status: 'pending', attempt_id: undefined, session_name: undefined };
+      const lead = current.sessions[0];
+      if (state === 'legacy_refusal') {
+        lead.cli = 'pi'; lead.provider = 'openrouter'; delete lead._lead_input_enrollment;
+      }
+      lead.queue.push({ id: 'old-queue', text: 'Followed thread updates', source: 'follow_update', private: true, submit_id: submitId,
+        follow_update_facts: [{ ...old }], ...(state === 'schedule' ? { schedule_run_id: 'run-1' } : {}),
+        _lead_input: { id: submitId, ...(state === 'legacy_refusal' ? {} : { protocol: 'enrolled' }), machine: 'hub', session: leadName, session_instance: 'inst-1',
+          pane_generation: 7, account: 'acct-1', kind: 'follow_update', text: state === 'restart' ? 'Restart lead' : 'retired update',
+          state: ['reserved', 'uncertain', 'buffered'].includes(state) ? state : 'no_effect',
+          ...(!['reserved', 'uncertain', 'buffered'].includes(state) ? { typing_refusal: true } : {}),
+          ...(state === 'pasted' ? { pasted: true } : {}) } });
+      current.queues[leadName] = lead.queue;
+      current._follow_update_publications = { [submitId]: 'old-receipt' };
+      await saveFixture(hub, current);
+      if (state === 'unreadable') st.mock.method(hub, 'threadSnapshot', async id => {
+        if (id === 'src-1') throw new Error('source unavailable');
+        return hub.thread(id);
+      });
+      if (['typing_refusal', 'legacy_refusal'].includes(state)) projectFollow.afterThreadWrite.mock.restore();
+      const delivered = await sessions.deliver(hub, current, lead);
+      if (['typing_refusal', 'legacy_refusal'].includes(state)) assert.equal(delivered, false);
+    });
+    if (['typing_refusal', 'legacy_refusal'].includes(state)) {
+      const deadline = Date.now() + 3000;
+      while (!submissions.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    let saved = await hub.thread(thread.id);
+    if (['typing_refusal', 'legacy_refusal'].includes(state)) {
+      assert.equal(submissions.length, 1);
+      assert.match(submissions[0], /good update/);
+      assert.doesNotMatch(submissions[0], /retired update/);
+      assert.equal(saved._project_follow_pending['src-1:1:fact-1'], undefined);
+      assert.ok(saved._project_follows['src-1'].observed_through_seq >= 1);
+      assert.equal(saved._follow_update_publications?.[submitId], undefined);
+      assert.equal(saved.sessions[0].queue.some(entry => entry.id === 'old-queue'), false);
+      await followDelivery.reconcileAttempt(hub, thread.id, { sessionName: leadName, submitId });
+      await hub.close();
+      const restarted = new Hub({ stateDir });
+      st.after(() => restarted.close());
+      await restarted.init();
+      saved = await restarted.thread(thread.id);
+      assert.equal(saved._project_follow_pending['src-1:1:fact-1'], undefined);
+      assert.ok(saved._project_follows['src-1'].observed_through_seq >= 1);
+      assert.equal(saved.sessions[0].queue.some(entry => entry.id === 'old-queue'), false);
+    } else if (['buffered', 'pasted', 'schedule', 'unreadable', 'restart'].includes(state)) {
+      assert.equal(submissions.length, 1);
+      assert.match(submissions[0], state === 'restart' ? /Restart lead/ : /retired update/);
+      if (state === 'buffered') assert.deepEqual(retryFlags, [true]);
+    } else {
+      assert.equal(submissions.length, 0);
+      assert.ok(saved._project_follow_pending['src-1:1:fact-1']);
+      assert.equal(saved.sessions[0].queue[0].id, 'old-queue');
+      if (state === 'uncertain' || state === 'reserved') {
+        const result = await followDelivery.reconcileAttempt(hub, thread.id, { sessionName: leadName, submitId });
+        assert.equal(result.outcome, 'uncertain');
+        assert.ok((await hub.thread(thread.id))._project_follow_pending['src-1:1:fact-1']);
+      }
+    }
+  });
+});
+
 test('write-driven follow delivery pauses once and wakes an idle lead when the machine becomes compatible', { timeout: 5000 }, async (t) => {
   const { hub } = await setupHub(t, { automaticFollowWrites: true });
   const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });

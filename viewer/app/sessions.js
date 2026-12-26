@@ -1973,6 +1973,12 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     if (isFollowUpdate && !isEnterOnlyRetry && !(next._lead_input.state === 'no_effect' && next._lead_input.typing_refusal === true)) {
       return false;
     }
+    if (isFollowUpdate && !isEnterOnlyRetry) {
+      if (!await require('./project-follow-delivery.js').maySendPrepared(hub, thread, target, next)) {
+        await hub.save(thread);
+        return false;
+      }
+    }
     next.submit_id ||= next._lead_input.id || crypto.randomUUID();
     next._lead_input.id = next.submit_id;
     next._lead_input.protocol = 'enrolled';
