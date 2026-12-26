@@ -465,6 +465,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | C2 | Run a switch through a real hub and machine against a temporary remote, with a two-member thread that has one merged member: only the chosen member's branch and base move, a new helper gets that base, push, handoff, `done` and automatic merging are refused while pending, and an interrupted `--finish` resumes at the checked commit | review-round-1 |
 | C3 | Archive a thread after phase 1 and before `--finish` with GitHub unreachable, through a real hub and machine: the old base and branch are restored, later work is kept at `after`, and only then does cleanup run | review-round-3 |
 | C4 | A round start with `--base dev` completes but its reply is lost, then the same decision is retried with `--base main`: refused, with the checkout and saved base still on `dev` | review-round-3 |
+| Finishing unusual stopped states: an octopus merge is compared with its first head only, a `revert -m 2` with parent 1, a file a rename merge puts under a protected folder with mixed contents is refused, and an abbreviated `--continu` is read only by the push check | Each needs an unusual git command on top of a protected path; the push check still reads the result | lead-check |
 
 ## Review Rounds
 
@@ -619,7 +620,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R12 | Only a commit made in the checkout that moved can save a name; every use of the saved names checked (remediation 8); tricky | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-34 | REMEDIATION-8.md | done |
 | R13 | A protected file is never published from a thread: no saved permission, and commits, merges and pushes refuse by what git holds (remediation 9); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()` and the handoff push checks), `machine/lib/native/integration.js` (its merge), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-35 | REMEDIATION-9.md | done |
 | R14 | While a merge, pick or switch is stopped, a protected file counts by its contents, and the push check notices such merges (remediation 10); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-36 | REMEDIATION-10.md | done |
-| R15 | A protected file taken out of the index counts as new also after `merge --squash` or `cherry-pick -n`; `git push --mirror` is checked for every ref it sends; and a path GitHub's branch holds is accepted only with GitHub's exact contents (remediation 10) | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-37 | REMEDIATION-10.md | in_progress |
+| R15 | A protected file taken out of the index counts as new also after `merge --squash` or `cherry-pick -n`; `git push --mirror` is checked for every ref it sends; and a path GitHub's branch holds is accepted only with GitHub's exact contents (remediation 10) | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-37 | REMEDIATION-10.md | done |
 
 ## Log
 
@@ -793,3 +794,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R14, base-switch.js: accepted files are added with `git add -f`, since git's own rules may ignore a path a side holds.
 - 2026-12-25 — Choice: R14, base-switch.js: only the first head of an octopus merge is a side, and a revert with `-m 2` is compared with parent 1.
 - 2026-12-25 — R15 dispatched to worker-37 (Claude, Standard).
+- 2026-12-25 — R15 accepted (band: self): the sub-lead read the whole change and ran every leak case on it; only the two accepted routes still publish. Machine, viewer and test-support suites pass.
+- 2026-12-25 — Choice: R15, publishRefusal: when some refused files have another version on GitHub and others are not there at all, only the other-version advice is given; the oldest adding commit that differs is named.
+- 2026-12-25 — Choice: R15, stage: a commit that leaves out a file `HEAD` holds takes the whole index, after new protected files staged anywhere leave it.
+- 2026-12-25 — Choice: R15, pushRefusal: `--mirror` is read with `git log --all`, which also reads the `HEAD` of other worktrees, more than the push sends.
+- 2026-12-25 — The worker's correction holds: `revert -n` does leave `REVERT_HEAD`, so the rule for stopped states covers it.
