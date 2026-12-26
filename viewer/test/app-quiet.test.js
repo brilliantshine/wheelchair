@@ -535,6 +535,73 @@ test('agy recoverable refusal suppresses quiet checks and refusal exhaustion esc
 const ladder = require('../app/quiet.js');
 const rosterActivity = require('../app/native-activity.js');
 const managed = require('../app/sessions.js');
+
+test('idle lead reminder uses the indexed pass and respects work, cards, limits and plan status', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { makeDir } = require('./helpers/server.js');
+  const root = await makeDir('idle-lead-');
+  const plan = path.join(root, 'docs', 'plans', 'task', 'PLAN.md');
+  await fs.mkdir(path.dirname(plan), { recursive: true });
+  await fs.writeFile(plan, 'status: implementing\n');
+  let now = 1_700_000_000_000;
+  const hub = new Hub({ stateDir: path.join(root, 'state'), now: () => now });
+  await hub.state.init();
+  hub.initialized = true;
+  const lead = { name: 'wc-idle-lead', role: 'lead', cli: 'codex', live: true, ready: true,
+    status: 'ready', turn_ended: false, turn_started_at: new Date(now).toISOString(), queue: [] };
+  await hub.save({ id: 'idle', machine: 'hub', worktree: root, slug: 'task', last_status: 'implementing',
+    sessions: [lead], active_lead: lead.name, cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [] });
+  const read = () => hub.thread('idle');
+  const edit = fn => hub.withThread('idle', async () => { const t = await read(); fn(t, t.sessions[0]); await hub.save(t); });
+  await hub.event({ thread_id: 'idle', session: lead.name, type: 'turn-ended', delivery_id: 'idle-end' });
+  assert.equal((await read()).sessions[0]._idle_check_at, new Date(now + 180_000).toISOString());
+  now += 179_999;
+  await ladder.checkQuiet(hub);
+  assert.equal((await read()).sessions[0].queue.length, 0);
+  now++;
+  const holds = [
+    t => t.sessions.push({ name: 'helper', role: 'worker', live: true, ready: true, turn_ended: false, queue: [] }),
+    t => t.sessions.push({ name: 'helper', role: 'worker', live: true, status: 'waiting', queue: [] }),
+    t => t.cards.push({ kind: 'question', id: 'question' }),
+    t => t.cards.push({ kind: 'post_verify', state: 'running', id: 'verify' }),
+    (_t, s) => { s.native_limit = true; },
+  ];
+  for (const hold of holds) {
+    await edit(hold);
+    await ladder.checkQuiet(hub);
+    assert.equal((await read()).sessions[0].queue.length, 0);
+    await edit((t, s) => { t.sessions = [s]; t.cards = []; delete s.native_limit; });
+  }
+  await fs.writeFile(plan, 'status: done\n');
+  await ladder.checkQuiet(hub);
+  assert.equal((await read()).sessions[0].queue.length, 0);
+  await edit(t => { t.pinned.progress = { kind: 'progress', phase: 'clean' }; });
+  await ladder.checkQuiet(hub);
+  assert.equal((await read()).sessions[0].queue.length, 0);
+  await edit(t => { t.pinned.progress.phase = 'building'; });
+  // Keep delivery queued so this test can inspect the exact hidden entry.
+  hub.call = async () => { throw Object.assign(new Error('fixture offline'), { status: 503 }); };
+  await ladder.checkQuiet(hub);
+  let saved = await read();
+  assert.equal(saved.sessions[0].queue.length, 1);
+  assert.equal(saved.sessions[0].queue[0].text, '[wc:from app] Nothing is running in this thread and no card is waiting on the user. If you meant to start something, start it now. If you need the user, post a card. If the work is waiting on something else, or you were only answering a question, end your turn.');
+  assert.equal(saved.sessions[0].queue[0]._idle_lead_reminder, true);
+  await ladder.checkQuiet(hub);
+  assert.equal((await read()).sessions[0].queue.length, 1);
+});
+
+test('old idle leads and failed turns do not arm the idle check', async () => {
+  const { makeDir } = require('./helpers/server.js');
+  const hub = new Hub({ stateDir: await makeDir('idle-old-'), now: () => 1_700_000_000_000 });
+  await hub.state.init(); hub.initialized = true;
+  const lead = { name: 'wc-old-lead', role: 'lead', live: true, ready: true, status: 'ready', turn_ended: true, queue: [] };
+  await hub.save({ id: 'old', machine: 'hub', sessions: [lead], active_lead: lead.name, cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [] });
+  await ladder.checkQuiet(hub);
+  assert.equal((await hub.thread('old')).sessions[0]._idle_check_at, undefined);
+  await hub.event({ thread_id: 'old', session: lead.name, type: 'turn-failed', delivery_id: 'failed', error: 'fixture failure' });
+  assert.equal((await hub.thread('old')).sessions[0]._idle_check_at, undefined);
+});
 const minute = 60_000;
 
 async function stallFixture({ transport = 'tmux', reason = 'queue', reported = true } = {}) {

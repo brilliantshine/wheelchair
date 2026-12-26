@@ -184,6 +184,39 @@ const agentText = s => reportRole(s)
   ? '[wc:from app] Your turn ended with no report. If you ended it to wait on your own background work, wait for it in the foreground now. End your next turn with your report as your last message.'
   : '[wc:from app] Your turn ended without a result or a question (a message card with asks: true), and the session that started you is waiting for one. A status message does not count: it leaves you looking idle. Your own wc.js and card.js commands are always allowed, whatever your brief says about ports or the network. If your task is done, post your result. If you cannot finish, post a result with outcome blocked and the reason. If you need an answer, send a message with asks: true. If work remains, carry on with it. If you ended your turn to wait on your own background work, wait for it in the foreground now and report when it is done. If you already posted a result or a question, ignore this.';
 const starterText = s => `[wc:from app] your session ${s.name} ended two turns ${reportRole(s) ? 'with no report' : 'without a result or question'}, one of them after a reminder from the app. Check on it: message it, or stop and replace it.`;
+const idleText = '[wc:from app] Nothing is running in this thread and no card is waiting on the user. If you meant to start something, start it now. If you need the user, post a card. If the work is waiting on something else, or you were only answering a question, end your turn.';
+function idleStart(s, entry) {
+  if (s.role !== 'lead') return;
+  delete s._idle_check_at;
+  s._idle_reminder_turn = entry?._idle_lead_reminder === true;
+}
+function idleEnd(hub, s) {
+  if (s.role !== 'lead') return;
+  if (!s._idle_reminder_turn) delete s._idle_nudged;
+  delete s._idle_reminder_turn;
+  if (!s._idle_nudged) s._idle_check_at = new Date((hub.now?.() ?? Date.now()) + 180_000).toISOString();
+}
+async function checkIdleLead(hub, thread, s, now) {
+  if (!s._idle_check_at || Date.parse(s._idle_check_at) > now || s._idle_nudged
+      || !s.live || !s.ready || !s.turn_ended || s.queue?.length || thread.queues?.[s.name]?.length
+      || thread.sessions.some(other => other.role !== 'lead' && other.live
+        && (other.turn_ended === false || other.status === 'starting' || other.status === 'waiting' || !other.ready))
+      || s.native_limit || s.switching || s.recovery || Date.parse(s.limited_until) > now
+      || thread.sessions.some(other => other.live && (other.native_limit || Date.parse(other.limited_until) > now))
+      || thread.sessions.some(other => other.live && other.permission_open)
+      || (thread.cards || []).some(card => !card.answered && !card.retracted_at && !card.replaced
+        && (['question', 'approval', 'offer', 'needs', 'permit', 'reach', 'sudo', 'command', 'private_secret'].includes(card.kind)
+          || card.reason === 'permission_prompt' || card.reason === 'signin'
+          || (card.kind === 'post_verify' && card.state === 'running')))) return false;
+  const status = await require('./views.js').currentStatus(hub, thread);
+  const progress = thread.pinned?.progress;
+  if ((!status || status === 'done') && (!progress || progress.phase === 'clean' || progress.replaced || progress.retracted_at)) return false;
+  await require('./sessions.js').enqueue(hub, thread, s.name, idleText, 'app', false,
+    { save: false, deliver: false, onEnqueued: entry => { entry._idle_lead_reminder = true; entry.private = true; } });
+  s._idle_nudged = true;
+  delete s._idle_check_at;
+  return true;
+}
 function arm(hub, s) { if (watched(s) && !s.switching && s.owes_reply) s.quiet_check_at = new Date(Date.now() + hub.quietGraceMs).toISOString(); }
 function reset(thread, s, stopped = false) {
   if (!stopped) { s.quiet_stage = 0; delete s.quiet_starter_at; }
@@ -288,6 +321,7 @@ async function checkQuiet(hub) {
         }
         if (!s.live && s._stall?.step === 2) { clear(thread, s, 'ended', hub); changed = true; }
         if (s.switching || isCompacting(s)) continue;
+        if (s.role === 'lead' && await checkIdleLead(hub, thread, s, now)) { changed = true; targets.add(s.name); }
         if (s.role === 'lead' && s._stall) await module.exports.leadStall(hub, thread, s);
         const stage = s.quiet_stage || 0;
         const originalStarter = thread.sessions.find(x => x.name === s.started_by);
@@ -310,4 +344,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue };
