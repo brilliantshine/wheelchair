@@ -1,6 +1,6 @@
 ---
 slug: godot-connector
-status: approved
+status: implementing
 created: 2026-12-25
 ---
 
@@ -429,6 +429,15 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Find the Godot project, its version and a matching Godot; recognise running editors; engine rules | `machine/lib/win-godot.js`, `machine/lib/win-engines.js`, `win-godot.test.js` | Standard | — | `win-godot.test.js` | pending |
+| T2 | Guard that refuses unsafe Godot AI calls | `machine/lib/godot-guard.js`, `godot-guard.test.js` | Standard | — | `godot-guard.test.js`, `win-tool-proxy.test.js` | pending |
+| T3 | Browse entry and uv preparation | `builtin-tools.js`, `uvx-prep.js`, prep getter and routes in `service.js`, their tests | Standard | — | `builtin-tools`, `unity-prep`, `project-tools-service`, viewer `app-project-tools` | pending |
+| T4 | tricky: Open, reuse, close, restart, merge and cleanup gates for Godot | `win.js`, `win-apps.js`, `gateEngines`, cleanup reasons in `service.js` and `archive-confirmed.js`, fake `powershell.exe`, `win*.test.js` lifecycle suites | Standard | — | `win`, `win-apps`, `win-service`, `service-confirmed-archive` | pending |
+| T5 | Launch wiring: guard insertion, `editor_tools`, multi-repo, Codex start limit, agent instructions | `prepareLaunch` in `service.js`, `win-tool-wrap.js`, `folder-tools.js`, `tool-launch.js`, `win-prompt.js`, `connectors/`, their tests | Standard | — | `win-launch`, `win-tool-wrap`, `folder-tools*`, `connectors-char`, `project-mcp-codex`, `win-tool-service` | pending |
+| T6 | Godot location route and its line on the card | location route in `service.js`, `viewer/app/routes.js`, `viewer/pages/project-tools.js`, `app-project-tools` tests | Standard | — | viewer `app-project-tools` node and browser, `win-service` | pending |
+| T7 | Handoff tests across the merged parts | `win-service.test.js`, `win-tool-service.test.js`, `service-confirmed-archive.test.js` (new cases) | Standard | — | the three suites | pending |
+| T8 | Live Windows check scenarios and the Godot fixture (C1, C2, C4, C5) | `machine/test/windows-live*`, `fixtures/godot-min/` | Standard | — | `windows-live-scenarios.test.js`; live run by the sub-lead | pending |
+| T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard | — | `win-launch`, viewer `protocol-rules` | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -446,3 +455,8 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - Shared server: one detached Windows process on ports 8642 and 9500, outliving the agents that started it.
 - Unexplained: on the first run (server took 10.9 s to start) neither editor connected in about a minute and a half. Reopening both fixed it. Not reproduced with warm start, cold server, a wiped `.godot`, or wiped Godot settings and server folder.
 - Not tried: Mac, Linux, two different Godot AI versions at once, real wheelchair sessions.
+
+### Build, 2026-12-25
+
+- 2026-12-25 — Decomposed into T1-T9. First T1, T2, T3; then T4, T5, T6; then T7, T8, T9.
+- 2026-12-25 — Check Once Built owners: C1, C2, C4 and C5 are live checks the sub-lead runs with T8's scenarios; C3 (Codex and Antigravity cold start) is the sub-lead's on the integrated build.
