@@ -245,12 +245,8 @@ class WinBridge {
         let engine = app ? engineOf(app) : selected;
         if (!engine) return result('blocked', 'This checkout is not a Unity project.');
         let label = engines[engine].label;
-        let project = null, projectError = null;
-        if (engine === 'godot' && !args.close) {
-          try { project = godot.findProject(ctx.worktree); } catch (err) { if (!args.status || !(err instanceof godot.UserError)) throw err; projectError = err.message; }
-        }
-        const projectWindows = project ? path.win32.join(ctx.copy.windows, ...path.relative(ctx.worktree, project).split(path.sep).filter(Boolean)) : null;
-        let extra = engine === 'godot' ? { project_windows: projectWindows } : {};
+        let projectWindows = null, projectError = null;
+        let extra = {};
         if (!args.status && !args.close) {
           await this.create(ctx, session);
           await this.syncLocked(ctx);
@@ -275,10 +271,15 @@ class WinBridge {
           engine = selected;
           if (!engine) return result('blocked', 'This checkout is not a Unity project.');
           label = engines[engine].label;
-          extra = {};
           found = await engines[engine].discover(this.engineContext(ctx));
           if (found.ambiguous) return result('blocked', `Multiple ${label} editors match this copy; close the extras and retry.`);
           if (found.batch.length) return result('blocked', `A ${label} batch job is using this copy; wait for it to exit and retry.`);
+        }
+        if (engine === 'godot' && !args.close) {
+          let project;
+          try { project = godot.findProject(ctx.worktree); } catch (err) { if (!args.status || !(err instanceof godot.UserError)) throw err; projectError = err.message; }
+          projectWindows = project ? path.win32.join(ctx.copy.windows, ...path.relative(ctx.worktree, project).split(path.sep).filter(Boolean)) : null;
+          extra = { project_windows: projectWindows };
         }
         if (opening) {
           for (const other of this.gateList(ctx, true).filter(name => name !== engine)) {
