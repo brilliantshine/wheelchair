@@ -40,10 +40,16 @@ Not run again by the sub-lead, except the first.
 - D: `readIgnored` (`:145`) asks git with `--ignored=matching`, which names files one by one in a folder that holds a tracked file. The
   Spec says a folder ignored as a whole protects everything in it.
 - K and S: the list holds the paths that existed at the move, not the old base's rules.
-- N: a round on the same base saves no list. The comparison commit saves and checks out the same way, so this is older than the build (read in
-  `machine/lib/thread-round.js`, not run there).
+- N: a round on the same base saves no list. This is older than the build: the sub-lead ran it on the comparison commit
+  `1ce85a268dc078addc94199c221f3070b9ec6724`, and `.env` was published there too, with the `.gitignore` edit uncommitted and with it committed after
+  the merge. With the rule in `.git/info/exclude` instead, nothing was published.
 - E: `resume` (`:1310`) does not read the ignored files again before it goes on.
 
 ## Decided
 
-Nothing yet. No code changes before Collin's answer.
+- E is a rare path and N is not caused by this build: both in Accepted Risks (the lead). N is also for the Done card, as something a thread can be
+  started about.
+- A, B, D, S and K are with Collin. No code changes before the answer.
+
+While preparing the brief the sub-lead found that D is wider: when `out/` holds only its tracked file at the move, git names nothing there, so
+no file in it is protected.
