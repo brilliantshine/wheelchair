@@ -441,7 +441,7 @@ Filled by Stage 3. One row per worker brief.
 | T7 | Handoff tests across the merged parts | `win-service.test.js`, `win-tool-service.test.js`, `service-confirmed-archive.test.js` (new cases) | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-16 | the three suites | in_progress |
 | T8 | Live Windows check: the script, the Godot fixture, `clean-quit` and `open-reuse` (C2) | `machine/test/windows-live-godot.js`, `windows-live.sh`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-19 | `windows-live-scenarios.test.js`; both scenarios on real Windows | in_progress |
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-15 | `win-launch`, viewer `protocol-rules` | done |
-| T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-17 | the three suites | in_progress |
+| T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-20 | the three suites | in_progress |
 | T11 | Live Windows check: `dirty-quit`, `game-running`, `two-copies`, `worker-merge`, `guard` (C1, C4, C5) | `machine/test/windows-live-godot.js`, `fixtures/godot-min/` | Standard | — | the five scenarios on real Windows | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -515,3 +515,4 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — Choice: T4, `win-engines.js`: the engine table carries each engine's record fields, result fields, batch wording and whether games block.
 - 2026-12-25 — T8 second attempt stopped without building a scenario. The brief asked for too much at once: it is now split, T8 for the script and two scenarios, T11 for the other five. Escalation: effort raised to xhigh after two failed tries.
 - 2026-12-25 — Choice (sub-lead): Godot's live check is its own script, `windows-live-godot.js`, started by the same `windows-live.sh`, so the Unity check stays untouched.
+- 2026-12-25 — T10 first attempt returned one of eight test groups. Restarted on the same branch with effort xhigh and a brief that no longer allows a partial result.
