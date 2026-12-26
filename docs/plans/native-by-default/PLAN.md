@@ -362,6 +362,8 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 ### Round 1 — 2026-12-26
 
+**Lanes:** intent, gpt; mechanics, gemini / gemini-4-neon; cross-family: yes.
+
 **Input:** `5b9c7717d5e3a2a335e12f10fb5b1b8dce4cbed6`. **State:** reserved.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
