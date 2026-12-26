@@ -770,9 +770,9 @@ Checked commit: `1f645741231d371e33c82e3f562122446faaf388`. Result: **FAIL**, on
 
 | Gap | At | State |
 |---|---|---|
-| abort-old-ignored, abort-new-tracked | `machine/lib/base-switch.js:1238` (`restore`) | not fixed, with the lead |
-| folder-tracked | `machine/lib/base-switch.js:145` (`readIgnored`) | not fixed, with the lead |
-| folder-renamed, new-file | `machine/lib/base-switch.js:106` (`inForce`): the list holds paths, not rules | not fixed, with the lead |
+| abort-old-ignored, abort-new-tracked | `machine/lib/base-switch.js:1238` (`restore`) | not fixed on this commit; R20 |
+| folder-tracked | `machine/lib/base-switch.js:145` (`readIgnored`) | not fixed on this commit; R20 |
+| folder-renamed, new-file | `machine/lib/base-switch.js:106` (`inForce`): the list holds paths, not rules | accepted by Collin (PLAN.md, Accepted Risks) |
 | same-base-round | `machine/lib/thread-round.js:145` (`moves`) | accepted (PLAN.md, Accepted Risks); older than this build, run on the comparison commit |
 | interrupted-start | `machine/lib/base-switch.js:1310` (`resume`) | accepted (PLAN.md, Accepted Risks) |
 | withdrawn, hook, moved-checkout, file-name-bytes | | accepted (PLAN.md, Accepted Risks) |
