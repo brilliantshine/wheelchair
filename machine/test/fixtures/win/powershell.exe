@@ -64,7 +64,7 @@ switch (match[1]) {
     break;
   }
   case 'appwrap': {
-    const settings = JSON.parse(args.argv[0] || '{}');
+    const settings = args.argv.includes('--headless') ? { duration: 10000 } : JSON.parse(args.argv[0] || '{}');
     const dir = process.env.WC_FAKE_APP_DIR;
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, args.id + '.json'), JSON.stringify({ pid: process.pid, args, settings }));

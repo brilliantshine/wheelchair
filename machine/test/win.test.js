@@ -709,3 +709,42 @@ test('nested Godot status and close follow the record while new launches follow 
     assert.equal(launched, 2);
   } finally { engines.godot.discover = oldGodot; engines.unity.discover = oldUnity; engines.godot.prepareOpen = oldPrepare; engines.unity.prepareOpen = oldUnityPrepare; }
 });
+
+test('interactive Godot starts redirect to the nested managed editor', async () => {
+  const { bridge, session, root } = realFixture();
+  const { AppTracker } = require('../lib/win-apps');
+  const fakeDir = path.join(root, 'fake'); fs.mkdirSync(fakeDir);
+  fs.mkdirSync(path.join(session.worktree, 'game'), { recursive: true });
+  fs.writeFileSync(path.join(session.worktree, 'game/project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  session.editor_tools = ['godot'];
+  const winEnv = createWinEnv({ mount: path.join(root, 'mnt'), env: { ...process.env, WC_FAKE_MOUNT: path.join(root, 'mnt'), WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe', WC_FAKE_APP_DIR: fakeDir } });
+  bridge.winEnv = winEnv; bridge.apps = new AppTracker({ winEnv, stateDir: path.join(root, 'mnt/c/state') });
+  const godotFile = path.join(fakeDir, 'godot.json'), unityFile = path.join(fakeDir, 'unity.json');
+  const candidate = { path: 'C:\\Godot.exe', productName: 'Godot Engine', productVersion: '4.8.stable', fileVersion: '4.8', build: 0 };
+  fs.writeFileSync(godotFile, JSON.stringify({ processes: [], candidates: [candidate] }));
+  fs.writeFileSync(unityFile, JSON.stringify({ processes: [] }));
+  const ctx = await bridge.context(session), wanted = path.win32.join(ctx.copy.windows, 'game');
+  const ps = winEnv.ps.bind(winEnv); let launches = 0;
+  winEnv.ps = async (script, options) => {
+    const result = await ps(script, options);
+    if (script.startsWith('# wc:unitylaunch ')) {
+      launches++;
+      const row = { name: 'Godot.exe', pid: 900, parent: 1, created: '133000000000000001', commandLine: `Godot.exe --editor --path "${wanted}"`, handle: '1', title: 'Game - Godot Engine' };
+      fs.writeFileSync(godotFile, JSON.stringify({ processes: [row], candidates: [candidate] }));
+      fs.writeFileSync(unityFile, JSON.stringify({ processes: [row] }));
+    }
+    return result;
+  };
+  const start = args => bridge.handle(session, { op: 'start', args: ['--', 'C:\\Godot.exe', ...args] });
+  const first = await start(['-e', '--path', 'game']);
+  assert.equal(first.state, 'starting', JSON.stringify(first)); assert.equal(first.project_windows, wanted);
+  assert.equal((await start(['game/project.godot'])).pid, first.pid); assert.equal(launches, 1);
+  await assert.rejects(start(['-e']), { status: 400, message: `This copy's game is at ${wanted}; Godot cannot be started on ${ctx.copy.windows}.` });
+  await assert.rejects(start(['-e', '--path', 'other']), { status: 400, message: `This copy's game is at ${wanted}; Godot cannot be started on ${path.win32.join(ctx.copy.windows, 'other')}.` });
+  await assert.rejects(bridge.handle(session, { op: 'run', args: ['--', 'C:\\Godot.exe', '-e', '--path', 'game'] }), { status: 400, message: 'Use win editor for an interactive Godot editor.' });
+  const headless = await start(['--headless', '--path', 'game', JSON.stringify({ duration: 10000 })]);
+  assert.ok(headless.id); assert.equal(launches, 1);
+  await bridge.killSession(session.name);
+  assert.equal(bridge.apps.apps.find(a => a.kind === 'editor').running, true);
+});
