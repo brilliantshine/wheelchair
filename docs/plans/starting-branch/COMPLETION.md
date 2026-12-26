@@ -839,8 +839,8 @@ Checked commit: `fc847745b7c20caf157dfe840191e5256989123e`, limited to the chang
 
 | Gap | At | State |
 |---|---|---|
-| merged-base-file | `machine/lib/base-switch.js:1282` (`ignoredBefore`), `:1068` (`unstageIgnored`) | must be fixed, with the lead |
-| own-excludes, too-many-files, newline-name | `machine/lib/base-switch.js:70`, `:1406`, `:26` | rare paths, proposed for Accepted Risks |
+| merged-base-file | `machine/lib/base-switch.js:1282` (`ignoredBefore`), `:1068` (`unstageIgnored`) | not fixed on this commit; R21 |
+| own-excludes, too-many-files, newline-name | `machine/lib/base-switch.js:70`, `:1406`, `:26` | too-many-files: not fixed on this commit; R21. The others accepted (PLAN.md, Accepted Risks) |
 
 The verifier's tests all passed: base-switch 188, thread-round 32, service 172, service-confirmed-archive 30, app-base-switch 34, protocol-rules 98. It
 broke A, B and D once each and their tests failed. In 200 random aborts of its own nothing private was pushed and no work was lost. It opened
