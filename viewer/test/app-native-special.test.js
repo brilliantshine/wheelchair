@@ -437,7 +437,8 @@ test('agy restricted project follow-update refusal creates no ordinary prompt an
     };
     await hub.save({
       id: threadId, project_lead: true, project: '/tmp/p', machine: 'hub', title: 'Project lead',
-      provider: 'gemini', cli: 'agy', cards: [], queues: {}, sent: [], delivered_ids: [], asides: [],
+      provider: 'gemini', cli: 'agy', cards: [], queues: {}, delivered_ids: [], asides: [],
+      sent: [{ to: leadName, source: 'user', text: 'Check the project' }],
       active_lead: leadName,
       _project_schedule_runs: {
         [runId]: { run_id: runId, schedule_id: 'sched-1', session: leadName, state: 'running', started_at: new Date().toISOString() },
@@ -467,6 +468,14 @@ test('agy restricted project follow-update refusal creates no ordinary prompt an
     assert.equal(saved._project_schedule_runs[runId].outcome, 'interrupted');
     assert.equal(saved.sessions[0].queue.length, 0);
     assert.equal(submits.length, 0);
+    assert.equal(saved.sessions[0]._carry_on_at, undefined);
+    if (mode === 'event') {
+      assert.equal(saved.sessions[0]._stall?.reason, 'turn_failed');
+      assert.equal(saved.sessions[0]._stall.detail.error, refusalCompletion.error);
+    }
+    await require('../app/quiet.js').checkQuiet(hub);
+    const reasons = (await hub.thread(threadId)).cards.filter(card => card.kind === 'needs' && !card.answered).map(card => card.reason);
+    assert.deepEqual(reasons, mode === 'event' ? ['lead_restart'] : []);
   }
 });
 

@@ -4103,8 +4103,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (type === 'turn-failed') {
     const failure = { delivery: 'may_have_been_received', error: payload.error };
     const canReportLeadFailure = target.role === 'lead' && !endedRestartIdentity && !succession.gateClosed(target);
-    async function carryOnOrReport() {
-      if (target._carry_on_at) {
+    async function carryOnOrReport({ retry = true } = {}) {
+      if (!retry || target._carry_on_at) {
         await quiet.report(hub, thread, target, 'turn_failed', failure);
       } else {
         await enqueue(hub, thread, target.name, '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.', 'app', false, { save: false, deliver: false });
@@ -4151,7 +4151,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           await carryOnOrReport();
         }
       } else if (canReportLeadFailure) {
-        await carryOnOrReport();
+        // A restricted follow-update refusal cannot continue in an ordinary turn.
+        const restrictedRefusal = payload.follow_update && payload.native_refusal?.outcome === 'not_retried';
+        await carryOnOrReport({ retry: !restrictedRefusal });
       }
     }
   }
