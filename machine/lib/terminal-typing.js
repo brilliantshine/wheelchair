@@ -47,7 +47,8 @@ function createTerminalTyping(service, options = {}) {
   }
   function identity(s, name, input) {
     if (service.sessions[name] !== s || s.name !== name || input.session_instance !== s.session_instance || input.pane_generation !== (s.pane_generation || 1)) conflict(s, input, 'typing_stale', 'session or pane changed');
-    if (!s.session_instance || s.status !== 'ready' || s.end_reason || s.archived_pending || s.active_switch || service.archiveInputClosed(s.thread_id)) conflict(s, input, 'typing_stale', 'session is not writable');
+    // A startup screen is where a person may need to step in, before the session is ready.
+    if (!s.session_instance || !['ready', 'starting', 'stuck'].includes(s.status) || s.end_reason || s.archived_pending || s.active_switch || service.archiveInputClosed(s.thread_id)) conflict(s, input, 'typing_stale', 'session is not writable');
     try { service.assertSuccessionInput(s); }
     catch (error) {
       if (error.status !== 409 && error.status !== 403) throw error;

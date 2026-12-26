@@ -3514,7 +3514,16 @@ class MachineService {
     if (session.active_switch && Date.now() - new Date(session.relaunched_at).getTime() >= 30_000) { await this.failedResume(session); return false; }
     if (this.archiveFenced(session.thread_id)) return false;
     const prompt = adapters[session.cli]?.answerPrompts(session, pane);
+    // Someone typing in the terminal owns it. Startup keys and the first message wait.
+    if ((prompt || session.pending_initial) && (this.typing?.isActive(session) || this.typing?.hasPendingAcquire?.(session))) return false;
     if (prompt) {
+      // A slow screen can still show the old choice. Moving again too soon would
+      // leave a queued move to change the choice after it has been read.
+      if (prompt.step === 'trust-select') {
+        this.trustMoves ||= new WeakMap();
+        if (Date.now() - (this.trustMoves.get(session) ?? -Infinity) < (this.trustMoveRetryMs ?? 3000)) return false;
+        this.trustMoves.set(session, Date.now());
+      }
       for (const key of prompt.keys) this.tmux(['send-keys', '-t', session.name, key]);
       if (prompt.step === 'trust') { session.trust_answered = true; await this.persistSessions(); }
       return false;
@@ -4462,6 +4471,12 @@ class MachineService {
     await atomicWrite(file, json([...byAttempt.values()]));
   }
   async transferLegacyForTypingLocked(session) {
+    // Once someone types, the box is theirs. An unconfirmed first message is pasted
+    // again when the box is empty, never finished by pressing Enter on what is there.
+    if (['starting', 'stuck'].includes(session.status)) {
+      this.pendingPastes?.delete(session.name);
+      this.pendingPasteMeta?.delete(session.name);
+    }
     const records = session.legacy_submit_attempts || [];
     const boundaries = Object.entries(session.protected_submits || {});
     if (session.protected_submit && !boundaries.some(([id]) => id === session.protected_submit.id)) {
@@ -4846,7 +4861,7 @@ class MachineService {
     };
     const assertWritable = () => {
       assertAdmitted();
-      if (!allowStarting) this.typing.assertUnattended(session);
+      this.typing.assertUnattended(session);
     };
     const assertAttempt = () => {
       if (!allowStarting) {
@@ -5213,8 +5228,9 @@ class MachineService {
         if (this.legacySubmitClaims.has(name)) throw Object.assign(new Error('submission is being verified'), { status: 503 });
         physical = allowStarting ? { target: name, server: null } : this.legacySubmitPane(session);
         takeoverStamp = stamp();
-        needsEmptyComposer = !allowStarting && this.typing.hasTakenOver(session);
-        if (needsEmptyComposer) this.assertLegacyComposer(session, adapter, physical.target);
+        needsEmptyComposer = this.typing.hasTakenOver(session);
+        // The first message is checked right before its paste, once startup overlays are gone.
+        if (needsEmptyComposer && !allowStarting) this.assertLegacyComposer(session, adapter, physical.target);
         if (adapter?.submitBaseline && adapter?.submitCheck) baseline = adapter.submitBaseline(session, this.pane(name, false, 0, physical.target), { midTurn });
         // Only the exact stored draft can resume by Enter. The anonymous
         // compatibility retry is limited to the same live pre-takeover pane.
@@ -5308,6 +5324,7 @@ class MachineService {
             return settle(null, null, { intent, removeIntent });
           }
           if (accepted) return settle(await finishAccepted(baseline.transcriptSize ?? 0, proven));
+          if (allowStarting && stamp() !== takeoverStamp) throw Object.assign(new Error('someone typed during startup'), { status: 409 });
           if (intent && verdict === 'pending-enter') {
             intent.state = 'pending_enter';
             this.pendingPastes.set(name, text);
