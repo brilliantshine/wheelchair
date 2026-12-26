@@ -391,6 +391,7 @@ function publicSession(session) {
     if (key) value.native_turn = { key, stopping: session._native_stop?.key === key };
   }
   delete value._helper_recovery;
+  delete value._helper_recovery_draft;
   delete value._helper_stop_pending;
   delete value._stall;
   delete value._idle_check_at;

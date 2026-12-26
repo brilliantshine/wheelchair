@@ -2,6 +2,13 @@
 
 const { currentLiveLead } = require('./lead-recipient.js');
 const { randomUUID } = require('node:crypto');
+const { stripVTControlCharacters } = require('node:util');
+const activity = require('./native-activity.js');
+const recovery = require('./helper-recovery.js');
+
+const stopWaitMs = 5 * 60_000;
+const refusedRetryMs = 60_000;
+const quietNativeKinds = new Set(['turn', 'response']);
 
 // The log is deliberately limited to structured metadata; detail can contain message text.
 function logStep(hub, thread, session, reason, step, outcome) {
@@ -44,6 +51,77 @@ function clear(thread, session, cause) {
   if (!session._stall || (cause === 'ended' && session.role === 'lead')) return false;
   delete session._stall;
   return true;
+}
+
+function inactive(observation, now, wait) {
+  const at = observation?.activity_at;
+  return Number.isSafeInteger(at) && at > 0 && at <= now
+    && (!wait || at + stopWaitMs <= now)
+    && (observation.native_activity === undefined || quietNativeKinds.has(observation.native_activity?.kind));
+}
+
+function mayStop(hub, thread, session, stall, now, wait) {
+  const since = Date.parse(stall?.since);
+  return Boolean(stall && session._stall === stall && session.live && recovery.helper(session)
+    && !recovery.terminal(session) && !session.planning && session.status !== 'waiting'
+    && Number.isFinite(since) && since <= now && (!wait || since + stopWaitMs <= now)
+    && stall.step < 2 && !session._helper_stop_pending
+    && !(Date.parse(stall.refused_at) + refusedRetryMs > now)
+    && !session.switching && !session.compacting && !thread.archived && !thread._archive_input_hold
+    && !require('./handoff.js').frozen(hub, thread)
+    && !require('./typing-transfers.js').active(hub, thread.id, session.name)
+    && !waiting(thread, session) && !waitingOnUser(thread, session, 0, now)
+    && !session.permission_open && !(thread.cards || []).some(card => card.session === session.name
+      && card.reason === 'permission_prompt' && !card.answered && !card.retracted_at)
+    && !(session.turn_ended === false && session.steps?.some(step => step && !step.ended_at)));
+}
+
+// Call under the thread lock and save the outcome with the authoritative thread.
+async function stopStalled(hub, thread, session, { wait = true } = {}) {
+  const stall = session._stall;
+  const clock = () => hub.now?.() ?? Date.now();
+  const now = clock();
+  if (!mayStop(hub, thread, session, stall, now, wait)
+      || !inactive(activity.evidence(hub, thread, session, now), now, wait)) return null;
+
+  const { stopManagedSession } = require('./sessions.js');
+  const route = `/v1/sessions/${encodeURIComponent(session.name)}`;
+  let remote, pane;
+  try {
+    const roster = await hub.call(thread.machine, '/v1/sessions', 'GET');
+    remote = recovery.exactObservation(thread, session, roster);
+    if (remote?.running !== true || !inactive(remote, clock(), wait)) return null;
+    if (session.transport !== 'native') {
+      pane = await hub.call(thread.machine, route + '/pane', 'GET');
+      const typing = pane?.typing;
+      // The machine returns idle metadata for an unowned pane when no view is supplied.
+      if (typing?.state !== 'idle' || typing.session_instance !== session.session_instance
+          || typing.pane_generation !== session.pane_generation) return null;
+    }
+  } catch {
+    return null;
+  }
+  const checkedAt = clock();
+  if (!mayStop(hub, thread, session, stall, checkedAt, wait) || !inactive(remote, checkedAt, wait)) return null;
+  if (pane && stall.reason === 'draft') {
+    if (typeof pane.pane !== 'string') return null;
+    const draft = stripVTControlCharacters(pane.pane).split(/\r?\n/).slice(-60).join('\n');
+    session._helper_recovery_draft = { id: stall.id, type: 'draft', text: draft };
+  }
+  let outcome;
+  try {
+    const result = await stopManagedSession(hub, thread, session);
+    outcome = result?.pending ? 'pending' : 'stopped';
+    stall.step = 2;
+  } catch (error) {
+    // A DELETE refusal leaves the original launch in place.
+    if (!error.status || error.status >= 500) throw error;
+    delete session._helper_recovery_draft;
+    stall.refused_at = new Date(clock()).toISOString();
+    outcome = 'refused';
+  }
+  logStep(hub, thread, session, stall.reason, 2, outcome);
+  return outcome;
 }
 
 // T3 supplies the Restart lead card here; this pass never restarts a lead.
@@ -130,13 +208,22 @@ async function checkQuiet(hub) {
         changed = await require('./helper-recovery.js').reconcile(hub, thread);
       }
       for (const s of thread.sessions) {
-        if (s.switching || isCompacting(s)) continue;
         if (s._stall && !s.live && s.role !== 'lead') { clear(thread, s, 'ended'); changed = true; }
         if (s._stall && s.live) {
           const evidence = require('./native-activity.js').evidence(hub, thread, s, hub.now?.() ?? Date.now());
           if (s._stall.reason === 'progress' && evidence?.progress_at > Date.parse(s._stall.since)) { clear(thread, s, 'progress'); changed = true; }
-          else if (s.role !== 'lead' && !evidence?.activity_at && Date.parse(s._stall.told_at) + 1800000 <= (hub.now?.() ?? Date.now())) { await tell(hub, thread, s); changed = true; }
+          else if (s.role !== 'lead') {
+            const outcome = await stopStalled(hub, thread, s);
+            if (outcome) changed = true;
+            if (s.live && s._stall.step < 2 && !evidence?.activity_at
+                && Date.parse(s._stall.told_at) + 1800000 <= (hub.now?.() ?? Date.now())) {
+              await tell(hub, thread, s);
+              changed = true;
+            }
+          }
         }
+        if (!s.live && s._stall?.step === 2) { clear(thread, s, 'ended'); changed = true; }
+        if (s.switching || isCompacting(s)) continue;
         if (s.role === 'lead' && s._stall) await module.exports.leadStall(hub, thread, s);
         const stage = s.quiet_stage || 0;
         const originalStarter = thread.sessions.find(x => x.name === s.started_by);
@@ -159,4 +246,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, leadStall };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, leadStall, stopStalled };
