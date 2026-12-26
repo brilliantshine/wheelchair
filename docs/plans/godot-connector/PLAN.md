@@ -442,7 +442,7 @@ Filled by Stage 3. One row per worker brief.
 | T8 | Live Windows check: the script, the Godot fixture, `clean-quit` and `open-reuse` (C2) | `machine/test/windows-live-godot.js`, `windows-live.sh`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-19 | `windows-live-scenarios.test.js`; both scenarios on real Windows | done |
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-15 | `win-launch`, viewer `protocol-rules` | done |
 | T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-20 | the three suites | done |
-| T11 | Live Windows check: `dirty-quit`, `game-running`, `two-copies`, `worker-merge`, `guard` (C1, C4, C5) | `machine/test/windows-live-godot.js`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-22 | the five scenarios on real Windows | in_progress |
+| T11 | Live Windows check: `dirty-quit`, `game-running`, `two-copies`, `worker-merge`, `guard` (C1, C4, C5) | `machine/test/windows-live-godot.js`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-22 | the five scenarios on real Windows | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -525,3 +525,8 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — T11 starts at effort xhigh: it continues T8, which two workers could not finish below that.
 - 2026-12-25 — Found live, left as it is: when a session was given an existing checkout (one Wheelchair did not create), a Windows copy kept by one archive is not retried by the next. Unity behaves the same today and must not change; checkouts Wheelchair creates are retried. T11's `game-running` uses a created checkout.
 - 2026-12-25 — T11: worker-21 stopped at 0e3e73060 with a message stuck unsent in its input box. Replaced by worker-22 (`build-T11-2`) on the same branch, with both pending answers in its brief: `game-running` uses a created checkout and the script owns its cleanup; `guard` keeps a client connected until both copies are removed.
+- 2026-12-25 — Choice: T11, `guard`: the two test projects get different names, so each harmless settings read proves which project it reached.
+- 2026-12-25 — Choice: T11, cleanup: if a process scan fails or the shared server is still up, nothing is deleted and the paths are printed; otherwise only this run's own folders go.
+- 2026-12-25 — Choice: T11, `dirty-quit`: the fixture driver hides the still-visible save prompt after saving, standing in for the user dismissing it.
+- 2026-12-25 — C1, C4, C5 confirmed live. C2 confirmed live as the row's second outcome: while the shared Godot AI server runs, Windows refuses to delete the copy whose editor started it, so that copy is logged and left behind; the other copy is deleted.
+- 2026-12-25 — T11 accepted (band: self): I read the whole diff and ran all seven scenarios together on real Windows with Godot 4.8 and the 4.6.3 server; all pass, no process, port or folder left.
