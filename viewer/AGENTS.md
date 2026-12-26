@@ -53,6 +53,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/follow-up-children.js` | Durable child reservation, approved board placement, and publication checks for scoped follow-ups. |
 | `app/typing.js`, `app/typing-transfers.js` | Bounded manual typing admission, exact Archive fencing, and transferred-attempt custody; the machine owns pane arbitration and receipt identity. |
 | `app/native-control.js` | Native lead status, command and helper tool reviews, turn keys, saved interruptions and retries. `test/app-native-pilot.test.js` covers mixed and fully native child delivery and local takeover. `test/app-native-history.test.js` covers the isolated stream-JSON lead. `test/app-native-special.test.js` covers native assistant, project lead, consultation, researcher and follow delivery. |
+| `app/turn-input.js` | Native open-turn input admission, helper report classification, and report notices to the running turn. |
 | `app/lead-input.js` | Lead input enrollment, queue receipts, original-session reconciliation, and delivery holds used by Archive and Handoff. |
 | `app/lead-recovery.js` | Protected GPT lead downgrade detection, durable switch replay, submission boundary reconciliation, and the recovery hold; a failed recovery is reported to `quiet.js`. |
 | `app/signin-requests.js` | Waiting-lead sign-in request persistence, local/selection reconciliation, card text refresh and terminal cleanup. |

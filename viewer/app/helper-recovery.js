@@ -183,7 +183,8 @@ function definitiveRefusal(target, receipt) {
 }
 
 function refusedReceipt(thread, target, entry, receipt) {
-  return entry.source === NOTICE && definitiveRefusal(target, receipt)
+  return entry.source === NOTICE && !require('./lead-input.js').isNativeMidTurn(target, entry)
+    && definitiveRefusal(target, receipt)
     && exactReceipt(dispatchCoordinates(thread, target, entry), receipt) && refused(thread, target, entry);
 }
 

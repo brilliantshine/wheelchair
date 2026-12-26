@@ -63,6 +63,10 @@ async function createIsolatedHarness({
     statusBySession: new Map(),
     legacySubmitStates: new Map(),
     terminalWrites: [],
+    submitAttempts: [],
+    reportNotices: [],
+    onNoticeHook: null,
+    onReceiptHook: null,
     legacySubmits: [],
     legacyReply: null,
     archiveCalls: 0,
@@ -125,6 +129,7 @@ async function createIsolatedHarness({
           running: st.running !== false,
           status: st.running === false ? 'stopped' : 'ready',
           pane_generation: st.pane_generation,
+          ...(st.managed ? { managed: true, thread_id: st.thread_id, session_instance: st.session_instance } : {}),
         })));
       }
 
@@ -183,7 +188,13 @@ async function createIsolatedHarness({
           }
           return send(200, { ...st, enrolled: true, enrollment_id: body.enrollment_id });
         }
+        if (parts[3] === 'report-notice' && req.method === 'POST') {
+          machineState.reportNotices.push({ name, body });
+          if (machineState.onNoticeHook) await machineState.onNoticeHook({ name, body });
+          return send(body.turn_id === st.turn_id ? 200 : 409, { noted: body.turn_id === st.turn_id });
+        }
         if (parts[3] === 'submit' && req.method === 'POST') {
+          machineState.submitAttempts.push({ name, body });
           if (machineState.onSubmitHook) {
             const custom = await machineState.onSubmitHook({ name, body, st, receipts, send, res });
             if (custom === true) return;
@@ -233,6 +244,10 @@ async function createIsolatedHarness({
         }
         if (parts[3] === 'receipts' && parts[4] && parts.length === 5 && req.method === 'GET') {
           const id = decodeURIComponent(parts[4]);
+          if (machineState.onReceiptHook) {
+            const custom = await machineState.onReceiptHook({ name, id, st, receipts, send, res });
+            if (custom === true) return;
+          }
           const rec = receipts.get(id);
           if (!rec) return send(200, { disposition: 'absent' });
           return send(200, rec);
@@ -3938,6 +3953,780 @@ test('a native lead steers direct messages in order while explicit next-turn inp
   assert.deepEqual(h.machineState.terminalWrites.map(w => [w.text.split('\n')[0], w.intent]),
     [['begin', 'ordinary'], ['change', 'send_now'], ['clarify', 'send_now']]);
   assert.equal(new Set(h.machineState.terminalWrites.map(w => w.id)).size, 3);
+});
+
+const reportSessions = require('../app/sessions.js');
+const reportQuiet = require('../app/quiet.js');
+const helperRecovery = require('../app/helper-recovery.js');
+const { acceptCard } = require('../app/cards.js');
+const turnInput = require('../app/turn-input.js');
+
+async function editReports(h, edit) {
+  return h.hub.withThread(h.threadId, async () => {
+    const thread = await h.hub.thread(h.threadId);
+    const result = await edit(thread);
+    await h.hub.save(thread);
+    return result;
+  });
+}
+
+async function reportAgent(h, name) {
+  return (await h.hub.thread(h.threadId)).sessions.find(s => s.name === name);
+}
+
+async function addReportAgent(h, name, {
+  role = 'worker', parent = h.leadName, capabilities = null, active = false, planning = false,
+} = {}) {
+  const turnId = active ? `role-${name}` : null;
+  await editReports(h, thread => {
+    const target = thread.sessions.find(s => s.name === name) || {
+      name, role, started_by: parent, cli: 'claude', provider: 'claude', account: 'default-claude',
+      session_instance: `inst-${name}-1`, pane_generation: 1, live: true, ready: true, status: 'ready', queue: [],
+      created_at: new Date().toISOString(),
+    };
+    if (!thread.sessions.includes(target)) thread.sessions.push(target);
+    thread.queues[name] = target.queue;
+    target.turn_ended = !active;
+    if (active) {
+      target.turn_started_at = new Date(Date.now() - 100).toISOString();
+      reportSessions.beginTurn(target, target.turn_started_at);
+      if (reportQuiet.watched(target)) target.owes_reply = true;
+    }
+    if (planning) Object.assign(target, { purpose: 'planning', planning: { launch: 'launched' } });
+    const scope = { account: target.account, pane_generation: target.pane_generation, session_instance: target.session_instance };
+    if (capabilities) target.cli_session_id = `claude-${name}`;
+    if (capabilities) leadInput.adoptNativeLaunch(target, {
+      ...scope, transport: 'native', native_runtime: { version: 1, capabilities },
+      ...(turnId ? { native_initial: { turn_id: turnId, submit_id: `role-submit-${name}` } } : {}),
+    });
+    h.machineState.statusBySession.set(name, {
+      ...scope, protocol: 1, turn_id: turnId, idle_boundary: turnId ? null : 'idle-0',
+      managed: true, thread_id: thread.id,
+    });
+    if (capabilities) h.machineState.enrolledBySession.set(name, target.session_instance);
+  });
+  return reportAgent(h, name);
+}
+
+async function reportFixture(t, capabilities = ['steer', 'report_steer', 'report_notice']) {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60_000 });
+  t.after(() => h.close());
+  const starter = 'wc-t1-sub-lead';
+  const worker = 'wc-t1-worker';
+  await addReportAgent(h, starter, { role: 'sub-lead', capabilities, active: true });
+  await addReportAgent(h, worker, { parent: starter });
+  return { h, starter, worker };
+}
+
+function reportCard(h, name, id, extras = {}) {
+  return acceptCard(h.hub, {
+    kind: 'result', task: 'T1', outcome: 'done', summary: id, delivery_id: id,
+    session: name, thread_id: h.threadId, ...extras,
+  });
+}
+
+function reportEnd(h, target, id, extras = {}) {
+  const hold = target.active_completion_hold;
+  return {
+    thread_id: h.threadId, session: target.name, account: target.account, session_instance: target.session_instance,
+    pane_generation: target.pane_generation, delivery_id: id, type: 'turn-ended',
+    ...(hold ? { native_outcome: 'completed', receipt_turn_id: hold.turn_id } : {}), ...extras,
+  };
+}
+
+async function endReportTurn(h, name, id, extras) {
+  const target = await reportAgent(h, name);
+  const status = h.machineState.statusBySession.get(name);
+  if (status) Object.assign(status, { turn_id: null, idle_boundary: `idle-${id}` });
+  return h.hub.event(reportEnd(h, target, id, extras));
+}
+
+const reportAttempts = (h, name) => h.machineState.submitAttempts.filter(item => item.name === name).map(item => item.body);
+const reportWrites = (h, name) => h.machineState.terminalWrites.filter(item => item.name === name);
+const reportTurnState = session => Object.fromEntries([
+  'active_completion_hold', 'active_turns', '_last_turn_source', 'owes_reply', 'awaiting_answer', 'quiet_check_at',
+  'turn_started_at', 'turn_ended', 'turn_ended_at', 'turns', 'follow_check_at', 'turn_visibility',
+].map(key => [key, session[key]]));
+
+test('helper reports join the native sub-lead role turn with the lead busy and preserve its turn state', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  await addReportAgent(h, h.leadName, { capabilities: ['steer', 'report_steer'], active: true });
+  // A question to another agent sets awaiting_answer through the real card path.
+  await acceptCard(h.hub, { thread_id: h.threadId, session: starter, kind: 'message', to: worker, asks: true, text: 'Can you check?' });
+  const before = await reportAgent(h, starter);
+  assert.equal(before.active_completion_hold.initial_role, true);
+  assert.equal(before.awaiting_answer, true);
+  assert.equal(before.owes_reply, false);
+  await reportCard(h, worker, 'initial-report');
+  const after = await waitFor(async () => {
+    const current = await reportAgent(h, starter);
+    return current.reconciled_submit_ids?.length && current;
+  }, { label: 'accepted role-turn report' });
+  assert.deepEqual(reportTurnState(after), reportTurnState(before));
+  assert.equal(after.queue.length, 0);
+  const [body] = reportAttempts(h, starter);
+  assert.equal(body.kind, 'result');
+  assert.equal(body.intent, 'send_now');
+  assert.equal(body.report, true);
+  assert.equal(body.turn_id, before.active_completion_hold.turn_id);
+  const sent = (await h.hub.thread(h.threadId)).sent.find(item => item.to === starter);
+  assert.equal(sent.submit_id, body.id);
+  assert.ok(sent.queue_id);
+});
+
+test('helper reports dispatch one at a time and the next wakes when the first settles', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  const second = 'wc-t1-worker-2';
+  await addReportAgent(h, second, { parent: starter });
+  // Queue both cards before dispatch so an arrival wake cannot send the second one.
+  await editReports(h, thread => { thread.sessions.find(s => s.name === starter).prompt_hold = { reason: 'prompt' }; });
+  await reportCard(h, worker, 'first-report');
+  await reportCard(h, second, 'second-report');
+  await reportSessions.wakeOrdinary(h.hub, h.threadId, starter);
+  await editReports(h, thread => { delete thread.sessions.find(s => s.name === starter).prompt_hold; });
+  const held = holdLeadSubmits(h, starter);
+  const retry = h.hub.retryQueues();
+  try {
+    await waitFor(() => held.ids.length === 1, { label: 'first report in flight' });
+    await h.hub.retryQueues();
+    assert.equal(held.ids.length, 1);
+    assert.deepEqual((await reportAgent(h, starter)).queue.map(item => item._helper_card_id), ['first-report', 'second-report']);
+  } finally { held.release(); }
+  await retry;
+  await waitFor(async () => (await reportAgent(h, starter)).queue.length === 0, { label: 'second report without timer' });
+  assert.deepEqual(reportAttempts(h, starter).map(body => [body.text.split(' ').at(-1), body.report]), [
+    ['first-report', true], ['second-report', true],
+  ]);
+  assert.notEqual(held.ids[0], held.ids[1]);
+});
+
+test('helper reports classify real app notices and results while excluding helper questions and agent reminders', async t => {
+  const { h, starter, worker } = await reportFixture(t, []);
+  const failed = await reportAgent(h, worker);
+  const planning = 'wc-t1-planning';
+  const recovery = 'wc-t1-recovery';
+  const exit = 'wc-t1-exit';
+  const ended = 'wc-t1-ended';
+  await addReportAgent(h, planning, { role: 'sub-lead', parent: starter, planning: true });
+  await addReportAgent(h, recovery, { parent: starter });
+  await addReportAgent(h, exit, { parent: starter });
+  await addReportAgent(h, ended, { role: 'lead', parent: starter });
+  await h.hub.event(reportEnd(h, failed, 'fail-helper', { type: 'turn-failed', native_auth_failed: true, error: 'authentication fixture' }));
+  await editReports(h, async thread => {
+    const worker = thread.sessions.find(s => s.name === failed.name);
+    await reportQuiet.tellBusyQueue(h.hub, thread, worker);
+    await reportSessions.notifyEnded(h.hub, thread, thread.sessions.find(s => s.name === ended));
+    for (const name of [recovery, exit]) {
+      const target = thread.sessions.find(s => s.name === name);
+      const state = h.machineState.statusBySession.get(name);
+      if (name === recovery) await h.hub.enqueue(thread, name, 'recover this', 'session', false, { save: false, deliver: false });
+      target.live = false;
+      target.status = 'ended';
+      state.running = false;
+      helperRecovery.capture(thread, target, helperRecovery.rosterProof(target, state));
+      await reportSessions.notifyEnded(h.hub, thread, target);
+    }
+    await helperRecovery.reconcile(h.hub, thread);
+  });
+  await acceptCard(h.hub, { thread_id: h.threadId, session: worker, kind: 'message', to: starter, asks: true, text: 'A helper question' });
+  await reportCard(h, planning, 'planning-report', { task: 'planning', report: 'Draft text' });
+
+  // Drive the quiet ladder with a due check while a screen hold keeps its reminder queued.
+  await editReports(h, thread => {
+    const w = thread.sessions.find(s => s.name === worker);
+    w.owes_reply = true;
+    w.prompt_hold = { reason: 'prompt' };
+    w.quiet_check_at = new Date(Date.now() - 100).toISOString();
+  });
+  await reportQuiet.checkQuiet(h.hub);
+  const withAgentReminder = await h.hub.thread(h.threadId);
+  const reminder = withAgentReminder.sessions.find(s => s.name === worker).queue.find(entry => entry.quiet === 'agent');
+  assert.ok(reminder);
+  assert.equal(turnInput.isHelperReport(reminder, withAgentReminder), false);
+
+  await reportCard(h, worker, 'worker-report');
+  const thread = await h.hub.thread(h.threadId);
+  const queue = thread.sessions.find(s => s.name === starter).queue;
+  const expected = [
+    ['failed', e => e.text.includes('turn failed:'), 'app', worker],
+    ['stalled', e => e.text.includes('is stuck:'), 'app', worker],
+    ['busy queue', e => e.text.includes('has been working for 30 minutes'), 'app', worker],
+    ['ended', e => e.text.includes(`session ${ended} ended`), 'app', ended],
+    ['exit', e => e.source === helperRecovery.EXIT_NOTICE, helperRecovery.EXIT_NOTICE],
+    ['recovery', e => e.source === 'helper_recovery_notice', 'helper_recovery_notice', recovery],
+    ['planning', e => e.planning?.result === 'planning-report', 'result'],
+    ['result card', e => e._helper_card_id === 'worker-report', 'result'],
+  ];
+  for (const [label, matches, source, about] of expected) {
+    const entry = queue.find(matches);
+    assert.ok(entry, label);
+    assert.equal(entry.source, source, label);
+    assert.equal(entry.about, about, label);
+    assert.equal(turnInput.isHelperReport(entry, thread), true, label);
+  }
+  const question = queue.find(entry => entry.text.includes('A helper question'));
+  assert.ok(question);
+  assert.equal(turnInput.isHelperReport(question, thread), false);
+  const publicStarter = reportSessions.publicSession(thread.sessions.find(s => s.name === starter));
+  assert.ok(publicStarter.queue.some(entry => entry.text.includes('has been working for 30 minutes')));
+  assert.ok(publicStarter.queue.every(entry => !Object.hasOwn(entry, 'about')));
+});
+
+async function startReportLead(h, { hidden = false, project = false, capabilities = ['steer', 'report_steer', 'report_notice'] } = {}) {
+  if (project) {
+    await require('../app/settings.js').update(h.hub, settings => { settings.project_leads = 'on'; });
+    await editReports(h, thread => { thread.project_lead = true; });
+  }
+  await addReportAgent(h, h.leadName, { capabilities });
+  if (hidden) {
+    await editReports(h, thread => h.hub.enqueue(thread, h.leadName, '[wc:from app] Background work', 'app'));
+  } else {
+    assert.equal((await postMessage(h.hub, h.threadId, 'Question for the lead', { client_id: 'original-lead-question' })).status, 202);
+  }
+  return waitFor(async () => {
+    const target = await reportAgent(h, h.leadName);
+    return target.active_completion_hold && target;
+  }, { label: 'open lead turn' });
+}
+
+function leadReplyTranscript(h, write, reply, steer = null) {
+  const timestamp = new Date().toISOString();
+  const sessionId = `claude-${h.leadName}`;
+  const rows = [
+    { type: 'user', uuid: 'lead-input', timestamp, sessionId, entrypoint: 'sdk-cli', turnOrigin: 'sdk',
+      rowSource: 'local', promptSource: 'sdk', message: { role: 'user', content: write.text } },
+  ];
+  if (steer) rows.push({
+    type: 'attachment', uuid: 'lead-steer', timestamp, sessionId, entrypoint: 'sdk-cli',
+    attachment: { type: 'queued_command', commandMode: 'prompt', hostsOwnTurn: true, delivery_id: steer.id, prompt: steer.text },
+  });
+  rows.push({ type: 'assistant', uuid: 'lead-answer', timestamp, sessionId,
+    message: { role: 'assistant', content: [{ type: 'text', text: reply }] } });
+  h.machineState.transcriptBySession.set(h.leadName, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+}
+
+for (const hidden of [false, true]) {
+  test(`helper reports nudge the lead's ${hidden ? 'hidden' : 'visible'} turn without reserving a result or delaying delivery`, async t => {
+    const h = await createIsolatedHarness({ queueRetryInterval: 60_000 });
+    t.after(() => h.close());
+    const worker = 'wc-t1-worker';
+    await startReportLead(h, { hidden });
+    if (hidden) {
+      await postMessage(h.hub, h.threadId, 'Question in the hidden turn', { client_id: 'hidden-lead-question' });
+      await waitFor(async () => {
+        const lead = await reportAgent(h, h.leadName);
+        return lead.reconciled_submit_ids?.length === 2;
+      }, { label: 'direct user input accepted during hidden turn' });
+    }
+    const before = await reportAgent(h, h.leadName);
+    await addReportAgent(h, worker);
+    const beforeThread = await h.hub.thread(h.threadId);
+    assert.equal(before.turn_visibility, hidden ? 'private' : 'public');
+    assert.ok(beforeThread.follow_through.some(record => record.delivered_at && !record.shared));
+    const [initial, steer] = reportWrites(h, h.leadName);
+    const originalCount = hidden ? 2 : 1;
+    const noticeGate = Promise.withResolvers();
+    h.machineState.onNoticeHook = () => noticeGate.promise;
+    try {
+      await reportCard(h, worker, 'lead-report');
+      await waitFor(() => h.machineState.reportNotices.length === 1, { label: 'lead report notice' });
+      const after = await reportAgent(h, h.leadName);
+      const [entry] = after.queue;
+      assert.equal(entry.id, undefined);
+      assert.equal(entry.submit_id, undefined);
+      assert.equal(entry._lead_input, undefined);
+      assert.deepEqual(h.machineState.reportNotices[0], { name: h.leadName, body: {
+        account: after.account, session_instance: after.session_instance, pane_generation: after.pane_generation,
+        turn_id: before.active_completion_hold.turn_id, key: 'card:lead-report',
+      } });
+      assert.deepEqual(reportTurnState(after), reportTurnState(before));
+      assert.deepEqual((await h.hub.thread(h.threadId)).follow_through, beforeThread.follow_through);
+      assert.equal(reportAttempts(h, h.leadName).length, originalCount);
+
+      leadReplyTranscript(h, initial, 'Lead answered the original input.', steer);
+      const chat = await h.hub.chat(h.threadId);
+      assert.ok(chat.items.some(item => item.type === 'assistant' && item.text === 'Lead answered the original input.'));
+      await endReportTurn(h, h.leadName, 'lead-end');
+      const sent = await waitFor(async () => {
+        const thread = await h.hub.thread(h.threadId);
+        return thread.sent.find(item => item.source === 'result');
+      }, { label: 'ordinary report during the slow nudge' });
+      assert.ok(sent.queue_id);
+      assert.equal(reportWrites(h, h.leadName).length, originalCount + 1);
+      const [body] = reportAttempts(h, h.leadName).slice(originalCount);
+      assert.equal(body.intent, 'ordinary');
+      assert.equal(body.report, undefined);
+      assert.equal(reportWrites(h, h.leadName).at(-1).text, entry.text);
+    } finally { noticeGate.resolve(); }
+  });
+}
+
+async function createQuietNotice(h, helper, starter) {
+  h.hub.quietGraceMs = 0;
+  await editReports(h, thread => {
+    const child = thread.sessions.find(s => s.name === helper);
+    child.owes_reply = true;
+    reportQuiet.arm(h.hub, child);
+  });
+  await reportQuiet.checkQuiet(h.hub);
+  const reminded = await reportAgent(h, helper);
+  assert.equal(reminded.quiet_stage, 1);
+  assert.equal(reminded.turn_ended, false);
+  await endReportTurn(h, helper, 'quiet-reminder-ended');
+  await reportQuiet.checkQuiet(h.hub);
+  return (await reportAgent(h, starter)).queue.find(entry => entry.quiet === 'starter');
+}
+
+test('helper reports skip a quiet-starter notice and nudge for the result behind it', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60_000 });
+  t.after(() => h.close());
+  await startReportLead(h);
+  await addReportAgent(h, 'wc-t1-quiet');
+  await addReportAgent(h, 'wc-t1-done');
+  const quiet = await createQuietNotice(h, 'wc-t1-quiet', h.leadName);
+  assert.equal(quiet.about, 'wc-t1-quiet');
+  await h.hub.retryQueues();
+  assert.equal(h.machineState.reportNotices.length, 0);
+  await reportCard(h, 'wc-t1-done', 'behind-quiet');
+  await waitFor(() => h.machineState.reportNotices.length > 0, { label: 'first non-quiet report notice' });
+  assert.ok(h.machineState.reportNotices.every(item => item.body.key === 'card:behind-quiet'));
+  assert.deepEqual((await reportAgent(h, h.leadName)).queue.map(entry => entry.source), ['app', 'result']);
+});
+
+test('helper reports wait silently during a project lead follow-update turn', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60_000 });
+  t.after(() => h.close());
+  await require('../app/settings.js').update(h.hub, settings => { settings.project_leads = 'on'; });
+  await addReportAgent(h, h.leadName, { capabilities: ['steer', 'report_notice'] });
+  await editReports(h, async thread => {
+    thread.project_lead = true;
+    const lead = thread.sessions[0];
+    const scope = { id: 'follow-submit', session_instance: lead.session_instance, pane_generation: lead.pane_generation, account: lead.account };
+    await h.hub.enqueue(thread, lead.name, '[wc:follow-update follow-submit] News', 'follow_update', false, {
+      save: false, deliver: false, onEnqueued: entry => {
+        entry.submit_id = scope.id;
+        entry._lead_input = { ...scope, protocol: 'enrolled', state: 'reserved' };
+      },
+    });
+    const entry = lead.queue[0];
+    await require('../app/project-follow-delivery.js').applyEnrolledResponse(h.hub, thread, lead, entry, { res: {
+      ...scope, disposition: 'accepted', turn_id: 'follow-turn', follow_update: { state: 'consumed', turn_ended: false },
+    } });
+    h.machineState.statusBySession.get(lead.name).turn_id = 'follow-turn';
+  });
+  const lead = await reportAgent(h, h.leadName);
+  assert.equal(lead._follow_update_turn.state, 'active');
+  await addReportAgent(h, 'wc-t1-researcher', { role: 'researcher', capabilities: [], active: true });
+  await endReportTurn(h, 'wc-t1-researcher', 'follow-research', { 'last-assistant-message': 'Research during follow.' });
+  await h.hub.retryQueues();
+  assert.equal(h.machineState.reportNotices.length, 0);
+  assert.equal(reportAttempts(h, h.leadName).length, 0);
+  const saved = await h.hub.thread(h.threadId);
+  const held = saved.sessions[0];
+  assert.equal(held.queue[0].source, 'result');
+  assert.equal(turnInput.select(h.hub, saved, held, { canDeliver: reportSessions.canDeliver }), null);
+});
+
+test('helper reports preserve the project lead’s visible reply to an ordinary researcher result', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60_000 });
+  t.after(() => h.close());
+  await startReportLead(h, { project: true });
+  await addReportAgent(h, 'wc-t1-researcher', { role: 'researcher', capabilities: [], active: true });
+  await endReportTurn(h, 'wc-t1-researcher', 'research-finished', { 'last-assistant-message': 'Research finished.' });
+  await waitFor(() => h.machineState.reportNotices.length === 1, { label: 'project lead notice' });
+  assert.equal(reportAttempts(h, h.leadName).length, 1);
+  await endReportTurn(h, h.leadName, 'project-lead-end');
+  await waitFor(async () => (await reportAgent(h, h.leadName)).reconciled_submit_ids?.length === 2, { label: 'research delivery' });
+  const result = reportAttempts(h, h.leadName)[1];
+  assert.equal(result.intent, 'ordinary');
+  assert.match(result.text, /Research finished\./);
+  assert.doesNotMatch(result.text, /report notice/);
+  leadReplyTranscript(h, result, 'Research summary for the user.');
+  const chat = await h.hub.chat(h.threadId);
+  assert.ok(chat.items.some(item => item.type === 'assistant' && item.text === 'Research summary for the user.'));
+  assert.equal(chat.items.some(item => item.type === 'human' && item.text.includes('Research finished.')), false);
+});
+
+for (const arrivesAfterEnd of [false, true]) {
+  test(`helper reports preserve the original completion ${arrivesAfterEnd ? 'on receipt replay after its event' : 'when carried by the submit reply'}`, async t => {
+    const { h, starter, worker } = await reportFixture(t);
+    const original = await reportAgent(h, starter);
+    const completion = reportEnd(h, original, 'sublead-completion', { context_tokens: 2345 });
+    const gate = Promise.withResolvers();
+    h.machineState.onSubmitHook = async ({ name, body, st, receipts, send, res }) => {
+      if (name !== starter) return false;
+      if (arrivesAfterEnd) await gate.promise;
+      st.turn_id = null;
+      const receipt = { id: body.id, disposition: 'accepted', turn_id: body.turn_id,
+        ...(arrivesAfterEnd ? { turn_state: 'active' } : { turn_state: 'ended', completion }),
+      };
+      receipts.set(body.id, receipt);
+      if (arrivesAfterEnd) res.destroy();
+      else send(200, receipt);
+      return true;
+    };
+    let ended;
+    try {
+      await reportCard(h, worker, 'at-original-completion');
+      if (arrivesAfterEnd) {
+        await waitFor(() => reportAttempts(h, starter).length === 1, { label: 'held report submit' });
+        await h.hub.event(completion);
+        ended = await reportAgent(h, starter);
+        assert.equal(ended.turn_ended, true);
+        assert.equal(ended.active_completion_hold, undefined);
+        assert.equal(ended.context_tokens, 2345);
+        assert.ok(ended.quiet_check_at);
+      }
+    } finally { gate.resolve(); }
+    const settled = await waitFor(async () => {
+      if (arrivesAfterEnd) await h.hub.retryQueues();
+      const current = await reportAgent(h, starter);
+      return current.queue.length === 0 && current;
+    }, { label: 'report settled without another turn' });
+    assert.equal(settled.active_completion_hold, undefined);
+    assert.equal(settled.turn_ended, true);
+    assert.equal(settled.turn_started_at, original.turn_started_at);
+    assert.equal(settled.turns.length, 1);
+    assert.equal(settled.owes_reply, true);
+    assert.ok(settled.quiet_check_at);
+    assert.equal(settled.context_tokens, 2345);
+    if (ended) assert.deepEqual(reportTurnState(settled), reportTurnState(ended));
+    assert.equal((await h.hub.event(completion)).duplicate, true);
+    assert.deepEqual(reportTurnState(await reportAgent(h, starter)), reportTurnState(settled));
+  });
+}
+
+test('helper reports accepted in a different turn get ordinary delivery bookkeeping', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  const original = await reportAgent(h, starter);
+  h.machineState.onSubmitHook = ({ name, body, st, send }) => {
+    if (name !== starter) return false;
+    st.turn_id = 'new-report-turn';
+    send(200, { id: body.id, disposition: 'accepted', turn_id: st.turn_id, turn_state: 'active' });
+    return true;
+  };
+  await reportCard(h, worker, 'new-turn-result');
+  const current = await waitFor(async () => {
+    const target = await reportAgent(h, starter);
+    return target.queue.length === 0 && target;
+  }, { label: 'ordinary bookkeeping for different turn' });
+  assert.equal(reportAttempts(h, starter)[0].turn_id, original.active_completion_hold.turn_id);
+  assert.equal(current.active_completion_hold.turn_id, 'new-report-turn');
+  assert.notEqual(current.turn_started_at, original.turn_started_at);
+  assert.equal(current.turns.length, 2);
+});
+
+test('helper reports settle a lost accepted reply by receipt without another submit', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  h.machineState.dropNextSubmitReply = true;
+  await reportCard(h, worker, 'lost-report-reply');
+  await waitFor(() => reportWrites(h, starter).length === 1, { label: 'accepted before losing reply' });
+  await waitFor(async () => {
+    await h.hub.retryQueues();
+    return (await reportAgent(h, starter)).queue.length === 0;
+  }, { label: 'receipt-only settlement' });
+  assert.equal(reportAttempts(h, starter).length, 1);
+  assert.equal((await h.hub.thread(h.threadId)).sent.filter(entry => entry.to === starter).length, 1);
+});
+
+test('helper reports leave an uncertain journal row reserved even after its turn ends', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  const before = await reportAgent(h, starter);
+  h.machineState.onSubmitHook = ({ name, body, receipts, send }) => {
+    if (name !== starter) return false;
+    const receipt = { id: body.id, disposition: 'pending', recorded: true, current_turn_id: body.turn_id };
+    receipts.set(body.id, receipt);
+    send(200, receipt);
+    return true;
+  };
+  await reportCard(h, worker, 'uncertain-report');
+  await waitFor(async () => (await reportAgent(h, starter)).queue[0]?._lead_input?.state === 'pending',
+    { label: 'uncertain receipt' });
+  await endReportTurn(h, starter, 'ended-before-evidence');
+  await h.hub.retryQueues();
+  const [attempt] = reportAttempts(h, starter);
+  assert.equal(reportAttempts(h, starter).length, 1);
+  const waiting = await reportAgent(h, starter);
+  assert.equal(waiting.queue[0].submit_id, attempt.id);
+  assert.equal(waiting.delivery_error, undefined);
+  h.machineState.receiptsBySession.get(starter).set(attempt.id, {
+    id: attempt.id, disposition: 'accepted', turn_id: before.active_completion_hold.turn_id, turn_state: 'ended',
+  });
+  await h.hub.retryQueues();
+  assert.equal(reportAttempts(h, starter).length, 1);
+  assert.equal((await reportAgent(h, starter)).queue.length, 0);
+});
+
+function loseUnrecordedSubmit(h, name, { inReply = false } = {}) {
+  let lost;
+  const noRow = (st, id) => ({
+    id, disposition: 'pending', recorded: false, current_turn_id: st.turn_id,
+    account: st.account, session_instance: st.session_instance, pane_generation: st.pane_generation,
+  });
+  h.machineState.onSubmitHook = ({ name: recipient, body, st, send, res }) => {
+    if (recipient !== name || body.intent !== 'send_now' || lost) return false;
+    lost = body;
+    if (inReply) send(200, noRow(st, body.id));
+    else res.destroy();
+    return true;
+  };
+  h.machineState.onReceiptHook = ({ name: recipient, id, st, receipts, send }) => {
+    if (recipient !== name || id !== lost?.id || receipts.has(id)) return false;
+    send(200, noRow(st, id));
+    return true;
+  };
+  return () => lost;
+}
+
+function saveMachineTurnEnd(h, target, deliveryId) {
+  const status = h.machineState.statusBySession.get(target.name);
+  Object.assign(status, { turn_id: null, idle_boundary: `idle-${deliveryId}` });
+  const hold = target.active_completion_hold;
+  const receipts = h.machineState.receiptsBySession.get(target.name) || new Map();
+  receipts.set(hold.submit_id, {
+    id: hold.submit_id, disposition: 'accepted', turn_id: hold.turn_id, turn_state: 'ended',
+    completion: reportEnd(h, target, deliveryId),
+  });
+  h.machineState.receiptsBySession.set(target.name, receipts);
+}
+
+for (const stillOpen of [true, false]) {
+  test(`helper reports recover an unrecorded reservation after restart with the turn ${stillOpen ? 'open' : 'ended'}`, async t => {
+    const { h, starter, worker } = await reportFixture(t);
+    const lost = loseUnrecordedSubmit(h, starter);
+    await reportCard(h, worker, 'before-runner');
+    const attempt = await waitFor(lost, { label: 'saved submit omitted at the runner' });
+    assert.equal((await reportAgent(h, starter)).queue[0].submit_id, attempt.id);
+    await editReports(h, thread => h.hub.enqueue(thread, starter, '[wc:from app] later item', 'session', false, { save: false, deliver: false }));
+    if (!stillOpen) saveMachineTurnEnd(h, await reportAgent(h, starter), 'ended-with-hub-down');
+    await h.restartHub();
+    // Startup may look up evidence but sends nothing.
+    assert.equal(reportAttempts(h, starter).length, 1);
+    await h.hub.retryQueues();
+    const accepted = await waitFor(() => reportWrites(h, starter)[0], { label: 'recovered report write' });
+    const next = reportAttempts(h, starter)[1];
+    if (stillOpen) {
+      assert.deepEqual(next, attempt);
+    } else {
+      assert.notEqual(next.id, attempt.id);
+      assert.equal(next.intent, 'ordinary');
+      assert.equal(next.turn_id, undefined);
+      assert.equal(next.report, undefined);
+    }
+    assert.equal(accepted.text, attempt.text);
+    await waitFor(async () => (await reportAgent(h, starter)).queue.length === 1, { label: 'report settled before the next input' });
+    await endReportTurn(h, starter, 'accepted-report-turn-ended');
+    await waitFor(() => reportWrites(h, starter).length === 2, { label: 'later input flows' });
+    assert.equal(reportWrites(h, starter)[1].text, '[wc:from app] later item');
+    assert.equal(reportAttempts(h, starter).length, 3);
+  });
+}
+
+test('helper reports use the same missing-row rules as direct user input and respect project lead retirement', async t => {
+  for (const mode of ['open', 'ended', 'retired']) await t.test(mode, async t => {
+    const h = await createIsolatedHarness({ queueRetryInterval: 60_000 });
+    t.after(() => h.close());
+    const lead = await startReportLead(h, { project: mode === 'retired' });
+    const lost = loseUnrecordedSubmit(h, h.leadName, { inReply: true });
+    await postMessage(h.hub, h.threadId, 'Direct correction', { client_id: 'lost-correction' });
+    const attempt = await waitFor(lost, { label: 'reserved direct correction without a journal row' });
+    assert.equal(attempt.report, undefined);
+    await waitFor(async () => (await reportAgent(h, h.leadName)).queue[0]?._lead_input?.state === 'mid_turn_unrecorded',
+      { label: 'submit reply records live no-row evidence' });
+    if (mode !== 'open') saveMachineTurnEnd(h, lead, 'lead-ended-at-machine');
+    if (mode === 'retired') {
+      const settings = require('../app/settings.js');
+      const machine = await settings.canonicalMachine(h.hub, 'hub');
+      await settings.update(h.hub, value => {
+        value.project_lead_generations = [{ machine, path: h.repoDir, generation: 1, started_at: new Date().toISOString() }];
+      });
+    }
+    await h.restartHub();
+    assert.equal(reportAttempts(h, h.leadName).length, 2);
+    await h.hub.retryQueues();
+    if (mode === 'retired') {
+      await assert.rejects(require('../app/project-lead.js').checkCurrent(h.hub, await h.hub.thread(h.threadId)), /retired/);
+      assert.equal(reportAttempts(h, h.leadName).length, 2);
+      assert.equal(reportWrites(h, h.leadName).length, 1);
+      assert.equal((await reportAgent(h, h.leadName)).queue[0].submit_id, attempt.id);
+    } else {
+      const retried = await waitFor(() => reportAttempts(h, h.leadName)[2], { label: 'dispatched user correction' });
+      if (mode === 'open') assert.deepEqual(retried, attempt);
+      else {
+        assert.notEqual(retried.id, attempt.id);
+        assert.equal(retried.intent, 'ordinary');
+        assert.equal(retried.turn_id, undefined);
+      }
+      assert.equal(retried.report, undefined);
+      assert.equal(retried.text.split('\n')[0], 'Direct correction');
+    }
+  });
+});
+
+test('helper reports keep a recovery notice and custody after a no-effect join', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  h.machineState.onSubmitHook = ({ name, body, send }) => {
+    if (name !== starter || body.intent !== 'send_now') return false;
+    send(200, { id: body.id, disposition: 'no_effect', reason: 'input pending', session_instance: body.session_instance, pane_generation: body.pane_generation });
+    return true;
+  };
+  await editReports(h, async thread => {
+    const child = thread.sessions.find(s => s.name === worker);
+    await h.hub.enqueue(thread, worker, 'recover this request', 'session', false, { save: false, deliver: false });
+    child.live = false;
+    child.status = 'ended';
+    const roster = h.machineState.statusBySession.get(worker);
+    roster.running = false;
+    helperRecovery.capture(thread, child, helperRecovery.rosterProof(child, roster));
+    await helperRecovery.reconcile(h.hub, thread);
+  });
+  const before = (await reportAgent(h, worker))._helper_recovery;
+  assert.deepEqual(before.owner.name, starter);
+  await h.hub.retryQueues();
+  const [attempt] = reportAttempts(h, starter);
+  assert.equal(attempt.report, true);
+  assert.equal(attempt.kind, 'helper_recovery_notice');
+  const current = await reportAgent(h, starter);
+  assert.equal(current.queue[0].id, before.notices[0].id);
+  assert.equal(current.queue[0].submit_id, undefined);
+  assert.equal(current.delivery_error, undefined);
+  assert.deepEqual((await reportAgent(h, worker))._helper_recovery, before);
+  await endReportTurn(h, starter, 'after-recovery-refusal');
+  await waitFor(async () => (await reportAgent(h, worker))._helper_recovery.notices[0].state === 'accepted',
+    { label: 'recovery notice accepted by ordinary delivery' });
+  assert.equal(reportAttempts(h, starter)[1].report, undefined);
+  assert.equal(reportWrites(h, starter).length, 1);
+});
+
+for (const accepted of [true, false]) {
+  test(`helper reports reconcile a quiet notice withdrawn while its join is ${accepted ? 'accepted' : 'refused'}`, async t => {
+    const { h, starter, worker } = await reportFixture(t);
+    const gate = Promise.withResolvers();
+    h.machineState.onSubmitHook = async ({ name, body, st, send }) => {
+      if (name !== starter || body.kind !== 'app') return false;
+      await gate.promise;
+      send(200, { id: body.id, session_instance: body.session_instance, pane_generation: body.pane_generation, account: body.account,
+        ...(accepted ? { disposition: 'accepted', turn_id: st.turn_id, turn_state: 'active' } : { disposition: 'no_effect', reason: 'input pending' }),
+      });
+      return true;
+    };
+    let attempt;
+    try {
+      await createQuietNotice(h, worker, starter);
+      attempt = await waitFor(() => reportAttempts(h, starter)[0], { label: 'quiet report in flight' });
+      await reportCard(h, worker, 'finished-while-quiet-notice-pending');
+      const held = await reportAgent(h, starter);
+      assert.equal(held.queue[0].quiet, 'starter');
+      assert.equal(held.queue[0].submit_id, attempt.id);
+    } finally { gate.resolve(); }
+    await waitFor(async () => {
+      await h.hub.retryQueues();
+      return (await reportAgent(h, starter)).queue.length === 0;
+    }, { label: 'quiet reservation and later result settled' });
+    const saved = await h.hub.thread(h.threadId);
+    assert.equal(saved.sent.some(entry => entry.submit_id === attempt.id), accepted);
+    assert.equal(Boolean(saved.sessions.find(s => s.name === worker).quiet_starter_at), accepted);
+    assert.equal(reportAttempts(h, starter).filter(body => body.kind === 'app').length, 1);
+    assert.equal((await reportAgent(h, starter)).delivery_error, undefined);
+  });
+}
+
+for (const capabilities of [[], ['report_notice']]) {
+  test(`helper reports ${capabilities.length ? 'nudge a native non-lead without report steering' : 'wait for ordinary delivery on an older native launch'}`, async t => {
+    const { h, starter, worker } = await reportFixture(t, capabilities);
+    await reportCard(h, worker, 'mixed-version-report');
+    if (capabilities.length) {
+      await waitFor(() => h.machineState.reportNotices.length === 1, { label: 'notice-only capabilities' });
+    } else {
+      await h.hub.retryQueues();
+      assert.equal(h.machineState.reportNotices.length, 0);
+    }
+    assert.equal(reportAttempts(h, starter).length, 0);
+    assert.equal((await reportAgent(h, starter)).queue[0]._helper_card_id, 'mixed-version-report');
+    await endReportTurn(h, starter, 'mixed-version-turn-close');
+    await waitFor(() => reportWrites(h, starter).length === 1, { label: 'ordinary native delivery' });
+    assert.equal(reportAttempts(h, starter)[0].intent, 'ordinary');
+    assert.equal(reportAttempts(h, starter)[0].report, undefined);
+  });
+}
+
+test('helper reports wait for a terminal sub-lead turn to end and deliver the original text once', async t => {
+  const { h, starter, worker } = await reportFixture(t, null);
+  await reportCard(h, worker, 'terminal-report');
+  await h.hub.retryQueues();
+  assert.equal(reportAttempts(h, starter).length, 0);
+  assert.equal(reportWrites(h, starter).length, 0);
+  assert.equal(h.machineState.reportNotices.length, 0);
+  const pending = (await reportAgent(h, starter)).queue[0];
+  assert.equal(pending.id, undefined);
+  await endReportTurn(h, starter, 'terminal-turn-close');
+  await waitFor(() => reportWrites(h, starter).length === 1, { label: 'ordinary terminal delivery' });
+  assert.equal(reportWrites(h, starter)[0].text, pending.text);
+  assert.equal(reportWrites(h, starter)[0].route, 'legacy');
+  assert.equal(h.machineState.reportNotices.length, 0);
+});
+
+test('helper reports neither join nor nudge while compaction, a permission, or an open prompt holds the queue', async t => {
+  for (const hold of ['compaction', 'permission', 'prompt']) await t.test(hold, async t => {
+    const { h, starter, worker } = await reportFixture(t);
+    await addReportAgent(h, h.leadName, { capabilities: ['steer', 'report_steer', 'report_notice'], active: true });
+    const leadWorker = 'wc-t1-lead-worker';
+    await addReportAgent(h, leadWorker);
+    for (const name of [starter, h.leadName]) {
+      const target = await reportAgent(h, name);
+      if (hold === 'permission') {
+        const response = await h.hub.event(reportEnd(h, target, `permission-${name}`, {
+          type: 'prompt', notification_type: 'permission_prompt', prompt_id: `permission-${name}`, epoch: 1,
+          enrollment_id: target._lead_input_enrollment.id, turn_id: target.active_completion_hold.turn_id, action: 'Allow once',
+        }));
+        assert.equal(response.applied, true);
+      } else if (hold === 'prompt') {
+        // The screen verdict only sets a hold if a queue exists.
+        await editReports(h, thread => h.hub.enqueue(thread, name, '[wc:from app] prior queued input', 'session', false, { save: false, deliver: false }));
+        await h.hub.event(reportEnd(h, target, `prompt-${name}`, {
+          type: 'idle-blocked', reason: 'prompt', sampled_at: new Date().toISOString(),
+        }));
+        assert.equal((await reportAgent(h, name)).prompt_hold.reason, 'prompt');
+      } else {
+        // Same persisted hold the hub records on a 409 "session is compacting".
+        await editReports(h, thread => {
+          const hld = thread.sessions.find(s => s.name === name);
+          hld.compacting = true;
+          hld.compacting_since = new Date().toISOString();
+        });
+      }
+    }
+    await reportCard(h, worker, `sublead-${hold}`);
+    await reportCard(h, leadWorker, `lead-${hold}`);
+    await h.hub.retryQueues();
+    assert.equal(reportAttempts(h, starter).length, 0);
+    assert.equal(reportAttempts(h, h.leadName).length, 0);
+    assert.equal(h.machineState.reportNotices.length, 0);
+    const thread = await h.hub.thread(h.threadId);
+    for (const name of [starter, h.leadName]) {
+      const target = thread.sessions.find(s => s.name === name);
+      assert.ok(target.queue.some(entry => entry.source === 'result'));
+      assert.equal(turnInput.select(h.hub, thread, target, { canDeliver: reportSessions.canDeliver }), null);
+    }
+  });
+});
+
+test('helper reports clear an older machine’s invalid steering target without a delivery error', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  h.machineState.onSubmitHook = ({ name, body, send }) => {
+    if (name !== starter || body.intent !== 'send_now') return false;
+    send(409, { error: 'invalid steering target' });
+    return true;
+  };
+  await reportCard(h, worker, 'older-machine-report');
+  await waitFor(async () => {
+    if (!reportAttempts(h, starter).length) return false;
+    return !(await reportAgent(h, starter)).queue[0]?.submit_id;
+  }, { label: 'no-effect reservation released' });
+  assert.equal((await reportAgent(h, starter)).delivery_error, undefined);
+  await endReportTurn(h, starter, 'old-machine-turn-end');
+  await waitFor(() => reportWrites(h, starter).length === 1, { label: 'report after older-machine refusal' });
+  assert.deepEqual(reportAttempts(h, starter).map(body => body.intent), ['send_now', 'ordinary']);
 });
 
 for (const reason of ['handoff', 'usage', 'authentication']) test('a late native ' + reason + ' failure pauses only its own launch and holds the next queued message', async t => {
