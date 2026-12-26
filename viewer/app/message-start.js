@@ -5,16 +5,21 @@
 const crypto = require('node:crypto');
 const WINDOW_MS = 60_000;
 const ENTER_ONLY_INTERVAL_MS = 5_000;
-const MAX_ENTER_ONLY = 2;
-const MAX_AUTOMATIC_ATTEMPTS = 3;
 const PROVIDER_QUEUED_ALERT_MS = 10 * 60 * 1000;
 const STATES = new Set(['absent', 'watching', 'started', 'unstarted', 'blocked', 'unavailable', 'unverified', 'stopped', 'retired']);
 const TERMINAL = new Set(['started', 'unverified']);
 const id = value => typeof value === 'string' && value.length > 0;
 const current = chain => chain.attempts[chain.current];
+// The first result starts the durable schedule; no retry is capped.
+function enterRetryDue(start, last, now) {
+  if (start == null || last == null) return true;
+  const elapsed = now - start;
+  const interval = elapsed < 60_000 ? ENTER_ONLY_INTERVAL_MS : elapsed < 660_000 ? 30_000 : 1_800_000;
+  return now - last >= interval;
+}
 
 function create(deps) {
-  const { save, admit, firstDelivery, beginTurn, releaseBusy, blockedInitial, alert, resolveAlert, call } = deps;
+  const { save, admit, firstDelivery, beginTurn, releaseBusy, blockedInitial, report, call } = deps;
   const uuid = deps.uuid || crypto.randomUUID;
   const now = deps.now || Date.now;
   const persist = thread => save(thread);
@@ -38,8 +43,8 @@ function create(deps) {
     const chain = { version: 1, chain_id: attemptId, session_instance: sessionInstance, target: target.name,
       entry: structuredClone(entry), text, sender: sender ? structuredClone(sender) : null,
       attempts: {}, current: attemptId, first_delivered: false, settled: false, ack_pending: false,
-      automatic_used: false, automatic_attempts: 0, enter_only_count: 0, last_enter_only_at: null,
-      consumed_cards: [], seen_negative: [], authorization: null };
+      automatic_used: false, last_enter_only_at: null,
+      seen_negative: [] };
     attempt(chain, 'initial', attemptId, paneGeneration);
     entry.submit_id = attemptId;
     target._message_start = chain;
@@ -53,6 +58,7 @@ function create(deps) {
       && (value.reason === undefined || typeof value.reason === 'string')
       && (value.action === undefined || ['paste', 'enter_only', 'none'].includes(value.action))
       && (value.no_keys === undefined || typeof value.no_keys === 'boolean')
+      && (value.pasted === undefined || typeof value.pasted === 'boolean')
       && (value.pane_generation === undefined || (Number.isInteger(value.pane_generation) && value.pane_generation >= 0))
       && (value.turn_end_seq === undefined || (Number.isInteger(value.turn_end_seq) && value.turn_end_seq >= 0))
       && value.version === 1 && value.session_instance === chain.session_instance && value.chain_id === chain.chain_id
@@ -68,69 +74,43 @@ function create(deps) {
     await firstDelivery(thread, target, chain.entry, a.payload, evidence);
     chain.first_delivered = true;
   }
-  async function showAlert(thread, target, chain, reason, detailReason, extra) {
-    const stopped = reason === 'stopped';
-    const hasOpenAlert = Boolean(chain.alert && !chain.consumed_cards.includes(chain.alert.card_id));
-    const moreSpecific = hasOpenAlert && chain.alert.reason !== 'stopped' && detailReason && detailReason !== chain.alert.detail_reason;
-    if (!chain.alert || (stopped && chain.alert.reason !== 'stopped') || moreSpecific
-        || (reason === 'unavailable' && chain.authorization && !chain.authorization.attempt_id
-          && chain.consumed_cards.includes(chain.alert.card_id))) {
-      const previous = chain.alert;
-      const cardId = await alert(thread, target, chain, reason, previous, detailReason, extra) || previous?.card_id;
-      chain.alert = { card_id: cardId, reason, ...(detailReason ? { detail_reason: detailReason } : {}), notified: true };
-    }
-  }
-  function autoRetryBudget(chain) {
-    if ((chain.automatic_attempts || 0) >= MAX_AUTOMATIC_ATTEMPTS) {
-      return { enterAllowed: false, pasteAllowed: false, waitingCooldown: false, canRetry: false };
-    }
-    const enterUsed = chain.enter_only_count || 0;
-    const waitingCooldown = enterUsed < MAX_ENTER_ONLY && chain.last_enter_only_at != null && (now() - chain.last_enter_only_at) < ENTER_ONLY_INTERVAL_MS;
-    const enterAllowed = enterUsed < MAX_ENTER_ONLY && !waitingCooldown;
-    const pasteAllowed = !chain.automatic_used;
-    return { enterAllowed, pasteAllowed, waitingCooldown, canRetry: enterUsed < MAX_ENTER_ONLY || pasteAllowed };
+  async function reportPending(thread, target, chain, state, reason) {
+    if (chain.settled || target.live === false || state === 'stopped') return;
+    chain.no_start_at ??= now();
+    chain.last_no_start = { state, reason };
+    if (reason === 'provider_queued') {
+      chain.provider_queued_at ??= now();
+      if (now() - chain.provider_queued_at < PROVIDER_QUEUED_ALERT_MS) return;
+    } else if (!['pane_changed', 'session_changed'].includes(reason) && state !== 'retired'
+        && now() - chain.no_start_at < WINDOW_MS) return;
+    const draft = ['foreign_text', 'draft_not_empty', 'draft_mismatch'].includes(reason);
+    const held = reason === 'paste_pending';
+    const delivery = (!chain.pasted && !chain.first_delivered) || held ? 'not_sent' : 'may_have_been_received';
+    await report(thread, target, chain, draft ? 'draft' : 'queue', { delivery });
   }
   async function finish(thread, target, chain, a, evidence) {
     if (chain.settled) return;
     await delivered(thread, target, chain, a, evidence);
     if (TERMINAL.has(evidence.state)) beginTurn(thread, target, chain, a, evidence);
     chain.settled = true; chain.result = evidence.state; chain.ack_pending = true;
-    chain.authorization = null;
-    if (chain.alert) resolveAlert(thread, target, chain, chain.alert);
     releaseGate(target, chain);
   }
   async function apply(thread, target, chain, value) {
     const a = chain.attempts[value.attempt_id];
+    if (value.pasted === true) chain.pasted = true;
+    if ((value.action === 'paste' || value.pasted === true) && a.payload.kind === 'automatic') {
+      chain.automatic_used = true;
+      const next = current(chain);
+      if (next !== a && ['reserved', 'absent'].includes(next.state) && next.payload.allow) next.payload.allow.paste = false;
+    }
     if (TERMINAL.has(value.state)) { a.state = value.state; await finish(thread, target, chain, a, value); return; }
     if (chain.settled || value.attempt_id !== chain.current) return;
     a.state = value.state;
     if (value.reason !== undefined) a.reason = value.reason;
     else delete a.reason;
-    const isNotReady = value.state === 'blocked' && value.reason === 'not_ready';
-    const isHeldTakeover = value.state === 'blocked' && value.reason === 'held_takeover';
-    const isActionableVerdict = value.state !== 'watching' && value.state !== 'absent';
-    if (a.payload.kind === 'automatic' && !isNotReady && !isHeldTakeover && !a.action_counted
-        && ((value.action && value.action !== 'none') || isActionableVerdict)) {
-      a.action_counted = value.action || 'none';
-      if (value.action === undefined && value.state === 'unstarted') {
-        chain.automatic_attempts = MAX_AUTOMATIC_ATTEMPTS;
-      } else {
-        chain.automatic_attempts = (chain.automatic_attempts || 0) + 1;
-      }
-      if (value.action === 'enter_only') {
-        chain.enter_only_count = (chain.enter_only_count || 0) + 1;
-        const dispatchedMs = a.dispatched_at ? Date.parse(a.dispatched_at) : NaN;
-        chain.last_enter_only_at = Number.isFinite(dispatchedMs) ? dispatchedMs : now();
-      } else if (value.action === 'paste') {
-        chain.automatic_used = true;
-      }
-    }
-    // A dismissal authorizes one attempt, including a replay of a positively absent ID.
-    // Once that attempt reaches a no-start outcome, another dismissal is required.
-    if (chain.authorization?.attempt_id === value.attempt_id
-        && ['unstarted', 'blocked', 'unavailable', 'stopped'].includes(value.state)) {
-      if (isNotReady) chain.authorization.attempt_id = null;
-      else if (!isHeldTakeover) chain.authorization = null;
+    if (value.state === 'blocked' && ['paste_pending', 'paste_unconfirmed', 'not_ready',
+      'typed', 'client_keys', 'takeover_ended', 'held_takeover'].includes(value.reason)) {
+      chain.enter_retry_started_at ??= now();
     }
     if (value.state === 'watching' && value.no_keys !== true) {
       await delivered(thread, target, chain, a, value);
@@ -139,40 +119,26 @@ function create(deps) {
     if (value.state === 'unstarted') {
       await delivered(thread, target, chain, a, value);
       releaseBusy(thread, target, chain, a);
-      const budget = autoRetryBudget(chain);
-      if (a.payload.kind === 'user' || !budget.canRetry) await showAlert(thread, target, chain, 'unstarted', 'unstarted', { noKeys: value.no_keys === true });
+      await reportPending(thread, target, chain, value.state, value.reason);
     } else if (value.state === 'blocked') {
-      if (isNotReady) {
-        if (a.payload.kind === 'initial' && !chain.first_delivered) {
-          blockedInitial(thread, target, chain, a, value);
-          chain.settled = true; chain.result = 'no-effect'; chain.ack_pending = true;
-          releaseGate(target, chain);
-        }
-      } else if (isHeldTakeover) {
-        // Hold quietly; status scan watches for started or takeover_ended.
-      } else if (['paste_unconfirmed', 'paste_pending'].includes(value.reason)) {
-        const budget = autoRetryBudget(chain);
-        if (a.payload.kind === 'user' || !budget.canRetry) await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
-      } else if (['takeover_ended', 'typed', 'client_keys', 'pane_changed', 'session_changed', 'foreign_text', 'budget_exhausted', 'interrupted_before_enter'].includes(value.reason)) {
-        await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
-      } else if (a.payload.kind === 'initial' && !chain.first_delivered && value.no_keys === true) {
+      const oldSpecific = ['paste_pending', 'paste_unconfirmed', 'held_takeover', 'takeover_ended', 'typed', 'client_keys',
+        'pane_changed', 'session_changed', 'foreign_text', 'budget_exhausted', 'interrupted_before_enter'];
+      const preKey = value.reason === 'not_ready' || (value.no_keys === true
+        && (value.pasted !== undefined || !oldSpecific.includes(value.reason)));
+      if (!chain.pasted && !chain.first_delivered && preKey &&
+          (a.payload.kind === 'initial' || value.pasted === false)) {
         blockedInitial(thread, target, chain, a, value);
         chain.settled = true; chain.result = 'no-effect'; chain.ack_pending = true;
         releaseGate(target, chain);
       } else {
-        await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
-      }
-    } else if (value.state === 'unavailable' && value.reason === 'provider_queued') {
-      chain.provider_queued_at ??= now();
-      if (now() - chain.provider_queued_at >= PROVIDER_QUEUED_ALERT_MS) {
-        await showAlert(thread, target, chain, 'unavailable', 'provider_queued');
+        if (value.reason === 'paste_pending') releaseBusy(thread, target, chain, a);
+        await reportPending(thread, target, chain, value.state, value.reason);
       }
     } else if (['unavailable', 'stopped', 'retired'].includes(value.state)) {
-      await showAlert(thread, target, chain, value.state === 'stopped' ? 'stopped' : 'unavailable', value.reason, { noKeys: value.no_keys === true });
-    } else if (value.state === 'absent' && target.live === false) {
-      await showAlert(thread, target, chain, 'stopped', 'stopped');
+      await reportPending(thread, target, chain, value.state, value.reason);
     }
   }
+
   async function settle(thread, target, value, { status = false, event = false } = {}) {
     const chain = get(target);
     if (!chain || !validEnvelope(chain, value, status) || (event && !validVerdict(chain, value))) return false;
@@ -191,7 +157,6 @@ function create(deps) {
     if (!event && !TERMINAL.has(value.state)) await apply(thread, target, chain, value);
     if (status) {
       delete chain.lookup_failed_at;
-      if (target.live === false && !chain.settled) await showAlert(thread, target, chain, 'stopped');
     }
     await persist(thread);
     return true;
@@ -199,60 +164,35 @@ function create(deps) {
   async function failure(thread, target) {
     const chain = get(target); if (!chain || chain.settled) return false;
     chain.lookup_failed_at ??= now();
-    if (now() - chain.lookup_failed_at >= WINDOW_MS) await showAlert(thread, target, chain, target.live === false ? 'stopped' : 'unavailable');
+    await reportPending(thread, target, chain, 'unavailable');
     await persist(thread); return true;
   }
-  async function consumeDismissal(thread, target, card) {
+  async function reportDue(thread, target) {
     const chain = get(target);
-    if (!chain || chain.settled || !chain.alert || !card || card.id !== chain.alert.card_id || chain.consumed_cards.includes(card.id)
-      || !card.answered || card.resolved_by !== 'user' || card.resolved_note !== 'Dismissed') return false;
-    chain.consumed_cards.push(card.id);
-    chain.authorization = target.live === false ? null : { card_id: card.id, attempt_id: null };
-    await persist(thread); return true;
+    if (!chain || chain.settled || !chain.last_no_start) return;
+    await reportPending(thread, target, chain, chain.last_no_start.state, chain.last_no_start.reason);
+    await persist(thread);
   }
   async function bind(thread, target, paneGeneration) {
     const chain = get(target); if (!chain || chain.settled || target.live === false) return null;
-    const a = current(chain), auth = chain.authorization;
-    if (auth?.attempt_id) return chain.attempts[auth.attempt_id];
-    if (a.state === 'absent' && auth) {
-      auth.attempt_id = chain.current;
-      await persist(thread); return a;
-    }
-    if (a.state === 'blocked' && a.reason === 'held_takeover') return null;
-    const retryableBlocked = a.state === 'blocked' && ['paste_unconfirmed', 'paste_pending', 'not_ready'].includes(a.reason);
-    if (a.state !== 'unstarted' && !retryableBlocked && !(a.state === 'blocked' && auth)) return null;
-    let kind, allow;
-    if (auth) {
-      kind = 'user';
-      allow = { enter_only: true, paste: true };
-    } else if (!chain.alert && a.payload.kind !== 'user') {
-      if (a.state === 'blocked' && a.reason === 'not_ready') {
-        kind = a.payload.kind;
-        allow = a.payload.allow ? { ...a.payload.allow } : undefined;
-      } else {
-        const budget = autoRetryBudget(chain);
-        if (budget.waitingCooldown || (!budget.enterAllowed && !budget.pasteAllowed)) return null;
-        kind = 'automatic';
-        allow = { enter_only: budget.enterAllowed, paste: budget.pasteAllowed };
-      }
-    } else return null;
+    const a = current(chain);
+    const retryableBlocked = a.state === 'blocked' && ['paste_unconfirmed', 'paste_pending', 'not_ready', 'typed', 'client_keys', 'takeover_ended', 'held_takeover'].includes(a.reason);
+    if (a.state !== 'unstarted' && !retryableBlocked) return null;
+    if (a.state === 'blocked' && !enterRetryDue(chain.enter_retry_started_at, chain.last_enter_only_at, now())) return null;
+    if (!await admit(thread, target, chain, a)) return null;
     const nextId = uuid();
-    const next = attempt(chain, kind, nextId, paneGeneration, allow);
-    if (kind === 'user') auth.attempt_id = nextId;
+    const next = attempt(chain, 'automatic', nextId, paneGeneration,
+      { enter_only: true, paste: a.state === 'unstarted' && !chain.automatic_used });
     await persist(thread); return next;
   }
   async function prepareSubmit(thread, target) {
     const chain = get(target); if (!chain || chain.settled || target.live === false) return null;
     const a = current(chain);
     if (a.state !== 'reserved' && a.state !== 'absent') return null;
-    if (a.state === 'absent' && chain.alert && chain.authorization?.attempt_id !== chain.current) return null;
     if (!ownsGate(target, chain) || !await admit(thread, target, chain, a)) return null;
-    if (chain.alert && chain.authorization?.attempt_id === a.payload.attempt_id) {
-      resolveAlert(thread, target, chain, chain.alert, 'Retry admitted');
-      chain.alert = null;
-    }
     a.state = 'dispatching';
     a.dispatched_at = new Date(now()).toISOString();
+    if (a.payload.kind === 'automatic' && a.payload.allow?.enter_only) chain.last_enter_only_at = now();
     await persist(thread);
     return a.payload;
   }
@@ -309,6 +249,6 @@ function create(deps) {
     else delete target._message_start_acks;
     await persist(thread);
   }
-  return { get, ownsGate, releaseGate, reserve, settle, failure, consumeDismissal, bind, prepareSubmit, replay, lookup, acknowledge, retryAcks };
+  return { get, ownsGate, releaseGate, reserve, settle, failure, reportDue, bind, prepareSubmit, replay, lookup, acknowledge, retryAcks };
 }
-module.exports = { create, WINDOW_MS, ENTER_ONLY_INTERVAL_MS, MAX_ENTER_ONLY, MAX_AUTOMATIC_ATTEMPTS, PROVIDER_QUEUED_ALERT_MS };
+module.exports = { create, enterRetryDue, WINDOW_MS, ENTER_ONLY_INTERVAL_MS, PROVIDER_QUEUED_ALERT_MS };

@@ -1910,6 +1910,11 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   const now = new Date().toISOString();
   const safeTypingRefusal = (!next._lead_input && !next.submit_id) || next._lead_input?.typing_refusal === true;
   const isEnterOnlyRetry = next._lead_input?.state === 'buffered';
+  if (isEnterOnlyRetry) {
+    const time = hub.now?.() ?? Date.now();
+    if (!require('./message-start.js').enterRetryDue(next._lead_input.enter_retry_started_at, next._lead_input.last_enter_only_at, time)) return false;
+    next._lead_input.last_enter_only_at = time;
+  }
   const sendOrdinaryBufferedRetry = Boolean(isEnterOnlyRetry && !sendNowMode && target.turn_ended);
   const submitIntent = isEnterOnlyRetry
     ? (sendOrdinaryBufferedRetry ? 'ordinary' : (next._lead_input.initial_intent || next._lead_input.intent || 'ordinary'))
@@ -2156,8 +2161,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
 
   if (disp === 'buffered') {
     next._lead_input.state = 'buffered';
-    target.delivery_error = { text: res.reason || 'draft buffered; Enter pending', at: new Date().toISOString() };
-    leadInput.surfaceBufferedReason(thread, target, res.reason);
+    await leadInput.surfaceBufferedReason(hub, thread, target, next, res.reason);
     await hub.save(thread);
     return false;
   }
@@ -2562,41 +2566,7 @@ function watchPolicy(hub) {
       require('./delivery-checks.js').blocked(_thread, target,
         ['draft_not_empty', 'draft_mismatch'].includes(evidence.reason) ? 'draft' : 'unknown');
     },
-    async alert(thread, target, chain, reason, previous, detailReason, { noKeys = false } = {}) {
-      const stopped = reason === 'stopped';
-      if (stopped && helperRecovery.helper(target)) return;
-      const open = previous && thread.cards.find(item => item.id === previous.card_id && !item.answered);
-      const body = stopped
-        ? `Wheelchair kept the message for ${target.name} after the agent stopped. Open its session from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start only.`
-        : detailReason === 'takeover_ended'
-          ? `Wheelchair kept the message for ${target.name}. The message was held because the terminal was taken over, and it was not sent. Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
-          : (reason === 'unstarted' || (detailReason === 'screen_unsafe' && !noKeys))
-            ? `Wheelchair kept the message for ${target.name} (may have sent, checking). Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
-            : detailReason === 'screen_unsafe'
-              ? `Wheelchair kept the message for ${target.name} (nothing typed, screen unreadable). Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
-              : detailReason === 'provider_queued'
-                ? `Wheelchair kept the message for ${target.name} because the provider has held it queued for over 10 minutes. Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
-                : `Wheelchair kept the message for ${target.name} because it could not confirm a start. Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`;
-      const card = open || addCard(thread, { kind: 'needs', title: 'An agent may have missed a message', reason: 'message_start_failed', body }, { system: true, session: target.name });
-      card.body = body;
-      const sender = chain.sender && thread.sessions.find(item => item.name === chain.sender.name && item.live
-        && (item.session_instance || null) === chain.sender.session_instance);
-      const notice = stopped ? 'stopped' : 'failed';
-      chain.notices ||= {};
-      if (sender && !chain.notices[notice]) {
-        const noticeId = `message-start-${chain.chain_id}-${notice}`;
-        await enqueue(hub, thread, sender.name, stopped
-          ? `[wc:from app] ${target.name} stopped. Wheelchair retained your message and can only check for a prior start. Leave the message with Wheelchair.`
-          : `[wc:from app] Wheelchair retained your message for ${target.name} while it checks for a start. Leave the message with Wheelchair and avoid resending it.`,
-        'app', false, { save: false, deliver: false, onEnqueued: entry => { entry.id = noticeId; } });
-        chain.notices[notice] = noticeId;
-      }
-      return card.id;
-    },
-    resolveAlert(thread, _target, _chain, alert, note = 'Start confirmed') {
-      const card = thread.cards.find(item => item.id === alert.card_id && !item.answered);
-      if (card) require('./cards.js').resolveCard(card, 'app', note);
-    },
+    report: (thread, target, _chain, reason, detail) => quiet.report(hub, thread, target, reason, detail),
   });
 }
 
@@ -2612,14 +2582,13 @@ async function tickMessageStart(hub, thread, target) {
   await policy.retryAcks(thread, target);
   if (!chain) return;
   if (chain.ack_pending) { await policy.acknowledge(thread, target); return; }
-  const card = chain.alert && thread.cards.find(item => item.id === chain.alert.card_id);
-  if (card) await policy.consumeDismissal(thread, target, card);
   const attempt = chain.attempts[chain.current];
   if (attempt.state !== 'reserved' || !target.live) {
     await policy.lookup(thread, target, { scan: true });
     if (chain.ack_pending) { await policy.acknowledge(thread, target); return; }
   }
   if (!target.live) return;
+  if (chain.attempts[chain.current].state === 'reserved') await policy.reportDue(thread, target);
   await policy.bind(thread, target, target.pane_generation);
   let inflight = activeWatchCalls.get(hub);
   if (!inflight) { inflight = new Set(); activeWatchCalls.set(hub, inflight); }

@@ -54,11 +54,7 @@ function hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, isCompactin
     : (Boolean(head) && followDelivery.blocksOrdinaryDelivery(hub, thread, target));
   if (followBlocked || target.permission_open) return true;
   const chain = target._message_start;
-  if (chain?.alert) return true;
-  if ((thread.cards || []).some(c => !c.answered
-    && c.session === target.name && c.reason === 'message_start_failed')) return true;
   if (chain && !chain.settled) {
-    if (chain.provider_queued_at) return (nowMs - chain.provider_queued_at) < PROVIDER_QUEUED_BOUND_MS;
     return true;
   }
   return false;
@@ -130,7 +126,7 @@ async function verdict(hub, thread, target, payload, { held, end, deliver }) {
     || (target.turn_started_at && Date.parse(target.turn_started_at) > Date.parse(sampledAt));
   if (stale) { record(); await hub.save(thread); return { ok: true }; }
   if (payload.type === 'idle-blocked') {
-    if (!target._message_start?.alert) blocked(thread, target, payload.reason);
+    blocked(thread, target, payload.reason);
     record(); await hub.save(thread); return { ok: true };
   }
   const clearedPromptHold = Boolean(target.prompt_hold);
