@@ -496,6 +496,19 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 3.7: pool limits use the existing retrying path; project-follow baselines filtered.
 - Sections 5, 6, 9, 10: matching state, cases 1, 5 to 8, 12, 13 and 15, and T1. Decisions D23, D25, D26.
 
+**Lanes:** intent, claude / opus; mechanics, gpt; cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | R3-1 `settleStoppedLead` settles a message whose turn started, but case 12 wants it delivered, marked. Assistant and project leads get no recent messages in their restart context, so it would be lost. `viewer/app/threads.js` `restartContextState` | pending | |
+| intent | major | R3-2 A Pi lead's watched message sits only in `_message_start`, which `settleStoppedLead` does not read. `viewer/app/sessions.js` `watchPolicy.firstDelivery` | pending | |
+| intent | major | R3-3 A replacement launch that never resolves waits forever as "already restarting". `viewer/app/live-restart.js` `reconcileDispatchedLaunch` | pending | |
+| intent | minor | R3-4 The killed-runner proof does not say when it runs. `machine/lib/native/owners.js` `drain` | pending | |
+| intent | minor | R3-5 The Restart lead card could stay open after a lead recovers without a press (3.4 against 3.5) | pending | |
+| intent | minor | R3-6 Follow updates already have their own stopped-lead operation of the same name. `viewer/app/project-follow-delivery.js` | pending | |
+| intent | minor | R3-7 Pruning attempts can drop the newest paste record. `machine/lib/message-start.js` `latestPasteRecord` | pending | |
+| intent | minor | R3-8 Section 6 says movement cancels a stop; 3.2 says it delays it | pending | |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
