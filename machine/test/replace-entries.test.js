@@ -61,3 +61,10 @@ test('Godot guard replacement is not classified as wrapped across connectors', (
     assert.deepEqual(result.loaded, [{ name: 'win', windows: true, wrapped: false }]);
   }
 });
+test('a tool with no replacement is not classified as wrapped', () => {
+  const { loadedTools } = require('../../connectors/common');
+  const mcp = { servers: { win: { command: '/mnt/c/tool.exe' } } };
+  for (const replacements of [undefined, null, {}, { win: null }, { win: undefined }]) {
+    assert.deepEqual(loadedTools(['win'], mcp, '/mnt', replacements), [{ name: 'win', windows: true, wrapped: false }]);
+  }
+});
