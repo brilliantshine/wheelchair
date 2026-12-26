@@ -2022,4 +2022,4 @@ used by agents and project disconnect still applies its cleanup refusal rules. A
 and its cleanup are the app's responsibility.
 
 When Wheelchair sends a private helper-recovery notice or lists pending helpers in
-restart context, follow [Stopped helper recovery](cards.md#stopped-helper-recovery).
+restart context, follow [Stopped helper recovery](cards.md#stopped-helper-recovery). If a sub-lead ignored the recovery notice and reminder, message it once. If it does not act, stop it and start a new sub-lead, which replaces the helper from the plan’s task table with `--replaces`. Read the helper’s record and put what matters in the new brief.
