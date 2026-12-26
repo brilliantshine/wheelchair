@@ -7414,15 +7414,18 @@ class MachineService {
     let result;
     // The member a base switch's journal keys its state by.
     const member = session.repos ? input.repo : 'primary';
-    let note = '';
+    let note = '', recordNamed;
     if (operation === 'commit') {
       result = await require('./lib/base-switch').stage(this, session.thread_id, { key: member, cwd }, input.paths, { command });
       note = result.note || '';
+      recordNamed = result.record;
     }
     if (operation === 'commit' && result.ok) {
       const merging = run('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).ok;
       result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);
     }
+    // Whatever git answered: the base switch decides by what the tip holds now.
+    recordNamed?.();
     const base = session.repos ? session.repos[input.repo]?.default_branch : session.default_branch;
     const failedBase = async (output) => {
       const common = await commandAsync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir']);

@@ -87,10 +87,13 @@ async function keepingIgnored(run, worktree, list, file, args, options) {
 // Writes `rec` as member `key`'s record at `step`.
 function saveRecord(service, id, key, rec, step) {
   rec.step = step;
-  // Read again: the commit command saves names while a step runs, and a later change of base keeps them.
   const journal = read(service, id);
-  const named = [...new Set([...(journal.members[key]?.named || []), ...(rec.named || [])])];
+  // A switch being undone (`end`) takes back the names given during it. Otherwise the names on disk
+  // are read again: the commit command saves them while a step runs, and a later change of base keeps them.
+  const named = rec.end ? rec.named_before || []
+    : [...new Set([...(journal.members[key]?.named || []), ...(rec.named || [])])];
   if (named.length) rec.named = named;
+  else delete rec.named;
   journal.members[key] = rec;
   write(service, id, journal);
 }
@@ -139,9 +142,10 @@ function savingGit(service, id, key, cwd, { command }) {
 }
 
 // Stages the paths a session of member `key` names in the checkout `cwd`, answering as `command`
-// does, with `note` naming what was left out. Naming a file is a deliberate choice and is remembered;
-// a folder or pattern leaves out what a switch of that checkout keeps out, also when staged already.
-// `command` is the synchronous runner, so no other request comes between this and the commit.
+// does, with `note` naming what was left out. Naming a file is a deliberate choice: the caller runs
+// `record`, when there is one, once its commit is done, and the name is remembered if the tip then
+// holds the file. A folder or pattern leaves out what a switch of that checkout keeps out, also when
+// staged already. `command` is the synchronous runner, so no other request comes between this and the commit.
 async function stage(service, id, { key, cwd }, paths, { command }) {
   const journal = THREAD.test(id) ? read(service, id) : null;
   const rec = journal?.members[key];
@@ -151,10 +155,22 @@ async function stage(service, id, { key, cwd }, paths, { command }) {
   const files = paths.filter(name => isFile(cwd, String(name)));
   const chosen = files.map(name => path.relative(cwd, path.resolve(cwd, String(name))).split(path.sep).join('/'))
     .filter(name => listed(list, name));
-  if (chosen.length) {
-    rec.named = [...new Set([...(rec.named || []), ...chosen])];
-    write(service, id, journal);
-  }
+  // For this command they count as named already.
+  if (chosen.length) rec.named = [...new Set([...(rec.named || []), ...chosen])];
+  const record = () => {
+    const held = chosen.filter(name => command('git', ['cat-file', '-e', `HEAD:${name}`], { cwd }).ok);
+    if (!held.length) return;
+    const now = read(service, id);
+    now.members[key].named = [...new Set([...(now.members[key].named || []), ...held])];
+    write(service, id, now);
+  };
+  const staged = await stageListed(service, id, rec, cwd, paths, files, list, command);
+  return { ...staged, record };
+}
+
+// `stage` for a checkout with a saved list: `files` are the paths that name one.
+async function stageListed(service, id, rec, cwd, paths, files, list, command) {
+  const add = items => ['add', '--', ...items];
   // Only the checkout that moved holds the files ignored before it did.
   if (path.resolve(rec.worktree) !== cwd) return command('git', add(paths), { cwd });
   const others = paths.filter(name => !files.includes(name));
@@ -678,7 +694,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       if (rec) return resume();
       // `prepare` works with the previous list in force; what is ignored now is then added to it.
       rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), ignored: inForce(saved),
-        ...(saved?.named ? { named: saved.named } : {}) };
+        named_before: saved?.named || [], ...(saved?.named ? { named: saved.named } : {}) };
       const refusal = await prepare();
       if (refusal) return refusal;
       const listing = await saveIgnored(commandAsync, service, id, key, rec, 'backup', { env: env(), timeout: 120000 });

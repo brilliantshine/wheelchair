@@ -829,7 +829,10 @@ test('naming a file that was ignored before the switch commits it, and it can be
   assert.deepEqual(await committed(f, ['conf']), ['conf/app.txt', 'conf/local.log']);
   // Beside a folder too, also when staged by hand.
   run(f.worktree, 'add', '.env');
-  assert.deepEqual(await committed(f, ['.', '.env']), ['.env']);
+  const beside = await commitPaths(f, ['.', '.env']);
+  assert.equal(beside.ok, true, beside.stderr);
+  assert.deepEqual(changed(f), ['.env']);
+  assert.ok(beside.stdout.includes(`${LEFT_OUT}out/x. `), beside.stdout);
   assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
   assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
   assert.deepEqual(inHistory(f.bare), ['.env', 'conf/local.log']);
@@ -891,6 +894,8 @@ test('check and push refuse commits that add a listed file, until it is committe
     }
     const named = await commitPaths(f, ['conf/local.log']);
     assert.equal(named.ok, removed, 'a file already committed leaves nothing to commit');
+    if (!removed) assert.match(named.stdout, /nothing|no changes/);
+    assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
     assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
   }
 });
@@ -1270,6 +1275,146 @@ test('an abort leaves a file committed by name during the switch on disk', async
   assert.equal(answer.outcome, 'aborted', JSON.stringify(answer));
   assert.equal(tracked(f, 'HEAD').includes('.env'), false);
   onDisk(f);
+});
+
+// A commit of the whole checkout that leaves `.env` out, on disk, and says so.
+async function leavesOutEnv(f, expected) {
+  const result = await commitPaths(f, ['.']);
+  assert.equal(result.ok, true, result.stderr);
+  assert.deepEqual(changed(f), expected);
+  const note = result.stdout.split(LEFT_OUT)[1] || '';
+  assert.match(note.split('. Committing')[0], /(^|, )\.env(,|$)/, result.stdout);
+  onDisk(f);
+}
+// A second switch, a commit of the checkout and the push: GitHub gets no listed file.
+async function switchAgainAndPublish(f, conflict) {
+  const next = (action, extra = {}) => f.call(action, { operation: 'op2', ...extra });
+  let moved = await next('start');
+  if (conflict) {
+    assert.equal(moved.outcome, 'conflicts', JSON.stringify(moved));
+    write(f.worktree, { 'a.txt': 'one\nboth\nthree\n' });
+    moved = await next('continue');
+  }
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  write(f.worktree, { 'conf/app.txt': 'again\n' });
+  await leavesOutEnv(f, ['conf/app.txt']);
+  assert.deepEqual(await next('push', { commit: f.head() }), { outcome: 'pushed' });
+  assert.deepEqual(inHistory(f.bare), []);
+}
+async function newRoundAndPublish(f) {
+  await newRound(f, { bases: { primary: 'main' } });
+  write(f.worktree, { 'conf/app.txt': 'again\n' });
+  await leavesOutEnv(f, ['conf/app.txt']);
+  await pushesByGit(f, ['origin', NEXT]);
+  assert.deepEqual(inHistory(f.bare), []);
+}
+const abortsSwitch = async f => {
+  const answer = await f.call('abort');
+  assert.equal(answer.outcome, 'aborted', JSON.stringify(answer));
+};
+// `.env` committed by name while a switch is under way.
+async function namedDuringSwitch(conflict) {
+  if (!conflict) {
+    const f = await movedWithIgnored();
+    assert.deepEqual(await committed(f, ['.env']), ['.env']);
+    return f;
+  }
+  const f = fixture(); ignoredConflict(f);
+  assert.equal((await f.call('start')).outcome, 'conflicts');
+  // Git refuses a partial commit during a cherry-pick, so this names nothing.
+  assert.equal((await commitPaths(f, ['.env'])).ok, false);
+  assert.equal(records(f).primary.named, undefined);
+  // Once the pick is finished by hand, the name takes.
+  run(f.worktree, 'rm', '-q', '--cached', '.env');
+  write(f.worktree, { 'a.txt': 'one\nboth\nthree\n' });
+  run(f.worktree, 'add', 'a.txt');
+  run(f.worktree, '-c', 'core.editor=true', 'cherry-pick', '--continue');
+  assert.deepEqual(await committed(f, ['.env']), ['.env']);
+  return f;
+}
+
+for (const conflict of [false, true]) {
+  const from = conflict ? 'a conflict stop' : 'a finished move';
+  test(`an abort from ${from} takes back a name given during the switch, also for the next switch`, async () => {
+    const f = await namedDuringSwitch(conflict);
+    await abortsSwitch(f);
+    await switchAgainAndPublish(f, conflict);
+  });
+
+  test(`an abort from ${from} takes back a name given during the switch, also for a new round`, async () => {
+    const f = await namedDuringSwitch(conflict);
+    await abortsSwitch(f);
+    await newRoundAndPublish(f);
+  });
+}
+
+test('a naming that commits nothing, for a file the tip does not hold, gives no permission', async () => {
+  const f = await movedWithIgnored();
+  const hook = path.join(f.repo, '.git', 'hooks', 'pre-commit');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  assert.equal((await commitPaths(f, ['.env'])).ok, false);
+  fs.rmSync(hook);
+  await leavesOutEnv(f, ['conf/app.txt']);
+  assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
+  assert.deepEqual(inHistory(f.bare), []);
+});
+
+test('an abort takes back the naming of a file a raw commit held', async () => {
+  const f = await movedWithIgnored();
+  rawCommit(f, 'conf/app.txt', '.env');
+  assert.equal((await commitPaths(f, ['.env'])).ok, false);
+  assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
+  await abortsSwitch(f);
+  await switchAgainAndPublish(f, false);
+});
+
+// `.env` named after an earlier switch or round; `f.next` switches from main to `rel`.
+async function namedEarlier(earlier) {
+  if (earlier === 'switch') {
+    const f = await finishedThen('rel');
+    assert.deepEqual(await committed(f, ['.env']), ['.env']);
+    return f;
+  }
+  const f = fixture(); ignoring(f);
+  write(f.worktree, IGNORED);
+  await newRound(f, { bases: { primary: 'main' } });
+  assert.deepEqual(await committed(f, ['.env']), ['.env']);
+  run(f.other, 'fetch', '-q', 'origin');
+  run(f.other, 'push', '-q', 'origin', 'origin/main:refs/heads/rel');
+  f.next = (action, extra) => f.call(action, { operation: 'op2', from_base: 'main', to_base: 'rel', ...extra });
+  return f;
+}
+
+test('a file named in an earlier switch or round stays accepted after an abort and a further switch', async () => {
+  for (const earlier of ['switch', 'round']) {
+    const f = await namedEarlier(earlier);
+    assert.equal((await f.next('start')).outcome, 'moved', earlier);
+    assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
+    assert.equal((await f.next('abort')).outcome, 'aborted', earlier);
+    assert.deepEqual(records(f).primary.named, ['.env'], earlier);
+    const further = (action, extra = {}) => f.next(action, { operation: 'op3', ...extra });
+    assert.equal((await further('start')).outcome, 'moved', earlier);
+    write(f.worktree, { '.env': 'shared\n', 'conf/app.txt': 'again\n' });
+    assert.deepEqual(await committed(f, ['.']), ['.env', 'conf/app.txt'], earlier);
+    assert.deepEqual(await further('push', { commit: f.head() }), { outcome: 'pushed' });
+    assert.deepEqual(inHistory(f.bare), ['.env'], earlier);
+  }
+});
+
+test('an abort interrupted after each saved step ends with the names the switch began with', async () => {
+  for (const step of ['restoring', 'aborted']) {
+    const f = await namedEarlier('switch');
+    assert.equal((await f.next('start')).outcome, 'moved');
+    assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
+    const abort = deps => f.call('abort', { operation: 'op2', from_base: 'main', to_base: 'rel' }, deps);
+    await assert.rejects(abort(killAt(step)), /killed at/);
+    f.reboot();
+    // The abort is not done yet, so this name is one given during the switch too.
+    if (step === 'restoring') await commitPaths(f, ['out/x']);
+    assert.equal((await abort()).outcome, 'aborted', step);
+    assert.deepEqual(records(f).primary.named, ['.env'], step);
+  }
 });
 
 // A thread of two repositories; the lead's checkout of `a` is the fixture's.
