@@ -293,7 +293,11 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 
 ## Review Rounds
 
-None yet.
+### Round 1 — 2026-12-26
+
+**Input:** `a45d96ddac14951172ebfb3c6910d45267972cdb`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
 
 ## Implementation Tasks
 
