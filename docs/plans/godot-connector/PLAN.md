@@ -534,3 +534,5 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — The Godot search ran on real Windows against a temporary folder tree and found every source tried (running process, PATH, WinGet, scoop, both Steam libraries, Program Files, Programs, Downloads); the scoop shim was skipped.
 - 2026-12-25 — Unity live `clean-quit` and `dirty-quit` pass on Unity 6000.5.0f1.
 - 2026-12-25 — Build complete; verification attempt 1 starts.
+- 2026-12-25 — Correction: the three `folder-tools-launch.test.js` failures logged earlier as failing on main come from the sub-lead's shell `PATH`. With a plain `PATH` they pass.
+- 2026-12-25 — Verification attempt 1, first verifier: BLOCKED on setup, no gaps found. The add-on folder in its brief had lost its files: the zip dates them 1980, and the machine service clears files older than a day from session scratch folders. A fresh verifier replaces it.

@@ -245,7 +245,7 @@ Spec validation commands on fbdfde030, grouped to run at the same time (`win-arg
 win-godot godot-guard builtin-tools unity-prep win win-apps win-launch win-args windows-live-scenarios
   exit 0   pass 128  fail 0
 win-tool-wrap folder-tools folder-tools-launch connectors-char project-mcp-codex
-  exit 1   pass 110  fail 3   (all three also fail on main, see below)
+  exit 1   pass 110  fail 3   (from the sub-lead's shell only, see below)
 win-service win-tool-service project-tools-service service-confirmed-archive
   exit 0   pass 101  fail 0
 viewer: app-project-tools.test.js protocol-rules.test.js
@@ -254,7 +254,7 @@ viewer browser: app-project-tools.spec.js
   exit 0   124 passed, 3 skipped (48.9s)
 ```
 
-The three failures are in `machine/test/folder-tools-launch.test.js` and fail the same way on an export of the merge-base `1ce85a268dc078addc94199c221f3070b9ec6724`:
+The three failures are in `machine/test/folder-tools-launch.test.js` and come from the sub-lead's shell, not from this change or main. That session's `PATH` differs from a plain one (it starts with a wrapper around `rm`). With it, the same three fail on this commit and on an export of the merge-base `1ce85a268dc078addc94199c221f3070b9ec6724`; with a plain `PATH` the whole file passes on this commit (60 of 60), and the first verifier saw the file pass on both commits:
 "the shared refresh deadline kills a stalled git fetch and launch completes", "the shared refresh deadline kills a stalled git ls-remote and launch completes", "a partial copy never publishes and launch uses the newest complete copy if present".
 
 Live on Windows, all seven Godot scenarios in one run by the sub-lead (Godot 4.8 stable, add-on and server 4.6.3):
