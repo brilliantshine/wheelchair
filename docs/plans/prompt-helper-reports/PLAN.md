@@ -1,6 +1,6 @@
 ---
 slug: prompt-helper-reports
-status: approved
+status: implementing
 created: 2026-12-26
 ---
 
@@ -429,8 +429,15 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky. Machine and connectors: report steers, the nudge, shell wake, `recorded`, provider refusals | `machine/lib/native/{lead,protocol,runner,reply-due,shell,tools,owners}.js`, `machine/service.js` (nudge route), `connectors/{codex,pi}/native.js`, `machine/test/`, connector tests, `machine/API.md` | heavy (gpt-6.2-sol) | | `node --test machine/test/native-runner.test.js` | pending |
+| T2 | tricky. Hub: which reports join, nudge or wait, and what acceptance changes | `viewer/app/{turn-input,sessions,lead-input,quiet,helper-recovery}.js`, viewer Node tests except T4's file, `viewer/app/API.md`, `viewer/AGENTS.md` | heavy (gpt-6.2-sol) | | `npm --prefix viewer test -- test/app-durable-lead-delivery.test.js` | pending |
+| T3 | Role text and guide | `protocol/app/{cards,sub-lead,lead}.md`, `docs/guide/` | heavy (gpt-6.2-sol) | | Text matches Spec 9 and Docs; every moved `Source:` line checked | pending |
+| T4 | tricky. Required proof through the real hub and machine | `test-support/native-planning.js`, `viewer/test/app-planning-remote-single.test.js` | heavy (gpt-6.2-sol) | | `npm --prefix viewer test -- test/app-planning-remote-single.test.js`; fails on the unchanged code at step 2 | pending |
 
 ## Log
 - Planning draft ddd4821b-7aa6-b531-7395-dbc2eed87ab2 adopted with changes (D7). The lead checked its claims about first turns, Codex and Pi errors, admission, capabilities and the 5 s queue retry in source.
 - MAP.md's Not checked list: helper notice sites were listed from every `enqueue(..., 'app')` call (Spec 2). Visibility and follow-through mixing no longer matters, because lead turns are never joined (D11). Provider behaviour came from a research report; real Codex and Claude runs are listed in Check Once Built.
 - Review round 4 was clean. Ready check on hearth, 2026-12-26: hub and machine service answer; Codex 0.180.0 preflight passed; Claude 2.1.358, Pi 1.10.0, Kimi 2.11.0 and Antigravity 1.6.4 installed.
+- 2026-12-26 — Contract given to T1 and T2. Submit: `report: true` beside `intent: 'send_now'` and `turn_id`, `kind` the entry's own source. Capabilities: `report_steer`, `report_notice`. Nudge: `POST /v1/lead-input/:name/report-notice` with `{ account, session_instance, pane_generation, turn_id, key }`, answered `{ noted: true }` or 409. An id the live runner has no row for: `disposition: 'pending'`, `recorded: false`, `current_turn_id` (a string or null).
+- 2026-12-26 — Choice: the worker start tool runs every worker at the Heavy tier, so the Lane column says heavy without an escalation. All tasks go to one provider (gpt), whose workers can edit the large files in place.
+- 2026-12-26 — Validation owners: C1, C2 and C3 are run by the sub-lead on the integrated build.
