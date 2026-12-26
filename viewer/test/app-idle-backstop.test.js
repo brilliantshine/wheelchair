@@ -474,13 +474,36 @@ test('negative controls: real prompt or unknown idle-blocked keeps prompt_hold; 
 });
 
 
-test('an idle backstop does not clear a stall as a completed turn', () => app(async f => {
-  const { worker } = await asWorker(f);
-  await f.change(thread => {
-    const target = thread.sessions.find(s => s.name === worker.name);
-    Object.assign(target, { turn_ended: false, turn_started_at: new Date(Date.now() - 60_000).toISOString(),
-      _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600_000).toISOString(), step: 1 } });
-  });
-  await applyVerdict(f, worker, 'idle', {});
-  assert.equal((await f.sess(worker))._stall?.id, 'open');
+test('idle backstop preserves queue and draft clocks through the stop deadline, but clears progress', () => app(async f => {
+  const sub = await f.start(f.lead, 'sub-lead', 'idle-sub');
+  const now = Date.now(), since = new Date(now - 300_000).toISOString();
+  f.hub.now = () => now; f.hub.initialized = false;
+  const activity = require('../app/native-activity.js');
+  const quiet = require('../app/quiet.js');
+  for (const reason of ['queue', 'draft', 'progress']) {
+    const worker = await f.start(sub, 'worker', 'idle-worker-' + reason);
+    await f.change(thread => {
+      const target = thread.sessions.find(s => s.name === worker.name);
+      Object.assign(target, { live: true, status: 'ready', session_instance: 'instance', pane_generation: 1,
+        retain_queue: true, turn_ended: false, turn_started_at: new Date(now - 60_000).toISOString(),
+        _stall: { id: 'open', reason, since, told_at: since, step: 1 } });
+      delete target.turn_end_reason; delete target.idle_ended_at;
+    });
+    await applyVerdict(f, worker, 'idle', { pane_generation: 1 });
+    const current = await f.read(), target = current.sessions.find(s => s.name === worker.name);
+    if (reason === 'progress') { assert.equal(target._stall, undefined); continue; }
+    assert.equal(target._stall.id, 'open'); assert.equal(target._stall.since, since);
+    const row = { name: worker.name, thread_id: f.t.id, session_instance: 'instance', pane_generation: 1,
+      managed: true, running: true, activity_at: now - 300_000 };
+    let deletes = 0;
+    f.hub.call = async (_machine, route, method) => {
+      if (route === '/v1/sessions') return [row];
+      if (route.endsWith('/pane')) return { pane: 'draft', typing: { state: 'idle', session_instance: 'instance', pane_generation: 1 } };
+      if (method === 'DELETE') { deletes++; row.running = false; return { ok: true }; }
+      throw new Error('unexpected machine call');
+    };
+    activity.remember(f.hub, current, target, row, now);
+    await quiet.checkQuiet(f.hub); await quiet.checkQuiet(f.hub);
+    assert.equal(deletes, 1, reason);
+  }
 }));

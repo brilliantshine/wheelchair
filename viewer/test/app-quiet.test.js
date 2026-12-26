@@ -596,6 +596,7 @@ async function stallFixture({ transport = 'tmux', reason = 'queue', reported = t
   };
   return {
     machine, worker, starter, lead, start, route, pass, edit, read, restart,
+    hub: () => hub,
     session: async () => findWorker(await read()),
     notices: async () => (await read()).sessions.find(s => s.name === starter.name).queue.map(q => q.text),
     deletes: () => machine.calls.filter(call => call === 'DELETE ' + route).length,
@@ -881,7 +882,7 @@ test('stall wait override still needs fresh evidence and an idle lease', async (
   assert.equal(f.deletes(), 1);
 });
 
-test('a real completed turn clears a stall but stale launch and failed turns do not', () => run(async f => {
+test('machine turn ends clear current or unstamped launches, never explicit mismatches', () => run(async f => {
   const seed = async () => {
     const thread = await f.read();
     const worker = thread.sessions.find(s => s.name === f.worker.name);
@@ -889,15 +890,39 @@ test('a real completed turn clears a stall but stale launch and failed turns do 
       _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } });
     await f.hub.save(thread);
   };
-  await seed();
-  await f.end(f.worker, { session_instance: 'old-instance', pane_generation: 1 });
-  assert.equal((await f.session(f.worker))._stall?.id, 'open');
-  await f.end(f.worker, { pane_generation: 1 });
-  assert.equal((await f.session(f.worker))._stall?.id, 'open');
-  await event(f.c, f.t.id, f.worker.name, 'turn-failed', { session_instance: 'current-instance', pane_generation: 1, error: 'failed' });
-  assert.equal((await f.session(f.worker))._stall?.id, 'open');
-  await f.end(f.worker, { session_instance: 'current-instance', pane_generation: 1 });
+  for (const [extra, clears] of [
+    [{ session_instance: 'current-instance', pane_generation: 1 }, true],
+    [{ pane_generation: 1 }, true], [{}, true],
+    [{ session_instance: 'old-instance', pane_generation: 1 }, false],
+    [{ session_instance: 'current-instance', pane_generation: 2 }, false],
+  ]) {
+    await seed();
+    assert.equal((await f.end(f.worker, extra)).status, 202);
+    assert.equal((await f.session(f.worker))._stall?.id, clears ? undefined : 'open', JSON.stringify(extra));
+  }
+}));
+
+test('managed completion event without instance clears a queue stall', () => run(async f => {
+  const thread = await f.read();
+  Object.assign(thread.sessions.find(s => s.name === f.worker.name), { session_instance: 'current-instance', pane_generation: 1, turn_ended: false,
+    _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } });
+  await f.hub.save(thread);
+  const completion = { type: 'turn-ended', session: f.worker.name, thread_id: f.t.id,
+    generation: 1, delivery_id: require('node:crypto').randomUUID(), turn_end_seq: 1, pane_generation: 1 };
+  assert.equal((await machinePost(f.c, '/machine/events', completion)).status, 202);
   assert.equal((await f.session(f.worker))._stall, undefined);
+}));
+
+test('failed, interrupted and limit-ended machine turns keep a stall', () => run(async f => {
+  for (const [type, extra] of [['turn-failed', { error: 'failed' }], ['turn-ended', { interrupted: true }],
+    ['turn-ended', { reading: { account: f.worker.account, limited_until: new Date(Date.now() + 3600000).toISOString() } }]]) {
+    const thread = await f.read();
+    Object.assign(thread.sessions.find(s => s.name === f.worker.name), { session_instance: 'current-instance', pane_generation: 1, turn_ended: false,
+      _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } });
+    await f.hub.save(thread);
+    assert.equal((await event(f.c, f.t.id, f.worker.name, type, { session_instance: 'current-instance', pane_generation: 1, ...extra })).status, 202);
+    assert.equal((await f.session(f.worker))._stall?.id, 'open', type + JSON.stringify(extra));
+  }
 }));
 
 
@@ -909,6 +934,10 @@ test('a real result card clears the posting helper stall', () => run(async f => 
   await f.hub.save(thread);
   assert.equal((await f.result(f.worker)).status, 202);
   assert.equal((await f.session(f.worker))._stall, undefined);
+  const before = (await f.session(f.sub)).queue.length;
+  f.hub.initialized = false; f.hub.call = () => assert.fail('cleared helper must not be stopped');
+  await ladder.checkQuiet(f.hub);
+  assert.equal((await f.session(f.sub)).queue.length, before);
 }));
 
 test('a planning result accepted through the card route clears the stall', () => run(async f => {
@@ -920,6 +949,18 @@ test('a planning result accepted through the card route clears the stall', () =>
   const result = await card(f.c, f.t.id, f.worker.name, { kind: 'result', task: 'planning', outcome: 'done', summary: 'ready', report: 'draft' });
   assert.equal(result.status, 202);
   assert.equal((await f.session(f.worker))._stall, undefined);
+  const before = (await f.session(f.sub)).queue.length;
+  f.hub.initialized = false; f.hub.call = () => assert.fail('cleared helper must not be stopped');
+  await ladder.checkQuiet(f.hub);
+  assert.equal((await f.session(f.sub)).queue.length, before);
+  let retirements = 0;
+  f.hub.call = async () => { retirements++; return { ok: true, state: 'retired' }; };
+  await f.hub.withThread(f.t.id, async () => {
+    const current = await f.read();
+    await require('../app/planning.js').stop(f.hub, current, current.sessions.find(s => s.name === f.worker.name));
+  });
+  assert.equal(retirements, 1);
+  assert.ok(!(await f.session(f.sub)).queue.some(q => q.planning?.kind === 'failure'));
 }));
 
 test('a stalled planning helper retires its exact attempt and tells its starter', async () => {
@@ -936,6 +977,72 @@ test('a stalled planning helper retires its exact attempt and tells its starter'
   await f.pass(6 * minute);
   assert.equal(f.machine.calls.filter(call => call.startsWith('DELETE ' + f.route + '?')).length, 1);
 });
+
+test('planning retirement waits for confirmation before telling its starter once', async () => {
+  const f = await stallFixture();
+  await f.edit((_t, s) => { s.purpose = 'planning'; s.attempt_id = 'planning-attempt'; s.planning = { launch: 'launched' }; });
+  f.machine.pending = true;
+  await f.pass(5 * minute);
+  assert.equal((await f.session()).live, true);
+  assert.equal((await f.notices()).filter(text => text.includes('ended without a result')).length, 0);
+  f.machine.pending = false;
+  const planning = require('../app/planning.js');
+  planning.reconcile(f.hub(), await f.read());
+  await until(async () => !(await f.session()).live);
+  assert.equal((await f.notices()).filter(text => text.includes('ended without a result')).length, 1);
+  planning.reconcile(f.hub(), await f.read());
+  assert.equal((await f.notices()).filter(text => text.includes('ended without a result')).length, 1);
+});
+
+test('ordinary accepted delivery clears the helper stall', () => run(async f => {
+  await f.end(f.worker);
+  const thread = await f.read();
+  const worker = thread.sessions.find(s => s.name === f.worker.name);
+  worker._stall = { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 };
+  await f.hub.save(thread);
+  assert.equal((await card(f.c, f.t.id, f.sub.name, { kind: 'message', to: f.worker.name, text: 'next work' })).status, 202);
+  await until(async () => (await f.read()).sent.some(item => item.to === f.worker.name && item.text.includes('next work')));
+  assert.equal((await f.session(f.worker))._stall, undefined);
+}));
+
+test('late result clears a persistent queue stall once and a fresh report starts a new stop clock', () => run(async f => {
+  let now = Date.now();
+  f.hub.now = () => now; f.hub.initialized = false;
+  const thread = await f.read();
+  const worker = thread.sessions.find(s => s.name === f.worker.name);
+  Object.assign(worker, { session_instance: 'current', pane_generation: 1, retain_queue: true, turn_ended: true,
+    queue: [{ id: 'stuck', source: 'app', text: 'still waiting', at: new Date(now).toISOString() }],
+    _stall: { id: 'old', reason: 'queue', since: new Date(now - 600000).toISOString(), told_at: new Date(now).toISOString(), step: 1 } });
+  thread.queues[worker.name] = worker.queue;
+  await f.hub.save(thread);
+  assert.equal((await f.result(f.worker)).status, 202);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+  now += 1;
+  await f.hub.withThread(f.t.id, async () => {
+    const current = await f.read(), target = current.sessions.find(s => s.name === f.worker.name);
+    assert.equal(target.queue[0].id, 'stuck');
+    const checks = require('../app/delivery-checks.js');
+    checks.checkQueueWatchdog(f.hub, current, target, { canDeliver: false, now });
+    checks.checkQueueWatchdog(f.hub, current, target, { canDeliver: false, now: now + 180001 });
+    assert.ok(current.cards.some(item => item.reason === 'queue_stalled'));
+    await ladder.report(f.hub, current, target, 'queue', { delivery: 'not_sent' });
+    await f.hub.save(current);
+  });
+  const fresh = (await f.session(f.worker))._stall;
+  assert.notEqual(fresh.id, 'old'); assert.equal(fresh.since, new Date(now).toISOString());
+  const row = { name: worker.name, thread_id: f.t.id, session_instance: 'current', pane_generation: 1,
+    managed: true, running: true, activity_at: now };
+  let deletes = 0;
+  f.hub.call = async (_machine, route, method) => {
+    if (route === '/v1/sessions') return [row];
+    if (route.endsWith('/pane')) return { pane: '', typing: { state: 'idle', session_instance: 'current', pane_generation: 1 } };
+    if (method === 'DELETE') { deletes++; row.running = false; return { ok: true }; }
+    throw new Error('unexpected machine call');
+  };
+  const pass = async () => { const state = await f.read(); rosterActivity.remember(f.hub, state, state.sessions.find(s => s.name === worker.name), row, now); await ladder.checkQuiet(f.hub); };
+  now += 299999; await pass(); assert.equal(deletes, 0);
+  now++; await pass(); await pass(); assert.equal(deletes, 1);
+}));
 
 
 test('an open turn with an empty queue reports at thirty minutes and clears on progress', async () => {

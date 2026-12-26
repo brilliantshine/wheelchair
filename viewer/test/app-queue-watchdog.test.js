@@ -742,3 +742,37 @@ test('priority insertion keeps the stall and its original clock', async t => {
   assert.equal(saved.sessions[0]._stall.id, 'open');
   assert.equal(saved.sessions[0]._stall.since, since);
 });
+
+test('send-now prioritization keeps a lead stall; taking back the head clears it', async t => {
+  const hub = new Hub({ stateDir: await makeTemp('queue-prioritize-') });
+  await hub.init(); t.after(() => hub.close());
+  const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  const at = new Date().toISOString(), since = new Date(Date.now() - 600000).toISOString();
+  const lead = { name: `wc-${thread.id}-lead`, role: 'lead', live: true, ready: true, status: 'ready', turn_ended: false,
+    queue: [{ id: 'first', text: 'first', source: 'user', at: '2020-01-01T00:00:00.000Z' }, { id: 'second', text: 'second', source: 'user', at }],
+    _stall: { id: 'open', reason: 'queue', since, step: 1 } };
+  thread.sessions = [lead]; thread.active_lead = lead.name; thread.queues = { [lead.name]: lead.queue };
+  await hub.save(thread);
+  hub.closed = true;
+  await sessions.requestSendNow(hub, thread.id, at, { background: true });
+  let saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].queue[0].id, 'second');
+  assert.equal(saved.sessions[0]._stall.id, 'open'); assert.equal(saved.sessions[0]._stall.since, since);
+  await sessions.takeBack(hub, saved, { id: 'second' });
+  saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0]._stall, undefined);
+  assert.equal(saved.sessions[0].queue[0].id, 'first');
+});
+
+test('dropping an obsolete queue head clears its stall', async t => {
+  const hub = new Hub({ stateDir: await makeTemp('queue-obsolete-') });
+  await hub.init(); t.after(() => hub.close());
+  const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  const target = { name: `wc-${thread.id}-worker`, role: 'worker', live: true, ready: true, turn_ended: true,
+    queue: [{ id: 'obsolete', source: 'consultation', request_id: 'missing', deadline: Date.now() - 1 }],
+    _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } };
+  thread.sessions = [target]; thread.queues = { [target.name]: target.queue };
+  await sessions.deliver(hub, thread, target);
+  const saved = await hub.thread(thread.id);
+  assert.deepEqual(saved.sessions[0].queue, []); assert.equal(saved.sessions[0]._stall, undefined);
+});
