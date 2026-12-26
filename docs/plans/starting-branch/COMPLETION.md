@@ -180,7 +180,41 @@ traced to what `machine/lib/branches.js`, `machine/service.js` and `viewer/app/s
 
 ### Full run and later checks
 
-Not run yet: it follows a pass of attempt 17, on the merged code.
+One full run after attempt 17 passed, on `547e069ae94d2f47276ed2fa4f7306422c696789`, with nothing beside it and without the test cache
+(`WHEELCHAIR_NO_CACHE=1`), so every test ran, all browser specs and Firefox included. Its `summary.txt`:
+
+```
+commit 547e069ae94d2f47276ed2fa4f7306422c696789
+suite viewer-browser exit 1 seconds 750
+suite viewer-node exit 1 seconds 355
+suite machine exit 1 seconds 468
+suite test-support exit 1 seconds 51
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 37
+suite sudo-helper exit 0 seconds 2
+suite secret-helper exit 0 seconds 10
+```
+
+Tests: browser 2,575 passed, 1 failed, 48 skipped; viewer Node 4,992 of 4,993; machine 2,463 passed, 3 failed, 2 skipped; test-support 129 of 130.
+Four suites did not exit 0, for six failed tests. Each fails with the same error on main at `a09eb0b3c`, in a separate checkout, and the test files are the
+same there. The failures under load are counted for copies of the one test run at once:
+
+| Test | Error | On main | Here | Why |
+|---|---|---|---|---|
+| "a result received during inherited input waits for its last turn, not for newer messages", `viewer/test/app-hub-planning-typing.test.js:982` | 409, "lead is still live" | 3 of 120 | 7 of 120 | Probably two processes saving the same thread file at once: the test's own hub and the server. Not proven |
+| "removed failure log falls back and archive does not recreate directory", `machine/test/screen.test.js:413` | 422, not 409 | 4 of 120 | 5 of 120 | Not looked into |
+| "project tools launch privately and stale Antigravity files are swept", `machine/test/project-tools-service.test.js:13` | `starting`, not `ready` | 5 of 120 | 1 of 120 | Not looked into |
+| "comparison treats a missing Mockup as terminal", `viewer/test/app-mockups.spec.js:1597` | 30 s timeout waiting for the new tab | 25 of 150 | 34 of 150 | Not looked into |
+| "marker mode and app umask preserve service umask", `machine/test/screen.test.js:367` | ENOENT on the `umask` file | 3 of 3 with a slowed `env` | 3 of 3 with a slowed `env` | The test reads a file without waiting for the program that writes it |
+| "cached-run supports external repos …", `test-support/test/test-cache.test.js:423` | 0, not 1 | Every time with `WHEELCHAIR_NO_CACHE=1` | The same | The test inherits that setting from the run; without it, it passes on both |
+
+The umask error did not come up on main by itself: about 1,850 runs under several loads gave none or another error (422), here too. It came up on main's
+unchanged code and test every time when the `env` program, which starts between the marker and the file, was made 0.3 seconds slower through `PATH`.
+
+Afterwards, at normal speed on `547e069ae`, the files with a failed test all pass: screen 47, the other three Node files 80 together, app-mockups 112 in
+Chromium. Neither one-off from before the run came back: `machine/test/service.test.js`, and
+`viewer/test/app-comparison-publication-integration.test.js:664` from the lead's half.
 
 ## Known gaps / residual risks
 
