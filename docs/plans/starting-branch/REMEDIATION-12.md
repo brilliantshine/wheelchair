@@ -71,8 +71,19 @@ What passes by path, status, name or thread instead of by contents:
 
 Refs of the Windows copy and of Try were made in the same shape; the features themselves were not run. The conflicted squash merge was not run again.
 
-## State
+## Decided
 
-Collin chose to fix brought-over-held (card 650e912a-493e-ae24-d248-41ae818ca505), task R17: compare contents before a merge, squash merge,
-pick or revert; push the full branch name; ignore replace refs. The changed-file case and archived-other-thread are with the lead before the
-task starts. No code has changed.
+Collin chose to fix brought-over-held (card 650e912a-493e-ae24-d248-41ae818ca505), task R17, commit `d01b76f9f`:
+
+- a squash merge, pick or revert is judged by contents and mode, for files the brought commit adds or changes, when that commit's own unpublished
+  history added the file;
+- the accepted push names the checked-out branch in full, and the list of ref names is gone;
+- the checks, and the merge, pick or revert that follows them, ignore replace refs;
+- a pick or revert takes only options that choose no commits. The sub-lead found while accepting the task that `cherry-pick --boundary` still
+  leaked past a list of refused options, so the list now names what is allowed;
+- `merge FETCH_HEAD` is checked for every commit it merges (found by the worker).
+
+After it the 210 runs of the table have no leak. What still goes out in the other runs is accepted: private contents put over a file the branch
+holds, and a forged `origin` ref.
+
+archived-other-thread is not fixed by this. It is with Collin (card d726ebbe-8cab-fb30-5085-f975464d40d9), and would be task R18.
