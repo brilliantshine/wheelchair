@@ -460,10 +460,13 @@ test('12. recover() on pasted-not-entered attempt: continuity holds -> paste_pen
     await fs.writeFile(file, JSON.stringify(record));
     h.service.indexMessageStart(h.session.name, 'instance-1');
 
+    h.setPane('auto mode on\n❯ hello\n');
+    h.setClientActivity(200);
     await controller.recover('instance-1');
     const pending = await h.api('GET', `${prefix}/status?version=1&session_instance=instance-1&chain_id=a1&attempt_id=a1`);
     assert.equal(pending.body.state, 'blocked');
     assert.equal(pending.body.reason, 'paste_pending');
+    assert.equal(pending.body.pasted, true);
 
     // Now pane changed -> interrupted_before_enter
     await fs.writeFile(file, JSON.stringify(record));

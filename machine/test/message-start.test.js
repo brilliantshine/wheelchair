@@ -641,6 +641,33 @@ test('paste refusal reports custody on the reply, verdict and recovery', async (
   assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).pasted, true);
 });
 
+test('A typing lease acquired after client activity holds Enter until release', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', activity = 100, lease = false, leaseReads = 0, pastes = 0, enters = 0;
+  const controller = createMessageStart({
+    now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0, pasteLandStableMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({}), evidence: async () => ({ disposition: 'no_match' }),
+    isTakeoverLive: () => lease && ++leaseReads >= 2,
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true,
+      readable: true, focused: true, empty: !draft, text: draft,
+      continuityNow: { session_instance: 's', pane_generation: 1, physical: { server: 'server', target: 'pane' }, client_activity: activity } }),
+    paste: async (_, __, text) => { pastes++; draft = text; activity++; lease = true; },
+    enter: async () => { enters++; draft = ''; },
+  });
+  const req = { ...input, session_instance: 's' };
+  const first = await controller.submit(req);
+  assert.equal(first.state, 'blocked');
+  assert.equal(first.reason, 'client_keys');
+  assert.equal(first.pasted, true);
+  assert.equal(enters, 0);
+  lease = false;
+  const retry = await controller.submit({ ...req, kind: 'automatic', attempt_id: 'next' });
+  assert.equal(retry.action, 'enter_only');
+  assert.equal(enters, 1);
+  assert.equal(pastes, 1);
+});
+
 test('ignored Enter is pending immediately, while a working agent suppresses it', async () => {
   const { createMessageStart } = require('../lib/message-start');
   let data, draft = '', working = false, calls = 0;

@@ -159,6 +159,22 @@ function createMessageStart(deps) {
     return best;
   }
 
+  async function pasteDecision(session, observation, text, record) {
+    if (!record) return { ok: false, reason: 'foreign_text' };
+    const { norm, continuityNow } = observation;
+    const continuity = ownPaste.continuity(continuityNow, record);
+    return ownPaste.mayEnter({
+      settledBefore: true,
+      landed: !norm.empty || norm.paste_indicator,
+      continuity,
+      visible: norm.text,
+      paste_text: norm.paste_text,
+      payload: text,
+      pasteRecord: record,
+      typingLease: continuity.reason === 'client_keys' && await deps.isTakeoverLive?.(session),
+    });
+  }
+
   async function guard(session, pane, text, mode, opts = {}) {
     if (mode === 'settled') {
       let settledError = null;
@@ -207,23 +223,10 @@ function createMessageStart(deps) {
     if (mode === 'may_enter') {
       const r = await observeNormalized(session, pane, opts.keys);
       if (r.error) return { ok: false, reason: r.error };
-      const contRes = opts.pasteRecord
-        ? ownPaste.continuity(r.continuityNow, opts.pasteRecord)
-        : { ok: true };
-      const may = ownPaste.mayEnter({
-        settledBefore: true,
-        landed: true,
-        continuity: contRes,
-        visible: r.norm.text,
-        paste_text: r.norm.paste_text,
-        payload: text,
-        pasteRecord: opts.pasteRecord,
-      });
-      if (!may.ok) return { ok: false, reason: may.reason };
       if (r.norm.working || !r.norm.focused || r.norm.overlay || !r.norm.readable) {
         return { ok: false, reason: 'not_ready' };
       }
-      return { ok: true, norm: r.norm, continuityNow: r.continuityNow };
+      return pasteDecision(session, r, text, opts.pasteRecord);
     }
     return { ok: false, reason: 'screen_unsafe' };
   }
@@ -232,9 +235,7 @@ function createMessageStart(deps) {
     if (!record || await deps.isTakeoverLive?.(session)) return false;
     const obs = await observeNormalized(session, pane);
     if (obs.error || !obs.norm.readable || !obs.norm.focused || obs.norm.overlay || obs.norm.empty || obs.norm.working) return false;
-    return ownPaste.mayEnter({ settledBefore: true, landed: true,
-      continuity: ownPaste.continuity(obs.continuityNow, record), visible: obs.norm.text, paste_text: obs.norm.paste_text,
-      payload: text, pasteRecord: record }).ok;
+    return (await pasteDecision(session, obs, text, record)).ok;
   }
 
   async function submit(req) {
@@ -339,10 +340,7 @@ function createMessageStart(deps) {
       }
       if (!obs1.norm.empty || obs1.norm.paste_indicator) {
         const prior = latestPasteRecord(chain);
-        if (!prior) return refuse('blocked', 'foreign_text');
-        const cont = ownPaste.continuity(obs1.continuityNow, prior);
-        const may = ownPaste.mayEnter({ settledBefore: true, landed: true, continuity: cont,
-          visible: obs1.norm.text, paste_text: obs1.norm.paste_text, payload: text, pasteRecord: prior });
+        const may = await pasteDecision(session, obs1, text, prior);
         if (!may.ok) return refuse('blocked', may.reason);
         if (!allow.enter_only) return refuse('blocked', 'budget_exhausted');
         if (obs1.norm.working) return refuse('blocked', 'not_ready');
@@ -576,18 +574,9 @@ function createMessageStart(deps) {
         a.last_sample = null;
         a.last_nonworking = false;
         if (a.state === 'watching' && !a.may_enter) {
-          let reason = 'interrupted_before_enter';
-          if (a.no_keys === false && a.paste_record) {
-            try {
-              const obs = await deps.observe(session, a.pane_generation);
-              if (obs && obs.session_instance === session && obs.pane_generation === a.pane_generation) {
-                const current = continuityFromObs(obs, session, a.pane_generation);
-                if (ownPaste.continuity(current, a.paste_record).ok) {
-                  reason = 'paste_pending';
-                }
-              }
-            } catch { /* pane unavailable -> interrupted_before_enter */ }
-          }
+          const pending = a.no_keys === false &&
+            await retainedDraft(session, a.pane_generation, a.payload.text, a.paste_record);
+          const reason = pending ? 'paste_pending' : 'interrupted_before_enter';
           await emit(session, data, chain, a, 'blocked', reason);
         }
       }
