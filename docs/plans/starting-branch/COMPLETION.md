@@ -987,3 +987,32 @@ Every suite of the full run except smoke, live and `install.sh`, one suite at a 
 ### Who checks attempt 17
 
 The merge, as agreed with the lead: one fresh Claude verifier, and the lead on the same commit, including the screens. The full run follows a pass.
+
+### Attempt 17
+
+Checked commit: `a6eb6307f7f83494808fdbb2f30e08a398253503`, the merge of main with its records. Result: **PASS**, both halves, no gaps.
+
+The Claude verifier:
+
+- base-switch 199, thread-round 32, service 177, service-confirmed-archive 31, char-service-branches 23, projects-setup 21, app-base-switch 34,
+  app-new-thread 29, app-new-stub 21, app-quiet 171, app-round-start 83, app-live-restart 127, app-handoff 77, app-switch 33, assistant 45,
+  protocol-rules 101, wc-cli 15, codex 251: all pass. native-runner 106 pass and 3 cannot run in its sandbox; test-support 129 pass and 1 cannot run.
+- Four cases where main's stuck and restart handling meets the feature, three of them switches with the real hub, machine service and git: a first
+  start that waits for a branch, a lead that ends during a switch stopped on conflicts, one that ends after the work moved, and a helper whose stop
+  is not confirmed. All behave as the Spec says.
+- Three of four deliberate breaks fail a test. The fourth, main's first `checkGuard` line in `restartLead`, did not fail `app-quiet`, the one file it
+  tried; the same function checks the guard again later.
+- Not run there: the whole machine and viewer Node suites, sensitivity, sudo-helper and secret-helper. Its install run stopped partway for lack of
+  `awk`, after one failed check it did not explain. The sandbox has no git history, so the comparison with main was the lead's.
+- Three guide references point at the wrong lines: `docs/guide/pull-requests.md:53`, `docs/guide/cards.md:27`, `docs/guide/machines.md:45`. They
+  point at the same text on main at `a09eb0b3c`, so they were wrong before this branch and are left alone.
+
+#### Attempt 17, the lead's half
+
+- Our patch against main has the same added and removed lines after the merge as before, except the one line in `viewer/pages/thread.js` that carries
+  the values of both sides. The guide pages were not read line by line.
+- Machine, 11 files: 709 pass. Browser, 10 specs, Chromium and Firefox: 531 pass, 23 skipped, 0 failed. Whole viewer Node suite: 4,992 pass, 1 failed.
+- The failure: "a dropped ready for an initialized lead releases its queue after the real first completion only",
+  `viewer/test/app-comparison-publication-integration.test.js:664`, timed out once. The file is the same on main. It then passed 5 of 5, and 16 of 16
+  under load, here and on main, so it is not shown to fail on main.
+- 160 screenshots before and after the merge compared by pixels, not by eye: no difference that main's changes explain.
