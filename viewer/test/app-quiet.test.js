@@ -1610,6 +1610,74 @@ test('a failed carry-on at first start waits for the first user message before o
   assert.deepEqual((await f.needs()).map(card => card.reason), ['lead_restart']);
 });
 
+test('busy queue redraws preserve a lead stall until progress resumes', async () => {
+  const f = await leadStallFixture({ open: true });
+  const watchdog = require('../app/delivery-checks.js').checkQueueWatchdog;
+  let id;
+  for (let elapsed = 0; elapsed <= 123 * minute; elapsed += minute) {
+    f.setTime(elapsed);
+    const thread = await f.read();
+    const lead = thread.sessions[0];
+    rosterActivity.remember(f.hub(), thread, lead, {
+      name: lead.name, thread_id: thread.id, session_instance: lead.session_instance,
+      pane_generation: lead.pane_generation, running: true,
+      activity_at: f.start + elapsed, progress_at: f.start,
+    }, f.start + elapsed);
+    await watchdog(f.hub(), thread, lead);
+    await f.hub().save(thread);
+    await ladder.checkQuiet(f.hub());
+    const saved = await f.read();
+    if (elapsed < 30 * minute) assert.equal(saved.sessions[0]._stall, undefined);
+    else {
+      id ||= saved.sessions[0]._stall?.id;
+      assert.ok(id);
+      assert.equal(saved.sessions[0]._stall?.id, id);
+      assert.equal(saved.sessions[0]._stall.reason, 'queue');
+    }
+    const cards = saved.cards.filter(c => c.reason === 'lead_restart' && !c.answered);
+    assert.equal(cards.length, elapsed >= 120 * minute ? 1 : 0);
+    if (cards.length) assert.equal(cards[0].title, 'Restart lead');
+  }
+  let saved = await f.read();
+  assert.equal(saved._stall_log.filter(entry => entry.outcome === 'reported').length, 1);
+  assert.equal(saved._stall_log.filter(entry => entry.outcome === 'cleared').length, 0);
+  f.setTime(124 * minute);
+  const lead = saved.sessions[0];
+  rosterActivity.remember(f.hub(), saved, lead, {
+    name: lead.name, thread_id: saved.id, session_instance: lead.session_instance,
+    pane_generation: lead.pane_generation, running: true,
+    activity_at: f.start + 124 * minute, progress_at: f.start + 124 * minute,
+  }, f.start + 124 * minute);
+  await watchdog(f.hub(), saved, lead);
+  await f.hub().save(saved);
+  await ladder.checkQuiet(f.hub());
+  saved = await f.read();
+  assert.equal(saved.sessions[0]._stall, undefined);
+  assert.equal(saved.cards.filter(c => c.reason === 'lead_restart' && !c.answered).length, 0);
+});
+
+test('busy queue card arrives five minutes after redraws stop', async () => {
+  const f = await leadStallFixture({ open: true });
+  const watchdog = require('../app/delivery-checks.js').checkQueueWatchdog;
+  for (let elapsed = 0; elapsed <= 45 * minute; elapsed += minute) {
+    f.setTime(elapsed);
+    const thread = await f.read();
+    const lead = thread.sessions[0];
+    rosterActivity.remember(f.hub(), thread, lead, {
+      name: lead.name, thread_id: thread.id, session_instance: lead.session_instance,
+      pane_generation: lead.pane_generation, running: true,
+      activity_at: f.start + Math.min(elapsed, 40 * minute), progress_at: f.start,
+    }, f.start + elapsed);
+    await watchdog(f.hub(), thread, lead);
+    await f.hub().save(thread);
+    await ladder.checkQuiet(f.hub());
+    const saved = await f.read();
+    if (elapsed >= 30 * minute) assert.equal(saved.sessions[0]._stall?.reason, 'queue');
+    const cards = saved.cards.filter(c => c.reason === 'lead_restart' && !c.answered);
+    assert.equal(cards.length, elapsed === 45 * minute ? 1 : 0);
+  }
+});
+
 test('Restart lead 1: each stall reaches its card at the specified time', async t => {
   for (const [name, options, due, evidence] of [
     ['ended', { reason: 'ended', live: false, since: minute }, minute],
