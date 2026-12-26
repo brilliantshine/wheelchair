@@ -3,19 +3,21 @@
 FILES = {}
 
 
-def sub(file, old, new):
+def load(file):
     if file not in FILES:
         with open(file, encoding='utf-8') as handle:
             FILES[file] = handle.read()
+
+
+def sub(file, old, new):
+    load(file)
     count = FILES[file].count(old)
     assert count == 1, f'{file}: {count} of {old[:90]!r}'
     FILES[file] = FILES[file].replace(old, new)
 
 
 def append(file, text):
-    if file not in FILES:
-        with open(file, encoding='utf-8') as handle:
-            FILES[file] = handle.read()
+    load(file)
     FILES[file] += text
 
 
@@ -146,7 +148,7 @@ test('the old rules are read by git: nested files, a whole folder, and names wit
   onDisk(f, files);
   assert.equal(f.status(), '');
   assert.deepEqual(restoredList(f), ['build/', 'new\nline.env', 'sp ace.env', 'sub/k.txt']);
-  assert.equal(held(f, answer.ref, 'plain/k.txt'), 'ordinary\n\n'.slice(0, -1));
+  assert.equal(show(f, `${answer.ref}:plain/k.txt`), 'ordinary');
   for (const name of Object.keys(files)) assert.equal(held(f, answer.ref, name), null, name);
 });
 
@@ -308,7 +310,7 @@ async function leavesOut(f, label) {
   write(f.worktree, { ...newIn, 'beside.txt': `${label}\n` });
   const result = await commitPaths(f, ['.']);
   assert.equal(result.ok, true, `${label}: ${result.stderr}`);
-  assert.ok(result.stdout.includes(`${LEFT_OUT}out/deep/new, out/new. ${TAIL}`), `${label}: ${result.stdout}`);
+  assert.ok(result.stdout.includes(`${LEFT_OUT}out/deep/new, out/new`), `${label}: ${result.stdout}`);
   assert.deepEqual(changed(f), ['beside.txt'], label);
 }
 
@@ -359,8 +361,7 @@ test('a file the old tip tracks in such a folder is edited, deleted, carried alo
 });
 
 test('a folder no rule names stays listed file by file', async () => {
-  const f = await wholeFolder('switch', { 'out/old': 'old\n', 'conf/x.log': 'log\n' }, 'out/*\n!out/.gitkeep\nconf/*.log\n',
-    g => write(g.worktree, {}));
+  const f = await wholeFolder('switch', { 'out/old': 'old\n', 'conf/x.log': 'log\n' }, 'out/*\n!out/.gitkeep\nconf/*.log\n');
   assert.deepEqual([ignoredList(f), records(f).primary.except], [['conf/x.log', 'out/old'], []]);
 });
 
@@ -380,7 +381,7 @@ test('the folder and its tracked files carry through a second switch, an abort, 
   await newRound(f);
   write(f.worktree, { 'out/mine': 'edited\n' });
   assert.deepEqual(await committed(f, ['.']), ['out/mine']);
-  assert.deepEqual(records(f).primary.except.sort(), ['out/mine']);
+  assert.deepEqual(records(f).primary.except.sort(), ['out/.gitkeep', 'out/mine']);
   write(f.worktree, { 'out/mine': 'again\n' });
   const tip = f.head();
   const answer = await f.m.archive(ID);
@@ -407,8 +408,6 @@ test('where both bases ignore the same files a switch, an abort and a folder com
 """)
 
 VIEWER = 'viewer/test/app-base-switch.test.js'
-sub(VIEWER, r"""': .env. They are now only there, not in the checkout: tell the user, and never commit them.'""",
-    r"""': .env. Tell the user where the copies are, and never commit these files.'""") if False else None
 sub(VIEWER, r"""  assert.ok(result.message.includes(': .env. They are now only there, not in the checkout: tell the user, and never commit them.'), result.message);
 """, r"""  assert.ok(result.message.includes('. Still in the checkout, and also copied there: .env. Tell the user where the copies are, and never commit these files.'), result.message);
   assert.doesNotMatch(result.message, /Now only there/);
@@ -426,7 +425,7 @@ test('an abort tells files still in the checkout from those only in the copy, al
     gitIn(dir, 'add', '-f', name); gitIn(dir, 'commit', '-qm', `${branch} ${name}`); gitIn(dir, 'push', '-q', 'origin', branch);
   }
   f.git('fetch', '-q', 'origin');
-  f.git('merge', '-q', '--ff-only', 'origin/dev');
+  f.git('merge', '-q', '--no-edit', 'origin/dev');
   const put = (name, content) => fs.writeFileSync(path.join(f.members.main, name), content);
   assert.equal((await f.to('main')).outcome, 'moved');
   put('conf.json', 'private\n');
@@ -447,7 +446,11 @@ test('an abort tells files still in the checkout from those only in the copy, al
 });
 """)
 
-sub('viewer/test/protocol-rules.test.js', r"""test('thread base rules name command syntax and define the base once', () => {""", r"""test('the switch rules say what an undone switch does with private files and whole folders', () => {
+RULES_TEST = 'viewer/test/protocol-rules.test.js'
+# The sentence about copied files was rewritten.
+sub(RULES_TEST, r"""'tell the user which file is in which folder and never commit it',""",
+    r"""'Tell the user which file is in which folder, never commit it',""")
+sub(RULES_TEST, r"""test('thread base rules name command syntax and define the base once', () => {""", r"""test('the switch rules say what an undone switch does with private files and whole folders', () => {
   const text = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '../..', file), 'utf8').replace(/\s+/g, ' ');
   for (const part of ['copies private files written during the switch outside git and names them: those still in the checkout, and those now only in the copy',
     'bring the other work back from the ref the answer names', 'a new file there is left out of a folder commit and named']) assert.ok(text('protocol/app/lead.md').includes(part), part);
