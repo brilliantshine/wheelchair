@@ -5341,8 +5341,8 @@ function recoverRosterReady(hub, thread, target, remote, observedAt) {
 }
 
 // Polls overlap, but each machine request and thread application has its own slot.
-// A locked thread is skipped instead of consuming a slot while waiting for its lock, unless one of
-// its agents looks gone.
+// The lock never decides whether to look: other timers take it at the same moments, so a busy thread
+// could be passed over at every poll. It only spares a thread whose agents are all there the wait.
 const rosterWork = new WeakMap();
 const MAX_ROSTER_SLOTS = 32;
 async function pollDead(hub) {
@@ -5354,8 +5354,8 @@ async function pollDead(hub) {
   const cancelIds = useIndex ? await hub.threadWork.candidateIds(hub, 'post_verify_cancel') : all.filter(t => t.sessions?.some(s => s.post_verify_cancel_pending)).map(t => t.id);
   const activeIds = useIndex ? await hub.threadWork.candidateIds(hub, 'non_archived') : all.filter(t => !t.archived).map(t => t.id);
   const admit = (id, work) => {
-    if (state.threads.has(id) || state.threads.size >= MAX_ROSTER_SLOTS || recovering(id) || hub.isThreadLocked?.(id)) return null;
-    const promise = Promise.resolve().then(() => hub.isThreadLocked?.(id) ? undefined : work()).catch(() => {}).finally(() => state.threads.delete(id));
+    if (state.threads.has(id) || state.threads.size >= MAX_ROSTER_SLOTS || recovering(id)) return null;
+    const promise = Promise.resolve().then(work).catch(() => {}).finally(() => state.threads.delete(id));
     state.threads.set(id, promise);
     return promise;
   };
@@ -5378,7 +5378,7 @@ async function pollDead(hub) {
   state.threadCursor = activeIds.length ? (offset + MAX_ROSTER_SLOTS) % activeIds.length : 0;
   const jobs = activeIds.slice(offset).concat(activeIds.slice(0, offset)).map(id => admit(id, async () => {
     const snapshot = await readSnapshotForWork(hub, id);
-    if (!snapshot || snapshot.archived || hub.isThreadLocked?.(id)) return;
+    if (!snapshot || snapshot.archived) return;
     const machine = snapshot.machine;
     const request = getRoster(machine);
     if (!request) return;
@@ -5388,8 +5388,6 @@ async function pollDead(hub) {
       require('./delivery-status.js').captureReadiness(hub, snapshot, snapshotLead, listed.find(item => item.name === snapshotLead.name), observedAt);
     }
     const early = liveNames(listed);
-    // The queue retry timer can hold this lock at every poll. When an agent looks gone, wait for
-    // the lock, or its end is never recorded.
     const gone = snapshot.sessions.some((item) => item.live && item.status !== 'waiting' && !early.has(item.name));
     if (!gone && hub.isThreadLocked?.(id)) return;
     const missing = (thread, live) => thread.sessions.filter((item) => (
