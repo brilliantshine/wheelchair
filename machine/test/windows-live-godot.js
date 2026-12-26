@@ -256,7 +256,7 @@ async function run() {
       60000,
       "archive",
     );
-    archived = true;
+    archived = !result.kept?.length;
     return result;
   }
   async function cleanup() {
@@ -290,6 +290,17 @@ async function run() {
         console.error(`cleanup processes: ${e.message}`);
       }
     }
+    if (guardStarted) {
+      try {
+        step(
+          "waiting up to four minutes for Godot AI ports 8642 and 9500 to be free",
+        );
+        await poll(() => ports().length === 0, 240000, "Godot AI ports free");
+        guardStarted = false;
+      } catch (e) {
+        console.error(`cleanup ports: ${e.message}`);
+      }
+    }
     if (session && env && !archived) {
       try {
         await archive();
@@ -314,7 +325,11 @@ async function run() {
       }
     }
     if (safe) {
-      for (const folder of [winDir, archived || !session ? dir : null]) {
+      const retainedCopy = [...copies].some((folder) => fs.existsSync(folder));
+      for (const folder of [
+        winDir,
+        (archived || !session) && !retainedCopy ? dir : null,
+      ]) {
         if (!folder) continue;
         try {
           fs.rmSync(folder, { recursive: true, force: true });
@@ -323,19 +338,23 @@ async function run() {
         }
       }
     }
-    if (
-      (winDir && fs.existsSync(winDir)) ||
-      (dir && fs.existsSync(dir)) ||
-      (copy && fs.existsSync(copy))
-    ) {
-      console.error(
-        `cleanup retained: ${[winDir, dir, copy].filter((p) => p && fs.existsSync(p)).join(", ")}`,
-      );
+    const retained = [winDir, dir, ...copies].filter(
+      (folder) => folder && fs.existsSync(folder),
+    );
+    if (retained.length || guardStarted) {
+      if (retained.length)
+        console.error(`cleanup retained: ${retained.join(", ")}`);
+      if (guardStarted)
+        console.error(
+          "cleanup retained: Godot AI ports still occupied or scan failed",
+        );
       return false;
     }
     console.log("remaining run folders: none");
     return safe;
   }
+  const copies = new Set();
+  let guardStarted = false;
   let source,
     godotWindows,
     state,
@@ -388,6 +407,29 @@ async function run() {
     fs.cpSync(path.join(__dirname, "fixtures/godot-min"), repo, {
       recursive: true,
     });
+    if (name === "guard") {
+      const input = path.resolve(process.env.WHEELCHAIR_GODOT_ADDON);
+      const addon = fs.existsSync(
+        path.join(input, "addons", "godot_ai", "plugin.cfg"),
+      )
+        ? path.join(input, "addons", "godot_ai")
+        : input;
+      if (!fs.existsSync(path.join(addon, "plugin.cfg")))
+        throw new Error(`Godot add-on missing plugin.cfg: ${addon}`);
+      fs.cpSync(addon, path.join(repo, "addons", "godot_ai"), {
+        recursive: true,
+      });
+      const project = path.join(repo, "project.godot");
+      fs.writeFileSync(
+        project,
+        fs
+          .readFileSync(project, "utf8")
+          .replace(
+            '"res://addons/wheelchair_live/plugin.cfg"',
+            '"res://addons/wheelchair_live/plugin.cfg", "res://addons/godot_ai/plugin.cfg"',
+          ),
+      );
+    }
     const uvxWindows = ps(
       "(Get-Command uvx.exe -ErrorAction SilentlyContinue).Source",
     );
@@ -474,7 +516,9 @@ async function run() {
       "service startup",
     );
     session = await api("/v1/sessions", {
-      role: ["two-copies", "worker-merge"].includes(name) ? "sub-lead" : "lead",
+      role: ["two-copies", "worker-merge", "guard"].includes(name)
+        ? "sub-lead"
+        : "lead",
       cli: "claude",
       thread_id: thread,
       token,
@@ -501,6 +545,7 @@ async function run() {
     const info = await activeWin("info");
     check(info.ok && info.ready, "bridge ready", info);
     copy = info.copy_linux;
+    copies.add(copy);
     copyWindows = info.copy_windows;
     const first = await activeWin("editor");
     check(
@@ -912,6 +957,263 @@ async function run() {
     );
     await archive();
   }
+  class McpClient {
+    constructor(entry) {
+      this.next = 0;
+      this.pending = new Map();
+      this.buffer = "";
+      this.errors = "";
+      this.child = spawn(entry.command, entry.args, {
+        cwd: repo,
+        env,
+        stdio: "pipe",
+      });
+      this.closed = new Promise((resolve) => this.child.once("close", resolve));
+      this.child.stderr.on("data", (data) => {
+        this.errors = (this.errors + data).slice(-4000);
+      });
+      this.child.on("error", (error) => this.fail(error));
+      this.child.on("close", (code) =>
+        this.fail(new Error(`MCP exited ${code}: ${this.errors}`)),
+      );
+      this.child.stdout.on("data", (data) => {
+        this.buffer += data;
+        let end;
+        while ((end = this.buffer.indexOf("\n")) >= 0) {
+          const line = this.buffer.slice(0, end).trim();
+          this.buffer = this.buffer.slice(end + 1);
+          if (!line) continue;
+          let message;
+          try {
+            message = JSON.parse(line);
+          } catch {
+            this.fail(new Error(`invalid MCP JSON: ${line}`));
+            continue;
+          }
+          const pending = this.pending.get(message.id);
+          if (!pending || message.method) continue;
+          this.pending.delete(message.id);
+          clearTimeout(pending.timer);
+          if (message.error)
+            pending.reject(new Error(JSON.stringify(message.error)));
+          else pending.resolve(message.result);
+        }
+      });
+    }
+    fail(error) {
+      for (const item of this.pending.values()) {
+        clearTimeout(item.timer);
+        item.reject(error);
+      }
+      this.pending.clear();
+    }
+    request(method, params, timeout = 60000) {
+      const id = ++this.next;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.pending.delete(id);
+          reject(new Error(`MCP ${method} timeout: ${this.errors}`));
+        }, timeout);
+        this.pending.set(id, { resolve, reject, timer });
+        this.child.stdin.write(
+          JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
+        );
+      });
+    }
+    async init() {
+      await this.request("initialize", {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "wheelchair-live", version: "1" },
+      });
+      this.child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "notifications/initialized",
+        }) + "\n",
+      );
+      return this.request("tools/list", {});
+    }
+    async call(name, args) {
+      return this.request("tools/call", { name, arguments: args });
+    }
+    async close() {
+      this.child.stdin.end();
+      await Promise.race([
+        this.closed,
+        delay(15000).then(() => {
+          throw new Error("MCP client did not exit");
+        }),
+      ]);
+    }
+  }
+  function mcpText(result) {
+    return (result.content || [])
+      .filter((c) => c.type === "text")
+      .map((c) => c.text)
+      .join("\n");
+  }
+  function ports() {
+    return parseProcessScan(
+      ps(
+        "$ErrorActionPreference='Stop'; $p=@(Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 8642,9500 } | Select-Object LocalAddress,LocalPort,OwningProcess); ConvertTo-Json -InputObject $p -Compress",
+      ),
+    );
+  }
+  async function guard() {
+    const origin = path.join(dir, "origin.git");
+    command("git", ["clone", "--bare", repo, origin]);
+    command("git", ["-C", repo, "remote", "add", "origin", origin]);
+    const workerToken = crypto.randomUUID();
+    const worker = await api("/v1/sessions", {
+      role: "worker",
+      cli: "claude",
+      thread_id: thread,
+      token: workerToken,
+      project_dir: repo,
+      base: "HEAD",
+      started_by: session.name,
+    });
+    fs.appendFileSync(sessions, `${worker.name}\n`);
+    check(
+      worker.created_worktree && worker.worktree !== repo,
+      "separate guard worker checkout",
+      worker,
+    );
+    const workerProject = path.join(worker.worktree, "project.godot");
+    fs.writeFileSync(
+      workerProject,
+      fs
+        .readFileSync(workerProject, "utf8")
+        .replace("Wheelchair live Godot", "Worker live Godot"),
+    );
+    const lead = await open();
+    const leadCopy = copy,
+      leadWindows = copyWindows;
+    const workerWin = (...args) => client("win", args, workerToken);
+    const workerEditor = await open(workerWin);
+    const workerCopy = copy,
+      workerWindows = copyWindows;
+    check(
+      lead.pid !== workerEditor.pid &&
+        leadWindows.toLowerCase() !== workerWindows.toLowerCase(),
+      "guard editors have distinct projects",
+    );
+    const configPath = path.join(state, "settings", `${session.name}.mcp.json`);
+    const entry = JSON.parse(fs.readFileSync(configPath, "utf8")).mcpServers
+      .godot;
+    const expected = [
+      "--from",
+      "godot-ai==4.6.3",
+      "godot-ai",
+      "attach",
+      "--disable-telemetry",
+    ];
+    check(
+      entry.command === process.execPath &&
+        entry.args[0] === path.join(root, "machine/lib/godot-guard.js") &&
+        entry.args[1] === "--" &&
+        /uvx\.exe$/i.test(entry.args[2]) &&
+        JSON.stringify(entry.args.slice(3)) === JSON.stringify(expected),
+      "session config launches pinned guard",
+      entry,
+    );
+    async function listed(client) {
+      return poll(
+        async () => {
+          const response = await client.call("session_manage", { op: "list" });
+          const parsed = JSON.parse(mcpText(response));
+          const sessions = parsed.sessions || [];
+          const match = (target) =>
+            sessions.find(
+              (item) =>
+                item.project_path
+                  ?.replace(/\\/g, "/")
+                  .replace(/\/$/, "")
+                  .toLowerCase() ===
+                target.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase(),
+            );
+          const leadSession = match(leadWindows),
+            workerSession = match(workerWindows);
+          return leadSession && workerSession && { leadSession, workerSession };
+        },
+        60000,
+        "both MCP sessions",
+      );
+    }
+    let mcpClient;
+    try {
+      mcpClient = new McpClient(entry);
+      guardStarted = true;
+      await mcpClient.init();
+      const found = await listed(mcpClient);
+      check(true, "both projects listed by path", found);
+      const noId = await mcpClient.call("project_manage", {
+        op: "settings_get",
+        params: { key: "application/config/name" },
+      });
+      check(
+        noId.isError && /session_id/.test(mcpText(noId)),
+        "guard refuses missing session id",
+        noId,
+      );
+      const quit = await mcpClient.call("editor_manage", {
+        op: "quit",
+        session_id: found.workerSession.session_id,
+      });
+      check(
+        quit.isError && /close Godot/i.test(mcpText(quit)),
+        "guard refuses editor quit",
+        quit,
+      );
+      check(
+        (await win("editor", "--status")).pid === lead.pid &&
+          (await workerWin("editor", "--status")).pid === workerEditor.pid,
+        "both editors remain open",
+      );
+      for (const [item, expectedName] of [
+        [found.leadSession, "Wheelchair live Godot"],
+        [found.workerSession, "Worker live Godot"],
+      ]) {
+        const read = await mcpClient.call("project_manage", {
+          op: "settings_get",
+          params: { key: "application/config/name" },
+          session_id: item.session_id,
+        });
+        check(
+          !read.isError && mcpText(read).includes(expectedName),
+          `read reaches ${expectedName}`,
+          read,
+        );
+      }
+      await mcpClient.close();
+      mcpClient = null;
+      mcpClient = new McpClient(entry);
+      await mcpClient.init();
+      await listed(mcpClient);
+      step("both sessions remain for second mcpClient");
+      await mcpClient.close();
+      mcpClient = null;
+    } finally {
+      if (mcpClient) await mcpClient.close();
+    }
+    await workerWin("editor", "--close");
+    await poll(
+      async () => (await workerWin("editor", "--status")).state === "absent",
+      60000,
+      "worker close",
+    );
+    copy = leadCopy;
+    copyWindows = leadWindows;
+    await close();
+    check(!fs.existsSync(workerCopy), "guard worker copy removed");
+    step(
+      "waiting up to four minutes for Godot AI ports 8642 and 9500 to be free",
+    );
+    await poll(() => ports().length === 0, 240000, "Godot AI ports free");
+    guardStarted = false;
+    step("Godot AI ports are free");
+  }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.on(signal, () => {
       interrupted = true;
@@ -927,11 +1229,11 @@ async function run() {
       return;
     }
     if (name === "guard") {
-      const listening = ps(
-        "@(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -in 8642,9500 } | Select-Object LocalAddress,LocalPort) | ConvertTo-Json -Compress",
-      );
-      if (listening && listening !== "[]") {
-        console.error(`Refusing: Godot AI ports are listening: ${listening}`);
+      const listening = ports();
+      if (listening.length) {
+        console.error(
+          `Refusing: Godot AI ports are listening: ${JSON.stringify(listening)}`,
+        );
         process.exitCode = 2;
         return;
       }
@@ -944,9 +1246,15 @@ async function run() {
         "dirty-quit",
         "two-copies",
         "worker-merge",
+        "guard",
       ].includes(name)
     ) {
       console.log(`not covered - ${name}: not built yet`);
+      process.exitCode = 77;
+      return;
+    }
+    if (name === "guard" && !process.env.WHEELCHAIR_GODOT_ADDON) {
+      console.log("not covered - guard: WHEELCHAIR_GODOT_ADDON unset");
       process.exitCode = 77;
       return;
     }
@@ -955,6 +1263,7 @@ async function run() {
     else if (name === "dirty-quit") await dirtyQuit();
     else if (name === "two-copies") await twoCopies();
     else if (name === "worker-merge") await workerMerge();
+    else if (name === "guard") await guard();
     else await cleanQuit();
     code = 0;
     if (interrupted) throw new Error("interrupted");
