@@ -431,7 +431,7 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky. Machine and connectors: report steers, the nudge, shell wake, `recorded`, provider refusals | `machine/lib/native/{lead,protocol,runner,reply-due,shell,tools,owners}.js`, `machine/service.js` (nudge route), `connectors/{codex,pi}/native.js`, `machine/test/`, connector tests, `machine/API.md` | heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-3 | `node --test machine/test/native-runner.test.js` | done |
 | T2 | tricky. Hub: which reports join, nudge or wait, and what acceptance changes | `viewer/app/{turn-input,sessions,lead-input,quiet,helper-recovery}.js`, viewer Node tests except T4's file, `viewer/app/API.md`, `viewer/AGENTS.md` | heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-2 | `npm --prefix viewer test -- test/app-durable-lead-delivery.test.js` | done |
-| T3 | Role text and guide | `protocol/app/{cards,sub-lead,lead}.md`, `docs/guide/` | heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-4 | Text matches Spec 9 and Docs; every moved `Source:` line checked | in_progress |
+| T3 | Role text and guide | `protocol/app/{cards,sub-lead,lead}.md`, `docs/guide/` | heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-4 | Text matches Spec 9 and Docs; every moved `Source:` line checked | done |
 | T4 | tricky. Required proof through the real hub and machine | `test-support/native-planning.js`, `viewer/test/app-planning-remote-single.test.js` | heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-5 | `npm --prefix viewer test -- test/app-planning-remote-single.test.js`; fails on the unchanged code at step 2 | done |
 
 ## Log
@@ -469,3 +469,9 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 - 2026-12-26 — Choice: T4, `native-planning.js`: turn recording is switched on by a marker file, and the held-builder case opens the verification round directly; the existing build tests still cover worker start, merge and cleanup.
 - 2026-12-26 — Choice: T4, `app-planning-remote-single.test.js`: the lead's report with no entry id comes from a real scripted mapper; the proof tests set the hub's existing queue retry setting to 100 ms.
 - 2026-12-26 — Choice: T4, `app-planning-remote-single.test.js`: connection cuts are made in the machine's own HTTP handler, before it runs or after it has answered.
+- 2026-12-26 — T3 accepted (band: scout; read by me, since this session has no scout tool). I compared the role text with Spec 9 word for word, compared 224 moved guide citations with the merge base, and spot-checked their targets. Merged at ab178967b.
+- 2026-12-26 — T3's wide runs failed in three files outside its boundary: the unreliable quiet test above; `app-planning-remote-single.test.js`, on a branch without T4 (28 of 28 with it merged); and four `service.test.js` cases that passed 177 of 177 alone. The full run covers all three again.
+- 2026-12-26 — Choice: T3, `cards.md`: the sentence on terminal timing sits directly under the Spec's paragraph, and the `message` and `result` descriptions link to that section.
+- 2026-12-26 — Choice: T3, `lead.md`: the pointer sits in the list of helpers a lead may start.
+- 2026-12-26 — Choice: T3, `docs/guide/threads.md`: the new text follows the inactivity text.
+- 2026-12-26 — Choice: T3, `docs/guide/`: citations that were already out of date were re-pointed at the lines that state the claim.
