@@ -443,7 +443,7 @@ Filled by Stage 3. One row per worker brief.
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-15 | `win-launch`, viewer `protocol-rules` | done |
 | T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-20 | the three suites | done |
 | T11 | Live Windows check: `dirty-quit`, `game-running`, `two-copies`, `worker-merge`, `guard` (C1, C4, C5) | `machine/test/windows-live-godot.js`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-22 | the five scenarios on real Windows | done |
-| T12 | Remediation 1: `wrapped` stays as it was for every replacement except the Godot guard | `connectors/common.js`, `machine/lib/win-tool-wrap.js`, `machine/test/replace-entries.test.js` | Light (gpt-6-luna) | wc-330997182fc0-worker-23 | `replace-entries`, `win-tool-wrap`, `folder-tools-launch`, `win-tool-service` | in_progress |
+| T12 | Remediation 1: `wrapped` stays as it was for every replacement except the Godot guard | `connectors/common.js`, `machine/lib/win-tool-wrap.js`, `machine/test/replace-entries.test.js` | Light (gpt-6-luna) | wc-330997182fc0-worker-23 | `replace-entries`, `win-tool-wrap`, `folder-tools-launch`, `win-tool-service` | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -538,3 +538,5 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — Correction: the three `folder-tools-launch.test.js` failures logged earlier as failing on main come from the sub-lead's shell `PATH`. With a plain `PATH` they pass.
 - 2026-12-25 — Verification attempt 1, first verifier: BLOCKED on setup, no gaps found. The add-on folder in its brief had lost its files: the zip dates them 1980, and the machine service clears files older than a day from session scratch folders. A fresh verifier replaces it.
 - 2026-12-25 — Verification attempt 1: the second verifier passed with no gaps; the full run found one break of ours, `machine/test/replace-entries.test.js` (REMEDIATION-1.md). T12 fixes it.
+- 2026-12-25 — Choice: T12, `loadedTools`: the exclusion compares the replacement's first argument with the guard's path.
+- 2026-12-25 — T12 accepted (band: scout). The scout found the restored rule treated an undefined or missing replacement differently from the original; the sub-lead corrected that (5b2adf7e4) with a test. Verification attempt 2 starts.

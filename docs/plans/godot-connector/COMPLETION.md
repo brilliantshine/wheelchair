@@ -318,4 +318,22 @@ Focused checks on later commits: None.
 
 ## Remediation rounds
 
-(None yet.)
+### Remediation 1
+
+Attempt 1 checked `c07242c3d854dcee2ae798b6b9ebb78d3508bcdd`. The verifier passed it with no gaps; the full run on it did not pass.
+
+- **Gap, ours:** `machine/test/replace-entries.test.js`, three cases expecting `wrapped: true` got `false`. Cause: `loadedTools` in `connectors/common.js` had been changed to call only the ready-file proxy `wrapped`, instead of leaving the rule alone and excluding the Godot guard. Fixed by T12 and 5b2adf7e4: the original rule is back, with the guard's path (`GUARD`, `machine/lib/win-tool-wrap.js`) excluded. This file was missing from the Spec's validation list.
+- `replace-entries` 22 of 22 pass; `win-tool-wrap`, `win-tool-service`, `connectors-char`, `project-mcp-codex` and `win-service` 102 of 102 pass.
+
+Other failures of that full run, compared on the comparison commit `1ce85a268dc078addc94199c221f3070b9ec6724`:
+
+| Test | On the comparison commit |
+|---|---|
+| `pi-chat-coordinates`, `pi-project-lead-delivery` (viewer) | same tests, same error: `pi` is not installed on this machine |
+| `folder-tools-launch`, 3 cases | same tests, same error, from the sub-lead's shell `PATH` |
+| `private-secret-tools`, "sandboxed Codex MCP bridge connects to protected Unix socket fixture" | same: `listen EINVAL` on the socket path |
+| `project-lead`, "actual Settings Off response while stop is pending" | same: line 2513, expected undefined, actual true; intermittent on both |
+| `app-thread-search.spec.js`, 51, 78, 184, 224 | same tests, same errors |
+| `app-project-board.spec.js:416` | same test, same error |
+| `app-assistant.spec.js:139` | intermittent: 7 of 15 repeats fail there with the same error, 3 of 15 here |
+| `switch-http`, "protected switch refuses launch on unreadable pre-respawn PID" | intermittent on both (1 of 8 each) with a 409 instead of 202; the full run's own error (`starting` instead of `ready`) was not reproduced on either |
