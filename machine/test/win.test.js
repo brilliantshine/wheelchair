@@ -765,3 +765,30 @@ test('status without a record chooses the current project, not historical Unity 
     assert.equal(status.state, 'absent'); assert.equal(status.project_windows, ctx.copy.windows);
   } finally { engines.godot.discover = original; }
 });
+
+test('saved custom Godot executable redirects root -e and reports multiple projects', async () => {
+  const { bridge, session, root } = realFixture();
+  const { AppTracker } = require('../lib/win-apps');
+  const fakeDir = path.join(root, 'fake'); fs.mkdirSync(fakeDir);
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  session.editor_tools = ['godot'];
+  const winEnv = createWinEnv({ mount: path.join(root, 'mnt'), env: { ...process.env, WC_FAKE_MOUNT: path.join(root, 'mnt'), WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe', WC_FAKE_APP_DIR: fakeDir } });
+  bridge.winEnv = winEnv; bridge.apps = new AppTracker({ winEnv, stateDir: path.join(root, 'mnt/c/state') });
+  fs.writeFileSync(path.join(fakeDir, 'godot.json'), JSON.stringify({ processes: [], candidates: [{ path: 'C:\\Custom.exe', productName: 'Godot Engine', productVersion: '4.8.stable.official', fileVersion: '4.8', build: 0 }] }));
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [] }));
+  fs.mkdirSync(bridge.stateDir, { recursive: true });
+  fs.writeFileSync(path.join(bridge.stateDir, 'godot.json'), JSON.stringify({ path: 'C:\\Custom.exe', version: '4.8', dotnet: false }));
+  const start = () => bridge.handle(session, { op: 'start', args: ['--', 'C:\\Custom.exe', '-e'] });
+  const ctx = await bridge.context(session);
+  const launched = await start();
+  assert.equal(launched.state, 'starting');
+  assert.equal(launched.project_windows, ctx.copy.windows);
+  assert.equal(bridge.apps.apps.find(a => a.kind === 'editor').engine, 'godot');
+  fs.rmSync(path.join(session.worktree, 'project.godot'));
+  for (const name of ['one', 'two']) {
+    fs.mkdirSync(path.join(session.worktree, name));
+    fs.writeFileSync(path.join(session.worktree, name, 'project.godot'), '');
+  }
+  await assert.rejects(start(), { status: 400, message: 'Several Godot projects found: one/project.godot, two/project.godot. Wheelchair needs one, or one at the top of the repository.' });
+});
