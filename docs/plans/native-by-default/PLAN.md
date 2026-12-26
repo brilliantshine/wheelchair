@@ -618,4 +618,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 ## Log
 
 - Round 3 triaged unclean, the third since Collin's last decision. Pending: soft check-in `needs` card (keep reviewing or talk about it), round 3. Card `bf500247-a1da-7801-e34e-ca14f9ad0641`.
-- Round 6 triaged unclean. Lead restart (3.5) drew upheld major findings in rounds 4, 5 and 6 and was the only part that drew any in round 6. Pending: split offer for that part, round 6.
+- Round 6 triaged unclean. Lead restart (3.5) drew upheld major findings in rounds 4, 5 and 6 and was the only part that drew any in round 6. Pending: split offer for that part, round 6. Card `f9e60cb8-2936-f1ce-82d8-3f4a9061eef1`.
