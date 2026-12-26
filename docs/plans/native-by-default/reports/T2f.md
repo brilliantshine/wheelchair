@@ -125,4 +125,119 @@ ok 200 - first start excludes saved ideas, imports, and sent user messages
 # duration_ms 16499.077429
 ```
 
-Picker-selected checks follow after the implementation commit, because the picker compares commits.
+The picker compares commits; it ran after the implementation commit. Its machine name-guard selection is outside this task's viewer area.
+
+`node test-support/pick-tests.js --base 8dcfa838369a0bef492e961fd292a4404ed3a0d7`
+
+```text
+exit 0
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- viewer/test/app-hub-delivery.test.js viewer/test/app-hub-runtime.test.js viewer/test/app-hub.test.js viewer/test/app-idle-backstop.test.js viewer/test/app-lead-succession-init.test.js viewer/test/app-lead-succession-routing.test.js viewer/test/app-lead-succession.test.js viewer/test/app-live-restart.test.js viewer/test/app-message-start.test.js viewer/test/app-queue-watchdog.test.js viewer/test/app-quiet.test.js viewer/test/app-switch.test.js viewer/test/project-lead.test.js
+node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/name-guard.test.js
+```
+
+The selected viewer command above was run exactly as printed:
+
+```text
+exit 0
+[cache] viewer-node: 0/13 cached (~0.0s CPU saved), 13 to run
+  PASS viewer/test/app-queue-watchdog.test.js (0.5s) [1/13]
+  PASS viewer/test/app-lead-succession-routing.test.js (0.9s) [2/13]
+  PASS viewer/test/app-lead-succession-init.test.js (2.3s) [3/13]
+  PASS viewer/test/app-hub-runtime.test.js (3.0s) [4/13]
+  PASS viewer/test/app-idle-backstop.test.js (3.9s) [5/13]
+  PASS viewer/test/app-switch.test.js (5.9s) [6/13]
+  PASS viewer/test/app-live-restart.test.js (6.3s) [7/13]
+  PASS viewer/test/app-lead-succession.test.js (6.9s) [8/13]
+  PASS viewer/test/app-quiet.test.js (17.7s) [9/13]
+  PASS viewer/test/app-hub.test.js (12.6s) [10/13]
+  PASS viewer/test/app-message-start.test.js (16.4s) [11/13]
+  PASS viewer/test/app-hub-delivery.test.js (17.6s) [12/13]
+  PASS viewer/test/project-lead.test.js (83.7s) [13/13]
+[cache] viewer-node: 13 passed, 0 failed, 0 cached
+```
+
+Initial required run output (the failing assertion was corrected):
+
+```text
+exit 1
+ok 189 - settings lock orders admission and concurrent source saves retain both histories
+  ---
+  duration_ms: 9.89339
+  type: 'test'
+  ...
+# Subtest: notice boundaries exclude unopened stubs, coordinators and handoff imports
+ok 190 - notice boundaries exclude unopened stubs, coordinators and handoff imports
+  ---
+  duration_ms: 24.240115
+  type: 'test'
+  ...
+# Subtest: assistant chat retains notices across hub restart while busy or stopped
+ok 191 - assistant chat retains notices across hub restart while busy or stopped
+  ---
+  duration_ms: 866.027735
+  type: 'test'
+  ...
+# Subtest: sign-in notices: (3) initial vs later diagnosis, (12) assistant restart, (13) opt-out and public payload privacy
+ok 192 - sign-in notices: (3) initial vs later diagnosis, (12) assistant restart, (13) opt-out and public payload privacy
+  ---
+  duration_ms: 359.828606
+  type: 'test'
+  ...
+# Subtest: sign-in notices: a sign-in card and another needs card in one save get their own notices, once
+ok 193 - sign-in notices: a sign-in card and another needs card in one save get their own notices, once
+  ---
+  duration_ms: 0.711754
+  type: 'test'
+  ...
+# Subtest: completion notices are scoped, ordered and do not backfill after opt-out
+ok 194 - completion notices are scoped, ordered and do not backfill after opt-out
+  ---
+  duration_ms: 1.001489
+  type: 'test'
+  ...
+# Subtest: package finish notices cover new finish, stopped, re-finish, disabled interval, historical startup, closing replay, member notices, and privacy
+ok 195 - package finish notices cover new finish, stopped, re-finish, disabled interval, historical startup, closing replay, member notices, and privacy
+  ---
+  duration_ms: 175.195676
+  type: 'test'
+  ...
+# Subtest: assistant notice index avoids archive scans on 304 and invalidates on cross-thread writes/deletions with unseeded fallback
+ok 196 - assistant notice index avoids archive scans on 304 and invalidates on cross-thread writes/deletions with unseeded fallback
+  ---
+  duration_ms: 10.47253
+  type: 'test'
+  ...
+# Subtest: assistant notice index streaming startup seed preserves concurrent writes/deletes without buffering archive
+ok 197 - assistant notice index streaming startup seed preserves concurrent writes/deletes without buffering archive
+  ---
+  duration_ms: 2.444465
+  type: 'test'
+  ...
+# Subtest: retired cards are silent and Restart lead remains a notice
+ok 198 - retired cards are silent and Restart lead remains a notice
+  ---
+  duration_ms: 0.447297
+  type: 'test'
+  ...
+# Subtest: only an unqueued first lead start failure retains its notice
+ok 199 - only an unqueued first lead start failure retains its notice
+  ---
+  duration_ms: 0.323069
+  type: 'test'
+  ...
+# Subtest: first start excludes saved ideas, imports, and sent user messages
+ok 200 - first start excludes saved ideas, imports, and sent user messages
+  ---
+  duration_ms: 0.15643
+  type: 'test'
+  ...
+1..200
+# tests 251
+# suites 0
+# pass 250
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19092.689645
+```
