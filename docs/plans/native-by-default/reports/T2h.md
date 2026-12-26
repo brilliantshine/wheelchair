@@ -13,7 +13,7 @@ The paste-ownership decision in `machine/lib/own-paste.js` returned the typing-s
 
 ## Numbered tests and boundaries
 
-All tests below are in `viewer/test/app-message-start.test.js` except number 6. The joined terminal fixture uses the real machine service, message-start controller, connector parser and transcript evidence, tracker, roster, typing code, and Hub methods. The clock and terminal process are scripted; the other two supervisor roster entries are scripted as running. Machine spool events are drained to the real `hub.event` after each request to avoid holding the hub's thread lock. The native fixture runs the real native runner and owner against a scripted provider executable; its frame clock is the same injected clock as the hub and machine. No machine verdict, worker `activity_at`, or stall state is assigned by the tests.
+All tests below are in `viewer/test/app-message-start.test.js` except number 6. The joined terminal fixture uses the real machine service, message-start controller, connector parser and transcript evidence, tracker, roster, typing code, and Hub methods. The clock and terminal process are scripted; the other two supervisor roster entries are scripted as running. Machine spool events are drained to the real `hub.event` after each request to avoid holding the hub's thread lock. The native fixture runs the real native runner and owner against a scripted provider executable; its frame clock is the same injected clock as the hub and machine. The joined stall tests do not assign a machine verdict, worker `activity_at`, or stall state; the pre-existing unit-level test in row 6 retains its scripted evidence verdict.
 
 | Number | Test name | Real and scripted details |
 |---|---|---|
