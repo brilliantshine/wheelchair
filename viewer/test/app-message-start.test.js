@@ -398,8 +398,11 @@ test('joined Enter retry schedule survives a hub reload after five minutes', asy
       while (f.events.length) await hub.event(f.events.shift(), 'hub');
     };
     await tick();
+    const times = [300_000, 660_000, 2_455_000, 4_255_000, 6_055_000, 7_200_000];
+    for (let at = 5000; at <= 60_000; at += 5000) times.push(at);
+    for (let at = 85_000; at <= 655_000; at += 30_000) times.push(at);
     let previous = 0;
-    for (let elapsed = 5000; elapsed <= 2 * 60 * 60 * 1000; elapsed += elapsed >= 660_000 ? 30_000 : 5000) {
+    for (const elapsed of [...new Set(times)].sort((a, b) => a - b)) {
       const step = elapsed - previous; previous = elapsed;
       f.advance(step); f.advanceMachine(step);
       if (reload && elapsed === 300_000) {
@@ -419,7 +422,7 @@ test('joined Enter retry schedule survives a hub reload after five minutes', asy
   }
   const uninterrupted = await run(false);
   const reloaded = await run(true);
-  assert.ok(uninterrupted > 20);
+  assert.equal(uninterrupted, 35);
   assert.equal(reloaded, uninterrupted);
 });
 
@@ -618,19 +621,20 @@ test('joined old machine without activity keeps the helper and reminds both supe
   const f = await joinedStall(t, { oldMachine: true });
   await f.tick();
   for (let elapsed = 5000; elapsed <= 60_000; elapsed += 5000) await f.tick(5000);
-  for (let elapsed = 30_000; elapsed <= 2 * 60 * 60 * 1000; elapsed += 30_000) {
-    await f.tick(30_000);
-    if (elapsed % 1_800_000 === 0) {
-      const saved = await f.read();
-      const count = 1 + elapsed / 1_800_000;
-      for (const name of [f.starter.name, f.lead.name]) {
-        const notices = saved.sessions.find(s => s.name === name).queue.filter(entry => entry.text.includes(`${f.target.name} is `) && entry.text.includes('stuck:'));
-        assert.equal(notices.length, count);
-      }
-      assert.equal(saved.sessions.find(s => s.name === f.sender.name).queue.length, 0);
-      assert.equal(saved.cards.length, 0);
+  await f.tick(299_000); assert.equal(f.deletes(), 0);
+  await f.tick(1000); assert.equal(f.deletes(), 0);
+  let elapsed = 300_000;
+  for (let reminder = 1; reminder <= 4; reminder++) {
+    const at = reminder * 1_800_000;
+    await f.tick(at - elapsed - 1000); assert.equal(f.deletes(), 0);
+    await f.tick(1000); elapsed = at;
+    const saved = await f.read();
+    for (const name of [f.starter.name, f.lead.name]) {
+      const notices = saved.sessions.find(s => s.name === name).queue.filter(entry => entry.text.includes(`${f.target.name} is `) && entry.text.includes('stuck:'));
+      assert.equal(notices.length, 1 + reminder);
     }
-    assert.equal(f.deletes(), 0);
+    assert.equal(saved.sessions.find(s => s.name === f.sender.name).queue.length, 0);
+    assert.equal(saved.cards.length, 0); assert.equal(f.deletes(), 0);
   }
   assert.equal((await f.read()).sessions.find(s => s.name === f.target.name).live, true);
 });
