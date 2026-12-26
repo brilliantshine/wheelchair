@@ -257,6 +257,24 @@ async function seedQuiet(f, who) {
   }, t => t.sessions.find(x => x.name === who.name)._stall?.id === id);
   return id;
 }
+test('a successor sub-lead starts the stopped worker replacement on its checkout', () => run(async f => {
+  await seed(f, t => {
+    const sub = t.sessions.find(s => s.name === f.sub.name);
+    const worker = t.sessions.find(s => s.name === f.worker.name);
+    Object.assign(sub, { live: false, status: 'stopped' });
+    Object.assign(worker, { live: false, status: 'stopped', worktree: '/tmp/replacement-checkout', branch: 'wc/replacement-branch' });
+  }, t => !t.sessions.find(s => s.name === f.sub.name).live && !t.sessions.find(s => s.name === f.worker.name).live
+    && t.sessions.find(s => s.name === f.worker.name).worktree === '/tmp/replacement-checkout');
+  f.c.machine.sessions.get(f.worker.name).running = false;
+  f.c.machine.sessions.get(f.sub.name).running = false;
+  const successor = await f.start(f.lead, 'sub-lead', 'successor');
+  const replacement = await machinePost(f.c, '/machine/session', { calling_session: successor.name,
+    action: 'start', role: 'worker', attempt_id: 'replacement', replaces: f.worker.name, brief: 'Continue the task' });
+  assert.equal(replacement.status, 200, JSON.stringify(replacement.body));
+  const request = f.c.machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions').at(-1).body;
+  assert.equal(request.worktree, '/tmp/replacement-checkout');
+  assert.equal(request.branch, 'wc/replacement-branch');
+}));
 test('starter message resets a reported silent agent on acceptance and stays queued', () => run(async f => {
   await seedQuiet(f, f.worker);
   assert.equal((await f.message(f.sub, f.worker)).status, 202);
@@ -601,6 +619,52 @@ test('old idle leads and failed turns do not arm the idle check', async () => {
   assert.equal((await hub.thread('old')).sessions[0]._idle_check_at, undefined);
   await hub.event({ thread_id: 'old', session: lead.name, type: 'turn-failed', delivery_id: 'failed', error: 'fixture failure' });
   assert.equal((await hub.thread('old')).sessions[0]._idle_check_at, undefined);
+  await hub.event({ thread_id: 'old', session: lead.name, type: 'turn-ended', delivery_id: 'idle-end', end_reason: 'idle' });
+  assert.equal((await hub.thread('old')).sessions[0]._idle_check_at, new Date(1_700_000_180_000).toISOString());
+});
+
+test('the reminder turn cannot rearm itself but a later user turn can', async () => {
+  const { makeDir } = require('./helpers/server.js');
+  let now = 1_700_000_000_000;
+  const hub = new Hub({ stateDir: await makeDir('idle-turns-'), now: () => now });
+  await hub.state.init(); hub.initialized = true;
+  const name = 'wc-idle-native-lead';
+  const lead = { name, role: 'lead', cli: 'agy', provider: 'gemini', account: 'test-account',
+    transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'interrupt'], versionString: '1.6.2' },
+    live: true, ready: true, status: 'ready', turn_ended: false, turn_started_at: new Date(now).toISOString(), queue: [],
+    session_instance: 'lead-instance', pane_generation: 1,
+    _lead_input_enrollment: { session: name, session_instance: 'lead-instance', pane_generation: 1, state: 'committed', id: 'lead-instance', protocol: 1, account: 'test-account' } };
+  await hub.save({ id: 'idle-turns', machine: 'hub', last_status: 'implementing', sessions: [lead], active_lead: name,
+    cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [] });
+  const submits = [];
+  hub.call = async (_machine, route, method, body) => {
+    if (method === 'GET' && route === `/v1/lead-input/${name}`) return { protocol: 1, enrolled: true, enrollment_id: 'lead-instance', session_instance: 'lead-instance', pane_generation: 1, account: 'test-account', turn_id: null, idle_boundary: 'idle', native_work: 'settled' };
+    if (method === 'POST' && route.endsWith('/submit')) {
+      submits.push(body.text);
+      return { id: body.id, disposition: 'accepted', turn_id: `turn-${submits.length}`, turn_state: 'active', session_instance: 'lead-instance', pane_generation: 1, account: 'test-account' };
+    }
+    return { ok: true };
+  };
+  const end = id => hub.event({ thread_id: 'idle-turns', session: name, type: 'turn-ended', delivery_id: id });
+  const readLead = async () => (await hub.thread('idle-turns')).sessions[0];
+  await end('first'); now += 180_000;
+  await ladder.checkQuiet(hub);
+  assert.equal(submits.length, 1);
+  assert.equal((await readLead())._idle_reminder_turn, true);
+  await end('reminder');
+  assert.equal((await readLead())._idle_check_at, undefined);
+  now += 180_000; await ladder.checkQuiet(hub);
+  assert.equal(submits.length, 1);
+  await hub.withThread('idle-turns', async () => {
+    const t = await hub.thread('idle-turns');
+    await managed.enqueue(hub, t, name, 'Please continue', 'user', false);
+  });
+  assert.equal(submits.length, 2);
+  assert.equal((await readLead())._idle_reminder_turn, false);
+  await end('user-turn');
+  assert.equal((await readLead())._idle_check_at, new Date(now + 180_000).toISOString());
+  now += 180_000; await ladder.checkQuiet(hub);
+  assert.equal(submits.length, 3);
 });
 const minute = 60_000;
 
