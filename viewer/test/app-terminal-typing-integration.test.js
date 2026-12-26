@@ -227,3 +227,51 @@ test('manual clear allows later identical chat while the old enrolled receipt is
     for (const [key, value] of Object.entries(saved)) adapter[key] = value;
   }
 });
+
+test('a person can answer a startup screen before the agent is ready', { timeout: 30000 }, async () => {
+  const root = await makeTemp('typing-startup-integration-');
+  const machineState = path.join(root, 'machine'), hubState = path.join(root, 'hub'), secretFile = path.join(root, 'secret');
+  const secret = 'fixture-machine-secret', port = await freePort();
+  await fs.mkdir(machineState); await fs.mkdir(hubState);
+  await fs.writeFile(secretFile, secret, { mode: 0o600 });
+  await fs.writeFile(path.join(machineState, 'machine.json'), JSON.stringify({ secret_file: secretFile, host: '127.0.0.1', port }));
+  await fs.writeFile(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port, secret } }));
+  const service = new MachineService({ win: { procRoot: root, etcRoot: root, runRoot: root }, stateDir: machineState, host: '127.0.0.1', port });
+  service.screens.ctl = async () => ({ ok: true });
+  const id = 'be1612deface', name = `wc-${id}-lead`, instance = randomUUID(), at = new Date().toISOString();
+  const keys = [];
+  service.pane = () => 'Trust this repository and your home folder?\n ❯ No, exit\n   Yes, I trust this repository and my home folder\n';
+  service.liveTmux = () => new Set([name]);
+  service.tmux = args => {
+    if (args[0] === 'send-keys') keys.push(args.at(-1));
+    return { ok: true, status: 0, stdout: args[0] === 'display-message' ? `${name}\t2468\t@17\t%1\t0\n` : '', stderr: '' };
+  };
+  const common = { name, role: 'lead', cli: 'claude', account: 'default-claude', status: 'starting', pane_generation: 1, session_instance: instance, created_at: at };
+  let server;
+  try {
+    await service.listen();
+    service.sessions[name] = { ...common, account_dir: null, thread_id: id, worktree: root };
+    await new Hub({ stateDir: hubState }).save({
+      id, title: 'Startup typing fixture', machine: 'hub', active_lead: name, project: root, worktree: root, branch: 'main',
+      cli: 'claude', provider: 'claude', created_at: at, updated_at: at, cards: [], pinned: {}, sent: [], queues: { [name]: [] },
+      sessions: [{ ...common, provider: 'claude', live: true, ready: false, queue: [] }],
+    });
+    server = await startServer({ stateDir: hubState });
+    const pane = await api({ server }, `/sessions/${name}/pane`);
+    assert.equal(pane.status, 200, JSON.stringify(pane.body));
+    const post = async body => {
+      const result = await api({ server }, `/sessions/${name}/typing`, { method: 'POST', body });
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      return result.body.typing;
+    };
+    const { epoch, revision } = pane.body.typing;
+    const scope = { session_instance: instance, pane_generation: 1, epoch, revision, view: randomUUID(), generation: randomUUID() };
+    const owned = { ...scope, revision: (await post({ ...scope, op: 'acquire' })).revision };
+    await post({ ...owned, op: 'batch', seq: 1, entries: [{ key: 'Down' }, { key: 'Enter' }] });
+    assert.deepEqual(keys, ['Down', 'Enter']);
+    assert.equal((await post({ ...owned, op: 'release' })).state, 'idle');
+  } finally {
+    if (server) await server.stop();
+    if (service.server?.listening) await new Promise(resolve => service.server.close(resolve));
+  }
+});

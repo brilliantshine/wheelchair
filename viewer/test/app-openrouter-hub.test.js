@@ -97,6 +97,8 @@ test('completed turns advance watermark, replay is ignored, and null abort canno
 test('rate-limit failures do not cool down the OpenRouter account and redacted errors reach the starter', async () => {
   const c = context();
   await c.event({type:'turn-failed',turn_id:1,error:'rate limit: [redacted key]'});
+  assert.equal(c.lead.queue.length,0);
+  await c.event({type:'turn-failed',turn_id:2,error:'rate limit: [redacted key]'});
   assert.equal(c.target.limited_until,undefined);
   assert.match(c.lead.queue[0].text,/rate limit: \[redacted key\]/);
   assert.doesNotMatch(JSON.stringify(c.thread),/sk-or-/);

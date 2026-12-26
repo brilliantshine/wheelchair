@@ -183,6 +183,7 @@ test('S4 observeTerminalState: Kimi [paste #1 +18 lines] chip reports paste_indi
   assert.equal(obs.focus, 'composer');
   assert.equal(obs.composer.empty, false);
   assert.equal(obs.composer.paste_indicator, true);
+  assert.equal(obs.composer.paste_text, '[paste #1 +18 lines]');
   assert.equal(ownPaste.contradicts('[paste #1 +18 lines]', 'some long pasted text'), false);
   assert.equal(ownPaste.contradicts('[paste #1 +1…', 'some long pasted text'), false);
 });

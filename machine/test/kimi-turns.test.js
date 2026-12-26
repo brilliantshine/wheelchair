@@ -362,7 +362,7 @@ test('Kimi leadInputComposer, leadInputBoundary, leadInputEvidence, leadInputTur
   // Composer checks
   assert.deepEqual(kimi.leadInputComposer(session, '│ >\nAsk When Needed\ncontext: 0%\n'), { focused: true, empty: true });
   assert.deepEqual(kimi.leadInputComposer(session, '│ > hello kimi\ncontext: 0%\n'), { focused: true, empty: false, draft: 'hello kimi' });
-  assert.deepEqual(kimi.leadInputComposer(session, '│ > [Pasted Content 2000 chars]\ncontext: 0%\n'), { focused: true, empty: false, pasteIndicator: true });
+  assert.deepEqual(kimi.leadInputComposer(session, '│ > [Pasted Content 2000 chars]\ncontext: 0%\n'), { focused: true, empty: false, pasteIndicator: true, paste_text: '[Pasted Content 2000 chars]' });
   assert.deepEqual(kimi.leadInputComposer(session, '│ > clipped…\ncontext: 0%\n'), { focused: true, empty: false, draft: 'clipped…', truncated: true });
   assert.deepEqual(kimi.leadInputComposer(session, '▶ Run this command?\n▶ 1. Approve once\n  2. Reject\n'), { focused: false, empty: false });
 

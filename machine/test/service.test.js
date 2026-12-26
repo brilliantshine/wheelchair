@@ -419,8 +419,126 @@ test('Claude command line has session, hooks, bypass permission, and appended ro
 test('Codex command line has session-name notify and inline projects trust', async () => {
   const env = await service(await temp(), { pane: readyCodex }); try { await start(env, { cli: 'codex', role: 'worker', token: 'beta', brief: 'build it' }); const calls = await log(env); assert.match(calls, /'codex' '--dangerously-bypass-approvals-and-sandbox'/); assert.match(calls, /notify=\[.*"codex","wc-t-worker"\]/); assert.match(calls, /projects=\{.*trust_level/); assert.match(calls, /check_for_update_on_startup=false/); assert.match(calls, /\[wc:role\]/); } finally { await env.close(); }
 });
-test('Claude trust dialog is answered Down then Enter', async () => {
-  const env = await service(await temp(), { pane: trustDialog }); try { await start(env); const calls = await log(env); assert.match(calls, /send-keys -t wc-t-lead Down/); assert.match(calls, /send-keys -t wc-t-lead Enter/); } finally { await env.close(); }
+// Captured from Claude Code 2.1.358 in a linked worktree.
+const worktreeTrust = 'Trust this repository?\n\n /work/repo\n Opened from /work/tree\n\n Files here can run code without asking. Learn more\n\n ❯ No, exit\n   Yes, I trust this repository\n\n enter to confirm · esc to cancel\n';
+const selectYes = pane => pane.replace(' ❯ No, exit\n   Yes', '   No, exit\n ❯ Yes');
+test('Claude trust screens are confirmed only once Yes is shown selected', async () => {
+  for (const pane of [trustDialog, worktreeTrust]) {
+    const env = await service(await temp(), { pane }); try {
+      await start(env); const session = env.instance.sessions['wc-t-lead'];
+      await env.instance.checkReady(session); await env.instance.checkReady(session);
+      let calls = await log(env);
+      assert.equal(calls.match(/send-keys -t wc-t-lead Down/g).length, 1, 'a slow screen gets no second move');
+      assert.doesNotMatch(calls, /send-keys -t wc-t-lead Enter/); assert.equal(session.trust_answered, undefined);
+      env.instance.trustMoveRetryMs = 0; await env.instance.checkReady(session);
+      assert.ok((await log(env)).match(/send-keys -t wc-t-lead Down/g).length >= 2, 'a lost move is retried');
+      await write(env.fake.pane, selectYes(pane)); await env.instance.checkReady(session);
+      calls = await log(env); assert.match(calls, /send-keys -t wc-t-lead Enter/); assert.equal(session.trust_answered, true);
+    } finally { await env.close(); }
+  }
+});
+test('Claude leaves wider trust grants and unknown layouts to the user', () => {
+  const adapter = require('../../connectors/claude/machine.js');
+  const ready = '⏵⏵ bypass permissions on\n❯ \n';
+  assert.deepEqual(adapter.answerPrompts({}, '❯ 1. Yes, I trust this folder\n  2. No, exit\n'), { step: 'trust', keys: ['Enter'] });
+  assert.deepEqual(adapter.answerPrompts({}, '  1. Yes, I trust this folder\n❯ 2. No, exit\n'), { step: 'trust-select', keys: ['Up'] });
+  for (const pane of [
+    worktreeTrust.replace('this repository\n\n enter', 'this repository and my home folder\n\n enter'),
+    worktreeTrust.replace('this repository\n\n enter', 'this repository\n   and my home folder\n\n enter'),
+    selectYes(worktreeTrust).replace('this repository\n\n enter', 'this repository\n   and my home folder\n\n enter'),
+    selectYes(worktreeTrust).replace('this repository\n\n enter', 'this repository\n   Something new\n\n enter'),
+    selectYes(worktreeTrust).replace('   No, exit', '   Something new\n   No, exit'),
+    worktreeTrust.replace(' ❯ No', '   No'),
+    worktreeTrust.replace('   Yes', ' ❯ Yes'),
+    worktreeTrust.replace('   Yes, I trust', '   Something new\n   Yes, I trust'),
+    'I would pick "Yes, I trust this repository" there.\n',
+  ]) assert.equal(adapter.answerPrompts({}, pane), null, pane);
+  for (const pane of [worktreeTrust, worktreeTrust.replace('this repository\n\n enter', 'this repository and my home folder\n\n enter')]) {
+    assert.equal(adapter.readyText({ permission_mode: 'bypass' }, pane + ready), false);
+  }
+});
+test('every provider starts a thread agent with its worktree trusted', async () => {
+  const connectors = require('../../connectors');
+  const context = { stateDir: await temp(), promptPath: '/prompt', tools: false, kimiExecutable: 'kimi' };
+  const command = cli => connectors.machine(cli).command({ role: 'lead' }, { name: 'wc-t-lead', role: 'lead', cli_session_id: 'id', permission_mode: 'bypass', codex_mode: 'unrestricted' }, '/work', context);
+  const kimiTrust = connectors.machine('kimi').answerPrompts({}, 'Trust this folder?\n❯ Trust and continue\n  Exit');
+  const trusted = {
+    claude: () => connectors.machine('claude').answerPrompts({}, selectYes(worktreeTrust))?.step === 'trust',
+    codex: () => command('codex').argv.includes('projects={"/work"={trust_level="trusted"}}'),
+    agy: () => command('agy').settings.trustedWorkspaces.includes('/work'),
+    pi: () => command('pi').argv.includes('--approve'),
+    kimi: () => kimiTrust?.step === 'trust',
+  };
+  for (const cli of ['claude', 'codex', 'agy', 'kimi', 'pi']) assert.equal(trusted[cli](), true, cli);
+});
+test('startup keys and the first message wait while someone types in a starting terminal', async () => {
+  const env = await service(await temp(), { pane: 'loading' }); try {
+    await start(env, { brief: 'first job' }); const session = env.instance.sessions['wc-t-lead'];
+    assert.equal(session.status, 'starting');
+    const typing = (await api(env, 'GET', '/v1/sessions/wc-t-lead/pane', undefined, hubHeader)).body.typing;
+    const { state: _state, ...scope } = typing; const view = { ...scope, view: 'v', generation: 'g' };
+    const post = body => api(env, 'POST', '/v1/sessions/wc-t-lead/typing', body, hubHeader);
+    const acquired = await post({ ...view, op: 'acquire' }); assert.equal(acquired.status, 200, JSON.stringify(acquired.body));
+    const owned = { ...view, revision: acquired.body.typing.revision };
+    await write(env.fake.pane, worktreeTrust); await env.instance.checkReady(session);
+    assert.doesNotMatch(await log(env), /send-keys/);
+    assert.equal((await post({ ...owned, op: 'batch', seq: 1, entries: [{ key: 'Down' }] })).status, 200);
+    assert.match(await log(env), /send-keys -t =wc-t-lead:@1\.%2 -- Down/);
+    await write(env.fake.pane, readyClaude); await env.instance.checkReady(session);
+    assert.equal(session.status, 'starting'); assert.doesNotMatch(await log(env), /paste-buffer/);
+    assert.equal((await post({ ...owned, op: 'release' })).body.typing.state, 'idle');
+    await env.instance.checkReady(session);
+    assert.ok(await waitFor(() => session.status === 'ready')); assert.match(await log(env), /paste-buffer/);
+  } finally { await env.close(); }
+});
+test('a draft left after typing in a starting Pi terminal is never sent with the first message', async () => {
+  const pane = draft => `escape interrupt · ctrl+c/ctrl+d clear/exit • medium\n─────\n${draft}\n─────\n/scratch\n0.0%/2.0M (auto)     openrouter/auto • medium\n`;
+  const pi = require('../../connectors/pi/machine.js'), original = pi.manualResumeComposer;
+  // The fake tmux reports a fixed cursor and height, so hand the real check this pane's own.
+  pi.manualResumeComposer = (session, text) => original(session, text, { cursorX: 0, cursorY: 2, paneHeight: 6, inMode: false });
+  const env = await service(await temp(), { pane: 'loading' }); try {
+    await start(env); const session = env.instance.sessions['wc-t-lead'];
+    session.cli = 'pi'; session.pending_initial = 'first job';
+    session.typing_takeover = { session_instance: session.session_instance, pane_generation: session.pane_generation || 1, stamp: 's' };
+    await write(env.fake.pane, pane('my draft')); await env.instance.checkReady(session);
+    assert.equal(session.status, 'starting'); assert.equal(session.pending_initial, 'first job');
+    assert.doesNotMatch(await log(env), /paste-buffer|send-keys/);
+    await write(env.fake.pane, pane(''));
+    const tmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, options) => {
+      const result = tmux(args, options);
+      if (args[0] === 'send-keys' && args.at(-1) === 'Enter') require('node:fs').writeFileSync(env.fake.pane, 'Working ─\n');
+      return result;
+    };
+    await env.instance.checkReady(session);
+    assert.equal(session.status, 'ready'); assert.equal((await log(env)).match(/paste-buffer/g).length, 1);
+  } finally { pi.manualResumeComposer = original; await env.close(); }
+});
+test('an unconfirmed first message never sends what someone typed while it was pending', async () => {
+  for (const end of ['release', 'expiry']) {
+    const env = await service(await temp(), { pane: 'loading' }); try {
+      const m = env.instance; clearInterval(m.pollTimer); clearInterval(m.trustTimer);
+      await start(env, { brief: 'first job' }); await Promise.all([...m.startingNames.values()]);
+      const session = m.sessions['wc-t-lead'];
+      Object.assign(m, { pasteLandTimeoutMs: 20, pasteStableMs: 0, pastePollMs: 1, handoffSettleMs: 0 });
+      const tmux = m.tmux.bind(m); let landing = false, pastes = 0;
+      m.tmux = (args, options) => { if (args[0] !== 'paste-buffer') return tmux(args, options); pastes++; return landing ? tmux(args, options) : { ok: true }; };
+      await write(env.fake.pane, readyClaude); await m.checkReady(session);
+      assert.equal(m.pendingPastes.get(session.name), 'first job'); assert.equal(pastes, 1);
+      const { state: _state, ...scope } = (await api(env, 'GET', '/v1/sessions/wc-t-lead/pane', undefined, hubHeader)).body.typing;
+      const post = body => api(env, 'POST', '/v1/sessions/wc-t-lead/typing', { ...scope, view: 'v', generation: 'g', ...body }, hubHeader);
+      const revision = (await post({ op: 'acquire' })).body.typing.revision;
+      assert.equal((await post({ op: 'batch', revision, seq: 1, entries: [{ text: 'my draft' }] })).status, 200);
+      await write(env.fake.pane, readyClaude.replace('❯ ', '❯ my draft'));
+      if (end === 'release') assert.equal((await post({ op: 'release', revision })).body.typing.state, 'idle');
+      else m.typing.isActive = () => false;
+      await m.checkReady(session); await m.checkReady(session);
+      assert.equal(session.pending_initial, 'first job'); assert.equal(session.status, 'starting');
+      assert.equal(pastes, 1); assert.doesNotMatch(await log(env), /send-keys -t wc-t-lead Enter/);
+      landing = true; await write(env.fake.pane, readyClaude); await m.checkReady(session);
+      assert.equal(session.status, 'ready'); assert.equal(pastes, 2); assert.match(await log(env), /send-keys -t wc-t-lead Enter/);
+    } finally { await env.close(); }
+  }
 });
 const themePicker = " Let's get started.\n\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n     Auto (match terminal)\n ❯ ✔ Dark mode\n     Light mode\n";
 const securityNotes = ' Security notes:\n 1. Claude can make mistakes.\n Press Enter to continue…\n';
@@ -775,10 +893,10 @@ test('Claude trust is checked within a second instead of waiting for the two-sec
     let calls = '';
     while (Date.now() < deadline) {
       calls = await log(env);
-      if (calls.includes('send-keys -t wc-t-lead Down') && calls.includes('send-keys -t wc-t-lead Enter')) break;
+      if (calls.includes('send-keys -t wc-t-lead Down')) break;
       await new Promise(resolve => setTimeout(resolve, 25));
     }
-    assert.match(calls, /send-keys -t wc-t-lead Down/); assert.match(calls, /send-keys -t wc-t-lead Enter/);
+    assert.match(calls, /send-keys -t wc-t-lead Down/);
   } finally { await env.close(); }
 });
 test('agent session forward retries then reports hub unavailable', async () => {

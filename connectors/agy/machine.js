@@ -615,7 +615,7 @@ module.exports = {
     }
     if (!extracted) return { focused: false, empty: false };
     if (isEmptyOrPlaceholder(extracted.box)) return { focused: true, empty: true };
-    if (isAgyPasteIndicator(extracted.box)) return { focused: true, empty: false, pasteIndicator: true };
+    if (isAgyPasteIndicator(extracted.box)) return { focused: true, empty: false, pasteIndicator: true, paste_text: extracted.box };
     return { focused: true, empty: false, draft: extracted.box, ...(extracted.wrappedPaste !== undefined ? { wrappedPaste: extracted.wrappedPaste } : {}) };
   },
   dismissOverlayKeys(session, pane) {
@@ -637,7 +637,7 @@ module.exports = {
         empty: composerState.empty,
         ...(composerState.draft !== undefined ? { draft_text: composerState.draft } : {}),
         ...(composerState.wrappedPaste !== undefined ? { wrapped_paste_text: composerState.wrappedPaste } : {}),
-        ...(composerState.pasteIndicator ? { paste_indicator: true } : {}),
+        ...(composerState.pasteIndicator ? { paste_indicator: true, paste_text: composerState.paste_text } : {}),
         idle_footer: typeof pane === 'string' && isIdleFooter(pane, extracted),
       },
       ...(working ? { run: { active: true } } : {}),

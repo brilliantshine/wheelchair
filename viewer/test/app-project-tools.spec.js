@@ -40,7 +40,7 @@ const readBody = (over = {}) => ({
 });
 
 // Stubs the picker and /project-tools/*; `replies` queues [status, body] for save/remove-key.
-async function stub(page, { read = readBody(), replies = [], gate = null, unity = [], unityGate = null, winStatus = null, keyStatus = null } = {}) {
+async function stub(page, { read = readBody(), replies = [], gate = null, unity = [], unityGate = null, winStatus = null, keyStatus = null, location = null } = {}) {
   const calls = { read: [], save: [], remove: [], unity: [], builtinPrep: [], legacyUnityPrep: [], status: [], statusAt: [], keyStatus: [] };
   await page.route('**/wheelchair/api/sessions', route => route.fulfill({ json: [{ machine: 'hub', hub: true, reachable: true, sessions: [] }] }));
   let latest = typeof read === 'object' ? read : readBody();
@@ -54,6 +54,7 @@ async function stub(page, { read = readBody(), replies = [], gate = null, unity 
       const out = typeof read === 'function' ? await read(calls.read.length, body) : read;
       return Array.isArray(out) ? route.fulfill({ status: out[0], json: out[1] }) : route.fulfill({ json: out });
     }
+    if (kind === 'godot-location') { const out = await location(body); return route.fulfill({ status: out[0], json: out[1] }); }
     if (kind === 'key-status') { calls.keyStatus.push(body); if (keyStatus) { const out = await keyStatus(calls.keyStatus.length, body); return Array.isArray(out) ? route.fulfill({ status: out[0], json: out[1] }) : route.fulfill({ json: out }); } return route.fulfill({ json: { key_revision: latest.key_revision ?? latest.token?.key_revision ?? 1, keys: latest.keys || [], key_info: latest.key_info || [], folder_tools: latest.folder_tools || { rows: [], notes: [] } } }); }
     if (kind === 'windows-status') {
       calls.status.push(body); calls.statusAt.push(Date.now());
@@ -1809,4 +1810,87 @@ test('editing a preset away from its match cancels its poll', async ({ page }) =
   await expect(page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
   await page.waitForTimeout(3200);
   expect(calls.unity).toHaveLength(1);
+});
+
+test('Godot matches other pins and does not match Unity', async ({ page }) => {
+  const godot = { id: 'godot', name: 'Godot AI', default_server_name: 'godot', match: { kind: 'stdio', args_include: ['godot-ai', 'attach'] }, prep: true };
+  await open(page, { read: readBody({ builtin_tools: [UNITY, godot], source: { state: 'ok', document: { mcpServers: { game: { command: 'uvx', args: ['--from', 'godot-ai==9.0', 'godot-ai', 'attach'] } } } } }) });
+  await page.locator('#pt-browse-builtin').click();
+  const catalog = page.locator('.pt-catalog');
+  await expect(catalog).toContainText('Godot AI');
+  await expect(catalog).toContainText('Added');
+  await expect(catalog.getByRole('button', { name: 'Add', exact: true })).toHaveCount(1);
+});
+
+const GODOT = { id: 'godot', name: 'Godot AI', default_server_name: 'godot', match: { kind: 'stdio', args_include: ['godot-ai'] }, machine_location: true };
+const godotRead = () => readBody({ builtin_tools: [GODOT], source: { state: 'ok', document: { mcpServers: { godot: { command: 'uvx', args: ['godot-ai'] } } } } });
+const automaticGodot = { supported: true, project_version: '4.8', saved: null, found: { path: 'C:\\Godot\\Godot.exe', version: '4.8' } };
+test('Godot location survives repaints, retries and keyboard changes', async ({ page }) => {
+  const calls = [];
+  let releaseSave;
+  const saveGate = new Promise(resolve => { releaseSave = resolve; });
+  let reads = 0;
+  await open(page, { read: { ...godotRead(), builtin_tools: [GODOT, UNITY] }, location: async body => {
+    calls.push(body);
+    if (body.action === 'read' && ++reads === 1) return [503, {}];
+    if (body.action === 'save' && body.location === 'bad') return [400, { error: 'Choose an executable.' }];
+    if (body.action === 'save') { await saveGate; return [200, { ...automaticGodot, saved: { path: body.location, version: '4.8' }, found: { path: body.location, version: '4.8' } }]; }
+    return [200, automaticGodot];
+  } });
+  const card = tool(page, 'godot');
+  await expect(card).toContainText('Could not check where Godot is on this PC.');
+  await card.getByRole('button', { name: 'Try again' }).click();
+  await expect(card).toContainText('found automatically');
+  const change = card.getByRole('button', { name: 'Change Godot location' });
+  await change.click();
+  const input = card.getByLabel('Godot location on this PC');
+  await expect(input).toHaveValue('C:\\Godot\\Godot.exe');
+  await input.fill('bad'); await input.press('Enter');
+  await expect(card.getByRole('alert')).toHaveText('Choose an executable.');
+  await expect(input).toBeFocused();
+  await input.fill('typed path'); await input.evaluate(el => el.setSelectionRange(2, 5));
+  await page.locator('#pt-browse-builtin').evaluate(el => el.click());
+  await page.locator('.pt-catalog').getByRole('button', { name: 'Add', exact: true }).evaluate(el => el.click());
+  await expect(input).toHaveValue('typed path');
+  await expect(input).toBeFocused();
+  expect(await input.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([2, 5]);
+  await expect(card.getByRole('alert')).toHaveText('Choose an executable.');
+  expect(reads).toBe(2);
+  await input.press('Escape'); await expect(change).toBeFocused();
+  await change.click(); await input.fill('C:\\Godot.exe'); await input.press('Enter');
+  await expect(input).toBeDisabled();
+  await tool(page, 'unity').getByRole('button', { name: 'Remove unity' }).evaluate(el => el.click());
+  await page.getByRole('button', { name: 'Yes, remove unity' }).evaluate(el => el.click());
+  await expect(input).toHaveValue('C:\\Godot.exe'); await expect(input).toBeDisabled();
+  expect(reads).toBe(2);
+  releaseSave();
+  await expect(card).toContainText('(saved)'); await expect(change).toBeFocused();
+  await change.click(); await card.getByRole('button', { name: 'Use automatic' }).click();
+  await expect(card).toContainText('found automatically'); await expect(change).toBeFocused();
+  await change.click(); await card.getByRole('button', { name: 'Cancel', exact: true }).click(); await expect(change).toBeFocused();
+  expect(calls.map(c => c.action)).toEqual(['read', 'read', 'save', 'save', 'clear']);
+});
+test('Godot location wraps at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, { read: godotRead(), location: async () => [200, { ...automaticGodot, found: { path: 'C:\\' + 'long'.repeat(80) + '.exe', version: '4.8' } }] });
+  await expect(tool(page, 'godot')).toContainText('found automatically');
+  await tool(page, 'godot').getByRole('button', { name: 'Change Godot location' }).click();
+  await noSideScroll(page);
+});
+test('capture Godot location card', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium' || !process.env.WHEELCHAIR_SCREENSHOTS);
+  await open(page, { read: godotRead(), location: async body => body.action === 'save' ? [400, { error: 'Choose an executable.' }] : [200, automaticGodot] });
+  const card = tool(page, 'godot');
+  const capture = async name => { await card.scrollIntoViewIfNeeded(); const file = path.join(runDir(), name); await card.screenshot({ path: file }); await fs.copyFile(file, path.join(process.env.WHEELCHAIR_SCREENSHOTS, name)); };
+  for (const [device, width] of [['desktop', 1100], ['phone', 390]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(card).toContainText('found automatically');
+    await capture(`godot-${device}-found.png`);
+    await card.getByRole('button', { name: 'Change Godot location' }).click();
+    await card.getByLabel('Godot location on this PC').fill('bad');
+    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(card.getByRole('alert')).toHaveText('Choose an executable.');
+    await capture(`godot-${device}-error.png`);
+    await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+  }
 });

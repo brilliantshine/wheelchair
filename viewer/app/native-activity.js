@@ -3,10 +3,28 @@
 // Reuse the roster poll. Activity is volatile and never changes delivery state.
 // A snapshot describes one turn, and expires if contact with the runner is lost.
 const snapshots = new WeakMap();
+const evidenceSnapshots = new WeakMap();
 const ttl = 45000;
 const key = (thread, s) => JSON.stringify([thread.machine, thread.id, s.name, s.created_at, s.turn_started_at]);
+const evidenceKey = (thread, s) => JSON.stringify([thread.machine, thread.id, s.name, s.session_instance, s.pane_generation]);
 
 function remember(hub, thread, session, remote, now = Date.now()) {
+  let evidenceCache = evidenceSnapshots.get(hub);
+  if (!evidenceCache) evidenceSnapshots.set(hub, evidenceCache = new Map());
+  const idForEvidence = evidenceKey(thread, session);
+  evidenceCache.delete(idForEvidence);
+  if (session.live && typeof session.session_instance === 'string' && session.session_instance
+      && Number.isSafeInteger(session.pane_generation) && remote?.running === true
+      && remote.name === session.name && remote.thread_id === thread.id
+      && remote.session_instance === session.session_instance && remote.pane_generation === session.pane_generation) {
+    const item = { seen: now };
+    for (const field of ['activity_at', 'progress_at']) {
+      if (Number.isSafeInteger(remote[field]) && remote[field] > 0) item[field] = remote[field];
+    }
+    if (session.transport === 'native' && remote.native_activity) item.native_activity = { kind: remote.native_activity.kind };
+    while (evidenceCache.size >= 2048) evidenceCache.delete(evidenceCache.keys().next().value);
+    evidenceCache.set(idForEvidence, item);
+  }
   if (session.transport !== 'native') return;
   let cache = snapshots.get(hub);
   if (!cache) snapshots.set(hub, cache = new Map());
@@ -32,6 +50,12 @@ function remember(hub, thread, session, remote, now = Date.now()) {
   }
   while (cache.size >= 2048) cache.delete(cache.keys().next().value);
   cache.set(id, item);
+}
+
+function evidence(hub, thread, session, now = Date.now()) {
+  const item = evidenceSnapshots.get(hub)?.get(evidenceKey(thread, session));
+  if (!session.live || !item || now < item.seen || now - item.seen >= ttl) return null;
+  return item;
 }
 
 function finishedAtOf(thread, s) {
@@ -74,4 +98,4 @@ function current(hub, thread, s, now = Date.now()) {
   return { label, native: true, kind: ['command', 'shell'].includes(a.kind) ? 'shell' : 'thinking', since: new Date(a.started).toISOString() };
 }
 
-module.exports = { remember, current, get, workingAfterFinish };
+module.exports = { remember, current, get, evidence, workingAfterFinish };

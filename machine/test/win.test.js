@@ -606,3 +606,475 @@ test('native ownership retains a plain copy without preventing checkout removal'
   assert.equal(destroyed, true); assert.equal(result.kept, false);
   assert.ok(fs.existsSync(ctx.copy.linux));
 });
+
+test('Godot gates scan only enabled copies and never request quit while a game runs', async () => {
+  const { bridge, session } = fixture();
+  fs.mkdirSync(session.worktree, { recursive: true });
+  const ctx = await bridge.context(session);
+  const { engines } = require('../lib/win-engines');
+  const original = engines.godot.discover;
+  let scans = 0, requests = 0;
+  bridge.apps = { apps: [], quitEditor: async () => { requests++; return 'requested'; } };
+  engines.godot.discover = async () => { scans++; return { editor: null, games: [{ pid: 3 }], batch: [], ambiguous: false }; };
+  try {
+    assert.deepEqual(bridge.gateList(ctx), []);
+    assert.equal(await bridge.quitGate(ctx, { prepare: true }), null);
+    assert.equal(scans, 0);
+    session.editor_tools = ['godot']; bridge.register(ctx, session);
+    const blocked = await bridge.quitGate(ctx, { prepare: true });
+    assert.equal(`${blocked.reason} ${blocked.action}`, 'The game is still running from this copy. Close it and retry.');
+    assert.equal(blocked.engine, 'godot'); assert.equal(scans, 1); assert.equal(requests, 0);
+  } finally { engines.godot.discover = original; }
+});
+
+test('Godot gate checks fresh evidence after exit and retains its engine on refusals', async () => {
+  const { bridge, session } = fixture();
+  fs.mkdirSync(session.worktree, { recursive: true });
+  session.editor_tools = ['godot'];
+  const ctx = await bridge.context(session);
+  bridge.register(ctx, session);
+  const { engines } = require('../lib/win-engines');
+  const discover = engines.godot.discover;
+  const app = { kind: 'editor', engine: 'godot', copyKey: ctx.key, running: true, pid: 1 };
+  const editor = { pid: 1, state: 'open' };
+  const empty = () => ({ editor: null, games: [], batch: [], ambiguous: false });
+  let scan, quit, waited, requests, gameInterrupted;
+  bridge.apps = {
+    apps: [app],
+    reconcileEditor: async () => ({ state: 'open' }),
+    quitEditor: async () => { requests++; return quit; },
+    waitForExit: async () => { app.running = false; return waited; },
+    gameInterruptedQuit: () => { gameInterrupted++; },
+  };
+  engines.godot.discover = async () => scan.shift();
+  try {
+    for (const [result, reason] of [['missing-window', 'window is missing'], ['refused', 'refused the quit'], ['game-running', 'game is still running']]) {
+      app.running = true; requests = 0; quit = result; scan = [{ ...empty(), editor }];
+      const blocked = await bridge.quitGate(ctx);
+      assert.equal(blocked.engine, 'godot'); assert.match(blocked.reason, new RegExp(reason)); assert.equal(requests, 1);
+    }
+    for (const [field, value, reason] of [['games', [{}], 'game is still running'], ['batch', [{}], 'Godot command'], ['editor', { pid: 2 }, 'Godot is still open'], ['ambiguous', true, 'Multiple Godot']]) {
+      app.running = true; requests = 0; gameInterrupted = 0; quit = 'requested'; waited = true;
+      scan = [{ ...empty(), editor }, { ...empty(), [field]: value }];
+      const blocked = await bridge.quitGate(ctx);
+      assert.equal(blocked.engine, 'godot'); assert.match(blocked.reason, new RegExp(reason)); assert.equal(requests, 1);
+      assert.equal(gameInterrupted, field === 'games' ? 1 : 0);
+    }
+    app.running = true; quit = 'gone'; requests = 0;
+    scan = [{ ...empty(), editor }, { ...empty(), editor: { pid: 2 } }];
+    assert.match((await bridge.quitGate(ctx)).reason, /Godot is still open/);
+  } finally { engines.godot.discover = discover; }
+});
+
+test('nested Godot status and close follow the record while new launches follow engine choice', async () => {
+  const { bridge, session } = realFixture();
+  const { engines } = require('../lib/win-engines');
+  fs.mkdirSync(path.join(session.worktree, 'game'), { recursive: true });
+  fs.writeFileSync(path.join(session.worktree, 'game/project.godot'), 'config/features=PackedStringArray("4.8")');
+  session.editor_tools = ['godot'];
+  const ctx = await bridge.context(session);
+  const wanted = path.win32.join(ctx.copy.windows, 'game');
+  const oldGodot = engines.godot.discover, oldUnity = engines.unity.discover, oldPrepare = engines.godot.prepareOpen, oldUnityPrepare = engines.unity.prepareOpen;
+  let folder = wanted, alive = false, launched = 0, quit = 0;
+  const scan = () => ({ editor: alive ? { pid: 1, created: '100', project_windows: folder, state: 'open', name: 'Godot.exe' } : null, games: [], batch: [], ambiguous: false });
+  engines.godot.discover = async () => scan();
+  engines.unity.discover = async () => ({ editor: null, games: [], batch: [], ambiguous: false });
+  engines.godot.prepareOpen = async () => ({ program: 'Godot.exe', project_windows: wanted });
+  bridge.create = async () => {}; bridge.syncLocked = async () => ({});
+  bridge.apps = {
+    apps: [],
+    reconcileEditor: async app => alive ? { state: 'open' } : (app.running = false, { state: 'gone', scan: scan() }),
+    launchEditor: async (_session, options) => { launched++; alive = true; const app = { id: 'one', kind: 'editor', copyKey: ctx.key, engine: options.engine, running: true, pid: 1, program: options.program, events: [] }; bridge.apps.apps.push(app); return app; },
+    reuseEditor: async () => {}, editorEvent: () => {},
+    quitEditor: async () => { quit++; return 'requested'; },
+  };
+  try {
+    assert.equal((await bridge.editor(session, ctx, { status: true })).project_windows, wanted);
+    const opened = await bridge.editor(session, ctx, {}); assert.equal(opened.project_windows, wanted); assert.equal(launched, 1);
+    assert.equal((await bridge.editor(session, ctx, { status: true })).project_windows, wanted);
+    folder = path.win32.join(ctx.copy.windows, 'other');
+    assert.match((await bridge.editor(session, ctx, {})).reason, /Godot is open on/);
+    assert.match((await bridge.editor(session, ctx, { status: true })).reason, /Godot is open on/);
+    assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/); assert.equal(quit, 1);
+    folder = wanted;
+    fs.mkdirSync(path.join(session.worktree, 'other'), { recursive: true });
+    fs.writeFileSync(path.join(session.worktree, 'other/project.godot'), '');
+    assert.match((await bridge.editor(session, ctx, { status: true })).reason, /Several Godot projects/);
+    assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/); assert.equal(quit, 2);
+    fs.mkdirSync(path.join(session.worktree, 'ProjectSettings'), { recursive: true });
+    fs.writeFileSync(path.join(session.worktree, 'ProjectSettings/ProjectVersion.txt'), '2022');
+    session.editor_tools = [];
+    assert.equal((await bridge.editor(session, ctx, {})).reason, 'Godot is still open on this copy; close it first.');
+    alive = false;
+    engines.unity.prepareOpen = async () => ({ program: 'Unity.exe' });
+    assert.equal((await bridge.editor(session, ctx, {})).state, 'starting');
+    assert.equal(launched, 2);
+  } finally { engines.godot.discover = oldGodot; engines.unity.discover = oldUnity; engines.godot.prepareOpen = oldPrepare; engines.unity.prepareOpen = oldUnityPrepare; }
+});
+
+test('interactive Godot starts redirect to the nested managed editor', async () => {
+  const { bridge, session, root } = realFixture();
+  const { AppTracker } = require('../lib/win-apps');
+  const fakeDir = path.join(root, 'fake'); fs.mkdirSync(fakeDir);
+  fs.mkdirSync(path.join(session.worktree, 'game'), { recursive: true });
+  fs.writeFileSync(path.join(session.worktree, 'game/project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  session.editor_tools = ['godot'];
+  const winEnv = createWinEnv({ mount: path.join(root, 'mnt'), env: { ...process.env, WC_FAKE_MOUNT: path.join(root, 'mnt'), WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe', WC_FAKE_APP_DIR: fakeDir } });
+  bridge.winEnv = winEnv; bridge.apps = new AppTracker({ winEnv, stateDir: path.join(root, 'mnt/c/state') });
+  const godotFile = path.join(fakeDir, 'godot.json'), unityFile = path.join(fakeDir, 'unity.json');
+  const candidate = { path: 'C:\\Godot.exe', productName: 'Godot Engine', productVersion: '4.8.stable', fileVersion: '4.8', build: 0 };
+  fs.writeFileSync(godotFile, JSON.stringify({ processes: [], candidates: [candidate] }));
+  fs.writeFileSync(unityFile, JSON.stringify({ processes: [] }));
+  const ctx = await bridge.context(session), wanted = path.win32.join(ctx.copy.windows, 'game');
+  const ps = winEnv.ps.bind(winEnv); let launches = 0;
+  winEnv.ps = async (script, options) => {
+    const result = await ps(script, options);
+    if (script.startsWith('# wc:unitylaunch ')) {
+      launches++;
+      const row = { name: 'Godot.exe', pid: 900, parent: 1, created: '133000000000000001', commandLine: `Godot.exe --editor --path "${wanted}"`, handle: '1', title: 'Game - Godot Engine' };
+      fs.writeFileSync(godotFile, JSON.stringify({ processes: [row], candidates: [candidate] }));
+      fs.writeFileSync(unityFile, JSON.stringify({ processes: [row] }));
+    }
+    return result;
+  };
+  const start = args => bridge.handle(session, { op: 'start', args: ['--', 'C:\\Godot.exe', ...args] });
+  const first = await start(['-e', '--path', 'game']);
+  assert.equal(first.state, 'starting', JSON.stringify(first)); assert.equal(first.project_windows, wanted);
+  assert.equal((await start(['game/project.godot'])).pid, first.pid); assert.equal(launches, 1);
+  await assert.rejects(start(['-e']), { status: 400, message: `This copy's game is at ${wanted}; Godot cannot be started on ${ctx.copy.windows}.` });
+  await assert.rejects(start(['-e', '--path', 'other']), { status: 400, message: `This copy's game is at ${wanted}; Godot cannot be started on ${path.win32.join(ctx.copy.windows, 'other')}.` });
+  await assert.rejects(bridge.handle(session, { op: 'run', args: ['--', 'C:\\Godot.exe', '-e', '--path', 'game'] }), { status: 400, message: 'Use win editor for an interactive Godot editor.' });
+  const headless = await start(['--headless', '--path', 'game', JSON.stringify({ duration: 10000 })]);
+  assert.ok(headless.id); assert.equal(launches, 1);
+  await bridge.killSession(session.name);
+  assert.equal(bridge.apps.apps.find(a => a.kind === 'editor').running, true);
+});
+
+test('status without a record chooses the current project, not historical Unity use', async () => {
+  const { bridge, session } = realFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  session.editor_tools = ['godot'];
+  const ctx = await bridge.context(session);
+  writeState(bridge.stateDir, ctx.key, { unity_used: true, godot_tool: true });
+  const { engines } = require('../lib/win-engines');
+  const original = engines.godot.discover;
+  engines.godot.discover = async () => ({ editor: null, batch: [], games: [], ambiguous: false });
+  try {
+    const status = await bridge.editor(session, ctx, { status: true });
+    assert.equal(status.state, 'absent'); assert.equal(status.project_windows, ctx.copy.windows);
+  } finally { engines.godot.discover = original; }
+});
+
+test('saved custom Godot executable redirects root -e and reports multiple projects', async () => {
+  const { bridge, session, root } = realFixture();
+  const { AppTracker } = require('../lib/win-apps');
+  const fakeDir = path.join(root, 'fake'); fs.mkdirSync(fakeDir);
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  session.editor_tools = ['godot'];
+  const winEnv = createWinEnv({ mount: path.join(root, 'mnt'), env: { ...process.env, WC_FAKE_MOUNT: path.join(root, 'mnt'), WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe', WC_FAKE_APP_DIR: fakeDir } });
+  bridge.winEnv = winEnv; bridge.apps = new AppTracker({ winEnv, stateDir: path.join(root, 'mnt/c/state') });
+  fs.writeFileSync(path.join(fakeDir, 'godot.json'), JSON.stringify({ processes: [], candidates: [{ path: 'C:\\Custom.exe', productName: 'Godot Engine', productVersion: '4.8.stable.official', fileVersion: '4.8', build: 0 }] }));
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [] }));
+  fs.mkdirSync(bridge.stateDir, { recursive: true });
+  fs.writeFileSync(path.join(bridge.stateDir, 'godot.json'), JSON.stringify({ path: 'C:\\Custom.exe', version: '4.8', dotnet: false }));
+  const start = () => bridge.handle(session, { op: 'start', args: ['--', 'C:\\Custom.exe', '-e'] });
+  const ctx = await bridge.context(session);
+  const launched = await start();
+  assert.equal(launched.state, 'starting');
+  assert.equal(launched.project_windows, ctx.copy.windows);
+  assert.equal(bridge.apps.apps.find(a => a.kind === 'editor').engine, 'godot');
+  fs.rmSync(path.join(session.worktree, 'project.godot'));
+  for (const name of ['one', 'two']) {
+    fs.mkdirSync(path.join(session.worktree, name));
+    fs.writeFileSync(path.join(session.worktree, name, 'project.godot'), '');
+  }
+  await assert.rejects(start(), { status: 400, message: 'Several Godot projects found: one/project.godot, two/project.godot. Wheelchair needs one, or one at the top of the repository.' });
+});
+
+// Exercise the real bridge and tracker over the executable Windows fixture.
+function lifecycleFixture({ tool = true, worker = true } = {}) {
+  const f = realFixture(worker ? 'worker' : 'lead');
+  const { AppTracker } = require('../lib/win-apps');
+  const fakeDir = path.join(f.root, 'fake'); fs.mkdirSync(fakeDir);
+  const mount = path.join(f.root, 'mnt');
+  const winEnv = createWinEnv({ mount, env: { ...process.env, WC_FAKE_MOUNT: mount, WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe', WC_FAKE_APP_DIR: fakeDir } });
+  f.bridge.winEnv = winEnv;
+  f.bridge.apps = new AppTracker({ winEnv, stateDir: path.join(mount, 'c/state') });
+  const calls = [], ps = winEnv.ps.bind(winEnv);
+  winEnv.ps = async (script, options) => { calls.push(script.match(/^# wc:([a-z]+)/)?.[1]); return ps(script, options); };
+  const writeGodot = (processes = [], fields = {}) => fs.writeFileSync(path.join(fakeDir, 'godot.json'), JSON.stringify({ processes, candidates: [{ path: 'C:\\Godot.exe', productName: 'Godot Engine', productVersion: '4.8.stable.official', fileVersion: '4.8', build: 0 }], ...fields }));
+  writeGodot(); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [] }));
+  if (tool) f.session.editor_tools = ['godot'];
+  if (worker) f.session.created_worktree = true;
+  return { ...f, fakeDir, calls, writeGodot };
+}
+
+test('unused engines add no Godot discovery to bridge operations or merge gates', async () => {
+  const { bridge, session, root, calls } = lifecycleFixture({ tool: false });
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  const { lead, head } = unmergedWorker(session, root);
+  const trace = path.join(root, 'git-trace'); const prior = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = trace;
+  try {
+    assert.equal((await bridge.handle(session, { op: 'editor', args: [] })).state, 'blocked');
+    assert.equal((await bridge.handle(session, { op: 'editor', args: ['--status'] })).state, 'blocked');
+    await bridge.handle(session, { op: 'sync', args: [] });
+    await bridge.handle(session, { op: 'status', args: [] });
+    await bridge.handle(session, { op: 'windows', args: [] });
+    await assert.rejects(bridge.handle(session, { op: 'shot', args: ['1'] }), /unknown window/);
+    const job = await bridge.handle(session, { op: 'start', args: ['--', 'Godot.exe'] });
+    await bridge.handle(session, { op: 'stop', args: [job.id] });
+    const ctx = await bridge.context(session);
+    assert.equal((await bridge.prepareMerge(session, ctx)).state, 'ready');
+    assert.equal(await bridge.withMergeCheck(session, lead, [head], async () => 'merged'), 'merged');
+    assert.equal((await bridge.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) })).kept, false);
+    assert.equal(calls.some(x => x === 'godotscan' || x === 'godotfind'), false, calls.join(','));
+    assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /git ls-files/);
+  } finally { if (prior === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = prior; }
+});
+
+test('synced but unopened Unity copy does not scan during merge gates', async () => {
+  const { bridge, session, root, calls } = lifecycleFixture({ tool: false });
+  fs.mkdirSync(path.join(session.worktree, 'ProjectSettings'));
+  fs.writeFileSync(path.join(session.worktree, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.0f1\n');
+  const { lead, head } = unmergedWorker(session, root);
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const ctx = await bridge.context(session); calls.length = 0;
+  assert.equal((await bridge.prepareMerge(session, ctx)).state, 'ready');
+  assert.equal(await bridge.withMergeCheck(session, lead, [head], async () => 'merged'), 'merged');
+  assert.equal(calls.includes('unityscan'), false);
+  assert.equal(calls.includes('godotscan'), false);
+});
+
+// A lead checkout without the worker's new commit, so the merge check really reaches that worker's copy.
+function unmergedWorker(session, root) {
+  const lead = path.join(root, 'lead'); git(root, 'clone', '--shared', session.worktree, lead);
+  fs.writeFileSync(path.join(session.worktree, 'worker.txt'), 'worker\n');
+  git(session.worktree, 'add', '.'); git(session.worktree, 'commit', '-m', 'worker');
+  return { lead, head: git(session.worktree, 'rev-parse', 'HEAD') };
+}
+
+function godotProcess(copy, overrides = {}) {
+  return { name: 'Godot.exe', pid: 900, parent: 1, created: '133000000000000001', commandLine: `Godot.exe --editor --path "${copy}"`, handle: '1', title: 'Game - Godot Engine', ...overrides };
+}
+
+test('hand-opened Godot blocks preparation, merge and retirement even with a Unity marker', async () => {
+  for (const unityMarker of [false, true]) {
+    const { bridge, session, root, calls, writeGodot } = lifecycleFixture();
+    const lead = path.join(root, 'lead'); git(root, 'clone', '--shared', session.worktree, lead);
+    fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+    fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+    if (unityMarker) { fs.mkdirSync(path.join(session.worktree, 'ProjectSettings')); fs.writeFileSync(path.join(session.worktree, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.0f1\n'); }
+    git(session.worktree, 'add', '.'); git(session.worktree, 'commit', '-m', 'project');
+    await bridge.handle(session, { op: 'sync', args: [] });
+    const ctx = await bridge.context(session); writeGodot([godotProcess(ctx.copy.windows)]);
+    const prep = await bridge.prepareMerge(session, ctx);
+    assert.equal(prep.state, 'blocked'); assert.match(prep.reason, /external Godot editor/);
+    const head = git(session.worktree, 'rev-parse', 'HEAD');
+    const state = readState(bridge.stateDir, ctx.key);
+    state.merge_ready = { thread: session.thread_id, copy: ctx.key, branch: git(session.worktree, 'branch', '--show-current'), head };
+    writeState(bridge.stateDir, ctx.key, state);
+    await assert.rejects(bridge.withMergeCheck(session, lead, [head], async () => 'merged'), /external Godot editor/);
+    const retired = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+    assert.equal(retired.kept, true); assert.match(retired.reason, /external Godot editor/);
+    assert.equal(fs.existsSync(ctx.copy.linux), true); assert.equal(calls.includes('unityquit'), false);
+  }
+});
+
+test('a running Godot record survives tool removal and a new Unity marker', async () => {
+  const { bridge, session, fakeDir, calls, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session);
+  assert.equal((await bridge.editor(session, ctx, {})).state, 'starting');
+  const proc = godotProcess(ctx.copy.windows);
+  writeGodot([proc]); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [proc] }));
+  session.editor_tools = [];
+  fs.mkdirSync(path.join(session.worktree, 'ProjectSettings'));
+  fs.writeFileSync(path.join(session.worktree, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.0f1\n');
+  const exe = bridge.winEnv.toLinux('C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.0f1\\Editor\\Unity.exe');
+  fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, '');
+  const status = await bridge.editor(session, ctx, { status: true });
+  assert.equal(status.pid, 900); assert.equal(status.owned, true); assert.match(status.reason, /Godot/);
+  assert.equal((await bridge.editor(session, ctx, {})).reason, 'Godot is still open on this copy; close it first.');
+  assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/);
+  bridge.retireTimeoutMs = 0;
+  const kept = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.equal(kept.kept, true); assert.equal(kept.engine, 'godot'); assert.equal(fs.existsSync(ctx.copy.linux), true);
+  assert.equal(calls.filter(x => x === 'unityquit').length, 1);
+  writeGodot([]); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [] }));
+  const opened = await bridge.editor(session, ctx, {});
+  assert.equal(opened.state, 'starting'); assert.match(opened.reason, /Unity editor launched/);
+  assert.equal(bridge.apps.apps.find(a => a.running && a.kind === 'editor').engine, undefined);
+});
+
+test('Godot restart during quit wait or gone reply preserves ownership and retries once', async () => {
+  for (const mode of ['wait', 'gone']) {
+    const { bridge, session, fakeDir, writeGodot } = lifecycleFixture();
+    fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+    fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+    const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+    const old = godotProcess(ctx.copy.windows), replacement = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, created: '133000000000000002', commandLine: `Godot.exe --path "${ctx.copy.windows}" -e res://main.tscn` });
+    const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+    set([old]); bridge.retireTimeoutMs = 0;
+    const ps = bridge.winEnv.ps.bind(bridge.winEnv); let requests = 0;
+    bridge.winEnv.ps = async (script, options) => {
+      if (script.startsWith('# wc:unityquit ')) {
+        requests++;
+        if (requests === 1 && mode === 'gone') set([replacement]);
+        const result = await ps(script, options);
+        if (requests === 1 && mode === 'wait') set([replacement]);
+        if (requests === 2) set([]);
+        return result;
+      }
+      return ps(script, options);
+    };
+    const first = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+    const app = bridge.apps.apps.find(a => a.kind === 'editor');
+    assert.equal(first.kept, true); assert.equal(fs.existsSync(ctx.copy.linux), true);
+    assert.equal(app.running, true); assert.equal(app.pid, 901); assert.equal(app.owned !== false, true); assert.equal(app.quitOutstanding, false);
+    assert.equal(requests, 1);
+    const second = await bridge.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) });
+    assert.equal(second.kept, false); assert.equal(requests, 2); assert.equal(app.running, false);
+  }
+});
+
+test('an unrelated editor found after a quit stays open and keeps the copy', async () => {
+  const { bridge, session, fakeDir, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+  const old = godotProcess(ctx.copy.windows), unrelated = godotProcess(ctx.copy.windows, { pid: 902, parent: 1, created: '133000000000000003' });
+  const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+  set([old]); bridge.retireTimeoutMs = 0; let requests = 0;
+  const ps = bridge.winEnv.ps.bind(bridge.winEnv);
+  bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) { requests++; set([unrelated]); } return result; };
+  const retired = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.equal(retired.kept, true); assert.match(retired.reason, /Godot is still open/);
+  assert.equal(bridge.apps.apps[0].running, false); assert.equal(requests, 1); assert.equal(fs.existsSync(ctx.copy.linux), true);
+  const retry = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.match(retry.reason, /external Godot editor/); assert.equal(requests, 1);
+});
+
+test('cancelled Godot save prompt is not requested again by retirement but explicit close retries', async () => {
+  const { bridge, session, fakeDir, calls, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+  const proc = godotProcess(ctx.copy.windows, { title: '(*) main.tscn - Game - Godot Engine' });
+  writeGodot([proc]); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [proc] }));
+  bridge.retireTimeoutMs = 0;
+  const retire = () => bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.equal((await retire()).kept, true); assert.equal(calls.filter(x => x === 'unityquit').length, 1);
+  assert.equal((await retire()).kept, true); assert.equal(calls.filter(x => x === 'unityquit').length, 1);
+  assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/);
+  assert.equal(calls.filter(x => x === 'unityquit').length, 2); assert.equal(fs.existsSync(ctx.copy.linux), true);
+});
+
+test('running Godot game blocks close, preparation and retirement until it ends', async () => {
+  const { bridge, session, fakeDir, calls, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+  const editor = godotProcess(ctx.copy.windows), game = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, commandLine: `Godot.exe --path "${ctx.copy.windows}" --remote-debug tcp://127.0.0.1:6007 --editor-pid 900 --scene res://main.tscn`, title: 'Game (DEBUG)', handle: '0' });
+  const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+  set([editor, game]); bridge.retireTimeoutMs = 0;
+  assert.match((await bridge.editor(session, ctx, { close: true })).reason, /game is still running/);
+  assert.match((await bridge.prepareMerge(session, ctx)).reason, /game is still running/);
+  const retire = () => bridge.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) });
+  assert.equal((await retire()).kept, true); assert.equal(fs.existsSync(ctx.copy.linux), true);
+  assert.equal(calls.filter(x => x === 'unityquit').length, 0);
+  set([editor]); const ps = bridge.winEnv.ps.bind(bridge.winEnv);
+  bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) set([]); return result; };
+  assert.equal((await retire()).kept, false); assert.equal(calls.filter(x => x === 'unityquit').length, 1);
+});
+
+test('a game starting right after a close request blocks it, and the next close asks again', async () => {
+  const { bridge, session, fakeDir, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+  const editor = godotProcess(ctx.copy.windows), game = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, commandLine: `Godot.exe --path "${ctx.copy.windows}" --editor-pid 900 --scene res://main.tscn`, title: '', handle: '0' });
+  const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+  set([editor]); let requests = 0;
+  const ps = bridge.winEnv.ps.bind(bridge.winEnv);
+  bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) { requests++; if (requests === 1) set([editor, game]); } return result; };
+  const app = bridge.apps.apps.find(a => a.kind === 'editor');
+  const close = () => bridge.editor(session, ctx, { close: true });
+  assert.match((await close()).reason, /game is still running/); assert.equal(app.quitOutstanding, false);
+  assert.match((await close()).reason, /game is still running/); assert.equal(requests, 1);
+  set([editor]); assert.match((await close()).reason, /Quit requested/); assert.equal(requests, 2);
+});
+
+test('a game starting after Godot quit and a surviving batch each block retirement', async () => {
+  for (const hazard of ['game', 'batch']) {
+    const { bridge, session, fakeDir, calls, writeGodot } = lifecycleFixture();
+    fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+    fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+    const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+    const editor = godotProcess(ctx.copy.windows);
+    const other = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, commandLine: hazard === 'game' ? `Godot.exe --path "${ctx.copy.windows}" --editor-pid 900 --scene res://main.tscn` : `Godot.exe --headless --path "${ctx.copy.windows}" --import`, handle: '0', title: '' });
+    const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+    set([editor]); bridge.retireTimeoutMs = 0; let requests = 0;
+    const ps = bridge.winEnv.ps.bind(bridge.winEnv);
+    bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) { requests++; set(requests === 1 ? (hazard === 'game' ? [editor, other] : [other]) : []); } return result; };
+    const retire = () => bridge.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) });
+    const blocked = await retire(); assert.equal(blocked.kept, true); assert.match(blocked.reason, hazard === 'game' ? /game is still running/ : /Godot command/);
+    assert.equal(fs.existsSync(ctx.copy.linux), true); assert.equal(requests, 1);
+    if (hazard === 'game') {
+      set([editor]); assert.equal((await retire()).kept, false); assert.equal(requests, 2);
+    } else { assert.equal((await retire()).kept, true); assert.equal(requests, 1); }
+    assert.equal(calls.filter(x => x === 'unityquit').length, requests);
+  }
+});
+
+test('failed final sync retains Godot engine on a Godot-only copy', async () => {
+  const { bridge, session } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const ctx = await bridge.context(session); bridge.markKey(ctx.key);
+  fs.writeFileSync(path.join(session.worktree, 'Case'), 'a'); fs.writeFileSync(path.join(session.worktree, 'case'), 'b');
+  const retired = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.equal(retired.kept, true); assert.match(retired.reason, /Final Windows sync failed/);
+  assert.equal(retired.engine, 'godot'); assert.equal(readState(bridge.stateDir, ctx.key).retire.engine, 'godot');
+  assert.equal(fs.existsSync(ctx.copy.linux), true);
+});
+
+test('win stop names a refused Godot quit and user errors have no generic suffix', async () => {
+  const { bridge, session, fakeDir, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  const ctx = await bridge.context(session);
+  const error = await bridge.editor(session, ctx, {});
+  assert.equal(error.state, 'blocked'); assert.equal(error.reason, 'Add .godot/ to .gitignore first.');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  await bridge.editor(session, ctx, {});
+  const proc = godotProcess(ctx.copy.windows); writeGodot([proc]);
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [proc], quit: 'refused' }));
+  const app = bridge.apps.apps.find(a => a.kind === 'editor');
+  const stopped = await bridge.handle(session, { op: 'stop', args: [app.id] });
+  assert.equal(stopped.editors[0].result, 'blocked: Godot refused the quit request; close the editor or resolve its window and retry.');
+});
+
+test('verifier retirement sweep retries a restarted Godot once but not a cancelled prompt', async () => {
+  for (const restarted of [true, false]) {
+    const { bridge, session, service, fakeDir, calls, writeGodot } = lifecycleFixture();
+    fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+    fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+    const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+    const old = godotProcess(ctx.copy.windows), next = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, created: '133000000000000002' });
+    const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+    set([old]); bridge.retireTimeoutMs = 0;
+    const ps = bridge.winEnv.ps.bind(bridge.winEnv); let requests = 0;
+    bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) { requests++; if (restarted) set(requests === 1 ? [next] : []); } return result; };
+    const retire = () => bridge.retire(session, { kind: 'verifier', destroy: async () => ({ gone: true }) });
+    assert.equal((await retire()).kept, true); assert.equal(fs.existsSync(ctx.copy.linux), true);
+    service.retryWindowsRetirement = async () => retire();
+    await bridge.sweep();
+    assert.equal(requests, restarted ? 2 : 1); assert.equal(calls.filter(x => x === 'unityquit').length, requests);
+    assert.equal(fs.existsSync(ctx.copy.linux), !restarted);
+    if (!restarted) { assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/); assert.equal(requests, 2); }
+  }
+});

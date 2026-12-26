@@ -1,5 +1,6 @@
 'use strict';
 
+const { RETIRED_CARD_REASONS } = require('./stall-reasons.js');
 const path = require('node:path');
 const { currentStatus } = require('./views.js');
 const { collectNeeds, resolveThreadStatus } = require('./status.js');
@@ -294,7 +295,7 @@ function helpers(thread, now = Date.now(), hub) {
       && !waitingOnUser(thread, node, hub?.quietEscalateMs, now);
     let stuck = null;
     if (!held) {
-      const open = cards.find((card) => card.session === node.name && (card.reason !== 'quiet_agent' || quietNow));
+      const open = cards.find((card) => card.session === node.name && !RETIRED_CARD_REASONS.has(card.reason));
       if (open) stuck = { reason: open.title };
       else if (quietNow) {
         const ended = Date.parse(node.turn_ended_at || node.created_at);

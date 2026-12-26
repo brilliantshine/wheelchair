@@ -210,6 +210,46 @@ test.describe('assistant pop-up', () => {
     expect(posts[1]).toEqual({});
   });
 
+  test('project lead restart card and stopped panel use the card press', async ({ page }) => {
+    await setting(page, 'off');
+    await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    const made = await ctx.make({ cli: 'claude' });
+    const leadId = (await api(ctx, '/project-leads', { method: 'POST', body: { machine: 'hub', path: '/tmp/project' } })).body.thread;
+    const leadName = `wc-${leadId}-lead`;
+    let restarting = false, showCard = true, presses = 0, restarts = 0;
+    await page.route(`**/api/threads/${leadId}/chat**`, async route => {
+      const { response, json } = await fetchUnconditionalChat(route);
+      json.thread.sessions = [{ name: leadName, role: 'lead', live: false }];
+      json.cards = showCard ? [{ id: 'restart-card', kind: 'needs', reason: 'lead_restart', system: true,
+        title: 'Restart lead', body: restarting ? 'The lead is being restarted.' : 'The lead stopped responding.',
+        blocking: false, restarting, at: '2030-01-01T01:00:00.000Z' }] : [];
+      await fulfillChatJson(route, response, json);
+    });
+    await page.route(`**/api/threads/${leadId}/cards/restart-card/press`, async route => {
+      expect(route.request().postDataJSON()).toEqual({ action: 'stop-and-restart' });
+      presses++; restarting = true; await route.fulfill({ json: { ok: true, state: 'running' } });
+    });
+    await page.route(`**/api/threads/${leadId}/restart`, async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { restart_eligible: false, restart: null } });
+      restarts++; await route.fulfill({ json: { ok: true } });
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    const card = panel.locator('[data-card="restart-card"]');
+    await card.getByRole('button', { name: 'Restart lead' }).click();
+    await expect.poll(() => presses).toBe(1);
+    await expect(card.getByRole('button', { name: 'Restart lead' })).toBeDisabled();
+    await expect(card.getByRole('link', { name: 'Open terminal' })).toHaveCount(0);
+    restarting = false; await page.reload(); await page.locator('.wc-asst-float').click();
+    await panel.locator('.wc-asst-stopped').getByRole('button', { name: 'Restart', exact: true }).click();
+    await expect.poll(() => presses).toBe(2);
+    expect(restarts).toBe(0);
+    showCard = false; await page.reload(); await page.locator('.wc-asst-float').click();
+    await panel.locator('.wc-asst-stopped').getByRole('button', { name: 'Restart', exact: true }).click();
+    await expect.poll(() => restarts).toBe(1);
+  });
+
   test('button shows on a project thread page, not on the assistant thread page; off adds nothing', async ({ page }) => {
     const id = await turnOn(page);
     await projectPage(page);

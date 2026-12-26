@@ -206,7 +206,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     }
   }
   if (request.method === 'POST' && bits.length === 2 && bits[0] === 'project-tools' &&
-      ['read', 'save', 'remove-key', 'key-status', 'unity-prep', 'builtin-prep', 'windows-status'].includes(bits[1])) {
+      ['read', 'save', 'remove-key', 'key-status', 'unity-prep', 'builtin-prep', 'godot-location', 'windows-status'].includes(bits[1])) {
     if (!body || typeof body.path !== 'string') return send(response, 400, { error: 'path is required' });
     const { machine, ...input } = body;
     const name = typeof machine === 'string' && machine ? machine : 'hub';
@@ -1632,6 +1632,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
           || thread.archived || thread._archive_input_hold || lead.restart_hold || lead.recovery || lead.switching) {
         throw appError(409, 'This queue hold is no longer available');
       }
+      if (!lead.native_limit.authentication && !lead.native_limit.context) delete lead.limited_until;
       delete lead.native_limit;
       await hub.save(thread);
       return lead.name;

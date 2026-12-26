@@ -40,7 +40,10 @@ tmux new-session -d -s "$session" -c "$dir" "$parentcmd"
 ready=0
 for ((i=0;i<120;i++)); do
   pane=$(tmux capture-pane -p -t "$session" 2>/dev/null || :)
-  if [[ $pane == *'Yes, I trust this folder'* ]]; then tmux send-keys -t "$session" Down Enter; fi
+  if [ "$cli" = claude ]; then
+    key=$(printf '%s' "$pane" | node -e 'const p=require(process.argv[1]).answerPrompts({},require("fs").readFileSync(0,"utf8"));if(p?.step.startsWith("trust"))console.log(p.keys[0])' "$root/connectors/claude/machine.js")
+    if [ -n "$key" ]; then tmux send-keys -t "$session" "$key"; fi
+  fi
   if [[ $cli = claude && $pane == *'auto mode on'* && $pane == *'❯'* ]] || [[ $cli = codex && $pane == *'Ask Codex to do anything'* ]]; then ready=1; break; fi
   sleep 1
 done

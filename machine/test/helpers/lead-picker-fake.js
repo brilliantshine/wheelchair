@@ -53,7 +53,7 @@ async function createPickerHarness(root, { name = 'wc-t-codex' } = {}) {
   const h = {
     instance, state, name, tmuxCalls: [],
     pane: EMPTY, onTmux: null, afterComposer: null, noDigest: false, afterPaste: null, enterResult: 'ok', evidence: { disposition: 'pending' },
-    turn: { turn_id: 'turn-1', turn_state: 'active' }, onTurn: null,
+    turn: { turn_id: 'turn-1', turn_state: 'active' }, onTurn: null, clientActivity: null,
     EMPTY, PICKER, PARTIAL, UNRECOGNIZED,
   };
   const buffers = new Map();
@@ -75,7 +75,8 @@ async function createPickerHarness(root, { name = 'wc-t-codex' } = {}) {
       if (h.enterResult === 'fail') return { ok: false, status: 1, stdout: '', stderr: 'enter failed' };
       h.pane = EMPTY;
     }
-    return { ok: true, status: 0, stdout: '', stderr: '' };
+    const activity = args.at(-1) === '#{session_activity}' && h.clientActivity !== null;
+    return { ok: true, status: 0, stdout: activity ? `${h.clientActivity}\n` : '', stderr: '' };
   };
   const codex = connectors.machine('codex');
   const keys = ['observeTerminalState', 'leadInputComposer', 'leadInputBoundary', 'leadInputEvidence', 'leadInputTurn'];

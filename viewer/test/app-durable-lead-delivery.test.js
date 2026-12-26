@@ -3759,50 +3759,38 @@ test('an enrolled submit settles on a fresh read; a lost reply reconciles the sa
   } finally { await fenced.close(); }
 });
 
-test('takeover_ended buffered receipt surfaces a needs card with human wording and resolves on settlement', { timeout: 20000 }, async () => {
+test('takeover_ended buffered receipt reports a stall and retries Enter without a card', { timeout: 20000 }, async () => {
   const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  let now = 1_700_000_000_000, accept = false;
+  h.hub.now = () => now;
   try {
-    await h.hub.withThread(h.threadId, async () => {
-      const t = await h.hub.thread(h.threadId);
-      const target = t.sessions[0];
-      target.queue = [{
-        id: 'q-takeover-1',
-        text: 'Held message',
-        source: 'user',
-        at: new Date().toISOString(),
-        submit_id: 'sub-takeover-1',
-        _lead_input: { id: 'sub-takeover-1', protocol: 'enrolled', state: 'buffered', text: 'Held message' },
-      }];
-      t.queues[h.leadName] = target.queue;
-      leadInput.surfaceBufferedReason(t, target, 'takeover_ended');
-      await h.hub.save(t);
-    });
-
-    const t1 = await h.hub.thread(h.threadId);
-    const card = t1.cards.find((c) => c.kind === 'needs' && c.reason === 'takeover_ended' && !c.answered);
-    assert.ok(card, 'takeover_ended needs card should be added');
-    assert.match(card.body, /held because the terminal was taken over/);
-    assert.equal(t1.sessions[0].delivery_error?.code, 'takeover_ended');
-    assert.equal(t1.sessions[0].delivery_error?.text, 'held because the terminal was taken over');
-
-    await h.hub.withThread(h.threadId, async () => {
-      const t = await h.hub.thread(h.threadId);
-      const target = t.sessions[0];
-      await leadInput.settleAcceptedEntry(h.hub, t, target, target.queue[0], {
-        submitted: 'Held message',
-        turnId: 'turn-after-takeover',
-        turnState: 'active',
-      });
-      await h.hub.save(t);
-    });
-
-    const t2 = await h.hub.thread(h.threadId);
-    const resolved = t2.cards.find((c) => c.id === card.id);
-    assert.equal(resolved.answered, true);
-    assert.equal(t2.sessions[0].delivery_error, undefined);
-  } finally {
-    await h.close();
-  }
+    h.machineState.onSubmitHook = async ({ name, body, receipts, send }) => {
+      if (body.retry && accept) return false;
+      if (!body.retry) h.machineState.terminalWrites.push({ route: 'enrolled-paste', name, id: body.id, text: body.text });
+      receipts.set(body.id, { disposition: 'buffered', reason: 'takeover_ended' });
+      send(200, { disposition: 'buffered', reason: 'takeover_ended' });
+      return true;
+    };
+    await postMessage(h.hub, h.threadId, 'Held message');
+    let thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sessions[0].queue[0]._lead_input.state, 'buffered');
+    assert.equal(thread.cards.some(c => c.reason === 'takeover_ended'), false);
+    assert.equal(thread.sessions[0].delivery_error, undefined);
+    now += 60_000; await h.hub.retryQueues();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sessions[0]._stall.reason, 'queue');
+    assert.equal(thread.sessions[0]._stall.detail.delivery, 'not_sent');
+    accept = true; await h.hub.retryQueues();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sessions[0].queue.length, 1, 'the next try is not due yet');
+    // Send now does not wait for the next retry time.
+    await h.hub.sendNow(h.threadId, thread.sessions[0].queue[0].at);
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sessions[0].queue.length, 0);
+    assert.equal(thread.sent.filter(entry => entry.text.includes('Held message')).length, 1);
+    assert.equal(h.machineState.terminalWrites.filter(w => w.route === 'enrolled-paste').length, 1);
+    assert.equal(thread.cards.some(c => c.reason === 'takeover_ended'), false);
+  } finally { await h.close(); }
 });
 
 for (const midTurn of [false, true]) {
@@ -3994,7 +3982,8 @@ test('a build limit follows the admitted native coordinator and clears on succes
     thread.sessions.push({ name, role: 'sub-lead', started_by: h.leadName, status: 'ready', live: true,
       thread_id: thread.id, session_instance: 'instance', pane_generation: 1, account: 'default-claude',
       comparison_build: { mode: 'comparison', run_id: 'run', approval_id: 'approved' }, transport: 'native',
-      queue: [], turn_ended: false, launch_confirmed: true });
+      queue: [], turn_ended: false, launch_confirmed: true,
+      active_completion_hold: { session_instance: 'instance', pane_generation: 1, turn_id: 'first' } });
     await h.hub.save(thread);
   });
   const held = async () => (await h.hub.thread(h.threadId)).sessions.find(s => s.name === name)._native_build_limit;

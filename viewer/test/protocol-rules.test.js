@@ -684,3 +684,24 @@ test('the Archive rules say protected files are copied out of git and not put ba
   for (const part of ['`copies: [{folder, files}]`, one entry per checkout', '`copies` names the protected files copied outside git instead of committed']) assert.ok(api.includes(part), part);
   assert.ok(text('docs/guide/threads.md').includes("A file protected after a change of base is not committed: it is copied to a private folder in Wheelchair's own state"));
 });
+
+test('lead may stop any helper under the recovery rule', () => {
+  const lead = read('lead');
+  assert.ok(lead.includes('You may stop any helper in this thread. Stop one you did not start only when the app says it is stuck or its starter is not responding; its starter then replaces it. If the starter is the stuck one, stop that and start a new one.'));
+  assert.doesNotMatch(lead, /You may stop only sessions your role started/);
+});
+
+test('lead and sub-lead follow the stuck notice recovery rule', () => {
+  const rule = "On `[wc:from app] <name> is stuck`: stop it if you agree, otherwise leave it; the app stops it after 5 minutes without activity. Once it has ended, settle its recovery items, then replace it by its role's restart rule. Never resend a message the app is holding. Never tell the user an agent is stuck.";
+  for (const role of ['lead', 'sub-lead']) assert.ok(read(role).includes(rule), role);
+});
+
+test('app card rules name current cards and retire Sessions ended', () => {
+  for (const role of ['cards', 'cards-lead']) {
+    const text = read(role);
+    for (const card of ['Permission needed', 'sign-in', 'Restart lead']) assert.ok(text.includes(card), `${role}: ${card}`);
+  }
+  for (const file of fs.readdirSync(path.join(root, 'protocol/app')).filter(name => name.endsWith('.md'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(root, 'protocol/app', file), 'utf8'), /Sessions ended/, file);
+  }
+});

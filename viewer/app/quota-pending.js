@@ -94,7 +94,7 @@ async function processEntry(hub, usage, threadId, entry, states) {
   const state = states[entry.canonical_machine];
   const backoff = () => settle(hub, threadId, entry.id, (thread, e) => {
     e.attempts = (e.attempts || 0) + 1;
-    e.next_at = new Date(Date.now() + BACKOFF[Math.min(e.attempts - 1, BACKOFF.length - 1)]).toISOString();
+    e.next_at = new Date((hub.now?.() ?? Date.now()) + BACKOFF[Math.min(e.attempts - 1, BACKOFF.length - 1)]).toISOString();
   });
   if (!state?.reachable || state.status?.split_quotas !== 1
       || typeof state.status.sign_in_generation !== 'string' || !state.status.sign_in_generation) return backoff();
@@ -111,8 +111,8 @@ async function processEntry(hub, usage, threadId, entry, states) {
     }, { machines: states });
   } catch {
     // Past its own deadline, only current authoritative evidence for the scope may release it.
-    if (Date.now() >= Date.parse(entry.limited_until)) {
-      const now = await usage.thirdPartyEligibility(hub, { account: entry.account, machine: entry.canonical_machine, sign_in_generation: entry.sign_in_generation, machines: states, ignorePending: true }).catch(() => null);
+    if ((hub.now?.() ?? Date.now()) >= Date.parse(entry.limited_until)) {
+      const now = await usage.thirdPartyEligibility(hub, { account: entry.account, machine: entry.canonical_machine, sign_in_generation: entry.sign_in_generation, machines: states, ignorePending: true, now: hub.now?.() ?? Date.now() }).catch(() => null);
       if (now?.eligible === true) return settle(hub, threadId, entry.id, drop);
     }
     return backoff();
@@ -139,7 +139,8 @@ function drain(hub, threadId) {
   const promise = (async () => {
     const usage = require('./usage.js');
     const thread = await hub.thread(threadId).catch(() => null);
-    const due = (thread?.pending_quota || []).filter((e) => !e.next_at || Date.parse(e.next_at) <= Date.now());
+    const now = hub.now?.() ?? Date.now();
+    const due = (thread?.pending_quota || []).filter((e) => !e.next_at || Date.parse(e.next_at) <= now);
     if (!due.length) return;
     const sourceStates = new Map();
     for (const entry of due) {

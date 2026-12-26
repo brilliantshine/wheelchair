@@ -1,4 +1,6 @@
 # Map: Windows copy lifecycle and shutdown
+> Relevant connector flows were rechecked for Godot planning at worktree `958d31ec6309ec2d028a2c04c9126e3e79434cd6`; see [Godot connector map](../plans/godot-connector/MAP.md). Other claims retain their original checked commit.
+
 
 Checked against: `c797033d53bcd9e4ddbf95cf2b52debba0d74de4` (origin/main; the covered handoff flow matches this worktree, with unrelated later changes in that file). Files covered: `machine/lib/win.js`, `machine/lib/win-env.js`, `machine/lib/win-sync.js`, `machine/lib/win-apps.js`, `machine/service.js`, `viewer/app/handoff-ops.js`, `machine/test/win.test.js`, `machine/test/win-tool-ready.test.js`, `machine/test/win-tool-sweep.test.js`.
 

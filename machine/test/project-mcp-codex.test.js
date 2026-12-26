@@ -8,7 +8,7 @@ const input = { role: 'worker', model: 'test-model' };
 const session = { name: 'wc-test', effort: 'high' };
 const worktree = '/work/tree';
 const base = ['codex', '-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'projects={"/work/tree"={trust_level="trusted"}}', '-c', 'check_for_update_on_startup=false', '-m', 'test-model', '-c', 'model_reasoning_effort=high'];
-const call = servers => command(input, session, worktree, { tools: true, mcp: { names: Object.keys(servers), servers } });
+const call = servers => command(input, session, worktree, { tools: true, mcp: { names: Object.keys(servers), servers }, engines: Object.fromEntries(Object.entries(servers).map(([name, entry]) => [name, Array.isArray(entry.args) ? require('../lib/win-engines').toolEngine(entry.args) : null])) });
 const pairs = (...values) => values.flatMap(value => ['-c', value]);
 const { serverLabel } = require('../lib/project-mcp');
 const warning = (name, reason) => ({ names: [name], text: `${serverLabel(name)}: skipped on Codex: ${reason}` });
@@ -243,4 +243,12 @@ test('machine-owned private-tools bridge uses separate bounded headroom without 
   assert.ok(droppedProject.argv.includes('mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'));
   assert.deepEqual(droppedProject.loaded.map(x => x.name), [PRIVATE_TOOLS_RESERVED]);
   assert.deepEqual(droppedProject.warnings, [{ names: ['existing'], text: 'existing: skipped on Codex: .mcp.json is too large to pass on the command line' }]);
+});
+
+test('Godot alone receives a longer startup timeout for project and folder servers', () => {
+  const result = call({ godot: { command: 'uvx', args: ['godot-ai', 'attach'] }, unity: { command: 'uvx', args: ['mcp-for-unity'] } });
+  assert.ok(result.argv.includes('mcp_servers.project_godot.startup_timeout_sec=60'));
+  assert.ok(!result.argv.some(v => v.startsWith('mcp_servers.project_unity.startup_timeout_sec=')));
+  const folder = command(input, session, worktree, { tools: true, extraServers: [{ name: 'g', engine: 'godot', entry: { command: 'node' } }] });
+  assert.ok(folder.argv.includes('mcp_servers.project_g.startup_timeout_sec=60'));
 });

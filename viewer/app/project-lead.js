@@ -246,7 +246,9 @@ async function startMessage(hub, thread, lead, first, queuedMessage, publish = f
   } catch (error) {
     const current = await hub.thread(thread.id);
     if (publish) delete current._queued_start;
-    if (consolidateQueues(current) || publish) await hub.save(current);
+    const consolidated = consolidateQueues(current);
+    const reported = !first && await require('./quiet.js').leadStartFailed(hub, current, error);
+    if (consolidated || publish || reported) await hub.save(current);
     await recordStart(hub, thread.id, error, { publish });
     return { queued: true, id: queuedMessage.id, at: queuedMessage.at, start_error: error.message };
   }
@@ -273,18 +275,24 @@ async function recordStart(hub, threadId, error, { publish = false } = {}) {
 // an error that was already published. The caller holds the thread lock.
 async function waitingStart(hub, threadId, name, error) {
   const thread = await hub.thread(threadId);
-  const target = thread.project_lead && thread.sessions.find((item) => item.name === name);
+  const target = thread.sessions.find((item) => item.name === name && item.role === 'lead');
   if (!target) return;
-  const automatic = target.recovery_start === true;
-  const wakeFollowRecovery = Boolean(!error && target.status !== 'waiting' && target.follow_update_recovery_waiting === true);
-  if (!error && target.status === 'waiting') return;
-  delete target.recovery_start;
-  delete target.follow_update_recovery_waiting;
+  const automatic = thread.project_lead && target.recovery_start === true;
   if (automatic && error && target.live && target.status === 'waiting') {
     // An automatic recovery refused before the machine call has spent its attempt.
     Object.assign(target, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     delete target.pending_start; delete target.waiting_until; delete target.waiting_reason; delete target.waiting_provider;
   }
+  const reported = error && target.status === 'failed'
+    && await require('./quiet.js').leadStartFailed(hub, thread, error);
+  if (!thread.project_lead) {
+    if (reported) await hub.save(thread);
+    return;
+  }
+  const wakeFollowRecovery = Boolean(!error && target.status !== 'waiting' && target.follow_update_recovery_waiting === true);
+  if (!error && target.status === 'waiting') return;
+  delete target.recovery_start;
+  delete target.follow_update_recovery_waiting;
   await hub.save(thread);
   await recordStart(hub, threadId, error, { publish: automatic });
   if (wakeFollowRecovery) {
@@ -374,6 +382,7 @@ async function recover(hub, threadId) {
       const failed = await hub.thread(threadId);
       consolidateQueues(failed);
       failed.lead_start_error = { message: error.message, at: new Date().toISOString() };
+      await require('./quiet.js').leadStartFailed(hub, failed, error);
       await hub.save(failed);
       return { started: false, reason: 'start-failed', error: error.message };
     }

@@ -98,6 +98,7 @@ function validateManifest(m) {
   if (m.singleAccount && m.login?.isolatedNamedCredentials) throw new Error(`${m.cli}: login.isolatedNamedCredentials`);
   check('install.lookup',v=>['path','absolute','fallback'].includes(v));
   if (m.install.lookup === 'fallback') check('install.fallbackPath', v => str(v) && v.length > 0);
+  check('install.selfUpdate',v=>obj(v)&&['prefix','command'].every(key=>str(v[key])&&v[key].length>0),false);
   check('install.versionArgs',v=>v===null||(arr(v)&&v.every(str)),false);
   for (const f of ['install.managedPrefix','install.node','install.fallbackPath','settings.modelPlaceholder','settings.cliLabel','settings.vendor','settings.setupUrl','settings.signInKind','settings.modelError','models.effortError','settings.keyPrompt','settings.scoutHelper','settings.roleInstructionsName']) check(f,str,false);
   if (m.settings.signInKind === 'key') check('settings.keyPrompt', v => str(v) && v.length > 0);

@@ -204,13 +204,8 @@ When a stopgap is approved in a build, commit the PLAN.md Log line
   verification, so the machine can bind the worker's report to that exact attempt.
 - A worker that asks something the plan did not settle sends its question to the lead, not
   to you. If you hit something the plan does not settle, send the lead a `message` with `asks: true` too. If you pass on a question received from below, add `passes_on` with the id from its `[question <id>]` tag.
-- On a starter nudge about a quiet session, message the agent, or stop and replace it.
-- On `[wc:from app] your session <name>'s turn failed: <error>`, that session is still live.
-  Send it a `message` asking it to carry on. Only if it fails again, run `session stop` on
-  it, then replace it by its role's restart rule: a worker uses `--replaces <name>` and a
-  new `--attempt`; a sub-lead resumes from Implementation Tasks; a reviewer, verifier,
-  mapper or researcher starts fresh.
-  Never start a replacement while the failed session is live.
+- On `[wc:from app] <name> is stuck`: stop it if you agree, otherwise leave it; the app stops it after 5 minutes without activity. Once it has ended, settle its recovery items, then replace it by its role's restart rule. Never resend a message the app is holding. Never tell the user an agent is stuck.
+- A worker uses `--replaces <name>` and a new `--attempt`; a sub-lead resumes from Implementation Tasks; a reviewer, verifier, mapper or researcher starts fresh.
 - A dead worker (the hub tells you by `message`) is restarted on the same brief, in the
   same worktree and branch, so committed partial work carries on: the same start command
   plus `--replaces <dead worker's session name>`, and a new `--attempt` id. Without
@@ -220,7 +215,7 @@ When a stopgap is approved in a build, commit the PLAN.md Log line
 
 On sub-lead restart, run `session list`. Let any still-live researcher started by the dead sub-lead finish so its report routes to the replacement sub-lead (researchers started by the lead route to the lead), and stop it once its `result` arrives. Start a fresh researcher with a new `--attempt` only if it died or its report is missing.
 
-When a sandboxed direct worker asks for Unity launch or normal quit, use `node <root>/viewer/app/wc.js win editor --for-worker <session>` to launch, or add `--close` to request quit. Report the outcome to the worker; if you lack permission or Unity remains open, surface the reason. The worker retries `--prepare-merge` itself after exit. Merge the reported branch and tip with the existing merge command. If merge is refused for Unity reasons, return it to the worker for reconciliation and checking; do not prepare on its behalf.
+When a sandboxed direct worker asks for Unity or Godot launch or normal quit, use `node <root>/viewer/app/wc.js win editor --for-worker <session>` to launch, or add `--close` to request quit. Report the outcome to the worker; if you lack permission or the editor remains open, surface the reason. The worker retries `--prepare-merge` itself after exit. Merge the reported branch and tip with the existing merge command. If merge is refused for Unity or Godot reasons, return it to the worker for reconciliation and checking; do not prepare on its behalf.
 
 ## A finished worker is a claim
 

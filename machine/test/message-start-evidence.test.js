@@ -83,11 +83,12 @@ test('S3 regression 4: service withholds replacement retry after old-pane manual
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example\n';
   let pane = `› Ask Codex to do anything\n\n${footer}`;
   const calls = [];
+  let clientActivity = 100;
   service.pane = () => pane;
   service.tmux = (args, opts) => {
     calls.push(args);
-    if (args[0] === 'paste-buffer') pane = `› unrelated\n\n${footer}`;
-    return { ok: true, status: 0, stdout: args[0] === 'display-message' ? `${session.name}\t1234\t@1\t%1\t0\n` : '', stderr: '' };
+    if (args[0] === 'paste-buffer') { pane = `› unrelated\n\n${footer}`; clientActivity++; }
+    return { ok: true, status: 0, stdout: args[0] === 'display-message' ? (args.at(-1) === '#{session_activity}' ? String(clientActivity) : `${session.name}\t1234\t@1\t%1\t0\n`) : '', stderr: '' };
   };
   const controller = service.messageStartController();
   const input = { version: 1, session_instance: 'instance-1', chain_id: 'a', attempt_id: 'a',

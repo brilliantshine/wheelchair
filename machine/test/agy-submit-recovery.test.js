@@ -326,6 +326,8 @@ test('agy leadInputComposer and observeTerminalState cover idle, draft, pasteInd
   const pasteComp = agy.leadInputComposer({}, pastedPane);
   assert.equal(pasteComp.empty, false);
   assert.equal(pasteComp.pasteIndicator, true);
+  assert.equal(pasteComp.paste_text, '[Pasted 12 lines]');
+  assert.equal(agy.observeTerminalState({}, pastedPane).composer.paste_text, pasteComp.paste_text);
   assert.equal('draft' in pasteComp, false);
 
   const permObs = agy.observeTerminalState({}, permPane);

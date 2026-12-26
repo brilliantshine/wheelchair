@@ -239,6 +239,17 @@ test('confirmed archive reports Windows sync held then failed and keeps both sid
   } finally { await env.close(); }
 });
 
+test('confirmed archive reports a legacy retirement without an engine as Unity', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    const id = 'cf-old-retire'; const { worktree } = await startedWorktree(env, root, id);
+    env.instance.win.archiveCheck = () => ({ pending: [] });
+    env.instance.win.archiveFailed = () => [{ worktree, copy: path.join(root, 'copy'), retire: true, reason: 'Editor remains open.' }];
+    env.instance.win.archiveFinish = async () => {};
+    const result = await release(env, id);
+    assert.ok(result.body.attention.some(a => a.code === 'unity_open' && /Editor remains open/.test(a.message)), JSON.stringify(result.body));
+  } finally { await env.close(); }
+});
+
 test('confirmed archive retains unsafe Git states with reasons and removes them once safe', async () => {
   const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
     // Rebase in progress: kept with its reason; uploads stay; the session is archived_pending.

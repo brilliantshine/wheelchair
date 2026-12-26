@@ -1326,6 +1326,17 @@ test('(3g) live restart adoption retires ended old leads cards and legacy ended 
         created_at: now,
       },
       {
+        id: 'card-replacement-fail',
+        kind: 'needs',
+        title: "The lead's turn failed",
+        reason: 'lead_turn_failure',
+        session: 'wc-t-r7-adopt-lead-2',
+        answered: false,
+        system: true,
+        at: now,
+        created_at: now,
+      },
+      {
         id: 'card-legacy-ended',
         kind: 'needs',
         title: 'Sessions ended',
@@ -1359,7 +1370,8 @@ test('(3g) live restart adoption retires ended old leads cards and legacy ended 
     },
   });
 
-  // Replacement emits a turn-failed callback during held startup before adoption
+  // An older hub saved the replacement's failure card. A fresh event queues one
+  // carry-on during held startup before adoption.
   await hub.event({
     thread_id: 't-r7-adopt',
     session: 'wc-t-r7-adopt-lead-2',
@@ -1368,9 +1380,10 @@ test('(3g) live restart adoption retires ended old leads cards and legacy ended 
     delivery_id: 'd-r7-rep-fail',
   });
 
-  let before = await hub.thread('t-r7-adopt');
-  const repFailBefore = before.cards.find((c) => c.session === 'wc-t-r7-adopt-lead-2' && c.title === "The lead's turn failed");
-  assert.ok(repFailBefore);
+  const before = await hub.thread('t-r7-adopt');
+  assert.ok(before.sessions[1]._carry_on_at);
+  assert.equal(before.cards.length, 3);
+  const repFailBefore = before.cards.find((c) => c.id === 'card-replacement-fail');
   assert.equal(repFailBefore.answered, false);
 
   // Adopt without any later success callback
@@ -1450,6 +1463,17 @@ test('(3h) late turn-ended from stopped original preserves replacement failure c
         at: now,
         created_at: now,
       },
+      {
+        id: 'card-replacement-fail',
+        kind: 'needs',
+        title: "The lead's turn failed",
+        reason: 'lead_turn_failure',
+        session: 'wc-t-r12-late-end-lead-2',
+        answered: false,
+        system: true,
+        at: now,
+        created_at: now,
+      },
     ],
     pinned: {},
     queues: {},
@@ -1466,8 +1490,9 @@ test('(3h) late turn-ended from stopped original preserves replacement failure c
   });
 
   let saved = await hub.thread('t-r12-late-end');
-  const repFailCard = saved.cards.find((c) => c.session === 'wc-t-r12-late-end-lead-2' && c.title === "The lead's turn failed");
-  assert.ok(repFailCard);
+  assert.ok(saved.sessions[1]._carry_on_at);
+  assert.equal(saved.cards.length, 2);
+  const repFailCard = saved.cards.find((c) => c.id === 'card-replacement-fail');
   assert.equal(repFailCard.answered, false);
 
   // Late turn-ended from the stopped original with a new delivery ID must not clear the replacement's or legacy card

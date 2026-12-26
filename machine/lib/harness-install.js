@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { providers, loadRecipes } = require('./harness-recipes');
+const { providers, loadRecipes, installSource } = require('./harness-recipes');
 const versionArgs = install => install.versionArgs === undefined ? ['--version'] : install.versionArgs;
 const root = path.resolve(__dirname, '../..');
 const connectors = require('../../connectors');
@@ -90,8 +90,13 @@ async function job(p, started_at) {
   while (read(p, 'pid')?.pid !== process.pid) await new Promise(resolve => setTimeout(resolve, 10));
   let code = 1, recipeFailed = false;
   try {
-    const recipe = loadRecipes()[p], manifest = connectors.byProvider(p), cli = manifest?.install.binary;
+    const manifest = connectors.byProvider(p), cli = manifest?.install.binary;
+    let recipe = loadRecipes()[p];
     if (!recipe) throw new Error('no recipe');
+    if (recipe.selfUpdate) {
+      const found = await run('sh', ['-c', `command -v ${cli}`], process.env, true);
+      if (found.status === 0 && installSource(manifest.install, found.stdout.trim()) === 'self') recipe = { command: recipe.selfUpdate.command };
+    }
     const node = recipe.node ? await run('node', ['-e', 'process.stdout.write(process.versions.node)'], process.env, true, true) : null;
     const version = node?.status === 0 ? node.stdout.trim() : '';
     if (recipe.node && !/^\d+\.\d+\.\d+$/.test(version)) {

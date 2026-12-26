@@ -190,7 +190,7 @@ test.describe('document page', function () {
     await expect(page.locator('#content table tbody tr')).toHaveCount(2);
     await expect(page.locator('#content table tbody tr').first().locator('td').first()).toHaveText('a1');
 
-    // Mermaid shows as code, not a diagram.
+    // The diagram library is not served here, so the Mermaid source stays on the page.
     const codeBlocks = page.locator('#content pre code');
     await expect(codeBlocks).toHaveCount(2);
     await expect(codeBlocks.nth(0)).toContainText('flowchart TD');

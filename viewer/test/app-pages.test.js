@@ -5,6 +5,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { withServer } = require('./helpers/server');
 
 test('an app page without the remember cookie gets the sign-in page', async () => {
@@ -62,6 +64,20 @@ test('an unknown app page is not served', async () => {
   await withServer({}, async (ctx) => {
     const response = await fetch(`${ctx.url}/app/server`);
     assert.equal(response.status, 404);
+  });
+});
+
+test('a vendored library asked for by version may be kept by the browser; other assets may not', async () => {
+  await withServer({}, async (ctx) => {
+    const cache = async (name) => {
+      const response = await fetch(`${ctx.url}/assets/${name}`);
+      assert.equal(response.status, 200, name);
+      return response.headers.get('cache-control');
+    };
+    const version = fs.readFileSync(path.join(__dirname, '..', 'vendor', 'mermaid', 'VERSION'), 'utf8').trim();
+    assert.match(await cache(`vendor/mermaid/mermaid.min.js?v=${version}`), /immutable/);
+    assert.equal(await cache('vendor/xterm/xterm.css'), 'no-store');
+    assert.equal(await cache('pages/markdown.js?v=1'), 'no-store');
   });
 });
 

@@ -7,7 +7,7 @@ const planning = require('./lib/planning');
 const { matches, idOnly, identity } = require('./lib/thread-branch');
 const { wrapEntries, cacheKey } = require('./lib/win-tool-wrap');
 const { TryService } = require('./lib/try');
-const { providers, loadRecipes } = require('./lib/harness-recipes');
+const { providers, loadRecipes, homePath, installSource } = require('./lib/harness-recipes');
 const harnessInstall = require('./lib/harness-install');
 const { createProjectTools } = require('./lib/project-tools');
 const folderTools = require('./lib/folder-tools');
@@ -634,7 +634,7 @@ class MachineService {
     this.cardTimeoutMs = options.cardTimeoutMs ?? 5000;
     this.syncCardTimeoutMs = options.syncCardTimeoutMs ?? 30000;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
-    this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
+    this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs, settleMs: options.activitySettleMs, schedule: options.activitySchedule });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.pendingPastes = new Map(); this.pendingPasteMeta = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
@@ -710,7 +710,7 @@ class MachineService {
       withHookLock: (name, fn) => this.withHookLock(name, fn),
       persistSessions: () => this.persistSessions(),
       pane: name => this.pane(name),
-      tmux: args => this.tmux(args),
+      tmux: args => this.tmux(args, { person: true }),
       archiveFenced: id => this.archiveFenced(id),
       emitEvent: ev => this.emitEvent(ev),
       hasSpooledEvent: id => this.hasSpooledEvent(id),
@@ -775,8 +775,14 @@ class MachineService {
   }
 
   getUnityPrep() {
-    this.unityPrep ||= require('./lib/unity-prep').createUnityPrep({ detected: this.win.detected, winEnv: this.win.winEnv });
+    this.unityPrep ||= require('./lib/uvx-prep').createUnityPrep({ detected: this.win.detected, winEnv: this.win.winEnv });
     return this.unityPrep;
+  }
+
+  getUvxPrep(id, fetchArgs, label) {
+    this.uvxPreps ||= new Map();
+    if (!this.uvxPreps.has(id)) this.uvxPreps.set(id, require('./lib/uvx-prep').createUvxPrep({ detected: this.win.detected, winEnv: this.win.winEnv, fetchArgs, label }));
+    return this.uvxPreps.get(id);
   }
 
   async withThreadLock(id, fn) {
@@ -1289,7 +1295,7 @@ class MachineService {
     }
     await this.leadTerminal.reconcileStartup();
     await this.recoverCompactions();
-    this.pollTimer = this.periodic(() => this.pollReadiness(), 2000);
+    this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
     this.pollTimer.unref();
     this.stepsTimer = this.periodic(async () => {
       const live = this.liveTmux();
@@ -1635,7 +1641,7 @@ class MachineService {
     if (!found || (sessionName && found.name !== sessionName)) throw Object.assign(new Error('session token required'), { status: 401 });
     return found;
   }
-  tmux(args, options) {
+  tmux(args, { person = false, ...options } = {}) {
     const input = args[0] === 'send-keys' || args[0] === 'paste-buffer';
     const target = input ? args.indexOf('-t') : -1;
     const name = target < 0 ? null : String(args[target + 1]).replace(/^=/, '').replace(/:.*$/, '');
@@ -1648,10 +1654,20 @@ class MachineService {
     if (session && this.archiveFenced(session.thread_id)) {
       return { ok: false, status: 409, stdout: '', stderr: 'thread is archiving' };
     }
+    const current = input && this.sessions[name];
+    const generation = current?.pane_generation;
+    const isCurrent = () => this.sessions[name] === current && current.pane_generation === generation
+      && current.status === 'ready' && !current.end_reason;
+    const readPane = () => {
+      try { return this.pane(name, false, 0, args[target + 1]); } catch { return null; }
+    };
+    if (current && isCurrent() && !person) this.activity?.beforeWrite?.(current, readPane);
     const result = command('tmux', args, options);
-    if (input && result.ok && this.sessions[name]) {
-      this.activity?.input(name);
-      if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && this.sessions[name].idle_backstop) this.sessions[name].idle_backstop.submitted_since = true;
+    if (current && result.ok) {
+      const now = Date.now();
+      this.activity?.input(name, now);
+      if (isCurrent()) this.activity?.wrote?.(current, { person, readPane, isCurrent }, now);
+      if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && current.idle_backstop) current.idle_backstop.submitted_since = true;
     }
     return result;
   }
@@ -1983,7 +1999,7 @@ class MachineService {
   commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context = {}) {
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
-    return adapter.command(input, session, worktree, { ...(context.launchExtras || {}), stateDir: this.stateDir, promptPath, rolePrompt, mcp, tools: TOOL_ROLES.has(input.role), accountDir: session.account_dir, wsl: context.wsl, mount: context.mount, replaceEntries: context.replaceEntries, extraServers: context.extraServers, resume: context.resume });
+    return adapter.command(input, session, worktree, { ...(context.launchExtras || {}), stateDir: this.stateDir, promptPath, rolePrompt, mcp, tools: TOOL_ROLES.has(input.role), accountDir: session.account_dir, wsl: context.wsl, mount: context.mount, replaceEntries: context.replaceEntries, engines: context.engines, extraServers: context.extraServers, resume: context.resume });
   }
 
   threadWorktree(input, worktree) {
@@ -3146,7 +3162,7 @@ class MachineService {
       }
       const servers = [];
       for (const row of found.usable.filter(row => row.kind === 'server').sort((a, b) => a.name.localeCompare(b.name))) {
-        if (session.repos && row.tool.windows) { folder.push({ names: [row.name], text: `tool ${row.name}: Windows tools are not supported on multi-repo threads yet` }); continue; }
+        if (session.repos && (row.tool.windows || (wsl && require('./lib/win-engines').toolEngine(row.tool.start?.slice(1) || []) === 'godot'))) { folder.push({ names: [row.name], text: `tool ${row.name}: Windows tools are not supported on multi-repo threads yet` }); continue; }
         if (wrapFolderWindows && adapter.sandboxed?.(session) && folderTools.isWindowsExecutable(row, pathText, mount)) { skippedWindows(row); continue; }
         if (row.tool.keys.length && !adapter.shellToolsOnly?.(session)) {
           try {
@@ -3160,7 +3176,7 @@ class MachineService {
           try { const target = windowsTarget({ type: 'http', url: row.tool.url }); if (!target) throw new Error('invalid Windows tool address'); const port = await this.win.forwards.get(target.port); options.urlOverride = rewriteUrl(row.tool.url, port); if (options.urlOverride === null) throw new Error('invalid Windows tool address'); }
           catch (error) { folder.push({ names: [row.name], text: `tool ${row.name}: couldn't reach Windows (${error.message || String(error)}); left out of this session` }); continue; }
         } else if (wrapFolderWindows && folderTools.isWindowsExecutable(row, pathText, mount)) {
-          options.win = true; options.unity = row.tool.start.slice(1).includes('mcp-for-unity');
+          options.win = true; options.unity = require('./lib/win-engines').toolEngine(row.tool.start.slice(1)) === 'unity';
           if (folderTools.shouldWrapWindowsProxy(row, pathText, mount)) {
             options.winReadyFile = readyFile;
             if (!row.tool.keys.length) options.winListCache = path.join(this.stateDir, 'win-tool-lists', `${cacheKey(commonDir, row.name, { command: folderTools.resolveProgram(row.tool.start[0], row.dir, pathText) || row.tool.start[0], args: row.tool.start.slice(1) })}.json`);
@@ -3187,8 +3203,10 @@ class MachineService {
         context.extraServers.push(privateSecret.privateToolsEntry({ socketPath: this.privateSecretSocket, sandbox }));
       }
     }
+    const engines = Object.fromEntries(Object.entries(mcp?.servers || {}).map(([name, entry]) => [name, (entry.type === undefined || entry.type === 'stdio') && Array.isArray(entry.args) ? require('./lib/win-engines').toolEngine(entry.args) : null]));
+    context.engines = engines;
     if (wsl && tools && mcp && !session.repos && connectors.manifest(input.cli).wrapProjectTools) {
-      context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount,
+      context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount, engines,
         readyFile: path.join(this.stateDir, 'win-ready', name),
         cacheFile: (n, e) => path.join(this.stateDir, 'win-tool-lists', `${cacheKey(commonDir, n, e)}.json`) });
     }
@@ -3213,12 +3231,23 @@ class MachineService {
         }));
       }
     }
+    if (tools && mcp && connectors.manifest(input.cli).wrapProjectTools) {
+      for (const [name, entry] of Object.entries(mcp.servers)) {
+        if (engines[name] !== 'godot') continue;
+        context.replaceEntries ||= Object.create(null);
+        context.replaceEntries[name] = { ...entry, command: process.execPath, args: require('./lib/win-tool-wrap').guardCommand(entry.command, entry.args).slice(1) };
+      }
+    }
     if (session.repos && mcp) {
       context.replaceEntries ||= Object.create(null);
+      if (wsl) for (const [name, entry] of Object.entries(mcp.servers)) {
+        if (engines[name] === 'godot') { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
+      }
       for (const name of mcp.windows || []) { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
     }
     const built = this.commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context);
-    const loaded = built.loaded || [];
+    const loaded = (built.loaded || []).map(entry => ({ ...entry, engine: engines[entry.name] || projectExtraServers.find(extra => extra.name === entry.name)?.engine }));
+    session.editor_tools = [...new Set(loaded.map(entry => entry.engine).filter(Boolean))];
     const windowsTools = loaded.some(entry => entry.windows);
     const wrappedTools = loaded.some(entry => entry.wrapped);
     if (TOOL_ROLES.has(input.role)) for (const warning of [...warnings, ...(built.warnings || [])]) console.error(`${session.name}: project tools: ${warning.text}`);
@@ -3284,7 +3313,7 @@ class MachineService {
       let version;
       try { version = (await fsp.readFile(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'), 'utf8')).match(/^m_EditorVersion:\s*(\S+)/m)?.[1]; } catch {}
       const unityExists = !!version && fs.existsSync(path.join(mount, 'c/Program Files/Unity/Hub/Editor', version, 'Editor/Unity.exe'));
-      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists });
+      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists, worktree });
       if (!resume && hasValidScript && adapters[session.cli].shellToolsOnly?.(session)) lines.push(`Folder tools: this session can't call them through MCP. Run \`node ${ROOT}/viewer/app/wc.js tool list\` to see them and \`node ${ROOT}/viewer/app/wc.js tool run <name> --input '<json>'\` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s).${machineKeyedTools(session) ? ' `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result.' : validScripts.some(row => row.tool.keys.length) && adapter.keyedToolsReason?.(session) ? ` Tools that need keys aren't available in this session (${adapter.keyedToolsReason(session)}).` : ''}`);
       if (!resume && lines.length) await atomicWrite(promptPath, rolePrompt + "\n\n" + lines.join("\n"));
     }
@@ -3552,7 +3581,16 @@ class MachineService {
     if (session.active_switch && Date.now() - new Date(session.relaunched_at).getTime() >= 30_000) { await this.failedResume(session); return false; }
     if (this.archiveFenced(session.thread_id)) return false;
     const prompt = adapters[session.cli]?.answerPrompts(session, pane);
+    // Someone typing in the terminal owns it. Startup keys and the first message wait.
+    if ((prompt || session.pending_initial) && (this.typing?.isActive(session) || this.typing?.hasPendingAcquire?.(session))) return false;
     if (prompt) {
+      // A slow screen can still show the old choice. Moving again too soon would
+      // leave a queued move to change the choice after it has been read.
+      if (prompt.step === 'trust-select') {
+        this.trustMoves ||= new WeakMap();
+        if (Date.now() - (this.trustMoves.get(session) ?? -Infinity) < (this.trustMoveRetryMs ?? 3000)) return false;
+        this.trustMoves.set(session, Date.now());
+      }
       for (const key of prompt.keys) this.tmux(['send-keys', '-t', session.name, key]);
       if (prompt.step === 'trust') { session.trust_answered = true; await this.persistSessions(); }
       return false;
@@ -3641,9 +3679,22 @@ class MachineService {
   // Only a session still coming up (or stuck coming up) is watched: a stopped one shutting down
   // never shows the ready screen and would otherwise be reported stuck.
   async pollReadiness() {
+    const watched = Object.values(this.sessions).filter(s => s.transport !== 'native');
+    const samples = Promise.all(watched.map(s => this.readActivitySample(s)));
+    // A previous pass can be waiting on a submission's lock. Keep observing
+    // panes, while allowing only one pass to do lock-taking readiness work.
+    if (this.readinessPending) { await samples; return; }
+    this.readinessPending = true;
+    try {
+      const [observations] = await Promise.all([samples, this.pollTerminalReadiness(watched)]);
+      await Promise.all(observations.map(sample => this.finishActivitySample(sample)));
+    } finally {
+      this.readinessPending = false;
+    }
+  }
+  async pollTerminalReadiness(watched) {
     this.idleSince ||= new Map();
     await this.sampleMessageStarts();
-    const watched = Object.values(this.sessions).filter(s => s.transport !== 'native');
     // A receipt can observe a finished transcript before the hub receives its completion.
     const mayNeedCompletion = s => s.turn_active || (isSessionEnrolled(s) &&
       Object.values(s.lead_input.receipts || {}).some(r => r?.disposition === 'accepted' && !r.completion && !r.no_completion_due));
@@ -3712,29 +3763,50 @@ class MachineService {
       }),
       this.reconcileLostLeadPanes(),
     ]);
-    await Promise.all(watched.filter(s => s.status === 'ready' && !s.end_reason && !s.compacting).map(s => this.sampleActivity(s)));
+  }
+  async readActivitySample(current) {
+    const { name } = current;
+    const generation = current.pane_generation;
+    const ready = () => this.sessions[name] === current && current.pane_generation === generation
+      && current.status === 'ready' && !current.end_reason && current.transport !== 'native';
+    const canVerdict = () => ready() && !current.compacting && !this.submitting?.has(name);
+    const now = Date.now();
+    if (!ready() || !this.activity.due(current, now)) return null;
+    const adapter = adapters[current.cli];
+    let pane = null; try { pane = this.pane(name); } catch {}
+    const idleEligible = canVerdict();
+    const sample = await this.activity.observe(current, adapter, pane, now, ready);
+    return sample && idleEligible && canVerdict() ? { current, generation, canVerdict, adapter, pane, sample } : null;
   }
   async sampleActivity(session) {
-    await this.withSessionLock(session.name, () => this.withHookLock(session.name, async () => {
-      const current = this.sessions[session.name];
-      if (current !== session || current.status !== 'ready' || current.end_reason || current.compacting || this.submitting?.has(current.name)) return;
-      if (!this.activity.due(current)) return;
-      const adapter = adapters[current.cli];
-      let pane = null; try { pane = this.pane(current.name); } catch {}
-      const generation = current.pane_generation || 1;
-      const result = await this.activity.sample(current, adapter, pane);
-      if (!result || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation || result.state.inputVersion !== result.version) return;
-      let freshPane = null; try { freshPane = this.pane(current.name); } catch {}
+    await this.finishActivitySample(await this.readActivitySample(session));
+  }
+  async finishActivitySample(observation) {
+    if (!observation) return;
+    const { current, generation, canVerdict, adapter, pane, sample } = observation;
+    const stillValid = () => canVerdict() && this.activity.validSample(sample);
+    if (!stillValid()) return;
+    await this.withSessionLock(current.name, () => this.withHookLock(current.name, async () => {
+      if (!stillValid()) return;
+      const result = this.activity.verdict(sample);
+      if (!result) return;
+      let freshPane = null; try { freshPane = this.pane(current.name); } catch { this.activity.paneUnavailable(current); }
       if (freshPane?.replace(/\d+/g, '#') !== pane?.replace(/\d+/g, '#')) { this.activity.input(current.name); return; }
+      if (!stillValid()) return;
+      if (result.reason === 'model_picker') {
+        if (await this.dismissSafeOverlay(current) || !stillValid()) return;
+      }
       if (!result.reason && isSessionEnrolled(current)) {
         await this.prepareOfflineHooksForSession(current.name);
+        if (!stillValid()) return;
         await leadInput.revisitPendingCandidates(this, current, { adapter });
+        if (!stillValid()) return;
         for (const receipt of Object.values(current.lead_input?.receipts || {})) {
           if (receipt?.disposition !== 'accepted' || receipt.completion || receipt.no_completion_due || receipt.turn_id === null || receipt.turn_id === undefined) continue;
           const turnId = receipt.turn_id;
           if (leadInput.hasApplicablePendingCandidate(current, turnId) || leadInput.preparedGenuineCompletion(current, turnId)) continue;
           const sourceEvidence = await this.buildImplicitSourceEvidence(current, turnId, adapter);
-          if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
+          if (!stillValid()) return;
           const completionEvent = {
             type: 'turn-ended',
             turn_id: turnId,
@@ -3747,14 +3819,14 @@ class MachineService {
           if (completion?.ok && completion.event) await this.spool('events', completion.event);
         }
       }
-      if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
+      if (!stillValid()) return;
       const first = result.state.lastVerdict === null;
       const contextTokens = result.reason ? null : adapter?.contextTokens?.(current);
       await this.spool('events', {
         type: result.reason ? 'idle-blocked' : 'idle',
         session: current.name,
         thread_id: current.thread_id,
-        pane_generation: generation,
+        pane_generation: generation || 1,
         idle_since: new Date(result.idleSince).toISOString(),
         sampled_at: new Date(result.now).toISOString(),
         ...(Number.isInteger(contextTokens) ? { context_tokens: contextTokens } : {}),
@@ -3762,7 +3834,7 @@ class MachineService {
         prepared: true,
       });
       this.activity.commit(result);
-      if (first && result.state.inputVersion === result.version && this.sessions[current.name] === current && (current.pane_generation || 1) === generation) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
+      if (first && stillValid()) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
     }));
   }
   async buildImplicitSourceEvidence(session, turnId, adapter) {
@@ -4245,6 +4317,7 @@ class MachineService {
     };
     this.messageStart = createMessageStart({
       now: this.options.messageStartNow || messageStartNow, cadenceMs: this.options.messageStartSampleMs ?? 10000,
+      enterClearTimeoutMs: this.options.messageStartEnterClearTimeoutMs,
       settleMs: this.handoffSettleMs,
       settlePollMs: this.pastePollMs,
       pasteLandTimeoutMs: this.pasteLandTimeoutMs,
@@ -4500,6 +4573,12 @@ class MachineService {
     await atomicWrite(file, json([...byAttempt.values()]));
   }
   async transferLegacyForTypingLocked(session) {
+    // Once someone types, the box is theirs. An unconfirmed first message is pasted
+    // again when the box is empty, never finished by pressing Enter on what is there.
+    if (['starting', 'stuck'].includes(session.status)) {
+      this.pendingPastes?.delete(session.name);
+      this.pendingPasteMeta?.delete(session.name);
+    }
     const records = session.legacy_submit_attempts || [];
     const boundaries = Object.entries(session.protected_submits || {});
     if (session.protected_submit && !boundaries.some(([id]) => id === session.protected_submit.id)) {
@@ -4884,7 +4963,7 @@ class MachineService {
     };
     const assertWritable = () => {
       assertAdmitted();
-      if (!allowStarting) this.typing.assertUnattended(session);
+      this.typing.assertUnattended(session);
     };
     const assertAttempt = () => {
       if (!allowStarting) {
@@ -5251,8 +5330,9 @@ class MachineService {
         if (this.legacySubmitClaims.has(name)) throw Object.assign(new Error('submission is being verified'), { status: 503 });
         physical = allowStarting ? { target: name, server: null } : this.legacySubmitPane(session);
         takeoverStamp = stamp();
-        needsEmptyComposer = !allowStarting && this.typing.hasTakenOver(session);
-        if (needsEmptyComposer) this.assertLegacyComposer(session, adapter, physical.target);
+        needsEmptyComposer = this.typing.hasTakenOver(session);
+        // The first message is checked right before its paste, once startup overlays are gone.
+        if (needsEmptyComposer && !allowStarting) this.assertLegacyComposer(session, adapter, physical.target);
         if (adapter?.submitBaseline && adapter?.submitCheck) baseline = adapter.submitBaseline(session, this.pane(name, false, 0, physical.target), { midTurn });
         // Only the exact stored draft can resume by Enter. The anonymous
         // compatibility retry is limited to the same live pre-takeover pane.
@@ -5346,6 +5426,7 @@ class MachineService {
             return settle(null, null, { intent, removeIntent });
           }
           if (accepted) return settle(await finishAccepted(baseline.transcriptSize ?? 0, proven));
+          if (allowStarting && stamp() !== takeoverStamp) throw Object.assign(new Error('someone typed during startup'), { status: 409 });
           if (intent && verdict === 'pending-enter') {
             intent.state = 'pending_enter';
             this.pendingPastes.set(name, text);
@@ -5548,7 +5629,7 @@ class MachineService {
     if (!session.compacting && (keys === 'Enter' || keys === 'C-m') && session.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
       try { pre = adapter.submitBaseline(session, this.pane(name)); } catch {}
     }
-    const result = this.tmux(['send-keys', '-t', name, keys]);
+    const result = this.tmux(['send-keys', '-t', name, keys], { person: true });
     if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
     if (keys === 'Enter' || keys === 'C-m') delete session.memory_active_submit;
     if (pre?.hasPendingText) {
@@ -5592,7 +5673,7 @@ class MachineService {
           if (classification !== 'noop' && !current.compacting && current.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
             try { pre = adapter.submitBaseline(current, pane ?? this.pane(name)); } catch {}
           }
-          const result = this.tmux(['send-keys', '-t', name, keys]);
+          const result = this.tmux(['send-keys', '-t', name, keys], { person: true });
           if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
           if (classification === 'noop') {
             return { ok: true, compacting: Boolean(current.compacting), noop: true };
@@ -6091,7 +6172,7 @@ class MachineService {
         if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
         return { gone: true };
       } });
-      if (retirement.kept && !kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, 'unity_open');
+      if (retirement.kept && !kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, retirement.engine === 'godot' ? 'godot_open' : 'unity_open');
 
     }
     return { committed, removed, kept };
@@ -7639,7 +7720,11 @@ class MachineService {
     const live = this.liveTmux();
     const others = [...(live || [])].filter(name => !name.startsWith('wc-login-') && !this.sessions[name]).map(name => ({ name, managed: false, running: true }));
     return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
-      && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(s.transport === 'native' ? this.nativeOwners.running(s) : live ? { running: live.has(s.name) } : {}) })), ...others];
+      && (!s.comparison_launch || s.comparison_launch === 'started')).map(s => {
+        const { project_tools, ...visible } = s;
+        return { ...publicSession(visible), codex_thread_id: s.codex_thread_id || null, managed: true,
+          ...(s.transport === 'native' ? this.nativeOwners.running(s) : { ...(this.activity?.evidence(s) || {}), ...(live ? { running: live.has(s.name) } : {}) }) };
+      }), ...others];
   }
   async observeSplitStatus(adapter, dir) {
     const before = JSON.stringify(this.signInGeneration.data);
@@ -7754,15 +7839,10 @@ class MachineService {
   managedStatus(cli, status) {
     const manifest = connectors.manifest(cli);
     let managed = false;
-    if (status.installed && manifest.install.managedPrefix) {
+    if (status.installed && (manifest.install.managedPrefix || manifest.install.selfUpdate)) {
       const found = command('sh', ['-c', `command -v ${manifest.install.binary}`], {}, true);
-      const candidate = found.ok ? found.stdout.trim() : manifest.install.lookup === 'fallback' ? manifest.install.fallbackPath.replace(/^~/, os.homedir()) : null;
-      try {
-        const real = fs.realpathSync(candidate);
-        const prefix = path.resolve(manifest.install.managedPrefix.replace(/^~/, os.homedir()));
-        const relative = path.relative(prefix, real);
-        managed = !!relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-      } catch {}
+      const candidate = found.ok ? found.stdout.trim() : manifest.install.lookup === 'fallback' ? homePath(manifest.install.fallbackPath) : null;
+      managed = installSource(manifest.install, candidate) !== null;
     }
     return { ...status, managed };
   }
@@ -8327,10 +8407,16 @@ class MachineService {
         const input = await bodyOf(request);
         return send(response, 200, await this.getUnityPrep()(input));
       }
+      if (request.method === 'POST' && url.pathname === '/v1/project-tools/godot-location') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request);
+        if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.path !== 'string' || !input.path || !['read', 'save', 'clear'].includes(input.action) || (input.location !== undefined && typeof input.location !== 'string')) throw Object.assign(new Error('Invalid Godot location request.'), { status: 400 });
+        return send(response, 200, await require('./lib/win-godot').location({ winEnv: this.win?.winEnv, stateDir: this.stateDir, project: input.path, action: input.action, location: input.location, supported: !!this.win?.detected?.wsl }));
+      }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/builtin-prep') {
         await this.authorize(request, 'hub');
         const input = await bodyOf(request);
-        const result = await require('./lib/builtin-tools').prepareBuiltinTool(input?.id, { getUnityPrep: () => this.getUnityPrep() }, { path: input?.path, poll: !!input?.poll });
+        const result = await require('./lib/builtin-tools').prepareBuiltinTool(input?.id, { getUnityPrep: () => this.getUnityPrep(), getUvxPrep: (id, args, label) => this.getUvxPrep(id, args, label) }, { path: input?.path, poll: !!input?.poll });
         return send(response, result.status, result.body);
       }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/windows-status') {

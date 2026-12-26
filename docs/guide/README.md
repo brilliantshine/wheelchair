@@ -15,11 +15,11 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing) Includes automatic Antigravity refused-tool recovery and failure reporting.
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
 - [What does Send now do?](threads.md#what-does-send-now-do) Covers when busy leads answer, how to stop a lead instead, Typing pauses, and retained uncertain messages.
-- [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers delivery status, Typing pauses, safe resumption and Retry delivery.
+- [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers the queue count and Retry delivery.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, terminal takeover, attachment draft recovery during a restart, and settlement-gated Take back.
-- [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-screen card, the queue-stalled watchdog, the Codex model picker and waiting for lead delivery evidence.
-- [What happens to messages when a helper stops?](threads.md#what-happens-to-messages-when-a-helper-stops) Covers send refusals, private queue recovery, the status in Agents and when the thread asks you to act.
-- [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers own-paste Enter delivery, automatic Enter-only recovery, Antigravity feedback survey auto-skip, terminal takeover holds, alert dismissal, stopped agents, and transcript recovery across all four providers.
+- [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers private reports, inactivity checks and helper replacement.
+- [What happens to messages when a helper stops?](threads.md#what-happens-to-messages-when-a-helper-stops) Covers private recovery of messages and drafts, and the status in Agents.
+- [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers safe Enter retries and private recovery.
 - [Which branch does a thread start from?](threads.md#which-branch-does-a-thread-start-from)
 - [Can I create a branch from the app?](threads.md#can-i-create-a-branch-from-the-app)
 - [What if the branch is gone, or GitHub cannot be reached?](threads.md#what-if-the-branch-is-gone-or-github-cannot-be-reached) Covers failed starts and running threads.
@@ -39,6 +39,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [How do I open a plan document from chat?](threads.md#how-do-i-open-a-plan-document-from-chat)
+- [How do diagrams show in documents?](threads.md#how-do-diagrams-show-in-documents)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Covers delivery holds after restart and how to confirm Archive, read cleanup status, and find preserved work.
 - [Can I keep going in the same thread after a merge?](threads.md#can-i-keep-going-in-the-same-thread-after-a-merge) Covers rounds, saved work and earlier documents.
 - [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request) Covers the one follow-up chance and when chat requests need card approval.
@@ -79,7 +80,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Agents and models
 
-- [How do I use a new model?](agents-and-models.md#how-do-i-use-a-new-model) Covers program updates and provider model choices.
+- [How do I use a new model?](agents-and-models.md#how-do-i-use-a-new-model) Covers program updates, including Codex from its own installer, and provider model choices.
 
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes assistant and project lead popups and delivery-settlement waits.
@@ -91,7 +92,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ) Covers when a forecast can warn and when it can hold agents back.
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
-- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes direct Typing, ownership and timeout, queued chat, and Back for the Codex model picker.
+- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes direct Typing, also while an agent is starting, ownership and timeout, queued chat, repository trust screens, and the Codex model picker.
+- [How do I read an agent's report?](agents-and-models.md#how-do-i-read-an-agents-report) Covers formatting and which links open.
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree) Includes opening a stack and finding finished agents.
 
@@ -212,12 +214,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I use a Mac?](machines.md#can-i-use-a-mac)
 - [Can I use Windows?](machines.md#can-i-use-windows)
 - [Can agents use Windows apps and project tools?](machines.md#can-agents-use-windows-apps-and-project-tools)
-- [What happens to a reusable Unity editor?](machines.md#what-happens-to-a-reusable-unity-editor)
+- [How do I add Godot AI?](projects-and-tools.md#how-do-i-add-godot-ai)
+- [What happens to a reusable editor?](machines.md#what-happens-to-a-reusable-editor)
 - [Can agents use Docker Desktop on Windows?](machines.md#can-agents-use-docker-desktop-on-windows)
 
 ## Settings and appearance
 
-- [How do agent program updates work?](settings.md#how-do-agent-program-updates-work) Covers the switch and update statuses.
+- [How do agent program updates work?](settings.md#how-do-agent-program-updates-work) Covers the switch, which installs it updates, including Codex from its own installer, and update statuses.
 - [What do the Voice settings do?](settings.md#what-do-the-voice-settings-do)
 
 - [How long does a Run a command card wait before expiring?](settings.md#how-long-does-a-run-a-command-card-wait-before-expiring)

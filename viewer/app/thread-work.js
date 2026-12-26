@@ -28,7 +28,8 @@ const needsArchiveOperation = (thread) => require('./archive-confirmed.js').unfi
 // free of load-order cycles.
 const sessionsOf = (thread) => thread.sessions || [];
 const isWaitingOnParent = (t) => Boolean(t.depends_on_parent && !t.ready && !t.archived && sessionsOf(t).length === 0 && t.parent);
-const isLimitedLive = (t) => sessionsOf(t).some((s) => s.live && s.limited_until);
+const isLimitedLive = (t) => sessionsOf(t).some((s) => s.live && (s.limited_until
+  || (s.transport === 'native' && s.native_limit?.key && !s.native_limit.authentication && !s.native_limit.context)));
 const hasWaitingCommand = (t) => Boolean(!t.archived && (t.cards || []).some((c) => c.kind === 'command' && c.state === 'waiting' && !c.replaced && !c.retracted_at));
 function needsMergeWatch(t) {
   const { special } = require('./assistant.js');

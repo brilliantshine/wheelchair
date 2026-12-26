@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const connectors = require('../../connectors');
 const { atomicWrite, readJson } = require('./state.js');
 const { PROVIDERS } = require('./providers.js');
@@ -265,8 +266,23 @@ function reserveHold(forecast, settings, now) {
   if (belowCurrentThreshold(forecast, settings.margin)) return 'current';
   return belowCurrentThreshold(forecast, settings.notify_below) && belowMargin(forecast, settings.margin, now) ? 'forecast' : null;
 }
-async function store(hub) { return readJson(path.join(hub.state.dir, 'usage.json'), { readings: {}, seen: {} }); }
+const placementSnapshot = new AsyncLocalStorage();
+function previewData(hub) {
+  const snapshot = placementSnapshot.getStore();
+  return snapshot?.hub === hub ? snapshot.data : undefined;
+}
+async function store(hub) {
+  return previewData(hub) || readJson(path.join(hub.state.dir, 'usage.json'), { readings: {}, seen: {} });
+}
+async function withPlacementSnapshot(hub, choose) {
+  const data = await store(hub);
+  return placementSnapshot.run({ hub, data }, async () => {
+    await reconcileAgyLegacy(hub);
+    return choose();
+  });
+}
 async function change(hub, fn) {
+  if (previewData(hub)) throw new Error('Cannot write usage during placement preview');
   const file = path.join(hub.state.dir, 'usage.json');
   return hub.state.queued(file, async () => { const data = await store(hub); data.readings ||= {}; data.seen ||= {}; const result = await fn(data); await atomicWrite(file, `${JSON.stringify(data, null, 2)}\n`); return result; });
 }
@@ -556,10 +572,12 @@ function isMeasuredGeminiBlocker(data, reading, expiry, leave) {
 }
 // Reconcile the old account-wide generic hold once, while holding the usage queue.
 async function reconcileAgyLegacy(hub) {
+  const preview = previewData(hub);
   const prior = await store(hub);
   if (prior.agy_split_migrated) return;
+  const reconcile = update => preview ? update(preview) : change(hub, update);
   if (!prior.readings?.[PHYSICAL_ACCOUNT]?.limited_until) {
-    await change(hub, (data) => {
+    await reconcile((data) => {
       if (!data.agy_split_migrated && !data.readings?.[PHYSICAL_ACCOUNT]?.limited_until) data.agy_split_migrated = 1;
     });
     if ((await store(hub)).agy_split_migrated) return;
@@ -581,7 +599,7 @@ async function reconcileAgyLegacy(hub) {
     }
   }
   const canonical = new Map(await Promise.all([...rawMachines].map(async (name) => [name, await canonicalAgyMachine(hub, name, knownMachines)])));
-  await change(hub, (data) => {
+  await reconcile((data) => {
     if (data.agy_split_migrated) return;
     const reading = data.readings?.[PHYSICAL_ACCOUNT];
     const expiry = reading?.limited_until;
@@ -608,7 +626,7 @@ async function reconcileAgyLegacy(hub) {
           agyUsage.limit(data, { account: PHYSICAL_ACCOUNT, machine: source.machine, sign_in_generation: generation, at: source.at, limited_until: expiry });
         }
       }
-      if ((!measured && !source) || source?.pool === THIRD_PARTY_POOL) {
+      if (!preview && ((!measured && !source) || source?.pool === THIRD_PARTY_POOL)) {
         clearUsageAttempts(hub, PHYSICAL_ACCOUNT);
         (hub.usageRefresh ||= new Set()).add(PHYSICAL_ACCOUNT);
       }
@@ -997,4 +1015,4 @@ function weekKey(now) {
 async function alert(hub, now = Date.now()) { const { providers, seen } = await summary(hub, false, now); return { dot: Object.entries(providers).some(([p, f]) => (f.amber || f.below_notify) && seen[p] !== weekKey(now)) }; }
 async function seen(hub, now = Date.now()) { const { providers } = await summary(hub, false, now); await change(hub, (data) => { for (const [p, f] of Object.entries(providers)) if (f.amber || f.below_notify) data.seen[p] = weekKey(now); }); return { ok: true }; }
 function clearCache(hub) { cache.delete(hub); }
-module.exports = { canonicalAgyMachine, recordSplitProbe, thirdPartyEligibility, poolPlacement, poolForecast, leadReserveEligibility, recordPoolEvent, recordPoolLimit, reconcileAgyLegacy, clearCache, effective, hasRoom, forecast, belowMargin, reserveHold, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
+module.exports = { withPlacementSnapshot, canonicalAgyMachine, recordSplitProbe, thirdPartyEligibility, poolPlacement, poolForecast, leadReserveEligibility, recordPoolEvent, recordPoolLimit, reconcileAgyLegacy, clearCache, effective, hasRoom, forecast, belowMargin, reserveHold, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };

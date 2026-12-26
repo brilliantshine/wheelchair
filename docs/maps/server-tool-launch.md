@@ -1,4 +1,6 @@
 # Map: folder tool launch
+> Relevant connector flows were rechecked for Godot planning at worktree `958d31ec6309ec2d028a2c04c9126e3e79434cd6`; see [Godot connector map](../plans/godot-connector/MAP.md). Other claims retain their original checked commit.
+
 
 Checked against: `9517d3bc06afb8ca3f94c22ee760e8bf5ec48faf` (origin/main). Files covered: `machine/lib/folder-tools.js`, `machine/lib/tool-launch.js`, `machine/lib/server-relay.js`, `machine/lib/server-lines.js`, `machine/lib/tool-bridge.js`, `machine/lib/tool-run.js`, `machine/lib/mcp-stdio.js`, `machine/service.js`, `viewer/app/tool-cli.js`, `machine/templates/tools/server/`, `protocol/tools.md`, `machine/test/folder-tools-run.test.js`, `machine/test/folder-tools-launch.test.js`, `viewer/test/wc-tool.test.js`.
 

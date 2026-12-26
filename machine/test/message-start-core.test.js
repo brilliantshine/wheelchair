@@ -11,7 +11,7 @@ function fixture() {
     load: async s => structuredClone(store[s] || null), save: async (s, v) => { store[s] = structuredClone(v); },
     now: () => time, cadenceMs: 10, id: () => `event-${++serial}`,
     settleMs: 0, settlePollMs: 0, pasteLandTimeoutMs: 50, pasteLandStableMs: 0, pasteLandPollMs: 0,
-    observe: async () => ({ ...screen }), boundary: async () => boundary,
+    observe: async () => ({ ...screen, continuityNow: { session_instance: 's', pane_generation: screen.pane_generation, physical: { server: null, target: null }, typing_stamp: null, client_activity: screen.client_activity ?? 0 } }), boundary: async () => boundary,
     evidence: async (_s, a) => typeof evidence === 'function' ? evidence(a) : evidence,
     paste: async (_s, _p, text) => { keys.push('paste'); screen.draft = text; },
     enter: async () => { keys.push('enter'); screen.draft = ''; }, pasteDelay: async () => {},
@@ -73,6 +73,8 @@ test('unavailable, provider queue, stop and unverified never permit unsafe retry
   f.evidence({ disposition: 'provider_queued' });
   assert.equal((await c.submit(req('b','automatic'))).reason, 'provider_queued');
   f.evidence({ disposition: 'unavailable' }); await c.sample('s');
+  assert.equal((await c.status({session_instance:'s',chain_id:'a',attempt_id:'a'})).state, 'watching');
+  f.clock(20); await c.sample('s');
   assert.equal((await c.status({session_instance:'s',chain_id:'a',attempt_id:'a'})).state, 'unavailable');
   await c.stop('s'); assert.equal((await c.submit(req('c','user'))).state, 'stopped');
   const g = fixture(); g.boundary(null); const d = createMessageStart(g.deps);
@@ -84,7 +86,7 @@ test('a blocked Codex draft keeps the screen and transcript guards on retry and 
   const f = fixture();
   f.deps.scope = async () => ({ cli: 'codex' });
   f.deps.canRecoverDraft = () => true;
-  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; f.screen.client_activity = 1; };
   const c = createMessageStart(f.deps);
   assert.equal((await c.submit(req())).reason, 'foreign_text');
 
@@ -161,7 +163,7 @@ test('S3: manual Enter after foreign_text settles started once with zero retry k
   const f = fixture();
   f.deps.scope = async () => ({ cli: 'codex' });
   f.deps.canRecoverDraft = () => true;
-  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; f.screen.client_activity = 1; };
   const c = createMessageStart(f.deps);
   assert.equal((await c.submit(req())).reason, 'foreign_text');
 
@@ -187,7 +189,7 @@ test('S3: manual Enter after not_ready with no_keys false settles started once w
   const c = createMessageStart(f.deps);
   const blocked = await c.submit(req());
   assert.equal(blocked.state, 'blocked');
-  assert.equal(blocked.reason, 'not_ready');
+  assert.equal(blocked.reason, 'paste_pending');
   assert.equal(blocked.no_keys, undefined);
   assert.equal(f.store.s.chains.a.attempts.a.no_keys, false);
   assert.equal(f.store.s.chains.a.attempts.a.may_enter, false);
@@ -246,7 +248,7 @@ test('S3: authorized user retry scans previous possible pastes and settles once 
   const f = fixture();
   f.deps.scope = async () => ({ cli: 'codex' });
   f.deps.canRecoverDraft = () => true;
-  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; f.screen.client_activity = 1; };
   const c = createMessageStart(f.deps);
   assert.equal((await c.submit(req())).reason, 'foreign_text');
 
@@ -291,7 +293,7 @@ test('S3: replaced pane does not acquire pre-Enter proof from old pane or settle
   let currentPane = 1;
   f.deps.scope = async () => ({ cli: 'codex', pane_generation: currentPane });
   f.deps.canRecoverDraft = (_s, a) => a.pane_generation === currentPane;
-  f.deps.paste = async (_s, _p, text) => { f.keys.push('paste'); f.screen.draft = text === 'hello' ? 'unrelated' : text; };
+  f.deps.paste = async (_s, _p, text) => { f.keys.push('paste'); f.screen.draft = text === 'hello' ? 'unrelated' : text; if (text === 'hello') f.screen.client_activity = 1; };
   const c = createMessageStart(f.deps);
   assert.equal((await c.submit(req('a', 'initial', 1))).reason, 'foreign_text');
 
@@ -312,7 +314,7 @@ test('S3: unavailable transcript or missing boundary on recoverable pre-Enter at
   const f = fixture();
   f.deps.scope = async () => ({ cli: 'codex' });
   f.deps.canRecoverDraft = () => true;
-  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; f.screen.client_activity = 1; };
   const c = createMessageStart(f.deps);
   assert.equal((await c.submit(req())).reason, 'foreign_text');
   f.screen.draft = '';
@@ -326,7 +328,7 @@ test('S3: unavailable transcript or missing boundary on recoverable pre-Enter at
   g.boundary(null);
   g.deps.scope = async () => ({ cli: 'codex' });
   g.deps.canRecoverDraft = () => true;
-  g.deps.paste = async () => { g.keys.push('paste'); g.screen.draft = 'unrelated'; };
+  g.deps.paste = async () => { g.keys.push('paste'); g.screen.draft = 'unrelated'; g.screen.client_activity = 1; };
   const d = createMessageStart(g.deps);
   assert.equal((await d.submit(req())).reason, 'foreign_text');
   g.screen.draft = '';
@@ -340,7 +342,7 @@ test('S3: provider_queued on previous potentially pasted attempt retains message
   const f = fixture();
   f.deps.scope = async () => ({ cli: 'codex' });
   f.deps.canRecoverDraft = () => true;
-  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; f.screen.client_activity = 1; };
   const c = createMessageStart(f.deps);
   assert.equal((await c.submit(req())).reason, 'foreign_text');
 
@@ -360,6 +362,7 @@ test('S3: complete bound scan with no_match permits authorized retry within comp
   f.deps.paste = async (_s, _p, text) => {
     f.keys.push('paste');
     f.screen.draft = first ? 'unrelated' : text;
+    if (first) f.screen.client_activity = 1;
     first = false;
   };
   const c = createMessageStart(f.deps);
@@ -380,6 +383,7 @@ test('S3: non-opt-in connector (canRecoverDraft false) does not acquire pre-Ente
   f.deps.paste = async (_s, _p, text) => {
     f.keys.push('paste');
     f.screen.draft = first ? 'unrelated' : text;
+    if (first) f.screen.client_activity = 1;
     first = false;
   };
   const c = createMessageStart(f.deps);
@@ -389,7 +393,8 @@ test('S3: non-opt-in connector (canRecoverDraft false) does not acquire pre-Ente
   f.evidence({ disposition: 'started' });
   assert.equal((await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a', scan: true })).state, 'blocked');
   const retry = await c.submit(req('b', 'user'));
-  assert.equal(retry.state, 'watching');
+  assert.equal(retry.state, 'started');
+  assert.equal((await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).state, 'blocked');
   assert.deepEqual(f.keys, ['paste', 'paste', 'enter']);
 });
 
@@ -397,7 +402,7 @@ test('S3 regression 1: replacement pane with inaccessible possible paste withhol
   const f = fixture();
   f.deps.draftRecoveryEligible = () => true;
   f.deps.canRecoverDraft = (_s, a) => a.pane_generation === f.screen.pane_generation;
-  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; f.screen.client_activity = 1; };
   const c = createMessageStart(f.deps);
   assert.equal((await c.submit(req())).reason, 'foreign_text');
   f.screen.pane_generation = 2; f.screen.draft = ''; f.keys.length = 0;
@@ -424,7 +429,7 @@ test('S3 regression 3: non-opt-in connector permits retry after possible paste',
   f.deps.draftRecoveryEligible = () => false;
   f.deps.canRecoverDraft = () => false;
   let first = true;
-  f.deps.paste = async (_s, _p, text) => { f.keys.push('paste'); f.screen.draft = first ? 'unrelated' : text; first = false; };
+  f.deps.paste = async (_s, _p, text) => { f.keys.push('paste'); f.screen.draft = first ? 'unrelated' : text; if (first) f.screen.client_activity = 1; first = false; };
   const c = createMessageStart(f.deps);
   assert.equal((await c.submit(req())).reason, 'foreign_text');
   f.screen.pane_generation = 2; f.screen.draft = ''; f.keys.length = 0;

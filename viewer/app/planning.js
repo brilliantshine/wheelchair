@@ -634,6 +634,15 @@ async function launch(hub, threadId, name) {
   }
 }
 
+// The starter needs to know when a stalled assignment has retired without a result.
+function noticeStalledStop(thread, session) {
+  if (!session.planning.stall_stop_notice) return;
+  delete session.planning.stall_stop_notice;
+  if (!session.planning.result) notice(thread, resolveLeadRecipient(thread, session.started_by), 'app',
+    `planning assignment ${session.name} ended without a result. You can plan directly or start a new attempt.`,
+    { kind: 'failure', session: session.name });
+}
+
 // Repeats the retirement of an attempt that is stopping. The machine is asked without the lock.
 async function retire(hub, threadId, name) {
   const slot = `retire\0${threadId}\0${name}`;
@@ -647,6 +656,7 @@ async function retire(hub, threadId, name) {
       if (!stopping(session) || dispatchAttempt(session) !== target.attempt) return;
       const { exited } = session.planning;
       settle(thread, session, exited ? 'ended' : 'stopped');
+      noticeStalledStop(thread, session);
       if (exited) {
         if (exited.end_reason) session.end_reason = exited.end_reason;
         await require('./sessions.js').notifyEnded(hub, thread, session);
@@ -677,15 +687,16 @@ async function stop(hub, thread, session, { legacy = false } = {}) {
   const remote = dispatched(session);
   const requested = await update(async () => {
     if (!session.planning.result) close(thread, session, 'cancelled');
+    if (session._stall && !session.planning.result) session.planning.stall_stop_notice = true;
     session.planning.stop_requested = true;
-    if (!remote) settle(thread, session);
+    if (!remote) { settle(thread, session); noticeStalledStop(thread, session); }
     // Saved first, so a retirement the machine cannot confirm yet is retried.
     await hub.save(thread);
   });
   if (!requested) return { pending: true };
   if (!remote) return { ok: true };
   if (!await requestRetirement(hub, dispatchMachine(thread, session), thread.id, session.name, dispatchAttempt(session), { legacy })) return { pending: true };
-  return await update(async () => { settle(thread, session); await hub.save(thread); }) ? { ok: true } : { pending: true };
+  return await update(async () => { settle(thread, session); noticeStalledStop(thread, session); await hub.save(thread); }) ? { ok: true } : { pending: true };
 }
 
 // Archive must not leave a drafting checkout behind.

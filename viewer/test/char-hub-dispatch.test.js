@@ -13,7 +13,7 @@ const chat = require('../app/chat');
 const { api, close, setup } = require('./helpers/app');
 const tools = [['claude','claude'],['gpt','codex'],['gemini','agy'],['kimi','kimi'],['openrouter','pi']];
 
-test('idle probes all and only supported tools, including live Antigravity and Kimi', async () => {
+test('idle probes all and only supported tools, including live Claude, Antigravity and Kimi', async () => {
   const dir = await makeTemp('char-hub-poll-'); const hub = new Hub({ stateDir: dir }); await hub.state.init();
   hub.machines = async () => ({ hub: { name: 'hub' } });
   hub.allThreads = async () => [{ sessions: [{ live: true, account: 'default-kimi' }, { live: true, account: 'default-gemini' }] }];
@@ -33,7 +33,7 @@ test('idle probes all and only supported tools, including live Antigravity and K
   calls.length = 0; await poll.pollIdle(liveHub);
   // Weekly observation does not wait for idleness: every live account is probed, but only the ones the existing rule allows publish a current reading.
   assert.deepEqual(calls, tools.map(([p, cli]) => ({ account: `default-${p}`, cli, dir: null })).filter((c) => c.account !== 'default-openrouter'));
-  assert.deepEqual(Object.keys(await usage.readings(liveHub)).sort(), ['default-gemini', 'default-kimi']);
+  assert.deepEqual(Object.keys(await usage.readings(liveHub)).sort(), ['default-claude', 'default-gemini', 'default-kimi']);
 
   const retryHub = new Hub({ stateDir: await makeTemp('char-hub-retry-') }); await retryHub.state.init();
   retryHub.machines = async () => ({ hub: { name: 'hub' }, second: { name: 'second' } });

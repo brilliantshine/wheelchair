@@ -447,6 +447,8 @@ test('claude leadInputComposer, observeTerminalState, absent/file boundary, and 
   const pastePane = '❯ [Pasted text #1 +12 lines]\n────────────────\nauto mode on';
   const pasteComp = claude.leadInputComposer({}, pastePane);
   assert.equal(pasteComp.pasteIndicator, true);
+  assert.equal(pasteComp.paste_text, '[Pasted text #1 +12 lines]');
+  assert.equal(claude.observeTerminalState({}, pastePane).composer.paste_text, pasteComp.paste_text);
   assert.equal('draft' in pasteComp, false);
 
   const promptPane = 'Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel';

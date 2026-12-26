@@ -148,7 +148,7 @@ first; if it changed, the card updates and nothing starts. When it holds, it com
 
 Something only the user can fix or decide, where a question card does not fit.
 
-The user can dismiss any system needs card except a "Permission needed" or "Session stuck at startup" card while its live session is still held, and the quiet card also closes when its agent’s starter messages it, the agent starts another agent, or a `question` card passes on that agent’s question (`passes_on`), unless its turn failed.
+The app posts Permission needed, sign-in and Restart lead cards. Restart lead closes itself when the lead moves again or a restart succeeds. The user can dismiss any system needs card except a Permission needed card while its live session is still held, and a Restart lead card whose lead has not ended.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -192,8 +192,7 @@ go-ahead about an offer, direct the user to the card or ask which offer they mea
 Rules: only a lead may post it. The target must be an open `needs` card in your own thread
 that a lead posted, including one a previous lead posted, or an open `question` card in that
 thread, or an open `post_verify` card in that thread. A resolved question shows "Answered in chat" and the note. It is refused (422, with
-the reason) for a `needs` card the app posted itself (stuck, permission, "Sessions ended":
-those close on their own), for any other kind of card, for a card in another thread or one
+the reason) for a `needs` card the app posted itself (Permission needed, sign-in or Restart lead; see `needs` above), for any other kind of card, for a card in another thread or one
 that does not exist, and for a card already answered.
 
 An open lead `needs` card has two buttons, "Keep going" and "Talk about it". Either one closes

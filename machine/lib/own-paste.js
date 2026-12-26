@@ -13,6 +13,7 @@ function normalize(o, screen) {
     working: o?.run?.active === true,
     overlay: Boolean(o?.focus) && o.focus !== 'composer',
     paste_indicator: composer?.paste_indicator === true,
+    ...(typeof composer?.paste_text === 'string' ? { paste_text: composer.paste_text } : {}),
     text: typeof composer?.draft_text === 'string' ? composer.draft_text : null
   };
 }
@@ -120,25 +121,38 @@ function parseClientActivity(stdout) {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-function contradicts(visible, payload) {
-  if (typeof visible !== 'string' || visible.length === 0) return false;
-  const cleanedVisible = visible
+function cleanDraftText(value) {
+  return String(value ?? '')
     .replace(/\[pasted?[^\]]*\]/gi, '')
     .replace(/\[\+\d+\s*lines?\]/gi, '')
     // A chip cut off by truncation (`[Pasted text #1 +1…`) or by the box edge.
     .replace(/\[(?:pasted?|\+\d)[^\]…\n]*(?:…|$)/gim, '')
     .replace(/…/g, '')
     .replace(/\s+/g, '');
-  if (cleanedVisible.length === 0) return false;
-  const compactPayload = String(payload ?? '').replace(/\s+/g, '');
-  return !compactPayload.includes(cleanedVisible);
 }
 
-function mayEnter({ settledBefore, landed, continuity: continuityResult, visible, payload }) {
+function contradicts(visible, payload) {
+  if (typeof visible !== 'string' || visible.length === 0) return false;
+  return !cleanDraftText(payload).includes(cleanDraftText(visible));
+}
+
+function mayEnter({ settledBefore, landed, continuity: continuityResult, visible, paste_text, payload, pasteRecord: record, typingLease = false }) {
   if (!settledBefore) return { ok: false, reason: 'not_settled' };
   if (!landed) return { ok: false, reason: 'paste_unconfirmed' };
-  if (!continuityResult?.ok) return { ok: false, reason: continuityResult?.reason || 'continuity_lost' };
-  if (contradicts(visible, payload)) return { ok: false, reason: 'foreign_text' };
+  if (!continuityResult?.ok) {
+    const reason = continuityResult?.reason || 'continuity_lost';
+    if (reason !== 'client_keys' && reason !== 'typed') return { ok: false, reason };
+    if (typingLease) return { ok: false, reason };
+    const compact = value => String(value ?? '').replace(/\s+/g, '');
+    const shown = paste_text ?? visible;
+    const landedText = record?.landed_observation?.paste_text ?? record?.landed_observation?.text;
+    const recordedChip = /^\[(?:pasted?[^\]\n]*|\+\d+\s*lines?)\]$/i.test(landedText?.trim() ?? '');
+    const matches = recordedChip && paste_text !== undefined
+      ? shown === landedText
+      : (recordedChip && shown === landedText) || (compact(shown) !== '' && compact(shown) === compact(payload));
+    if (!matches) return { ok: false, reason: reason === 'typed' && compact(shown) === '' ? reason : 'foreign_text' };
+    if (reason === 'typed') return { ok: false, reason };
+  }
   return { ok: true };
 }
 

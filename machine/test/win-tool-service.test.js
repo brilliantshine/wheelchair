@@ -69,6 +69,10 @@ test('folder entries detect symlinked Windows programs and carry proxy options',
     const wrapped = folder.serverEntry(f.worktree, row, { win: true, winReadyFile: f.ready, winListCache: '/cache' });
     assert.equal(wrapped.windows, true); assert.equal(wrapped.wrapped, true); assert.ok(wrapped.entry.args.includes('--win-list-cache'));
     row.tool.start.push('mcp-for-unity'); assert.equal(folder.shouldWrapWindowsProxy(row, dir, process.env.WC_FAKE_MOUNT), false);
+    const godotRow = { ...row, tool: { ...row.tool, start: ['alias', 'godot-ai', 'attach'] } };
+    assert.equal(folder.shouldWrapWindowsProxy(godotRow, dir, process.env.WC_FAKE_MOUNT), false);
+    const godot = folder.serverEntry(f.worktree, godotRow, { win: true });
+    assert.deepEqual([godot.windows, godot.wrapped, godot.engine], [true, false, 'godot']);
     const unity = folder.serverEntry(f.worktree, row, { win: true, unity: true });
     assert.equal(unity.wrapped, false); assert.equal(unity.unity, true);
     assert.match(require('../lib/win-prompt').promptLines({ wsl: true, loaded: [unity], cli: 'claude' }).join('\n'), /Unity/);
@@ -169,4 +173,34 @@ test('keyed HTTP folder entry carries the forwarded URL', () => {
   const entry = serverEntry('/project', { name: 'http', dir: '/tool', key_store: 'shared', tool: { transport: 'http', keys: ['TOKEN'], url: 'http://localhost:3210/mcp' } }, { stateDir: '/state', urlOverride: 'http://127.0.0.1:4321/mcp' });
   assert.equal(entry.windows, false); assert.equal(entry.wrapped, false);
   assert.deepEqual(entry.entry.args.slice(-2), ['--url-override', 'http://127.0.0.1:4321/mcp']);
+});
+
+for (const alongside of [false, true]) test(`Godot prepares its copy${alongside ? ' alongside a ready-file proxy' : ' without a ready-file proxy'}`, async () => {
+  const f = fixture(); try {
+    const exe = path.join(process.env.WC_FAKE_MOUNT, 'c/tools/tool.exe');
+    const servers = { godot: { command: exe, args: ['godot-ai', 'attach'] }, ...(alongside ? { windows: { command: exe, args: ['serve'] } } : {}) };
+    write(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
+    let observed; const before = f.machine.win.beforeLaunch.bind(f.machine.win);
+    f.machine.win.beforeLaunch = async (session, options) => { observed = { tools: session.editor_tools, ...options }; return before(session, options); };
+    const session = await start(f);
+    assert.deepEqual(observed, { tools: ['godot'], windowsTools: true, wrappedTools: alongside });
+    assert.deepEqual(session.editor_tools, ['godot']);
+    const entries = JSON.parse(fs.readFileSync(f.config)).mcpServers;
+    assert.equal(entries.godot.args[0], path.join(__dirname, '../lib/godot-guard.js'));
+    if (alongside) assert.equal(entries.windows.args[0], PROXY);
+    await f.machine.stop(f.name);
+  } finally { await finish(f); }
+});
+
+test('HTTP entries with stray args do not acquire Godot behavior', async () => {
+  const f = fixture(); try {
+    const servers = { number: { type: 'http', url: 'https://example.test/mcp', args: 5 }, text: { type: 'http', url: 'https://example.test/mcp', args: 'godot-ai attach' } };
+    write(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
+    const session = await start(f);
+    assert.deepEqual(session.editor_tools, []);
+    const config = JSON.parse(fs.readFileSync(f.config));
+    assert.ok(!Object.hasOwn(config.mcpServers, 'number'));
+    assert.ok(!Object.hasOwn(config.mcpServers, 'text'));
+    await f.machine.stop(f.name);
+  } finally { f.release(); f.restore(); }
 });

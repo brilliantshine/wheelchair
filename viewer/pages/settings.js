@@ -3462,7 +3462,7 @@
         paintHarnesses(); setNote('Saved', false);
       } catch (e) { inlineErr(toggle.closest('.row-line'), e.message); }
     } });
-    const parts = [head, h('div', { class: 'row-line' }, h('div', { class: 'what' }, h('strong', { text: 'Keep agent programs updated' }), h('span', { class: 'hint', text: 'Updates each program wheelchair installed, once a day when none of its agents is mid-turn, so new models work when you pick them. Programs installed some other way are left alone.' })), h('div', { class: 'ctl' }, toggle))];
+    const parts = [head, h('div', { class: 'row-line' }, h('div', { class: 'what' }, h('strong', { text: 'Keep agent programs updated' }), h('span', { class: 'hint', text: 'Updates each program wheelchair installed, and Codex from its own installer, once a day when none of its agents is mid-turn, so new models work when you pick them. Programs installed some other way are left alone.' })), h('div', { class: 'ctl' }, toggle))];
     if (machines.length > 1) {
       parts.push(h('label', { class: 'h-picker' }, h('span', { text: 'Machine' }),
         h('select', { 'aria-label': 'Machine', onchange: (ev) => {

@@ -451,6 +451,10 @@ test('a browser start on a missing branch keeps the thread and message, and anot
     const again = await post('/base', { base_choice: { primary: 'gone' } });
     assert.equal(again.status, 422);
     assert.deepEqual((await listed(context, made.body.id)).base_problem, problem);
+    // The branch card is the only way on: a refused restart leaves no stall, which would post a Restart lead card.
+    assert.equal((await post('/restart', {})).status, 409);
+    const saved = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.body.id}.json`), 'utf8'));
+    assert.deepEqual(saved.sessions.map(session => session._stall), [undefined, undefined]);
     const retried = await post('/base', { base_choice: { primary: 'dev' } });
     assert.equal(retried.status, 200);
     assert.equal(retried.body.id, made.body.id);

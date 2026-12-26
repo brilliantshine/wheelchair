@@ -384,17 +384,17 @@ test('child report, turn-failed, and session-ended notices route via resolveLead
   assert.equal(saved.sessions.find((s) => s.name === 'verifier-1').started_by, 'lead-1');
   assert.ok(saved.sessions.find((s) => s.name === 'lead-2').queue.some((m) => m.text.includes('VERDICT: CLEAN')));
 
-  // Child turn-failed routes to live lead-2
-  await hub.event({
-    thread_id: thread.id,
-    session: 'worker-child',
-    type: 'turn-failed',
-    error: 'boom',
-    delivery_id: 'w-fail-1',
-  });
+  // A child's first failed turn is its own to carry on; the second is told to live lead-2
+  const fail = (delivery_id) => hub.event({ thread_id: thread.id, session: 'worker-child', type: 'turn-failed', error: 'boom', delivery_id });
+  const told = (t) => t.sessions.find((s) => s.name === 'lead-2').queue.filter((m) => m.text.includes('worker-child is stuck: its turn failed')).length;
+  await fail('w-fail-1');
+  saved = await hub.state.thread(thread.id);
+  assert.equal(told(saved), 0);
+  assert.equal(saved.sessions.find((s) => s.name === 'worker-child').queue.length, 1);
+  await fail('w-fail-2');
   saved = await hub.state.thread(thread.id);
   assert.equal(saved.sessions.find((s) => s.name === 'worker-child').started_by, 'lead-1');
-  assert.ok(saved.sessions.find((s) => s.name === 'lead-2').queue.some((m) => m.text.includes("worker-child's turn failed: boom")));
+  assert.equal(told(saved), 1);
 
   // Researcher started by stopped sub-1 still routes to live sub-2 (preserves researcher->sub-lead routing)
   await hub.event({
@@ -429,10 +429,36 @@ test('child report, turn-failed, and session-ended notices route via resolveLead
   const child = saved.sessions.find(s => s.name === childIdentity.name);
   assert.equal(child.status, 'ended');
   assert.equal(child._helper_recovery.owner.name, 'lead-2');
-  assert.deepEqual(child._helper_recovery.items.map(({ type, reason }) => ({ type, reason })),
+  assert.deepEqual(child._helper_recovery.items.filter(item => item.type === 'exit').map(({ type, reason }) => ({ type, reason })),
     [{ type: 'exit', reason: 'crashed' }]);
   assert.ok(saved.sessions.find(s => s.name === 'lead-2').queue.some(
     m => m.source === 'helper_recovery_notice' && m.about === child.name && m.private === true));
+});
+
+test('a good turn end renews the one carry-on, and a failure a new turn cannot fix goes straight to the starter', async () => {
+  for (const [label, extra, stalled] of [['plain', {}, false], ['sign-in', { native_auth_failed: true }, true],
+    ['context', { native_context_failed: true }, true]]) {
+    const { hub, thread } = await fixture();
+    thread.sessions.push({ name: 'child', role: 'worker', live: true, started_by: 'lead-1', queue: [] });
+    await hub.state.save(thread);
+    let n = 0;
+    const send = (type, more = {}) => hub.event({ thread_id: thread.id, session: 'child', type, delivery_id: `${label}-${n++}`, ...more });
+    const read = async () => { const t = await hub.state.thread(thread.id); return { child: t.sessions.find(s => s.name === 'child'), lead: t.sessions.find(s => s.name === 'lead-2') }; };
+    await send('turn-failed', { error: 'boom', ...extra });
+    let { child, lead } = await read();
+    const carried = () => child.queue.filter(q => q.text.includes('Carry on from where you stopped')).length;
+    assert.equal(carried(), label === 'plain' ? 1 : 0, label);
+    assert.equal(lead.queue.some(q => q.text.includes("child's turn failed: boom")), label !== 'plain', label);
+    assert.equal(child._stall?.reason, stalled ? 'turn_failed' : undefined, label);
+    if (label !== 'plain') continue;
+    await send('turn-ended');
+    ({ child } = await read()); assert.equal(child._carry_on_at, undefined);
+    await send('turn-failed', { error: 'boom' });
+    ({ child } = await read()); assert.equal(carried(), 2); assert.equal(child._stall, undefined);
+    await send('turn-failed', { error: 'boom' });
+    ({ child, lead } = await read()); assert.equal(carried(), 2); assert.equal(child._stall.reason, 'turn_failed');
+    assert.equal(lead.queue.filter(q => q.text.includes('child is stuck: its turn failed (boom)')).length, 1);
+  }
 });
 
 // --- Planning drafts across lead replacement (responsive-lead-planning S3) -------------

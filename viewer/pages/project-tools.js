@@ -410,6 +410,8 @@
     }
     function paintActiveTools() {
       if (destroyed || !els.tools) return;
+      const active = document.activeElement;
+      const locationFocus = active?.classList.contains('pt-location-input') ? { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection } : null;
       const rows = state.read.folder_tools?.rows || [];
       const cards = rows.map(row => {
         const goodScript = !row.key_missing && row.status === 'ok' && row.kind === 'script';
@@ -424,6 +426,10 @@
       const kids = [...(state.read.folder_tools?.notes || []).map(text => h('p', { class: 'hint', text })), ...cards, ...names.map(toolCard)];
       if (!cards.length && !names.length) kids.push(h('p', { class: 'hint', text: editableTools() ? 'No tools yet. Add a custom tool, browse wheelchair tools, or ask in a thread to make a folder tool.' : 'No folder tools yet. Ask in a thread to make one for this project or the shared tools project.' }));
       els.tools.replaceChildren(...kids);
+      if (locationFocus) {
+        const input = els.tools.querySelector('.pt-location-input');
+        if (input && !input.disabled) { input.focus(); input.setSelectionRange(locationFocus.start, locationFocus.end, locationFocus.direction); }
+      }
     }
     function paintTools() { paintActiveTools(); paintCatalog(); }
     function paintCatalog() {
@@ -518,11 +524,12 @@
     // Results live here, keyed by the page guard plus the entry's current type and url, so every
     // render reads the same answer. A reply is stored only if the guard and epoch still hold and
     // its request is still the pending one for its key.
-    const store = { guard: '', epoch: 0, results: new Map(), pending: new Map(), due: new Set(), timer: null };
+    const store = { guard: '', epoch: 0, results: new Map(), pending: new Map(), due: new Set(), timer: null, location: null };
     const lines = new Set();
     const guardId = () => JSON.stringify([state.machine, state.path, state.gen]);
     function resetStore() {
       store.epoch++;
+      store.location = null;
       store.results.clear(); store.pending.clear(); store.due.clear();
       clearTimeout(store.timer); store.timer = null;
       store.guard = guardId();
@@ -650,6 +657,68 @@
       return { el, paint: ln.paint };
     }
 
+    function locationLine() {
+      checkGuard();
+      const loc = store.location ||= { answer: null, open: false, text: '', error: '', pending: null, readError: false, started: false, host: null };
+      const host = h('div', { class: 'pt-location' });
+      loc.host = host;
+      const captured = tag();
+      const current = () => !destroyed && fresh(captured) && store.location === loc;
+      const paint = (focusChange = false) => {
+        if (!current()) return;
+        const data = loc.answer;
+        if (loc.readError && !data) {
+          host.replaceChildren(h('p', { class: 'pt-warn', role: 'alert', text: 'Could not check where Godot is on this PC.' }), button('Try again', () => request('read'), { disabled: !!loc.pending }));
+          return;
+        }
+        if (!data?.supported) { host.replaceChildren(); return; }
+        const found = data.found;
+        const saved = found && data.saved && found.path.toLowerCase() === data.saved.path.toLowerCase();
+        const text = found ? `Godot on this PC: ${found.version}, ${found.path} (${saved ? 'saved' : 'found automatically'})` : (data.message || 'Godot was not found on this PC.');
+        const line = h('p', { role: 'status', text });
+        if (!loc.open) {
+          const change = button('Change', () => { loc.open = true; loc.text = data.saved?.path || data.found?.path || ''; loc.error = ''; paint(); host.querySelector('input').focus(); }, { 'aria-label': 'Change Godot location' });
+          host.replaceChildren(line, change);
+          if (focusChange) change.focus();
+          return;
+        }
+        const input = h('input', { class: 'pt-location-input', type: 'text', value: loc.text, disabled: !!loc.pending, oninput: e => { loc.text = e.target.value; }, onkeydown: e => {
+          if (e.key === 'Enter') { e.preventDefault(); request('save', loc.text); }
+          if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+        } });
+        const cancel = () => { if (loc.pending) return; loc.open = false; loc.error = ''; paint(true); };
+        host.replaceChildren(line, h('label', {}, 'Godot location on this PC', input), h('div', { class: 'actions' },
+          button('Save', () => request('save', loc.text), { disabled: !!loc.pending }),
+          button('Use automatic', () => request('clear'), { disabled: !!loc.pending }),
+          button('Cancel', cancel, { disabled: !!loc.pending })),
+          loc.error && h('p', { class: 'inline-err', role: 'alert', text: loc.error }));
+      };
+      async function request(action, location) {
+        if (loc.pending) return;
+        const req = {};
+        loc.pending = req;
+        loc.started = true;
+        loc.readError = false;
+        loc.error = '';
+        paint();
+        const result = await post('/project-tools/godot-location', { machine: captured.machine, path: captured.path, action, ...(location !== undefined ? { location } : {}) });
+        if (!current() || loc.pending !== req) return;
+        loc.pending = null;
+        if (result.status === 200 && isPlain(result.body)) {
+          loc.answer = result.body;
+          if (action !== 'read') loc.open = false;
+        } else if (action === 'read') loc.readError = true;
+        else loc.error = result.body?.error || 'Could not update the Godot location.';
+        // The card may have been replaced while the request was in flight.
+        if (loc.host !== host) paintActiveTools(); else paint();
+        // Disabling the controls dropped focus to the page; put it back unless the user has moved on.
+        if (action !== 'read' && document.activeElement === document.body) loc.host.querySelector(loc.open ? 'input' : 'button')?.focus();
+      }
+      paint();
+      if (!loc.started) request('read');
+      return host;
+    }
+
     function toolCard(name) {
       const r = state.read;
       const raw = state.tools[name];
@@ -683,6 +752,7 @@
       card.append(h('div', { class: 'pt-tool-head' }, h('h3', { text: builtin ? builtin.name : showText(name) }), builtin && name !== builtin.default_server_name && h('span', { class: 'pt-chip mono', text: name }), h('span', { class: 'pt-chip source', text: builtin ? 'Wheelchair' : 'This project' }), h('span', { class: 'pt-chip', text: chip }), prepStatus === 'Ready' && h('span', { class: 'pt-chip pt-folder-good', role: 'status', text: prepStatus }), actions), confirmHost);
       if (prepStatus && prepStatus !== 'Ready') card.append(h('p', { role: 'status', text: prepStatus }));
       if (builtin?.setup) card.append(setupLine(builtin));
+      if (builtin?.machine_location) card.append(locationLine());
       if (editable) {
         for (const [k, x] of p.extras) card.append(h('p', { class: 'hint' }, h('span', { class: 'mono', text: k + ': ' + JSON.stringify(x) }), ' (edit in the file)'));
         card.append(h('p', { class: 'pt-runs mono', text: p.kind === 'command' ? [showText(p.command), ...p.args.map((x) => showText(x))].join(' ') : showText(p.url) }));

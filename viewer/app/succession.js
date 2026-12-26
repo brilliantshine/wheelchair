@@ -787,7 +787,17 @@ async function abort(hub, thread, op) {
   });
 }
 
-async function withRestartAdmission(hub, threadId, operation, canCancel = () => true, beforeCancel = async () => {}) {
+// Only the Restart lead press passes a guard. It may have waited for admission while the
+// reason for the restart went away, so it is asked again before anything stops or starts.
+function checkGuard(guard, thread) {
+  if (guard && !guard(thread)) throw Object.assign(appError(409, 'The lead no longer needs this restart'), { restartNotNeeded: true });
+}
+
+async function checkGuardNow(hub, id, guard) {
+  if (guard) checkGuard(guard, await require('./archive-confirmed.js').freshThread(hub, id));
+}
+
+async function withRestartAdmission(hub, threadId, operation, canCancel = () => true, beforeCancel = async () => {}, guard) {
   if (!restarting.has(hub)) restarting.set(hub, new Set());
   const active = restarting.get(hub);
   let cancellation;
@@ -795,6 +805,7 @@ async function withRestartAdmission(hub, threadId, operation, canCancel = () => 
     const result = await hub.withCoordinatedThread(threadId, async () => {
       const thread = await hub.thread(threadId);
       if (!pending(thread) || !canCancel(thread)) return operation();
+      checkGuard(guard, thread);
       await beforeCancel(thread);
       const op = thread._succession;
       if (active.has(threadId) || op.cancel_for === 'archive' || (op.decision && op.decision !== 'aborted')) {
@@ -1023,14 +1034,20 @@ function finishGatedRequest(op, state, error) {
   if (error) Object.assign(op.request, { error, recovery: true });
 }
 
+function gatedRecoveryPending(thread, lead) {
+  const op = thread._gated_restart;
+  return lead?.init_gate?.state === 'recovering' && lead.name === thread.active_lead
+    && op?.name === lead.name && op.phase === 'initializing' && !op.cancel_for;
+}
+
 function syncRecoveryNotice(thread) {
   const lead = thread.sessions?.find(session => session.name === thread.active_lead);
   const gate = lead?.init_gate;
   if (!gate || !thread.cards) return;
-  const { addCard, resolveCard } = require('./cards.js');
+  const { resolveCard } = require('./cards.js');
   const closed = thread.archived || thread.handed_off;
   const op = thread._gated_restart;
-  if (gate.state === 'recovering' && op?.name === lead.name && op.phase === 'initializing' && !op.cancel_for) {
+  if (gatedRecoveryPending(thread, lead)) {
     op.phase = 'recovery';
     finishGatedRequest(op, 'failed', gate.failure);
   }
@@ -1043,16 +1060,6 @@ function syncRecoveryNotice(thread) {
       card.init_submit_id = gate.submit_id;
     }
   }
-  if (closed || gate.state !== 'recovering' || gate.notice_id) return;
-  const body = gate.failure_detail
-    ? `${gate.failure_detail}. Queued work is held until the lead finishes starting.`
-    : 'Queued work is held until the lead finishes starting.';
-  const card = addCard(thread, {
-    kind: 'needs', reason: 'initialization_recovery', title: 'The new lead could not finish starting',
-    body,
-    init_submit_id: gate.submit_id,
-  }, { system: true, session: lead.name });
-  gate.notice_id = card.id;
 }
 
 async function pressRecovery(hub, thread, card, { by } = {}) {
@@ -1066,7 +1073,7 @@ async function pressRecovery(hub, thread, card, { by } = {}) {
   return { ok: true };
 }
 
-async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false, quotaPool: requestedPool, recoveryCardId } = {}) {
+async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false, quotaPool: requestedPool, recoveryCardId, guard } = {}) {
   if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) throw appError(409, 'terminal input is being reconciled');
   if (gatedPending(thread)) throw appError(409, 'A gated lead restart is already in progress');
   if (thread.archived || thread._archive_input_hold || thread._gated_restart?.cancel_for === 'archive') {
@@ -1109,6 +1116,7 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
   };
   const saved = await require('./archive-confirmed.js').withAdmission(hub, thread.id, async () => {
     const fresh = await require('./archive-confirmed.js').freshThread(hub, thread.id);
+    checkGuard(guard, fresh);
     if (require('./typing-transfers.js').active(hub, thread.id, lead.name) || fresh.archived
         || fresh._archive_input_hold || require('./handoff.js').frozen(hub, fresh)) return false;
     const recoveryCard = recoveryCardId ? (thread.cards || []).find((c) => c.id === recoveryCardId) : null;
@@ -1762,6 +1770,7 @@ module.exports = {
   pending, blocksDelivery, ownedLimit, recordOwnedLimit, assessApproval, tryReserve, needsReconcile, gateClosed,
   recoverInitialization, applyInitializationEvent, confirmPromotedExit, recordPromotedExit, childrenContext,
   candidateEvent, reconcile, afterCandidateReady, promote, withRestartAdmission, cancelForArchive, refreshOwnedLimit,
-  gatedPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
+  gatedPending, gatedRecoveryPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
+  checkGuard, checkGuardNow,
   gatedEvent, needsGatedReconcile, reconcileGated, finishArchiveCancellation,
 };

@@ -261,9 +261,10 @@ test('candidate cannot receive cards or child failure while predecessor is activ
   await hub.acceptCard({ thread_id: thread.id, session: 'worker', kind: 'message', to: 'lead-2', text: 'question' });
   await result(hub, thread);
   await hub.event({ thread_id: thread.id, session: 'worker', type: 'turn-failed', error: 'boom', delivery_id: 'fail-1' });
+  await hub.event({ thread_id: thread.id, session: 'worker', type: 'turn-failed', error: 'boom', delivery_id: 'fail-2' });
   const saved = await hub.thread(thread.id);
   assert.equal(find(saved, 'lead-1').queue.length, 3);
-  assert.match(find(saved, 'lead-1').queue[2].text, /turn failed: boom/);
+  assert.match(find(saved, 'lead-1').queue[2].text, /worker is stuck: its turn failed/);
   assert.equal(find(saved, 'lead-2').queue.length, 0);
 });
 
@@ -307,35 +308,32 @@ test('active lead alone can reopen an inherited finished designer', async () => 
   for (let i = 0; i < 3; i++) { saved = await hub.thread(thread.id); find(saved, 'designer').turn_ended = true; await deliver(hub, saved, find(saved, 'designer')); saved = await hub.thread(thread.id); assert.equal(find(saved, 'designer').finished, i !== 2); }
 });
 
-test('quiet child alerts active lead or raises dead card when none is live', async () => {
+test('quiet child alerts active lead or is reported when none is live', async () => {
   for (const live of [true, false]) {
     const { hub, thread } = await fixture(); find(thread, 'lead-1').live = false; delete find(thread, 'lead-2').succession_candidate; find(thread, 'lead-2').live = live; thread.active_lead = 'lead-2';
     Object.assign(find(thread, 'worker'), { quiet_stage: 1, quiet_check_at: new Date(0).toISOString(), owes_reply: true, turn_ended: true }); await hub.save(thread);
     await require('../app/quiet.js').checkQuiet(hub); const saved = await hub.thread(thread.id);
     assert.equal(find(saved, 'lead-2').queue.length, live ? 1 : 0);
-    assert.equal(saved.cards.some(c => c.reason === 'quiet_agent'), !live);
+    assert.equal(find(saved, 'worker')._stall?.reason, live ? undefined : 'quiet'); assert.equal(saved.cards.length, 0);
     if (live) assert.match(find(saved, 'lead-2').queue[0].text, /ended two turns/);
   }
 });
 
-test('active successor clears an inherited child quiet card while candidate cannot', async () => {
+test('active successor resets an inherited silent child while candidate cannot', async () => {
   const { hub, thread } = await fixture();
   find(thread, 'lead-1').live = false;
   delete find(thread, 'lead-2').succession_candidate;
   thread.active_lead = 'lead-2';
   thread.sessions.push({ name: 'lead-3', role: 'lead', live: true, succession_candidate: 'next', queue: [] });
-  thread.cards.push({ id: 'quiet-1', kind: 'needs', answered: false });
-  Object.assign(find(thread, 'worker'), { quiet_card: 'quiet-1', quiet_stage: 3 });
+  Object.assign(find(thread, 'worker'), { quiet_stage: 3, _stall: { id: 'quiet-1', reason: 'quiet', since: new Date().toISOString(), step: 1 } });
   await hub.save(thread);
   await hub.acceptCard({ thread_id: thread.id, session: 'lead-3', kind: 'message', to: 'worker', text: 'candidate' });
   let saved = await hub.thread(thread.id);
-  assert.equal(find(saved, 'worker').quiet_card, 'quiet-1');
-  assert.equal(saved.cards.find(c => c.id === 'quiet-1').answered, false);
+  assert.equal(find(saved, 'worker').quiet_stage, 3); assert.equal(find(saved, 'worker')._stall.id, 'quiet-1');
   await hub.acceptCard({ thread_id: thread.id, session: 'lead-2', kind: 'message', to: 'worker', text: 'follow up' });
   saved = await hub.thread(thread.id);
-  assert.equal(find(saved, 'worker').quiet_card, undefined);
+  assert.equal(find(saved, 'worker')._stall, undefined);
   assert.equal(find(saved, 'worker').quiet_stage, 0);
-  assert.equal(saved.cards.find(c => c.id === 'quiet-1').answered, true);
 });
 
 test('command and sudo outcomes retain queue order through promotion', async () => {

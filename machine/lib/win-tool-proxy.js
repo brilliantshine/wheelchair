@@ -22,11 +22,22 @@ function waitReady(readyFile, { timeoutMs, signal } = {}) {
     poll();
   });
 }
-module.exports = { waitReady };
+const DEFAULT_STOP_TIMES = [2000, 3000, 1000];
+function stopTool(child, stopTimes = DEFAULT_STOP_TIMES) {
+  return new Promise(resolve => {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
+    let done = false, timer;
+    const end = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
+    child.once('exit', end);
+    child.stdin.end();
+    timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} timer = setTimeout(end, stopTimes[2]); }, stopTimes[1]); }, stopTimes[0]);
+  });
+}
+module.exports = { waitReady, stopTool };
 
 if (require.main === module) {
 const argv = process.argv.slice(2);
-const options = { '--hold-ms': '50000', '--poll-ms': '2000', '--init-ms': '60000', '--stop-ms': '2000,3000,1000', '--probe-ms': '2000' };
+const options = { '--hold-ms': '50000', '--poll-ms': '2000', '--init-ms': '60000', '--stop-ms': DEFAULT_STOP_TIMES.join(','), '--probe-ms': '2000' };
 let i = 0;
 while (i < argv.length && argv[i] !== '--') {
   const key = argv[i++];
@@ -69,17 +80,7 @@ function makeItem(line, msg) {
   return item;
 }
 function cancel(id) { let found = false; for (const item of [...held, ...queue]) if (item.msg && item.msg.id === id && Object.hasOwn(item.msg, 'id')) { removeItem(item); found = true; } return found; }
-function stopTool() {
-  return new Promise(resolve => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
-    let done = false, timer;
-    const end = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
-    child.once('exit', end);
-    child.stdin.end();
-    timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} timer = setTimeout(end, stopTimes[2]); }, stopTimes[1]); }, stopTimes[0]);
-  });
-}
-async function shutdown() { if (stopping || finishing) return; stopping = true; await stopTool(); finish(0); }
+async function shutdown() { if (stopping || finishing) return; stopping = true; await stopTool(child, stopTimes); finish(0); }
 for (const sig of ['SIGHUP', 'SIGTERM', 'SIGINT']) process.on(sig, shutdown);
 process.stdin.on('error', shutdown);
 process.stdin.on('end', shutdown);
@@ -88,7 +89,7 @@ function failure(reason) {
   stopping = true; clearTimeout(initTimer); console.error(reason);
   for (const item of [...held, ...queue]) { clearTimeout(item.timer); if (item.msg) replyError(item.msg, reason); }
   held = []; queue = [];
-  stopTool().then(() => finish(1));
+  stopTool(child, stopTimes).then(() => finish(1));
 }
 function probeNext(cursor) {
   const id = 'wc-go-between-list-' + crypto.randomUUID();

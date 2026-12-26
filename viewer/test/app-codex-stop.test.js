@@ -126,14 +126,21 @@ test('structured downgrade without ordinary evidence compares model and effort o
   assert.equal(lead.limited_until, undefined);
   assert.equal(lead.recovery, undefined);
   assert.equal(lead.switching, undefined);
-  assert.equal(saved.cards.filter(card => card.reason === 'lead_turn_failure').length, 1);
+  assert.equal(saved.cards.some(card => card.kind === 'needs'), false);
+  assert.deepEqual(lead.queue.map(entry => entry.text), ['[wc:from app] Your turn failed before it finished. Carry on from where you stopped.']);
+  assert.equal(lead._stall, undefined);
+  const carryOnAt = lead._carry_on_at;
+  assert.ok(carryOnAt);
   assert.deepEqual(await require('../app/usage.js').readings(hub), {});
   assert.equal(Object.hasOwn(sessions.publicSession(lead), 'structured_model_reassessment'), false);
   await sessions.event(hub, { ...event, delivery_id: 'other-stop', thread_id: thread.id, model_evidence: { ...event.model_evidence, effort: 'low' } }, '2026-01-02T00:00:00.000Z', { deliver: false });
   saved = await hub.thread(thread.id); lead = saved.sessions[0];
   assert.equal(lead.structured_model_reassessment.effort, 'medium');
   assert.equal(lead.structured_model_reassessment.at, observed);
-  assert.equal(saved.cards.filter(card => card.reason === 'lead_turn_failure').length, 1);
+  assert.equal(saved.cards.some(card => card.kind === 'needs'), false);
+  assert.equal(lead._carry_on_at, carryOnAt);
+  assert.equal(lead.queue.length, 1);
+  assert.equal(lead._stall, undefined);
 });
 
 

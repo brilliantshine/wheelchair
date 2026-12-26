@@ -1070,6 +1070,7 @@ async function recoverUnexpected(hub, threadId) {
       const failed = await hub.thread(threadId);
       projectLead.consolidateQueues(failed);
       failed.lead_start_error = { message: error.message, at: new Date().toISOString() };
+      await require('./quiet.js').leadStartFailed(hub, failed, error);
       await hub.save(failed);
       return { started: false, reason: 'start-failed', error: error.message };
     }

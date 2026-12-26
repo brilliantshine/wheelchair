@@ -896,3 +896,154 @@ test('launcher passes an 8 MiB base64 reply with absent keys within five seconds
   const r = await detectionLaunch(t, { keys: ['e3' + 'x'.repeat(38), 'n6' + 'y'.repeat(38)], lines, timeout: 5000 });
   assert(r.elapsed < 5000, `elapsed ${r.elapsed}`); assert.equal(r.stdout, lines); assert.equal(r.stdin, 'client seed\n'); assert.equal(r.stderr, '');
 });
+
+test('folder Godot tool reaches every MCP connector and its prompt', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.worktree, 'project.godot'), '');
+  const dir = await putTool(f.worktree, 'godot', 'Godot', 'server');
+  await fs.writeFile(path.join(dir, 'tool.json'), JSON.stringify({ name: 'godot', description: 'Godot', kind: 'server', start: [process.execPath, 'godot-ai', 'attach'] }));
+  for (const cli of ['claude', 'codex', 'agy']) {
+    const session = await f.start({ cli });
+    assert.deepEqual(session.editor_tools, ['godot']);
+    const prompt = await fs.readFile(f.promptPath(session.name), 'utf8');
+    assert.match(prompt, /session_manage/); assert.match(prompt, /trailing slash/);
+  }
+});
+
+function simulatedWsl(f) {
+  f.machine.win.detected.wsl = true;
+  f.machine.win.detected.mount = '/mnt';
+  f.machine.win.beforeLaunch = async () => {};
+  f.machine.win.sessionEnv = async () => ({ WHEELCHAIR_WINDOWS_PROJECT: 'C:\\copy' });
+  f.machine.win.bridgeHealth = () => ({ ok: true });
+}
+
+for (const cli of ['claude', 'codex', 'agy']) test(`${cli} real launch guards Godot while preserving Unity behavior`, async t => {
+  const f = await fixture(t); simulatedWsl(f);
+  const exe = '/mnt/c/tools/tool.exe';
+  const unity = { command: exe, args: ['mcp-for-unity'] };
+  const godot = { command: exe, args: ['godot-ai', 'attach'], env: { SAMPLE: 'value' }, extra: 'kept' };
+  const ordinary = { ...godot, args: ['serve'] };
+  const writeServers = servers => fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
+  let captured;
+  const commandFor = f.machine.commandFor.bind(f.machine);
+  f.machine.commandFor = (...args) => { const built = commandFor(...args); captured = { built, context: args[6] }; return built; };
+  await writeServers({ unity, ordinary });
+  const baseline = await f.start({ cli });
+  const baselinePrompt = await fs.readFile(f.promptPath(baseline.name), 'utf8');
+  const baselineContext = captured.context;
+  const baselineBuilt = captured.built;
+  await writeServers({ unity, ordinary, godot });
+  const session = await f.start({ cli });
+  const { context, built } = captured;
+  assert.deepEqual(context.replaceEntries.godot, { ...godot, command: process.execPath, args: [path.join(__dirname, '../lib/godot-guard.js'), '--', exe, ...godot.args] });
+  assert.deepEqual(context.replaceEntries.unity, baselineContext.replaceEntries.unity);
+  assert.deepEqual(built.loaded.find(e => e.name === 'unity'), baselineBuilt.loaded.find(e => e.name === 'unity'));
+  assert.deepEqual(built.loaded.find(e => e.name === 'godot'), { name: 'godot', windows: true, wrapped: false });
+  assert.deepEqual(session.editor_tools, ['unity', 'godot']);
+  const prompt = await fs.readFile(f.promptPath(session.name), 'utf8');
+  assert.equal(prompt.slice(prompt.indexOf('Unity:')), baselinePrompt.slice(baselinePrompt.indexOf('Unity:')));
+  assert.match(prompt, /Godot: your project copy on Windows/);
+  if (cli === 'codex') {
+    assert.deepEqual(built.argv.filter(arg => arg.startsWith('mcp_servers.project_unity.')), baselineBuilt.argv.filter(arg => arg.startsWith('mcp_servers.project_unity.')));
+    const fields = name => built.argv.filter(arg => arg.startsWith(`mcp_servers.project_${name}.`)).map(arg => arg.slice(`mcp_servers.project_${name}.`.length).split('=')[0]).filter(key => key !== 'startup_timeout_sec').sort();
+    assert.deepEqual(fields('godot'), fields('ordinary'));
+    assert.ok(built.argv.includes('mcp_servers.project_godot.startup_timeout_sec=60'));
+    assert.ok(built.argv.includes('mcp_servers.project_godot.env={"SAMPLE"="value"}'));
+    assert.ok(built.argv.includes(`mcp_servers.project_godot.args=${JSON.stringify(context.replaceEntries.godot.args)}`));
+  } else {
+    const entries = cli === 'claude' ? built.mcpConfig.data.mcpServers : JSON.parse(built.toolFiles.files[1].text).mcpServers;
+    assert.deepEqual(Object.keys(entries.godot).sort(), Object.keys(entries.ordinary).sort());
+    assert.equal(entries.godot.command, process.execPath);
+    assert.deepEqual(entries.godot.args, context.replaceEntries.godot.args);
+    assert.deepEqual(entries.godot.env, godot.env);
+    if (cli === 'agy') assert.deepEqual(entries.unity, JSON.parse(baselineBuilt.toolFiles.files[1].text).mcpServers.unity);
+    if (cli === 'claude') assert.equal(entries.godot.extra, godot.extra);
+  }
+});
+
+test('non-WSL launch survives multiple projects and guards the server', async t => {
+  const f = await fixture(t);
+  await fs.mkdir(path.join(f.worktree, 'a')); await fs.mkdir(path.join(f.worktree, 'b'));
+  await fs.writeFile(path.join(f.worktree, 'a/project.godot'), ''); await fs.writeFile(path.join(f.worktree, 'b/project.godot'), '');
+  git(f.worktree, 'init');
+  await fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: { godot: { command: process.execPath, args: ['godot-ai', 'attach'] } } }));
+  const session = await f.start({ cli: 'claude' });
+  const entries = await f.config(session);
+  assert.equal(entries.godot.args[0], path.join(__dirname, '../lib/godot-guard.js'));
+  const prompt = await fs.readFile(f.promptPath(session.name), 'utf8');
+  assert.ok(prompt.includes(`the folder in checkout \`${f.worktree}\` that holds \`project.godot\``));
+  assert.match(prompt, /Ask the user to close Godot when it must close\./);
+  await fs.rm(path.join(f.worktree, '.git'), { recursive: true, force: true });
+  const withoutGit = await f.start({ cli: 'claude' });
+  assert.match(await fs.readFile(f.promptPath(withoutGit.name), 'utf8'), /the folder in checkout .* that holds `project.godot`/);
+});
+
+test('WSL multi-repo withholds project and folder Godot servers', async t => {
+  const f = await fixture(t); simulatedWsl(f);
+  const dir = await putTool(f.worktree, 'foldergodot', 'Godot', 'server');
+  await fs.writeFile(path.join(dir, 'tool.json'), JSON.stringify({ name: 'foldergodot', description: 'Godot', kind: 'server', start: [process.execPath, 'godot-ai', 'attach'] }));
+  await fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: { godot: { command: '/mnt/c/tools/tool.exe', args: ['godot-ai', 'attach'] } } }));
+  const session = await f.start({ cli: 'claude' });
+  session.repos = [{ alias: 'project' }];
+  const prompt = f.promptPath(session.name);
+  await f.machine.prepareLaunch(session, session, connectors.machine('claude'), f.worktree, prompt, 'role prompt', false);
+  assert.deepEqual(session.editor_tools, []);
+  assert.ok(session.project_tools.folder.some(row => row.names.includes('godot') && row.text.includes('Windows tools are not supported on multi-repo threads yet')));
+  assert.ok(session.project_tools.folder.some(row => row.names.includes('foldergodot') && row.text.includes('Windows tools are not supported on multi-repo threads yet')));
+});
+
+test('WSL folder launch starts the Godot guard ahead of the server', async t => {
+  const f = await fixture(t); simulatedWsl(f);
+  const dir = await putTool(f.worktree, 'godot', 'Godot', 'server');
+  const seen = path.join(f.root, 'server-seen');
+  await fs.writeFile(path.join(dir, 'server.js'), `require('node:readline').createInterface({input:process.stdin}).on('line',line=>{require('node:fs').writeFileSync(${JSON.stringify(seen)},line); console.log(JSON.stringify({jsonrpc:'2.0',id:1,result:{}}));});`);
+  await fs.writeFile(path.join(dir, 'tool.json'), JSON.stringify({ name: 'godot', description: 'Godot', kind: 'server', start: [process.execPath, 'server.js', 'godot-ai', 'attach'], keys: ['TOKEN'] }));
+  git(f.worktree, 'init');
+  const { projectIdentity, writeKeyStore } = require('../lib/project-keys');
+  await writeKeyStore(f.stateDir, await projectIdentity(f.worktree), { set: { TOKEN: 'secretvalue' } });
+  const session = await f.start({ cli: 'claude' });
+  const prompt = await fs.readFile(f.promptPath(session.name), 'utf8');
+  assert.match(prompt, /Godot: your project copy on Windows/);
+  assert.match(prompt, /session_manage.*project_windows/);
+  const entry = (await f.config(session)).godot;
+  assert.ok(!entry.args.includes('--win-ready-file'));
+  const child = spawn(entry.command, entry.args, { cwd: f.worktree, stdio: ['pipe', 'pipe', 'pipe'] });
+  const lines = createInterface({ input: child.stdout });
+  try {
+    const response = once(lines, 'line', { signal: AbortSignal.timeout(5000) });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'session_activate', arguments: {} } }) + '\n');
+    const [line] = await response;
+    assert.equal(JSON.parse(line).result.isError, true);
+    await assert.rejects(fs.access(seen), { code: 'ENOENT' });
+  } finally { child.stdin.end(); lines.close(); }
+});
+
+test('Codex has no Godot limit for an ordinary folder server', async t => {
+  const f = await fixture(t);
+  await putTool(f.worktree, 'ordinary', 'Ordinary', 'server');
+  const session = await f.start({ cli: 'codex' });
+  assert.ok(session.command.some(arg => arg.includes('project_ordinary.command=')));
+  assert.ok(!session.command.some(arg => arg.includes('project_ordinary.startup_timeout_sec=')));
+});
+
+test('non-Godot HTTP arguments leave launch command environment and prompt unchanged', async t => {
+  const f = await fixture(t);
+  const servers = { number: { type: 'http', url: 'https://example.test/mcp', args: 5 }, text: { type: 'http', url: 'https://example.test/mcp', args: 'godot-ai attach' }, list: { type: 'http', url: 'https://example.test/mcp', args: ['godot-ai', 'attach'] } };
+  const baseline = Object.fromEntries(Object.entries(servers).map(([name, { args, ...entry }]) => [name, entry]));
+  const save = value => fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: value }));
+  await save(baseline);
+  let context, built, mcp;
+  const commandFor = f.machine.commandFor.bind(f.machine);
+  f.machine.commandFor = (...args) => { mcp = args[5]; context = args[6]; built = commandFor(...args); return built; };
+  const session = await f.start({ cli: 'claude' });
+  const first = { argv: built.argv, env: built.env, prompt: await fs.readFile(f.promptPath(session.name), 'utf8') };
+  await save(servers);
+  await f.machine.prepareLaunch(session, session, connectors.machine('claude'), f.worktree, f.promptPath(session.name), 'role prompt', false);
+  assert.deepEqual(mcp.servers.number, servers.number);
+  assert.deepEqual(mcp.servers.text, servers.text);
+  assert.deepEqual(mcp.servers.list, servers.list);
+  assert.deepEqual(context.replaceEntries || {}, {});
+  assert.deepEqual(session.editor_tools, []);
+  assert.deepEqual({ argv: built.argv, env: built.env, prompt: await fs.readFile(f.promptPath(session.name), 'utf8') }, first);
+});

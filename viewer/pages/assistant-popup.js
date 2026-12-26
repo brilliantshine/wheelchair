@@ -1135,7 +1135,11 @@
       if ((card.items || []).length) { const list = el('ul'); for (const item of card.items) list.append(el('li', '', item)); box.append(list); }
       if (card.resolved_by) box.append(el('p', '', card.resolved_note || (card.resolved_by === 'user' ? 'Dismissed' : 'Resolved')));
       if (card.system && !card.answered) {
-        if (card.session && data.thread.sessions?.some(s => s.name === card.session && s.transport !== 'native')) { const a = el('a', '', 'Open terminal'); a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session); box.append(a); }
+        if (card.reason === 'lead_restart') {
+          const restart = el('button', 'primary', 'Restart lead'); restart.type = 'button';
+          restart.disabled = Boolean(card.restarting || pressing[card.id] || data.thread.archived || data.thread.handed_off || data.thread.handoff_op);
+          restart.addEventListener('click', () => press(c, card, 'stop-and-restart')); box.append(restart);
+        } else if (card.session && data.thread.sessions?.some(s => s.name === card.session && s.transport !== 'native')) { const a = el('a', '', 'Open terminal'); a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session); box.append(a); }
         if (!card.blocking || card.auto_merge) { const dismiss = el('button', '', 'Dismiss'); dismiss.type = 'button'; dismiss.addEventListener('click', async () => {
           const targetThread = c.thread;
           dismiss.disabled = true; try { await post(T + '/cards/' + encodeURIComponent(card.id) + '/dismiss', {}); delete cardErrors[card.id]; }
@@ -1194,6 +1198,7 @@
     pressing[card.id] = true;
     const once = card.kind === 'question';
     if (once && c === cur) { card.answered = true; sig = ''; render(); }
+    else if (card.reason === 'lead_restart' && c === cur) { sig = ''; render(); }
     try { await post(threadApi(c) + '/cards/' + encodeURIComponent(card.id) + '/press', value === undefined ? { action } : { action, value }); delete cardErrors[card.id]; }
     catch (e) { if (once && !/already answered/.test(e.message)) card.answered = false; cardErrors[card.id] = e.message; }
     finally { delete pressing[card.id]; }
@@ -1260,8 +1265,11 @@
       const r = el('button', 'primary', 'Restart'); r.type = 'button';
       r.addEventListener('click', async () => {
         r.disabled = true; showError(c, '');
+        const card = c.data.cards.find(item => item.reason === 'lead_restart' && !item.answered && !item.retracted_at && !item.replaced);
+        if (card) { await press(c, card, 'stop-and-restart'); return; }
         try { await post(threadApi(c) + '/restart'); await poll(c); } catch (e) { showError(c, 'Restart failed: ' + e.message); r.disabled = false; }
       });
+      r.disabled = c.data.cards.some(item => item.reason === 'lead_restart' && !item.answered && !item.retracted_at && !item.replaced && (item.restarting || pressing[item.id]));
       stopped.append(r);
     }
     const outcome = c.restartState?.restart;

@@ -131,7 +131,11 @@ class NativeOwners {
     if (owner.stopped) return { running: false };
     if (!(Date.now() - owner.seen < 3000)) return {};
     const activity = owner.job || owner.tool;
-    return { running: true, ...(activity ? { native_activity: activity } : {}) };
+    return {
+      running: true,
+      ...(activity ? { native_activity: activity } : {}),
+      ...(Number.isSafeInteger(owner.providerAt) ? { activity_at: owner.providerAt, progress_at: owner.providerAt } : {}),
+    };
   }
 
   // A disconnected runner can leave a large immutable journal. Reuse it
@@ -162,11 +166,17 @@ class NativeOwners {
     return value;
   }
 
+  contacted(handle, reply) {
+    handle.seen = Date.now();
+    if (Object.hasOwn(reply, 'job')) handle.job = reply.job;
+    handle.providerAt = reply.providerAt;
+  }
+
   async inspect(launch) {
     const handle = this.owner(launch);
     try {
       const status = await runner.call(handle, { op: 'inspect' }, 500);
-      handle.seen = Date.now();
+      this.contacted(handle, status);
       return status;
     }
     catch {
@@ -241,8 +251,7 @@ class NativeOwners {
       const batch = await runner.call(handle, { op: 'replay', after: seq });
       events = batch.events;
       handle.reviewPending = batch.reviewPending;
-      handle.job = batch.job;
-      handle.seen = Date.now();
+      this.contacted(handle, batch);
     }
     catch {
       const saved = this.saved(handle);

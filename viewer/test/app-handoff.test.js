@@ -5,6 +5,10 @@ const { historyText, buildHandoffFile, validateHandoffFile, handoffFileName } = 
 const at = '2026-11-17T12:00:00.000Z';
 const id = 'abcdef123456';
 function sample() { return buildHandoffFile({ id, title: 'A'.repeat(120), slug: 'a-plan', sent: [], cards: [] }, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' }); }
+test('handoff excludes saved stall state and placement requests', () => {
+  const file = buildHandoffFile({ id, title: 'Title', slug: 'plan', sent: [], cards: [], _stall_log: [{ outcome: 'private' }], sessions: [{ _stall: { detail: 'private' }, _placement: { provider: 'private-placement' } }] }, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
+  assert.doesNotMatch(JSON.stringify(file), /_stall|_placement|private/);
+});
 function valid(value) { return validateHandoffFile(JSON.stringify(value)).ok; }
 test('handoff validator checks schema, limits and unknown fields', () => {
   const file = sample();
@@ -327,11 +331,11 @@ test('validator rejects each malformed scalar and history limit', () => {
 test('export uses session stop lifecycle and preserves recovery on rename failure', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path');
   const { hub } = await exportFixture(); const thread = await hub.thread(id);
-  thread.sessions[0].turn_started_at = '2026-11-17T12:00:00.000Z'; thread.sessions[0].quiet_check_at = at; thread.sessions[0].quiet_card = 'quiet';
-  thread.cards.push({ id: 'quiet', kind: 'needs', title: 'Notice', body: 'Waiting', at, answered: false }); await hub.save(thread);
+  thread.sessions[0].turn_started_at = '2026-11-17T12:00:00.000Z'; thread.sessions[0].quiet_check_at = at;
+  await hub.save(thread);
   hub.renameHandoff = async () => { throw new Error('injected rename failure'); };
   const result = await hub.exportThread(id); const stored = await hub.thread(id);
-  assert.equal(stored.sessions[0].live, false); assert.equal(stored.sessions[0].quiet_check_at, undefined); assert.equal(stored.cards[0].answered, true);
+  assert.equal(stored.sessions[0].live, false); assert.equal(stored.sessions[0].quiet_check_at, undefined);
   assert.ok(stored.sessions[0].turns[0].ended_at); assert.ok(await fs.stat(path.join(hub.stateDir, 'handoffs', `${id}.json.new`)));
   assert.ok((await hub.handoffFile(id)).bytes.equals(result.bytes));
 });

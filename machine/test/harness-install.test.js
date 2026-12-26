@@ -50,6 +50,34 @@ test('detached install routes persist through service restart and validate', asy
 });
 test('full node version comparison', () => { assert.equal(newer('22.18.9', '22.19.0'), false); assert.equal(newer('22.19.0', '22.19.0'), true); assert.equal(newer('23.0.0', '22.19.0'), true); });
 
+test('Codex from its own installer is managed and updates itself, other installs keep the npm recipe', async () => {
+  const codex = require('../../connectors/codex/manifest');
+  for (const [folder, source, ran] of [
+    ['.codex/packages/standalone/releases/1.0.0/bin', 'self', 'codex update'],
+    ['.local/lib/node_modules/@openai/codex/bin', 'recipe', 'npm install'],
+    ['elsewhere', null, 'npm install'],
+  ]) {
+    const root = await makeTemp('harness-codex-source-'), bin = path.join(root, '.local/bin'), real = path.join(root, folder), calls = path.join(root, 'calls');
+    fs.mkdirSync(bin, { recursive: true }); fs.mkdirSync(real, { recursive: true });
+    fs.writeFileSync(path.join(real, 'codex'), `#!/bin/sh\n[ "$1" = update ] && echo "codex update" >> '${calls}'\necho codex-cli 1.0.0\n`, { mode: 0o755 });
+    fs.symlinkSync(path.join(real, 'codex'), path.join(bin, 'codex'));
+    fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho "npm $1" >> '${calls}'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh\n[ "$1" = -e ] && printf '%s' '22.19.0'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'bash'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const env = { ...process.env, HOME: root, PATH: `${bin}:/usr/bin:/bin` }; delete env.WHEELCHAIR_HARNESS_RECIPES;
+    const lib = JSON.stringify(path.resolve(__dirname, '../lib'));
+    const run = spawnSync(process.execPath, ['-e', `const m = ${JSON.stringify(codex.install)};
+      process.stdout.write(JSON.stringify(require(${lib} + '/harness-recipes').installSource(m, ${JSON.stringify(path.join(bin, 'codex'))})));
+      require(${lib} + '/harness-install').start('gpt');`], { env, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr); assert.equal(JSON.parse(run.stdout), source, folder);
+    const resultFile = path.join(root, '.wheelchair/installs/gpt.result');
+    for (let i = 0; i < 200 && !fs.existsSync(resultFile); i++) await delay(30);
+    assert.equal(JSON.parse(fs.readFileSync(resultFile, 'utf8')).state, 'succeeded', fs.readFileSync(path.join(root, '.wheelchair/installs/gpt.log'), 'utf8'));
+    assert.equal(fs.readFileSync(calls, 'utf8').trim(), ran, folder);
+  }
+});
+
 test('slow Kimi CLI lookup is stopped by the install limit', async () => {
   const root = await makeTemp('harness-kimi-slow-'), home = path.join(root, 'home'), bin = path.join(root, 'bin');
   fs.mkdirSync(home); fs.mkdirSync(bin);

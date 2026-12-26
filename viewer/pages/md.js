@@ -6,6 +6,8 @@
   // bullet and numbered lists, and pipe tables. Anything else stays as literal text.
 
   let textDocument = null;
+  // Set while renderReport runs: links to files on the machine have no page to open.
+  let filesAsText = false;
   const dom = () => textDocument || document;
 
   function el(tag, cls, text) {
@@ -41,6 +43,11 @@
     return '/wheelchair/app/doc?owner=' + encodeURIComponent(owner) + '&path=' + encodeURIComponent(href);
   }
 
+  // Not a web address, a page of the app, or a plan document the hub can open.
+  function isFileLink(href, owner) {
+    return !/^https?:/i.test(href) && !href.startsWith('/wheelchair/') && chatHref(href, owner) === href;
+  }
+
   const INLINE_SOURCE = [
     '`([^`\\n]+)`',                                   // 1 code
     '\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*',               // 2 bold
@@ -70,7 +77,14 @@
         parent.appendChild(i);
       } else {
         const href = safeHref(m[6]);
-        if (href === null) {
+        if (filesAsText && (href === null || isFileLink(href, owner))) {
+          // Also a destination that is never linked, such as README.md:5 or C:/repo/file.js.
+          if (m[5].replace(/`/g, '') !== m[6]) {
+            if (level < 4) inline(m[5], parent, level + 1, owner); else parent.appendChild(dom().createTextNode(m[5]));
+            parent.appendChild(dom().createTextNode(' '));
+          }
+          parent.appendChild(el('code', '', m[6]));
+        } else if (href === null) {
           parent.appendChild(dom().createTextNode(m[5]));
         } else {
           const a = el('a');
@@ -360,6 +374,12 @@
     return parent;
   }
 
+  // An agent's report: as chat, but a link to a file shows its label and path as text.
+  function renderReport(text, parent, owner) {
+    filesAsText = true;
+    try { return render(text, parent, owner); } finally { filesAsText = false; }
+  }
+
   // Reuse the rendering traversal with a minimal tree, so matching sees precisely the
   // same inline interpretation and code bodies without link destinations or controls.
   function text(raw) {
@@ -389,7 +409,7 @@
     return read(tree);
   }
 
-  const api = { render, text, inline: (text, parent, owner) => inline(text, parent, 0, owner), safeHref };
+  const api = { render, renderReport, text, inline: (text, parent, owner) => inline(text, parent, 0, owner), safeHref };
   if (typeof window !== 'undefined') window.WCMarkdown = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
