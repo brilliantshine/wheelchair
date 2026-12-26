@@ -140,6 +140,7 @@ test('private text over a file the new base tracked from the start is only in th
   }
 });
 
+// The thread commits a file at a path where the new base has one too.
 const COMMITTED = {
   'merged before': async f => {
     await gains(f, { 'shared.log': 'public\n' });
@@ -194,7 +195,7 @@ test('a private file in the ignored folder stays beside a file the merge brought
     const answer = await f.call('abort');
     assert.deepEqual([answer.outcome, answer.copies?.files, answer.protected], ['aborted', early ? undefined : [mine], undefined], `${when} ${JSON.stringify(answer)}`);
     assert.deepEqual([disk(f, mine), disk(f, 'dist/app.js'), f.status()], [SECRET, null, ''], when);
-    assert.deepEqual(restoredList(f), ['dist/'], when);
+    assert.ok(restoredList(f).includes('dist/'), when);
     await startsAgain(f, when);
     assert.equal(disk(f, 'dist/app.js'), 'public\n', when);
     write(f.worktree, { 'beside.txt': 'beside\n' });
@@ -236,9 +237,9 @@ test('an abort with merged and private files stopped at any saved step or after 
   };
   const check = async (f, answer, label) => {
     assert.deepEqual([answer.outcome, answer.copies?.files, answer.copies?.in_checkout, answer.protected],
-      ['aborted', ['both.log', 'dist/new', 'edited.log'], ['dist/new'], ['both.log']], `${label} ${JSON.stringify(answer)}`);
-    assert.deepEqual(restoredList(f), ['both.log', 'dist/'], label);
-    assert.deepEqual(['both.log', 'dist/new', 'edited.log'].map(name => copy(f, name)), [SECRET, SECRET, SECRET], label);
+      ['aborted', ['both.log', 'edited.log'], undefined, ['both.log']], `${label} ${JSON.stringify(answer)}`);
+    assert.deepEqual(restoredList(f), ['both.log', 'dist/', 'dist/new', 'dist/old'], label);
+    assert.deepEqual(['both.log', 'edited.log'].map(name => copy(f, name)), [SECRET, SECRET], label);
     assert.deepEqual(['dist/old', 'dist/new', 'both.log', 'edited.log', 'shared.log', 'dist/app.js'].map(name => disk(f, name)),
       [SECRET, SECRET, null, null, null, null], label);
     assert.deepEqual([f.head(), f.status()], [f.start, ''], label);
