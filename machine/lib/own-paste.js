@@ -121,18 +121,19 @@ function parseClientActivity(stdout) {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-function contradicts(visible, payload) {
-  if (typeof visible !== 'string' || visible.length === 0) return false;
-  const cleanedVisible = visible
+function cleanDraftText(value) {
+  return String(value ?? '')
     .replace(/\[pasted?[^\]]*\]/gi, '')
     .replace(/\[\+\d+\s*lines?\]/gi, '')
     // A chip cut off by truncation (`[Pasted text #1 +1…`) or by the box edge.
     .replace(/\[(?:pasted?|\+\d)[^\]…\n]*(?:…|$)/gim, '')
     .replace(/…/g, '')
     .replace(/\s+/g, '');
-  if (cleanedVisible.length === 0) return false;
-  const compactPayload = String(payload ?? '').replace(/\s+/g, '');
-  return !compactPayload.includes(cleanedVisible);
+}
+
+function contradicts(visible, payload) {
+  if (typeof visible !== 'string' || visible.length === 0) return false;
+  return !cleanDraftText(payload).includes(cleanDraftText(visible));
 }
 
 function mayEnter({ settledBefore, landed, continuity: continuityResult, visible, paste_text, payload, pasteRecord: record, typingLease = false }) {

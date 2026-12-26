@@ -66,6 +66,14 @@ test('5. contradicts: foreign text and mixed own-plus-foreign text return true',
   assert.equal(contradicts('status report extra', 'status report'), true);
 });
 
+test('contradicts cleans authored terminal markers on both sides', () => {
+  for (const marker of ['…', '[Pasted text #1 +3 lines]', '[+4 lines]']) {
+    const text = `status ${marker} report`;
+    assert.equal(contradicts(text, text), false, marker);
+    assert.equal(contradicts(`different ${marker} report`, text), true, marker);
+  }
+});
+
 test('6. contradicts: null, empty, or undefined visible returns false', () => {
   assert.equal(contradicts(null, 'status report'), false);
   assert.equal(contradicts('', 'status report'), false);

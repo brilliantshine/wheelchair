@@ -353,6 +353,29 @@ test('Client activity permits only the same recorded paste chip', async () => {
   } finally { await h.close(); }
 });
 
+test('Authored ellipsis and paste chip strings submit after client activity', async () => {
+  for (const marker of ['…', '[Pasted text #1 +3 lines]', '[+4 lines]']) {
+    const h = await fixture();
+    try {
+      const text = `status ${marker} report`;
+      h.setOnPaste(() => {
+        h.setPane(`auto mode on\n❯ ${text}\n`);
+        h.setClientActivity(105);
+      });
+      const res = await h.api('POST', `${prefix}/submit`, { ...baseInput, text });
+      assert.equal(res.body.state, 'watching', marker);
+      assert.equal(res.body.pasted, true, marker);
+      assert.equal(enters(h), 1, marker);
+      await fs.appendFile(h.transcript, JSON.stringify({
+        type: 'user', origin: { kind: 'human' }, sessionId: 'session', uuid: 'literal-turn',
+        message: { role: 'user', content: text },
+      }) + '\n');
+      const opened = await h.api('GET', `${prefix}/status?version=1&session_instance=instance-1&chain_id=a1&attempt_id=a1&scan=1`);
+      assert.equal(opened.body.verdicts.filter(v => v.state === 'started').length, 1, marker);
+    } finally { await h.close(); }
+  }
+});
+
 test('11. Takeover lease live at Enter -> held_takeover; later scan finds start -> started; lease gone with no start -> takeover_ended', async () => {
   const h = await fixture();
   try {
