@@ -29,6 +29,7 @@ const leadCardWait = {
 };
 const restartBody = 'The lead stopped responding. Restarting it keeps your messages and the work so far.';
 const limitBody = "The lead's account hit its usage limit. Restarting moves it to another account.";
+const restartingBody = 'The lead is being restarted.';
 
 // The log is deliberately limited to structured metadata; detail can contain message text.
 function logStep(hub, thread, session, reason, step, outcome, cause) {
@@ -236,6 +237,51 @@ function restartCardLead(thread, card) {
     && lead?.name === card.session && lead._stall?.card === card.id ? lead : null;
 }
 
+function syncRestartCards(hub, thread, failure) {
+  const cards = require('./cards.js');
+  const lead = activeLead(thread);
+  const running = restartInProgress(hub, thread);
+  let changed = false;
+  for (const card of (thread.cards || []).filter(openRestartCard)) {
+    const source = thread.sessions.find(session => session.name === card.session);
+    let stall = source?._stall;
+    if (thread.archived || stall?.card !== card.id) {
+      cards.resolveCard(card, 'app', null);
+      changed = true;
+      continue;
+    }
+    const outcome = require('./live-restart.js').findAttempt(thread, card.attempt?.id);
+    const error = (failure?.id === card.attempt?.id ? failure?.message : null)
+      || (outcome?.state === 'failed' ? outcome.error : null)
+      || (card.attempt && lead && lead !== source && lead.status === 'failed' ? lead.error : null)
+      || card.attempt?.error;
+    if (error && card.attempt && card.attempt.error !== error) {
+      card.attempt.error = error;
+      changed = true;
+    }
+    if (lead !== source && !running) {
+      if (lead && error && (lead.status === 'failed' || outcome?.state === 'failed')) {
+        // The failed replacement owns the queue. Keep this card as the way to retry it.
+        stall = lead._stall ||= { ...stall, reason: 'startup', detail: { error } };
+        Object.assign(stall, { card: card.id, step: 2 });
+        card.session = lead.name;
+        delete source._stall.card;
+      }
+      clear(thread, source, 'replaced', hub);
+      changed = true;
+      if (!openRestartCard(card)) continue;
+    }
+    const body = running ? restartingBody : error
+      ? `That restart did not work: ${error.replace(/\.$/, '')}. Try again.`
+      : stall.reason === 'limit' ? limitBody : restartBody;
+    if (card.body !== body) {
+      card.body = body;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function leadCardHeld(hub, thread, session, now) {
   return permissionOpen(thread, session) || require('./typing-transfers.js').active(hub, thread.id, session.name)
     || session.switching || require('./sessions.js').isCompacting(session) || session.status === 'waiting'
@@ -244,7 +290,9 @@ function leadCardHeld(hub, thread, session, now) {
 }
 
 function leadStall(hub, thread, session, now, observation) {
-  if (activeLead(thread) !== session) return clear(thread, session, 'replaced', hub);
+  if (activeLead(thread) !== session) {
+    return restartInProgress(hub, thread) ? false : clear(thread, session, 'replaced', hub);
+  }
   const stall = session._stall;
   if (require('./assistant-notices.js').firstStart(thread, session)
       || (stall.reason === 'ended' && thread.cards.some(card => card.reason === 'sessions_ended'
@@ -255,8 +303,8 @@ function leadStall(hub, thread, session, now, observation) {
   const card = existing || require('./cards.js').addCard(thread,
     { kind: 'needs', reason: 'lead_restart', title: 'Restart lead', body },
     { system: true, session: session.name });
-  if (stall.card === card.id && stall.step === 2 && card.body === body) return false;
-  Object.assign(card, { session: session.name, body });
+  if (stall.card === card.id && stall.step === 2) return false;
+  Object.assign(card, { session: session.name });
   Object.assign(stall, { card: card.id, step: 2 });
   if (!existing) logStep(hub, thread, session, stall.reason, 2, 'card');
   return true;
@@ -387,9 +435,9 @@ async function checkQuiet(hub) {
       }
       if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
-      let changed = false; const targets = new Set();
+      let changed = syncRestartCards(hub, thread); const targets = new Set();
       if (!require('./handoff.js').frozen(hub, thread) && !thread._archive_input_hold) {
-        changed = await require('./helper-recovery.js').reconcile(hub, thread);
+        changed = await require('./helper-recovery.js').reconcile(hub, thread) || changed;
       }
       for (const s of thread.sessions) {
         const now = hub.now?.() ?? Date.now();
@@ -449,15 +497,9 @@ async function checkQuiet(hub) {
           } else if (stage === 2) await alert(hub, thread, s);
         } else if (stage === 2 && s.quiet_starter_at && Date.parse(s.quiet_starter_at) + hub.quietEscalateMs <= Date.now() && watched(s) && s.owes_reply && !waiting(thread, s) && !waitingOnUser(thread, s, hub.quietEscalateMs)) { await alert(hub, thread, s); changed = true; }
       }
-      const lead = activeLead(thread);
-      for (const card of (thread.cards || []).filter(openRestartCard)) {
-        if (card.id === lead?._stall?.card && card.session === lead.name) continue;
-        require('./cards.js').resolveCard(card, 'app', null);
-        changed = true;
-      }
       if (changed) await hub.save(thread);
       for (const name of targets) await deliver(hub, thread, thread.sessions.find(s => s.name === name));
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead, syncRestartCards };

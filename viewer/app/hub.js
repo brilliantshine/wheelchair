@@ -678,6 +678,7 @@ class Hub {
       const lead = quiet.restartCardLead(thread, card);
       return card?.attempt?.id === attemptId && lead?._stall.id === stallId ? lead : null;
     };
+    let failure;
     try {
       const lead = await this.withThread(id, async () => stalledLead(await this.thread(id)));
       if (!lead) return;
@@ -695,9 +696,17 @@ class Hub {
         await this.restartLead(id, by);
       }
     } catch (error) {
-      console.error('Restart lead:', error.message);
+      failure = { id: attemptId, message: error.message };
     } finally {
-      this._leadRestartCalls.delete(id);
+      try {
+        await this.withThread(id, async () => {
+          this._leadRestartCalls.delete(id);
+          const thread = await this.thread(id);
+          if (quiet.syncRestartCards(this, thread, failure)) await this.save(thread);
+        });
+      } catch (error) {
+        console.error('Saving the Restart lead outcome:', error.message);
+      }
     }
   }
   async expireCommands(now = Date.now()) {

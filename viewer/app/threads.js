@@ -1188,6 +1188,7 @@ async function press(hub, id, cardId, input, by) {
       const calls = hub._leadRestartCalls ||= new Set();
       calls.add(id);
       try {
+        quiet.syncRestartCards(hub, thread);
         await hub.save(thread);
       } catch (error) {
         calls.delete(id);
@@ -1455,7 +1456,13 @@ async function dismiss(hub, id, cardId, options = {}) {
     if (card.answered || card.replaced) throw appError(422, 'card is already answered');
     if (card.reason === 'initialization_recovery' || card.init_submit_id) throw appError(422, 'Initialization recovery closes when the attempt settles');
     if (require('./card.js').blockingNeeds(thread, cardId)) throw appError(422, 'a session is waiting on this; it closes itself');
+    const quiet = require('./quiet.js');
+    const lead = card.reason === 'lead_restart' ? quiet.restartCardLead(thread, card) : null;
+    if (card.reason === 'lead_restart' && lead?._stall.reason !== 'ended') {
+      throw appError(422, 'This closes itself when the lead moves again');
+    }
     require('./cards.js').resolveCard(card, by, 'Dismissed');
+    if (lead) quiet.clear(thread, lead, 'dismissed', hub);
     if (by === 'project-lead') card.answered_by = 'project-lead';
     else thread.user_at = new Date().toISOString();
     await hub.save(thread);
