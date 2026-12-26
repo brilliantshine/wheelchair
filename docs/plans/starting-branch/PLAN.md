@@ -466,6 +466,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | C3 | Archive a thread after phase 1 and before `--finish` with GitHub unreachable, through a real hub and machine: the old base and branch are restored, later work is kept at `after`, and only then does cleanup run | review-round-3 |
 | C4 | A round start with `--base dev` completes but its reply is lost, then the same decision is retried with `--base main`: refused, with the checkout and saved base still on `dev` | review-round-3 |
 | Finishing unusual stopped states: an octopus merge is compared with its first head only, a `revert -m 2` with parent 1, a file a rename merge puts under a protected folder with mixed contents is refused, and an abbreviated `--continu` is read only by the push check | Each needs an unusual git command on top of a protected path; the push check still reads the result | lead-check |
+| After a conflicted `merge --squash` or `cherry-pick -n`, a folder commit takes in a private file written at a conflicted protected path `HEAD` does not hold, or a new round saves it in its local commit and takes it off the disk | Needs one of those two commands, a conflict on a protected file the thread had deleted, and a private file written there; the push refuses it | verification-11 |
+| After a switch, the new base's `.gitignore` re-includes a protected file with a `!` rule: a folder commit takes it in while the note says it was left out | Needs that rule in the new base and such a file on disk; the push refuses it | verification-11 |
 
 ## Review Rounds
 
@@ -799,3 +801,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R15, stage: a commit that leaves out a file `HEAD` holds takes the whole index, after new protected files staged anywhere leave it.
 - 2026-12-25 — Choice: R15, pushRefusal: `--mirror` is read with `git log --all`, which also reads the `HEAD` of other worktrees, more than the push sends.
 - 2026-12-25 — The worker's correction holds: `revert -n` does leave `REVERT_HEAD`, so the rule for stopped states covers it.
+- 2026-12-25 — Attempt 11 on `9b7788e54`: the lead's half no gaps; Claude FAIL with two leaks (the backup of an undone switch pushed; shortened push options), both reproduced by the sub-lead and with the lead for Collin. Two rare paths that publish nothing are in Accepted Risks.
