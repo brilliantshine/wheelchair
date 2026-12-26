@@ -660,6 +660,7 @@ function controlledWatcher({ boundary, evidence, afterPaste, afterEnter, ...opti
     screen, request, controller, status: () => controller.status(request),
     retry: (attempt_id = 'retry') => controller.submit({ ...request, attempt_id, kind: 'automatic',
       allow: { enter_only: true, paste: true } }),
+    get time() { return clock; },
     get pastes() { return pastes; },
     get enters() { return enters; },
     sample: async (ms = 0) => { clock += ms; await controller.sample('s'); },
@@ -834,6 +835,30 @@ test('A typing lease acquired after client activity holds Enter until release', 
   assert.equal(pastes, 1);
 });
 
+test('After Enter a delayed redraw clears at 450 ms without a second Enter', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', clock = 0, enteredAt = null, enters = 0;
+  const controller = createMessageStart({
+    now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
+    settleMs: 0, pasteLandStableMs: 0, pasteLandPollMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({}), evidence: async () => ({ disposition: 'no_match' }),
+    observe: async () => {
+      if (enteredAt !== null && clock - enteredAt >= 450) draft = '';
+      return { session_instance: 's', pane_generation: 1, eligible: true, readable: true,
+        focused: true, empty: !draft, text: draft };
+    },
+    paste: async (_, __, text) => { draft = text; },
+    enter: async () => { enters++; enteredAt = clock; },
+  });
+  const request = { ...input, session_instance: 's' };
+  const result = await controller.submit(request);
+  assert.equal(result.state, 'watching');
+  assert.equal(clock - enteredAt, 450);
+  assert.equal(draft, '');
+  assert.equal(enters, 1);
+});
+
 test('ignored Enter is pending immediately, while a working agent suppresses it', async () => {
   const { createMessageStart } = require('../lib/message-start');
   let data, draft = '', working = false, calls = 0;
@@ -852,6 +877,13 @@ test('ignored Enter is pending immediately, while a working agent suppresses it'
   await controller.sample('s');
   assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).reason, 'paste_pending');
   assert.equal(calls, 1);
+
+  const h = controlledWatcher({ afterEnter: screen => { screen.text = 'hello'; }, pasteLandPollMs: 0, enterClearTimeoutMs: 300 });
+  const pending = await h.controller.submit(h.request);
+  assert.equal(pending.reason, 'paste_pending');
+  assert.equal(h.time, 300);
+  assert.equal(h.enters, 1);
+  assert.equal(h.pastes, 1);
 });
 
 test('boundary retries use a transiently available boundary', async () => {
