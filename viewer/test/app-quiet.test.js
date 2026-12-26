@@ -660,8 +660,8 @@ test('the reminder turn cannot rearm itself but a later user turn can', async ()
   assert.equal((await readLead())._idle_nudged.reminder, true);
   assert.doesNotMatch(JSON.stringify(managed.publicSession(await readLead())), /_idle_nudged/);
   const delivered = await hub.thread('idle-turns');
-  assert.equal(delivered.sent.filter(entry => entry.text.includes('Nothing is running')).length, 1);
-  delivered.sent.push({ to: name, text: 'a visible message', source: 'user', at: new Date(now).toISOString(), queue_id: 'visible' });
+  assert.equal(delivered.sent.filter(entry => entry.submit_id && entry.text.includes('Nothing is running')).length, 1);
+  delivered.sent.push({ to: name, text: 'a visible message', submit_id: 'visible', source: 'user', at: new Date(now).toISOString(), queue_id: 'visible' });
   const chat = await require('../app/chat-sent.js').mergeDurableSentItems(null, delivered, []);
   assert.match(JSON.stringify(chat), /a visible message/);
   assert.doesNotMatch(JSON.stringify(chat), /Nothing is running/);
