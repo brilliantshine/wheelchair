@@ -748,3 +748,18 @@ test('interactive Godot starts redirect to the nested managed editor', async () 
   await bridge.killSession(session.name);
   assert.equal(bridge.apps.apps.find(a => a.kind === 'editor').running, true);
 });
+
+test('status without a record chooses the current project, not historical Unity use', async () => {
+  const { bridge, session } = realFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  session.editor_tools = ['godot'];
+  const ctx = await bridge.context(session);
+  writeState(bridge.stateDir, ctx.key, { unity_used: true, godot_tool: true });
+  const { engines } = require('../lib/win-engines');
+  const original = engines.godot.discover;
+  engines.godot.discover = async () => ({ editor: null, batch: [], games: [], ambiguous: false });
+  try {
+    const status = await bridge.editor(session, ctx, { status: true });
+    assert.equal(status.state, 'absent'); assert.equal(status.project_windows, ctx.copy.windows);
+  } finally { engines.godot.discover = original; }
+});
