@@ -578,6 +578,16 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 **Outcome:** unclean
 
+### Round 7 — 2026-12-25
+
+**Input:** `c85d6c5906c9afe624114825de3df93917d01a52`. **State:** reserved.
+
+**Changed since Round 6** (`git diff d4f948337261948727607450cd22a7cae7c2b1a5 c85d6c5906c9afe624114825de3df93917d01a52 -- docs/plans/native-by-default/`):
+
+- Automatic lead restarts are split off (D29): the ladder shows the Restart lead card instead, and a press uses today's restart routes unchanged. Gone from this plan: the retry count, `releaseStoppedLead`, `_unfinished`, `_late_launch`, the killed-runner proof, cases 12 and 15, C2, C4 and C6.
+- Sections 1, 3.1, 3.2, 3.4, 3.5, 3.7, 3.8, 3.10, 4, 5, 7, 9, 10 follow from that. IDEA.md: the lead bullet, the usage-limit bullet and Not doing.
+- 3.7: the project-lead filter at sending belongs to T3.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
