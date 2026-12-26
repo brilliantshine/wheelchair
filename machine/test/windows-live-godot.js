@@ -262,6 +262,7 @@ async function run() {
   }
   async function cleanup() {
     cleaning = true;
+    let scanFailed = false;
     if (session && env && !archived) {
       try {
         await win("editor", "--close");
@@ -288,6 +289,7 @@ async function run() {
           );
         }
       } catch (e) {
+        scanFailed = true;
         console.error(`cleanup processes: ${e.message}`);
       }
     }
@@ -302,7 +304,19 @@ async function run() {
         console.error(`cleanup ports: ${e.message}`);
       }
     }
-    if (session && env && !archived) {
+    let safe = !winDirWindows && !guardStarted && !scanFailed;
+    if (winDirWindows) {
+      try {
+        const remaining = ownProcesses();
+        safe = remaining.length === 0 && !guardStarted && !scanFailed;
+        console.log(
+          `remaining Godot processes for this run: ${remaining.length ? JSON.stringify(remaining) : "none"}`,
+        );
+      } catch (e) {
+        console.error(`cleanup scan: ${e.message}`);
+      }
+    }
+    if (safe && session && env && !archived) {
       try {
         await archive();
       } catch (e) {
@@ -313,18 +327,6 @@ async function run() {
       timeout: 15000,
     });
     if (child) child.kill();
-    let safe = !winDirWindows;
-    if (winDirWindows) {
-      try {
-        const remaining = ownProcesses();
-        safe = remaining.length === 0 && !guardStarted;
-        console.log(
-          `remaining Godot processes for this run: ${remaining.length ? JSON.stringify(remaining) : "none"}`,
-        );
-      } catch (e) {
-        console.error(`cleanup scan: ${e.message}`);
-      }
-    }
     if (safe) {
       for (const folder of [...copies, winDir, dir]) {
         if (!folder) continue;
