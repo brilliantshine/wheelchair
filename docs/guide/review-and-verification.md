@@ -8,7 +8,7 @@ Fresh reviewers, agents who examine a plan for problems, examine the plan before
 
 The lead, the agent running the thread and talking to you, assesses findings. A round passes when the lead agrees with no finding serious enough to block the plan or require major changes, and no user decision remains open. Each round of work has a hard total of at most eight numbered review rounds (1 through 8). While rounds remain, after three triaged rounds without a clean result since your last decision, the soft check-in still lets you continue or discuss the objections. If the eighth round finishes clean and the candidate still preserves the reviewed scope and expected results, it goes straight to normal approval. **Move to build** is used at the eight-round limit only if another review round would otherwise be needed: no ninth round starts, the lead resolves any remaining design defects or forks with you (or offers a split, replacement thread, or pause), and once the design is safe to build offers **Move to build** or pause. Choosing **Move to build** carries any open implementation timing or behavior checks into **Check Once Built** for the build to validate, then still runs the **Ready** check and posts a separate **Start building** approval card before anything builds. A card is a box in the thread with buttons you press.
 
-Source: `viewer/pages/settings.js:1349`, `protocol/app/lead.md:660`, `protocol/app/lead.md:693-722`, `protocol/app/lead.md:775-782`, `protocol/app/lead.md:839-845`, `protocol/app/lead.md:864-891`, `protocol/app/lead.md:905-935`, `protocol/app/reviewer.md:41-53`
+Source: `viewer/pages/settings.js:1349`, `protocol/app/lead.md:659`, `protocol/app/lead.md:692-721`, `protocol/app/lead.md:774-781`, `protocol/app/lead.md:838-844`, `protocol/app/lead.md:863-890`, `protocol/app/lead.md:904-934`, `protocol/app/reviewer.md:41-53`
 
 Plan reviewers also check that the plan has an Owners list for new rules and saved state and does not prescribe shortcuts.
 
@@ -20,11 +20,11 @@ Source: `protocol/app/reviewer.md:35-36`, `protocol/templates/PLAN.md:46-47`
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:297-311`, `protocol/app/lead.md:313-319`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:140-148`, `protocol/app/verifier.md:197-203`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:306-334`, `protocol/app/lead.md:92-94`, `viewer/app/auto-merge.js:33`
+Source: `protocol/app/lead.md:296-310`, `protocol/app/lead.md:312-318`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:140-148`, `protocol/app/verifier.md:197-203`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:301-329`, `protocol/app/lead.md:92-94`, `viewer/app/auto-merge.js:33`
 
 For a fix, the checker reads the cause note and checks that it names the cause and the fix removes it. For changes it checks for four shortcuts: duplicate rules, logic in the wrong owner, bug-dodging special cases, and retries or fallbacks that hide project failures. It also checks new rules against the Owners list. Quick applies the same cause check but looks for shortcuts and owners only in the diff; Skip has no checker. Approved labelled stopgaps are exempt.
 
-Source: `protocol/app/realism.md:49-61`, `protocol/app/verifier.md:50-54`, `protocol/app/verifier.md:141-146`, `protocol/app/lead.md:427-430`
+Source: `protocol/app/realism.md:49-61`, `protocol/app/verifier.md:50-54`, `protocol/app/verifier.md:141-146`, `protocol/app/lead.md:426-429`
 
 ### Does a docs or prompt fix run the full test suite again?
 
@@ -34,13 +34,13 @@ Changes to code, tests, test data, settings the program reads, or documents that
 
 For a planned feature, the lead checks this again after marking the plan done and before pushing, meaning uploading the commits for the pull request. With several repositories, every changed one passes before any is first pushed. A failed check holds the push. After two fix attempts you choose whether to push as it is or leave it unpublished. A restarted lead reuses a run only if it can still find its saved results.
 
-Source: `AGENTS.md:84`, `AGENTS.md:90`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `protocol/app/repo-law.md:112-117`, `protocol/app/repo-law.md:119-150`, `protocol/app/repo-law.md:152-180`, `protocol/app/lead.md:1026-1041`
+Source: `AGENTS.md:84`, `AGENTS.md:90`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `protocol/app/repo-law.md:112-117`, `protocol/app/repo-law.md:119-150`, `protocol/app/repo-law.md:152-180`, `protocol/app/lead.md:1025-1040`
 
 ### What happens when verification finds a gap?
 
 The build team records repair tasks in the plan before starting workers, fixes gaps and checks again, recording repair attempts in the plan. Verify progress stays visible while repairs run. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:189-199`, `protocol/app/sub-lead.md:427-435`, `protocol/app/sub-lead.md:454-472`, `protocol/app/lead.md:992-1008`, `protocol/app/lead.md:1111`
+Source: `protocol/app/sub-lead.md:189-199`, `protocol/app/sub-lead.md:422-430`, `protocol/app/sub-lead.md:449-467`, `protocol/app/lead.md:991-1007`, `protocol/app/lead.md:1110`
 
 ### What happens if a verifier report is missing?
 
@@ -48,19 +48,19 @@ The build owner checks the private comparison status and reconciles the exact ve
 
 A recovered historical report remains private in its original round. After its matching receipt, the current authorized owner can open it from build status, including after another handoff. It can inform the new check but cannot count as a result for the fresh round; no historical session notification is sent.
 
-Source: `protocol/app/sub-lead.md:504-539`
+Source: `protocol/app/sub-lead.md:499-534`
 
 ### What is Check it yourself?
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step on the checked version. If the pull request has merged, choose whether to keep going here in a new round or open a new thread. Quick and skip verification normally omit the check.
 
-Source: `protocol/app/lead.md:92-94`, `protocol/app/lead.md:1170-1175`, `protocol/app/lead.md:1189-1195`, `protocol/app/cards-lead.md:268-271`, `protocol/app/cards-lead.md:274-282`, `viewer/pages/thread.js:5805-5812`
+Source: `protocol/app/lead.md:92-94`, `protocol/app/lead.md:1169-1174`, `protocol/app/lead.md:1188-1194`, `protocol/app/cards-lead.md:267-270`, `protocol/app/cards-lead.md:273-281`, `viewer/pages/thread.js:5805-5812`
 
 ### How do I skip post-verification?
 
 Click **Skip** on the running Post-verification card to stop the agent trying the steps. The lead can post Done without waiting for the check. In a package, a check for reopened work keeps that part open after Resolve or Skip until the replacement Done is accepted. If you drop the reopened work, the member lead can withdraw the newer unbound check. The card keeps its **Finished** or **Skipped** label and shows the withdrawal reason. Skipping omits the check card used for auto-merge, leaving the pull request for you to merge.
 
-Source: `viewer/pages/thread.js:5805-5818`, `protocol/app/lead.md:1179-1187`, `viewer/app/package-completion.js:57-78`, `viewer/app/card.js:477-496`, `viewer/app/auto-merge.js:30-34`
+Source: `viewer/pages/thread.js:5805-5818`, `protocol/app/lead.md:1178-1186`, `viewer/app/package-completion.js:57-78`, `viewer/app/card.js:477-496`, `viewer/app/auto-merge.js:30-34`
 
 ### How do I audit a project's test suite or set up test caching?
 
