@@ -238,12 +238,26 @@ test('16 quiet turn waits for queued starter reminder', () => run(async f => { a
 test('17 dead starter escalates queued reminder', () => run(async f => { await f.stage1(); await f.end(f.sub); await f.message(f.lead, f.sub); await until(async () => !(await f.session(f.sub)).turn_ended); await f.end(f.worker); await until(async () => (await f.session(f.sub)).queue.some(q => q.quiet === 'starter')); const stopped = await f.stop(f.lead, f.sub); assert.equal(stopped.status, 200); const a = await until(f.quietCard); assert.match(a.body, /no longer running/); }));
 test('18 queued child answer protects starter', () => run(async f => { await f.message(f.worker, f.sub); await event(f.c, f.t.id, f.worker.name, 'stuck'); await f.end(f.worker); await f.message(f.sub, f.worker); await f.end(f.sub); assert.equal((await f.message(f.lead, f.sub)).status, 202); await feed(f, f.sub, f.lead); await f.end(f.sub); await delay(300); assert.ok((await f.session(f.worker)).queue.length); assert.equal(f.submits(f.sub).filter(x => x.includes('Your turn ended')).length, 0); assert.equal((await f.session(f.sub)).quiet_stage || 0, 0); }));
 
+// The server is a separate process that saves the same file without sharing this hub's lock,
+// so a direct write counts only once it has outlived the server's own passes.
+async function seed(f, change, kept) {
+  const end = Date.now() + 5000;
+  while (Date.now() < end) {
+    const t = await f.read(); change(t); await f.hub.save(t);
+    await delay(60);
+    if (kept(await f.read())) return;
+  }
+  assert.fail('seeded state did not stick');
+}
 async function seedQuiet(f, who, dismissed = false) {
-  const t = await f.read(); const s = t.sessions.find(x => x.name === who.name);
-  const c = require('../app/cards.js').addCard(t, { kind: 'needs', title: 'An agent stopped without reporting', body: 'quiet' }, { system: true, session: who.name });
-  s.quiet_card = c.id; s.quiet_stage = 3; s.turn_ended = false;
-  if (dismissed) require('../app/cards.js').resolveCard(c, 'user', 'Dismissed');
-  await f.hub.save(t); return c.id;
+  let id;
+  await seed(f, t => {
+    const s = t.sessions.find(x => x.name === who.name);
+    const c = require('../app/cards.js').addCard(t, { kind: 'needs', title: 'An agent stopped without reporting', body: 'quiet' }, { system: true, session: who.name });
+    id = c.id; s.quiet_card = id; s.quiet_stage = 3; s.turn_ended = false;
+    if (dismissed) require('../app/cards.js').resolveCard(c, 'user', 'Dismissed');
+  }, t => t.sessions.find(x => x.name === who.name).quiet_card === id && t.cards.some(c => c.id === id));
+  return id;
 }
 test('starter message resets open or dismissed quiet card on acceptance and stays queued', () => run(async f => {
   for (const dismissed of [false, true]) {
@@ -359,13 +373,13 @@ test('passing a question to the user drops the queued starter reminder and rearm
   const relay = await card(f.c, f.t.id, f.sub.name, { kind: 'message', to: f.lead.name, text: 'question', asks: true, passes_on: asked.body.id }); assert.equal(relay.status, 202);
   // The worker was told to hold, went quiet twice, and the reminder for its busy starter is still queued.
   const popup = await seedQuiet(f, f.worker);
-  await f.hub.withThread(f.t.id, async () => {
-    const t = await f.read(); const at = name => t.sessions.find(x => x.name === name);
-    Object.assign(at(f.worker.name), { quiet_stage: 2, owes_reply: true, turn_ended: true });
-    at(f.sub.name).turn_ended = false; at(f.sub.name).queue = [{ text: 'ended two turns', source: 'app', quiet: 'starter', about: f.worker.name }];
-    t.queues[f.sub.name] = at(f.sub.name).queue;
-    await f.hub.save(t);
-  });
+  const at = (t, name) => t.sessions.find(x => x.name === name);
+  await seed(f, t => {
+    Object.assign(at(t, f.worker.name), { quiet_stage: 2, owes_reply: true, turn_ended: true });
+    const sub = at(t, f.sub.name);
+    sub.turn_ended = false; sub.queue = [{ text: 'ended two turns', source: 'app', quiet: 'starter', about: f.worker.name }];
+    t.queues[f.sub.name] = sub.queue;
+  }, t => at(t, f.worker.name).quiet_stage === 2 && at(t, f.sub.name).queue.some(q => q.quiet === 'starter'));
   const question = await card(f.c, f.t.id, f.lead.name, { kind: 'question', fits: 'Fits.', question: 'Which?', leaning: 'a', why: 'Why.', passes_on: relay.body.id, options: [{ id: 'a', label: 'A', consequence: 'A.' }, { id: 'b', label: 'B', consequence: 'B.' }] });
   assert.equal(question.status, 202, JSON.stringify(question.body));
   const worker = await f.session(f.worker);

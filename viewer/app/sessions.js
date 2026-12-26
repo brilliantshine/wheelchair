@@ -2576,8 +2576,6 @@ function watchPolicy(hub) {
                 : `Wheelchair kept the message for ${target.name} because it could not confirm a start. Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`;
       const card = open || addCard(thread, { kind: 'needs', title: 'An agent may have missed a message', reason: 'message_start_failed', body }, { system: true, session: target.name });
       card.body = body;
-      const redundant = target.prompt_hold && thread.cards.find(item => item.id === target.prompt_hold.card && !item.answered);
-      if (redundant) require('./cards.js').resolveCard(redundant, 'app', 'Replaced by message delivery alert');
       const sender = chain.sender && thread.sessions.find(item => item.name === chain.sender.name && item.live
         && (item.session_instance || null) === chain.sender.session_instance);
       const notice = stopped ? 'stopped' : 'failed';

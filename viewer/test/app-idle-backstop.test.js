@@ -8,7 +8,6 @@ const { makeTemp } = require('../../test-support/run-dir.js');
 const { ActivityTracker } = require('../../machine/lib/activity.js');
 const { MachineService } = require('../../machine/service.js');
 const checks = require('../app/delivery-checks.js');
-const { resolveCard } = require('../app/cards.js');
 function fixture() {
   const target = { name: 'worker', role: 'worker', live: true, ready: true, turn_ended: false, pane_generation: 2, queue: [] };
   const thread = { id: 't', sessions: [target], cards: [], pinned: {}, delivered_ids: [] };
@@ -19,19 +18,36 @@ function fixture() {
 }
 test('idle clears prompt hold and ends only an unheld turn', async () => {
   const f = fixture(); f.target.queue = Array.from({ length: 163 }, (_, i) => ({ text: String(i) }));
-  await f.send('idle-blocked', { reason: 'prompt' }); assert.equal(f.thread.cards.length, 1); assert.ok(f.target.prompt_hold);
-  await f.send('idle-blocked', { reason: 'prompt' }); assert.equal(f.thread.cards.length, 1);
+  await f.send('idle-blocked', { reason: 'prompt' }); assert.ok(f.target.prompt_hold);
+  f.target._stall = { id: 'blocked', reason: 'prompt', since: new Date().toISOString(), step: 1 };
+  await f.send('idle-blocked', { reason: 'prompt' }); assert.ok(f.target._stall);
   await f.send('idle', { pane_generation: 1 }); assert.ok(f.target.prompt_hold);
-  f.target.permission_open = true; await f.send('idle'); assert.equal(f.target.prompt_hold, undefined); assert.equal(f.ends, 0); assert.equal(f.thread.cards[0].resolved_note, 'Cleared');
+  f.target.permission_open = true; await f.send('idle'); assert.equal(f.target.prompt_hold, undefined); assert.equal(f.ends, 0); assert.equal(f.target._stall, undefined); assert.equal(f.thread.cards.length, 0);
   f.target.permission_open = false; await f.send('idle'); assert.equal(f.ends, 1); assert.equal(f.target.queue.length, 163);
 });
-test('blocked requires queue; dismissal retains hold and a later verdict reposts; idle clears on ended turn', async () => {
-  const f = fixture(); await f.send('idle-blocked'); assert.equal(f.thread.cards.length, 0);
-  f.target.queue.push({ text: 'hello' }); await f.send('idle-blocked', { reason: 'draft' });
-  resolveCard(f.thread.cards[0], 'user', 'Dismissed'); assert.ok(f.target.prompt_hold); assert.equal(f.target.queue.length, 1);
-  await f.send('idle-blocked', { reason: 'draft' }); assert.equal(f.thread.cards.length, 2);
-  resolveCard(f.thread.cards[1], 'user', 'Dismissed'); f.target.turn_ended = true; await f.send('idle');
-  assert.equal(f.target.prompt_hold, undefined); assert.equal(f.ends, 0); assert.ok(f.saves >= 4);
+test('blocked requires queue and reports one stall for each kind of screen, without a card', async () => {
+  const empty = fixture(); await empty.send('idle-blocked'); assert.equal(empty.target.prompt_hold, undefined);
+  for (const [reason, stall] of [['draft', 'draft'], ['prompt', 'prompt'], ['model_picker', 'prompt'], ['unknown', 'prompt']]) {
+    const f = fixture(); f.target.turn_ended = true; f.target.queue.push({ id: 'waiting', text: 'hello' });
+    await f.send('idle-blocked', { reason });
+    assert.deepEqual(f.target.prompt_hold, { reason });
+    assert.equal(await checks.checkQueueWatchdog({}, f.thread, f.target), true);
+    assert.equal(f.target._stall.reason, stall); assert.equal(f.target._stall.detail.delivery, 'not_sent');
+    const { id } = f.target._stall;
+    await f.send('idle-blocked', { reason });
+    assert.equal(await checks.checkQueueWatchdog({}, f.thread, f.target), false);
+    assert.equal(f.target._stall.id, id); assert.equal(f.target.queue.length, 1);
+    await f.send('idle');
+    assert.equal(f.target.prompt_hold, undefined); assert.equal(f.target._stall, undefined);
+    assert.equal(f.ends, 0); assert.equal(f.thread.cards.length, 0);
+  }
+});
+test('a clear screen keeps a stall the screen did not cause', async () => {
+  const f = fixture(); f.target.turn_ended = true; f.target.queue.push({ id: 'waiting', text: 'hello' });
+  f.target.prompt_hold = { reason: 'prompt' };
+  f.target._stall = { id: 'other', reason: 'queue', since: new Date().toISOString(), step: 1 };
+  await f.send('idle');
+  assert.equal(f.target.prompt_hold, undefined); assert.equal(f.target._stall.id, 'other');
 });
 
 const { sharedSetup, thread: createThread, machinePost, event, card, api } = require('./helpers/app.js');
@@ -118,7 +134,7 @@ test('a fresh sample alerts on an unchanged prompt and an earlier sample cannot 
   assert.equal(sample.reason, 'prompt');
   await applyVerdict(f, worker, 'idle-blocked', { ...stamp, reason: sample.reason });
   const held = await f.sess(worker);
-  assert.equal((await f.prompts()).length, 1);
+  assert.equal((await f.prompts()).length, 0);
   assert.equal(held.prompt_hold.reason, 'prompt');
   assert.equal(held.queue.length, 1);
   assert.equal(submits.length, 1);
@@ -188,16 +204,15 @@ test('a stale-generation idle does not clear the hold; a valid idle on an ended 
   const { worker } = await asWorker(f);
   await f.change(t => { const w = t.sessions.find(s => s.name === worker.name); w.turn_ended = false; w.pane_generation = 4; w.queue = entries(2); t.queues[worker.name] = w.queue; });
   await f.idle(worker, 'idle-blocked', { reason: 'prompt', pane_generation: 4 });
-  const [stuck] = await f.prompts(); assert.ok(stuck); let w = await f.sess(worker); assert.ok(w.prompt_hold);
+  let w = await f.sess(worker); assert.ok(w.prompt_hold);
   await f.idle(worker, 'idle', { pane_generation: 3 });
   assert.ok((await f.sess(worker)).prompt_hold); assert.equal(f.submits(worker).length, 0);
   await f.change(t => { t.sessions.find(s => s.name === worker.name).turn_ended = true; });
   assert.equal((await f.idle(worker, 'idle', { pane_generation: 4 })).status, 202);
   w = await f.sess(worker); assert.equal(w.prompt_hold, undefined);
-  assert.equal((await f.prompts())[0].answered, true);
 }));
 
-test('blocked without a queue does nothing; with a queue it posts one card, holds, types nothing, and dismissal keeps the hold', () => app(async f => {
+test('blocked without a queue does nothing; with a queue it holds and types nothing until the screen clears', () => app(async f => {
   const { worker } = await asWorker(f);
   await f.change(t => { const w = t.sessions.find(s => s.name === worker.name); w.turn_ended = true; w.queue = []; });
   await f.idle(worker, 'idle-blocked', { reason: 'draft' });
@@ -205,14 +220,9 @@ test('blocked without a queue does nothing; with a queue it posts one card, hold
   await f.change(t => { const w = t.sessions.find(s => s.name === worker.name); w.queue = entries(2); t.queues[worker.name] = w.queue; });
   await f.idle(worker, 'idle-blocked', { reason: 'draft' });
   await f.idle(worker, 'idle-blocked', { reason: 'draft' });
-  let cards = await f.prompts(); assert.equal(cards.length, 1); assert.match(cards[0].body, /unfinished text in its message box/);
+  assert.equal((await f.prompts()).length, 0);
   assert.ok((await f.sess(worker)).prompt_hold); assert.equal((await f.sess(worker)).queue.length, 2);
-  const dismissed = await api(f.c, `/threads/${f.t.id}/cards/${cards[0].id}/dismiss`, { method: 'POST', body: {} });
-  assert.equal(dismissed.status, 200);
-  await f.change(() => {}); // keep the on-disk copy fresh
-  await f.sess(worker); assert.ok((await f.sess(worker)).prompt_hold); assert.equal(f.submits(worker).length, 0);
-  await f.idle(worker, 'idle-blocked', { reason: 'draft' });
-  cards = await f.prompts(); assert.equal(cards.length, 2); assert.equal(f.submits(worker).length, 0); assert.equal((await f.sess(worker)).queue.length, 2);
+  assert.equal(f.submits(worker).length, 0);
   await f.change(t => { t.sessions.find(s => s.name === worker.name).turn_ended = false; });
   await f.idle(worker, 'idle');
   await until(async () => f.submits(worker).length === 1 && (await f.sess(worker)).queue.length === 1);
@@ -221,7 +231,7 @@ test('blocked without a queue does nothing; with a queue it posts one card, hold
 
 test('Send now passes the prompt hold while ordinary delivery stays blocked', () => app(async f => {
   await f.end(f.lead);
-  await f.change(t => { t.sessions[0].prompt_hold = { card: 'held', reason: 'prompt' }; });
+  await f.change(t => { t.sessions[0].prompt_hold = { reason: 'prompt' }; });
   const queued = await api(f.c, `/threads/${f.t.id}/messages`, { method: 'POST', body: { text: 'ordinary message' } });
   assert.equal(queued.status, 202); await delay(300);
   assert.equal(f.submits(f.lead).length, 0); assert.equal((await f.sess(f.lead)).queue.length, 1);
@@ -243,20 +253,18 @@ test('a finished designer reopens and receives feedback only when it carries reo
   assert.equal((await f.sess(designer)).finished, true);
 }));
 
-test('enrolled receipt and unsettled completion preserve the lead turn and approved card wording', async () => {
+test('enrolled receipt and unsettled completion preserve the lead turn', async () => {
   const f = fixture(); f.target.role = 'lead';
   f.target.queue = [{ text: 'pending', submit_id: randomUUID(), _lead_input: { protocol: 'enrolled', state: 'pending' } }];
   await f.send('idle'); assert.equal(f.ends, 0); assert.equal(f.thread.cards.length, 0);
-  await f.send('idle-blocked', { reason: 'prompt' }); assert.equal(f.thread.cards.length, 1);
-  assert.match(f.thread.cards[0].body, /answer it\. Wheelchair is still checking whether the lead received an earlier message, so messages stay held until that settles\./);
-  assert.doesNotMatch(f.thread.cards[0].body, /restart/);
+  await f.send('idle-blocked', { reason: 'prompt' }); assert.ok(f.target.prompt_hold); assert.equal(f.thread.cards.length, 0);
   f.target.queue = []; f.target.active_completion_hold = { turn_id: 'x' }; await f.send('idle');
   assert.equal(f.ends, 0); assert.equal(f.target.prompt_hold, undefined);
 });
 
 test('prompt hold blocks ordinary delivery while Send now priority and mid-turn bypass it', () => {
   const { canDeliver } = require('../app/sessions.js');
-  const f = fixture(); f.target.turn_ended = true; f.target.prompt_hold = { card: 'card' }; f.target.queue = [{ text: 'hello' }];
+  const f = fixture(); f.target.turn_ended = true; f.target.prompt_hold = { reason: 'prompt' }; f.target.queue = [{ text: 'hello' }];
   assert.equal(canDeliver({}, f.thread, f.target), false);
   f.target.queue[0].send_now_priority = true; assert.equal(canDeliver({}, f.thread, f.target), true);
   delete f.target.queue[0].send_now_priority; assert.equal(canDeliver({}, f.thread, f.target, true), true);
@@ -274,47 +282,17 @@ test('a current turn-failed clears the idle marker; a stale-pane one leaves it',
   assert.equal((await f.sess(worker)).turn_end_reason, undefined);
 }));
 
-test('picker verdict names Back and never opens a permission hold', async () => {
+test('picker verdict holds without a card and never opens a permission hold', async () => {
   const f = fixture(); f.target.queue.push({ text: 'hello' });
   await f.send('idle-blocked', { reason: 'model_picker' });
-  assert.equal(f.target.prompt_hold.reason, 'model_picker'); assert.match(f.thread.cards[0].body, /model picker.*Back/);
+  assert.equal(f.target.prompt_hold.reason, 'model_picker');
   assert.notEqual(f.target.permission_open, true);
   const leadInput = require('../app/lead-input.js');
   for (const type of ['prompt', 'prompt-cleared']) {
     const out = leadInput.applyPromptEvent({}, f.thread, f.target, { type, notification_type: 'permission_prompt', scope: 'model_picker', prompt_id: 'p', epoch: 1 }, { addCard() { throw new Error('card'); } });
     assert.equal(out.ignored, true); assert.equal(out.scope, 'model_picker');
   }
-  assert.equal(f.thread.cards.length, 1);
-  assert.match(f.thread.cards[0].body, /resume within about 5 minutes/);
-});
-
-test('picker waiting notice names Back and the receipt check when an enrolled receipt is unresolved', async () => {
-  const f = fixture(); f.target.role = 'lead';
-  f.target.queue.push({ text: 'x', submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
-  await f.send('idle-blocked', { reason: 'model_picker' });
-  const body = f.thread.cards[0].body;
-  assert.match(body, /model picker.*choose Back/); assert.match(body, /still checking whether the lead received/);
-  assert.doesNotMatch(body, /restart|resume within about 5 minutes|permission/i);
-});
-
-test('unresolved enrolled receipt: draft card inspects only, ordinary draft keeps clear-or-send advice', async () => {
-  const f = fixture(); f.target.role = 'lead';
-  f.target.queue.push({ text: 'x', submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
-  await f.send('idle-blocked', { reason: 'draft' });
-  const body = f.thread.cards[0].body;
-  assert.match(body, /still checking whether the lead received/); assert.match(body, /inspect/);
-  assert.doesNotMatch(body, /clear or send/); assert.doesNotMatch(body, /restart the lead/);
-  const g = fixture(); g.target.role = 'lead'; g.target.queue.push({ text: 'y' });
-  await g.send('idle-blocked', { reason: 'draft' });
-  assert.match(g.thread.cards[0].body, /clear or send it/); assert.match(g.thread.cards[0].body, /resume within about 5 minutes/);
-  const cardId = g.thread.cards[0].id;
-  Object.assign(g.target.queue[0], { submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
-  await g.send('idle-blocked', { reason: 'draft' });
-  assert.equal(g.thread.cards.length, 1);
-  assert.equal(g.thread.cards[0].id, cardId);
-  assert.equal(g.target.prompt_hold.card, cardId);
-  assert.match(g.thread.cards[0].body, /inspect.*still checking whether the lead received/);
-  assert.doesNotMatch(g.thread.cards[0].body, /clear or send|restart the lead/);
+  assert.equal(f.thread.cards.length, 0);
 });
 
 async function sampleWithClock(service, session, at) {
@@ -331,13 +309,13 @@ async function readSpooledEvents(root) {
   return rows.sort((a, b) => Date.parse(a.sampled_at || 0) - Date.parse(b.sampled_at || 0));
 }
 
-test('machine sampler blocked-to-ready transition clears dismissed prompt_hold on idle lead and delivers queued reviewer result once', () => app(async f => {
+test('machine sampler blocked-to-ready transition clears prompt_hold on idle lead and delivers queued reviewer result once', () => app(async f => {
   await f.end(f.lead);
   const reviewer = await f.start(f.lead, 'reviewer', 's1-rev');
   f.c.machine.sessions.get(reviewer.name).transcript = reportTranscript('VERDICT: PASS');
 
   // Seed a prompt_hold so the completed reviewer result queues behind it on the idle lead.
-  await f.change(t => { t.sessions[0].prompt_hold = { card: 'seed-hold', reason: 'prompt' }; });
+  await f.change(t => { t.sessions[0].prompt_hold = { reason: 'prompt' }; });
   assert.equal((await f.idle(reviewer)).status, 202);
   await until(async () => (await f.sess(f.lead)).queue.length === 1);
   assert.equal(f.submits(f.lead).length, 0);
@@ -371,15 +349,11 @@ test('machine sampler blocked-to-ready transition clears dismissed prompt_hold o
   assert.equal(spooled[0].type, 'idle-blocked');
   assert.equal(spooled[0].reason, 'prompt');
 
-  // Feed idle-blocked to hub, then dismiss the prompt_stuck card.
+  // Feed idle-blocked to hub: it holds without a card.
   const blockedRes = await machinePost(f.c, '/machine/events', spooled[0]);
   assert.equal(blockedRes.status, 202);
   await until(async () => (await f.read()).delivered_ids.includes(spooled[0].delivery_id));
-  const cards = await f.prompts();
-  assert.equal(cards.length, 1);
-  const dismissed = await api(f.c, `/threads/${f.t.id}/cards/${cards[0].id}/dismiss`, { method: 'POST', body: {} });
-  assert.equal(dismissed.status, 200);
-  assert.equal((await f.prompts())[0].answered, true);
+  assert.equal((await f.prompts()).length, 0);
   assert.equal((await f.sess(f.lead)).prompt_hold.reason, 'prompt');
   assert.equal((await f.sess(f.lead)).queue.length, 1);
   assert.equal(f.submits(f.lead).length, 0);
@@ -457,8 +431,7 @@ test('negative controls: real prompt or unknown idle-blocked keeps prompt_hold; 
     f.target.role = 'lead';
     f.target.turn_ended = true;
     f.target.queue = [{ text: 'queued reviewer result' }];
-    f.target.prompt_hold = { card: 'c1', reason: 'prompt' };
-    f.thread.cards.push({ id: 'c1', kind: 'needs', reason: 'prompt_stuck', session: f.target.name, answered: true });
+    f.target.prompt_hold = { reason: 'prompt' };
     applyHold(f.thread, f.target);
     await checks.verdict(
       { save: async () => {} },

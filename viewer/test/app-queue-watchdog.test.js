@@ -42,7 +42,7 @@ test('watchdog clocks an idle head despite delivery permission and resets on a n
   assert.equal(stalledCards(thread).length, 0);
 });
 
-test('watchdog respects legitimate holds and ignores old prompt holds and cards', async () => {
+test('watchdog respects legitimate holds and ignores old open cards', async () => {
   const { hub, thread, target, nowMs } = makeState();
   const holds = [
     () => { target.limited_until = new Date(nowMs + 999999).toISOString(); return () => delete target.limited_until; },
@@ -63,7 +63,7 @@ test('watchdog respects legitimate holds and ignores old prompt holds and cards'
     assert.equal(target._stall, undefined); assert.equal(target._watchdog_stalled, undefined);
     undo();
   }
-  target.prompt_hold = { reason: 'draft' }; target.needs_open = true;
+  target.needs_open = true;
   thread.cards.push({ reason: 'prompt_stuck', session: target.name }, { reason: 'sessions_ended', session: target.name });
   await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
   await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 180_000 });
@@ -240,6 +240,41 @@ test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_ope
   });
   await hub.event({ ...verdict, delivery_id: 'late-old-proof' }, 'hub');
   assert.equal((await hub.thread(thread.id)).sessions[0]._stall?.id, 'replacement-stall');
+});
+
+test('a stalled helper ends only on its exact stopped roster row, and its starter is told once', async t => {
+  const hub = new Hub({ stateDir: await makeTemp('helper-ended-') });
+  t.after(() => hub.close());
+  hub.retryQueues = async () => {};
+  const made = emptyThread({ project: '/tmp/project', machine: 'hub' });
+  made.active_lead = 'lead';
+  made.sessions.push({ name: 'lead', live: true, role: 'lead', status: 'ready', queue: [] }, {
+    name: 'worker', role: 'worker', started_by: 'lead', live: true, ready: true, status: 'ready', turn_ended: true,
+    session_instance: 'original', pane_generation: 1, queue: [{ id: 'waiting', text: 'original text' }],
+    _stall: { id: 'stuck', reason: 'queue', since: new Date().toISOString(), told_at: new Date().toISOString(), step: 1 },
+  });
+  made.queues.worker = made.sessions[1].queue;
+  await hub.save(made);
+  const row = { name: 'worker', managed: true, thread_id: made.id, session_instance: 'original', pane_generation: 1, running: false };
+  const lead = { name: 'lead', running: true };
+  let roster;
+  hub.call = async (_machine, route, method) => {
+    assert.equal(method, 'GET'); assert.equal(route, '/v1/sessions');
+    if (!roster) throw new Error('unreachable');
+    return roster;
+  };
+  for (roster of [null, [lead], [lead, { ...row, session_instance: 'another-launch' }]]) {
+    await hub.pollDead();
+    const [, kept] = (await hub.thread(made.id)).sessions;
+    assert.equal(kept.live, true); assert.equal(kept.queue.length, 1); assert.equal(kept._stall.id, 'stuck');
+  }
+  roster = [lead, row];
+  for (let i = 0; i < 2; i++) { await hub.pollDead(); await require('../app/quiet').checkQuiet(hub); }
+  const ended = await hub.thread(made.id);
+  assert.equal(ended.sessions[1].live, false); assert.equal(ended.sessions[1]._stall, undefined);
+  assert.equal(ended.sessions[1]._helper_recovery.items.filter(item => item.text === 'original text').length, 1);
+  assert.equal(ended.sessions[0].queue.length, 1); assert.match(ended.sessions[0].queue[0].text, /worker/);
+  assert.equal(ended.cards.length, 0);
 });
 
 test('pending helper stop preserves a live queue until the exact roster reconciles it', async t => {

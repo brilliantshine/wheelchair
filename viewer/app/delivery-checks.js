@@ -1,9 +1,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const leadInput = require('./lead-input.js');
 const succession = require('./succession.js');
-const { addCard, resolveCard } = require('./cards.js');
 
 const WATCHDOG_DEFAULTS = {
   idleMs: 3 * 60 * 1000,
@@ -64,6 +64,12 @@ function hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, isCompactin
   return false;
 }
 
+async function reportChanged(hub, thread, target, reason, detail) {
+  const before = structuredClone(target._stall);
+  await require('./quiet.js').report(hub, thread, target, reason, detail);
+  return !isDeepStrictEqual(before, target._stall);
+}
+
 async function checkQueueWatchdog(hub, thread, target, opts = {}) {
   const nowMs = opts.now ?? hub.now?.() ?? Date.now();
   const thresholds = { ...WATCHDOG_DEFAULTS, ...(hub.watchdogThresholds || {}), ...(opts.thresholds || {}) };
@@ -77,6 +83,10 @@ async function checkQueueWatchdog(hub, thread, target, opts = {}) {
     drop('_watchdog_stalled'); drop('_watchdog_busy_told_at');
     return changed;
   }
+  // A screen that blocks typing is recorded by blocked(), which must stay synchronous.
+  if (target.prompt_hold) {
+    return await reportChanged(hub, thread, target, target.prompt_hold.reason === 'draft' ? 'draft' : 'prompt', { delivery: 'not_sent' }) || changed;
+  }
   const kind = target.ready && target.turn_ended ? 'idle' : !target.turn_ended ? 'busy' : null;
   if (!kind) { drop('_watchdog_stalled'); drop('_watchdog_busy_told_at'); return changed; }
   if (target._watchdog_stalled?.case !== kind || target._watchdog_stalled?.head_id !== headKey) {
@@ -84,7 +94,7 @@ async function checkQueueWatchdog(hub, thread, target, opts = {}) {
     drop('_watchdog_busy_told_at');
     changed = true;
   }
-  const clock = target._watchdog_stalled;
+  let { since } = target._watchdog_stalled;
   if (kind === 'busy') {
     if ((target.steps || []).some(step => step?.started_at && !step.ended_at)) {
       drop('_watchdog_busy_told_at');
@@ -93,12 +103,9 @@ async function checkQueueWatchdog(hub, thread, target, opts = {}) {
     const native = require('./native-activity').get(hub, thread, target, nowMs);
     const transcript = lastTranscriptActivityMs(target, nowMs);
     const lastActivity = native ? Math.max(transcript || 0, native.updated) : transcript;
-    if (lastActivity !== null && lastActivity > clock.since) {
-      clock.since = lastActivity;
-      drop('_watchdog_busy_told_at');
-      changed = true;
-    }
-    if (nowMs - clock.since < thresholds.busyMs) return changed;
+    // Activity moves the clock without being saved, so a busy agent is not rewritten on every tick.
+    if (lastActivity !== null && lastActivity > since) since = lastActivity;
+    if (nowMs - since < thresholds.busyMs) { drop('_watchdog_busy_told_at'); return changed; }
     if (target.role !== 'lead') {
       if (target._watchdog_busy_told_at === undefined || nowMs - target._watchdog_busy_told_at >= thresholds.busyMs) {
         await require('./quiet.js').tellBusyQueue(hub, thread, target);
@@ -107,31 +114,13 @@ async function checkQueueWatchdog(hub, thread, target, opts = {}) {
       }
       return changed;
     }
-  } else if (nowMs - clock.since < thresholds.idleMs) return changed;
-  const before = target._stall && structuredClone(target._stall);
-  await require('./quiet.js').report(hub, thread, target, 'queue', { delivery: 'not_sent', case: kind, since: clock.since });
-  return changed || !require('node:util').isDeepStrictEqual(before, target._stall);
+  } else if (nowMs - since < thresholds.idleMs) return changed;
+  return await reportChanged(hub, thread, target, 'queue', { delivery: 'not_sent', case: kind, since }) || changed;
 }
 
 function blocked(thread, target, requestedReason) {
-  const open = thread.cards.find(c => c.reason === 'prompt_stuck' && c.session === target.name && !c.answered);
-  if (target.queue?.length || open) {
-    const reason = ['prompt', 'model_picker', 'draft', 'unknown'].includes(requestedReason) ? requestedReason : 'unknown';
-    const waiting = leadInput.hasUnresolvedEnrolledReceipt(thread, target);
-    const action = reason === 'prompt' ? 'its screen is showing a question, so nothing will be typed in. Open it from the Agents tab and answer it'
-      : reason === 'model_picker' ? 'its screen is showing the model picker, so nothing will be typed in. Open it from the Agents tab and choose Back'
-        : reason === 'draft' ? (waiting
-          ? 'it has unfinished text in its message box, so nothing will be typed in. Open it from the Agents tab to inspect it, but do not change or resend it'
-          : 'it has unfinished text in its message box, so nothing will be typed in. Open it from the Agents tab and clear or send it')
-          : 'its screen shows something the app cannot read, so nothing will be typed in. Open it from the Agents tab and check it';
-    const ending = waiting
-      ? ". Wheelchair is still checking whether the lead received an earlier message, so messages stay held until that settles."
-      : '; messages resume within about 5 minutes once its screen is clear, unless something else is holding them.';
-    const body = `${target.name} has messages waiting, but ${action}${ending}`;
-    const card = open || addCard(thread, { kind: 'needs', title: 'An agent is stuck on its screen', reason: 'prompt_stuck', body }, { system: true, session: target.name });
-    if (open) open.body = body;
-    target.prompt_hold = { card: card.id, reason };
-  }
+  if (!target.queue?.length) return;
+  target.prompt_hold = { reason: ['prompt', 'model_picker', 'draft', 'unknown'].includes(requestedReason) ? requestedReason : 'unknown' };
 }
 
 async function verdict(hub, thread, target, payload, { held, end, deliver }) {
@@ -147,9 +136,8 @@ async function verdict(hub, thread, target, payload, { held, end, deliver }) {
   }
   const clearedPromptHold = Boolean(target.prompt_hold);
   if (target.prompt_hold) {
-    const card = thread.cards.find(c => c.id === target.prompt_hold.card);
-    if (card && !card.answered) resolveCard(card, 'app', 'Cleared');
     delete target.prompt_hold;
+    if (['prompt', 'draft'].includes(target._stall?.reason)) require('./quiet.js').clear(thread, target, 'screen', hub);
   }
   const otherHold = held(target) || succession.blocksDelivery(thread, target) || succession.gateClosed(target)
     || require('./handoff.js').frozen(hub, thread) || thread._archive_input_hold
