@@ -36,6 +36,12 @@ the north star this plan serves. Goal and Constraints live there, not here.
 - **Context:** That thread is in verification and edits `machine/lib/native/selection.js`,
   `documents.js`, `edit.js` and `special.js`, mainly how multi-repo groups are compared.
   This plan changes enrollment in the same files.
+- **From that lead (branch at edf42ba4b, not merged, no date; one fix waits on Collin):**
+  `enrolled()` and how a project gets listed are unchanged there. Member records now carry
+  base branches that can change while a lead is live, so groups must be compared with its
+  `sameRepositories` (alias, path, order, group id, primary), never as whole objects or in a
+  digest. Covered by `machine/test/native-providers.test.js`, `native-runner.test.js`,
+  `base-switch.test.js` and `viewer/test/app-round-start.test.js`.
 
 ## Watch List
 
