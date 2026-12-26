@@ -29,15 +29,17 @@ the agent in seconds. Agents without terminals stall too, for example after a us
   the message intact and nobody pressing anything.
 - An agent that stops without reporting, or sits idle with messages waiting, is handled
   the same way.
-- After a usage limit, work continues on another account or when the limit resets.
+- After a usage limit, work continues on another account or when the limit resets. Moving a
+  lead to another account takes a Restart lead press.
 - A message left typed but unsent in an agent's terminal gets sent without Collin.
 - No card tells Collin that an agent is stuck, missed a message or has messages waiting.
-- If the lead itself cannot be brought back automatically, one card offers Restart lead,
-  and pressing it works.
+- If the lead itself gets stuck, one card offers Restart lead, and pressing it works.
 - It works the same for agents with and without terminals.
 
 ## Not doing
 
+- Restarting a stuck lead automatically. That is its own thread, "Restart a stuck lead
+  automatically without losing messages".
 - Removing terminals, or switching every project to agents without them. The design for
   that is saved for later.
 - Promising that nothing ever stops: AI providers go down and accounts run out. Those
