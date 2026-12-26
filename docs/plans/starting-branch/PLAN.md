@@ -428,6 +428,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | After a finished switch, a private file is already in an unpublished commit made with raw git: the push stays refused and an agent has no way to take the file out of history, so it stops and asks the user | Needs a git write our rules forbid and a private file in it; nothing is published. The lead decided against a command for it | verification-5 |
 | After a finished switch, a file only the old base ignored counts as an uncommitted change for a handoff, which is refused until it is moved out, and Archive keeps it in its local `WIP: archived` commit | Needs a switch between branches with different ignore rules, such a file on disk, and then a handoff or an archive; Archive pushes nothing and a push of that commit is refused | verification-5 |
 | `git push` with `push.default=matching` or the `:` refspec sends local branches the last check does not read | Needs that setting or refspec, and a commit made with raw git on another branch | verification-5 |
+| After a finished switch, a push that names only a clean branch is refused when the checkout's HEAD holds an unpublished commit of a file ignored before the switch | Needs a raw commit our rules forbid and a push of another branch; it only refuses | verification-6 |
 
 ## Check Once Built
 
@@ -715,3 +716,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R9, `savingGit`: applies only in the checkout the switch moved.
 - 2026-12-25 — Choice: R9, tests: the two new-round tests are in base-switch.test.js, because they need a real switch first.
 - 2026-12-25 — Archive after a finished switch keeps a file only the old base ignored in its local WIP commit and pushes nothing; a handoff calls it uncommitted (read in the code). Both in Accepted Risks; the conflict-time rare path is closed and its row is gone.
+- 2026-12-25 — Verification attempt 6 on 5ac6114a1: FAIL from both verifiers (REMEDIATION-6.md). Two more routes for ignored files: a new round on another base, and a base that later tracks the path. No fix starts before the lead's and Collin's answers; the refused push of a clean branch is accepted.
