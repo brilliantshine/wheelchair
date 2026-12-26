@@ -282,3 +282,120 @@ test('a reserved retry still reports its hold after one minute', async () => {
   assert.equal(chain.current, retry.payload.attempt_id);
   assert.deepEqual(f.counts.alerts, [{ reason: 'queue', detail: { delivery: 'may_have_been_received' } }]);
 });
+
+test('machine pre-paste not_ready requeues and the next chain pastes once', async () => {
+  const f = fixture(); const { createMessageStart } = require('../../machine/lib/message-start');
+  let data, clock = 0, pastes = 0, enters = 0;
+  const screen = { text: '', focused: true, readable: true, overlay: false, working: true };
+  const machine = createMessageStart({
+    now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
+    settleMs: 0, pasteLandStableMs: 0, cadenceMs: 10000, boundaryTimeoutMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({ offset: 1 }), evidence: async () => ({ disposition: 'started', turn_id: 'one' }),
+    observe: async () => ({ ...screen, session_instance: 'instance', pane_generation: 1, eligible: true, empty: !screen.text }),
+    paste: async (_, __, text) => { pastes++; screen.text = text; },
+    enter: async () => { enters++; screen.text = ''; },
+  });
+  const first = await f.api.reserve(f.thread, f.target, f.entry, { sessionInstance: 'instance', paneGeneration: 1 });
+  const refusal = await machine.submit(await f.api.prepareSubmit(f.thread, f.target));
+  assert.equal(refusal.reason, 'not_ready'); assert.equal(refusal.pasted, false); assert.equal(refusal.no_keys, true);
+  await f.api.settle(f.thread, f.target, refusal);
+  assert.equal(first.result, 'no-effect'); assert.equal(f.target.queue.length, 1);
+  f.setReply({ version: 1, session_instance: 'instance', chain_id: first.chain_id, acknowledged: true });
+  await f.api.acknowledge(f.thread, f.target);
+  screen.working = false;
+  const second = await f.api.reserve(f.thread, f.target, f.entry, { sessionInstance: 'instance', paneGeneration: 1 });
+  const accepted = await machine.submit(await f.api.prepareSubmit(f.thread, f.target));
+  await f.api.settle(f.thread, f.target, accepted);
+  assert.notEqual(second.chain_id, first.chain_id);
+  assert.equal(pastes, 1); assert.equal(enters, 1); assert.equal(f.counts.sent, 1);
+});
+
+test('machine and hub never re-paste an empty box with unreadable evidence', async () => {
+  const f = fixture(); const { createMessageStart } = require('../../machine/lib/message-start');
+  let data, clock = 0, pastes = 0, enters = 0;
+  const screen = { text: '', focused: true, readable: true, overlay: false, working: false };
+  const machine = createMessageStart({
+    now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
+    settleMs: 0, pasteLandStableMs: 0, cadenceMs: 10000, boundaryTimeoutMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({ offset: 1 }), evidence: async () => ({ disposition: 'unavailable' }),
+    observe: async () => ({ ...screen, session_instance: 'instance', pane_generation: 1, eligible: true, empty: !screen.text }),
+    paste: async (_, __, text) => { pastes++; screen.text = text; },
+    enter: async () => { enters++; screen.text = ''; },
+  });
+  const chain = await f.api.reserve(f.thread, f.target, f.entry, { sessionInstance: 'instance', paneGeneration: 1 });
+  const payload = await f.api.prepareSubmit(f.thread, f.target);
+  await f.api.settle(f.thread, f.target, await machine.submit(payload));
+  assert.equal(screen.text, '');
+  for (let i = 0; i < 24; i++) {
+    clock += 600_000; f.advance(600_000);
+    await machine.sample('instance');
+    const result = await machine.status({ session_instance: 'instance', chain_id: chain.chain_id, attempt_id: chain.current, scan: true });
+    await f.api.settle(f.thread, f.target, result, { status: true });
+    assert.equal(await f.api.bind(f.thread, f.target, 1), null);
+  }
+  assert.equal(pastes, 1); assert.equal(enters, 1); assert.equal(chain.settled, false);
+});
+
+test('machine and hub leave a foreign draft untouched and report draft', async () => {
+  const f = fixture(); const { createMessageStart } = require('../../machine/lib/message-start');
+  let data, clock = 0, pastes = 0, enters = 0;
+  const screen = { text: '', focused: true, readable: true, overlay: false, working: false, client_activity: 1 };
+  const machine = createMessageStart({
+    now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
+    settleMs: 0, pasteLandStableMs: 0, cadenceMs: 10000, boundaryTimeoutMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({ offset: 1 }), evidence: async () => ({ disposition: 'unavailable' }),
+    observe: async () => ({ ...screen, session_instance: 'instance', pane_generation: 1, eligible: true, empty: !screen.text,
+      continuityNow: { session_instance: 'instance', pane_generation: 1, physical: { server: null, target: null }, typing_stamp: null, client_activity: screen.client_activity } }),
+    paste: async (_, __, text) => { pastes++; screen.text = text; screen.working = true; },
+    enter: async () => { enters++; screen.text = ''; }, canRecoverDraft: () => true,
+  });
+  const chain = await f.api.reserve(f.thread, f.target, f.entry, { sessionInstance: 'instance', paneGeneration: 1 });
+  await f.api.settle(f.thread, f.target, await machine.submit(await f.api.prepareSubmit(f.thread, f.target)));
+  screen.working = false; screen.text = 'another draft'; screen.client_activity = 2;
+  const retry = await f.api.bind(f.thread, f.target, 1);
+  const result = await machine.submit(await f.api.prepareSubmit(f.thread, f.target));
+  assert.equal(result.reason, 'foreign_text');
+  await f.api.settle(f.thread, f.target, result);
+  f.advance(60_000);
+  await f.api.settle(f.thread, f.target, await machine.status({ session_instance: 'instance', chain_id: chain.chain_id, attempt_id: retry.payload.attempt_id, scan: true }), { status: true });
+  assert.equal(screen.text, 'another draft'); assert.equal(pastes, 1); assert.equal(enters, 0);
+  assert.equal(f.counts.alerts.at(-1).reason, 'draft');
+});
+
+test('machine and hub send once with an unknown footer or an authored ellipsis', async () => {
+  const { createMessageStart } = require('../../machine/lib/message-start');
+  const adapter = require('../../connectors').machine('codex');
+  const ownPaste = require('../../machine/lib/own-paste');
+  for (const scenario of ['footer', 'ellipsis']) {
+    const f = fixture();
+    f.entry.text = scenario === 'ellipsis' ? 'Use this … then continue' : 'hello';
+    const chain = await f.api.reserve(f.thread, f.target, f.entry, { sessionInstance: 'instance', paneGeneration: 1 });
+    let data, clock = 0, draft = '', working = false, pastes = 0, enters = 0;
+    const footer = '  GPT-6.1 Terra medium · /example\n' + (scenario === 'footer' ? '  Workspace indexing paused\n' : '');
+    const machine = createMessageStart({
+      now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
+      settleMs: 0, pasteLandStableMs: 0, cadenceMs: 10000, boundaryTimeoutMs: 0,
+      load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+      boundary: async () => ({ offset: 1 }),
+      evidence: async (_, attempt) => attempt.id === chain.chain_id ? { disposition: 'unavailable' } : { disposition: 'started', turn_id: 'one' },
+      observe: async () => {
+        const pane = `${working ? '• Working\n' : ''}› ${draft || 'Ask Codex to do anything'}\n\n${footer}`;
+        return { ...ownPaste.normalize(adapter.observeTerminalState({ cli: 'codex' }, pane), pane),
+          session_instance: 'instance', pane_generation: 1, eligible: true };
+      },
+      paste: async (_, __, text) => { pastes++; draft = text; working = true; },
+      enter: async () => { enters++; draft = ''; }, canRecoverDraft: () => true,
+    });
+    const first = await machine.submit(await f.api.prepareSubmit(f.thread, f.target));
+    assert.equal(first.reason, 'paste_pending');
+    await f.api.settle(f.thread, f.target, first); working = false;
+    await f.api.bind(f.thread, f.target, 1);
+    const result = await machine.submit(await f.api.prepareSubmit(f.thread, f.target));
+    await f.api.settle(f.thread, f.target, result);
+    assert.equal(result.state, 'started'); assert.equal(pastes, 1); assert.equal(enters, 1); assert.equal(f.counts.sent, 1);
+    assert.deepEqual(f.counts.alerts, []);
+  }
+});
