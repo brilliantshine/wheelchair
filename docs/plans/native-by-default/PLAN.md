@@ -360,7 +360,14 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 ## Review Rounds
 
-None yet.
+### Round 1 — 2026-12-26
+
+**Input:** `5b9c7717d5e3a2a335e12f10fb5b1b8dce4cbed6`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
