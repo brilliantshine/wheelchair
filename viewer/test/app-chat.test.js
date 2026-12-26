@@ -3083,3 +3083,14 @@ test('round history retains old Done and divider while the new idea pin remains'
   assert.ok(compact.page.rows.some(row => row.card_id === 'done'));
   assert.ok(compact.page.rows.some(row => row.card_id === 'round-2'));
 });
+
+test('Restart lead card keeps its saved attempt out of public chat copies', () => {
+  const card = { id: 'restart', kind: 'needs', reason: 'lead_restart', system: true,
+    title: 'Restart lead', body: 'Restart the lead.', at: new Date(0).toISOString(), attempt: { id: 'PRIVATE-ATTEMPT' } };
+  const thread = { id: 'restart-privacy', cards: [card], sessions: [], queues: {}, sent: [], pinned: { needs: card }, asides: [], taken_back: [] };
+  const deps = { thread, sessionParsed: [], settings: { tool_steps: 'show' }, notices: null, parent: null, isSpecial: true, planStatus: null, board: undefined, documents: [] };
+  const { result } = require('../app/chat.js').assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false });
+  assert.equal(result.cards[0].body, 'Restart the lead.');
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE-ATTEMPT/);
+  assert.equal(card.attempt.id, 'PRIVATE-ATTEMPT');
+});
