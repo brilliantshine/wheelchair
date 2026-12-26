@@ -3868,8 +3868,24 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const downgradeHandled = (!recovered || structured) && (!structured || !effectiveStaleTurnEnd) && !target.restart_hold && !endedRestartIdentity && !succession.blocksDelivery(thread, target)
     && await leadRecovery.handleDowngradeEvent(hub, thread, target, structured ? { ...payload, recovered } : payload, receivedAt);
-  const limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
-  const limitEnded = structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit);
+  const nativeUsageLimit = type === 'turn-failed' && target.transport === 'native'
+    && payload.native_outcome === 'failed' && payload.native_limit === true
+    && !payload.native_auth_failed && !payload.native_context_failed
+    && !staleOrMismatchedLimit && !effectiveStaleTurnEnd && !lateIdleEnd
+    && payload.receipt_turn_id && (matchesHoldTurn || (receiptResult && skipFollowBoundary));
+  let limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
+  if (nativeUsageLimit) {
+    const reading = accountReading ? ((await loadReadings())[target.account] || payload.reading) : null;
+    const resolved = accountReading
+      ? await leadRecovery.resolveOrdinaryLimit(hub, target.account, reading && { ...reading, quota_bucket: 'ordinary' })
+      : {};
+    limit = resolved.quotaBucket ? resolved.limitedUntil : new Date(Date.parse(receivedAt) + 3600000).toISOString();
+    target.native_limit = { key: crypto.randomUUID(), at: receivedAt };
+    target.limited_until = limit;
+    target.limit_observed_at = receivedAt;
+    if (!splitTarget) await usage.recordRecoveryLimit(hub, { account: target.account, at: receivedAt, limited_until: limit });
+  }
+  const limitEnded = nativeUsageLimit || (structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit));
   if (splitTarget && limitEnded && !staleOrMismatchedLimit && !effectiveStaleTurnEnd) {
     // A third-party pool needs a fresh inventory to attribute. Save the exact tuple with this
     // event's delivery id and let the background drain attribute it; the saved entry fences
@@ -3906,7 +3922,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-  } else if (limit && Date.parse(limit) > Date.now()) {
+  } else if (!nativeUsageLimit && limit && Date.parse(limit) > Date.now()) {
     if (!effectiveStaleTurnEnd && !lateIdleEnd) endTurn(target, new Date().toISOString());
     const observedAt = leadInput.eventObservedAt(payload) || receivedAt;
     const readings = await loadReadings();
@@ -3970,7 +3986,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       dropUnpinnedRefusalFollowUps(thread, target);
       delete target._native_empty_turn_streak;
     }
-    if (target.role === 'lead' && (payload.native_limit || payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
+    if (nativeUsageLimit) {
+      // The failed turn is held until its reset or a replacement has room.
+    } else if (target.role === 'lead' && (payload.native_limit || payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
       // A failed turn consumed its submission. Preserve subsequent input and
       // wait for the owner. No inferred reset time, account switch or resubmit.
       if (!effectiveStaleTurnEnd && !stalePaneEvent && payload.receipt_turn_id
