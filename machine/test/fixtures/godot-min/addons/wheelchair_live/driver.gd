@@ -30,6 +30,10 @@ func _process(_delta: float) -> void:
 			pass
 		_:
 			return
-	var output := FileAccess.open("res://.godot/wheelchair-live-out-%s.json" % command.id, FileAccess.WRITE)
+	var target := "res://.godot/wheelchair-live-out-%s.json" % command.id
+	var temp := target + ".tmp"
+	var output := FileAccess.open(temp, FileAccess.WRITE)
 	if output:
 		output.store_string(JSON.stringify({"id": command.id, "op": op}))
+		output.close()
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(target))
