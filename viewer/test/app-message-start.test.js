@@ -319,3 +319,65 @@ test('an active typing transfer holds retries until it ends', async t => {
   assert.deepEqual(watchedSubmits(f)[1].allow, { enter_only: true, paste: false });
   assert.equal((await f.read()).sent.filter(entry => entry.text === 'original payload').length, 1);
 });
+
+// The pane and tmux boundary are scripted; the service, connector evidence and hub
+// delivery state are the same implementations used by the running application.
+async function joinedTerminal(t) {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { MachineService } = require('../../machine/service');
+  const f = await scriptedFixture(t);
+  const root = await makeTemp('joined-message-machine-');
+  const transcript = path.join(root, 'transcript.jsonl');
+  await fs.writeFile(transcript, JSON.stringify({ type: 'prior' }) + '\n');
+  let now = Date.now(), pane = '› Ask Codex to do anything\n', draft = '', busy = true;
+  const calls = [], events = [];
+  const service = new MachineService({ stateDir: root, pasteSettleMs: 0, messageStartNow: () => now,
+    messageStartEnterClearTimeoutMs: 0 });
+  const s = { ...f.target, thread_id: f.thread.id, status: 'ready', account: 'default-codex',
+    worktree: root, source_transcript: transcript, cli_session_id: 'session', codex_thread_id: 'session' };
+  service.sessions[s.name] = s;
+  service.liveTmux = () => new Set([s.name]);
+  service.pane = () => pane;
+  service.persistSessions = async () => {};
+  service.spool = async (_kind, event) => { events.push(event); };
+  service.tmux = (args, opts) => {
+    calls.push({ args, input: opts?.input });
+    if (args[0] === 'load-buffer') draft = opts.input;
+    if (args[0] === 'paste-buffer') pane = `› ${draft}\n${busy ? '• Working (2s • esc to interrupt)\n' : ''}`;
+    if (args[0] === 'send-keys' && args.includes('Enter')) {
+      pane = '› Ask Codex to do anything\n';
+      const rows = [{ type: 'task_started', turn_id: 'one' }, { type: 'user_message', message: draft },
+        { type: 'task_complete', turn_id: 'one' }];
+      require('node:fs').appendFileSync(transcript, rows.map(payload => JSON.stringify({ type: 'event_msg', payload }) + '\n').join(''));
+    }
+    return { ok: true, status: 0, stdout: args[0] === 'display-message' ? `${s.name}\t1234\t@1\t%1\t0\n` : '', stderr: '' };
+  };
+  f.hub.call = async (_machine, route, _method, body) => {
+    const match = route.match(/\/message-start\/v1\/(capability|submit|status|ack)/);
+    if (!match) throw new Error(`unexpected route ${route}`);
+    const input = match[1] === 'status' ? Object.fromEntries(new URL(route, 'http://machine.test').searchParams) : body;
+    if (input?.version) input.version = Number(input.version);
+    return service.messageStartRoute(s.name, match[1], input);
+  };
+  return { ...f, service, calls, events, setReady() { busy = false; pane = `› ${draft}\n`; },
+    advanceMachine(ms) { now += ms; },
+    async drain() { while (events.length) await f.hub.event(events.shift(), 'hub'); } };
+}
+
+test('joined post-paste busy screen retains custody until one Enter starts the message', async t => {
+  const f = await joinedTerminal(t);
+  await f.enqueue('joined payload'); await f.tick(); await f.drain();
+  let saved = await f.read();
+  assert.equal(saved.sessions[0].queue.length, 1);
+  assert.equal(saved.sessions[0]._message_start.pasted, true);
+  assert.equal(f.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+  assert.equal(f.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length, 0);
+  f.setReady(); f.advance(5000); f.advanceMachine(5000);
+  await f.tick(); await f.drain();
+  saved = await f.read();
+  assert.equal(f.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+  assert.equal(f.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length, 1);
+  assert.equal(saved.sessions[0].queue.length, 0);
+  assert.equal(saved.sent.filter(entry => entry.text === 'joined payload').length, 1);
+});
