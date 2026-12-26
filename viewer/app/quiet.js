@@ -208,10 +208,38 @@ function openRestartCard(card) {
   return card.reason === 'lead_restart' && !card.answered && !card.retracted_at && !card.replaced;
 }
 
+function permissionOpen(thread, session) {
+  return session.permission_open || (thread.cards || []).some(card => card.session === session.name
+    && card.reason === 'permission_prompt' && !card.answered && !card.retracted_at && !card.replaced);
+}
+
+function leadRecoveryPending(hub, thread, session) {
+  const succession = require('./succession.js');
+  return Boolean(session.recovery?.attempt || succession.pending(thread)
+    || (thread._succession?.candidate === session.name && thread._succession.recovery_required)
+    || hub._recoveries?.has(thread.id));
+}
+
+function restartInProgress(hub, thread) {
+  const lead = activeLead(thread);
+  return Boolean(require('./live-restart.js').isPending(thread) || require('./succession.js').gatedPending(thread)
+    || (lead?.live && ['starting', 'waiting'].includes(lead.status)));
+}
+
+function leadCardHeld(hub, thread, session, now) {
+  return permissionOpen(thread, session) || require('./typing-transfers.js').active(hub, thread.id, session.name)
+    || session.switching || require('./sessions.js').isCompacting(session) || session.status === 'waiting'
+    || (session._stall.reason !== 'limit' && Date.parse(session.limited_until) > now)
+    || leadRecoveryPending(hub, thread, session) || restartInProgress(hub, thread);
+}
+
 function leadStall(hub, thread, session, now, observation) {
   if (activeLead(thread) !== session) return false;
   const stall = session._stall;
-  if (!leadCardDue(stall, session, observation, now)) return false;
+  if (require('./assistant-notices.js').firstStart(thread, session)
+      || (stall.reason === 'ended' && thread.cards.some(card => card.reason === 'sessions_ended'
+        && card.session === session.name && card.answered))
+      || leadCardHeld(hub, thread, session, now) || !leadCardDue(stall, session, observation, now)) return false;
   const body = stall.reason === 'limit' ? limitBody : restartBody;
   const existing = thread.cards.find(openRestartCard);
   const card = existing || require('./cards.js').addCard(thread,
@@ -357,8 +385,7 @@ async function checkQuiet(hub) {
         const observation = activity.evidence(hub, thread, s, now);
         const started = Date.parse(s.turn_started_at);
         const progress = observation?.progress_at;
-        const permission = s.permission_open || (thread.cards || []).some(card => card.session === s.name
-          && card.reason === 'permission_prompt' && !card.answered && !card.retracted_at);
+        const permission = permissionOpen(thread, s);
         if (!s._stall && s.live && s.turn_ended === false && !s.switching && !isCompacting(s)
             && !s.native_limit && !(Date.parse(s.limited_until) > now) && !permission
             && s.status !== 'waiting' && !waiting(thread, s) && !waitingOnUser(thread, s, 0, now)

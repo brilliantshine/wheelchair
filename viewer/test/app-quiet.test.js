@@ -1467,3 +1467,57 @@ test('Restart lead 2: idle waits five minutes from activity, and needs no roster
   const unknown = await leadStallFixture(options);
   assert.ok(await unknown.tick(5 * minute));
 });
+
+test('Restart lead 3: each active hold defers the card until it ends', async t => {
+  for (const [name, hold, release] of [
+    ['permission', thread => thread.cards.push({ kind: 'needs', reason: 'permission_prompt', session: thread.active_lead }),
+      thread => { thread.cards[0].answered = true; }],
+    ['typing', (thread, _lead, f) => { f.release = require('../app/typing-transfers.js').begin(f.hub(), thread.id, thread.active_lead); },
+      (_thread, _lead, f) => f.release()],
+    ['switch', (_thread, lead) => { lead.switching = true; }, (_thread, lead) => { delete lead.switching; }],
+    ['compaction', (_thread, lead) => { lead.compacting = true; lead.compacting_since = new Date().toISOString(); },
+      (_thread, lead) => { delete lead.compacting; }],
+    ['slot', (_thread, lead) => { lead.status = 'waiting'; }, (_thread, lead) => { lead.status = 'ready'; }],
+    ['usage limit', (_thread, lead, f) => { lead.limited_until = new Date(f.start + 6 * minute).toISOString(); },
+      () => {}],
+    ['model recovery', (_thread, lead) => { lead.recovery = { attempt: {} }; }, (_thread, lead) => { delete lead.recovery.attempt; }],
+    ['succession', thread => { thread._succession = { state: 'pending' }; }, thread => { thread._succession.state = 'aborted'; }],
+    ['gated restart', thread => { thread._gated_restart = { phase: 'stopping' }; }, thread => { thread._gated_restart.phase = 'failed'; }],
+    ['live restart', thread => { thread._live_restart = { state: 'pending' }; }, thread => { thread._live_restart.state = 'failed'; }],
+    ['promoted recovery', thread => { thread._succession = { candidate: thread.active_lead, recovery_required: true }; },
+      thread => { delete thread._succession.recovery_required; }],
+    ['project recovery', (thread, _lead, f) => { f.hub()._recoveries = new Map([[thread.id, {}]]); },
+      (thread, _lead, f) => { f.hub()._recoveries.delete(thread.id); }],
+  ]) await t.test(name, async () => {
+    const f = await leadStallFixture({ reason: 'queue', detail: { case: 'idle' } });
+    await f.edit(thread => hold(thread, thread.sessions[0], f));
+    assert.equal(await f.tick(5 * minute), undefined);
+    await f.edit(thread => release(thread, thread.sessions[0], f));
+    assert.ok(await f.tick(6 * minute));
+  });
+});
+
+test('Restart lead 5: first start keeps the failure notice and later starts get the card', async t => {
+  for (const name of ['first start', 'second start', 'saved idea', 'imported thread']) await t.test(name, async () => {
+    const f = await leadStallFixture({ reason: 'startup', live: false, queued: false });
+    await f.edit(thread => {
+      const lead = thread.sessions[0];
+      lead.status = 'failed';
+      thread.stub = name === 'saved idea';
+      thread.imported = name === 'imported thread';
+      if (name === 'second start') thread.sessions.unshift({ name: 'old-lead', role: 'lead', live: false });
+      require('../app/assistant-notices.js').derive({}, thread, true, f.start);
+      assert.equal(thread._assistant_notices.some(notice => JSON.stringify(notice).includes("Lead couldn't start")), name === 'first start');
+    });
+    assert.equal(Boolean(await f.tick(0)), name !== 'first start');
+  });
+});
+
+test('Restart lead 6: an answered Sessions ended card suppresses the lead card', async () => {
+  const f = await leadStallFixture({ reason: 'ended', live: false });
+  await f.edit(thread => thread.cards.push({
+    kind: 'needs', reason: 'sessions_ended', session: thread.active_lead, answered: true,
+  }));
+  assert.equal(await f.tick(0), undefined);
+  assert.equal((await f.read()).sessions[0]._stall.reason, 'ended');
+});
