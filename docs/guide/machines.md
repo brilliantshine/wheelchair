@@ -30,7 +30,7 @@ Source: `machine/lib/win-env.js:28`, `machine/lib/win-env.js:91`
 
 Partly. The Windows bridge lets an agent run and inspect supported Windows apps and keeps a separate Windows copy of its working project, synchronized with its working copy. Some apps installed through the Microsoft Store hand windows to processes the bridge cannot control. A Windows-side project tool is a tool running on Windows against that copy; it waits for the copy to be ready. See [Windows bridge setup](../../README.md#windows-bridge).
 
-Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:481`, `protocol/app/worker.md:75`, `protocol/app/worker.md:79`, `machine/lib/win-tool-proxy.js:17`
+Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:505`, `protocol/app/worker.md:75`, `protocol/app/worker.md:79`, `machine/lib/win-tool-proxy.js:17`
 
 ### Can agents use Docker Desktop on Windows?
 
@@ -48,4 +48,4 @@ Source: `machine/service.js:556`, `machine/service.js:570`, `machine/service.js:
 
 A reusable Unity or Godot editor stays open when its session ends, so another agent can reuse it on the same project copy. Before a worker merge or copy retirement, Wheelchair asks the editor it opened to quit normally. A save prompt pauses the merge or cleanup and keeps the files until you answer it. If a Godot game is running, stop it and retry; Wheelchair keeps the copy and does not stop the game. Wheelchair never force-quits a reusable editor, and it doesn't ask one you opened yourself to quit; close that one by hand.
 
-Source: `machine/lib/win-apps.js:418`, `machine/lib/win-apps.js:505`, `machine/lib/win.js:406`, `machine/lib/win.js:439`, `machine/lib/win.js:510`, `protocol/app/worker.md:77`
+Source: `machine/lib/win-apps.js:441`, `machine/lib/win-apps.js:529`, `machine/lib/win.js:468`, `machine/lib/win.js:523`, `machine/lib/win.js:594`, `protocol/app/worker.md:77`
