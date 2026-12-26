@@ -60,9 +60,21 @@
 - `viewer/AGENTS.md` lines 57 and 59 still assign model card lifecycle to `lead-recovery.js` and describe `quiet.js` in terms of its earlier system card. The latter owns the shared card now.
 - `viewer/app/API.md` lines 43 and 53 omit the gated Restart lead press and the shared card after a failed restart. Line 36 documents the startup error field and needs to distinguish that field from the restart card.
 
-## Open integration issue
+## Direct gated restart follow-up
 
-Source inspection found a separate route seam in `viewer/app/succession.js` at `applyGatedFence` and the retiring branch of `performGatedStop`. When a direct gated restart fails before launch and marks its replacement non-live, an existing Restart lead card can transfer, but a restart started without one has no live setup lead for the quiet pass to report. Reporting this from failure settlement needs edits beyond the assigned `syncRecoveryNotice` hunk. The lead has been notified.
+The quiet pass reports a recovering setup gate after the restart settles, including when retirement has marked the replacement non-live. The index and pass use the same predicate. The pass checks the saved active lead, restart state, other live leads, first-start status and Archive or Freeze ownership. Gated reservation saves the replacement as `active_lead`, and retirement preserves that pointer, so `latestRootLead` returns the replacement.
+
+The card shows the saved gated failure through the existing restart error format. This also works for a stopped-lead restart whose operation has no separate live restart request. An open card moves to the replacement as part of reconciliation. A successful retry closes it.
+
+| Follow-up check | Route test in `viewer/test/app-lead-succession-init.test.js` |
+|---|---|
+| 1 and 5 | a direct gated launch refusal offers one retry before restarting successfully |
+| 2 | a direct gated launch refusal offers one retry after reloading the hub |
+| 3 | a direct gated startup deadline reports only after retirement settles |
+| 4 | a direct gated failure moves an already open Restart lead card to the failed replacement |
+| Stopped route without a request record | a direct restart on a stopped gated lead reports launch refusal without a live restart request |
+
+Both direct refusal cases seed an answered Sessions ended card for the exact failed replacement before running the pass. The deadline case holds the replacement's retirement receipt while it checks the pass. The first fixture draft held the original lead's retirement as well, so that run was stopped and the latch was moved to after replacement dispatch.
 
 ## Validation
 
@@ -408,3 +420,103 @@ not ok 98 - Restart lead press starts nothing once the lead or the press it answ
 ```
 
 Both assertions in the isolated failure concern press finalization. C8 observed the saved card attempt before it was dropped. The changed ended-lead test observed the card before `resolved_by` was saved. Their fixture's `settled()` waits for `_leadRestartCalls` to clear. `runLeadRestartPress` deletes that entry before its asynchronous read and final save. The unchanged press-finalization code and its tests are outside this task. The lead has been notified. All newly added live-restart tests passed in this rerun.
+
+## Follow-up validation
+
+```text
+node --test viewer/test/app-lead-succession-init.test.js viewer/test/app-quiet.test.js viewer/test/app-lead-succession.test.js
+exit 0
+1..220
+# tests 270
+# suites 0
+# pass 270
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 25419.979356
+```
+
+```text
+cd viewer && node --test test/app-quiet.test.js test/app-lead-succession-init.test.js test/app-lead-succession.test.js test/app-live-restart.test.js test/app-switch.test.js test/app-native-pilot.test.js test/app-restart-queue.test.js test/project-lead.test.js test/app-project-follow-recovery.test.js test/app-project-lead-parity.test.js test/assistant.test.js test/app-agy-succession.test.js test/app-agy-cold-restart.test.js test/app-handoff-restart.test.js test/app-polling-index.test.js
+exit 1
+1..686
+# tests 781
+# suites 0
+# pass 779
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 102811.775499
+```
+
+The expanded command's failure was the existing `throws` subtest of Restart lead 10. It read the saved card while it still said the restart was running. The test waits for the in-memory restart marker to clear, which precedes the final save.
+
+```text
+node test-support/pick-tests.js --base eb26fccded6d7e4256efe3584bdeb05326e7fb78
+exit 0
+viewer-node 16
+machine 1
+```
+
+```text
+Picker command with --label viewer-node
+exit 1
+[cache] viewer-node: 0/16 cached (~0.0s CPU saved), 16 to run
+  PASS viewer/test/app-queue-watchdog.test.js (1.1s) [1/16]
+  PASS viewer/test/app-lead-succession-routing.test.js (1.8s) [2/16]
+  PASS viewer/test/app-project-follow-delivery.test.js (4.1s) [3/16]
+  PASS viewer/test/app-lead-succession-init.test.js (5.8s) [4/16]
+  PASS viewer/test/app-hub-runtime.test.js (5.9s) [5/16]
+  PASS viewer/test/app-idle-backstop.test.js (5.8s) [6/16]
+  PASS viewer/test/app-switch.test.js (7.1s) [7/16]
+  FAIL viewer/test/app-live-restart.test.js (exit 1, 15.3s) [8/16]
+  PASS viewer/test/app-project-follow-recovery.test.js (9.5s) [9/16]
+  PASS viewer/test/app-lead-succession.test.js (13.8s) [10/16]
+  PASS viewer/test/app-hub.test.js (25.8s) [11/16]
+  FAIL viewer/test/app-quiet.test.js (exit 1, 28.8s) [12/16]
+  PASS viewer/test/app-message-start.test.js (34.0s) [13/16]
+  PASS viewer/test/app-hub-delivery.test.js (21.6s) [14/16]
+  PASS viewer/test/app-native-pilot.test.js (53.1s) [15/16]
+  PASS viewer/test/project-lead.test.js (108.1s) [16/16]
+[cache] viewer-node: 14 passed, 2 failed, 0 cached
+```
+
+```text
+Picker command with --label machine
+exit 0
+[cache] machine: 0/1 cached (~0.0s CPU saved), 1 to run
+  PASS machine/test/name-guard.test.js (3.1s) [1/1]
+[cache] machine: 1 passed, 0 failed, 0 cached
+```
+
+```text
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test viewer/test/app-live-restart.test.js
+exit 0
+1..100
+# tests 124
+# suites 0
+# pass 124
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 18980.094045
+```
+
+```text
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test viewer/test/app-quiet.test.js
+exit 0
+1..110
+# tests 158
+# suites 0
+# pass 158
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19007.109232
+```
+
+The picker passed 122 of 124 live-restart tests and 157 of 158 quiet tests in the batch. Both files passed in full on isolated reruns.
