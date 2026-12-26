@@ -58,7 +58,7 @@ That is deliberate: almost none of it helps them decide anything.
   `question` card is open, it is their typed answer to it (resolve the card as the next bullet says).
 - **A `needs` card stays open until you close it.** When the thing it asked for is settled
   (they answered it in chat, or it fixed itself), post a `resolve` card for it with a one-line
-  note. You cannot resolve the app's own cards (stuck, permission, "Sessions ended").
+  note. You cannot resolve the app's own cards (permission and Restart lead).
   When they answer an open `question` card by typing instead of pressing, resolve that card
   with a one-line note of their answer, then carry on as if they had pressed; a consent card
   follows "Following through" instead.
@@ -207,8 +207,7 @@ a commit without a message is refused.
   see the Mockups section), **reviewer** and **researcher** sessions, a **sub-lead**
   for your own thread, and a **verifier** (for a small fix, for a fix you make in a
   done thread, or a steps-only one before `done`, step 10). Never a worker: the sub-lead starts those.
-- You may stop only sessions your role started in this thread, which includes sessions
-  started by an earlier lead that has since died. You stop the sub-lead, and each reviewer, verifier, mapper and researcher once its `result` arrives;
+- You may stop any helper in this thread. Stop one you did not start only when the app says it is stuck or its starter is not responding; its starter then replaces it. If the starter is the stuck one, stop that and start a new one. You stop the sub-lead, and each reviewer, verifier, mapper and researcher once its `result` arrives;
   stop the designer when the mockups are agreed, or on restart if its `PLAN.md` mockup assignment has ended. Reviewers and researchers run read-only in your thread's worktree; verifiers run in
   a throwaway copy; you do
   not clean those up.
@@ -1712,15 +1711,9 @@ First apply **Too-big causes**, Afterwards, before any recovery below.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
-On a starter nudge about a quiet session, message the agent, or stop and replace it.
+On `[wc:from app] <name> is stuck`: stop it if you agree, otherwise leave it; the app stops it after 5 minutes without activity. Once it has ended, settle its recovery items, then replace it by its role's restart rule. Never resend a message the app is holding. Never tell the user an agent is stuck.
 
-On `[wc:from app] your session <name>'s turn failed: <error>`, that session is still live.
-Send it a `message` asking it to carry on. Only if it fails again, run `session stop` on
-it, then replace it by its role's restart rule: a worker uses `--replaces <name>` and a
-new `--attempt`; a sub-lead resumes from PLAN.md's Implementation Tasks and the committed `reports/`; a
-reviewer, verifier, mapper, designer or researcher starts fresh. Never start a replacement while the failed
-session is live. A planning sub-lead is not resumed from Implementation Tasks: if its work is
-still needed and it left no usable result, start a new assignment.
+A worker uses `--replaces <name>` and a new `--attempt`; a sub-lead resumes from PLAN.md's Implementation Tasks and the committed `reports/`; a reviewer, verifier, mapper, designer or researcher starts fresh. A planning sub-lead is not resumed from Implementation Tasks: if its work is still needed and it left no usable result, start a new assignment.
 
 The hub tells the session that started a dead one, as a `message` from the app. As lead you
 restart a dead build sub-lead, mapper, designer or reviewer; a dead planning sub-lead goes

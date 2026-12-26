@@ -81,8 +81,7 @@ Rules for every card:
 A pinned kind sits at the top of the thread, and posting a new card of that kind replaces
 the old one in the pin (there is one offer, one idea list, one deferred list and one progress line per
 round; open saved lists remain pinned separately). An approval unpins when Start building is accepted or it is retracted; a fresh
-approval replaces an open pinned approval. The app also posts `needs` cards of its own (a session stuck at startup, a
-permission prompt, "Sessions ended"); you never post those.
+approval replaces an open pinned approval. The app posts Permission needed, sign-in and Restart lead cards. You never post those.
 How a system `needs` card closes is in `cards-lead.md`, `needs`.
 
 Sections for `progress`, `image`, `lesson`, `message` and `result` are below; all other kind sections are
@@ -208,7 +207,7 @@ For a same-thread `message`, a live recipient and non-lead roles retain their ex
 A message to another thread's lead goes to that thread's latest live lead and carries `[thread <id>: <title>]` (the sender's thread) after the `[wc:from <session>]` marker. It may name any lead session of that thread you already know, live or ended; when none is live it is held for that thread's next lead and the receipt shows `"held":true`.
 A lead that sends 20 messages to one thread within an hour is paused with that thread until the user writes in the sending thread; the refusal says so.
 A worker's question to the lead, a sub-lead's report of a surviving gap and the app's
-child turn-failure and `"your session died"` (session-ended) notices all travel this way; when their addressed starter is an ended lead, they likewise route to the current live lead or queue at that addressed lead until the next restart, with ownership kept historical.
+child `is stuck` and `"your session died"` (session-ended) notices all travel this way; when their addressed starter is an ended lead, they likewise route to the current live lead or queue at that addressed lead until the next restart, with ownership kept historical.
 
 ### `result`
 
