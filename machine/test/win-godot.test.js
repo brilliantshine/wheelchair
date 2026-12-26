@@ -51,7 +51,7 @@ test('engine selection and gate rules', () => {
  const p=repo('engines'); assert.equal(engines.toolEngine(['godot-ai','attach']),'godot'); assert.equal(engines.toolEngine(['mcp-for-unity']),'unity');
  put(p,'project.godot',projectText); assert.equal(engines.engineFor(p,{}),null); assert.equal(engines.engineFor(p,{editor_tools:['godot']}),'godot');
  assert.deepEqual(engines.gateEngines({key:'a',worktree:p,state:{godot_tool:true},apps:[{copyKey:'a',running:true,kind:'editor'}]}),['unity','godot']);
- put(p,'ProjectSettings/ProjectVersion.txt',''); assert.equal(engines.engineFor(p,{}),'unity'); assert.deepEqual(engines.gateEngines({key:'a',worktree:p,state:{}},{marker:true}),['unity']);
+ put(p,'ProjectSettings/ProjectVersion.txt',''); assert.equal(engines.engineFor(p,{}),'unity'); assert.deepEqual(engines.gateEngines({key:'a',worktree:p,state:{},apps:[]},{marker:true}),['unity']);
 });
 test('scan rejects malformed identities and classifies batches and custom editor names', async () => {
  const row = (pid, commandLine) => ({name:path.win32.basename(commandLine.split(' ')[0]),pid,parent:1,created:'12',commandLine,handle:'0',title:''});
@@ -119,4 +119,51 @@ for (const scenario of [
  const env={ps:async()=>({code:0,stdout:JSON.stringify(rows)})};
  const result=await godot.location({winEnv:env,stateDir:state,project:p,action:'read'}); assert.equal(result.found,null); assert.equal(result.message,scenario.message);
  await assert.rejects(godot.resolveEditor(env,state,godot.readVersion(p)),{message:scenario.message});
+});
+test('location bodies, saved preference, corrupt state and internal failures', async () => {
+ const p=repo(), state=path.join(tmp,'complete'); fs.rmSync(state,{recursive:true,force:true}); put(p,'project.godot','config/features=PackedStringArray("4.8")');
+ const row=(name,build=0)=>({path:`C:\\${name}.exe`,productName:'Godot Engine',productVersion:'4.8.stable',fileVersion:'4.8',build});
+ const rows=[row('Godot_best',9),row('Godot_saved',0)]; let scripts=[];
+ const env={ps:async s=>{scripts.push(s); return {code:0,stdout:JSON.stringify(rows)}},toWindows:x=>x==='/mnt/c/Godot_saved.exe'?'C:\\Godot_saved.exe':x};
+ const args={winEnv:env,stateDir:state,project:p};
+ assert.deepEqual(await godot.location({...args,action:'read'}),{supported:true,project_version:'4.8',saved:null,found:{path:'C:\\Godot_best.exe',version:'4.8'}});
+ assert.deepEqual(await godot.location({...args,action:'save',location:'  "/mnt/c/Godot_saved.exe"  '}),{supported:true,project_version:'4.8',saved:{path:'C:\\Godot_saved.exe',version:'4.8'},found:{path:'C:\\Godot_saved.exe',version:'4.8'}});
+ assert.equal(await godot.resolveEditor(env,state,{version:'4.8'}),'C:\\Godot_saved.exe');
+ assert.deepEqual(await godot.location({...args,action:'clear'}),{supported:true,project_version:'4.8',saved:null,found:{path:'C:\\Godot_best.exe',version:'4.8'}});
+ assert.deepEqual(await godot.location({...args,action:'read',supported:false}),{supported:false,project_version:null,saved:null,found:null});
+ fs.writeFileSync(path.join(state,'godot.json'),'{');
+ assert.equal((await godot.location({...args,action:'read'})).saved,null);
+ await assert.rejects(godot.resolveEditor(env,state,{version:'4.8'}),/saved Godot location could not be read/);
+ await godot.location({...args,action:'save',location:'C:\\Godot_saved.exe'});
+ fs.writeFileSync(path.join(state,'godot.json'),'{'); assert.equal((await godot.location({...args,action:'clear'})).saved,null);
+ await assert.rejects(godot.location({...args,winEnv:{ps:async()=>({code:1,stderr:'secret internal error'})},action:'read'}), e=>e.message==='secret internal error' && e.status===undefined);
+ assert.match(scripts[0],/Get-Item -LiteralPath \$p -Force/); assert.match(scripts[0],/LinkType -eq 'SymbolicLink'/); assert.doesNotMatch(scripts[0],/Get-ChildItem -LiteralPath \$p -Force/);
+});
+test('process names and engine discover adapters', async () => {
+ const state=path.join(tmp,'names'); fs.mkdirSync(state,{recursive:true}); fs.writeFileSync(path.join(state,'godot.json'),JSON.stringify({path:'C:\\Custom.exe',version:'4.8',dotnet:false}));
+ const row=name=>({name,pid:2,parent:0,created:'1',commandLine:'C:\\other.exe -e --path C:\\copy',handle:'0',title:''});
+ const env={ps:async()=>({code:0,stdout:JSON.stringify([row('Godot.exe')])})};
+ assert.equal((await godot.discover(env,'C:\\copy')).editors.length,1);
+ const custom={ps:async()=>({code:0,stdout:JSON.stringify([row('CUSTOM.exe')])})};
+ assert.equal((await godot.discover(custom,'C:\\copy',[],state)).editors.length,1);
+ assert.equal(godot.interactiveEditor('custom.exe',['-e','--path','.'],'C:\\copy',['CUSTOM']),'C:\\copy');
+ for (const [name,winEnv] of [['godot',custom],['unity',{ps:async()=>({code:0,stdout:'[]'})}]]) {
+  const result=await engines.engines[name].discover({winEnv,copy:{windows:'C:\\copy'},stateDir:state,names:[]});
+  assert.deepEqual(result.games,[]); assert.equal(result.editors.length,name==='godot'?1:0);
+ }
+ const candidates=await godot.findCandidates({ps:async()=>({code:0,stdout:JSON.stringify([{path:'C:\\Godot.exe',productName:'Godot Engine (Console)',productVersion:'4.8',fileVersion:'4.8',build:0}])})}); assert.deepEqual(candidates,[]);
+});
+test('gates require all inputs and honor only live records for this copy', () => {
+ const base={key:'a',state:{},apps:[],worktree:'/no/such/folder'};
+ for (const field of ['key','state','apps','worktree']) { const copy={...base}; delete copy[field]; assert.throws(()=>engines.gateEngines(copy)); }
+ const record={engine:'godot',kind:'editor',running:true,copyKey:'a'};
+ assert.deepEqual(engines.gateEngines({...base,apps:[{...record,running:false}]}),[]);
+ assert.deepEqual(engines.gateEngines({...base,apps:[{...record,copyKey:'b'}]}),[]);
+ assert.deepEqual(engines.gateEngines({...base,state:{godot_used:true}}),['godot']);
+ assert.deepEqual(engines.gateEngines({...base,apps:[record]}),['godot']);
+ assert.deepEqual(engines.gateEngines(base,{marker:true}),[]);
+});
+test('a project that cannot be determined gives a user error', () => {
+  const root = makeTempSync('godot-nogit-');
+  assert.throws(() => godot.findProject(root), e => e instanceof godot.UserError && /^Git could not list this checkout's files: [^\n]+$/.test(e.message));
 });

@@ -7,14 +7,14 @@ const godot = require('./win-godot');
 const engines = {
   unity: {
     label: 'Unity',
-    discover: ctx => unity.discover(ctx.winEnv, ctx.copy.windows),
+    discover: async ctx => ({ ...await unity.discover(ctx.winEnv, ctx.copy.windows), games: [] }),
     prepareOpen: async ctx => ({ program: unity.resolveEditor(ctx.winEnv, unity.readVersion(ctx.worktree)), argv: ['-projectPath', ctx.copy.windows], env: [], projectPath: ctx.copy.windows }),
     identityAlive: (ctx, pid, created) => unity.identityAlive(ctx.winEnv, pid, created),
     requestQuit: (ctx, pid, created) => unity.requestQuit(ctx.winEnv, pid, created),
   },
   godot: {
     label: 'Godot',
-    discover: ctx => godot.discover(ctx.winEnv, ctx.copy.windows, ctx.names),
+    discover: ctx => godot.discover(ctx.winEnv, ctx.copy.windows, ctx.names, ctx.stateDir),
     prepareOpen: async ctx => {
       const facts = godot.checkProject(ctx.worktree);
       if (!facts) throw new Error('No Godot project was found.');
@@ -37,8 +37,9 @@ function engineFor(worktree, session = {}) {
 function engineOf(record) { return record.engine || 'unity'; }
 function gateEngines(copy, { marker: includeMarker = false } = {}) {
   if (!copy.key) throw new Error('Copy key is required.');
-  const state = copy.state || {};
-  const records = (copy.apps || []).filter(a => a.running && a.kind === 'editor' && a.copyKey === copy.key);
+  for (const field of ['state', 'apps', 'worktree']) if (copy[field] == null || (field === 'worktree' && !copy[field])) throw new Error(`Copy ${field} is required.`);
+  const state = copy.state;
+  const records = copy.apps.filter(a => a.running && a.kind === 'editor' && a.copyKey === copy.key);
   const result = [];
   if (state.unity_used || records.some(a => engineOf(a) === 'unity') || (includeMarker && copy.worktree && marker(copy.worktree))) result.push('unity');
   if (state.godot_tool || state.godot_used || records.some(a => engineOf(a) === 'godot')) result.push('godot');
