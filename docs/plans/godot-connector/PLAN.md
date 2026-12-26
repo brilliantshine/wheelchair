@@ -438,10 +438,10 @@ Filled by Stage 3. One row per worker brief.
 | T4 | tricky: Open, reuse, close, restart, merge and cleanup gates for Godot | `win.js`, `win-apps.js`, `gateEngines`, cleanup reasons in `service.js` and `archive-confirmed.js`, fake `powershell.exe`, `win*.test.js` lifecycle suites | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-14 | `win`, `win-apps`, `win-service`, `service-confirmed-archive` | done |
 | T5 | Launch wiring: guard insertion, `editor_tools`, multi-repo, Codex start limit, agent instructions | `prepareLaunch` in `service.js`, `win-tool-wrap.js`, `folder-tools.js`, `tool-launch.js`, `win-prompt.js`, `connectors/`, their tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-11 | `win-launch`, `win-tool-wrap`, `folder-tools*`, `connectors-char`, `project-mcp-codex`, `win-tool-service` | done |
 | T6 | Godot location route and its line on the card | location route in `service.js`, `viewer/app/routes.js`, `viewer/pages/project-tools.js`, `app-project-tools` tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-10 | viewer `app-project-tools` node and browser, `win-service` | done |
-| T7 | Handoff tests across the merged parts | `win-service.test.js`, `win-tool-service.test.js`, `service-confirmed-archive.test.js` (new cases) | Standard | — | the three suites | pending |
-| T8 | Live Windows check scenarios and the Godot fixture (C1, C2, C4, C5) | `machine/test/windows-live*`, `fixtures/godot-min/` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-13 | `windows-live-scenarios.test.js`; live run by the sub-lead | pending |
+| T7 | Handoff tests across the merged parts | `win-service.test.js`, `win-tool-service.test.js`, `service-confirmed-archive.test.js` (new cases) | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-16 | the three suites | in_progress |
+| T8 | Live Windows check scenarios and the Godot fixture (C1, C2, C4, C5) | `machine/test/windows-live*`, `fixtures/godot-min/` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-18 | `windows-live-scenarios.test.js`; live run by the sub-lead | in_progress |
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-15 | `win-launch`, viewer `protocol-rules` | done |
-| T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard | — | the three suites | pending |
+| T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-17 | the three suites | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
