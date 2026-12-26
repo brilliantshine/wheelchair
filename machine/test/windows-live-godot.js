@@ -474,7 +474,7 @@ async function run() {
       "service startup",
     );
     session = await api("/v1/sessions", {
-      role: name === "two-copies" ? "sub-lead" : "lead",
+      role: ["two-copies", "worker-merge"].includes(name) ? "sub-lead" : "lead",
       cli: "claude",
       thread_id: thread,
       token,
@@ -497,12 +497,12 @@ async function run() {
       location,
     );
   }
-  async function open() {
-    const info = await win("info");
+  async function open(activeWin = win) {
+    const info = await activeWin("info");
     check(info.ok && info.ready, "bridge ready", info);
     copy = info.copy_linux;
     copyWindows = info.copy_windows;
-    const first = await win("editor");
+    const first = await activeWin("editor");
     check(
       first.owned && ["starting", "open"].includes(first.state),
       "editor launched and owned",
@@ -510,7 +510,7 @@ async function run() {
     );
     const opened = await poll(
       async () => {
-        const r = await win("editor", "--status");
+        const r = await activeWin("editor", "--status");
         return r.state === "open" && r;
       },
       600000,
@@ -735,6 +735,183 @@ async function run() {
     await close();
     check(!fs.existsSync(info.copy_linux), "archive removed worker copy");
   }
+  async function workerMerge() {
+    const origin = path.join(dir, "origin.git");
+    command("git", ["clone", "--bare", repo, origin]);
+    command("git", ["-C", repo, "remote", "add", "origin", origin]);
+    const workerToken = crypto.randomUUID();
+    const worker = await api("/v1/sessions", {
+      role: "worker",
+      cli: "claude",
+      thread_id: thread,
+      token: workerToken,
+      project_dir: repo,
+      base: "HEAD",
+      started_by: session.name,
+    });
+    fs.appendFileSync(sessions, `${worker.name}\n`);
+    check(
+      worker.created_worktree && worker.branch && worker.worktree !== repo,
+      "separate worker checkout created",
+      worker,
+    );
+    const workerWin = (...args) => client("win", args, workerToken);
+    const workerGit = (...args) => client("git", args, workerToken);
+    const parentGit = (...args) => client("git", args);
+    fs.writeFileSync(
+      path.join(worker.worktree, "worker.txt"),
+      "live worker fixture\n",
+    );
+    check(
+      (
+        await workerGit(
+          "commit",
+          "--paths",
+          "worker.txt",
+          "--message",
+          "Identify live worker",
+        )
+      ).ok,
+      "worker has separate commit",
+    );
+    await open(workerWin);
+    await drive("play");
+    await poll(
+      async () => {
+        const scan = await godot.discover(
+          {
+            ps: async (script) => {
+              const r = spawnSync(
+                "powershell.exe",
+                ["-NoProfile", "-NonInteractive", "-Command", script],
+                { encoding: "utf8", timeout: 30000 },
+              );
+              return {
+                code: r.status === 0 ? 0 : 1,
+                stdout: r.stdout || "",
+                stderr: r.stderr || String(r.error || ""),
+              };
+            },
+          },
+          copyWindows,
+          [path.basename(source)],
+          state,
+        );
+        return scan.games.length === 1;
+      },
+      60000,
+      "worker game",
+    );
+    const blocked = await workerWin("editor", "--prepare-merge");
+    check(
+      blocked.state === "blocked" &&
+        blocked.reason.includes("The game is still running from this copy.") &&
+        blocked.reason.includes("Close it and retry."),
+      "merge preparation blocked by game",
+      blocked,
+    );
+    await drive("stop");
+    await drive("dirty");
+    await drive("save");
+    const dirty = await poll(
+      async () => {
+        const result = await workerWin("editor", "--prepare-merge");
+        if (result.state === "blocked") return false;
+        return result;
+      },
+      60000,
+      "dirty merge preparation",
+    );
+    check(
+      dirty.state === "dirty" &&
+        dirty.paths.includes("main.tscn") &&
+        (await workerWin("editor", "--status")).state === "absent",
+      "saved worker scene requires commit",
+      dirty,
+    );
+    let refusal = "";
+    try {
+      await parentGit("merge", worker.branch);
+    } catch (error) {
+      refusal = error.message;
+    }
+    check(
+      /send this back to the worker/i.test(refusal),
+      "parent merge refused before preparation",
+      refusal,
+    );
+    const status = spawnSync(
+      "git",
+      [
+        "-C",
+        worker.worktree,
+        "status",
+        "--porcelain",
+        "-z",
+        "--untracked-files=all",
+      ],
+      { encoding: "utf8" },
+    );
+    if (status.status !== 0)
+      throw new Error(`git status failed: ${status.stderr}`);
+    const paths = status.stdout
+      .split("\0")
+      .filter(Boolean)
+      .map((entry) => {
+        if (/[RC]/.test(entry.slice(0, 2)))
+          throw new Error(`unexpected rename or copy: ${entry}`);
+        const name = entry.slice(3);
+        if (name.includes(","))
+          throw new Error(`cannot commit path containing a comma: ${name}`);
+        return name;
+      });
+    check(
+      (
+        await workerGit(
+          "commit",
+          "--paths",
+          paths.join(","),
+          "--message",
+          "Save live worker scene",
+        )
+      ).ok,
+      "worker committed saved scene",
+      paths,
+    );
+    const ready = await workerWin("editor", "--prepare-merge");
+    const head = command("git", ["-C", worker.worktree, "rev-parse", "HEAD"]);
+    check(
+      ready.state === "ready" &&
+        ready.branch === worker.branch &&
+        ready.head === head,
+      "worker ready at committed head",
+      ready,
+    );
+    check(
+      (await parentGit("merge", "--no-edit", ready.branch)).ok,
+      "worker merged",
+    );
+    check(
+      fs
+        .readFileSync(path.join(repo, "main.tscn"), "utf8")
+        .includes("LiveUnsaved"),
+      "lead checkout contains saved node",
+    );
+    await poll(
+      async () =>
+        !(await api(`/v1/sessions/${worker.name}`, undefined, "DELETE"))
+          .pending,
+      60000,
+      "worker stop",
+    );
+    check(
+      (await parentGit("worktree-remove", worker.name)).ok &&
+        !fs.existsSync(worker.worktree) &&
+        !fs.existsSync(copy),
+      "worker checkout and copy removed",
+    );
+    await archive();
+  }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.on(signal, () => {
       interrupted = true;
@@ -761,7 +938,13 @@ async function run() {
     }
     step("preflight: no Godot or Unity processes");
     if (
-      !["clean-quit", "open-reuse", "dirty-quit", "two-copies"].includes(name)
+      ![
+        "clean-quit",
+        "open-reuse",
+        "dirty-quit",
+        "two-copies",
+        "worker-merge",
+      ].includes(name)
     ) {
       console.log(`not covered - ${name}: not built yet`);
       process.exitCode = 77;
@@ -771,6 +954,7 @@ async function run() {
     if (name === "open-reuse") await reuseScenario();
     else if (name === "dirty-quit") await dirtyQuit();
     else if (name === "two-copies") await twoCopies();
+    else if (name === "worker-merge") await workerMerge();
     else await cleanQuit();
     code = 0;
     if (interrupted) throw new Error("interrupted");
