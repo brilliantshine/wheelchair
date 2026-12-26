@@ -413,6 +413,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | A person's half-typed text in a stopped helper's terminal survives only as a copy in the recovery record | Typing in a helper that is then replaced is rare, and the text is kept | planning |
 | Someone who starts typing in a silent helper's terminal in the instant between the last check and the stop can lose those characters | Sub-second window, and the helper has been silent for 5 minutes | build |
 | An old generic follow update whose source card no longer exists is still sent once | Saved threads keep their cards; the worst case is one extra update to a project lead | build |
+| A late result from an earlier launch under the same name can clear a newer stall | Needs a delayed card, a relaunch and a new stall together; the next check reports it again, so a stop is at most delayed by about 5 minutes | build |
 
 ## Check Once Built
 
@@ -742,3 +743,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 2026-12-26: T4a accepted (band: self): I read the whole diff and re-ran its four test files, 165 of 165 pass. Merged as d6617e030.
 - 2026-12-26: Choice: T4a, first start: the first lead of a thread that is neither a saved idea nor an import, with no user message queued or sent, keeps today's failure notices. Choice: T4a, old follow facts without a reason are judged by their source card. Choice: T4a, the problem report prints the last 50 stall entries, session names only when the thread has them, and unlisted words as `unknown`.
 - 2026-12-26: Added T4a's last test by hand: the worker was still writing it when it was stopped. It covers answered and withdrawn retired cards, and an update whose source card is gone (sent).
+- 2026-12-26: Decided by the lead for T2c: an accepted result card clears the stall for that session name without checking the launch. No change in `machine/service.js` or `routes.js`; T2c tests that a real stall is reported again at the next check.
