@@ -931,7 +931,11 @@ async function godotServiceSetup({ tool = 'mcp', nested = false } = {}) {
     const candidate = (p, version = '4.8.stable.official') => ({ path: p, productName: 'Godot Engine', productVersion: version, fileVersion: version.slice(0, 3), build: 0 });
     const saved = 'C:\\saved\\Godot.exe', automatic = 'C:\\auto\\Godot.exe';
     let candidates = [candidate(automatic), candidate(saved)];
-    const update = processes => write(godotFile, JSON.stringify({ processes, candidates }));
+    // The fake answers identity and quit requests from unity.json, whichever engine asks.
+    const update = processes => {
+      write(godotFile, JSON.stringify({ processes, candidates }));
+      write(path.join(e.root, 'apps/unity.json'), JSON.stringify({ processes }));
+    };
     update([]);
     const original = e.instance.win.winEnv.ps.bind(e.instance.win.winEnv);
     let scans = [];
@@ -997,15 +1001,17 @@ test('Godot without its tool stays ordinary through service lifecycle', async ()
   const f = await godotServiceSetup({ tool: null }); const { e, session, scans } = f;
   try {
     const prompt = fs.readFileSync(path.join(e.state, 'prompts', `${session.name}.md`), 'utf8');
-    assert.doesNotMatch(prompt, /Godot/);
+    assert.doesNotMatch(prompt, /Godot: |session_manage|editor --status/);
     await win(e, 'worker-token', 'editor', ['--status']);
     const started = await win(e, 'worker-token', 'start', ['--', 'Godot.exe', '{}']);
     assert.equal(started.status, 200, JSON.stringify(started.body));
-    await win(e, 'worker-token', 'editor', ['--prepare-merge']);
+    e.instance.sessions[session.name].created_worktree = true;
+    const prepared = await win(e, 'worker-token', 'editor', ['--prepare-merge']);
+    assert.equal(prepared.body.state, 'ready', JSON.stringify(prepared.body));
     await e.instance.stop(session.name); await e.instance.win.stopTasks.get(session.name)?.task;
     const ctx = await e.instance.win.context(e.instance.sessions[session.name]);
-    await e.instance.win.retire(e.instance.sessions[session.name], { kind: 'verifier', destroy: async () => ({ gone: true }) });
-    assert.ok(ctx.key); assert.deepEqual(scans.filter(op => op === 'godotscan' || op === 'godotfind'), []);
+    const retired = await e.instance.win.retire(e.instance.sessions[session.name], { kind: 'verifier', destroy: async () => ({ gone: true }) });
+    assert.equal(retired.kept, false); assert.equal(fs.existsSync(ctx.copy.linux), false); assert.deepEqual(scans.filter(op => op === 'godotscan' || op === 'godotfind'), []);
   } finally { await e.close(); }
 });
 
@@ -1018,11 +1024,11 @@ test('removing the tool and launching another session keeps Godot lifecycle owne
     assert.deepEqual(next.editor_tools, []);
     const status = await win(e, 'lead-token', 'editor', ['--status']);
     assert.equal(status.body.pid, 900); assert.equal(status.body.owned, true);
-    write(path.join(e.root, 'apps/unity.json'), JSON.stringify({ processes: [{ pid: 900, created: '133000000000000001', handle: '1' }] }));
     const close = await win(e, 'lead-token', 'editor', ['--close']);
     assert.match(close.body.reason, /Quit requested/);
     const kept = await e.instance.win.retire(e.instance.sessions[session.name], { kind: 'verifier', destroy: async () => ({ gone: true }) });
     assert.equal(kept.kept, true); assert.equal(kept.engine, 'godot');
+    assert.match(kept.reason, /Godot is still open/);
   } finally { await e.close(); }
 });
 
@@ -1039,7 +1045,6 @@ test('retirement waits for the Godot game before requesting editor close', async
     const kept = await retire(); assert.equal(kept.kept, true); assert.match(kept.reason, /game is still running/);
     assert.equal(app.events.filter(event => event.type === 'quit-request').length, 0); assert.ok(fs.existsSync(ctx.copy.linux));
     update([editor]);
-    write(path.join(e.root, 'apps/unity.json'), JSON.stringify({ processes: [{ pid: 900, created: editor.created, handle: '1' }] }));
     const ps = e.instance.win.winEnv.ps;
     e.instance.win.winEnv.ps = async (...args) => { const result = await ps(...args); if (args[0].startsWith('# wc:unityquit ')) update([]); return result; };
     e.instance.win.retireTimeoutMs = 20;
