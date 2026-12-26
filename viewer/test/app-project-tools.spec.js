@@ -1810,3 +1810,13 @@ test('editing a preset away from its match cancels its poll', async ({ page }) =
   await page.waitForTimeout(3200);
   expect(calls.unity).toHaveLength(1);
 });
+
+test('Godot matches other pins and does not match Unity', async ({ page }) => {
+  const godot = { id: 'godot', name: 'Godot AI', default_server_name: 'godot', match: { kind: 'stdio', args_include: ['godot-ai', 'attach'] }, prep: true };
+  await open(page, { read: readBody({ builtin_tools: [UNITY, godot], source: { state: 'ok', document: { mcpServers: { game: { command: 'uvx', args: ['--from', 'godot-ai==9.0', 'godot-ai', 'attach'] } } } } }) });
+  await page.locator('#pt-browse-builtin').click();
+  const catalog = page.locator('.pt-catalog');
+  await expect(catalog).toContainText('Godot AI');
+  await expect(catalog).toContainText('Added');
+  await expect(catalog.getByRole('button', { name: 'Add', exact: true })).toHaveCount(1);
+});

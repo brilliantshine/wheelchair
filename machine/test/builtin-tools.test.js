@@ -37,3 +37,13 @@ test('static preparation clones the entry', async () => {
   assert.deepEqual(reply, { status: 200, body: { entry: tool.entry } });
   reply.body.entry.args.push('b'); assert.deepEqual(tool.entry.args, ['a']);
 });
+test('Godot catalog and preparation use the pinned package', async () => {
+  const godot = listBuiltinTools().find(item => item.id === 'godot');
+  assert.deepEqual(godot, { id: 'godot', name: 'Godot AI', default_server_name: 'godot', description: 'Connect agents to the Godot editor to work with your game.', setup: { text: "Needs Godot 4.7 or newer, and uv. Install the Godot AI 4.6.3 add-on in your game, enable it, and turn off Telemetry in its settings. Skip its Configure step. Open the game once, then commit the add-on and the changes Godot made, and keep `.godot/` out of git. With Wheelchair in WSL, each agent opens Godot on its own copy; on Mac and Linux, you open each agent's checkout yourself.", link_label: 'Setup instructions', link_url: 'https://github.com/hi-godot/godot-ai#readme' }, prep: true, machine_location: true, entry: null, match: { kind: 'stdio', args_include: ['godot-ai', 'attach'] } });
+  let config;
+  const ctx = { getUvxPrep(...args) { config = args; return async () => ({ command: 'uvx', fetch: { state: 'running' } }); } };
+  const result = await prepareBuiltinTool('godot', ctx, {});
+  assert.deepEqual(config, ['godot', ['--from', 'godot-ai==4.6.3', 'godot-ai', 'attach', '--help'], 'Godot AI']);
+  assert.deepEqual(result.body.entry, { command: 'uvx', args: ['--from', 'godot-ai==4.6.3', 'godot-ai', 'attach', '--disable-telemetry'] });
+  assert.equal(result.body.fetch.message, 'Getting Godot AI ready on Windows…');
+});
