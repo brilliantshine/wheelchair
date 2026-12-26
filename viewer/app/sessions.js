@@ -1494,6 +1494,9 @@ async function settleMatchedReport(hub, thread, work, text) {
     const current = require('./comparison-results.js').binding(thread, target);
     if (!isDeepStrictEqual(current, work.binding)) return false;
     const result = await deliverReport(hub, thread, target, { delivery_id: work.event_id, 'last-assistant-message': text, _matched_report: true });
+    if (result && !result.historical && typeof target.session_instance === 'string' && target.session_instance.length > 0
+        && Number.isSafeInteger(target.pane_generation) && work.launch?.session_instance === target.session_instance
+        && work.launch?.pane_generation === target.pane_generation) quiet.clear(thread, target, 'report', hub);
     if (result && !work.completion && !result.historical) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
@@ -1605,6 +1608,7 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
+  const oldHead = target.queue[0];
   thread.queues ||= {};
   if (source !== REFUSAL_RECOVERY_SOURCE && source !== EMPTY_TURN_RECOVERY_SOURCE && source !== followThrough.SOURCE && quietTag !== 'agent') {
     dropUnpinnedRefusalFollowUps(thread, target);
@@ -1647,6 +1651,7 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
     else target.queue.push(message);
   } else target.queue.push(message);
   thread.queues[name] = target.queue;
+  if (oldHead && target.queue[0] !== oldHead) quiet.clear(thread, target, 'queue', hub);
   helperRecovery.capture(thread, target);
   if (restartContext) restoreUnresolvedEntriesToOriginals(hub, thread, target);
   if (save) await hub.save(thread);
@@ -2292,6 +2297,7 @@ function nativeCorrection(hub, thread, target) {
 // session can use the hub's exact turn hold as admission evidence.
 async function steerNative(hub, thread, target, entry, split) {
   const turn = target.active_completion_hold.turn_id;
+  if (target.queue[0] !== entry) quiet.clear(thread, target, 'queue', hub);
   target.queue.unshift(...target.queue.splice(target.queue.indexOf(entry), 1));
   (thread.queues ||= {})[target.name] = target.queue;
   return deliverEnrolled(hub, thread, target, entry, { midTurn: true, split, admissionStatus: {
@@ -2439,8 +2445,10 @@ async function deliverInitialization(hub, thread, target) {
 
 async function filterDeliveryHead(hub, thread, target, midTurn = false) {
   if (target.queue?.some((entry) => entry.follow?.carried)) {
+    const oldHead = target.queue[0];
     target.queue = followThrough.firstLast(thread, target.queue);
     (thread.queues ||= {})[target.name] = target.queue;
+    if (oldHead && target.queue[0] !== oldHead && quiet.clear(thread, target, 'queue', hub)) await hub.save(thread);
   }
   let dropped = false;
   while (target.queue?.length) {
@@ -2470,6 +2478,7 @@ async function filterDeliveryHead(hub, thread, target, midTurn = false) {
     if (!obsoleteGroup && !invalidConsultation && !staleFollow && !staleRefusal && !staleEmptyTurn && !deferredUnreservedFollowUpdate) break;
     if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
+    quiet.clear(thread, target, 'queue', hub);
   }
   if (dropped) await hub.save(thread);
 }
@@ -2524,6 +2533,7 @@ function watchPolicy(hub) {
       await recordDelivery(hub, thread, target, original, {
         submitted: payload.text, submitResult: evidence, show: followThrough.publication(thread, target, original),
         ended: evidence.turn_state === 'ended' ? 'done' : null, watch: true,
+        watchLaunch: { session_instance: payload.session_instance, pane_generation: payload.pane_generation },
       });
     },
     provisional(_thread, target, _chain, attempt) {
@@ -2534,6 +2544,8 @@ function watchPolicy(hub) {
     },
     releaseBusy: (_thread, target, _chain, attempt) => releaseWatchBusy(target, attempt),
     beginTurn(_thread, target, chain, attempt, evidence) {
+      if (evidence.state === 'started' && target.live && target.session_instance === chain.session_instance
+          && attempt.payload.pane_generation === target.pane_generation) quiet.clear(_thread, target, 'message', hub);
       releaseWatchBusy(target, attempt);
       if (!target.live || target.session_instance !== chain.session_instance || attempt.payload.pane_generation !== target.pane_generation
         || evidence.turn_state === 'ended'
@@ -2919,6 +2931,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       const result = await require('./consultation.js').submit(hub, thread, target, next, payload);
       if (result === null) {
         target.queue.shift(); thread.queues[target.name] = target.queue;
+        quiet.clear(thread, target, 'queue', hub);
         await hub.save(thread);
         return deliver(hub, thread, target, { midTurn });
       }
@@ -3202,8 +3215,11 @@ function applyFirstDeliveryEffects(thread, target, next, ended, deliveredStyleVe
 }
 
 async function recordDelivery(hub, thread, target, next, {
-  submitted, submitResult, midTurn = false, show, marked, protectedLead, followRecord, ended, submittedAt, watch = false,
+  submitted, submitResult, midTurn = false, show, marked, protectedLead, followRecord, ended, submittedAt, watch = false, watchLaunch,
 }) {
+  if (!watch || (watchLaunch?.session_instance === target.session_instance && watchLaunch?.pane_generation === target.pane_generation)) {
+    quiet.clear(thread, target, 'queue', hub);
+  }
   delete target.delivery_error;
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;
@@ -3311,6 +3327,7 @@ async function takeBack(hub, thread, { id, at, ack }) {
       }
     }
     const [removed] = lead.queue.splice(index, 1);
+    if (index === 0) quiet.clear(thread, lead, 'queue', hub);
     thread.queues ||= {};
     thread.queues[lead.name] = lead.queue;
     thread.taken_back = [...(thread.taken_back || []), { id: removed.id || null, at: removed.at, taken_back_at: new Date().toISOString() }].slice(-50);
@@ -3430,6 +3447,7 @@ async function prioritize(hub, thread, at) {
   if (!lead.ready || blockedForSendNow) throw appError(409, 'the lead cannot take a message right now');
   if (splitState(hub).inflight.has(thread.id)) return false;
   const targetEntry = lead.queue[index];
+  const oldHead = lead.queue[0];
   targetEntry.send_now_priority = true;
   targetEntry.send_now_at ||= new Date().toISOString();
   if (!targetEntry._send_now_boundary && lead.active_completion_hold?.turn_id) {
@@ -3443,6 +3461,7 @@ async function prioritize(hub, thread, at) {
   } else lead.queue.unshift(...lead.queue.splice(index, 1));
   thread.queues ||= {};
   thread.queues[lead.name] = lead.queue;
+  if (lead.queue[0] !== oldHead) quiet.clear(thread, lead, 'queue', hub);
   await hub.save(thread);
   return {
     machine: thread.machine, name: lead.name, session_instance: lead.session_instance,
@@ -4095,6 +4114,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
   );
   if (turnEnded) {
+    if (!effectiveStaleTurnEnd && !lateIdleEnd && !idleBackstopEnd && !stalePaneEvent && !payload.interrupted
+        && !limitEnded && !payload.native_limit && payload.native_outcome !== 'failed'
+        && typeof target.session_instance === 'string' && target.session_instance.length > 0
+        && Number.isSafeInteger(target.pane_generation) && payload.session_instance === target.session_instance
+        && payload.pane_generation === target.pane_generation) {
+      quiet.clear(thread, target, 'turn', hub);
+    }
     if (!effectiveStaleTurnEnd && !lateIdleEnd) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
@@ -5041,6 +5067,7 @@ async function finishManagedStop(hub, thread, target, result, proof, { unexpecte
   target.ended_at = new Date().toISOString();
   endTurn(target, target.ended_at);
   target.live = false;
+  quiet.clear(thread, target, 'ended', hub);
   if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = unexpected ? 'ended' : 'stopped';
   if (proof) {

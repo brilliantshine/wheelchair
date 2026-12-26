@@ -116,9 +116,10 @@ test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_ope
   });
   await hub.init();
   t.after(() => hub.close());
+  let submit;
   hub.call = async (_machine, route, _method, body) => {
     if (route.endsWith('/capability')) return { version: 1, supported: true, session_instance: 'inst-1', pane_generation: 1 };
-    if (route.endsWith('/v1/submit')) return { version: 1, session_instance: 'inst-1', chain_id: body.chain_id, attempt_id: body.attempt_id, state: 'started', action: 'paste' };
+    if (route.endsWith('/v1/submit')) { submit = body; return { version: 1, session_instance: 'inst-1', chain_id: body.chain_id, attempt_id: body.attempt_id, state: 'watching', action: 'paste' }; }
     if (route.endsWith('/v1/ack')) return { ...body, acknowledged: true };
     return {};
   };
@@ -163,6 +164,7 @@ test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_ope
   await hub.withThread(thread.id, async () => {
     const cur = await hub.thread(thread.id);
     delete cur.sessions[0].retain_queue;
+    cur.sessions[0]._stall = { id: 'due', reason: 'queue', since: new Date(now - 600_000).toISOString(), step: 1 };
     await hub.save(cur);
   });
   await hub.retryQueues();
@@ -172,8 +174,39 @@ test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_ope
 
   saved = await hub.thread(thread.id);
   assert.equal(saved.sent.some(s => s.text === 'head-1'), true);
+  assert.equal(saved.sessions[0]._stall, undefined);
   assert.equal(stalledCards(saved)[0].answered, true);
   assert.equal(stalledCards(saved)[0].resolved_note, 'Queue head resolved');
+
+  const priorChain = structuredClone(saved.sessions[0]._message_start);
+  // A stall may open after the watched head left, while start proof is still pending.
+  await hub.withThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    current.sessions[0]._stall = { id: 'later', reason: 'draft', since: new Date(now - 600_000).toISOString(), step: 1 };
+    await hub.save(current);
+  });
+  const verdict = { type: 'message-start-verdict', delivery_id: 'proof', thread_id: thread.id, session: worker.name,
+    version: 1, session_instance: 'inst-1', chain_id: submit.chain_id, attempt_id: submit.attempt_id, state: 'started' };
+  await hub.event({ ...verdict, session_instance: 'older-instance', delivery_id: 'old-proof' }, 'hub');
+  assert.equal((await hub.thread(thread.id)).sessions[0]._stall?.id, 'later');
+  await hub.event(verdict, 'hub');
+  assert.equal((await hub.thread(thread.id)).sessions[0]._stall, undefined);
+
+  // A delayed proof for the previous launch must not clear the replacement's stall,
+  // even when it is the first delivery recorded for the old chain.
+  await hub.withThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    const target = current.sessions[0];
+    const chain = structuredClone(priorChain);
+    target._message_start = chain;
+    chain.first_delivered = false; chain.settled = false;
+    target.session_instance = 'replacement';
+    target.queue = [chain.entry]; current.queues[target.name] = target.queue;
+    target._stall = { id: 'replacement-stall', reason: 'draft', since: new Date(now - 600_000).toISOString(), step: 1 };
+    await hub.save(current);
+  });
+  await hub.event({ ...verdict, delivery_id: 'late-old-proof' }, 'hub');
+  assert.equal((await hub.thread(thread.id)).sessions[0]._stall?.id, 'replacement-stall');
 });
 
 test('A: busy watchdog ignores running step and step-less recent activity, fires when signal is 31 min old', () => {
@@ -691,4 +724,19 @@ test('native activity keeps preventing false busy stalls on a worker running a f
   activity.remember(hub, thread, target, remote, now);
   assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now }), false);
   assert.equal(stalledCards(thread).length, 0);
+});
+
+
+test('priority insertion clears the stall when the queue head changes', async t => {
+  const hub = new Hub({ stateDir: await makeTemp('queue-head-change-') });
+  await hub.init(); t.after(() => hub.close());
+  const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  const target = { name: `wc-${thread.id}-worker`, role: 'worker', live: true, ready: true, queue: [] };
+  thread.sessions = [target]; thread.queues = { [target.name]: target.queue };
+  await sessions.enqueue(hub, thread, target.name, 'old head', 'app', false, { deliver: false });
+  target._stall = { id: 'open', reason: 'queue', since: new Date(Date.now() - 600_000).toISOString(), step: 1 };
+  await sessions.enqueue(hub, thread, target.name, 'new head', 'app', true, { deliver: false });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].queue[0].text, 'new head');
+  assert.equal(saved.sessions[0]._stall, undefined);
 });

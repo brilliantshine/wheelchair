@@ -566,6 +566,10 @@ async function stallFixture({ transport = 'tmux', reason = 'queue', reported = t
         if (machine.paneFails) throw new Error('pane unavailable');
         return machine.pane;
       }
+      if (method === 'DELETE' && path.startsWith(route + '?')) {
+        if (!machine.pending) machine.row.running = false;
+        return machine.pending ? { pending: true } : { ok: true, state: 'retired' };
+      }
       if (method === 'DELETE' && path === route) {
         if (machine.refusal) throw Object.assign(new Error('stop refused'), { status: 409 });
         if (!machine.pending) machine.row.running = false;
@@ -598,6 +602,7 @@ async function stallFixture({ transport = 'tmux', reason = 'queue', reported = t
     saves: () => saves,
     recover: (caller = starter) => hub.sessionRequest({ action: 'recovery-read', calling_session: caller.name, name: worker.name }, async () => 'hub'),
     sweep: () => managed.pollDead(hub),
+    sweepPass: async () => { await managed.pollDead(hub); now = Date.now(); await ladder.checkQuiet(hub); },
     stopNow: () => hub.withThread(id, async () => {
       const t = await read();
       const s = findWorker(t);
@@ -875,3 +880,134 @@ test('stall wait override still needs fresh evidence and an idle lease', async (
   assert.equal(await f.stopNow(), 'stopped');
   assert.equal(f.deletes(), 1);
 });
+
+test('a real completed turn clears a stall but stale launch and failed turns do not', () => run(async f => {
+  const seed = async () => {
+    const thread = await f.read();
+    const worker = thread.sessions.find(s => s.name === f.worker.name);
+    Object.assign(worker, { session_instance: 'current-instance', pane_generation: 1, turn_ended: false,
+      _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } });
+    await f.hub.save(thread);
+  };
+  await seed();
+  await f.end(f.worker, { session_instance: 'old-instance', pane_generation: 1 });
+  assert.equal((await f.session(f.worker))._stall?.id, 'open');
+  await f.end(f.worker, { pane_generation: 1 });
+  assert.equal((await f.session(f.worker))._stall?.id, 'open');
+  await event(f.c, f.t.id, f.worker.name, 'turn-failed', { session_instance: 'current-instance', pane_generation: 1, error: 'failed' });
+  assert.equal((await f.session(f.worker))._stall?.id, 'open');
+  await f.end(f.worker, { session_instance: 'current-instance', pane_generation: 1 });
+  assert.equal((await f.session(f.worker))._stall, undefined);
+}));
+
+
+
+
+test('a stalled planning helper retires its exact attempt and tells its starter', async () => {
+  const f = await stallFixture();
+  await f.edit((_t, s) => { s.purpose = 'planning'; s.attempt_id = 'planning-attempt'; s.planning = { launch: 'launched' }; });
+  await f.pass(5 * minute);
+  const worker = await f.session();
+  assert.equal(worker.live, false);
+  assert.equal(worker.planning.closed.as, 'cancelled');
+  const calls = f.machine.calls.filter(call => call.startsWith('DELETE ' + f.route + '?'));
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /attempt_id=planning-attempt/);
+  assert.match((await f.notices()).join(' '), /ended without a result/);
+  await f.pass(6 * minute);
+  assert.equal(f.machine.calls.filter(call => call.startsWith('DELETE ' + f.route + '?')).length, 1);
+});
+
+
+test('an open turn with an empty queue reports at thirty minutes and clears on progress', async () => {
+  const f = await stallFixture({ reported: false });
+  await f.edit((t, s) => { s.queue = []; t.queues[s.name] = s.queue; s.turn_ended = false; s.turn_started_at = new Date(f.start).toISOString(); });
+  f.machine.row.progress_at = f.start;
+  await f.pass(30 * minute - 1);
+  assert.equal((await f.session())._stall, undefined);
+  await f.pass(30 * minute);
+  assert.equal((await f.session())._stall?.reason, 'progress');
+  assert.equal((await f.notices()).length, 1);
+  f.machine.row.progress_at = f.start + 31 * minute;
+  await f.pass(31 * minute);
+  assert.equal((await f.session())._stall, undefined);
+  assert.equal(f.deletes(), 0);
+  assert.equal((await f.notices()).length, 1);
+});
+
+test('unknown progress and legitimate waits do not report a hung turn', async () => {
+  for (const hold of ['unknown', 'permission', 'child', 'user', 'limit', 'compaction', 'switch']) {
+    const f = await stallFixture({ reported: false });
+    await f.edit((t, s) => {
+      s.queue = []; t.queues[s.name] = s.queue; s.turn_ended = false; s.turn_started_at = new Date(f.start).toISOString();
+      if (hold === 'permission') s.permission_open = true;
+      if (hold === 'child') t.sessions.push({ name: 'child', started_by: s.name, live: true, owes_reply: true });
+      if (hold === 'user') { t.cards.push({ id: 'ask', kind: 'message', session: s.name, asks: true }, { kind: 'question', passes_on: 'ask' }); }
+      if (hold === 'limit') s.native_limit = { at: 'now' };
+      if (hold === 'compaction') { s.compacting = true; s.compacting_since = new Date().toISOString(); }
+      if (hold === 'switch') s.switching = { id: 'switch' };
+    });
+    if (hold !== 'unknown') f.machine.row.progress_at = f.start;
+    await f.pass(30 * minute);
+    assert.equal((await f.session())._stall, undefined, hold);
+    assert.equal((await f.notices()).length, 0, hold);
+  }
+});
+
+
+
+
+
+test('the roster sweep clears a progress stall only for the matching launch', async () => {
+  const f = await stallFixture({ reason: 'progress' });
+  const now = Date.now();
+  await f.edit((_t, s) => { s._stall.since = new Date(now - 600_000).toISOString(); s._stall.told_at = new Date(now - 600_000).toISOString(); });
+  f.machine.row.activity_at = now;
+  f.machine.row.progress_at = now - minute;
+  f.machine.row.session_instance = 'other-launch';
+  await f.sweepPass();
+  assert.equal((await f.session())._stall?.reason, 'progress');
+  f.machine.row.session_instance = 'worker-instance';
+  await f.sweepPass();
+  assert.equal((await f.session())._stall, undefined);
+  assert.equal(f.deletes(), 0);
+  assert.equal((await f.notices()).length, 1);
+});
+
+test('confirmed helper exit in the roster sweep clears its stall', async () => {
+  const f = await stallFixture();
+  f.machine.row.session_instance = 'other-launch';
+  f.machine.row.running = false;
+  await f.sweep();
+  assert.equal((await f.session())._stall?.reason, 'queue');
+  f.machine.row.session_instance = 'worker-instance';
+  await f.sweep();
+  assert.equal((await f.session())._stall, undefined);
+  assert.equal((await f.session()).live, false);
+  assert.equal(f.deletes(), 0);
+  assert.equal((await f.notices()).filter(text => text.includes('is stuck')).length, 1);
+});
+
+test('a reviewer report through the machine event clears the reporter stall', () => run(async f => {
+  const reviewer = await f.start(f.lead, 'reviewer', 'report-stall');
+  const thread = await f.read();
+  const target = thread.sessions.find(s => s.name === reviewer.name);
+  target.turn_ended = false; target.session_instance = 'report-instance'; target.pane_generation = 1;
+  target._stall = { id: 'open', reason: 'progress', since: new Date(Date.now() - 600_000).toISOString(), step: 1 };
+  await f.hub.save(thread);
+  await f.end(reviewer, { session_instance: 'report-instance', pane_generation: 1, 'last-assistant-message': 'A completed report' });
+  const saved = await f.read();
+  assert.equal(saved.sessions.find(s => s.name === reviewer.name)._stall, undefined);
+  assert.ok(saved.cards.some(c => c.kind === 'result' && c.session === reviewer.name));
+}));
+
+test('a stale reviewer report does not clear the current launch stall', () => run(async f => {
+  const reviewer = await f.start(f.lead, 'reviewer', 'stale-report');
+  const thread = await f.read();
+  const target = thread.sessions.find(s => s.name === reviewer.name);
+  Object.assign(target, { session_instance: 'current', pane_generation: 1, turn_ended: false,
+    _stall: { id: 'open', reason: 'progress', since: new Date(Date.now() - 600_000).toISOString(), step: 1 } });
+  await f.hub.save(thread);
+  await f.end(reviewer, { session_instance: 'older', pane_generation: 1, 'last-assistant-message': 'A late report' });
+  assert.equal((await f.session(reviewer))._stall?.id, 'open');
+}));

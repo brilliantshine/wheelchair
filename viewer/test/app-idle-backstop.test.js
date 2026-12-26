@@ -472,3 +472,15 @@ test('negative controls: real prompt or unknown idle-blocked keeps prompt_hold; 
     assert.equal(f.target.queue.length, 1, label);
   }
 });
+
+
+test('an idle backstop does not clear a stall as a completed turn', () => app(async f => {
+  const { worker } = await asWorker(f);
+  await f.change(thread => {
+    const target = thread.sessions.find(s => s.name === worker.name);
+    Object.assign(target, { turn_ended: false, turn_started_at: new Date(Date.now() - 60_000).toISOString(),
+      _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600_000).toISOString(), step: 1 } });
+  });
+  await applyVerdict(f, worker, 'idle', {});
+  assert.equal((await f.sess(worker))._stall?.id, 'open');
+}));
