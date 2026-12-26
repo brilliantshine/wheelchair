@@ -188,12 +188,13 @@ const idleText = '[wc:from app] Nothing is running in this thread and no card is
 function idleStart(s, entry) {
   if (s.role !== 'lead') return;
   delete s._idle_check_at;
-  s._idle_reminder_turn = entry?._idle_lead_reminder === true;
+  if (entry?._idle_lead_reminder === true) s._idle_nudged = 'reminder_turn';
+  else if (s._idle_nudged === 'reminder_turn') s._idle_nudged = true;
 }
 function idleEnd(hub, s) {
   if (s.role !== 'lead') return;
-  if (!s._idle_reminder_turn) delete s._idle_nudged;
-  delete s._idle_reminder_turn;
+  if (s._idle_nudged === 'reminder_turn') s._idle_nudged = true;
+  else delete s._idle_nudged;
   if (!s._idle_nudged) s._idle_check_at = new Date((hub.now?.() ?? Date.now()) + 180_000).toISOString();
 }
 async function checkIdleLead(hub, thread, s, now) {

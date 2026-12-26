@@ -650,7 +650,8 @@ test('the reminder turn cannot rearm itself but a later user turn can', async ()
   await end('first'); now += 180_000;
   await ladder.checkQuiet(hub);
   assert.equal(submits.length, 1);
-  assert.equal((await readLead())._idle_reminder_turn, true);
+  assert.equal((await readLead())._idle_nudged, 'reminder_turn');
+  assert.doesNotMatch(JSON.stringify(managed.publicSession(await readLead())), /reminder_turn/);
   await end('reminder');
   assert.equal((await readLead())._idle_check_at, undefined);
   now += 180_000; await ladder.checkQuiet(hub);
@@ -660,7 +661,7 @@ test('the reminder turn cannot rearm itself but a later user turn can', async ()
     await managed.enqueue(hub, t, name, 'Please continue', 'user', false);
   });
   assert.equal(submits.length, 2);
-  assert.equal((await readLead())._idle_reminder_turn, false);
+  assert.equal((await readLead())._idle_nudged, true);
   await end('user-turn');
   assert.equal((await readLead())._idle_check_at, new Date(now + 180_000).toISOString());
   now += 180_000; await ladder.checkQuiet(hub);
