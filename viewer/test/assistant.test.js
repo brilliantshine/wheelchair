@@ -1404,3 +1404,13 @@ test('only an unqueued first lead start failure retains its notice', () => {
     }
   }
 });
+
+test('first start excludes saved ideas, imports, and sent user messages', () => {
+  const { firstStart } = require('../app/assistant-notices.js');
+  const lead = { name: 'lead', role: 'lead' };
+  const thread = { sessions: [lead] };
+  assert.equal(firstStart(thread, lead), true);
+  for (const change of [{ stub: true }, { imported: true }, { sent: [{ source: 'user' }] }]) {
+    assert.equal(firstStart({ ...thread, ...change }, lead), false);
+  }
+});

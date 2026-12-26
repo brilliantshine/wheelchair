@@ -55,6 +55,15 @@ function derivePackageNotices(before, after, add) {
   add(`package-finish:${finishedAt}`, after.package.stopped_at ? 'Package stopped' : 'Package finished');
 }
 
+// Creation starts the first lead before it enqueues the first user message.
+function firstStart(thread, session) {
+  const leads = (thread.sessions || []).filter(s => s.role === 'lead');
+  const userQueued = Object.values(thread.queues || {}).some(queue => Array.isArray(queue) && queue.some(m => m.source === 'user'))
+    || (thread.sessions || []).some(s => (s.queue || []).some(m => m.source === 'user'))
+    || (thread.sent || []).some(m => m.source === 'user');
+  return leads[0] === session && leads.length === 1 && !userQueued && !thread.stub && !thread.imported;
+}
+
 function derive(before, after, enabled, now) {
   const old = before || {};
   const saved = Array.isArray(old._assistant_notices) ? old._assistant_notices : [];
@@ -105,13 +114,7 @@ function derive(before, after, enabled, now) {
           if (!(category === 'other' && signInWaitSessions.has(session.name))) add(`wait:${session.name}:${category}`, waitText(category));
         } else if (category !== 'other' && category !== waitCategory(prior.waiting_reason)) add(`wait:${session.name}:${category}`, waitText(category));
       }
-      // Creation starts the first lead before it enqueues the first user message.
-      const leads = (after.sessions || []).filter(s => s.role === 'lead');
-      const userQueued = Object.values(after.queues || {}).some(queue => Array.isArray(queue) && queue.some(m => m.source === 'user'))
-        || (after.sessions || []).some(s => (s.queue || []).some(m => m.source === 'user'))
-        || (after.sent || []).some(m => m.source === 'user');
-      const firstStart = leads[0] === session && leads.length === 1 && !userQueued && !after.stub && !after.imported;
-      if (firstStart && session.status === 'failed' && !session.live && (prior?.status !== 'failed' || prior?.live)) add(`failed:${session.name}`, session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start");
+      if (firstStart(after, session) && session.status === 'failed' && !session.live && (prior?.status !== 'failed' || prior?.live)) add(`failed:${session.name}`, session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start");
     }
   }
   after._assistant_notices = entries;
@@ -275,4 +278,4 @@ function createNoticeIndex() {
   return new NoticeIndex();
 }
 
-module.exports = { NoticeIndex, createNoticeIndex, derive };
+module.exports = { NoticeIndex, createNoticeIndex, derive, firstStart };
