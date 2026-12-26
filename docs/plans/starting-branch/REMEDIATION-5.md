@@ -15,6 +15,10 @@ Cause: `stage` keeps the listed files out of what it adds itself, but a file alr
 commit takes it. And nothing looks at the commits themselves before they are published, so each new way of making a
 commit is a new route.
 
+Found by R8's worker while reading, not by a verifier: **round-saves-ignored** — a new round after a finished switch
+saves unsaved work with `git add -A` (`machine/lib/thread-round.js:181`), so an ignored file would be committed to the
+old branch and leave the disk. Nothing is published. To be fixed in R9, with the text of the refusal.
+
 **stale-default** — S1/S9: after the remote default changes from `main` to `dev`, the picker shows `dev` as the
 repository default while the machine reports `main` for the same clone. `machine/service.js:1869`, `:1968`,
 `viewer/pages/thread.js:1773`. To be fixed as R7.
