@@ -359,6 +359,20 @@ round where knowing it matters most.
 | intent | minor | Location test chain too heavy | upheld | Split at the hub |
 | intent | minor | Opening repeated for each connector | upheld | One connector |
 
+### Round 3 — 2026-12-25
+
+**Lanes:** intent; mechanics.
+
+**Input:** `599a834b09b5a07f1bf3b1b75534251711c2bcd1`. **State:** reserved.
+
+**Changed since Round 2:** diff `f6082c39aa34b15a98cbe0406c185b150673bf27..599a834b09b5a07f1bf3b1b75534251711c2bcd1` of this file.
+- Sections 1 and 8: `gateEngines` replaces `usesEditor`; Unity's merge condition is back to today's; gates scan every engine in the set.
+- Section 7: reuse and redirect only on the selected project folder; one rescan helper before a Godot record is marked exited.
+- Section 9: trailing slash ignored. Validation: matching tests, two made lighter. D14 reworded.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
