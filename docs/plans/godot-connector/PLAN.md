@@ -291,6 +291,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 |------|--------------|-------|
 | An agent deliberately passes another copy's `session_id` | Needs a wrong choice, not a forgotten step; Unity has the same limit | planning |
 | A session already running with a hand-added Godot AI entry when wheelchair is updated stays unguarded, and its copy has no Godot marker, until its next launch | Rare path: needs a hand-added entry from before this feature and an update mid-session; the next launch fixes it | review-round-1 |
+| The guard does not notice closed input while a hung Godot AI server has left megabytes of requests unread | Rare path: needs a hung server and a huge unread backlog together; stopping the session also signals the guard, which is handled | lead-check |
 
 ## Check Once Built
 
@@ -430,7 +431,7 @@ Filled by Stage 3. One row per worker brief.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Find the Godot project, its version and a matching Godot; recognise running editors; engine rules | `machine/lib/win-godot.js`, `machine/lib/win-engines.js`, `win-godot.test.js` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-7 | `win-godot.test.js` | in_progress |
-| T2 | Guard that refuses unsafe Godot AI calls | `machine/lib/godot-guard.js`, `godot-guard.test.js` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-6 | `godot-guard.test.js`, `win-tool-proxy.test.js` | in_progress |
+| T2 | Guard that refuses unsafe Godot AI calls | `machine/lib/godot-guard.js`, `godot-guard.test.js` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-6 | `godot-guard.test.js`, `win-tool-proxy.test.js` | done |
 | T3 | Browse entry and uv preparation | `builtin-tools.js`, `uvx-prep.js`, prep getter and routes in `service.js`, their tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-2 | `builtin-tools`, `unity-prep`, `project-tools-service`, viewer `app-project-tools` | done |
 | T4 | tricky: Open, reuse, close, restart, merge and cleanup gates for Godot | `win.js`, `win-apps.js`, `gateEngines`, cleanup reasons in `service.js` and `archive-confirmed.js`, fake `powershell.exe`, `win*.test.js` lifecycle suites | Standard | — | `win`, `win-apps`, `win-service`, `service-confirmed-archive` | pending |
 | T5 | Launch wiring: guard insertion, `editor_tools`, multi-repo, Codex start limit, agent instructions | `prepareLaunch` in `service.js`, `win-tool-wrap.js`, `folder-tools.js`, `tool-launch.js`, `win-prompt.js`, `connectors/`, their tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-8 | `win-launch`, `win-tool-wrap`, `folder-tools*`, `connectors-char`, `project-mcp-codex`, `win-tool-service` | in_progress |
@@ -473,3 +474,9 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — T2 second attempt fixed the garbled replies; a third, narrow pass closes what the review found (band: bigger-scout): closed input missed while the agent reads slowly, the guard outliving its stop sequence, and no test for the main fix. Same tier: no boundary or honesty problem.
 - 2026-12-25 — T1 second attempt works on real Windows: the search found Godot in every planned kind of place (test folder since removed), skipped the shims folder and survived broken PATH entries. A third, narrow pass closes review points on error wording and missing tests (band: bigger-scout).
 - 2026-12-25 — T1's and T2's current commits were merged early, before acceptance, so T5 and T6 could start on their settled names. Both rows stay open until their final passes are checked and merged. T4 waits for T1.
+- 2026-12-25 — T2 accepted (band: bigger-scout, then scout for the final pass): the guard refuses every planned call through the real process, keeps large replies intact and always stops. Two small test fixes (a wait on the wrong stream, a temp folder outside the shared one) go to T7.
+- 2026-12-25 — Choice: T2, `godot-guard.js`: refused resources and array requests get JSON-RPC error -32000; an empty array and array notifications get no reply.
+- 2026-12-25 — Choice: T2, `godot-guard.js`: a notification that would be refused is dropped without a reply; a blank line is logged as unparseable.
+- 2026-12-25 — Choice: T2, `godot-guard.js`: exit code is the child's, or 128 plus the signal number; after a requested stop, the child's code or 0; a failed start is nonzero; wrong usage is 2.
+- 2026-12-25 — Choice: T2, `godot-guard.js`: a newline is added when the server ends mid-line and a refusal still has to go out; the child's stderr is inherited; `--stop-ms` shortens the stop times for tests.
+- 2026-12-25 — Choice: T2 (sub-lead wording), `godot-guard.js`: `session_activate` and `client_manage` answer "This changes Godot for every connected agent, so Wheelchair blocks it." plus the session sentence.
