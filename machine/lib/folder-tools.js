@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('fs');
+const { toolEngine } = require('./win-engines');
 const path = require('path');
 const { validateHeaderValue } = require('http');
 const { windowsTarget } = require('./win-mark');
@@ -76,7 +77,7 @@ function isWindowsExecutable(row, pathText, mount) {
   const argv0 = (row.tool.kind === 'script' ? row.tool.run : row.tool.start)[0];
   return isWindowsProgram(resolveProgram(argv0, row.dir, pathText) || argv0, mount);
 }
-function shouldWrapWindowsProxy(row, pathText, mount) { return row.tool?.kind === 'server' && row.tool.transport !== 'http' && isWindowsExecutable(row, pathText, mount) && !row.tool.start.slice(1).includes('mcp-for-unity'); }
+function shouldWrapWindowsProxy(row, pathText, mount) { return row.tool?.kind === 'server' && row.tool.transport !== 'http' && isWindowsExecutable(row, pathText, mount) && !toolEngine(row.tool.start.slice(1)); }
 async function readToolsDir(root, source) {
   const base = path.resolve(root, '.wheelchair/tools');
   let entries;
@@ -119,7 +120,7 @@ function serverEntry(worktree, row, { stateDir, urlOverride, win, winReadyFile, 
     const entry = row.tool.keys.length ? { command: process.execPath, args: [path.join(__dirname, 'http-tool-proxy.js'), '--project-dir', worktree, '--tool', row.dir, '--state-dir', stateDir, '--key-store', row.key_store, ...row.tool.keys.flatMap(k => ['--key', k]), ...(urlOverride ? ['--url-override', urlOverride] : [])], env: {} } : { type: 'http', url: urlOverride || row.tool.url, ...(row.tool.headers ? { headers: row.tool.headers } : {}) };
     return { name: row.name, folder: 'server', windows: false, wrapped: false, entry };
   }
-  return { name: row.name, folder: 'server', windows: !!win, wrapped: !!winReadyFile, unity: !!unity, entry: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'tool-launch.js'), '--project-dir', worktree, '--tool', row.dir, ...(sandbox?.cli ? ['--sandbox-cli', sandbox.cli] : []), ...(win ? ['--win'] : []), ...(winReadyFile ? ['--win-ready-file', winReadyFile] : []), ...(winListCache ? ['--win-list-cache', winListCache] : []), ...(row.tool?.keys?.length ? ['--state-dir', stateDir, '--key-store', row.key_store, ...row.tool.keys.flatMap(k => ['--key', k])] : [])], env: sandbox?.codexHome ? { CODEX_HOME: sandbox.codexHome } : {} } };
+  return { name: row.name, folder: 'server', windows: !!win, wrapped: !!winReadyFile, unity: !!unity, ...(row.tool?.start && toolEngine(row.tool.start.slice(1)) ? { engine: toolEngine(row.tool.start.slice(1)) } : {}), entry: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'tool-launch.js'), '--project-dir', worktree, '--tool', row.dir, ...(sandbox?.cli ? ['--sandbox-cli', sandbox.cli] : []), ...(win ? ['--win'] : []), ...(winReadyFile ? ['--win-ready-file', winReadyFile] : []), ...(winListCache ? ['--win-list-cache', winListCache] : []), ...(row.tool?.keys?.length ? ['--state-dir', stateDir, '--key-store', row.key_store, ...row.tool.keys.flatMap(k => ['--key', k])] : [])], env: sandbox?.codexHome ? { CODEX_HOME: sandbox.codexHome } : {} } };
 }
 function toolKeyStore(row, ownShared) { return row.source === 'shared' || ownShared ? 'shared' : 'project'; }
 module.exports = { toolKeyStore, NAME_RE, RESERVED, validateToolJson, readToolsDir, findProgram, resolveProgram, isWindowsExecutable, shouldWrapWindowsProxy, discover, inputSchema, bridgeEntry, serverEntry };

@@ -57,7 +57,7 @@ exports.home = (env, fallback) => process.env[env] || path.join(os.homedir(), fa
 exports.loadedTools = (names, mcp, mount, replaceEntries = {}) => names.map(name => {
   const entry = mcp.servers[name], stdio = entry.type === undefined || entry.type === 'stdio';
   // `wrapped` means a stdio go-between; a replaced HTTP entry (a Windows forward) is not one.
-  return { name, windows: stdio && require('../machine/lib/project-programs').isWindowsProgram(entry.command, mount || '/mnt'), wrapped: stdio && Object.hasOwn(replaceEntries || {}, name) && replaceEntries[name] != null };
+  return { name, windows: stdio && require('../machine/lib/project-programs').isWindowsProgram(entry.command, mount || '/mnt'), wrapped: stdio && replaceEntries[name]?.args?.[0] === require('../machine/lib/win-tool-wrap').PROXY };
 });
 
 

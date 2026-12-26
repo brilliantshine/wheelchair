@@ -1,11 +1,33 @@
 'use strict';
 const connectors = require('../../connectors');
+const { toolEngine } = require('./win-engines');
+const { findProject } = require('./win-godot');
 const sandboxed = session => { const m = connectors.manifest(session.cli); return !!(m?.capabilities.sandbox && connectors.machine(m.cli).sandboxed(session)); };
 
-function promptLines({ health, wsl, loaded, mcp, copy, cli, codexMode, unityProject, role, root, version, unityExists }) {
+function promptLines({ health, wsl, loaded, mcp, copy, cli, codexMode, unityProject, role, root, version, unityExists, worktree }) {
   const lines = [];
   if (health?.ok === false) lines.push(`Windows bridge: not working on this machine (${health.reason}). Don't rely on \`wc.js win\` until the user fixes it.`);
-  const unityTool = loaded.some(entry => entry.unity === true || (entry.windows && mcp?.servers?.[entry.name]?.args?.includes('mcp-for-unity')));
+  const unityTool = loaded.some(entry => entry.unity === true || (entry.windows && toolEngine(mcp?.servers?.[entry.name]?.args || []) === 'unity'));
+  const godotTool = loaded.some(entry => entry.engine === 'godot' || toolEngine(mcp?.servers?.[entry.name]?.args || []) === 'godot');
+  if (godotTool) {
+    const cmd = `node ${root}/viewer/app/wc.js win`;
+    const restricted = sandboxed({ cli, codex_mode: codexMode });
+    if (!wsl) {
+      const project = findProject(worktree) || worktree;
+      lines.push(`Call \`session_manage\` with op \`list\` and find the session whose \`project_path\` is \`${project}\` (ignore case, slash direction and a trailing slash). Pass its \`session_id\` on every Godot call; calls without it are refused. List again after any reopen.`);
+      lines.push("Wheelchair blocks `session_activate`, `client_manage`, Godot AI's own quit, calls without `session_id` and `godot://` resources other than `godot://sessions`. Ask the user to close Godot; it lets Godot ask about unsaved work.");
+      lines.push("If your checkout isn't listed, ask the user to open it in Godot.");
+    } else if (role === 'researcher') lines.push("Godot can't be opened from this session; don't use its tools.");
+    else {
+      const action = role === 'worker' ? 'ask your starter and pause' : role === 'verifier' ? 'return COULD NOT TRY' : 'report it and stop';
+      lines.push(copy ? `Godot: your project copy on Windows is \`${copy}\`.` : `Godot: run \`${cmd} info\` to get your project copy's Windows path (\`copy_windows\`); if it is null, wait and run it again.`);
+      lines.push(`Check \`${cmd} editor --status\` first. If absent, ${restricted ? (role === 'worker' ? 'ask your starter to open Godot' : role === 'verifier' ? 'return COULD NOT TRY' : 'report that opening Godot is blocked by the sandbox') : `run \`${cmd} editor\``}. If starting, wait. Never open Godot another way.`);
+      lines.push(`Then call \`session_manage\` with op \`list\` and find the session whose \`project_path\` is \`project_windows\` from \`${cmd} editor --status\` (ignore case, slash direction and a trailing slash). Pass its \`session_id\` on every Godot call; calls without it are refused. List again after any reopen.`);
+      lines.push(`Wheelchair blocks \`session_activate\`, \`client_manage\`, Godot AI's own quit, calls without \`session_id\` and \`godot://\` resources other than \`godot://sessions\`. Close only with \`${cmd} editor --close\`; it lets Godot ask about unsaved work.`);
+      lines.push(restricted ? `A first open imports every asset and can take several minutes. If the editor is still not listed after ten minutes, ${action} with the status you saw.` : `A first open imports every asset and can take several minutes. If the editor is still not listed after ten minutes, run \`${cmd} editor --close\`, wait for absent, then \`${cmd} editor\` once. If the close is refused because the editor was opened outside Wheelchair, or it is still not listed ten minutes after reopening, ${action} with the status you saw.`);
+      lines.push('Save your scenes and stop the game before closing or finishing. Leave Godot open between tasks. Close it before a headless import or export.');
+    }
+  }
   if (!wsl || (!unityProject && !unityTool)) return lines;
   const cmd = `node ${root}/viewer/app/wc.js win`;
   const restricted = sandboxed({ cli, codex_mode: codexMode });

@@ -53,3 +53,18 @@ test('assembled worker and verifier guidance excepts Unity from ordinary app sto
     assert.match(assembled, /Keep Unity open between tasks/);
   }
 });
+
+test('Godot guidance follows role and leaves other prompts unchanged', () => {
+  const loaded = [{ name: 'godot', engine: 'godot' }];
+  for (const role of ['worker', 'verifier', 'lead', 'sub-lead']) {
+    const text = prompt({ loaded, role });
+    assert.match(text, /trailing slash/);
+    assert.match(text, /stop the game before closing/);
+    assert.match(text, /session_id/);
+  }
+  assert.match(prompt({ loaded, role: 'researcher' }), /can't be opened/);
+  assert.match(prompt({ loaded, role: 'worker', cli: 'codex', codexMode: 'sandboxed' }), /ask your starter/);
+  assert.match(prompt({ loaded, role: 'verifier', cli: 'codex', codexMode: 'sandboxed' }), /COULD NOT TRY/);
+  assert.match(prompt({ loaded, wsl: false, worktree: process.cwd() }), /ask the user to open it/);
+  assert.equal(prompt({ loaded: [] }), '');
+});

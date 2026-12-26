@@ -244,3 +244,11 @@ test('machine-owned private-tools bridge uses separate bounded headroom without 
   assert.deepEqual(droppedProject.loaded.map(x => x.name), [PRIVATE_TOOLS_RESERVED]);
   assert.deepEqual(droppedProject.warnings, [{ names: ['existing'], text: 'existing: skipped on Codex: .mcp.json is too large to pass on the command line' }]);
 });
+
+test('Godot alone receives a longer startup timeout for project and folder servers', () => {
+  const result = call({ godot: { command: 'uvx', args: ['godot-ai', 'attach'] }, unity: { command: 'uvx', args: ['mcp-for-unity'] } });
+  assert.ok(result.argv.includes('mcp_servers.project_godot.startup_timeout_sec=60'));
+  assert.ok(!result.argv.some(v => v.startsWith('mcp_servers.project_unity.startup_timeout_sec=')));
+  const folder = command(input, session, worktree, { tools: true, extraServers: [{ name: 'g', engine: 'godot', entry: { command: 'node' } }] });
+  assert.ok(folder.argv.includes('mcp_servers.project_g.startup_timeout_sec=60'));
+});

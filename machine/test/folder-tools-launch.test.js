@@ -896,3 +896,16 @@ test('launcher passes an 8 MiB base64 reply with absent keys within five seconds
   const r = await detectionLaunch(t, { keys: ['e3' + 'x'.repeat(38), 'n6' + 'y'.repeat(38)], lines, timeout: 5000 });
   assert(r.elapsed < 5000, `elapsed ${r.elapsed}`); assert.equal(r.stdout, lines); assert.equal(r.stdin, 'client seed\n'); assert.equal(r.stderr, '');
 });
+
+test('folder Godot tool reaches every MCP connector and its prompt', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.worktree, 'project.godot'), '');
+  const dir = await putTool(f.worktree, 'godot', 'Godot', 'server');
+  await fs.writeFile(path.join(dir, 'tool.json'), JSON.stringify({ name: 'godot', description: 'Godot', kind: 'server', start: [process.execPath, 'godot-ai', 'attach'] }));
+  for (const cli of ['claude', 'codex', 'agy']) {
+    const session = await f.start({ cli });
+    assert.deepEqual(session.editor_tools, ['godot']);
+    const prompt = await fs.readFile(f.promptPath(session.name), 'utf8');
+    assert.match(prompt, /session_manage/); assert.match(prompt, /trailing slash/);
+  }
+});
