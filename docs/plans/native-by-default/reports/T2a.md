@@ -418,7 +418,7 @@ not ok 20 - stall draft survives pending confirmation and is visible only in pri
   failureType: 'testCodeFailure'
   error: |-
     The expression evaluated to a falsy value:
-    
+
 exit 1
 not ok 133 - stall remains open through a pending stop and the roster confirms it without another DELETE
   ---
