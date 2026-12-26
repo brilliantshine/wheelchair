@@ -626,3 +626,113 @@ test('sessionList reports transcript progress but not spinner redraws', async ()
     assert.equal(e.service.sessionList()[0].progress_at, 60000);
   });
 });
+
+async function withInputActivity(fn) {
+  const bin = await makeTemp('activity-fake-tmux-');
+  await fs.writeFile(path.join(bin, 'tmux'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${previousPath}`;
+  try {
+    await withClock(async setClock => {
+      const scheduled = [];
+      const e = await makeService({ activitySettleMs: 100, activitySchedule: fn => scheduled.push(fn) });
+      delete e.service.tmux;
+      const s = e.add();
+      await e.service.sampleActivity(s);
+      await fn({ ...e, s, setClock, settle: () => scheduled.splice(0).forEach(fn => fn()) });
+    });
+  } finally { process.env.PATH = previousPath; }
+}
+
+test('terminal roster records activity at first sight and on screen, run and transcript activity', async () => {
+  await withClock(async setClock => {
+    const e = await makeService();
+    const file = path.join(e.root, 'transcript');
+    await fs.writeFile(file, 'first');
+    const s = e.add({ source_transcript: file });
+    const activity = () => e.service.sessionList()[0].activity_at;
+    assert.equal(activity(), undefined);
+    setClock(1000); await e.service.sampleActivity(s);
+    assert.equal(activity(), 1000);
+    e.panes[s.name] = idle + 'agent output';
+    setClock(11000); await e.service.sampleActivity(s);
+    assert.equal(activity(), 11000);
+    setClock(21000); await fs.appendFile(file, 'more'); await e.service.sampleActivity(s);
+    assert.equal(activity(), 21000);
+    e.panes[s.name] = working;
+    setClock(31000); await e.service.sampleActivity(s);
+    setClock(41000); await e.service.sampleActivity(s);
+    assert.equal(activity(), 41000);
+  });
+});
+
+for (const withOutput of [false, true]) {
+  test(`Enter redraws every five seconds preserve activity evidence ${withOutput ? 'with' : 'without'} agent output`, async () => {
+    await withInputActivity(async ({ service, panes, s, setClock, settle }) => {
+      const activity = () => service.sessionList()[0].activity_at;
+      assert.equal(activity(), 0);
+      let output = '';
+      for (let i = 1; i <= 8; i++) {
+        const now = i * 5000;
+        setClock(now);
+        assert.ok(service.tmux(['send-keys', '-t', s.name, 'Enter']).ok);
+        panes[s.name] = `› redraw ${'x'.repeat(i)}\n${output}`;
+        // On every other retry the periodic capture arrives before the redraw settles.
+        if (i % 2 === 0) await service.sampleActivity(s);
+        setClock(now + 100); settle();
+        if (withOutput && i === 3) {
+          setClock(now + 1000);
+          output = '\nagent output';
+          panes[s.name] += output;
+        }
+        assert.equal(activity(), withOutput && i >= 4 ? 20000 : 0);
+      }
+    });
+  });
+}
+
+test('a person pressing a raw key moves terminal roster activity without a redraw', async () => {
+  await withInputActivity(async ({ service, s, setClock }) => {
+    assert.equal(service.sessionList()[0].activity_at, 0);
+    setClock(5000); await service.rawKeys(s.name, 'x');
+    assert.equal(service.sessionList()[0].activity_at, 5000);
+  });
+});
+
+test('failed pane and known transcript reads remove activity and restart the terminal window', async () => {
+  await withClock(async setClock => {
+    const e = await makeService();
+    const file = path.join(e.root, 'transcript');
+    await fs.writeFile(file, 'first');
+    const s = e.add({ source_transcript: file });
+    const activity = () => e.service.sessionList()[0].activity_at;
+    await e.service.sampleActivity(s);
+    assert.equal(activity(), 0);
+    delete e.panes[s.name];
+    setClock(10000); await e.service.sampleActivity(s);
+    assert.equal(activity(), undefined);
+    e.panes[s.name] = idle;
+    setClock(20000); await e.service.sampleActivity(s);
+    assert.equal(activity(), 20000);
+    await fs.unlink(file);
+    setClock(30000); await e.service.sampleActivity(s);
+    assert.equal(activity(), undefined);
+    await fs.writeFile(file, 'first');
+    setClock(40000); await e.service.sampleActivity(s);
+    assert.equal(activity(), 40000);
+  });
+});
+
+test('terminal activity expires after 30 seconds and service restart opens a fresh window', async () => {
+  await withClock(async setClock => {
+    const e = await makeService(); const s = e.add();
+    const activity = () => e.service.sessionList()[0].activity_at;
+    await e.service.sampleActivity(s);
+    setClock(30000); assert.equal(activity(), 0);
+    setClock(30001); assert.equal(activity(), undefined);
+    const restarted = await makeService(); const same = restarted.add({ ...s });
+    assert.equal(restarted.service.sessionList()[0].activity_at, undefined);
+    await restarted.service.sampleActivity(same);
+    assert.equal(restarted.service.sessionList()[0].activity_at, 30001);
+  });
+});

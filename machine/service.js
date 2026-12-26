@@ -612,7 +612,7 @@ class MachineService {
     this.cardTimeoutMs = options.cardTimeoutMs ?? 5000;
     this.syncCardTimeoutMs = options.syncCardTimeoutMs ?? 30000;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
-    this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
+    this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs, settleMs: options.activitySettleMs, schedule: options.activitySchedule });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.pendingPastes = new Map(); this.pendingPasteMeta = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
@@ -688,7 +688,7 @@ class MachineService {
       withHookLock: (name, fn) => this.withHookLock(name, fn),
       persistSessions: () => this.persistSessions(),
       pane: name => this.pane(name),
-      tmux: args => this.tmux(args),
+      tmux: args => this.tmux(args, { person: true }),
       archiveFenced: id => this.archiveFenced(id),
       emitEvent: ev => this.emitEvent(ev),
       hasSpooledEvent: id => this.hasSpooledEvent(id),
@@ -1619,7 +1619,7 @@ class MachineService {
     if (!found || (sessionName && found.name !== sessionName)) throw Object.assign(new Error('session token required'), { status: 401 });
     return found;
   }
-  tmux(args, options) {
+  tmux(args, { person = false, ...options } = {}) {
     const input = args[0] === 'send-keys' || args[0] === 'paste-buffer';
     const target = input ? args.indexOf('-t') : -1;
     const name = target < 0 ? null : String(args[target + 1]).replace(/^=/, '').replace(/:.*$/, '');
@@ -1632,10 +1632,19 @@ class MachineService {
     if (session && this.archiveFenced(session.thread_id)) {
       return { ok: false, status: 409, stdout: '', stderr: 'thread is archiving' };
     }
+    const current = input && this.sessions[name];
+    const generation = current?.pane_generation;
+    const isCurrent = () => this.sessions[name] === current && current.pane_generation === generation
+      && current.status === 'ready' && !current.end_reason;
+    const readPane = () => {
+      try { return this.pane(name, false, 0, args[target + 1]); } catch { return null; }
+    };
+    if (current && isCurrent() && !person) this.activity?.beforeWrite(current, readPane);
     const result = command('tmux', args, options);
-    if (input && result.ok && this.sessions[name]) {
-      this.activity?.input(name);
-      if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && this.sessions[name].idle_backstop) this.sessions[name].idle_backstop.submitted_since = true;
+    if (current && result.ok) {
+      if (isCurrent()) this.activity?.wrote(current, { person, readPane, isCurrent });
+      else this.activity?.input(name);
+      if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && current.idle_backstop) current.idle_backstop.submitted_since = true;
     }
     return result;
   }
@@ -5511,7 +5520,7 @@ class MachineService {
     if (!session.compacting && (keys === 'Enter' || keys === 'C-m') && session.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
       try { pre = adapter.submitBaseline(session, this.pane(name)); } catch {}
     }
-    const result = this.tmux(['send-keys', '-t', name, keys]);
+    const result = this.tmux(['send-keys', '-t', name, keys], { person: true });
     if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
     if (keys === 'Enter' || keys === 'C-m') delete session.memory_active_submit;
     if (pre?.hasPendingText) {
@@ -5555,7 +5564,7 @@ class MachineService {
           if (classification !== 'noop' && !current.compacting && current.status === 'ready' && adapter?.idleTurnState && adapter?.submitBaseline) {
             try { pre = adapter.submitBaseline(current, pane ?? this.pane(name)); } catch {}
           }
-          const result = this.tmux(['send-keys', '-t', name, keys]);
+          const result = this.tmux(['send-keys', '-t', name, keys], { person: true });
           if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
           if (classification === 'noop') {
             return { ok: true, compacting: Boolean(current.compacting), noop: true };
