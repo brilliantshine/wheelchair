@@ -105,6 +105,7 @@ function createMessageStart(deps) {
         working: Boolean(s.working),
         overlay: Boolean(s.overlay),
         paste_indicator: Boolean(s.paste_indicator),
+        paste_text: s.paste_text,
         text: typeof s.text === 'string' ? s.text : null,
       };
     }
@@ -115,6 +116,7 @@ function createMessageStart(deps) {
       working: Boolean(s.working),
       overlay: Boolean(s.overlay),
       paste_indicator: Boolean(s.collapsed ?? s.paste_indicator),
+      paste_text: s.paste_text,
       text: typeof s.text === 'string' ? s.text : (typeof s.draft === 'string' ? s.draft : null),
     };
   }
@@ -213,6 +215,7 @@ function createMessageStart(deps) {
         landed: true,
         continuity: contRes,
         visible: r.norm.text,
+        paste_text: r.norm.paste_text,
         payload: text,
         pasteRecord: opts.pasteRecord,
       });
@@ -230,7 +233,7 @@ function createMessageStart(deps) {
     const obs = await observeNormalized(session, pane);
     if (obs.error || !obs.norm.readable || !obs.norm.focused || obs.norm.overlay || obs.norm.empty || obs.norm.working) return false;
     return ownPaste.mayEnter({ settledBefore: true, landed: true,
-      continuity: ownPaste.continuity(obs.continuityNow, record), visible: obs.norm.text,
+      continuity: ownPaste.continuity(obs.continuityNow, record), visible: obs.norm.text, paste_text: obs.norm.paste_text,
       payload: text, pasteRecord: record }).ok;
   }
 
@@ -339,7 +342,7 @@ function createMessageStart(deps) {
         if (!prior) return refuse('blocked', 'foreign_text');
         const cont = ownPaste.continuity(obs1.continuityNow, prior);
         const may = ownPaste.mayEnter({ settledBefore: true, landed: true, continuity: cont,
-          visible: obs1.norm.text, payload: text, pasteRecord: prior });
+          visible: obs1.norm.text, paste_text: obs1.norm.paste_text, payload: text, pasteRecord: prior });
         if (!may.ok) return refuse('blocked', may.reason);
         if (!allow.enter_only) return refuse('blocked', 'budget_exhausted');
         if (obs1.norm.working) return refuse('blocked', 'not_ready');

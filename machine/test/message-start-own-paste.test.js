@@ -83,6 +83,7 @@ async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pas
     api,
     setClock: v => { clock = v; },
     setPane: v => { pane = v; },
+    setIgnoreEnter: v => { ignoreEnter = v; },
     setOnPaste: fn => { onPaste = fn; },
     setClientActivity: v => { clientActivity = v; },
     close: async () => {
@@ -321,6 +322,34 @@ test('10. Automatic attempt after client activity with different text -> foreign
     assert.equal(res.body.no_keys, true);
     assert.equal(res.body.action, 'none');
     assert.equal(enters(h), 1);
+  } finally { await h.close(); }
+});
+
+test('Client activity permits only the same recorded paste chip', async () => {
+  const chip = '[Pasted text #1 +3 lines]';
+  const withDraft = draft => `auto mode on\n❯ ${draft}\n`;
+  const h = await fixture({ pastedPane: withDraft(chip), ignoreEnter: true });
+  try {
+    const submit = async payload => (await h.api('POST', `${prefix}/submit`, payload)).body;
+    assert.equal((await submit(baseInput)).reason, 'paste_pending');
+    assert.equal(enters(h), 1);
+    h.setClientActivity(200);
+    h.setIgnoreEnter(false);
+    for (const [index, text] of [`${chip} extra words`, '[Pasted text #2 +3 lines]', '[Pasted text #1  +3 lines]'].entries()) {
+      h.setPane(withDraft(text));
+      const refused = await submit({ ...baseInput, kind: 'automatic', attempt_id: `chip-${index}` });
+      assert.equal(refused.reason, 'foreign_text');
+      assert.equal(refused.no_keys, true);
+      assert.equal(enters(h), 1);
+    }
+    h.setPane(withDraft(chip));
+    const retry = await submit({ ...baseInput, kind: 'automatic', attempt_id: 'same-chip' });
+    assert.equal(retry.state, 'watching');
+    assert.equal(retry.action, 'enter_only');
+    assert.equal(retry.pasted, false);
+    assert.equal(retry.no_keys, undefined);
+    assert.equal(enters(h), 2);
+    assert.equal(pastes(h), 1);
   } finally { await h.close(); }
 });
 

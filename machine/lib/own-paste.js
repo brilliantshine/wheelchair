@@ -13,6 +13,7 @@ function normalize(o, screen) {
     working: o?.run?.active === true,
     overlay: Boolean(o?.focus) && o.focus !== 'composer',
     paste_indicator: composer?.paste_indicator === true,
+    ...(typeof composer?.paste_text === 'string' ? { paste_text: composer.paste_text } : {}),
     text: typeof composer?.draft_text === 'string' ? composer.draft_text : null
   };
 }
@@ -134,18 +135,20 @@ function contradicts(visible, payload) {
   return !compactPayload.includes(cleanedVisible);
 }
 
-function mayEnter({ settledBefore, landed, continuity: continuityResult, visible, payload, pasteRecord: record, typingLease = false }) {
+function mayEnter({ settledBefore, landed, continuity: continuityResult, visible, paste_text, payload, pasteRecord: record, typingLease = false }) {
   if (!settledBefore) return { ok: false, reason: 'not_settled' };
   if (!landed) return { ok: false, reason: 'paste_unconfirmed' };
   if (!continuityResult?.ok) {
     if (continuityResult?.reason !== 'client_keys') return { ok: false, reason: continuityResult?.reason || 'continuity_lost' };
     if (typingLease) return { ok: false, reason: 'client_keys' };
     const compact = value => String(value ?? '').replace(/\s+/g, '');
-    const actual = compact(visible);
-    const expected = compact(payload);
-    const landedText = compact(record?.landed_observation?.text);
-    const recordedChip = /^\[(?:pasted?[^\]]*|\+\d+\s*lines?)\]$/i.test(String(record?.landed_observation?.text ?? '').trim());
-    if (!actual || (actual !== expected && !(recordedChip && actual === landedText))) {
+    const shown = paste_text ?? visible;
+    const landedText = record?.landed_observation?.paste_text ?? record?.landed_observation?.text;
+    const recordedChip = /^\[(?:pasted?[^\]\n]*|\+\d+\s*lines?)\]$/i.test(landedText?.trim() ?? '');
+    const matches = recordedChip && paste_text !== undefined
+      ? shown === landedText
+      : (recordedChip && shown === landedText) || (compact(shown) !== '' && compact(shown) === compact(payload));
+    if (!matches) {
       return { ok: false, reason: 'foreign_text' };
     }
   }

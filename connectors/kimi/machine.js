@@ -190,7 +190,7 @@ function inspectKimiComposer(pane) {
     const raw = parts.join('\n').trim();
     if (!raw) return { focused: true, empty: true };
     if (/\[pasted?(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
-      return { focused: true, empty: false, pasteIndicator: true };
+      return { focused: true, empty: false, pasteIndicator: true, paste_text: raw };
     }
     if (/…\s*$/.test(raw)) {
       return { focused: true, empty: false, draft: raw, truncated: true };
@@ -677,7 +677,7 @@ module.exports = {
           ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
           ...(comp.truncated ? { truncated: true } : {}),
           ...(comp.wrappedPaste !== undefined ? { wrapped_paste_text: comp.wrappedPaste } : {}),
-          ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
+          ...(comp.pasteIndicator ? { paste_indicator: true, paste_text: comp.paste_text } : {}),
           idle_footer: !isWorking && /^\s*context:\s*\d+%/im.test(pane),
         },
         run: { active: isWorking },
