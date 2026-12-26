@@ -1185,6 +1185,11 @@ test('retired cards and lead stalls are omitted from new and ongoing follow fact
     assert.deepEqual(after._project_follow_journal.facts, [], reason);
     assert.deepEqual(projectFollow.collectOpenBaselineFacts(after, Date.now()), [], reason);
     assert.equal(projectFollow.mayReportFact({ card_id: 'card' }, after), false, reason);
+    for (const state of [{ answered: true }, { retracted_at: '2026-01-01T00:00:00Z' }]) {
+      const source = { cards: [{ ...after.cards[0], ...state }] };
+      assert.equal(projectFollow.mayReportFact({ card_id: 'card' }, source), false, reason);
+    }
+    assert.equal(projectFollow.mayReportFact({ card_id: 'missing' }, { cards: [] }), true, reason);
     assert.equal(projectFollow.mayReportFact({ reason }, after), false, reason);
   }
   for (const blocker_type of ['failed_start', 'usage_limit']) assert.equal(projectFollow.mayReportFact({ blocker_type }, {}), false);
