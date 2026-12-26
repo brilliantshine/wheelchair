@@ -844,3 +844,30 @@ test('synced but unopened Unity copy does not scan during merge gates', async ()
   assert.equal(calls.includes('unityscan'), false);
   assert.equal(calls.includes('godotscan'), false);
 });
+
+function godotProcess(copy, overrides = {}) {
+  return { name: 'Godot.exe', pid: 900, parent: 1, created: '133000000000000001', commandLine: `Godot.exe --editor --path "${copy}"`, handle: '1', title: 'Game - Godot Engine', ...overrides };
+}
+
+test('hand-opened Godot blocks preparation, merge and retirement even with a Unity marker', async () => {
+  for (const unityMarker of [false, true]) {
+    const { bridge, session, root, calls, writeGodot } = lifecycleFixture();
+    const lead = path.join(root, 'lead'); git(root, 'clone', '--shared', session.worktree, lead);
+    fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+    fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+    if (unityMarker) { fs.mkdirSync(path.join(session.worktree, 'ProjectSettings')); fs.writeFileSync(path.join(session.worktree, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.0f1\n'); }
+    git(session.worktree, 'add', '.'); git(session.worktree, 'commit', '-m', 'project');
+    await bridge.handle(session, { op: 'sync', args: [] });
+    const ctx = await bridge.context(session); writeGodot([godotProcess(ctx.copy.windows)]);
+    const prep = await bridge.prepareMerge(session, ctx);
+    assert.equal(prep.state, 'blocked'); assert.match(prep.reason, /external Godot editor/);
+    const head = git(session.worktree, 'rev-parse', 'HEAD');
+    const state = readState(bridge.stateDir, ctx.key);
+    state.merge_ready = { thread: session.thread_id, copy: ctx.key, branch: git(session.worktree, 'branch', '--show-current'), head };
+    writeState(bridge.stateDir, ctx.key, state);
+    await assert.rejects(bridge.withMergeCheck(session, lead, [head], async () => 'merged'), /external Godot editor/);
+    const retired = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+    assert.equal(retired.kept, true); assert.match(retired.reason, /external Godot editor/);
+    assert.equal(fs.existsSync(ctx.copy.linux), true); assert.equal(calls.includes('unityquit'), false);
+  }
+});
