@@ -508,3 +508,8 @@ The Claude verifier's tests passed except three `native-runner` sandbox tests th
 > - viewer/pages and viewer/app are unchanged since edf42ba4b, so my attempt 8 browser run (160 passed, Chromium) and the 11-screen comparison (by measurement, not by eye) still describe this page code. I did not rerun browser specs on this commit, and Firefox has not been run; the full run must cover both.
 >
 > Forged origin ref row: yes, fine as an accepted risk. It needs a forbidden raw commit plus a deliberately forged ref, which is tampering under realism.md. Record it as round lead-check.
+
+### Separate issue, not part of this build
+
+`wc.js git push --mirror origin` makes the remote match every local ref, as git does, so it deletes branches that exist only there. The
+command allowed this before this plan, for any thread. Seen in a run against a local test remote. The lead raises a follow-up with Collin.
