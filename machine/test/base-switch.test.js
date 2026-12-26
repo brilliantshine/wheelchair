@@ -769,11 +769,11 @@ async function pushesWithout(f, finished = false) {
   assert.deepEqual(inHistory(f.bare), []);
   onDisk(f);
 }
-const LEFT_OUT = 'Left out of the commit because they were ignored before the switch: ';
+const LEFT_OUT = 'Left out of the commit because they were ignored before the thread moved to another base: ';
 const NAMING = 'Committing one by name will publish it: do that only for a file that is meant to be shared.';
 const ABORT = 'run `wc.js session switch-base --abort`, then `wc.js session switch-base main` to switch again';
 const ASK = 'stop and ask the user';
-const refusalOf = (files, were, otherwise) => `these commits add ${files}, which ${were} ignored before the switch. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise ${otherwise}`;
+const refusalOf = (files, were, otherwise) => `these commits add ${files}, which ${were} ignored before the thread moved to another base. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise ${otherwise}`;
 const short = f => run(f.worktree, 'log', '-1', '--format=%h');
 
 test('committing a folder or a pattern after a switch leaves out and names what was ignored before it', async () => {
@@ -965,9 +965,10 @@ const commandSync = (program, args, options = {}) => {
   return { ok: result.status === 0, status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
 };
 const NEXT = `wc/next-r2/${ID}`;
-async function newRound(f) {
-  const result = await require('../lib/thread-round').startRound(f.m, { operation: 'round', thread_id: ID, n: 2, from: BRANCH, to: NEXT,
-    project: f.repo, slug: null, heads: { primary: f.head() } }, { command: commandSync, commandAsync });
+const startRound = (f, extra = {}, deps = {}) => require('../lib/thread-round').startRound(f.m, { operation: 'round', thread_id: ID, n: 2, from: BRANCH, to: NEXT,
+  project: f.repo, slug: null, heads: { primary: f.head() }, ...extra }, { command: commandSync, commandAsync, ...deps });
+async function newRound(f, extra) {
+  const result = await startRound(f, extra);
   assert.equal(result.outcome, 'finished', JSON.stringify(result));
   assert.equal(f.branch(), NEXT);
   return result.receipt.members[0];
@@ -1152,3 +1153,251 @@ for (const multi of [false, true]) {
     assert.equal((await save('docs/plans/test/PLAN.md', 'slug: test\n')).ok, true);
   });
 }
+
+// The member records of the thread's journal; none when nothing was ever saved.
+const records = f => fs.existsSync(path.join(f.stateDir, 'base-switches', `${ID}.json`)) ? JSON.parse(journal(f)).members : {};
+const ignoredList = (f, key = 'primary') => [...records(f)[key].ignored].sort();
+const changed = f => run(f.worktree, 'diff', '--name-only', 'HEAD^', 'HEAD').split('\n').sort();
+// `rel` is main as it is now, with no ignore rule; then main gets `rules`.
+function branchesAfter(f, rules) {
+  run(f.other, 'fetch', '-q', 'origin');
+  run(f.other, 'push', '-q', 'origin', 'origin/main:refs/heads/rel');
+  if (rules) f.elsewhere('main', { '.gitignore': rules }, 'main ignores others');
+}
+
+test('a round start on a named base, or on a new project default, keeps what was ignored before it out of commits and pushes', async () => {
+  for (const bases of [{ primary: 'main' }, undefined]) {
+    const f = fixture(); ignoring(f);
+    write(f.worktree, IGNORED);
+    await newRound(f, bases && { bases });
+    assert.equal(f.lead.default_branch, 'main');
+    write(f.worktree, { 'conf/new.txt': 'new\n' });
+    const folder = await commitPaths(f, ['conf']);
+    assert.ok(folder.stdout.includes(`${LEFT_OUT}conf/local.log. ${NAMING}\n`), folder.stdout + folder.stderr);
+    assert.deepEqual(changed(f), ['conf/new.txt']);
+    write(f.worktree, { 'new.txt': 'new\n' });
+    const all = await commitPaths(f, ['.']);
+    assert.ok(all.stdout.includes(`${LEFT_OUT}.env, conf/local.log, out/x. `), all.stdout + all.stderr);
+    assert.deepEqual(changed(f), ['new.txt']);
+    await pushesByGit(f, ['origin', NEXT]);
+    assert.equal(f.remote(NEXT), f.head());
+    assert.deepEqual(inHistory(f.bare), []);
+    onDisk(f);
+    // A further round on that base saves nothing new.
+    const saved = records(f);
+    write(f.worktree, { 'later.log': 'log\n' });
+    fs.appendFileSync(path.join(run(f.worktree, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'info', 'exclude'), 'later.log\n');
+    assert.equal((await startRound(f, { operation: 'again', n: 3, from: NEXT, to: `wc/more-r3/${ID}`, ...(bases ? { bases } : {}) })).outcome, 'finished');
+    assert.deepEqual(records(f), saved);
+  }
+});
+
+test('after a round that changed the base, a raw commit of a listed file is refused by push, both handoff pushes and pr', async t => {
+  const f = await (async () => { const made = fixture(); ignoring(made); write(made.worktree, IGNORED); await newRound(made, { bases: { primary: 'main' } }); return made; })();
+  const bin = path.join(path.dirname(f.repo), 'bin'), log = path.join(bin, 'gh.log');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${log}'\n`, { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before}`;
+  t.after(() => { process.env.PATH = before; });
+  rawCommit(f, '.env');
+  const expected = refusalOf(`.env (commit ${short(f)})`, 'was', ASK);
+  for (const operation of ['push', 'pr']) {
+    const result = await f.m.git(f.lead, { operation, args: operation === 'push' ? ['origin', NEXT] : [] });
+    assert.deepEqual([result.ok, result.stderr], [false, `${expected}.\n`], operation);
+  }
+  const input = { action: 'push', thread_id: ID, project: f.repo, worktree: f.worktree, branch: NEXT, sha: f.head() };
+  const reply = await f.m.handoffAction({ ...input, export_id: 'e1', pre_push_remote_tip: null }, f.repo);
+  assert.deepEqual([reply.result, reply.error], ['rejected', expected], JSON.stringify(reply));
+  await assert.rejects(f.m.handoffAction(input, f.repo), { message: expected });
+  assert.equal(fs.existsSync(log), false, 'gh was not called');
+  assert.equal(f.remote(NEXT), '');
+  assert.deepEqual(inHistory(f.bare), []);
+  onDisk(f);
+  // Already committed, so there is nothing to commit; the name is saved all the same.
+  assert.equal((await commitPaths(f, ['.env'])).ok, false);
+  const made = await f.m.git(f.lead, { operation: 'pr', args: [] });
+  assert.equal(made.ok, true, made.stderr);
+  assert.match(fs.readFileSync(log, 'utf8'), /^pr create --base main/);
+  await pushesByGit(f, ['origin', NEXT]);
+  assert.deepEqual(inHistory(f.bare), ['.env']);
+});
+
+test('a round after a switch and a switch after a round keep both lists and the names committed by name', async () => {
+  const rules = '.env\nshared.cfg\n';
+  const files = { '.env': 'secret\n', 'shared.cfg': 'shared\n' };
+  const kept = { '.env': 'secret\n', 'other.key': 'key\n' };
+  const leftOut = async f => {
+    write(f.worktree, { 'new.txt': 'new\n', 'shared.cfg': 'again\n' });
+    const result = await commitPaths(f, ['.']);
+    assert.ok(result.stdout.includes(`${LEFT_OUT}.env, other.key. `), result.stdout + result.stderr);
+    assert.deepEqual(changed(f), ['new.txt', 'shared.cfg']);
+    assert.deepEqual(ignoredList(f), ['.env', 'other.key', 'shared.cfg']);
+    onDisk(f, kept);
+  };
+
+  const first = fixture(); ignoring(first, rules); branchesAfter(first, 'other.key\n');
+  write(first.worktree, files);
+  assert.equal((await first.call('start')).outcome, 'moved');
+  await first.call('clear');
+  assert.deepEqual(await committed(first, ['shared.cfg']), ['shared.cfg']);
+  write(first.worktree, { 'other.key': 'key\n' });
+  await newRound(first, { bases: { primary: 'rel' } });
+  await leftOut(first);
+  await pushesByGit(first, ['origin', NEXT]);
+  assert.deepEqual(run(first.bare, 'ls-tree', '-r', '--name-only', NEXT).split('\n').filter(name => Object.hasOwn(kept, name)), []);
+
+  const second = fixture(); ignoring(second, rules); branchesAfter(second, 'other.key\n');
+  write(second.worktree, files);
+  await newRound(second, { bases: { primary: 'main' } });
+  write(second.worktree, { 'other.key': 'key\n', 'a.txt': 'one\nthread\nthree\n' });
+  assert.deepEqual(await committed(second, ['a.txt', 'shared.cfg']), ['a.txt', 'shared.cfg']);
+  second.elsewhere('rel', { 'a.txt': 'one\nrel\nthree\n' }, 'rel edits two');
+  const next = (action, extra = {}) => second.call(action, { operation: 'op2', from_base: 'main', to_base: 'rel', ...extra });
+  const stopped = await next('start');
+  assert.equal(stopped.outcome, 'conflicts', JSON.stringify(stopped));
+  write(second.worktree, { 'a.txt': 'one\nboth\nthree\n' });
+  const moved = await next('continue');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  assert.equal(tracked(second, moved.tip).includes('shared.cfg'), true, 'a file committed by name stays in the change');
+  await leftOut(second);
+});
+
+test('an abort leaves a file committed by name during the switch on disk', async () => {
+  const f = await movedWithIgnored();
+  assert.deepEqual(await committed(f, ['.env']), ['.env']);
+  const answer = await f.call('abort');
+  assert.equal(answer.outcome, 'aborted', JSON.stringify(answer));
+  assert.equal(tracked(f, 'HEAD').includes('.env'), false);
+  onDisk(f);
+});
+
+// A thread of two repositories; the lead's checkout of `a` is the fixture's.
+function twoMembers() {
+  const f = fixture(), second = repository(path.dirname(f.repo), 'two');
+  const members = [{ alias: 'a', path: f.repo, default_branch: 'dev', base_branch: 'dev' }, { alias: 'b', path: second.repo, default_branch: 'dev', base_branch: 'dev' }];
+  Object.assign(f.lead, { multi_repo: { id: 'group', primary: 'a', repos: members }, primary_worktree: f.worktree,
+    repos: { a: { path: f.repo, worktree: f.worktree, branch: BRANCH, default_branch: 'dev' }, b: { path: second.repo, worktree: second.worktree, branch: BRANCH, default_branch: 'dev' } } });
+  const round = (bases, deps) => startRound(f, { project: 'multi:group', multi_repo: { id: 'group', primary: 'a' }, heads: { a: f.head(), b: run(second.worktree, 'rev-parse', 'HEAD') }, bases }, deps);
+  const commitIn = async (alias, paths) => f.m.git(f.lead, { operation: 'commit', repo: alias, paths, message: 'Edit' });
+  return { f, second, round, commitIn };
+}
+
+test('only the repository that changes base gets a list', async () => {
+  const { f, second, round, commitIn } = twoMembers();
+  ignoring(f);
+  write(f.worktree, IGNORED);
+  fs.appendFileSync(path.join(second.repo, '.git', 'info', 'exclude'), '.env\n');
+  write(second.worktree, { '.env': 'secret\n' });
+  assert.equal((await round({ a: 'main', b: 'dev' })).outcome, 'finished');
+  assert.deepEqual(Object.keys(records(f)), ['a']);
+  write(f.worktree, { 'new.txt': 'new\n' });
+  assert.equal((await commitIn('a', ['.'])).ok, true);
+  assert.deepEqual(changed(f), ['new.txt']);
+  const pushed = await f.m.git(f.lead, { operation: 'push', repo: 'a', args: ['origin', NEXT] });
+  assert.equal(pushed.ok, true, pushed.stderr);
+  assert.deepEqual(inHistory(f.bare), []);
+  onDisk(f);
+});
+
+test('a round refused by a later repository keeps the earlier list in force', async () => {
+  const { f, second, round, commitIn } = twoMembers();
+  ignoring(f);
+  write(f.worktree, IGNORED);
+  branchesAfter(f);
+  assert.equal((await f.call('start', { alias: 'a', project: 'multi:group' })).outcome, 'moved');
+  await f.call('clear', { alias: 'a', project: 'multi:group' });
+  const failing = (bin, args, options) => args[1] === second.worktree && args.includes('checkout') && args.includes('-b')
+    ? { ok: false, status: 1, stdout: '', stderr: 'failed' } : commandSync(bin, args, options);
+  assert.equal((await round({ a: 'rel', b: 'dev' }, { command: failing })).outcome, 'refused');
+  assert.equal(f.branch(), BRANCH);
+  assert.deepEqual(ignoredList(f, 'a'), ['.env', 'conf/local.log', 'out/']);
+  write(f.worktree, { 'new.txt': 'new\n' });
+  assert.equal((await commitIn('a', ['.'])).ok, true);
+  assert.deepEqual(changed(f), ['new.txt']);
+  onDisk(f);
+});
+
+test('after archive, a push of the WIP commit from a reopened checkout is refused', async () => {
+  const f = fixture(); ignoring(f);
+  write(f.worktree, IGNORED);
+  await newRound(f, { bases: { primary: 'main' } });
+  const archived = await f.m.teardownWorktrees([{ ...f.lead, created_worktree: true }]);
+  assert.deepEqual(archived.removed, [f.worktree], JSON.stringify(archived));
+  run(f.repo, 'worktree', 'add', '-q', f.worktree, NEXT);
+  assert.equal(run(f.worktree, 'log', '-1', '--format=%s'), 'WIP: archived');
+  const result = await gitPush(f, ['origin', NEXT]);
+  assert.equal(result.ok, false);
+  assert.match(result.stderr, /^these commits add .*\.env \(commit .*ignored before the thread moved to another base/);
+  assert.equal(f.remote(NEXT), '');
+  assert.deepEqual(inHistory(f.bare), []);
+  onDisk(f);
+});
+
+test('a round stopped after the list was saved, or after the checkout moved, keeps the first list', async () => {
+  for (const step of ['listed:primary', 'switched:primary']) {
+    const f = fixture(); ignoring(f);
+    f.elsewhere('main', { '.gitignore': 'main-only.ign\n' }, 'main ignores others');
+    write(f.worktree, IGNORED);
+    const bases = { primary: 'main' };
+    await assert.rejects(startRound(f, { bases }, { fault: saved => { if (saved === step) throw new Error('stopped'); } }), /stopped/);
+    const first = records(f).primary.ignored;
+    assert.deepEqual([...first].sort(), ['.env', 'conf/local.log', 'out/']);
+    // Ignored by the new base only, so a second reading from there would add it.
+    if (step === 'switched:primary') write(f.worktree, { 'main-only.ign': 'theirs\n' });
+    assert.equal((await startRound(f, { bases })).outcome, 'finished', step);
+    assert.deepEqual(records(f).primary.ignored, first, step);
+    write(f.worktree, { 'new.txt': 'new\n' });
+    assert.equal((await commitPaths(f, ['.'])).ok, true);
+    assert.equal(changed(f).some(name => Object.hasOwn(IGNORED, name)), false);
+    await pushesByGit(f, ['origin', NEXT]);
+    assert.deepEqual(inHistory(f.bare), []);
+    onDisk(f);
+  }
+});
+
+test('a round on the same base saves no list, so a file no longer ignored on purpose is committed', async () => {
+  const f = fixture(); ignoring(f);
+  write(f.worktree, IGNORED);
+  await newRound(f, { bases: { primary: 'dev' } });
+  assert.deepEqual(records(f), {});
+  write(f.worktree, { '.gitignore': '.env\nout/\n' });
+  assert.deepEqual(await committed(f, ['.']), ['.gitignore', 'conf/local.log']);
+});
+
+test('after a round, no switch is pending, and a push and a new switch go ahead', async () => {
+  const f = fixture(); ignoring(f); branchesAfter(f);
+  write(f.worktree, IGNORED);
+  await newRound(f, { bases: { primary: 'main' } });
+  assert.deepEqual([baseSwitch.pending(f.m, ID), baseSwitch.preparing(f.m, ID)], [false, false]);
+  const extra = { operation: 'op2', from_base: 'main', to_base: 'rel' };
+  assert.deepEqual(await f.call('status', extra), { outcome: 'status', step: null, pending: false });
+  assert.deepEqual(await f.call('check', extra), { outcome: 'ready' });
+  assert.equal((await f.call('continue', extra)).code, 'not_pending');
+  assert.equal((await f.call('push', { ...extra, commit: f.head() })).code, 'not_pending');
+  await pushesByGit(f, ['origin', NEXT]);
+  const moved = await f.call('start', extra);
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  onDisk(f);
+});
+
+test('a folder that only held ignored files is listed file by file, after a switch or a round', async () => {
+  const odd = { 'conf/sp ace.log': 'a\n', 'conf/qu"ote.log': 'b\n', 'conf/new\nline.log': 'c\n' };
+  for (const move of ['switch', 'round']) {
+    const f = fixture(); ignoring(f, '.env\nout/\n*.log\n*.nest\n');
+    f.elsewhere('main', { 'conf/app.txt': 'app\n' }, 'main tracks the folder');
+    write(f.worktree, { ...IGNORED, ...odd });
+    run(f.worktree, 'init', '-q', 'x.nest');
+    if (move === 'round') await newRound(f, { bases: { primary: 'main' } });
+    else {
+      assert.equal((await f.call('start')).outcome, 'moved');
+      await f.call('clear');
+    }
+    assert.deepEqual(ignoredList(f), ['.env', 'conf/local.log', ...Object.keys(odd), 'out/', 'x.nest/'].sort(), move);
+    write(f.worktree, { 'conf/app.txt': 'edited\n', 'conf/new.txt': 'new\n' });
+    assert.deepEqual(await committed(f, ['conf']), ['conf/app.txt', 'conf/new.txt'], move);
+    await pushesByGit(f, ['origin', move === 'round' ? NEXT : BRANCH]);
+    assert.deepEqual(inHistory(f.bare), []);
+    onDisk(f, { ...IGNORED, ...odd });
+  }
+});

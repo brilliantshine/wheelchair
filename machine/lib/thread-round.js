@@ -141,7 +141,9 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           const tip = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
           // Work an earlier, refused try already saved.
           const kept = (previous[m.alias]?.kept || []).filter(sha => git(m.worktree, 'merge-base', '--is-ancestor', sha, tip).ok);
-          journal.members[m.alias] = { base: base.stdout.trim(), tip, kept, step: 'base' };
+          // Compared with the base recorded for the member; with none recorded it counts as another.
+          const moves = baseBranch !== (lead.repos ? lead.repos[m.alias].default_branch : lead.default_branch);
+          journal.members[m.alias] = { base: base.stdout.trim(), tip, kept, step: 'base', ...(moves ? { moved_to: baseBranch } : {}) };
           write(`base:${m.alias}`);
         }
       }
@@ -209,6 +211,12 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           rec.step = 'removing'; write(`removing:${m.alias}`);
           if (!git(m.worktree, 'branch', '-D', input.to).ok) return outcome('incomplete', 'cannot remove new branch');
         }
+        // Listed while the old base is still checked out, and after the save, which used the earlier list.
+        if (rec.moved_to) {
+          const listed = await require('./base-switch').saveIgnored(commandAsync, service, input.thread_id, m.alias, { worktree: m.worktree }, 'round', { timeout: 120000 });
+          if (!listed.ok) return refuse('status failed');
+          write(`listed:${m.alias}`);
+        }
         rec.step = 'switching'; write(`checkout:${m.alias}`);
         const moved = git(m.worktree, 'checkout', '--no-overwrite-ignore', '--no-track', '-b', input.to, rec.base);
         if (!moved.ok) {
@@ -224,7 +232,8 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       delete lead.branch_unnamed; delete lead.branch_wanted;
       for (const repo of Object.values(lead.repos || {})) repo.branch = input.to;
       for (const m of members) {
-        const base = input.bases?.[m.alias];
+        // A base named for the member, or the default it moved to.
+        const base = input.bases?.[m.alias] || journal.members[m.alias].moved_to;
         if (!base) continue;
         if (!lead.repos) { lead.default_branch = base; continue; }
         lead.repos[m.alias].default_branch = base;

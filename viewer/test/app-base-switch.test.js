@@ -581,7 +581,7 @@ test('--finish on a tip that adds a file ignored before the switch changes nothi
   const added = f.git('log', '-1', '--format=%h');
   const result = await f.finish();
   assert.equal(result.ok, false);
-  assert.equal(result.message, `The push did not happen: these commits add .env (commit ${added}), which was ignored before the switch. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise run \`wc.js session switch-base --abort\`, then \`wc.js session switch-base main\` to switch again. The switch is still pending; fix that and run \`wc.js session switch-base --finish <commit>\` again.`);
+  assert.equal(result.message, `The push did not happen: these commits add .env (commit ${added}), which was ignored before the thread moved to another base. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise run \`wc.js session switch-base --abort\`, then \`wc.js session switch-base main\` to switch again. The switch is still pending; fix that and run \`wc.js session switch-base --finish <commit>\` again.`);
   assert.equal(f.prBase(), 'dev');
   assert.doesNotMatch(f.gh(), /pr edit/);
   assert.equal(f.remote(), f.heads.main);
@@ -660,4 +660,45 @@ test('19: a never-pushed switch whose clear was lost is closed by a repeated com
     assert.equal(f.remote(), '');
     assert.doesNotMatch(f.gh(), /pr edit/);
   }
+});
+
+test('a round started on another base keeps what only the old one ignored off GitHub', { timeout: 90000 }, async t => {
+  const f = await world(t, { ignore: '.env\n' });
+  const env = path.join(f.members.main, '.env');
+  fs.writeFileSync(env, 'secret\n');
+  f.pr({ state: 'MERGED' });
+  // The user's request, the lead's question with a round option, the press and its delivery.
+  await f.edit(thread => (thread.follow_through ||= []).push({ id: 'request', kind: 'chat', text: 'More please', input_id: 'input-request', at: '2026-01-01T12:00:00Z',
+    lead: f.lead, submit_id: 's-request', proof: 'proof-request', state: 'confirmed', budget: 1, waits: [], receipts: ['proof-request'] }));
+  const question = await f.hub.acceptCard({ thread_id: f.id, session: f.lead, kind: 'question', fits: 'Next', question: 'Where?', why: 'Close', leaning: 'keep',
+    options: [{ id: 'keep', label: 'Keep it', consequence: 'Same thread' }, { id: 'leave', label: 'Leave it', consequence: 'Nothing' }],
+    consent: { record: 'request', proof: 'proof-request', actions: { keep: 'round', leave: 'none' } },
+    round: { option: 'keep', when: 'now', title: 'Next', work: 'fix', summary: 'Next fix', base: ['main'] } });
+  await f.hub.press(f.id, question.id, { action: 'picked', value: 'Keep it' });
+  let record;
+  await f.edit(thread => {
+    const follow = require('../app/follow-through.js');
+    const lead = thread.sessions.find(s => s.name === f.lead), entry = lead.queue.find(item => item.follow?.card_id === question.id);
+    entry.submit_id = `submit-${entry.id}`;
+    record = follow.reserve(thread, lead, entry);
+    follow.publish(thread, lead, entry, record, entry.text);
+    if (record.state === 'pending') record.state = 'confirmed';
+    record.delivered_at = new Date().toISOString();
+    lead.queue = thread.queues[lead.name] = lead.queue.filter(item => item !== entry);
+    record = structuredClone(record);
+  });
+  const started = await require('../app/round-start.js').start(f.hub, f.id, f.lead, { record: record.id, proof: record.proof, title: 'Next', work: 'fix', base: ['main'] });
+  assert.equal(started.ok, true, JSON.stringify(started));
+  assert.equal(f.git('symbolic-ref', '--short', 'HEAD'), started.branch);
+  assert.equal(f.session().default_branch, 'main');
+  fs.writeFileSync(path.join(f.members.main, 'fix'), 'fix\n');
+  const git = input => f.context.instance.git(f.session(), input);
+  const committed = await git({ operation: 'commit', paths: ['.'], message: 'fix' });
+  assert.equal(committed.ok, true, committed.stderr);
+  assert.match(committed.stdout, /ignored before the thread moved to another base: \.env\./);
+  const pushed = await git({ operation: 'push', args: ['origin', started.branch] });
+  assert.equal(pushed.ok, true, pushed.stderr);
+  const published = gitIn(path.join(f.root, 'origin.git'), 'ls-tree', '-r', '--name-only', started.branch).split('\n');
+  assert.deepEqual([published.includes('fix'), published.includes('.env')], [true, false]);
+  assert.equal(fs.readFileSync(env, 'utf8'), 'secret\n');
 });

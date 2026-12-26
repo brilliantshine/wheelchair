@@ -86,7 +86,7 @@ Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:363-404`, `m
 
 ### Can a new round start from another branch?
 
-A new round keeps the thread's branch unless you ask for another. When you do, the lead puts it in the question you approve, so you can see it. It applies to that round and the later ones, including a saved next round. If the branch is gone, the round does not start and the lead asks whether to create it again or pick another. Work merged in earlier rounds does not come along to a different branch.
+A new round keeps the thread's branch unless you ask for another. When you do, the lead puts it in the question you approve, so you can see it. It applies to that round and the later ones, including a saved next round. If the branch is gone, the round does not start and the lead asks whether to create it again or pick another. Work merged in earlier rounds does not come along to a different branch. Files that only the old branch ignored, such as a `.env`, stay in the checkout, and are committed or published only if one is committed by name, which is meant only for a file you want to share. The same holds when a round moves because the project's default branch changed.
 
 Source: `protocol/app/lead.md:105-107`, `protocol/app/cards-lead.md:81`, `machine/lib/thread-round.js:118-140`, `viewer/app/round-start.js:122-126`, `protocol/app/lead.md:127`
 

@@ -7437,13 +7437,15 @@ class MachineService {
     if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
     if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
     if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
-    if (operation === 'push') {
-      const refusal = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, args, commandAsync);
-      result = refusal ? { ok: false, status: 1, stdout: '', stderr: `${refusal}.\n` } : run('git', ['push', ...args]);
-    }
-    if (operation === 'pr') {
-      const argv = base ? prBaseArgs(args, base) : args;
-      result = (base && await failedBase()) || run('gh', ['pr', 'create', ...argv]);
+    if (operation === 'push' || operation === 'pr') {
+      // A pull request can publish the branch too, so it gets the push's check, on HEAD.
+      const refusal = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, operation === 'push' ? args : [], commandAsync);
+      if (refusal) result = { ok: false, status: 1, stdout: '', stderr: `${refusal}.\n` };
+      else if (operation === 'push') result = run('git', ['push', ...args]);
+      else {
+        const argv = base ? prBaseArgs(args, base) : args;
+        result = (base && await failedBase()) || run('gh', ['pr', 'create', ...argv]);
+      }
     }
     if (result.ok && operation === 'commit' && session.role === 'sub-lead'
         && cwd === path.resolve(session.primary_worktree || session.worktree)) {
