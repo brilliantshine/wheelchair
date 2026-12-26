@@ -337,6 +337,7 @@ test('S3-5 & S3-6 & S3-11: buffered receipt continuation with wrapped/collapsed 
     // 6a: foreign text -> no Enter
     env.setEnterFail(false);
     env.setPane('auto mode on\n❯ totally foreign text\n');
+    env.setClientActivity(1005);
     const foreign = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
       id: 'r-buf', text: fullText, kind: 'user',
       pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
@@ -450,6 +451,7 @@ test('S3-8: submitConsultation retry with wrapped box + continuity sends Enter; 
     // Foreign text -> refuses (no Enter)
     env.setEnterFail(false);
     env.setPane('auto mode on\n❯ foreign consult\n');
+    env.setClientActivity(1005);
     const foreign = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
       request_id: 'c-wrap', text: 'consult wrapped line', deadline, pane_generation: 1, session_instance: 'inst-1',
     });
@@ -458,6 +460,7 @@ test('S3-8: submitConsultation retry with wrapped box + continuity sends Enter; 
 
     // Wrapped box + continuity -> Enter sent without re-pasting
     env.setPane('auto mode on\n❯ consult\nwrapped line\n');
+    env.setClientActivity(1000);
     const retry = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
       request_id: 'c-wrap', text: 'consult wrapped line', deadline, pane_generation: 1, session_instance: 'inst-1',
     });
@@ -470,7 +473,7 @@ test('S3-8: submitConsultation retry with wrapped box + continuity sends Enter; 
   }
 });
 
-test('S3-9: takeover lease live after paste holds as held_takeover with no keys; transcript start settles once; lease end surfaces wording', async () => {
+test('S3-9: takeover lease holds Enter, then the owned draft submits once when the lease ends', async () => {
   const root = await makeTemp('lead-s3-9-');
   const env = await setupService(root);
   const adapter = connectors.machine('claude');
@@ -506,18 +509,18 @@ test('S3-9: takeover lease live after paste holds as held_takeover with no keys;
     assert.equal(heldRetry.body.reason, 'held_takeover');
     assert.equal(env.enters(), 0);
 
-    // Lease ends with paste unsent -> surfaces takeover_ended
+    // Lease ends with the owned paste unsent -> Enter once.
     env.setTypingActive(false);
+    env.setOnEnter(() => { evidenceState = { disposition: 'accepted', turn_id: 'turn-manual-9', turn_state: 'active' }; });
     const stuck = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
       id: 'r-takeover', text: 'takeover msg', kind: 'user',
       pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
     });
-    assert.equal(stuck.body.disposition, 'buffered');
-    assert.equal(stuck.body.reason, 'takeover_ended');
-    assert.equal(env.enters(), 0);
+    assert.equal(stuck.body.disposition, 'accepted');
+    assert.equal(env.enters(), 1);
 
-    // Collin's own Enter starts a turn -> transcript lookup settles once
-    evidenceState = { disposition: 'accepted', turn_id: 'turn-manual-9', turn_state: 'active' };
+    // Transcript lookup preserves the single delivery.
+
     const settled = await api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/r-takeover');
     assert.equal(settled.status, 200);
     assert.equal(settled.body.disposition, 'accepted');
@@ -613,7 +616,7 @@ test('S3-10: browser Enter on unedited owned draft continues with write-ahead; e
   );
 });
 
-test('S3-12: liveSubmitBlock final Enter recheck blocks on contradiction even when leadInputEnterEvidenceOnly is false', async () => {
+test('S3-12: final Enter recheck blocks changed text after client activity even when leadInputEnterEvidenceOnly is false', async () => {
   const root = await makeTemp('lead-s3-12-');
   const env = await setupService(root);
   const adapter = connectors.machine('claude');
@@ -631,6 +634,7 @@ test('S3-12: liveSubmitBlock final Enter recheck blocks on contradiction even wh
     const base = origObserve(_session, pane);
     // Flip to contradicting text on the final liveSubmitBlock synchronous recheck (after preEnterObs passed).
     if (observeCalls >= 6 && base?.composer && !base.composer.empty) {
+      env.setClientActivity(1005);
       return { ...base, composer: { ...base.composer, draft_text: 'foreign unrelated text' } };
     }
     return base;
@@ -645,7 +649,7 @@ test('S3-12: liveSubmitBlock final Enter recheck blocks on contradiction even wh
     });
     assert.equal(res.status, 200);
     assert.equal(res.body.disposition, 'buffered');
-    assert.equal(res.body.reason, 'draft_unverified_before_enter');
+    assert.equal(res.body.reason, 'foreign_text_before_enter');
     assert.equal(env.enters(), 0);
   } finally {
     adapter.leadInputEnterEvidenceOnly = origEvidenceOnly;
@@ -687,6 +691,104 @@ test('S3-13: submitConsultation paste that has not landed yet records pendingCon
     assert.equal(retry.status, 200);
     assert.equal(env.pastes(), 1);
     assert.equal(env.enters(), 1);
+  } finally {
+    restore();
+    await env.close();
+  }
+});
+
+
+test('buffered lead retries use owned paste despite unavailable evidence, missing boundary, unknown footer, and literal chip text', async () => {
+  for (const variant of ['evidence', 'boundary', 'footer', 'literal']) {
+    const root = await makeTemp('lead-owned-retry-');
+    const isCodex = variant === 'footer';
+    const footer = '  GPT-6 medium · example\n  Workspace indexing paused\n';
+    const env = await setupService(root, { paneText: isCodex ? `› Ask Codex to do anything\n\n${footer}` : IDLE_CLAUDE });
+    const adapter = connectors.machine(isCodex ? 'codex' : 'claude');
+    let boundary = { file: 'log.jsonl', offset: 10 };
+    let evidence = { disposition: 'pending' };
+    let deliveries = 0;
+    const restore = patchAdapter(adapter, {
+      boundary: () => boundary,
+      evidence: () => evidence,
+      turn: () => ({ turn_id: null, turn_state: 'ended' }),
+    });
+    try {
+      const account = isCodex ? 'default-codex' : 'default-claude';
+      const text = variant === 'literal' ? 'literal … [Pasted text #1 +2 lines]' : 'owned message';
+      const session = seedLead(env, { cli: isCodex ? 'codex' : 'claude', account });
+      await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+      const input = { id: `r-${variant}`, text, kind: 'user', pane_generation: 1, session_instance: 'inst-1', account, intent: 'ordinary' };
+      env.setOnPaste(() => {
+        env.setPane(isCodex ? `› ${text}\n\n${footer}` : `auto mode on\n❯ ${text}\n`);
+        env.setTypingActive(true);
+      });
+      const first = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input);
+      assert.equal(first.body.reason, 'held_takeover', variant);
+      assert.equal(env.enters(), 0, variant);
+      env.setTypingActive(false);
+      if (variant === 'evidence') evidence = null;
+      if (variant === 'boundary') {
+        boundary = null;
+        session.lead_input.receipts[input.id].boundary = null;
+      }
+      if (variant === 'literal') env.setClientActivity(1005);
+      env.setOnEnter(() => {
+        deliveries++;
+        if (variant !== 'boundary' && variant !== 'evidence') evidence = { disposition: 'accepted', turn_id: 'turn-1', turn_state: 'active' };
+      });
+      const retry = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input);
+      assert.equal(env.enters(), 1, variant);
+      assert.equal(env.pastes(), 1, variant);
+      assert.equal(deliveries, 1, variant);
+      assert.equal(retry.body.disposition, ['boundary', 'evidence'].includes(variant) ? 'pending' : 'accepted', variant);
+      if (variant === 'boundary') assert.equal(session.lead_input.receipts[input.id].boundary, null);
+      const again = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input);
+      assert.ok(['pending', 'accepted'].includes(again.body.disposition), variant);
+      assert.equal(deliveries, 1, variant);
+      assert.equal(env.enters(), 1, variant);
+    } finally {
+      restore();
+      await env.close();
+    }
+  }
+});
+
+test('buffered lead retry keeps overlay, prompt, typing and proven-start fences', async () => {
+  const root = await makeTemp('lead-owned-fences-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  let evidence = { disposition: 'pending' };
+  const restore = patchAdapter(adapter, {
+    boundary: () => ({ file: 'log.jsonl', offset: 10 }),
+    evidence: () => evidence,
+    turn: () => ({ turn_id: null, turn_state: 'ended' }),
+  });
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    const input = { id: 'r-fences', text: 'owned message', kind: 'user', pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary' };
+    env.setOnPaste(() => { env.setPane('auto mode on\n❯ owned message\n'); env.setTypingActive(true); });
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input)).body.reason, 'held_takeover');
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input)).body.reason, 'held_takeover');
+    env.setTypingActive(false);
+    env.setPane(OVERLAY_CLAUDE);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input)).body.disposition, 'buffered');
+    env.setPane('auto mode on\n❯ owned message\n');
+    session.prompt_open = true;
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input)).body.disposition, 'buffered');
+    session.prompt_open = false;
+    env.setClientActivity(1005);
+    env.setPane('auto mode on\n❯ different text\n');
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input)).body.disposition, 'buffered');
+    assert.equal(env.enters(), 0);
+    env.setPane('auto mode on\n❯ owned message\n');
+    evidence = { disposition: 'accepted', turn_id: 'already-started', turn_state: 'active' };
+    const proven = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', input);
+    assert.equal(proven.body.disposition, 'accepted');
+    assert.equal(proven.body.turn_id, 'already-started');
+    assert.equal(env.enters(), 0);
+    assert.equal(env.pastes(), 1);
   } finally {
     restore();
     await env.close();
