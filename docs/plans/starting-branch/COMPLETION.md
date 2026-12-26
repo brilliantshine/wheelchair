@@ -321,7 +321,7 @@ The list is the files ignored before the thread changed base. The sub-lead read 
 | `wc.js git commit` with a folder or pattern | `machine/service.js:7419` | applied |
 | Round save | `machine/lib/thread-round.js:167-186` | applied |
 | Archive's WIP commit | `machine/service.js:6007`, `:6044`, `:6053` | not applied; it pushes nothing and a push of it is refused (Accepted Risks) |
-| `wc.js git merge`, `cherry-pick`, `revert`, native worker merge | `machine/service.js:7440-7442`, `machine/lib/native/integration.js:87` | not applied: they bring committed content; a removed ignore rule is in Accepted Risks |
+| `wc.js git merge`, `cherry-pick`, `revert`, native worker merge | `machine/service.js:7440-7442`, `machine/lib/native/integration.js:87` | not applied: they bring committed content, except that finishing a merge or cherry-pick also commits what was staged by hand; that and a removed ignore rule are in Accepted Risks |
 | Native document and edit commits | `machine/lib/native/documents.js:305-306`, `machine/lib/native/edit.js:108-109` | one named file each; not recorded as named (Accepted Risks) |
 | Windows copy | `machine/lib/win-sync.js:153-163`, `:333-340` | not applied: private refs, pushed only to the copy on the same machine |
 | `wc.js git push`, `wc.js git pr`, both handoff pushes, `--finish` | `machine/service.js:7443-7452`, `:8091`, `:8121`; `machine/lib/base-switch.js:586-606` | checked against every unpublished commit |
@@ -418,3 +418,25 @@ the remote in none. Whole suites:
 
 One Claude verifier with the scope of attempt 8, and the lead on the same commit: the diff since `edf42ba4b`, the machine tests,
 `app-base-switch`, `app-round-start`, and that `viewer/pages` is unchanged. The lead's half is less independent.
+
+### Attempt 9
+
+Checked commit: `d851f05c8d887551a0078bf83fe28cd4f3ae1d5a`. Result: **FAIL**, on the Claude half. The lead's half is less independent, because the lead wrote the plan.
+
+| Gap | Judged | What happens |
+|---|---|---|
+| A permission outlives its file: commit a protected file by name, delete it from the branch, write a private file at that path, commit the folder and push. The remote has the private file, and the note does not name it | must-fix | Reproduced by the sub-lead on the same commit with a local bare remote. With the lead for a decision; not fixed |
+| Finishing a merge or cherry-pick commits a protected file staged by hand, without a note | rare path | Accepted Risks; the push is refused |
+
+The Claude verifier's tests passed (machine, and the viewer Node files in its scope) except three `native-runner` sandbox tests that cannot run in its environment. It ran no browser specs and compared no screens. Three viewer files outside the Spec's Validation table did not run for it: `app-follow-through-consent`, `app-repo-law` and `app-planning-remote-single`.
+
+#### Attempt 9, the lead's half
+
+> Re: attempt 9, lead's half, on d851f05c8d887551a0078bf83fe28cd4f3ae1d5a (own clone, no tracked edits): no gaps.
+>
+> - Read: the machine code, test, API.md, lead.md and guide changes since edf42ba4b. The check now sits in stage(), before any name is taken, so neither the in-memory name nor record() can come from another checkout. I also searched every use of `named` in machine/: stage() is the only place that creates one, which agrees with R12's table.
+> - Cause and repo law: the fix is where the cause is, the second copy of the check is gone, and there is no shortcut or CONTRIBUTING.md breach.
+> - Machine tests: base-switch, thread-round, native-runner, native-providers, projects-setup, char-service-branches, multi-repo-workspace, planning-sub-lead, service-live-restart: 378 passed.
+> - Viewer Node: app-base-switch, app-round-start, protocol-rules: 208 passed.
+> - viewer/ has no diff since edf42ba4b, so attempt 8's 160 browser tests and screen comparison still cover the same page code. I did not run them again. Attempt 8's limit on the screens still applies: compared by measurement, not by eye.
+> - Not run: the full run, Firefox.
