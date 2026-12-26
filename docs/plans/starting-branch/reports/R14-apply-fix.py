@@ -67,7 +67,11 @@ replace('machine/test/base-switch.test.js', r'''  // Git refuses a partial commi
 tests = pathlib.Path(__file__)""")
 
 t = 'docs/plans/starting-branch/reports/R14-tests.js'
+# Raw, as a push is refused while a switch is pending; `to` is the branch on GitHub.
 rep(t, "if (pushed) await pushesByGit(f);", "// Raw, as a push is refused while a switch is pending.\n  if (pushed) run(f.worktree, 'push', '-q', 'origin', BRANCH);")
+rep(t, "publish(f, { 'conf/local.log': 'shared\\n' });\n  await workerBefore", "publish(f, { 'conf/local.log': 'shared\\n' }, options?.branch);\n  await workerBefore")
+# GitHub's branch of the thread never holds it, so the pending switch's `check` reads what it last saw.
+rep(t, "'published, deleted and pushed': f => publishedThenDeleted(f, { pushed: true }),", "'published on another branch, then deleted': f => publishedThenDeleted(f, { branch: 'shared' }),")
 rep(t, "'.env, conf/local.log, out/base.txt' : 'out/base.txt'", "'out/base.txt, .env, conf/local.log' : 'out/base.txt'", 2)
 rep(t, "run(f.other, 'update-index', '--chmod=+x', 'out/tool.sh');\n    run(f.other, 'commit', '-q', '-m', 'executable');",
     "fs.chmodSync(path.join(f.other, 'out/tool.sh'), 0o755);\n    run(f.other, 'commit', '-q', '-am', 'executable');")
