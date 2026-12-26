@@ -38,9 +38,16 @@ module.exports = function native(config) {
         const task = pending.get(id);
         if (!task) return;
         pending.delete(id);
+        if (task.op === 'steer' && !event.success) return run.receipt(emit, task.id, 'refused', task.turn);
         if (!event.success) throw Error('Pi operation unconfirmed');
         if (task.op === 'interrupt') return run.receipt(emit, task.id, 'accepted', task.turn);
         if (!['started', 'queued', 'handled'].includes(data?.disposition)) throw Error('unknown Pi disposition');
+        if (task.op === 'steer') {
+          if (data.disposition !== 'started') return run.receipt(emit, task.id, 'accepted', task.turn);
+          // Pi has settled the reserved turn and started a new run.
+          run.begin(emit);
+          return run.receipt(emit, task.id);
+        }
         if (task.turn && task.turn !== run.turn) throw Error('late Pi response');
         run.begin(emit);
         run.receipt(emit, task.id);

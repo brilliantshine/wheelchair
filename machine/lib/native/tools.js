@@ -71,8 +71,8 @@ const verifierLaunch = { ...verifierTarget, title: string, brief: string, provid
 function available(mode, repos, shell = false) {
   if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
     return [...available(mode, repos).filter(t => t.name !== 'wheelchair_round'),
-      tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
-      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running. If a user message arrives while you wait, answer it in visible text first, then call this again with the same job.', { job: string })];
+      tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. The first wait can return early if a message or report arrives. If the job is still running, act on the input and use shell_wait with the same job until exit.', { command: string }),
+      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. A wait may return early with the job still running because a message or report arrived. Act on it, then wait again with the same job. Answer user messages in visible text before your next tool call.', { job: string })];
   }
   if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
     ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
@@ -747,10 +747,9 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') {
       const result = { session: sessionInfo(value.session) };
-      // The hub queues these reports until the coordinator yields. Polling
-      // inside this turn can keep an already delivered result waiting.
+      // The coordinator can act on a report in this turn or receive it after yielding.
       if (body.role === 'worker' || body.role === 'verifier')
-        result.delivery = 'Results arrive as a new message. End your turn when waiting for results. Do not poll.';
+        result.delivery = 'The report arrives as a new message, during this turn or after it. Carry on with other work; if none is left, end your turn. Do not poll.';
       return JSON.stringify(result);
     }
     return JSON.stringify(value);
@@ -810,12 +809,19 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
   const execute = async (turn, callId, name, args) => {
     const started = replyDue.start(turn);
     const result = await dispatchCall(turn, callId, name, args, started.state);
-    return replyDue.append(result, started.reminders);
+    return replyDue.append(result, started.reminders, turn);
   };
   execute.text = replyDue.text;
   execute.steered = replyDue.steered;
-  execute.settled = replyDue.settled;
-  if (shell) execute.activity = shell.activity;
+  execute.noted = replyDue.noted;
+  execute.settled = turn => {
+    replyDue.settled(turn);
+    shell?.settled(turn);
+  };
+  if (shell) {
+    execute.wake = shell.wake;
+    execute.activity = shell.activity;
+  }
   return execute;
 }
 

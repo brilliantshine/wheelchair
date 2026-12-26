@@ -29,6 +29,10 @@ class Runtime {
     return this.checkController.signal;
   }
 
+  checkTurn(turn) {
+    if (!this.turn || turn !== this.turn) throw Error('stale turn');
+  }
+
   inspect() {
     return { ...this.journal.identity, process: 'running', work: this.work, turn: this.turn,
       pending: Boolean(this.inflight || this.context?.pending || this.journal.failed),
@@ -48,14 +52,22 @@ class Runtime {
     }
     if (op === 'inspect') return this.inspect();
     if (op === 'turn') return this.turns.get(turn) || null;
-    if (op === 'receipt') return journal.receipts.get(id) || null;
+    if (op === 'receipt') return journal.receipts.get(id)
+      || (input.detail === true ? { recorded: false, current_turn_id: this.turn } : null);
     if (op === 'replay') return { ...journal.replay(input.after), reviewPending: this.permissions.size > 0 };
     if (op === 'ack') return journal.acknowledge(input.seq);
+    if (op === 'report-notice') {
+      this.checkTurn(turn);
+      if (this.work !== 'active' || this.follow) throw Error('turn unavailable');
+      return { noted: true };
+    }
     if (!this.adapter.capabilities.includes(op)) throw Error('unsupported operation');
     if (!validId(id)) throw Error('invalid submit ID');
     const follow = input.follow;
     if (follow && (op !== 'submit' || !['read-only', 'delegated'].includes(follow))) throw Error('invalid follow scope');
-    const hash = digest([op, text, turn, permission, decision, Boolean(input.context), ...(follow ? [follow] : [])]);
+    const hasReport = Object.hasOwn(input, 'report');
+    const hash = digest([op, text, turn, permission, decision, Boolean(input.context),
+      ...(follow ? [follow] : []), ...(hasReport ? [input.report] : [])]);
     const receipt = journal.receipts.get(id);
     if (receipt) {
       if (receipt.hash !== hash) throw Error('conflicting submit ID');
@@ -67,9 +79,11 @@ class Runtime {
     if (op === 'submit' || op === 'steer') {
       if (typeof text !== 'string' || !text.length) throw Error('invalid input');
       if (this.inflight || this.permissions.size) throw Error('input pending');
+      if (op === 'steer' && input.report === true && this.context?.pending && !this.context.pending.confirmed)
+        throw Error('input pending');
       if (op === 'submit' && !['idle', 'settled'].includes(this.work)) throw Error('session busy');
     }
-    if (op !== 'submit' && (!this.turn || turn !== this.turn)) throw Error('stale turn');
+    if (op !== 'submit') this.checkTurn(turn);
     if (op === 'answer' && (this.work !== 'blocked' || !this.permissions.has(permission))) throw Error('stale permission');
     if (op === 'answer' && !['allow', 'deny'].includes(decision)) throw Error('invalid decision');
     if (op === 'interrupt' && this.work === 'cancelling') throw Error('cancellation pending');
@@ -77,7 +91,8 @@ class Runtime {
     const command = { op, id, text, turn, permission, decision, conversation: this.conversation };
     const packet = this.adapter.encode(this.context && op === 'submit'
       ? this.context.prepare({ ...command, context: input.context }) : command);
-    const reserved = journal.append('reserved', { submit: id, hash, op, turn: this.turn, outcome: 'uncertain', ...(follow ? { follow } : {}) });
+    const reserved = journal.append('reserved', { submit: id, hash, op, turn: this.turn, outcome: 'uncertain',
+      ...(follow ? { follow } : {}), ...(hasReport ? { report: input.report } : {}) });
     if (op === 'submit' || op === 'steer') this.inflight = id;
     if (op === 'submit') {
       this.work = 'starting_turn';
@@ -92,7 +107,7 @@ class Runtime {
       this.work = 'cancelling';
       this.checkController?.abort();
     }
-    this.write(packet);
+    this.write(packet, op === 'steer' ? turn : undefined);
     return reserved;
   }
 
@@ -109,8 +124,9 @@ class Runtime {
       if (!previous || previous.outcome !== 'uncertain') return;
       if (!['accepted', 'refused', 'uncertain'].includes(event.outcome)) throw Error('invalid receipt');
       if (event.outcome === 'accepted' && previous.op === 'steer' && turn && turn === this.turn && previous.turn === this.turn)
-        acceptance = { accepted: 'steer', turn };
-      event = { ...event, hash: previous.hash, op: previous.op, ...(previous.follow ? { follow: previous.follow } : {}) };
+        acceptance = { accepted: 'steer', turn, ...(Object.hasOwn(previous, 'report') ? { report: previous.report } : {}) };
+      event = { ...event, hash: previous.hash, op: previous.op, ...(previous.follow ? { follow: previous.follow } : {}),
+        ...(Object.hasOwn(previous, 'report') ? { report: previous.report } : {}) };
       if (event.outcome === 'accepted' && previous.op === 'submit' && (!turn ||
           (this.turn && this.turn !== turn))) throw Error('turn identity disagreement');
       if (previous.op === 'answer' && event.outcome === 'accepted' && !this.permissions.size

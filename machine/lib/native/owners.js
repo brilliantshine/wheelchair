@@ -212,18 +212,22 @@ class NativeOwners {
         return receipt ? { ...receipt } : null;
       }
     }
-    if (!['submit', 'steer', 'interrupt', 'answer'].includes(command.op)) throw Error('unsupported control');
+    const input = ['submit', 'steer', 'report-notice'].includes(command.op);
+    if (!input && !['interrupt', 'answer'].includes(command.op)) throw Error('unsupported control');
     if (handle.stopped) throw Error('session stopped');
     const leave = this.service.archiveConfirmed.enterAdmission(handle.thread);
     try {
       if (this.service.archiveFenced(handle.thread)) throw Error('thread is archiving');
       const session = this.service.sessions[launch.name];
-      if (session?.transport !== 'native') return await runner.call(handle, command);
+      if (session?.transport !== 'native') {
+        if (command.op === 'report-notice') throw Error('stale native session');
+        return await runner.call(handle, command);
+      }
       return await this.service.withSessionLock(launch.name, () => {
         if (this.service.sessions[launch.name] !== session || !this.matches(handle, session)
             || session.status === 'stopped' || handle.stopped) throw Error('stale native session');
         if (this.service.archiveFenced(handle.thread)) throw Error('thread is archiving');
-        if (command.op === 'submit' || command.op === 'steer') {
+        if (input) {
           this.service.assertSuccessionInput(session);
           if (this.service.isRetiredStart(session.name, session.thread_id, session.restart_attempt)) throw Error('retired session');
         }
