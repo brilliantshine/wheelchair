@@ -4471,6 +4471,12 @@ class MachineService {
     await atomicWrite(file, json([...byAttempt.values()]));
   }
   async transferLegacyForTypingLocked(session) {
+    // Once someone types, the box is theirs. An unconfirmed first message is pasted
+    // again when the box is empty, never finished by pressing Enter on what is there.
+    if (['starting', 'stuck'].includes(session.status)) {
+      this.pendingPastes?.delete(session.name);
+      this.pendingPasteMeta?.delete(session.name);
+    }
     const records = session.legacy_submit_attempts || [];
     const boundaries = Object.entries(session.protected_submits || {});
     if (session.protected_submit && !boundaries.some(([id]) => id === session.protected_submit.id)) {
@@ -5318,6 +5324,7 @@ class MachineService {
             return settle(null, null, { intent, removeIntent });
           }
           if (accepted) return settle(await finishAccepted(baseline.transcriptSize ?? 0, proven));
+          if (allowStarting && stamp() !== takeoverStamp) throw Object.assign(new Error('someone typed during startup'), { status: 409 });
           if (intent && verdict === 'pending-enter') {
             intent.state = 'pending_enter';
             this.pendingPastes.set(name, text);

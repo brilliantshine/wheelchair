@@ -514,6 +514,32 @@ test('a draft left after typing in a starting Pi terminal is never sent with the
     assert.equal(session.status, 'ready'); assert.equal((await log(env)).match(/paste-buffer/g).length, 1);
   } finally { pi.manualResumeComposer = original; await env.close(); }
 });
+test('an unconfirmed first message never sends what someone typed while it was pending', async () => {
+  for (const end of ['release', 'expiry']) {
+    const env = await service(await temp(), { pane: 'loading' }); try {
+      const m = env.instance; clearInterval(m.pollTimer); clearInterval(m.trustTimer);
+      await start(env, { brief: 'first job' }); await Promise.all([...m.startingNames.values()]);
+      const session = m.sessions['wc-t-lead'];
+      Object.assign(m, { pasteLandTimeoutMs: 20, pasteStableMs: 0, pastePollMs: 1, handoffSettleMs: 0 });
+      const tmux = m.tmux.bind(m); let landing = false, pastes = 0;
+      m.tmux = (args, options) => { if (args[0] !== 'paste-buffer') return tmux(args, options); pastes++; return landing ? tmux(args, options) : { ok: true }; };
+      await write(env.fake.pane, readyClaude); await m.checkReady(session);
+      assert.equal(m.pendingPastes.get(session.name), 'first job'); assert.equal(pastes, 1);
+      const { state: _state, ...scope } = (await api(env, 'GET', '/v1/sessions/wc-t-lead/pane', undefined, hubHeader)).body.typing;
+      const post = body => api(env, 'POST', '/v1/sessions/wc-t-lead/typing', { ...scope, view: 'v', generation: 'g', ...body }, hubHeader);
+      const revision = (await post({ op: 'acquire' })).body.typing.revision;
+      assert.equal((await post({ op: 'batch', revision, seq: 1, entries: [{ text: 'my draft' }] })).status, 200);
+      await write(env.fake.pane, readyClaude.replace('❯ ', '❯ my draft'));
+      if (end === 'release') assert.equal((await post({ op: 'release', revision })).body.typing.state, 'idle');
+      else m.typing.isActive = () => false;
+      await m.checkReady(session); await m.checkReady(session);
+      assert.equal(session.pending_initial, 'first job'); assert.equal(session.status, 'starting');
+      assert.equal(pastes, 1); assert.doesNotMatch(await log(env), /send-keys -t wc-t-lead Enter/);
+      landing = true; await write(env.fake.pane, readyClaude); await m.checkReady(session);
+      assert.equal(session.status, 'ready'); assert.equal(pastes, 2); assert.match(await log(env), /send-keys -t wc-t-lead Enter/);
+    } finally { await env.close(); }
+  }
+});
 const themePicker = " Let's get started.\n\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n     Auto (match terminal)\n ❯ ✔ Dark mode\n     Light mode\n";
 const securityNotes = ' Security notes:\n 1. Claude can make mistakes.\n Press Enter to continue…\n';
 test('Claude first-run theme picker and security notes are answered with Enter alone, and are not ready', async () => {
