@@ -59,7 +59,7 @@ agents own neither tmux nor the machine secret.
 | `lib/win-env.js` | WSL detection (kernel, enabled interop), Windows paths, interop and PowerShell environment, the health probe. |
 | `lib/win-disk.js` | `win info` disk report: cached background copy-size walks, Git object size, conflict ref count, Windows free space and warnings. |
 | `lib/win-prompt.js` | Pure builder for the bridge-broken, MCP for Unity and Godot AI lines added to a tool-role session's prompt file. |
-| `lib/uvx-prep.js` | Shared Windows `uvx.exe` lookup and background fetch preparation for MCP for Unity and Godot AI. |
+| `lib/uvx-prep.js` | Shared Windows `uvx.exe` lookup and background fetch preparation for MCP for Unity and Godot AI, used by `POST /v1/project-tools/unity-prep` and `POST /v1/project-tools/builtin-prep`. |
 | `lib/win-sync.js` | Windows worktree copies and Git reconciliation. |
 | `lib/win-mark.js` | The "Runs on Windows" eligibility rule for localhost HTTP tools and the textual URL rewrite to a private port. |
 | `lib/win-forward.js` | Forwards for Windows localhost tools: private Linux ports, `win/forwards.json` record and restore, one relay per connection, status checks. |

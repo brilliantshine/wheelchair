@@ -218,6 +218,8 @@ Archive cleanup may keep a Godot copy with reason `godot_open` when its editor r
 
 ## Project tools
 
+`POST /v1/project-tools/builtin-prep` uses hub authentication and prepares the built-in tool named by `id`, accepting `path` and `poll` in the body.
+
 `POST /v1/project-tools/godot-location` uses hub authentication. Body: `{path, action, location?}`, with the project path and action `read`, `save`, or `clear`. A 200 response has `{supported, project_version, saved, found, message?}`; `saved` and `found` are `{path, version}` or null, and `supported` is false outside WSL. Save accepts a Windows or `/mnt/...` executable path. Invalid requests and invalid, missing, console, unreadable, or pre-4.7 executables return 400 with an error sentence.
 
 `POST /v1/project-tools/read`, `/v1/project-tools/save`, and `/v1/project-tools/remove-key` use machine-secret authentication. Request and response shapes are documented in [the project tools contract](../docs/plans/project-tools-screen/API.md#machine-http-routes-machine-secret-like-the-other-v1-routes).
@@ -529,4 +531,3 @@ On startup, a stopped Antigravity lead can recover a shortened initialization re
 Antigravity and Kimi use the session's `permission_mode` for scoped Wheelchair tools. Auto (the default) accepts routine reads and internal receipts. Bypass accepts every tool already granted to the role. Both select a single use after matching the active call. Role checks and workflow decisions still apply.
 
 The hub can query `GET /v1/native-helper-reviews/:thread` with machine authentication. It lists outstanding one-time requests for verified native helpers on that thread. The hub matches the name, account, launch instance, generation and active turn before displaying a request. An approval still goes to the individual session with its permission ID. The scheduled event poll supplies a hint to skip idle runners. That hint never authorizes a decision.
-

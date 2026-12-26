@@ -138,7 +138,7 @@ Install Git for Windows on Windows and make sure both it and WSL's git are versi
 
 For Unity, install uv on Windows, add the MCP for Unity package to the Unity project and commit it so every Windows copy has it. In Unity, open Window > MCP for Unity and set the transport to Stdio once per Windows user. Each agent opens Unity on its own copy and picks that Editor. See the [MCP for Unity installation guide](https://coplaydev.github.io/unity-mcp/getting-started/install).
 
-For Godot, add Godot AI under Projects → Settings → Tools. Install Godot 4.7 or newer, uv, and the Godot AI add-on at the version shown in the catalog. Enable the add-on and turn off Telemetry in its settings. Open the game once, commit the add-on and Godot’s changes, and ignore `.godot/`. On WSL, each agent opens Godot on its own Windows copy. On Mac and Linux, open each agent’s checkout yourself.
+For Godot, add Godot AI under Projects → Settings → Tools. Install Godot 4.7 or newer, uv, and the Godot AI add-on at the version shown in the catalog. Enable the add-on and turn off Telemetry in its settings. Open the game once, commit the add-on and Godot's changes, and ignore `.godot/`. On WSL, each agent opens Godot on its own Windows copy. On Mac and Linux, open each agent’s checkout yourself.
 
 Windows-side project tools use full `/mnt/c/...` paths to an `.exe`; wrap `.cmd` or `.bat` tools with `cmd.exe /c`. Windows-side tools started by Wheelchair automatically receive `WHEELCHAIR_WINDOWS_PROJECT`, which names the session's Windows copy; a tool run by hand outside Wheelchair needs the variable listed in `WSLENV`. Once conflict refs under `refs/wheelchair/conflicts/` are no longer needed, remove them with `git update-ref -d <ref>`.
 
