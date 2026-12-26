@@ -27,6 +27,13 @@ the north star this plan serves. Goal and Constraints live there, not here.
 - **Options:** keep this plan as it is; or put the new rule in its own small file.
 - **Recommendation:** its own small file, with only the calls to it added in `sessions.js`.
 
+### Overlap with 2d9edbe33ea9 (Choose the starting branch): both change `viewer/app/sessions.js` and `machine/lib/native/tools.js`
+- **Context:** Its lead says it changes session starts, not delivery. One part touches the queue: when
+  a lead's first start fails over its branch, queued user and context messages move from
+  `session.queue` to `thread._base_held`. That must keep working. Its build is nearly finished.
+- **Options:** keep this plan and merge that work in once it lands; or leave the shared area out.
+- **Recommendation:** keep this plan.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
