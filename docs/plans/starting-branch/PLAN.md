@@ -485,6 +485,10 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | Undoing a switch: a protected file neither base nor `HEAD` holds, staged with raw git and changed on disk since, keeps its version on disk, but the staged version is not saved | Needs `git add -f` of a protected file, which our rules forbid, then another edit and an abort | R16 |
 | Another thread picks a native edit or document commit of a protected path and publishes it | An agent wrote those contents itself; they are not a private file lying on disk. The way was run with Archive's commit, not with these two | lead-check |
 | An agent deliberately copies a private file's text into a message, description or another file, for example with `wc.js git pr --body-file <file>` | The agent has to choose that file's text itself, and `--body`, a commit message or a card would do the same; no check on files can tell | lead-check |
+| A protected file published with raw git and then removed on GitHub is published again by the thread's next push, since its commit still counts as public | Needs a raw push of the file and a deliberate removal on GitHub | verification-14 |
+| A pre-commit hook that runs `git add -A` puts protected files into a local commit; another thread that picks that commit publishes them | Needs such a hook and a pick from another thread; the thread's own push is refused | verification-14 |
+| The checkout is made again at another path with raw git, a private file is put back by hand and a round starts: its saved commit holds the file, and another thread that picks it publishes it | Needs raw git and a pick from another thread | verification-14 |
+| An ignored file whose name is not valid UTF-8 leaves a moved switch that can be neither finished nor undone | Needs such a name; nothing is published | verification-14 |
 
 ## Check Once Built
 
@@ -873,3 +877,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — Choice: R19, abort: the answer has a field protected with the files the kept commits add.
 - 2026-12-26 — Choice: R19, additions: a parent number a commit does not have is a failure, not an empty answer.
 - 2026-12-26 — Choice: R19, pull.twohead: left alone; with the value ours a switch answers that nothing was left to move and goes back, and nothing is lost or sent.
+- 2026-12-26 — Verification attempt 14 on 1f6457412: the lead's half PASS, the Claude half FAIL (REMEDIATION-14.md). Three unusual leak routes and one rare path are in Accepted Risks by Collin's rule; five routes with only normal steps and two unsure ones are with the lead. No code changes before the answer.
