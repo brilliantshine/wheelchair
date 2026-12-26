@@ -166,7 +166,7 @@ Source: `protocol/app/project-lead.md:115`, `protocol/app/lead.md:28`, `viewer/p
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages, and project-lead consultations verify landed pastes and continuity on retry. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:3311`, `viewer/pages/thread.js:3332`, `viewer/pages/thread.js:6594-6598`, `viewer/pages/thread.js:3332-3348`, `viewer/pages/assistant-popup.js:924-948`, `viewer/pages/assistant-popup.js:1506`, `viewer/app/sessions.js:1671-1683`, `machine/lib/lead-input.js:1794`
+Source: `viewer/pages/thread.js:3311`, `viewer/pages/thread.js:3332`, `viewer/pages/thread.js:6594-6598`, `viewer/pages/thread.js:3332-3348`, `viewer/pages/assistant-popup.js:924-948`, `viewer/pages/assistant-popup.js:1506`, `viewer/app/project-lead.js:205-215`, `viewer/app/sessions.js:1711-1722`, `machine/lib/lead-input.js:1794`
 
 ### What happens if a project lead stops unexpectedly?
 
