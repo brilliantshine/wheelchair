@@ -329,6 +329,25 @@ round where knowing it matters most.
 | intent | minor | No branch when close is refused | upheld | Added to line 5 |
 | intent | minor | Setup text wrong on Mac and Linux | upheld | Reworded |
 
+### Round 2 — 2026-12-25
+
+**Lanes:** intent; mechanics.
+
+**Input:** `f6082c39aa34b15a98cbe0406c185b150673bf27`. **State:** reserved.
+
+**Changed since Round 1:** diff `cca87ee6ed7fa3ce959a02542096f6304da49e3c..f6082c39aa34b15a98cbe0406c185b150673bf27` of this file.
+- Section 1: a running editor's recorded engine wins; the folder-tool join.
+- Section 2: setup text for Mac and Linux. Section 3: sandboxed starters and verifiers.
+- Section 5: the saved Godot is read again at each launch, with a .NET check.
+- Section 7: `project_windows`, rescan during a quit wait, wider redirect.
+- Section 8: merge gates use `usesEditor`; sweep wording; engine carried to archive.
+- Section 9: ten-minute wait, refused close, matching on `project_windows`.
+- Section 9a: `custom_` tools refused; longer refusal text.
+- Validation: handoff tests. Decisions D14-D16, one Accepted Risk.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
