@@ -11,18 +11,14 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-### Q2: Should every lead turn be announced to, not only one that is answering Collin?
-- **Context:** Review round 1 found that a lead's hidden turn can change to visible part-way, and
-  project leads' reports are visible by design. Entering any lead turn needs many special rules.
-- **Options:** announce to a lead in every turn; or keep joining hidden lead turns with those rules.
-- **Recommendation:** announce in every turn. The Spec is written that way, pending this answer.
+None.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
 | W1 | An accepted mid-turn input triggers a reminder that calls it a user message (`machine/lib/native/reply-due.js:3-4,43`) | A report must not make an agent write a visible reply | no | Spec 5 |
-| W2 | Delivering a result to a lead mid-turn makes the turn private and marks its open requests shared (`viewer/app/follow-through.js:153-174`) | A reply Collin is waiting for must stay visible | no | Spec 3: a visible lead turn is never joined |
+| W2 | Delivering a result to a lead mid-turn makes the turn private and marks its open requests shared (`viewer/app/follow-through.js:153-174`) | A reply Collin is waiting for must stay visible | no | Spec 3: no lead turn is joined (D11) |
 | W3 | Input during an agent's first turn is excluded (`hold.initial_role`) | Whether a sub-lead does its build in that turn, which would leave the main case unfixed | no | Confirmed: the first turn is normally the whole build. Spec 3 |
 | W4 | A helper that fails or dies sends an app notice, not a result | A starter waiting mid-turn needs these too | no | Spec 2 |
 | W5 | The Kimi and Antigravity mid-turn call is known from published documents only; Kimi is not installed here, and Google does not name the call | What we can rely on, and what happens when it is missing | no | Not used in this round; Spec 4 (D10) |
@@ -42,6 +38,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | D8 | A waiting shell command returns early, still running, when a message or report arrives. This also applies to the user's own mid-turn messages | One rule for both; answers come sooner | defaulted |
 | D9 | Notices that a helper failed, died or stalled count as reports. Helper questions and cross-thread messages do not | A starter waits on a dead helper just the same. Questions carry extra reply rules and are a possible follow-up | defaulted |
 | D10 | In two cases a report is announced instead of delivered into the open turn: a lead turn that shows in chat, and any Kimi or Antigravity agent. The agent is told to wrap up and gets the report when its turn ends (card a5347fee-0786-ff8d-3fa8-f7090a244b3a). IDEA.md, What good looks like, says so | Collin agreed: the chat stays clean, and the Kimi and Antigravity mid-turn call cannot be tested here | idea-change |
+| D11 | A lead is told to wrap up in every turn, not only one that shows in chat; reports never enter a lead's open turn. Widens D7 and D10 (card 068ab027-18e2-ea21-6663-a4c05b94f95d) | Collin agreed. A lead's hidden turn can become visible part-way, and a mistake could hide a reply owed to them | idea-change |
 
 ## Spec
 
@@ -327,13 +324,13 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | major | A project lead's researcher report could join a hidden turn and hide a reply Collin sees today | user-decision (Q2) | No lead turn is joined (section 3), pending Q2 |
+| intent | major | A project lead's researcher report could join a hidden turn and hide a reply Collin sees today | user-decision (D11) | No lead turn is joined (section 3, D11) |
 | intent | minor | The nudge calls a stall notice a report | upheld | Neutral wording, section 4 |
 | mechanics | blocking | `isSendNowBlocked` blocks a sub-lead's report while the lead's own turn is open (`lead-input.js:186`) | upheld | Gate dropped for non-leads, section 3 |
 | mechanics | blocking | A reservation saved but never sent stays pending for ever (`machine/lib/native/lead.js:113-154`) | upheld | Same id and payload sent again when the journal has no row, section 8 |
 | mechanics | blocking | Same-turn test uses a hold the turn's end may have cleared | upheld | Compare with the saved expected turn, section 3 |
-| mechanics | blocking | `turn_visibility` does not prove a lead's current replies are hidden | user-decision (Q2) | As the first row |
-| mechanics | blocking | A project-lead report's `replies` trailer contradicts keeping joined replies hidden | user-decision (Q2) | As the first row; ordinary delivery keeps its rule |
+| mechanics | blocking | `turn_visibility` does not prove a lead's current replies are hidden | user-decision (D11) | As the first row |
+| mechanics | blocking | A project-lead report's `replies` trailer contradicts keeping joined replies hidden | user-decision (D11) | As the first row; ordinary delivery keeps its rule |
 | mechanics | major | `quiet.reset` can remove a notice that holds a reservation (`quiet.js:438`) | upheld | Section 8 |
 | mechanics | major | Completion handling and other acceptance effects are attributed to the report | upheld | Section 3, same-turn rule |
 | mechanics | major | Not every Codex error proves no effect | upheld | Checked in Codex 0.178.0 source: only `-32600` is refused, section 8 |
@@ -351,4 +348,4 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 
 ## Log
 - Planning draft ddd4821b-7aa6-b531-7395-dbc2eed87ab2 adopted with changes (D7). The lead checked its claims about first turns, Codex and Pi errors, admission, capabilities and the 5 s queue retry in source.
-- MAP.md's Not checked list: helper notice sites were listed from every `enqueue(..., 'app')` call (Spec 2). Visibility and follow-through mixing no longer matters, because visible lead turns are never joined (D7). Provider behaviour came from a research report; real Codex and Claude runs are listed in Check Once Built.
+- MAP.md's Not checked list: helper notice sites were listed from every `enqueue(..., 'app')` call (Spec 2). Visibility and follow-through mixing no longer matters, because lead turns are never joined (D11). Provider behaviour came from a research report; real Codex and Claude runs are listed in Check Once Built.
