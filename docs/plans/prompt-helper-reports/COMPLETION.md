@@ -75,7 +75,7 @@ outside the repository.
 | # | Result |
 |---|--------|
 | C1, Codex 0.180.0 | Passed on 2c4b5f442's product code. One turn throughout. The report was accepted at 47.9 s while the sub-lead waited on a shell job, used by a tool call at 53.9 s, and the job ran to its normal end at about 117 s |
-| C1, Claude | C1-CLAUDE-PENDING |
+| C1, Claude 2.1.358 | Passed on ab178967b's product code. One turn throughout. The report was accepted at 45.2 s while the sub-lead waited on a shell job, used by a tool call by 48.0 s, and the job ran to its normal end before the turn settled at 127.2 s |
 | C2, Codex 0.180.0 | Passed. 30 steers aimed at the end of short turns: 21 joined, 6 stopped by the runner as `stale turn`, 3 refused by Codex (`-32600`). Refused ones went out as ordinary input with a new id. Each report was answered exactly once and every later input was accepted |
 | C3, Antigravity 1.6.4 | Passed. Nudge at 61.2 s, waiting line once in the transcript, turn ended at 64.3 s, report once in the next turn |
 
@@ -89,7 +89,10 @@ Not run yet: it follows the independent check.
   unreliable under load with or without this change: 22 of 80 runs failed on the old hub code, 21 of
   80 with it.
 - Four branch-renaming and round-route cases in `machine/test/service.test.js` failed in one wide
-  parallel run and passed 177 of 177 alone. The full run decides this.
+  parallel run and passed 177 of 177 alone. They passed in the sub-lead's own wide machine run on
+  the merged code (2,262 tests, 2,259 passed, 1 failed). The one failure there was
+  `machine/test/screen.test.js:266`, a 5-second limit missed under load. This change does not touch
+  that file, and it passed on every completed run alone. The full run covers both files again.
 - A session started before the update keeps the old delivery until it is restarted (Spec 7).
 
 ## Remediation rounds

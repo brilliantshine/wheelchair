@@ -1,6 +1,6 @@
 ---
 slug: prompt-helper-reports
-status: implementing
+status: verifying
 created: 2026-12-26
 ---
 
@@ -475,3 +475,4 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 - 2026-12-26 — Choice: T3, `lead.md`: the pointer sits in the list of helpers a lead may start.
 - 2026-12-26 — Choice: T3, `docs/guide/threads.md`: the new text follows the inactivity text.
 - 2026-12-26 — Choice: T3, `docs/guide/`: citations that were already out of date were re-pointed at the lines that state the claim.
+- 2026-12-26 — C1, Claude half: passed on ab178967b's product code (Claude 2.1.358). One turn throughout; the report was accepted at 45.2 s during a shell wait, used by 48.0 s, and the job ran to its normal end. C1, C2 and C3 are complete.
