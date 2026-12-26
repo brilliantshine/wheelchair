@@ -12,7 +12,7 @@ const { makeTemp, trackChild } = require('../../test-support/run-dir');
 
 const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
 const readyClaude = 'auto mode on\n❯ Try anything\n';
-const trustDialog = 'Yes, I trust this folder\n❯ No, exit\n';
+const trustDialog = 'Trust this folder?\n\n ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to cancel\n';
 const readyCodex = '› Ask Codex to do anything\n';
 
 async function temp() { return makeTemp('wheelchair-machine-test-'); }

@@ -78,7 +78,7 @@ const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
 const agentHeader = token => ({ 'x-wheelchair-session-token': token });
 const readyAuto = 'auto mode on\n❯ \n';
 const readyClaude = '⏵⏵ bypass permissions on (shift+tab to cycle)\n❯ \n';
-const trustDialog = 'Yes, I trust this folder\n❯ No, exit\n';
+const trustDialog = 'Trust this folder?\n\n ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to cancel\n';
 const readyCodex = '› Ask Codex to do anything\n';
 
 async function temp() { return makeTemp('wheelchair-machine-test-'); }

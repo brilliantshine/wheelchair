@@ -3514,7 +3514,16 @@ class MachineService {
     if (session.active_switch && Date.now() - new Date(session.relaunched_at).getTime() >= 30_000) { await this.failedResume(session); return false; }
     if (this.archiveFenced(session.thread_id)) return false;
     const prompt = adapters[session.cli]?.answerPrompts(session, pane);
+    // Someone typing in the terminal owns it. Startup keys and the first message wait.
+    if ((prompt || session.pending_initial) && (this.typing?.isActive(session) || this.typing?.hasPendingAcquire?.(session))) return false;
     if (prompt) {
+      // A slow screen can still show the old choice. Moving again too soon would
+      // leave a queued move to change the choice after it has been read.
+      if (prompt.step === 'trust-select') {
+        this.trustMoves ||= new WeakMap();
+        if (Date.now() - (this.trustMoves.get(session) ?? -Infinity) < (this.trustMoveRetryMs ?? 3000)) return false;
+        this.trustMoves.set(session, Date.now());
+      }
       for (const key of prompt.keys) this.tmux(['send-keys', '-t', session.name, key]);
       if (prompt.step === 'trust') { session.trust_answered = true; await this.persistSessions(); }
       return false;
@@ -4846,7 +4855,7 @@ class MachineService {
     };
     const assertWritable = () => {
       assertAdmitted();
-      if (!allowStarting) this.typing.assertUnattended(session);
+      this.typing.assertUnattended(session);
     };
     const assertAttempt = () => {
       if (!allowStarting) {

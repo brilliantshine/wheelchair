@@ -35,7 +35,9 @@ function validate(body) {
 function allowed(hub, thread, name, body, machine) {
   const target = thread?.sessions?.find(s => s.name === name);
   return Boolean(thread && !(hub.runningExports?.get(thread.id) > 0) && thread.machine === machine && !thread.archived && !thread._archive_input_hold
-    && !archive.closed(thread) && !handoff.frozen(hub, thread) && target?.live && target.ready
+    && !archive.closed(thread) && !handoff.frozen(hub, thread) && target?.live
+    // A startup screen can need a person before the agent is ready.
+    && (target.ready || ['starting', 'stuck'].includes(target.status))
     && target.session_instance === body.session_instance && target.pane_generation === body.pane_generation
     && !target.restart_hold && !succession.gateClosed(target)
     && !(target.role === 'lead' && succession.blocksDelivery(thread, target)));

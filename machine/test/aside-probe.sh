@@ -40,7 +40,8 @@ tmux new-session -d -s "$session" -c "$dir" "$parentcmd"
 ready=0
 for ((i=0;i<120;i++)); do
   pane=$(tmux capture-pane -p -t "$session" 2>/dev/null || :)
-  if [[ $pane == *'Yes, I trust this folder'* ]]; then tmux send-keys -t "$session" Down Enter; fi
+  if [[ $pane == *'❯ No, exit'*'Yes, I trust this '* ]]; then tmux send-keys -t "$session" Down
+  elif [[ $pane == *'❯ Yes, I trust this folder'* || $pane == *'❯ Yes, I trust this repository'* ]]; then tmux send-keys -t "$session" Enter; fi
   if [[ $cli = claude && $pane == *'auto mode on'* && $pane == *'❯'* ]] || [[ $cli = codex && $pane == *'Ask Codex to do anything'* ]]; then ready=1; break; fi
   sleep 1
 done
