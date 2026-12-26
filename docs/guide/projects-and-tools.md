@@ -68,7 +68,7 @@ Source: `machine/lib/builtin-tools.js:8`, `machine/lib/builtin-tools.js:27`, `vi
 
 ### How do I add Godot AI?
 
-Under Projects → Settings → Tools, choose **Browse wheelchair tools** and add Godot AI. Install Godot 4.7 or newer, uv, and the Godot AI add-on at the version shown in the catalog. Enable the add-on, turn off Telemetry in its settings, and skip its Configure step. Open the game once, commit the add-on and Godot's changes, and ignore `.godot/`. On WSL, each agent opens Godot on its own copy. On Mac and Linux, open each agent's checkout yourself.
+Under Projects → Settings → Tools, choose **Browse wheelchair tools** and add Godot AI. Install Godot 4.7 or newer, uv, and the Godot AI add-on at the version shown in the catalog. On WSL, install Godot and uv on Windows. Enable the add-on, turn off Telemetry in its settings, and skip its Configure step. Open the game once, commit the add-on and Godot's changes, and ignore `.godot/`. On WSL, each agent opens Godot on its own copy. On Mac and Linux, open each agent's checkout yourself.
 
 On WSL, the Godot AI card shows where Godot is on this PC. Choose **Change** to save an executable path or use automatic discovery. Wheelchair looks for the project's Godot version; a saved location is used when it matches.
 
