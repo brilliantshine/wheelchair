@@ -20,6 +20,11 @@ module.exports = function native(config) {
       return op === 'interrupt' ? { type: 'abort', id: key } :
         { type: 'prompt', id: key, message: text, ...(op === 'steer' ? { streamingBehavior: 'steer' } : {}) };
     },
+    isProviderEvent({ type, message }) {
+      // response acknowledges a client RPC. User message lifecycle events
+      // echo the prompt text submitted to this RPC session.
+      return type !== 'response' && !(message?.role === 'user' && ['message_start', 'message_update', 'message_end'].includes(type));
+    },
     receive(event, send, emit) {
       const { type, id, data, message } = event;
       if (type === 'response') {

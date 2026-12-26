@@ -25,6 +25,15 @@ module.exports = function native(config) {
       pending.set(uuid, id);
       return { type: 'user', message: { role: 'user', content: text }, uuid, session_id: run.conversation, parent_tool_use_id: null };
     },
+    isProviderEvent(event) {
+      // control_response acknowledges our control request. The echoed user
+      // frame has our UUID, or is marked as replayed. Tool results can also
+      // use the user envelope and still represent provider work.
+      if (event.type === 'control_response') return false;
+      if (event.type !== 'user' || !(pending.has(event.uuid) || event.isReplay === true)) return true;
+      const content = event.message?.content;
+      return Array.isArray(content) && content.some(part => part?.type === 'tool_result');
+    },
     receive(event, send, emit, agentTool) {
       const { type, response } = event;
       if (event.session_id && event.session_id !== run.conversation) throw Error('unexpected Claude session');
