@@ -369,6 +369,15 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 | mechanics | minor | Failed tool calls would not carry the line | upheld | "Successful" results only; the next one carries it |
 | mechanics | minor | `verified` marker must survive delivery by steer | upheld | Required proof text |
 
+### Round 3 — 2026-12-26
+
+**Input:** `a9b2fe3efee6b1e2db06fd97a2d6d08ffe28e081`. **State:** reserved.
+
+**Changed since Round 2:** `git diff f553d2555 a9b2fe3ef -- docs/plans/prompt-helper-reports/`
+- Section 2: user-first ordering cut. Section 4: no nudge for quiet notices; successful results only.
+- Section 8: a same-id repeat goes through ordinary dispatch; "Known cost" cut.
+- Validation: hub tests 2, 4, 5 and 6, and the required proof file.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
