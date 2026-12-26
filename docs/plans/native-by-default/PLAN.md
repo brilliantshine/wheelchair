@@ -219,8 +219,8 @@ The two existing restart routes call it too, so the choice lives in one place.
 - **Two tries per episode**, the second at least 2 minutes after the first fails. Reaching "ready", or answering its own restart context, does not reset the count, because a lead can do both and stall again on the same message. The episode ends only when a lead completes a non-empty turn on anything else, or has sat idle with an empty queue for 30 minutes after its restart reply.
 - "Already restarting", "delivery settling", "switch in progress", an unreachable machine and waiting for an account are waits, not tries. Any restart still pending after 10 minutes (or its route's own startup deadline, if later) on a reachable machine, and not waiting for an account, is a failed try, whatever step it is on (settling, stop, launch), on the live and the gated route alike. It is settled as failed so the next try or a press can start. The name and attempt id of a replacement that may still turn up are saved apart from the failed try (`_late_launch`). The machine's existing `retire` action is sent for it at once, which bars that launch for good, and repeated until confirmed. No later replacement starts before that confirmation. That wait has the same 10-minute limit. The queue stays saved.
 - A live lead passes the check in answer 2 first, or its 2-hour exception. A lead making progress is never restarted automatically.
-- **A runner that was killed outright** cannot write `stopped`, so today its stop is never confirmed. `owners.js` gains the missing proof, tried whenever a runner cannot be reached, so a dead agent is noticed without waiting for a stop. The runner is gone when no process with its pid and recorded start time exists. Every detached process group it started must also be gone: the CLI (`launched`), a terminal takeover (`manual`) and each `wheelchair_shell` job, whose pid the journal now records too. This uses the existing `groupGone` check; a surviving group is ended first. It is ours when its leader's start time matches or, if the leader has already exited, when its members share the leader's session id and started after it. A leader with another start time means the number was reused and our group is gone. Only then does the machine write the `stopped` record for that launch, which also bars it from starting again. If any of this cannot be shown, the stop stays unconfirmed. All three record start times from this version on; for older launches the pids and groups must simply be absent.
-- **No message is left on the old lead.** Today an unsettled receipt or an unfinished turn's completion hold on an ended lead blocks the new lead's whole queue (`hasUnresolvedOtherLead`), sometimes forever. One new operation in `viewer/app/lead-input.js`, `releaseStoppedLead`, runs on every restart route after the machine confirms the stop and before anything reads or moves the queue. It relies on one new private field, `session._unfinished`: the original queue entry of every message the lead accepted, kept until the lead completes a non-empty turn after that message's turn began, or Collin interrupts it. That later turn may be a "Continue." or "carry on". A failed, limited, empty or cut-off turn clears nothing. Restart context notes are not kept; each restart writes its own. A message accepted before the update has no saved entry: it is rebuilt once from `thread.sent` by its submit id, and if it is not there its hold is simply cleared. The operation asks for each open receipt one last time, then in one save:
+- **A runner that was killed outright** cannot write `stopped`, so today its stop is never confirmed. `owners.js` gains the missing proof, tried whenever a runner cannot be reached, so a dead agent is noticed without waiting for a stop. The runner is gone when no process with its pid and recorded start time exists. Every detached process group it started must also be gone: the CLI (`launched`), a terminal takeover (`manual`) and each `wheelchair_shell` job, whose pid the journal now records too. This uses the existing `groupGone` check; a surviving group is ended first. It is ours when its leader's start time matches or, if the leader has already exited, when its members started at the same time or later. A leader with another start time means the number was reused and our group is gone. Only then does the machine write the `stopped` record for that launch, which also bars it from starting again. If any of this cannot be shown, the stop stays unconfirmed. All three record start times from this version on; for older launches the pids and groups must simply be absent.
+- **No message is left on the old lead.** Today an unsettled receipt or an unfinished turn's completion hold on an ended lead blocks the new lead's whole queue (`hasUnresolvedOtherLead`), sometimes forever. One new operation in `viewer/app/lead-input.js`, `releaseStoppedLead`, runs on every restart route after the machine confirms the stop and before anything reads or moves the queue. It relies on one new private field, `session._unfinished`: the original queue entry of every message the lead accepted, kept until the lead completes a non-empty turn after that message's turn began, or Collin interrupts it. A failed, limited, empty, refused (`recoverable_refusal`) or cut-off turn clears nothing. The app's own follow-up to such a turn ("Continue.", "carry on", the refusal retry) goes to the front of the queue, so the next turn finishes that message and an unrelated one cannot clear it. Restart context notes are not kept; each restart writes its own. At the first start after the update the field is filled once from `thread.sent`: the last message, never a restart context note, sent to each lead whose turn is open or whose last turn failed or hit a limit. The operation asks for each open receipt one last time, then in one save:
   - unsent messages move over as is;
   - queued messages that may have arrived, and everything in `_unfinished`, move over in their original order, visibility and chat bubble, with a new submit id and a hidden trailer: `[wc:maybe-received] The previous lead may already have acted on this. Check what was done first. If nothing was, carry it out now; if part was, finish it.` The bubble strips the trailer like `[wc:style]`;
   - project-follow updates keep their own existing operation (`project-follow-delivery.js` `settleStoppedLead`);
@@ -363,7 +363,7 @@ Must-have cases. Where a case crosses machine and hub (1, 2, 5), one test feeds 
     during the turn. In both the first message arrives once, marked, in order. Also for an assistant moved by a usage
     limit, and for a private comparison result, which stays private. A message
     whose limited turn was finished by a later "Continue." is not sent again; one answered by an
-    empty turn is; the later one is not
+    empty or refused turn is, even with another message queued behind it; the later one is not
     blocked; replaying the operation changes nothing.
 13. A helper hung mid-turn with an empty queue is reported after 30 minutes without progress;
     one with a running step is not stopped, for a terminal and a native helper. A lead is
@@ -382,7 +382,7 @@ Existing tests that change on purpose: own-paste 7 and 8; recovery T4, T8, T9, T
 |---|---|---|
 | T1 Sending and machine evidence | `machine/lib/message-start.js`, `own-paste.js`, `lead-input.js`, `lib/activity.js`, `lib/native/` (provider event time, killed-runner proof), roster `activity_at` and `progress_at` for both transports (sample every ready tmux session, idle or not, so a stalled one has evidence) and overlay cancel in `machine/service.js`, Codex connector, their tests | - |
 | T2 Ladder and helper stalls | `quiet.js`, `message-start.js`, `delivery-checks.js`, `helper-recovery.js`, the alert, stuck and ended parts of `sessions.js`, tests | - (roster contract fixed here) |
-| T3 Lead recovery and limits | `recoverLead`, `viewer/app/lead-input.js`, `live-restart.js`, `succession.js`, `threads.js`, `lead-recovery.js`, `routes.js`, limit and turn-failed parts of `sessions.js`, tests | T2 |
+| T3 Lead recovery and limits | the project-follow check at sending (`project-follow-delivery.js`, `sessions.js`), `recoverLead`, `viewer/app/lead-input.js`, `live-restart.js`, `succession.js`, `threads.js`, `lead-recovery.js`, `routes.js`, limit and turn-failed parts of `sessions.js`, tests | T2 |
 | T4 Pages and record | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `project-follow.js`, `problem-report.js`, browser test | T3 |
 | T5 Protocol and guide | `protocol/app/*`, `docs/guide/*`, routers, API docs | T4 |
 
@@ -414,7 +414,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | C1 | A real terminal helper that ignores Enter: Wheelchair's repeated key presses and the redraws they cause do not count as activity, and it is stopped 5 minutes after the report | 1 |
 | C2 | `recoverLead` starts only after `checkQuiet` has released the thread lock, for ordinary threads and package members, with no deadlock | 1 |
 | C3 | A native Antigravity limit through real hub intake, with one inventory failure: the affected pool stays held, the other stays usable, and attribution succeeds when inventory returns | 3 |
-| C4 | A restart that a reachable machine never confirms, on the live and the gated route: after 10 minutes the next try or a press can start, and the queue is still saved. A replacement that turns up while the next try is being admitted never runs beside it | 3 |
+| C4 | A restart that a reachable machine never confirms, on the live and the gated route: after 10 minutes the next try or a press can start, and the queue is still saved. A replacement that turns up while the next try is being admitted never runs beside it. After the second try fails, `retire` is sent and repeated with no press | 3 |
 | C5 | A Pi/OpenRouter lead whose Enter is ignored: through the real failed submit and hub tick, the message stays queued and the lead is restarted by the ladder | 3 |
 | C6 | A real receipt that already carries its completion when the hub first reads it, then a lead restart: that message stays settled and the later queued one arrives once | 5 |
 
@@ -587,7 +587,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 ### Round 6 — 2026-12-25
 
-**Input:** `d4f948337261948727607450cd22a7cae7c2b1a5`. **State:** reserved.
+**Input:** `d4f948337261948727607450cd22a7cae7c2b1a5`. **State:** triaged.
 
 **Changed since Round 5** (`git diff 2a5778b0b4f8c9e7175a2036ac6164da6c57a064 d4f948337261948727607450cd22a7cae7c2b1a5 -- docs/plans/native-by-default/PLAN.md`):
 
@@ -599,9 +599,16 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | major | R6-1 A turn that ended on a refused tool is reported as completed, so it clears `_unfinished` before the restart the refusals cause. `machine/lib/native/protocol.js` `observe()` | pending | |
-| intent | minor | R6-2 The session id test adds nothing and may not work on a Mac. `machine/lib/native/shell.js` `create()` | pending | |
-| intent | minor | R6-3 Rare path: the one-time rebuild does not skip restart context notes | pending | |
+| intent | major | R6-1 A turn that ended on a refused tool is reported as completed, so it clears `_unfinished` before the restart the refusals cause. `machine/lib/native/protocol.js` `observe()` | upheld | Refused turns clear nothing (3.5), case 12 |
+| intent | minor | R6-2 The session id test adds nothing and may not work on a Mac. `machine/lib/native/shell.js` `create()` | upheld | Clause removed (3.5) |
+| intent | minor | R6-3 Rare path: the one-time rebuild does not skip restart context notes | upheld | Notes skipped (3.5) |
+| mechanics | major | R6-4 An unrelated successful turn clears an unfinished request | upheld | The app's follow-up runs first (3.5), case 12 |
+| mechanics | major | R6-5 A native turn limited before the update has no hold to rebuild from. `viewer/app/sessions.js:3980` | upheld | Filled from the last message sent (3.5) |
+| mechanics | major | R6-6 A child started in the same clock tick is not recognised, so the stop never confirms | upheld | Same time counts (3.5) |
+| mechanics | minor | R6-7 No task owns the project-lead check at sending | upheld | T3 |
+| mechanics | minor | R6-8 `retire` after the second try, with no press | check-once-built | Added to C4 |
+
+**Outcome:** unclean
 
 ## Implementation Tasks
 
@@ -611,3 +618,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 ## Log
 
 - Round 3 triaged unclean, the third since Collin's last decision. Pending: soft check-in `needs` card (keep reviewing or talk about it), round 3. Card `bf500247-a1da-7801-e34e-ca14f9ad0641`.
+- Round 6 triaged unclean. Lead restart (3.5) drew upheld major findings in rounds 4, 5 and 6 and was the only part that drew any in round 6. Pending: split offer for that part, round 6.
