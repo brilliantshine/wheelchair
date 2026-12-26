@@ -5341,7 +5341,8 @@ function recoverRosterReady(hub, thread, target, remote, observedAt) {
 }
 
 // Polls overlap, but each machine request and thread application has its own slot.
-// A locked thread is skipped instead of consuming a slot while waiting for its lock.
+// A locked thread is skipped instead of consuming a slot while waiting for its lock, unless one of
+// its agents looks gone.
 const rosterWork = new WeakMap();
 const MAX_ROSTER_SLOTS = 32;
 async function pollDead(hub) {
@@ -5386,8 +5387,11 @@ async function pollDead(hub) {
     if (snapshotLead && !snapshotLead.ready) {
       require('./delivery-status.js').captureReadiness(hub, snapshot, snapshotLead, listed.find(item => item.name === snapshotLead.name), observedAt);
     }
-    if (hub.isThreadLocked?.(id)) return;
     const early = liveNames(listed);
+    // The queue retry timer can hold this lock at every poll. When an agent looks gone, wait for
+    // the lock, or its end is never recorded.
+    const gone = snapshot.sessions.some((item) => item.live && item.status !== 'waiting' && !early.has(item.name));
+    if (!gone && hub.isThreadLocked?.(id)) return;
     const missing = (thread, live) => thread.sessions.filter((item) => (
       (!helperRecovery.helper(item) || planning.is(item)) && item.live && item.status !== 'waiting' && !hasUnansweredBuild(item) && !planning.unsettled(item) && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
     ));

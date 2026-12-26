@@ -55,6 +55,42 @@ test('a session started after the initial roster read is not reported ended', as
   }
 });
 
+for (const role of ['lead', 'worker']) {
+  test(`a ${role} that died is recorded although the thread is busy at every roster answer`, async (t) => {
+    const c = await setup({ machine: { identityRoles: ['worker'] } });
+    const releases = [];
+    try {
+      const { made, lead, worker } = await threadWithWorker(c, `/tmp/ended-busy-${role}`, `busy-${role}`);
+      const hub = new Hub({ stateDir: c.state });
+      const target = role === 'lead' ? lead : worker;
+      Object.assign(c.machine.sessions.get(target.name), { status: 'stopped', running: false });
+      const call = hub.call.bind(hub);
+      let rosterReads = 0;
+      t.mock.method(hub, 'call', async (...args) => {
+        const response = await call(...args);
+        // Another timer takes the thread's lock while the first roster read is on its way.
+        if (args[1] === '/v1/sessions' && args[2] === 'GET' && ++rosterReads === 1) {
+          hub.withThread(made.id, () => new Promise((resolve) => { releases.push(resolve); }));
+        }
+        return response;
+      });
+      const poll = hub.pollDead();
+      await until(() => releases.length === 1);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      releases[0]();
+      await poll;
+      const thread = await hub.thread(made.id);
+      const ended = thread.sessions.find((s) => s.name === target.name);
+      assert.equal(ended.live, false);
+      assert.equal(ended.status, 'ended');
+      if (role === 'lead') assert.equal(ended._stall.reason, 'ended');
+    } finally {
+      for (const release of releases) release();
+      await close(c);
+    }
+  });
+}
+
 test('a session the machine could not check stays live; one gone from tmux ends', async () => {
   const c = await setup({ machine: { identityRoles: ['worker'] } });
   try {

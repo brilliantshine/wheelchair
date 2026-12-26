@@ -415,6 +415,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | An old generic follow update whose source card no longer exists is still sent once | Saved threads keep their cards; the worst case is one extra update to a project lead | build |
 | A late result from an earlier launch under the same name can clear a newer stall | Needs a delayed card, a relaunch and a new stall together; the next check reports it again, so a stop is at most delayed by about 5 minutes | build |
 | One old 'agent is stuck' follow update that was already typed when Wheelchair updated can still be sent once | It is already in the project lead's box; removing it would risk blocking later messages | build |
+| A terminal lead killed about a second after it finishes answering can leave that turn unsettled, which holds its replacement's messages | Needs a death inside that short window; a lead killed while idle or mid-turn hands over. The split thread's `releaseStoppedLead` design covers it | lead-check |
 
 ## Check Once Built
 
@@ -829,3 +830,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 2026-12-26 — Verification attempt 1 (gemini-4-neon) on 9138001fa: FAIL, one gap: a screen redraw closed the report of a lead stuck mid-turn with a message waiting, so its card never came. Must-fix, task R1. No rare paths. Two other failures it saw come from its sandbox and pass here.
 - 2026-12-26 — R1 accepted (band: scout, read by me because no scout can run here): the extra clear condition is gone; a stuck lead's report closes on real progress only. Both new tests fail on the old code. 369 of 369 in five files after the merge, and the picked tests pass. Choice: R1, `app-quiet.test.js`: the clock moves in one-minute steps. Verification attempt 2 starts.
 - 2026-12-26 — Verification attempt 2 (gemini-4-neon) on 961bb0ead: PASS, no gaps. Full run on 961bb0ead: all nine suites exit 0. Evidence is in COMPLETION.md.
+- 2026-12-26 — After the pull request opened, the steps-only check on d4a69351b killed a lead and no Restart lead card came. Cause: `pollDead` skipped a thread whose lock was held when the roster answered, and the 5-second queue retry held it at every 10-second poll while a turn was unsettled; main has the same fault. The lead fixed it: a thread with an agent that looks gone waits for the lock. Tried with the real hub, machine service and tmux: the card came within 15 s and the replacement picked up, for a lead killed idle and one killed mid-turn.
