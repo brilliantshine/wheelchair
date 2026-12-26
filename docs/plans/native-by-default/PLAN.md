@@ -585,6 +585,16 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 **Outcome:** unclean
 
+### Round 6 — 2026-12-25
+
+**Input:** `d4f948337261948727607450cd22a7cae7c2b1a5`. **State:** reserved.
+
+**Changed since Round 5** (`git diff 2a5778b0b4f8c9e7175a2036ac6164da6c57a064 d4f948337261948727607450cd22a7cae7c2b1a5 -- docs/plans/native-by-default/PLAN.md`):
+
+- 3.5: when `_unfinished` clears and what happens to messages accepted before the update; a late launch is retired at once; how a surviving process group is recognised.
+- 3.7: the project-lead filter is applied at sending.
+- Section 5: `_unfinished` row. Section 9: cases 6, 12, 15. C6. One accepted risk.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
