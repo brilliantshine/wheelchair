@@ -15,6 +15,7 @@ const usage = require('../app/usage.js');
 const sessions = require('../app/sessions.js');
 const succession = require('../app/succession.js');
 const quiet = require('../app/quiet.js');
+const { latestRootLead } = require('../app/live-restart.js');
 
 const threadId = '1a171a171a17';
 const original = `wc-${threadId}-lead`;
@@ -86,6 +87,7 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
           f.refusedLateStart = true;
           throw appError(409, 'replacement start was retired');
         }
+        if (f.startRefusal) throw appError(400, f.startRefusal);
         const result = await call(host, route, method, body, timeout);
         machine.sessions.get(body.name).status = 'starting';
         machine.leadInputs.set(body.name, admission(body.name, body.account.id));
@@ -151,6 +153,11 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
     const op = (await f.saved())._gated_restart;
     return op?.phase === 'dispatched' && f.starts.some(start => start.name === op.name) && op;
   });
+  f.waitRecovery = () => until(async () => {
+    await f.tick();
+    const saved = await f.saved();
+    return saved._gated_restart?.phase === 'recovery' && saved;
+  });
   f.ready = async op => {
     const pane = await until(() => machine.sessions.get(op.name));
     pane.status = 'ready';
@@ -181,13 +188,26 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
     return cards[0];
   };
   f.click = async card => f.hub.press(threadId, card.id, { action: 'stop-and-restart' });
-  f.keys = async name => {
-    const url = new URL(`http://localhost/wheelchair/api/sessions/${name}/keys`);
-    const request = Object.assign(Readable.from([Buffer.from('{"keys":"x"}')]), { method: 'POST', url: url.pathname, headers: {} });
-    const response = { setHeader() {}, writeHead(status) { this.status = status; }, end() {} };
+  f.post = async (route, body) => {
+    const url = new URL(`http://localhost/wheelchair/api${route}`);
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: url.pathname, headers: {} });
+    const response = {
+      setHeader() {},
+      writeHead(status) { this.status = status; },
+      end(data) { this.body = data ? JSON.parse(data) : undefined; },
+    };
     try { await handle(f.hub, request, response, url); }
-    catch (err) { if (!err.status) throw err; return err.status; }
-    return response.status;
+    catch (error) {
+      if (!error.status) throw error;
+      return { status: error.status, body: { error: error.message } };
+    }
+    return { status: response.status, body: response.body };
+  };
+  f.keys = async name => (await f.post(`/sessions/${name}/keys`, { keys: 'x' })).status;
+  f.restartDirectly = async () => {
+    const response = await f.post(`/threads/${threadId}/restart`, { expected_lead: successor, attempt_id: 'direct-restart' });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.state, 'pending');
   };
   const at = new Date().toISOString();
   const lead = {
@@ -300,6 +320,131 @@ test('a recovering initialization does not save again on queue polls', async t =
   await quiet.checkQuiet(f.hub);
   assert.equal(save.mock.callCount(), 0);
   assert.equal(active(await f.saved())._stall.card, card.id);
+});
+
+for (const reload of [false, true]) {
+  test(`a direct gated launch refusal offers one retry${reload ? ' after reloading the hub' : ' before restarting successfully'}`, async t => {
+    const f = await fixture(t, { gate: 'open' });
+    assert.deepEqual(openRestartCards(await f.saved()), []);
+    f.startRefusal = 'Launch refused before admission';
+    await f.restartDirectly();
+    const failed = await f.waitRecovery();
+    const replacement = active(failed);
+    assert.notEqual(replacement.name, successor);
+    assert.equal(latestRootLead(failed).name, replacement.name);
+    assert.equal(replacement.live, false);
+    assert.equal(replacement.init_gate.state, 'recovering');
+    assert.equal(replacement._stall, undefined);
+    assert.equal(failed._gated_restart.request.error, f.startRefusal);
+    assert.equal(f.starts.length, 1);
+    assert.equal(f.machine.sessions.has(replacement.name), false);
+    assert.deepEqual(openRestartCards(failed), []);
+    await f.change(thread => {
+      const legacy = addCard(thread, { kind: 'needs', reason: 'sessions_ended', title: 'Sessions ended' },
+        { system: true, session: replacement.name });
+      legacy.answered = true;
+    });
+
+    if (reload) await f.restartHub();
+    f.hub.initialized = true;
+    const card = await f.restartCard();
+    assert.equal(card.session, replacement.name);
+    assert.equal(card.body, 'That restart did not work: Launch refused before admission. Try again.');
+    const reported = await f.saved();
+    assert.equal(active(reported)._stall.reason, 'startup');
+    assert.deepEqual(active(reported)._stall.detail, { delivery: 'not_sent', error: f.startRefusal });
+    assert.deepEqual(reported.sessions.filter(session => session._stall).map(session => session.name), [replacement.name]);
+    assert.equal((await f.restartCard()).id, card.id);
+    assert.equal((await f.saved()).cards.filter(item => item.reason === 'lead_restart').length, 1);
+    if (reload) return;
+
+    f.startRefusal = null;
+    const press = await f.post(`/threads/${threadId}/cards/${card.id}/press`, { action: 'stop-and-restart' });
+    assert.equal(press.status, 202);
+    assert.equal(press.body.state, 'running');
+    const retry = await f.waitLaunch();
+    assert.notEqual(retry.name, replacement.name);
+    assert.equal(retry.from, replacement.name);
+    await f.ready(retry);
+    await f.complete(retry.name);
+    await quiet.checkQuiet(f.hub);
+    const settled = await f.saved();
+    assert.equal(active(settled).name, retry.name);
+    assert.equal(active(settled).init_gate.state, 'open');
+    assert.equal(settled.cards.find(item => item.id === card.id).resolved_by, 'app');
+    assert.deepEqual(openRestartCards(settled), []);
+  });
+}
+
+test('a direct restart on a stopped gated lead reports launch refusal without a live restart request', async t => {
+  const f = await fixture(t, { gate: 'open' });
+  await f.change((_thread, lead) => {
+    Object.assign(lead, { live: false, ready: false, status: 'ended' });
+    f.machine.sessions.get(lead.name).running = false;
+  });
+  f.startRefusal = 'Stopped lead replacement refused';
+  const response = await f.post(`/threads/${threadId}/restart`, {});
+  assert.equal(response.status, 201);
+  const failed = await f.waitRecovery();
+  assert.equal(failed._gated_restart.request, undefined);
+  assert.notEqual(active(failed).name, successor);
+  assert.equal(active(failed).live, false);
+  const card = await f.restartCard();
+  assert.equal(card.session, active(failed).name);
+  assert.equal(card.body, 'That restart did not work: Stopped lead replacement refused. Try again.');
+});
+
+test('a direct gated startup deadline reports only after retirement settles', async t => {
+  const f = await fixture(t, { gate: 'open' });
+  f.blockStart = latch();
+  const retire = latch();
+  try {
+    await f.restartDirectly();
+    const op = await f.waitLaunch();
+    f.blockRetire = retire;
+    await f.change(thread => { thread._gated_restart.deadline_at = past; });
+    const tick = f.tick();
+    await until(() => f.retires.some(item => item.id === op.launch_id));
+    await quiet.checkQuiet(f.hub);
+    const retiring = await f.saved();
+    assert.equal(retiring._gated_restart.phase, 'retiring');
+    assert.equal(active(retiring).init_gate.state, 'recovering');
+    assert.equal(active(retiring)._stall, undefined);
+    assert.deepEqual(openRestartCards(retiring), []);
+
+    retire.release();
+    await tick;
+    const failed = await f.waitRecovery();
+    assert.equal(active(failed).live, false);
+    assert.equal(active(failed).init_gate.failure, 'Lead startup deadline expired');
+    assert.equal((await f.restartCard()).session, op.name);
+  } finally {
+    retire.release();
+    f.blockStart.release();
+  }
+  await until(() => f.refusedLateStart);
+});
+
+test('a direct gated failure moves an already open Restart lead card to the failed replacement', async t => {
+  const f = await fixture(t, { gate: 'open' });
+  await f.change((thread, lead) => quiet.report(f.hub, thread, lead, 'turn_failed'));
+  const originalCard = await f.restartCard();
+  assert.equal(originalCard.session, successor);
+  assert.equal(originalCard.attempt, undefined);
+
+  f.startRefusal = 'Launch refused before admission';
+  await f.restartDirectly();
+  const failed = await f.waitRecovery();
+  const replacement = active(failed);
+  assert.equal(replacement.live, false);
+  assert.equal(replacement._stall, undefined);
+  const card = await f.restartCard();
+  assert.equal(card.id, originalCard.id);
+  assert.equal(card.session, replacement.name);
+  assert.equal(card.body, 'That restart did not work: Launch refused before admission. Try again.');
+  const saved = await f.saved();
+  assert.equal(active(saved)._stall.card, originalCard.id);
+  assert.equal(saved.cards.filter(item => item.reason === 'lead_restart').length, 1);
 });
 
 test('(3, 7) startup deadline owns an unregistered replacement and expires it without releasing work', async t => {

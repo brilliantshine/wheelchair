@@ -261,6 +261,18 @@ function closeForArchive(card) {
   require('./cards.js').resolveCard(card, 'app', 'Thread archived');
 }
 
+function restartCardBody(stall, error) {
+  if (error) return `That restart did not work: ${error.replace(/\.$/, '')}. Try again.`;
+  return stall.reason === 'limit' ? limitBody : restartBody;
+}
+
+function gatedRestartFailure(thread, lead) {
+  const gated = thread._gated_restart;
+  if (gated?.phase === 'recovery' && lead?.init_gate?.state === 'recovering' && gated.name === lead.name) {
+    return gated.request?.error || lead.init_gate.failure_detail || lead.init_gate.failure;
+  }
+}
+
 function syncRestartCards(hub, thread, failure) {
   const cards = require('./cards.js');
   const lead = cardLead(thread);
@@ -277,9 +289,12 @@ function syncRestartCards(hub, thread, failure) {
     const outcome = require('./live-restart.js').findAttempt(thread, card.attempt?.id);
     const gated = thread._gated_restart;
     const failedGate = card.attempt && !gated?.request && gated?.from === source.name && gated.phase === 'recovery';
+    const gateError = !card.attempt && (lead === source || gated?.from === source.name)
+      && gatedRestartFailure(thread, lead);
     const error = (failure?.id === card.attempt?.id ? failure?.message : null)
       || (outcome?.state === 'failed' ? outcome.error : null)
       || (failedGate ? lead?.init_gate?.failure : null)
+      || gateError
       || (card.attempt && lead && lead !== source && lead.status === 'failed' ? lead.error : null)
       || card.attempt?.error;
     if (error && card.attempt && card.attempt.error !== error) {
@@ -287,7 +302,7 @@ function syncRestartCards(hub, thread, failure) {
       changed = true;
     }
     if (lead !== source && !running) {
-      if (lead && error && (lead.status === 'failed' || outcome?.state === 'failed' || failedGate)) {
+      if (lead && error && (lead.status === 'failed' || outcome?.state === 'failed' || failedGate || gateError)) {
         // The failed replacement owns the queue. Keep this card as the way to retry it.
         stall = lead._stall ||= { ...stall, reason: 'startup', detail: { error } };
         Object.assign(stall, { card: card.id, step: 2 });
@@ -298,9 +313,7 @@ function syncRestartCards(hub, thread, failure) {
       changed = true;
       if (!openRestartCard(card)) continue;
     }
-    const body = running ? restartingBody : error
-      ? `That restart did not work: ${error.replace(/\.$/, '')}. Try again.`
-      : stall.reason === 'limit' ? limitBody : restartBody;
+    const body = running ? restartingBody : restartCardBody(stall, error);
     if (card.body !== body) {
       card.body = body;
       changed = true;
@@ -341,7 +354,7 @@ function leadStall(hub, thread, session, now, observation) {
   if (require('./assistant-notices.js').firstStart(thread, session)
       || (stall.reason === 'ended' && answeredEnd(thread, session))
       || leadCardHeld(hub, thread, session, now) || !leadCardDue(stall, session, observation, now)) return false;
-  const body = stall.reason === 'limit' ? limitBody : restartBody;
+  const body = restartCardBody(stall, stall.reason === 'startup' && gatedRestartFailure(thread, session));
   const existing = thread.cards.find(openRestartCard);
   const card = existing || require('./cards.js').addCard(thread,
     { kind: 'needs', reason: 'lead_restart', title: 'Restart lead', body },
@@ -460,9 +473,14 @@ async function retireOldCards(hub, thread) {
   }
   return changed;
 }
-function recoveringSetupLead(thread) {
+function recoveringSetupLead(thread, hub = {}) {
   const lead = cardLead(thread);
-  return lead?.live && lead.init_gate?.state === 'recovering' && !lead._stall ? lead : null;
+  if (lead?.init_gate?.state !== 'recovering' || lead._stall) return null;
+  if (thread.archived || require('./handoff.js').frozen(hub, thread)
+      || require('./assistant-notices.js').firstStart(thread, lead)
+      || restartInProgress(hub, thread)
+      || (!lead.live && thread.sessions.some(s => s.role === 'lead' && s.live))) return null;
+  return lead;
 }
 
 function needsCheck(thread) {
@@ -470,7 +488,7 @@ function needsCheck(thread) {
   if (require('./helper-recovery.js').needsWork(thread)) return true;
   if ((thread.cards || []).some(c => openRestartCard(c)
       || (!c.answered && !c.retracted_at && !c.replaced && retiredReasons.has(c.reason)))) return true;
-  if (!thread.handed_off && recoveringSetupLead(thread)) return true;
+  if (recoveringSetupLead(thread)) return true;
   const leads = thread.sessions.filter(s => s?.role === 'lead');
   if (leads.length && !leads.some(s => s.live) && leads.some(s => s.live === false)) return true;
   return thread.sessions.some((s) => {
@@ -504,7 +522,7 @@ async function checkQuiet(hub) {
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
       let changed = await retireOldCards(hub, thread);
       changed = syncRestartCards(hub, thread) || changed; const targets = new Set();
-      const recovering = recoveringSetupLead(thread);
+      const recovering = recoveringSetupLead(thread, hub);
       if (recovering) {
         const gate = recovering.init_gate;
         const error = gate.failure_detail || gate.failure;
