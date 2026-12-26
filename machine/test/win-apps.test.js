@@ -282,6 +282,28 @@ test('Godot restart keeps ownership and the fresh scan blocks an unrelated edito
     const unrelated = { ...row, pid: 12, parent: 1, created: '102' };
     engines.godot.discover = async () => ({ editor: unrelated, editors: [unrelated], games: [], batch: [], ambiguous: false });
     const result = await tracker.waitForExit(app, { timeout: 0 });
-    assert.equal(result.exited, true); assert.equal(result.scan.editor.pid, 12); assert.equal(app.running, false);
+    assert.equal(result, true); assert.equal(app.running, false);
   } finally { engines.godot.discover = oldDiscover; unity.identityAlive = oldAlive; engines.godot.identityAlive = originalAdapter; }
+});
+
+test('Godot gone and exit waits keep one return shape when a replacement is adopted', async () => {
+  const { tracker } = setup();
+  const { engines } = require('../lib/win-engines');
+  const oldDiscover = engines.godot.discover, oldQuit = engines.godot.requestQuit, oldAlive = unity.identityAlive;
+  const app = { id: require('node:crypto').randomUUID(), kind: 'editor', engine: 'godot', session: session.name, copyKey: 'copy', projectPath: 'C:\\copy', program: 'Godot.exe', pid: 10, created: '100', running: true, events: [] };
+  tracker.apps.push(app);
+  let row = { pid: 11, parent: 10, created: '101', state: 'open' };
+  engines.godot.discover = async () => ({ editor: row, games: [], batch: [], ambiguous: false });
+  engines.godot.requestQuit = async () => 'gone';
+  unity.identityAlive = async () => false;
+  try {
+    assert.equal(await tracker.quitEditor(app, 'test', { state: { state: 'open' } }), 'gone');
+    assert.equal(app.pid, 11); assert.equal(app.running, true); assert.equal(app.quitOutstanding, false);
+    row = { pid: 12, parent: 11, created: '102', state: 'open' };
+    assert.equal(await tracker.waitForExit(app, { timeout: 0 }), false);
+    assert.equal(app.pid, 12); assert.equal(app.running, true);
+    row = null;
+    assert.equal(await tracker.waitForExit(app, { timeout: 0 }), true);
+    assert.equal(app.running, false);
+  } finally { engines.godot.discover = oldDiscover; engines.godot.requestQuit = oldQuit; unity.identityAlive = oldAlive; }
 });

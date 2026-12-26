@@ -626,3 +626,86 @@ test('Godot gates scan only enabled copies and never request quit while a game r
     assert.equal(blocked.engine, 'godot'); assert.equal(scans, 1); assert.equal(requests, 0);
   } finally { engines.godot.discover = original; }
 });
+
+test('Godot gate checks fresh evidence after exit and retains its engine on refusals', async () => {
+  const { bridge, session } = fixture();
+  fs.mkdirSync(session.worktree, { recursive: true });
+  session.editor_tools = ['godot'];
+  const ctx = await bridge.context(session);
+  bridge.register(ctx, session);
+  const { engines } = require('../lib/win-engines');
+  const discover = engines.godot.discover;
+  const app = { kind: 'editor', engine: 'godot', copyKey: ctx.key, running: true, pid: 1 };
+  const editor = { pid: 1, state: 'open' };
+  const empty = () => ({ editor: null, games: [], batch: [], ambiguous: false });
+  let scan, quit, waited, requests;
+  bridge.apps = {
+    apps: [app],
+    reconcileEditor: async () => ({ state: 'open' }),
+    quitEditor: async () => { requests++; return quit; },
+    waitForExit: async () => { app.running = false; return waited; },
+  };
+  engines.godot.discover = async () => scan.shift();
+  try {
+    for (const [result, reason] of [['missing-window', 'window is missing'], ['refused', 'refused the quit'], ['game-running', 'game is still running']]) {
+      app.running = true; requests = 0; quit = result; scan = [{ ...empty(), editor }];
+      const blocked = await bridge.quitGate(ctx);
+      assert.equal(blocked.engine, 'godot'); assert.match(blocked.reason, new RegExp(reason)); assert.equal(requests, 1);
+    }
+    for (const [field, value, reason] of [['games', [{}], 'game is still running'], ['batch', [{}], 'Godot command'], ['editor', { pid: 2 }, 'Godot is still open'], ['ambiguous', true, 'Multiple Godot']]) {
+      app.running = true; requests = 0; quit = 'requested'; waited = true;
+      scan = [{ ...empty(), editor }, { ...empty(), [field]: value }];
+      const blocked = await bridge.quitGate(ctx);
+      assert.equal(blocked.engine, 'godot'); assert.match(blocked.reason, new RegExp(reason)); assert.equal(requests, 1);
+    }
+    app.running = true; quit = 'gone'; requests = 0;
+    scan = [{ ...empty(), editor }, { ...empty(), editor: { pid: 2 } }];
+    assert.match((await bridge.quitGate(ctx)).reason, /Godot is still open/);
+  } finally { engines.godot.discover = discover; }
+});
+
+test('nested Godot status and close follow the record while new launches follow engine choice', async () => {
+  const { bridge, session } = realFixture();
+  const { engines } = require('../lib/win-engines');
+  fs.mkdirSync(path.join(session.worktree, 'game'), { recursive: true });
+  fs.writeFileSync(path.join(session.worktree, 'game/project.godot'), 'config/features=PackedStringArray("4.8")');
+  session.editor_tools = ['godot'];
+  const ctx = await bridge.context(session);
+  const wanted = path.win32.join(ctx.copy.windows, 'game');
+  const oldGodot = engines.godot.discover, oldUnity = engines.unity.discover, oldPrepare = engines.godot.prepareOpen, oldUnityPrepare = engines.unity.prepareOpen;
+  let folder = wanted, alive = false, launched = 0, quit = 0;
+  const scan = () => ({ editor: alive ? { pid: 1, created: '100', project_windows: folder, state: 'open', name: 'Godot.exe' } : null, games: [], batch: [], ambiguous: false });
+  engines.godot.discover = async () => scan();
+  engines.unity.discover = async () => ({ editor: null, games: [], batch: [], ambiguous: false });
+  engines.godot.prepareOpen = async () => ({ program: 'Godot.exe', project_windows: wanted });
+  bridge.create = async () => {}; bridge.syncLocked = async () => ({});
+  bridge.apps = {
+    apps: [],
+    reconcileEditor: async app => alive ? { state: 'open' } : (app.running = false, { state: 'gone', scan: scan() }),
+    launchEditor: async (_session, options) => { launched++; alive = true; const app = { id: 'one', kind: 'editor', copyKey: ctx.key, engine: options.engine, running: true, pid: 1, program: options.program, events: [] }; bridge.apps.apps.push(app); return app; },
+    reuseEditor: async () => {}, editorEvent: () => {},
+    quitEditor: async () => { quit++; return 'requested'; },
+  };
+  try {
+    assert.equal((await bridge.editor(session, ctx, { status: true })).project_windows, wanted);
+    const opened = await bridge.editor(session, ctx, {}); assert.equal(opened.project_windows, wanted); assert.equal(launched, 1);
+    assert.equal((await bridge.editor(session, ctx, { status: true })).project_windows, wanted);
+    folder = path.win32.join(ctx.copy.windows, 'other');
+    assert.match((await bridge.editor(session, ctx, {})).reason, /Godot is open on/);
+    assert.match((await bridge.editor(session, ctx, { status: true })).reason, /Godot is open on/);
+    assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/); assert.equal(quit, 1);
+    folder = wanted;
+    fs.mkdirSync(path.join(session.worktree, 'other'), { recursive: true });
+    fs.writeFileSync(path.join(session.worktree, 'other/project.godot'), '');
+    assert.match((await bridge.editor(session, ctx, { status: true })).reason, /Several Godot projects/);
+    assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/); assert.equal(quit, 2);
+    fs.mkdirSync(path.join(session.worktree, 'ProjectSettings'), { recursive: true });
+    fs.writeFileSync(path.join(session.worktree, 'ProjectSettings/ProjectVersion.txt'), '2022');
+    session.editor_tools = [];
+    assert.equal((await bridge.editor(session, ctx, {})).reason, 'Godot is still open on this copy; close it first.');
+    alive = false;
+    engines.unity.prepareOpen = async () => ({ program: 'Unity.exe' });
+    assert.equal((await bridge.editor(session, ctx, {})).state, 'starting');
+    assert.equal(launched, 2);
+  } finally { engines.godot.discover = oldGodot; engines.unity.discover = oldUnity; engines.godot.prepareOpen = oldPrepare; engines.unity.prepareOpen = oldUnityPrepare; }
+});

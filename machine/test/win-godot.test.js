@@ -35,6 +35,12 @@ test('editor classification and boundaries', async () => {
  assert.equal(found.editors.length,2); assert.equal(found.games.length,1); assert.equal(found.ambiguous,true);
  const one=await godot.discover({ps:async()=>({code:0,stdout:JSON.stringify(rows.slice(0,1))})},root); assert.equal(one.editor.state,'open'); assert.equal(one.editor.unsaved,true);
 });
+
+test('interactive redirect resolves a pathless editor to the copy root', () => {
+ assert.equal(godot.interactiveEditor('Godot.exe',['-e'],'C:\\copy'),'C:\\copy');
+ assert.equal(godot.interactiveEditor('Custom.exe',['--editor'],'C:\\copy',['custom.exe']),'C:\\copy');
+ assert.equal(godot.interactiveEditor('Godot.exe',['-e','--headless'],'C:\\copy'),null);
+});
 test('candidate choice and saved location are freshly checked', async () => {
  const p=repo('location'), state=path.join(tmp,'state'); put(p,'project.godot',projectText);
  let rows=[{path:'C:\\Godot.exe',productName:'Godot Engine',productVersion:'4.8.stable.official',fileVersion:'4.8',build:1},{path:'C:\\Godot_mono.exe',productName:'Godot Engine',productVersion:'4.8.stable.mono.official',fileVersion:'4.8',build:0}];
