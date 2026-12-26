@@ -39,6 +39,12 @@ verified-by:
   - round: 6
     lane: gpt-6.2-sol (FAIL; the complete check)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 7
+    lane: claude opus (FAIL; an extra check without browser specs, screens, diff or repo law)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 7
+    lane: gpt-6.2-sol (no verdict; the complete check, stopped three times by OpenAI's safety filter)
+    checks: nothing was checked to a verdict
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -311,3 +317,10 @@ The list is the files ignored before the thread changed base. The sub-lead read 
 | Windows copy | `machine/lib/win-sync.js:153-163`, `:333-340` | not applied: private refs, pushed only to the copy on the same machine |
 | `wc.js git push`, `wc.js git pr`, both handoff pushes, `--finish` | `machine/service.js:7440-7449`, `:8088`, `:8118`; `machine/lib/base-switch.js:570-590` | checked against every unpublished commit |
 | Try, the project lead's clone, project tools | `machine/lib/try.js`, `machine/lib/project-lead.js`, `machine/lib/project-tools.js` | not the thread's checkout |
+
+### Attempt 7
+
+Attempt 7 checked `92668ea4d`: FAIL from the Claude verifier's extra check, with one gap (`REMEDIATION-7.md`). The complete
+check gave no verdict. OpenAI's safety filter stopped its three GPT sessions (verifier-14, -16 and -17, error
+`cyber_policy`), the third with a brief that described the work more plainly and kept the whole scope. A stopped session is
+a setup problem, not a gap and not a pass: in attempt 7 nobody finished the browser specs, the screens, the diff or repo law.
