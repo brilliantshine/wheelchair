@@ -23,7 +23,7 @@ function threadDetails(thread, planStatus, deliveries = new Map()) {
       `reason: ${word(entry.reason, ['queue', 'draft', 'progress', 'prompt', 'startup', 'ended', 'turn_failed', 'quiet', 'limit', 'recovery', 'recovery_failed'])}`,
       `step: ${word(entry.step, [0, 1, 2])}`,
       `outcome: ${word(entry.outcome, ['reported', 'told', 'reminded', 'cleared', 'pending', 'stopped', 'refused', 'card'])}`);
-    if (entry.cause !== undefined) lines.push(`cause: ${word(entry.cause, ['ended', 'progress', 'message', 'turn', 'queue', 'result', 'report', 'screen', 'ready', 'replaced', 'dismissed'])}`);
+    if (entry.cause !== undefined) lines.push(`cause: ${word(entry.cause, ['ended', 'progress', 'message', 'turn', 'queue', 'result', 'report', 'screen', 'ready', 'replaced', 'dismissed', 'recovery'])}`);
   }
   for (const card of (Array.isArray(thread.cards) ? thread.cards : []).slice(-40)) {
     lines.push('Card', `kind: ${word(card.kind, [...Object.keys(cardFields), ...legacyKinds])}`, `time: ${date(card.created_at || card.at)}`, `answered: ${bool(Boolean(card.answered))}`);
