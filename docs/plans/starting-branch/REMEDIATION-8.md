@@ -13,7 +13,8 @@ Cause: `stage` (`machine/lib/base-switch.js`) records a name for the whole threa
 the command holds the file. The files that must stay private are only in the checkout that moved. Remediation 7 meant the
 thread's own branch; its worker reported the difference as a choice and the sub-lead accepted it by mistake.
 
-No fix is started: Collin chooses first.
+Collin picked the small fix (card e0763061-fb14-4bb9-cbf8-b59f7226d44a), task R12: only a commit made in the checkout that
+moved can save a name. R12 also lists every place that writes or reads the saved names.
 
 ## Accepted
 
