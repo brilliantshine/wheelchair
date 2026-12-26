@@ -680,6 +680,7 @@ class Hub {
     };
     let failure;
     try {
+      if (this.closed) return;
       const lead = await this.withThread(id, async () => stalledLead(await this.thread(id)));
       if (!lead) return;
       if (lead.live && succession.gateClosed(lead)) {
@@ -696,7 +697,7 @@ class Hub {
         await this.restartLead(id, by);
       }
     } catch (error) {
-      failure = { id: attemptId, message: error.message };
+      failure = { id: attemptId, message: error?.message || String(error) };
     } finally {
       try {
         await this.withThread(id, async () => {

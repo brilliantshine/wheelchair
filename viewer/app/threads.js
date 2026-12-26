@@ -1180,8 +1180,9 @@ async function press(hub, id, cardId, input, by) {
     if (card.reason === 'lead_restart') {
       const quiet = require('./quiet.js');
       const lead = quiet.restartCardLead(thread, card);
+      if (card.answered || card.retracted_at) return { ok: true, state: 'closed' };
       if (quiet.restartInProgress(hub, thread)) return { ok: true, state: 'running' };
-      if (!lead) return { ok: true, state: card.answered ? 'closed' : 'open' };
+      if (!lead) return { ok: true, state: 'open' };
       const at = new Date(hub.now()).toISOString();
       const attemptId = crypto.randomUUID();
       card.attempt = { id: attemptId, at };

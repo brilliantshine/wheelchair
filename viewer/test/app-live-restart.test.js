@@ -3044,20 +3044,24 @@ test('an Antigravity lead with no pool evidence stays live unless the restart na
 
 test('a restart cannot override the pool an Antigravity lead already proved', async (t) => {
   for (const source of [{ model: 'gemini-old' }, { model: 'claude-old', quota_pool: 'third-party' }]) {
-    const f = await agyLiveFixture(t, source);
     const other = source.model.startsWith('gemini') ? 'third-party' : 'gemini';
-    const refused = await f.restart(`override-${other}`, { quota_pool: other });
-    assert.equal(refused.status, 409, JSON.stringify(source));
-    assert.match(refused.body.error, /cannot restart with quota_pool.*remains running/);
-    assert.equal(f.stops().length, 0);
-    assert.equal((await f.hub.thread(f.thread.id)).sessions[0].live, true);
-    assert.equal(f.checked.length, 0);
+    await t.test(`override to ${other}`, async t => {
+      const f = await agyLiveFixture(t, source);
+      const refused = await f.restart(`override-${other}`, { quota_pool: other });
+      assert.equal(refused.status, 409, JSON.stringify(source));
+      assert.match(refused.body.error, /cannot restart with quota_pool.*remains running/);
+      assert.equal(f.stops().length, 0);
+      assert.equal((await f.hub.thread(f.thread.id)).sessions[0].live, true);
+      assert.equal(f.checked.length, 0);
+    });
   }
-  const conflicted = await agyLiveFixture(t, { model: 'gemini-old', quota_pool: 'third-party' });
-  const response = await conflicted.restart('conflicted');
-  assert.equal(response.status, 409);
-  assert.match(response.body.error, /conflicts with its saved Antigravity quota pool/);
-  assert.equal(conflicted.stops().length, 0);
+  await t.test('conflicting saved pool', async t => {
+    const conflicted = await agyLiveFixture(t, { model: 'gemini-old', quota_pool: 'third-party' });
+    const response = await conflicted.restart('conflicted');
+    assert.equal(response.status, 409);
+    assert.match(response.body.error, /conflicts with its saved Antigravity quota pool/);
+    assert.equal(conflicted.stops().length, 0);
+  });
   const plain = await makeFixture();
   const claudeThread = await seedLiveThread(plain.hub);
   const misplaced = await api(plain.hub, 'POST', '/threads/t1/restart', { expected_lead: claudeThread.sessions[0].name, attempt_id: 'not-agy', quota_pool: 'gemini' });
@@ -3883,12 +3887,10 @@ test('Restart lead C8: a waiting message starts after the press and before resta
 test('Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure', async t => {
   for (const fail of [false, true]) await t.test(fail ? 'slot start fails' : 'slot start succeeds', async () => {
     const f = await restartCardFixture({ ended: true, accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }] });
-    const usage = require('../app/usage.js');
-    const at = f.hub.now();
-    const recordLimit = (observed, until) => usage.record(f.hub, {
-      account: 'default-claude', at: new Date(observed).toISOString(), limited_until: new Date(until).toISOString(),
+    const pauseAccount = paused => settingsStore.update(f.hub, settings => {
+      settings.accounts.find(account => account.id === 'default-claude').paused = paused;
     });
-    await recordLimit(at, at + 60_000);
+    await pauseAccount(true);
     await f.press();
     await f.settled();
     const waiting = await f.read();
@@ -3897,7 +3899,7 @@ test('Restart lead C9: an ended lead waits for a slot, closes on success and can
     assert.equal((await f.card()).body, 'The lead is being restarted.');
     assert.deepEqual(await f.press(), { ok: true, state: 'running' });
     assert.equal(f.countStarts(), 0);
-    await recordLimit(at + 1000, at - 1000);
+    await pauseAccount(false);
     if (fail) f.machine.startHandler = () => { throw Object.assign(new Error('slot launch refused'), { status: 400 }); };
     await require('../app/sessions.js').retryWaiting(f.hub);
     await quiet.checkQuiet(f.hub);

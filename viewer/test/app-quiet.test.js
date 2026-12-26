@@ -1513,13 +1513,22 @@ test('Restart lead 5: first start keeps the failure notice and later starts get 
   });
 });
 
-test('Restart lead 6: an answered Sessions ended card suppresses the lead card', async () => {
-  const f = await leadStallFixture({ reason: 'ended', live: false });
-  await f.edit(thread => thread.cards.push({
-    kind: 'needs', reason: 'sessions_ended', session: thread.active_lead, answered: true,
-  }));
-  assert.equal(await f.tick(0), undefined);
-  assert.equal((await f.read()).sessions[0]._stall.reason, 'ended');
+test('Restart lead 6: an answered Sessions ended card suppresses only the same exit', async t => {
+  for (const [name, named, older, suppress] of [
+    ['named lead', true, false, true], ['legacy card', false, false, true], ['earlier exit', false, true, false],
+  ]) await t.test(name, async () => {
+    const f = await leadStallFixture({ reason: 'ended', live: false });
+    await f.edit(thread => {
+      thread.sessions[0].ended_at = new Date(f.start).toISOString();
+      thread.cards.push({
+        kind: 'needs', reason: 'sessions_ended', title: 'Sessions ended',
+        session: named ? thread.active_lead : null, answered: true,
+        created_at: new Date(f.start + (older ? -minute : 1)).toISOString(),
+      });
+    });
+    assert.equal(Boolean(await f.tick(0)), !suppress);
+    assert.equal((await f.read()).sessions[0]._stall.reason, 'ended');
+  });
 });
 
 test('Restart lead 7: progress, a moved queue and turn completion close their cards', async () => {
