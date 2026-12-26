@@ -1,4 +1,6 @@
 # Map: Windows stdio go-between
+> Relevant connector flows were rechecked for Godot planning at worktree `958d31ec6309ec2d028a2c04c9126e3e79434cd6`; see [Godot connector map](../plans/godot-connector/MAP.md). Other claims retain their original checked commit.
+
 
 Checked against: `c797033d53bcd9e4ddbf95cf2b52debba0d74de4` (origin/main; covered files match this worktree). Files covered: `machine/lib/win-tool-proxy.js`, `machine/lib/win-tool-wrap.js`, `machine/lib/project-programs.js`, `machine/service.js`, `machine/adapters/common.js`, `machine/adapters/claude.js`, `machine/adapters/codex.js`, `machine/adapters/agy.js`, `machine/test/win-tool-proxy.test.js`, `machine/test/win-tool-wrap.test.js`, `machine/test/win-tool-service.test.js`.
 

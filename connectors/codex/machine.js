@@ -173,7 +173,7 @@ function codexEntryReason(name, entry) {
   return null;
 }
 // The -c overrides for every server Codex can take, measured against the budget as a whole.
-function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, primaryWorktree = null } = {}) {
+function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, primaryWorktree = null, engines = {} } = {}) {
   const args = [], warnings = [], included = [];
   for (const name of Object.keys(mcp?.servers || {})) {
     const original = mcp.servers[name];
@@ -216,6 +216,7 @@ function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {},
       add('env', `{${literal.join(',')}}`);
       add('env_vars', `[${passthrough.join(',')}]`);
     }
+    if (engines[name] === 'godot') add('startup_timeout_sec', '60');
     add('default_tools_approval_mode', '"approve"');
     add('enabled', 'true');
   }
@@ -607,6 +608,7 @@ module.exports = {
         const folder = codexOverrides({ servers: { [extra.name]: extra.entry } });
         const folderArgs = folder.args;
         if (context.wsl && extra.windows) { const index = folderArgs.findIndex(arg => arg.startsWith(`mcp_servers.project_${extra.name}.env_vars=`)); if (index >= 0) folderArgs[index] = `mcp_servers.project_${extra.name}.env_vars=["WHEELCHAIR_WINDOWS_PROJECT","WSLENV"]`; }
+        if (extra.engine === 'godot') folderArgs.push('-c', `mcp_servers.project_${extra.name}.startup_timeout_sec=60`);
         if (extra.folder === 'bridge') folderArgs.push('-c', `mcp_servers.project_${extra.name}.tool_timeout_sec=260`);
         const extraBytes = folderArgs.reduce((sum, value) => sum + quotedLength(value), 0);
         const isPrivateBridge = Boolean(extra && extra[PRIVATE_TOOLS_MARKER] === true && extra.name === PRIVATE_TOOLS_RESERVED && extra.folder === 'bridge');

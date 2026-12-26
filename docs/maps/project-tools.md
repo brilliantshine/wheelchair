@@ -1,4 +1,6 @@
 # Map: project tools settings and discovery
+> Relevant connector flows were rechecked for Godot planning at worktree `958d31ec6309ec2d028a2c04c9126e3e79434cd6`; see [Godot connector map](../plans/godot-connector/MAP.md). Other claims retain their original checked commit.
+
 
 Checked against: `3a10d276493a66dbb81f0eee7b4492fb48aaf7f3` (origin/main). Files covered: `viewer/pages/projects.html`, `viewer/pages/projects.js`, `viewer/pages/project-tools.js`, `viewer/pages/settings.css`, `viewer/pages/views.css`, `viewer/pages/settings.js`, `viewer/app/routes.js`, `viewer/server.js`, `machine/service.js`, `machine/lib/project-tools.js`, `machine/lib/folder-tools.js`, `machine/lib/shared-tools.js`, `machine/lib/unity-prep.js`, `machine/lib/win-prompt.js`, `protocol/tools.md`, `docs/guide/projects-and-tools.md`, `docs/guide/README.md`.
 

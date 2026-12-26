@@ -155,3 +155,33 @@ test('cancel keeps the modified scene in the same editor', async () => {
 test('worker exit, dirty refusal, commit, preparation, merge and removal', async () => {
   assert.equal(await run('worker-merge', fake().deps), 0);
 });
+
+const godotLive = require('./windows-live-godot');
+test('Godot scenario selection parses one, list and all, and rejects unknown', () => {
+  assert.deepEqual(godotLive.parseScenarios('clean-quit'), ['clean-quit']);
+  assert.deepEqual(godotLive.parseScenarios('clean-quit,open-reuse'), ['clean-quit', 'open-reuse']);
+  assert.equal(godotLive.parseScenarios('all').length, 7);
+  assert.throws(() => godotLive.parseScenarios('unknown'), /Unknown scenario/);
+  assert.throws(() => godotLive.parseScenarios('all,guard'), /stand alone/);
+});
+test('Godot preflight refuses a running Godot process', () => {
+  for (const name of ['Godot_v4.exe', 'Unity.exe']) {
+    assert.equal(godotLive.blockedProcesses([{ Name: name }]).length, 1);
+  }
+  assert.deepEqual(godotLive.blockedProcesses([{ Name: 'other.exe' }]), []);
+});
+
+test('Godot process scan requires an explicit JSON list', () => {
+  assert.deepEqual(godotLive.parseProcessScan('[]'), []);
+  assert.throws(() => godotLive.parseProcessScan(''), /no output/);
+  assert.throws(() => godotLive.parseProcessScan('{}'), /list/);
+});
+test('Godot driver answer waits for complete JSON', () => {
+  const dir = makeTempSync('godot-driver-');
+  const file = path.join(dir, 'answer.json');
+  assert.equal(godotLive.readDriverAnswer(file), false);
+  fs.writeFileSync(file, '{"id":');
+  assert.equal(godotLive.readDriverAnswer(file), false);
+  fs.writeFileSync(file, '{"id":"ok"}');
+  assert.deepEqual(godotLive.readDriverAnswer(file), { id: 'ok' });
+});
