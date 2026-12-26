@@ -440,7 +440,7 @@ Filled by Stage 3. One row per worker brief.
 | T6 | Godot location route and its line on the card | location route in `service.js`, `viewer/app/routes.js`, `viewer/pages/project-tools.js`, `app-project-tools` tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-10 | viewer `app-project-tools` node and browser, `win-service` | done |
 | T7 | Handoff tests across the merged parts | `win-service.test.js`, `win-tool-service.test.js`, `service-confirmed-archive.test.js` (new cases) | Standard | — | the three suites | pending |
 | T8 | Live Windows check scenarios and the Godot fixture (C1, C2, C4, C5) | `machine/test/windows-live*`, `fixtures/godot-min/` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-13 | `windows-live-scenarios.test.js`; live run by the sub-lead | pending |
-| T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard | — | `win-launch`, viewer `protocol-rules` | pending |
+| T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-15 | `win-launch`, viewer `protocol-rules` | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -504,3 +504,4 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — Choice: T5, `win-prompt.js`: Godot lines come before the unchanged Unity lines; when the project cannot be determined outside WSL, the lines name the checkout folder that holds `project.godot`.
 - 2026-12-25 — Choice: T5, `win-prompt.js`: a sandboxed lead or sub-lead is told to "report that opening Godot is blocked by the sandbox".
 - 2026-12-25 — Choice: T5, connectors: extra fields on a project entry are passed on only where the connector passes them for any other tool (Claude yes, Codex and Antigravity no).
+- 2026-12-25 — T9 started before T4 is in: its files do not overlap, and the sub-lead checks its claims and line references about opening and closing once T4 is merged.
