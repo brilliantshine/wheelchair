@@ -15,7 +15,7 @@ function fixture() {
     save: async () => { counts.saved++; }, admit: async () => !target.independent_hold,
     firstDelivery: (_t, s, original) => { counts.sent++; s.queue = s.queue.filter(e => e.id !== original.id); },
     beginTurn: () => { counts.begun++; }, releaseBusy: () => { counts.busy++; }, blockedInitial: () => {},
-    alert: (_t, _s, chain, reason) => { counts.alerts.push(reason); chain.notices ||= {}; if (!chain.notices.failed) { chain.notices.failed = true; counts.notices++; } return `card-${counts.alerts.length}`; },
+    report: (_t, _s, _chain, reason, detail) => { counts.alerts.push({ reason, detail }); },
     resolveAlert: (_t, _s, _c, alert) => { counts.resolved++; counts.resolvedCards.push(alert.card_id); },
     call: async (_t, _s, action, body) => { counts.calls.push({ action, body: structuredClone(body) }); if (reply instanceof Error) throw reply; return reply; },
   });
@@ -210,4 +210,26 @@ test('enter retry schedule changes cadence without a retry limit', () => {
     [85000, 55000, true], [660000, 655000, false], [2455000, 655000, true]]) {
     assert.equal(enterRetryDue(0, last, now), due, `${now}/${last}`);
   }
+});
+
+test('a retained draft reports at sixty seconds and a changed pane reports immediately', async () => {
+  const f = fixture(); await f.reserve();
+  const pending = { ...f.envelope('blocked'), reason: 'paste_pending', pasted: true };
+  await f.api.settle(f.thread, f.target, pending);
+  f.advance(59_000); await f.api.settle(f.thread, f.target, pending);
+  assert.equal(f.counts.alerts.length, 0);
+  f.advance(1000); await f.api.settle(f.thread, f.target, pending);
+  assert.deepEqual(f.counts.alerts, [{ reason: 'queue', detail: { delivery: 'not_sent' } }]);
+  const g = fixture(); await g.reserve();
+  await g.api.settle(g.thread, g.target, { ...g.envelope('blocked'), reason: 'pane_changed', pasted: true });
+  assert.deepEqual(g.counts.alerts, [{ reason: 'queue', detail: { delivery: 'may_have_been_received' } }]);
+});
+
+test('legacy alert and exhausted counters cannot block an automatic retry', async () => {
+  const f = fixture(); const chain = await f.reserve();
+  Object.assign(chain, { alert: { card_id: 'old' }, authorization: null, automatic_attempts: 99, enter_only_count: 99, consumed_cards: ['old'] });
+  await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'paste_pending', pasted: true });
+  const next = await f.api.bind(f.thread, f.target, 'pane');
+  assert.equal(next.payload.kind, 'automatic');
+  assert.deepEqual(next.payload.allow, { enter_only: true, paste: false });
 });
