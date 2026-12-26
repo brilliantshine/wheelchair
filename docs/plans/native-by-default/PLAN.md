@@ -11,15 +11,6 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-### Q4: Who hears about a stuck message first?
-- **Context:** Today the alert goes to the user and a notice goes to the message's sender,
-  which is told to leave it alone. The lead hears nothing, nothing escalates, and a native
-  message that never starts raises no alert at all (W2, W6).
-- **Options:** lead first, user only if the lead cannot clear it; both at once; user only
-  with a later nudge to the lead.
-- **Recommendation:** lead first. If the stuck agent is the lead itself, the user is told
-  at once.
-
 ### Overlap with 2d9edbe33ea9 (Choose the starting branch): both change how agents are admitted
 - **Context:** That thread is in verification and edits `machine/lib/native/selection.js`,
   `documents.js`, `edit.js` and `special.js`, mainly how multi-repo groups are compared.
@@ -53,6 +44,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | D4 | A thread already in terminals keeps them, helpers included, until its lead restarts; any lead restart moves it to terminal-free. New threads are terminal-free at once | Nothing running is interrupted, and Restart lead moves a thread sooner. Requires admitting terminal children of a live terminal lead, which required native refuses today | user |
 | D5 | Every role runs terminal-free on every platform and provider, in single and multi-repo work and in both build modes. Workers and verifiers get the same command access in their own checkout that terminal ones have, so none depends on the Linux sandbox | Follows from D2 and IDEA.md's "every agent"; the refusals in MAP.md's matrix are missing grants, not provider limits | defaulted |
 | D6 | When a terminal-free agent still cannot start (for example an outdated agent program), Wheelchair says what is wrong and how to fix it and does not fall back to a terminal | IDEA.md, What good looks like; a silent fallback is the problem being fixed | defaulted |
+| D7 | When an agent does not start on a message, its lead is told at once. The user gets a card only if it is still stuck a few minutes later, or at once if the stuck agent is the lead | The lead can check or replace the agent without the user, which is what ended the reported stall. Applies to terminal and native delivery (W2, W6) | user |
 
 ## Spec
 
