@@ -1,6 +1,6 @@
 ---
 slug: native-by-default
-status: ready-for-review
+status: approved
 created: 2026-12-25
 ---
 
@@ -60,6 +60,7 @@ None.
 | D27 | Keep reviewing after round 3 (card bf500247-a1da-7801-e34e-ca14f9ad0641) | Collin pressed Keep going; the check-in count starts again, the eight-round limit does not | user |
 | D28 | A lead's accepted messages are kept privately until a turn finishes them normally, and that copy is what a new lead receives | Working out afterwards what a dead lead had finished needed a rule per ending and still missed cases | review-round-4 |
 | D29 | Automatic lead restarts move to their own thread (card f9e60cb8-2936-f1ce-82d8-3f4a9061eef1). Here a stuck lead shows the Restart lead card, at the times in answer 4. Moves D19, D22, D25, D26 and D28 there, and the lead half of D23 now shows the card instead of restarting | Collin picked Split it off: that part kept failing review while the rest settled | idea-change |
+| D30 | Capped review: move to the build after eight rounds (card 0c77b1c0-d3ab-826a-1630-2ece1b0231bf). Target: the Spec of candidate dc1f2090c, unchanged except for its diagram. Checks C1, C3, C5, C7, C8 and C9 are carried into the build | Collin pressed Move to build | user |
 
 ## Spec
 
@@ -73,6 +74,29 @@ from this plan; that design is this file's section 3, answer 5 at commit be944bf
 `~` marks an approximate line. "Native" means an agent run without a terminal.
 
 **Shape:** detectors stop posting cards and report to one ladder in `viewer/app/quiet.js`, on its existing timer. Both transports use the same ladder.
+
+```mermaid
+flowchart TD
+  A[An agent stops moving] --> B{Our message still<br/>sitting in its box?}
+  B -- yes --> C[Press Enter again until it sends]
+  C -- sent --> Z[Work carries on]
+  C -- still stuck --> D
+  B -- no --> D{Who is stuck?}
+  D -- a helper --> E[Tell its starter and the lead]
+  E --> F{Quiet for 5 more minutes?}
+  F -- it moved --> Z
+  F -- cannot tell --> E2[Tell them again every 30 minutes,<br/>never stop it]
+  F -- yes --> G[Stop it, keep its files and messages]
+  G --> H[Its starter puts a new one on the same work]
+  H --> Z
+  D -- the lead --> I{Does today's own<br/>recovery fix it?}
+  I -- yes --> Z
+  I -- no --> J[One Restart lead card]
+  J -- the lead moves again --> K[Card closes itself]
+  K --> Z
+  J -- Collin presses --> L[New lead takes over]
+  L --> Z
+```
 
 ### 1. Inventory
 
@@ -659,3 +683,5 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - Round 6 triaged unclean. Lead restart (3.5) drew upheld major findings in rounds 4, 5 and 6 and was the only part that drew any in round 6. Pending: split offer for that part, round 6. Card `f9e60cb8-2936-f1ce-82d8-3f4a9061eef1`.
 - Stub handoff complete (split, approved on card f9e60cb8-2936-f1ce-82d8-3f4a9061eef1): "Restart a stuck lead automatically without losing messages", depends on parent, group Agents & workflow, summary exactly as saved on that card. No Deferred rows move. Stub card: `02266b0d-a992-87c4-0d24-f2e9b45e84b0`.
 - Round 8 triaged unclean; all its findings are fixed and nothing blocking or major is open. The eight-round limit is reached. Candidate for capped review: the Spec at the commit that adds this line, with checks C1, C3, C5, C7, C8 and C9 carried into the build. Pending: Move to build question, card `0c77b1c0-d3ab-826a-1630-2ece1b0231bf`, candidate dc1f2090c.
+- Ready check on hearth: preflight passed (Codex sign-in fresh), claude 2.1.358, codex 0.180.0, gh signed in, hub and machine service answering. Branch is 147 commits behind main, with small changes in shared files; the build merges main first.
+- Approval candidate: the commit that adds this line. Its approval card id is recorded in IDEA.md.
