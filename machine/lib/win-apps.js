@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const unity = require('./win-unity');
+const { engines, engineOf } = require('./win-engines');
 
 function script(op, args, body) {
   const data = Buffer.from(JSON.stringify(args)).toString('base64');
@@ -209,10 +210,11 @@ function error(message, status = 422) { return Object.assign(new Error(message),
 
 const { registerCapture } = require('./upload-scope');
 
-function quitBlockedReason(result) {
+function quitBlockedReason(result, engine = 'unity') {
   if (result === 'blocked: opened outside Wheelchair; close it by hand') return 'This editor was opened outside Wheelchair; close it by hand.';
-  if (result === 'missing-window') return 'The Unity window is missing; restore it and retry.';
-  if (result === 'refused') return 'Unity refused the quit request; close the editor or resolve its window and retry.';
+  if (result === 'missing-window') return `The ${engines[engine].label} window is missing; restore it and retry.`;
+  if (result === 'refused') return `${engines[engine].label} refused the quit request; close the editor or resolve its window and retry.`;
+  if (result === 'game-running') return 'The game is still running from this copy. Close it and retry.';
   if (result === 'outstanding') return 'A quit request is outstanding; finish the save prompt and wait for the editor to exit.';
   return null;
 }
@@ -352,6 +354,22 @@ class AppTracker {
     try { this.onAppClosed(app); } catch (e) { this.log(e); }
   }
 
+  async scanEditor(app) {
+    return engines[engineOf(app)].discover({ winEnv: this.winEnv, copy: { windows: app.projectPath }, stateDir: this.stateDir, names: this.apps.filter(a => a.running && a.kind === 'editor' && engineOf(a) === 'godot').map(a => a.program).filter(Boolean) });
+  }
+
+  // A restarted Godot editor is the only process eligible to inherit ownership.
+  async editorGone(app, reason) {
+    if (engineOf(app) !== 'godot') { this.editorExited(app, reason); return null; }
+    const found = await this.scanEditor(app);
+    const replacement = found.editor;
+    if (app.pid && app.created && replacement && replacement.parent === app.pid && BigInt(replacement.created) > BigInt(app.created)) {
+      Object.assign(app, { pid: replacement.pid, created: replacement.created, quitOutstanding: false });
+      this.editorEvent(app, 'reuse', 'editor restarted');
+    } else this.editorExited(app, reason);
+    return found;
+  }
+
   async reconcileEditor(app, scan = null) {
     if (!app.pid) {
       const files = this.editorFiles(app);
@@ -365,25 +383,25 @@ class AppTracker {
       if (identity) {
         Object.assign(app, identity); this.editorEvent(app, 'launch', 'recovered durable launch identity');
       } else {
-        const found = scan || await unity.discover(this.winEnv, app.projectPath);
-        if (found.ambiguous) throw error('ambiguous Unity editors');
+        const found = scan || await this.scanEditor(app);
+        if (found.ambiguous) throw error(`ambiguous ${engines[engineOf(app)].label} editors`);
         if (outstanding || found.editor) return { state: 'intent', app, discovered: found.editor };
-        this.editorExited(app, 'launch ended without an editor');
-        return { state: 'gone', app };
+        const fresh = await this.editorGone(app, 'launch ended without an editor');
+        return { state: 'gone', app, scan: fresh || found };
       }
     }
-    const found = scan || await unity.discover(this.winEnv, app.projectPath);
-    if (found.ambiguous) throw error('ambiguous Unity editors');
+    const found = scan || await this.scanEditor(app);
+    if (found.ambiguous) throw error(`ambiguous ${engines[engineOf(app)].label} editors`);
     if (found.editor && found.editor.pid === app.pid && found.editor.created === String(app.created)) return { state: found.editor.state, app };
     if (await unity.identityAlive(this.winEnv, app.pid, app.created)) throw error('editor identity exists but does not match the project scan');
-    this.editorExited(app, 'identity no longer present');
-    return { state: 'gone', app };
+    const fresh = await this.editorGone(app, 'identity no longer present');
+    return { state: app.running ? fresh.editor.state : 'gone', app, scan: fresh || found };
   }
 
   async launchEditor(session, options) {
     if (this.apps.some(a => a.kind === 'editor' && a.copyKey === options.copyKey && a.running)) throw error('editor record already exists; reconcile it first');
     const app = { id: crypto.randomUUID(), kind: 'editor', copyKey: options.copyKey, session: session.name,
-      projectPath: options.projectPath, program: options.program, pid: null, created: null, running: true, events: [] };
+      projectPath: options.projectPath, ...(options.engine ? { engine: options.engine } : {}), program: options.program, pid: null, created: null, running: true, events: [] };
     this.apps.push(app); this.editorEvent(app, 'launch-intent', options.reason || 'launch requested');
     const files = this.editorFiles(app);
     fs.writeFileSync(files.claim, '', { flag: 'wx', mode: 0o600 });
@@ -418,13 +436,14 @@ $identity
     if (app.owned === false) return 'blocked: opened outside Wheelchair; close it by hand';
     if (state.state === 'gone') return 'gone';
     if (state.state === 'intent') throw error('unresolved editor launch intent');
+    if (engineOf(app) === 'godot' && (await this.scanEditor(app)).games.length) return 'game-running';
     if (app.quitOutstanding && !explicit) return 'outstanding';
     app.quitOutstanding = true;
     this.editorEvent(app, 'quit-request', reason || 'normal quit requested');
-    const result = await unity.requestQuit(this.winEnv, app.pid, app.created);
+    const result = await engines[engineOf(app)].requestQuit({ winEnv: this.winEnv }, app.pid, app.created);
     app.quitOutstanding = result === 'requested';
     this.editorEvent(app, 'quit-outcome', result);
-    if (result === 'gone') this.editorExited(app, 'identity no longer present');
+    if (result === 'gone') { const scan = await this.editorGone(app, 'identity no longer present'); if (scan) return { result, scan }; }
     return result;
   }
   async waitForExit(app, { interval = 250, timeout = 30000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now } = {}) {
@@ -434,8 +453,8 @@ $identity
       let failure;
       try {
         if (!await unity.identityAlive(this.winEnv, app.pid, app.created)) {
-          this.editorExited(app, 'identity no longer present');
-          return true;
+          const scan = await this.editorGone(app, 'identity no longer present');
+          return scan ? { exited: !app.running, scan } : true;
         }
       } catch (e) { failure = e; }
       if (now() >= deadline) { if (failure) throw failure; return false; }

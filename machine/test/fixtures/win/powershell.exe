@@ -19,6 +19,18 @@ if (!match) {
 }
 const args = JSON.parse(Buffer.from(match[2], 'base64').toString());
 switch (match[1]) {
+  case 'godotscan': {
+    const file = path.join(process.env.WC_FAKE_APP_DIR, 'godot.json');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (data.fail) { process.stderr.write('scan failed'); process.exit(1); }
+    console.log(data.raw === undefined ? JSON.stringify(data.processes.filter(p => !p.vanished)) : data.raw);
+    break;
+  }
+  case 'godotfind': {
+    const file = path.join(process.env.WC_FAKE_APP_DIR, 'godot.json');
+    console.log(JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).candidates || []));
+    break;
+  }
   case 'unityscan': {
     const file = path.join(process.env.WC_FAKE_APP_DIR, 'unity.json');
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));

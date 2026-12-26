@@ -264,3 +264,24 @@ test('quit intent survives an uncertain request and prevents a second prompt', a
   assert.equal(await recovered.quitEditor(recovered.apps[0], 'retry'), 'outstanding');
   assert.equal(recovered.apps[0].events.filter(e => e.type === 'quit-request').length, 1);
 });
+
+test('Godot restart keeps ownership and the fresh scan blocks an unrelated editor', async () => {
+  const { tracker } = setup();
+  const { engines } = require('../lib/win-engines');
+  const oldDiscover = engines.godot.discover;
+  const oldAlive = unity.identityAlive;
+  const originalAdapter = engines.godot.identityAlive;
+  const app = { id: require('node:crypto').randomUUID(), kind: 'editor', engine: 'godot', session: session.name, copyKey: 'copy', projectPath: 'C:\\copy', program: 'Godot.exe', pid: 10, created: '100', running: true, quitOutstanding: true, events: [] };
+  tracker.apps.push(app);
+  const row = { pid: 11, parent: 10, created: '101', state: 'open' };
+  engines.godot.discover = async () => ({ editor: row, editors: [row], games: [], batch: [], ambiguous: false });
+  unity.identityAlive = async () => false;
+  try {
+    const state = await tracker.reconcileEditor(app);
+    assert.equal(state.state, 'open'); assert.equal(app.pid, 11); assert.equal(app.quitOutstanding, false);
+    const unrelated = { ...row, pid: 12, parent: 1, created: '102' };
+    engines.godot.discover = async () => ({ editor: unrelated, editors: [unrelated], games: [], batch: [], ambiguous: false });
+    const result = await tracker.waitForExit(app, { timeout: 0 });
+    assert.equal(result.exited, true); assert.equal(result.scan.editor.pid, 12); assert.equal(app.running, false);
+  } finally { engines.godot.discover = oldDiscover; unity.identityAlive = oldAlive; engines.godot.identityAlive = originalAdapter; }
+});

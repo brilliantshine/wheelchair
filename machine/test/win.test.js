@@ -606,3 +606,23 @@ test('native ownership retains a plain copy without preventing checkout removal'
   assert.equal(destroyed, true); assert.equal(result.kept, false);
   assert.ok(fs.existsSync(ctx.copy.linux));
 });
+
+test('Godot gates scan only enabled copies and never request quit while a game runs', async () => {
+  const { bridge, session } = fixture();
+  fs.mkdirSync(session.worktree, { recursive: true });
+  const ctx = await bridge.context(session);
+  const { engines } = require('../lib/win-engines');
+  const original = engines.godot.discover;
+  let scans = 0, requests = 0;
+  bridge.apps = { apps: [], quitEditor: async () => { requests++; return 'requested'; } };
+  engines.godot.discover = async () => { scans++; return { editor: null, games: [{ pid: 3 }], batch: [], ambiguous: false }; };
+  try {
+    assert.deepEqual(bridge.gateList(ctx), []);
+    assert.equal(await bridge.quitGate(ctx, { prepare: true }), null);
+    assert.equal(scans, 0);
+    session.editor_tools = ['godot']; bridge.register(ctx, session);
+    const blocked = await bridge.quitGate(ctx, { prepare: true });
+    assert.equal(`${blocked.reason} ${blocked.action}`, 'The game is still running from this copy. Close it and retry.');
+    assert.equal(blocked.engine, 'godot'); assert.equal(scans, 1); assert.equal(requests, 0);
+  } finally { engines.godot.discover = original; }
+});
