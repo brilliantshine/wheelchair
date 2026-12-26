@@ -13,10 +13,7 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
 
 test('app card creation does not use a retired stall reason', () => {
   const { RETIRED_CARD_REASONS } = require('../app/stall-reasons.js');
-  const retired = new Set(RETIRED_CARD_REASONS);
-  // T3c removes these two producers in parallel.
-  retired.delete('lead_turn_failure');
-  retired.delete('lead_empty_turn');
+  const retired = RETIRED_CARD_REASONS;
   const directory = path.join(__dirname, '../app');
   const creators = [];
   for (const filename of readdirSync(directory).filter(name => name.endsWith('.js'))) {
