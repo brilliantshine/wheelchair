@@ -1,6 +1,6 @@
 ---
 slug: prompt-helper-reports
-status: ready-for-review
+status: approved
 created: 2026-12-26
 ---
 
@@ -11,12 +11,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-### Q3: Should Kimi agents get reports mid-turn in this round after all?
-- **Context:** D10 rested partly on Kimi not being installed here. That was wrong: Kimi 2.11.0 is
-  installed, and its `initialize` answer advertises `_meta.steering.supported`. Antigravity 1.6.4
-  advertises nothing of the kind.
-- **Options:** keep the nudge now and add Kimi in round 2; or add Kimi to this round.
-- **Recommendation:** round 2. The nudge works for Kimi meanwhile, and this Spec is reviewed.
+None.
 
 ## Watch List
 
@@ -26,7 +21,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | W2 | Delivering a result to a lead mid-turn makes the turn private and marks its open requests shared (`viewer/app/follow-through.js:153-174`) | A reply Collin is waiting for must stay visible | no | Spec 3: no lead turn is joined (D11) |
 | W3 | Input during an agent's first turn is excluded (`hold.initial_role`) | Whether a sub-lead does its build in that turn, which would leave the main case unfixed | no | Confirmed: the first turn is normally the whole build. Spec 3 |
 | W4 | A helper that fails or dies sends an app notice, not a result | A starter waiting mid-turn needs these too | no | Spec 2 |
-| W5 | The Kimi and Antigravity mid-turn call is known from published documents only; Kimi is not installed here, and Google does not name the call | What we can rely on, and what happens when it is missing | no | Not used in this round; Spec 4 (D10) |
+| W5 | The Kimi and Antigravity mid-turn call is known from published documents only; Kimi is not installed here, and Google does not name the call | What we can rely on, and what happens when it is missing | no | Not used in this round (D10). Corrected by D12: Kimi 2.11.0 is installed and advertises it; Antigravity 1.6.4 does not |
 | W6 | An open tool call delays when the AI sees new input; a command wait lasts up to 60 seconds | Whether an arriving report should end that wait early | no | Spec 6 |
 
 ## Decision Log
@@ -44,6 +39,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | D9 | Notices that a helper failed, died or stalled count as reports. Helper questions and cross-thread messages do not | A starter waits on a dead helper just the same. Questions carry extra reply rules and are a possible follow-up | defaulted |
 | D10 | In two cases a report is announced instead of delivered into the open turn: a lead turn that shows in chat, and any Kimi or Antigravity agent. The agent is told to wrap up and gets the report when its turn ends (card a5347fee-0786-ff8d-3fa8-f7090a244b3a). IDEA.md, What good looks like, says so | Collin agreed: the chat stays clean, and the Kimi and Antigravity mid-turn call cannot be tested here | idea-change |
 | D11 | A lead is told to wrap up in every turn, not only one that shows in chat; reports never enter a lead's open turn. Widens D7 and D10 (card 068ab027-18e2-ea21-6663-a4c05b94f95d) | Collin agreed. A lead's hidden turn can become visible part-way, and a mistake could hide a reply owed to them | idea-change |
+| D12 | Kimi agents get the nudge in this round; delivering reports into their open turn is added in round 2 (card f0f3d267-e757-483d-5422-28f0bf663444). Corrects D10's reason: Kimi is installed here and its `initialize` answer advertises steering | The nudge covers Kimi meanwhile, and this Spec is reviewed | user |
 
 ## Spec
 
@@ -63,6 +59,21 @@ A report stays one queue entry with one submit id and one receipt. Three routes,
 New hub module `viewer/app/turn-input.js` is the only owner of "may this entry enter the open
 turn?". It takes over the body of `nativeCorrection` (`viewer/app/sessions.js:2405`) and keeps the
 user-message rule exactly as it is.
+
+```mermaid
+flowchart TD
+  A[A helper finishes, fails or stalls] --> B[Its report joins the starter's queue]
+  B --> C{Is the starter still in a turn?}
+  C -- no --> D[Deliver it now, as today]
+  C -- yes --> E{"Is the starter a lead,<br/>or on Kimi or Antigravity?"}
+  E -- no --> F[Send it into the open turn]
+  F --> G[A waiting command returns early and keeps running]
+  G --> H[The agent acts on the report in the same turn]
+  E -- yes --> I[Tell the agent that news is waiting]
+  I --> J[It wraps up and ends its turn]
+  J --> D
+  F -- the turn had just ended --> D
+```
 
 ### 2. Which entries count as a report
 
@@ -228,7 +239,7 @@ owns it, beside "What reaches a session":
 ### Non-goals
 
 Terminal delivery; helper questions or cross-thread messages mid-turn; the user's messages during a
-first turn; the undocumented or untested mid-turn calls of Kimi and Antigravity; interrupting a tool,
+first turn; the mid-turn calls of Kimi (round 2, D12) and Antigravity; interrupting a tool,
 job or turn; merging reports; proving that a model acted on a report.
 
 ### Docs
@@ -422,3 +433,4 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 ## Log
 - Planning draft ddd4821b-7aa6-b531-7395-dbc2eed87ab2 adopted with changes (D7). The lead checked its claims about first turns, Codex and Pi errors, admission, capabilities and the 5 s queue retry in source.
 - MAP.md's Not checked list: helper notice sites were listed from every `enqueue(..., 'app')` call (Spec 2). Visibility and follow-through mixing no longer matters, because lead turns are never joined (D11). Provider behaviour came from a research report; real Codex and Claude runs are listed in Check Once Built.
+- Review round 4 was clean. Ready check on hearth, 2026-12-26: hub and machine service answer; Codex 0.180.0 preflight passed; Claude 2.1.358, Pi 1.10.0, Kimi 2.11.0 and Antigravity 1.6.4 installed.
