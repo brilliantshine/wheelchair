@@ -762,3 +762,34 @@ switching. Alone it passed 53 of 53 three times, and a second run of the suite p
 
 The same two halves: one Claude verifier, with every route found so far, and the lead on the same commit. The lead's half is less independent.
 By Collin's rule (card f522bd83-81d2-2f8d-7e69-b5da9836a86e) this is the last hunt for rare leaks.
+
+### Attempt 14
+
+Checked commit: `1f645741231d371e33c82e3f562122446faaf388`. Result: **FAIL**, on the Claude half. The lead's half is less independent.
+`REMEDIATION-14.md` has the steps, the sub-lead's own runs and the controls.
+
+| Gap | At | State |
+|---|---|---|
+| abort-old-ignored, abort-new-tracked | `machine/lib/base-switch.js:1238` (`restore`) | not fixed, with the lead |
+| folder-tracked | `machine/lib/base-switch.js:145` (`readIgnored`) | not fixed, with the lead |
+| folder-renamed, new-file | `machine/lib/base-switch.js:106` (`inForce`): the list holds paths, not rules | not fixed, with the lead |
+| same-base-round | `machine/lib/thread-round.js:145` (`moves`) | not fixed, with the lead; older than this build, from reading |
+| interrupted-start | `machine/lib/base-switch.js:1310` (`resume`) | not fixed, with the lead |
+| withdrawn, hook, moved-checkout, file-name-bytes | | accepted (PLAN.md, Accepted Risks) |
+
+So on that commit two claims above are too wide: an undone switch can still leave a private file in its `after` commit without naming it, and a
+folder the old base ignores as a whole protects only the files present at the move when that base tracks a file in it.
+
+The verifier's base-switch tests passed (173 of 173), and its other tests passed except three `native-runner` sandbox tests that cannot run in its
+environment. It read the Windows path and did not run it. The line references in the two tables of writers matched. It did not check browser
+specs, the screens, the picker or the full diff.
+
+#### Attempt 14, the lead's half
+
+> PASS, no must-fix gaps, on 1f645741231d371e33c82e3f562122446faaf388 (my own clone).
+> - Read the whole diff since e047562c6 of machine/lib, machine/service.js and viewer/app, plus the changed text in lead.md and the threads guide. For the new tests I read the names, not each body. I did not re-read API.md.
+> - Machine, eleven files: 671 passed, 0 failed, 0 skipped.
+> - Viewer Node, ten files including app-follow-through-http: 475 passed, 0 failed, 0 skipped. Your one failure there did not show up.
+> - Merges the rules ask for: I searched protocol/ for wc.js git merge, cherry-pick and revert. The forms I found (origin/<branch>, a worker branch, --ff-only, plain revert, --abort alone) are all on the allowed list. From reading, not run one by one.
+> - The refusal and abort texts in viewer/app/base-switch.js say what to do next and match lead.md.
+> - viewer/pages unchanged since edf42ba4b. No browser specs or Firefox from me on this commit, and no attack cases beyond the suite.
