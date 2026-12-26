@@ -390,8 +390,7 @@ Existing tests that change on purpose: own-paste 7 and 8; recovery T4, T8, T9, T
 | T2 Ladder and helper stalls | `quiet.js`, `message-start.js`, `delivery-checks.js`, `helper-recovery.js`, the alert, stuck and ended parts of `sessions.js`, tests | - (roster contract fixed here) |
 | T3 Lead recovery and limits | the project-follow check at sending (`project-follow-delivery.js`, `sessions.js`), the Restart lead card and its press (`hub.js`, `threads.js` `press`, `succession.js`), the retired cards in `viewer/app/lead-input.js`, `succession.js` and `lead-recovery.js`, `routes.js`, limit and turn-failed parts of `sessions.js`, tests | T2 |
 | T4 Pages and record | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `project-follow.js`, `problem-report.js`, browser test | T3 |
-| T5 Protocol and guide | `protocol/app/*`, `docs/guide/*`, routers, API docs | T4a | tricky. Notices, project follow and problem report without stuck-agent alerts | `viewer/app/assistant-notices.js`, `project-follow.js`, `problem-report.js`, tests | standard, effort xhigh (gpt-6.1-terra) | wc-a720a0dfee42-worker-13 | Spec 9 last line; case 6 | in_progress |
-| T4 | Thread, Agents and popup pages; browser test | pages, `delivery-status.js`, `agents.js`, `app-needs.spec.js` | standard | | browser test | pending |
+| T5 Protocol and guide | `protocol/app/*`, `docs/guide/*`, routers, API docs | T4 |
 
 T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outgrows one PR, T1 stands alone and fixes the incident's cause.
 
@@ -689,7 +688,8 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | T2b | tricky. Hub retry timing for a sent message, buffered lead timing, reports instead of alerts; joined machine and hub tests (C1) | `viewer/app/message-start.js`, its callers in `sessions.js`, buffered retry in `viewer/app/lead-input.js`, tests | standard | | Spec 9 message-start line; cases 1, 2, 5; C1 | pending |
 | T3a | tricky. Restart lead card, its press and times; retired lead cards (C5, C8, C9) | `quiet.js` lead step, `hub.js`, `threads.js` press, `succession.js`, `lead-recovery.js`, `lead-input.js` card, turn-failed parts of `sessions.js`, tests | standard | | Spec 9 restart line; case 7; C5, C8, C9 | pending |
 | T3b | tricky. Usage limits for native agents; project-follow check at sending (C3, C7) | limit parts of `sessions.js`, `usage.js`, `quota-pending.js`, `routes.js`, `project-follow-delivery.js`, tests | standard | | case 8, sending part of case 6; C3, C7 | pending |
-| T4 | Pages, notices, project follow, problem report, browser test | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `project-follow.js`, `problem-report.js`, `app-needs.spec.js` | standard | | Spec 9 last line; case 6; browser test | pending |
+| T4a | tricky. Notices, project follow and problem report without stuck-agent alerts | `viewer/app/assistant-notices.js`, `project-follow.js`, `problem-report.js`, tests | standard, effort xhigh (gpt-6.1-terra) | wc-a720a0dfee42-worker-13 | Spec 9 last line; case 6 | in_progress |
+| T4 | Thread, Agents and popup pages; browser test | pages, `delivery-status.js`, `agents.js`, `app-needs.spec.js` | standard | | browser test | pending |
 | T5a | Protocol text for stuck agents (Spec 3.3) | `protocol/app/*`, `protocol/AGENTS.md`, `viewer/test/protocol-rules.test.js` | standard (gpt-6.1-terra) | wc-a720a0dfee42-worker-8 | protocol-rules test | done |
 | T5 | Guide, routers, API docs, `Source:` remap | `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard | | remap script | pending |
 
@@ -735,3 +735,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 2026-12-26: Choice: T2c is split. T2c wires `clear`, reports hung turns and covers planning helpers; T2e moves the detectors and retires the cards. T2c starts at effort xhigh because every attempt of this size at the default effort came back partial.
 - 2026-12-26: Choice: T2a, an unknown kind of running native work holds the stop. Choice: T2a, a refused stop is retried at most once a minute. Choice: T2a, reminders are logged as `reminded`. Choice: T2a, the copied draft stays private and is dropped again if the stop is refused. Choice: T2a, the whole recovery record is now hidden from browser data, not only the new field.
 - 2026-12-26: Choice: T4 is split. The notices, project follow and problem report (T4a) run beside T2c, because they share no file with it. The pages and the browser test stay after T3. The list of retired card reasons now has one home, `viewer/app/stall-reasons.js`, which I moved out of `quiet.js`.
+- 2026-12-26: Correction: the T4a row was first written into the Spec's own task table by mistake. The Spec text is restored exactly as approved, and the row now sits in Implementation Tasks.
