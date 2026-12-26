@@ -1001,3 +1001,31 @@ test('a game starting after Godot quit and a surviving batch each block retireme
     assert.equal(calls.filter(x => x === 'unityquit').length, requests);
   }
 });
+
+test('failed final sync retains Godot engine on a Godot-only copy', async () => {
+  const { bridge, session } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const ctx = await bridge.context(session); bridge.markKey(ctx.key);
+  fs.writeFileSync(path.join(session.worktree, 'Case'), 'a'); fs.writeFileSync(path.join(session.worktree, 'case'), 'b');
+  const retired = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.equal(retired.kept, true); assert.match(retired.reason, /Final Windows sync failed/);
+  assert.equal(retired.engine, 'godot'); assert.equal(readState(bridge.stateDir, ctx.key).retire.engine, 'godot');
+  assert.equal(fs.existsSync(ctx.copy.linux), true);
+});
+
+test('win stop names a refused Godot quit and user errors have no generic suffix', async () => {
+  const { bridge, session, fakeDir, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  const ctx = await bridge.context(session);
+  const error = await bridge.editor(session, ctx, {});
+  assert.equal(error.state, 'blocked'); assert.equal(error.reason, 'Add .godot/ to .gitignore first.');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  await bridge.editor(session, ctx, {});
+  const proc = godotProcess(ctx.copy.windows); writeGodot([proc]);
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [proc], quit: 'refused' }));
+  const app = bridge.apps.apps.find(a => a.kind === 'editor');
+  const stopped = await bridge.handle(session, { op: 'stop', args: [app.id] });
+  assert.equal(stopped.editors[0].result, 'blocked: Godot refused the quit request; close the editor or resolve its window and retry.');
+});
