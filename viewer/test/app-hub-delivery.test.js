@@ -825,15 +825,35 @@ test('wc session start includes effort only when supplied', () => {
   assert.equal(sessionRequest('start', [...args, '--effort', 'xhigh']).body.effort, 'xhigh');
 });
 
-test('restarting a failed lead answers its turn-failed card', async () => {
+test('restarting a failed lead answers its Restart lead card', async () => {
   await withContext(async (context) => {
-    const made = await thread(context);
+    const made = await thread(context, { cli: 'claude', message: 'Keep working' });
     const old = made.sessions[0];
-    await event(context, made.id, old.name, 'turn-failed', { error: 'failed' });
+    const hub = new Hub({ stateDir: context.state });
+    assert.equal((await event(context, made.id, old.name, 'ready')).status, 202);
+    assert.equal((await event(context, made.id, old.name, 'turn-ended')).status, 202);
+    await waitForHubEffect(async () => (await hub.thread(made.id)).sent.some(entry =>
+      entry.to === old.name && entry.source === 'user'), 'the first user message to start');
+    assert.equal((await event(context, made.id, old.name, 'turn-failed', { error: 'failed' })).status, 202);
+    await waitForHubEffect(async () => (await hub.thread(made.id)).sent.some(entry =>
+      entry.to === old.name && entry.source === 'app' && entry.text.includes('Carry on from where you stopped')),
+    'the carry-on to start');
+    assert.equal((await event(context, made.id, old.name, 'turn-failed', { error: 'failed again' })).status, 202);
+    const quiet = require('../app/quiet.js');
+    const afterFailure = await hub.thread(made.id);
+    assert.equal(afterFailure.sessions[0]._stall?.reason, 'turn_failed');
+    await quiet.checkQuiet(hub);
+    const restartCard = (await hub.thread(made.id)).cards.find(card => card.reason === 'lead_restart' && !card.answered);
+    assert.ok(restartCard);
     context.machine.sessions.get(old.name).running = false;
-    const hub = new Hub({ stateDir: context.state }); await hub.pollDead();
-    assert.equal((await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} })).status, 201);
-    assert.ok((await hub.thread(made.id)).cards.some(card => card.title === "The lead's turn failed" && card.answered));
+    await hub.pollDead();
+    const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
+    assert.equal(restarted.status, 201);
+    const replacement = (await hub.thread(made.id)).active_lead;
+    assert.notEqual(replacement, old.name);
+    assert.equal((await event(context, made.id, replacement, 'ready')).status, 202);
+    await quiet.checkQuiet(hub);
+    assert.equal((await hub.thread(made.id)).cards.find(card => card.id === restartCard.id)?.answered, true);
   });
 });
 
@@ -1512,14 +1532,17 @@ test('duplicate mid-turn acknowledgement after lost response retains sequence gu
   });
 });
 
-test('stale turn failure reports the error without ending the active turn', async () => {
+test('stale unstructured turn failure queues a carry-on without ending the active turn', async () => {
   await withContext(async (context) => {
     const { hub, made, lead, calls } = await midTurnFixture(context);
     await hub.sendNow(made.id, 'first');
     await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-failed', turn_end_seq: 6, error: 'oops' });
     const stored = await hub.thread(made.id);
-    assert.equal(stored.sessions[0].turn_ended, false); assert.deepEqual(stored.sessions[0].queue.map(x => x.text), ['Later.']);
-    assert.ok(stored.cards.some(x => x.title === "The lead's turn failed")); assert.equal(calls.length, 1);
+    assert.equal(stored.sessions[0].turn_ended, false);
+    assert.deepEqual(stored.sessions[0].queue.map(x => x.text), ['Later.', '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.']);
+    assert.equal(stored.sessions[0]._stall, undefined);
+    assert.equal(stored.cards.some(card => card.kind === 'needs'), false);
+    assert.equal(calls.length, 1);
   });
 });
 

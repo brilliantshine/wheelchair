@@ -4101,6 +4101,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (type === 'turn-failed') {
+    const failure = { delivery: 'may_have_been_received', error: payload.error };
+    const canReportLeadFailure = target.role === 'lead' && !endedRestartIdentity && !succession.gateClosed(target);
+    async function carryOnOrReport({ retry = true } = {}) {
+      if (!retry || target._carry_on_at) {
+        await quiet.report(hub, thread, target, 'turn_failed', failure);
+      } else {
+        await enqueue(hub, thread, target.name, '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.', 'app', false, { save: false, deliver: false });
+        target._carry_on_at = new Date(hub.now?.() ?? Date.now()).toISOString();
+        deliveryTargets.add(target.name);
+      }
+    }
     if (!effectiveStaleTurnEnd) {
       const endedAt = nativeUsageLimit ? new Date(hub.now?.() ?? Date.now()).toISOString() : new Date().toISOString();
       endTurn(target, endedAt);
@@ -4119,6 +4130,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           && (payload.receipt_turn_id === target.active_completion_hold?.turn_id || (receiptResult && skipFollowBoundary))) {
         target.native_limit = payload.native_context_failed ? { context: true, at: receivedAt }
           : { key: crypto.randomUUID(), at: receivedAt, ...(payload.native_auth_failed ? { authentication: true } : {}) };
+        if (payload.native_context_failed && canReportLeadFailure) await quiet.report(hub, thread, target, 'turn_failed', failure);
       }
     } else if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {
@@ -4134,16 +4146,14 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         if (direct) {
           const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false });
           deliveryTargets.add(starter.name);
-          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
-        } else if (target._carry_on_at) {
-          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
+          await quiet.report(hub, thread, target, 'turn_failed', failure);
         } else {
-          await enqueue(hub, thread, target.name, '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.', 'app', false, { save: false, deliver: false });
-          target._carry_on_at = new Date(hub.now?.() ?? Date.now()).toISOString();
-          deliveryTargets.add(target.name);
+          await carryOnOrReport();
         }
-      } else if (target.role === 'lead' && !endedRestartIdentity && !succession.gateClosed(target)) {
-        addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
+      } else if (canReportLeadFailure) {
+        // A restricted follow-update refusal cannot continue in an ordinary turn.
+        const restrictedRefusal = payload.follow_update && payload.native_refusal?.outcome === 'not_retried';
+        await carryOnOrReport({ retry: !restrictedRefusal });
       }
     }
   }
@@ -4213,10 +4223,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
   );
   if (turnEnded) {
+    const emptyLeadReply = target.role === 'lead' && target.transport === 'native' && payload.native_empty_output === true;
     if (!effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted
         && !limitEnded && !payload.native_limit && payload.native_outcome !== 'failed'
         && !launchDiffers(target, payload) && (!idleBackstopEnd || target._stall?.reason === 'progress')) {
-      quiet.clear(thread, target, 'turn', hub);
+      if (!emptyLeadReply || target._stall?.reason !== 'turn_failed') quiet.clear(thread, target, 'turn', hub);
       if (!idleBackstopEnd) delete target._carry_on_at;
     }
     if (!effectiveStaleTurnEnd && !lateIdleEnd) {
@@ -4297,8 +4308,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
     const emptyLeadTurn = Boolean(
       !effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted && !recoverableRefusal
-      && target.role === 'lead' && target.transport === 'native'
-      && payload.native_outcome === 'completed' && payload.native_empty_output === true
+      && emptyLeadReply && payload.native_outcome === 'completed'
       && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
       && !payload.follow_update && !endedRestartIdentity && !succession.gateClosed(target),
     );
@@ -4316,8 +4326,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
             && !(target.queue || []).some(entry => isRealQueuedInput(entry, settlingEntryId))
             && !(target.queue || []).some(entry => entry.source === EMPTY_TURN_RECOVERY_SOURCE && entry._empty_turn_origin?.key === originKey);
           if (canFollowUp) {
-            const streak = (target._native_empty_turn_streak || 0) + 1;
-            if (streak === 1) {
+            if (!target._native_empty_turn_streak) {
               target._native_empty_turn_streak = 1;
               target.queue ||= [];
               target.queue.push({
@@ -4337,17 +4346,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
               thread.queues[target.name] = target.queue;
               deliveryTargets.add(target.name);
             } else {
-              delete target._native_empty_turn_streak;
-              addCard(
-                thread,
-                {
-                  kind: 'needs',
-                  title: "The lead's turn ended without a reply",
-                  reason: 'lead_empty_turn',
-                  body: 'The lead ended its turn without outputting a reply, including after an automatic retry. The lead is still running: reply in the thread to have it try again.',
-                },
-                { system: true, session: target.name },
-              );
+              await quiet.report(hub, thread, target, 'turn_failed', {
+                delivery: 'may_have_been_received', error: 'it ended without a reply',
+              });
             }
           }
         }

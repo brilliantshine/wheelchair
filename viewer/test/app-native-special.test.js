@@ -437,7 +437,8 @@ test('agy restricted project follow-update refusal creates no ordinary prompt an
     };
     await hub.save({
       id: threadId, project_lead: true, project: '/tmp/p', machine: 'hub', title: 'Project lead',
-      provider: 'gemini', cli: 'agy', cards: [], queues: {}, sent: [], delivered_ids: [], asides: [],
+      provider: 'gemini', cli: 'agy', cards: [], queues: {}, delivered_ids: [], asides: [],
+      sent: [{ to: leadName, source: 'user', text: 'Check the project' }],
       active_lead: leadName,
       _project_schedule_runs: {
         [runId]: { run_id: runId, schedule_id: 'sched-1', session: leadName, state: 'running', started_at: new Date().toISOString() },
@@ -467,13 +468,24 @@ test('agy restricted project follow-update refusal creates no ordinary prompt an
     assert.equal(saved._project_schedule_runs[runId].outcome, 'interrupted');
     assert.equal(saved.sessions[0].queue.length, 0);
     assert.equal(submits.length, 0);
+    assert.equal(saved.sessions[0]._carry_on_at, undefined);
+    if (mode === 'event') {
+      assert.equal(saved.sessions[0]._stall?.reason, 'turn_failed');
+      assert.equal(saved.sessions[0]._stall.detail.error, refusalCompletion.error);
+    }
+    await require('../app/quiet.js').checkQuiet(hub);
+    const reasons = (await hub.thread(threadId)).cards.filter(card => card.kind === 'needs' && !card.answered).map(card => card.reason);
+    assert.deepEqual(reasons, mode === 'event' ? ['lead_restart'] : []);
   }
 });
 
-test('assistant and project-lead empty-output user turns retry once, then post a needs card that closes on non-empty reply', async () => {
+test('empty assistant and project-lead turns retry once and keep one Restart lead card until a reply', async () => {
   const { makeDir } = require('./helpers/server');
+  const { waitForHubEffect } = require('./helpers/app');
   const { Hub } = require('../app/hub');
   const sessions = require('../app/sessions');
+  const quiet = require('../app/quiet');
+  const routes = require('../app/routes');
 
   for (const kind of ['assistant', 'project_lead']) {
     const hub = new Hub({ stateDir: await makeDir('app-special-empty-' + kind + '-') });
@@ -491,7 +503,8 @@ test('assistant and project-lead empty-output user turns retry once, then post a
     };
     await hub.save({
       id: threadId, [kind]: true, ...(kind === 'project_lead' ? { project: '/tmp/p' } : {}), machine: 'hub', title: 'Special',
-      provider: 'claude', cli: 'claude', cards: [], queues: {}, sent: [], delivered_ids: [], asides: [],
+      provider: 'claude', cli: 'claude', cards: [], queues: {}, delivered_ids: [], asides: [],
+      sent: [{ to: leadName, source: 'user', text: 'Please reply' }],
       active_lead: leadName,
       sessions: [{
         name: leadName, role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude',
@@ -502,53 +515,81 @@ test('assistant and project-lead empty-output user turns retry once, then post a
       }],
     });
 
+    async function complete(id, turnId, extra = {}) {
+      const payload = {
+        thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: id,
+        session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
+        native_outcome: 'completed', receipt_turn_id: turnId, ...extra,
+      };
+      const request = Object.assign([Buffer.from(JSON.stringify(payload))], { method: 'POST' });
+      let status;
+      const response = { writeHead: code => { status = code; }, end() {} };
+      await routes.handle(hub, request, response, new URL('http://localhost/wheelchair/api/machine/events'), true);
+      assert.equal(status, 202);
+      const saved = await hub.thread(threadId);
+      assert.ok(saved.delivered_ids.includes(id));
+      return saved;
+    }
+    const empty = { native_empty_output: true };
+    const openNeeds = thread => thread.cards.filter(card => card.kind === 'needs' && !card.answered);
+
     // 1. First empty user turn triggers one bounded private retry
-    await hub.withThread(threadId, () => sessions.event(hub, {
-      thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: 'emp-1',
-      session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
-      native_outcome: 'completed', native_empty_output: true, receipt_turn_id: 'turn-user-1',
-    }));
+    await complete('emp-1', 'turn-user-1', empty);
+    await waitForHubEffect(async () => (await hub.thread(threadId)).sessions[0].active_completion_hold?.turn_id === 'turn-sub-1',
+      'the empty-turn follow-up to start');
     assert.equal(submits.length, 1);
     assert.match(submits[0].text, /ended without any visible reply/);
+    await quiet.checkQuiet(hub);
     const afterFirst = await hub.thread(threadId);
-    assert.equal(afterFirst.cards.some(c => c.reason === 'lead_empty_turn'), false);
+    assert.deepEqual(openNeeds(afterFirst), []);
+    assert.equal(afterFirst.sessions[0]._stall, undefined);
     const pub = sessions.publicSession(afterFirst.sessions[0]);
     assert.equal(pub._native_empty_turn_streak, undefined);
     assert.equal(pub._native_empty_turn_handled, undefined);
     assert.equal(pub._last_turn_source, undefined);
 
-    // 2. Second consecutive empty turn posts a visible needs card and stops retrying
-    await hub.withThread(threadId, () => sessions.event(hub, {
-      thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: 'emp-2',
-      session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
-      native_outcome: 'completed', native_empty_output: true, receipt_turn_id: 'turn-sub-1',
-    }));
+    // 2. The retry also finishes empty, so the saved stall produces a Restart lead card.
+    const afterSecond = await complete('emp-2', 'turn-sub-1', empty);
+    const stall = afterSecond.sessions[0]._stall;
+    assert.equal(stall?.reason, 'turn_failed');
+    assert.deepEqual(stall.detail, { delivery: 'may_have_been_received', error: 'it ended without a reply' });
+    assert.deepEqual(afterSecond.sessions[0].queue, []);
     assert.equal(submits.length, 1);
-    const afterSecond = await hub.thread(threadId);
-    const card = afterSecond.cards.find(c => c.reason === 'lead_empty_turn');
-    assert.ok(card);
-    assert.equal(card.answered, false);
+    assert.deepEqual(openNeeds(afterSecond), []);
+    await quiet.checkQuiet(hub);
+    const cards = openNeeds(await hub.thread(threadId));
+    assert.deepEqual(cards.map(card => card.reason), ['lead_restart']);
+    const [card] = cards;
 
-    // 3. Subsequent non-empty reply closes the card
-    await hub.withThread(threadId, () => sessions.event(hub, {
-      thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: 'ok-3',
-      session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
-      native_outcome: 'completed', receipt_turn_id: 'turn-user-2',
-    }));
-    assert.equal((await hub.thread(threadId)).cards.find(c => c.id === card.id).answered, true);
+    // 3. Another empty turn leaves the same stall and card open.
+    const afterThird = await complete('emp-3', 'turn-user-2', empty);
+    assert.deepEqual(afterThird.sessions.filter(session => session._stall).map(session => session._stall.id), [stall.id]);
+    assert.deepEqual(afterThird.sessions[0].queue, []);
+    await quiet.checkQuiet(hub);
+    assert.deepEqual(openNeeds(await hub.thread(threadId)).map(item => item.id), [card.id]);
+    assert.equal(submits.length, 1);
 
-    // 4. Empty follow_update turn does NOT trigger empty-turn retry
+    // 4. A non-empty reply clears the stall and answers its card.
+    const done = await complete('ok-4', 'turn-user-3', { 'last-assistant-message': 'Here is the reply.' });
+    assert.equal(done.sessions[0]._stall, undefined);
+    assert.equal(done.sessions[0]._native_empty_turn_streak, undefined);
+    await quiet.checkQuiet(hub);
+    const afterReply = await hub.thread(threadId);
+    assert.equal(afterReply.cards.find(c => c.id === card.id).answered, true);
+    assert.deepEqual(openNeeds(afterReply), []);
+
+    // 5. Follow updates keep their existing completion path.
     await hub.withThread(threadId, async () => {
       const t = await hub.thread(threadId);
       t.sessions[0]._last_turn_source = 'follow_update';
       await hub.save(t);
     });
-    await hub.withThread(threadId, () => sessions.event(hub, {
-      thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: 'fu-emp-4',
-      session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
-      native_outcome: 'completed', native_empty_output: true, receipt_turn_id: 'turn-fu-1',
+    await complete('fu-emp-5', 'turn-fu-1', {
+      ...empty,
       follow_update: { submit_id: 'fu-1', state: 'consumed', turn_ended: true },
-    }));
+    });
+    await quiet.checkQuiet(hub);
     assert.equal(submits.length, 1);
+    assert.deepEqual(openNeeds(await hub.thread(threadId)), []);
   }
 });
