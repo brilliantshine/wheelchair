@@ -57,6 +57,7 @@ None.
 | D24 | Inactivity is proven by one roster field, `activity_at`, for both kinds of agent | Two proofs would drift, and native had none while idle | review-round-1 |
 | D25 | One operation, `releaseStoppedLead`, settles everything a stopped lead leaves behind on every restart route | Four routes each moved queues their own way, and each could leave a block | review-round-2 |
 | D26 | A stop a reachable machine cannot confirm counts as a failed try after 10 minutes, and the machine learns to prove a killed runner is gone | Otherwise the wait is endless and silent | review-round-2 |
+| D27 | Keep reviewing after round 3 (card bf500247-a1da-7801-e34e-ca14f9ad0641) | Collin pressed Keep going; the check-in count starts again, the eight-round limit does not | user |
 
 ## Spec
 
@@ -522,6 +523,18 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | mechanics | minor | R3-15 Unconfirmed stop on both restart routes | check-once-built | C4 |
 
 **Outcome:** unclean
+
+### Round 4 — 2026-12-25
+
+**Input:** `dc6f628f1db1724efd26e7fd5e0aa78e25aeac97`. **State:** reserved.
+
+**Changed since Round 3** (`git diff ffdbe95e6dcf9ecf1d2058dd837ab42c0c26ea94 dc6f628f1db1724efd26e7fd5e0aa78e25aeac97 -- docs/plans/native-by-default/PLAN.md`):
+
+- Section 2: no pruning of attempts, slower late retries; Pi/OpenRouter leads keep today's send path.
+- 3.4: the card also closes when the episode ends.
+- 3.5: one 10-minute rule for any pending restart; the killed-runner proof covers every process group and runs whenever the runner is unreachable; `releaseStoppedLead` moves unfinished turns too and leaves follow updates alone.
+- 3.7: saved project-follow facts filtered. Section 6: movement delays a stop.
+- Section 9: cases 1, 6, 12, 15. Check Once Built C3 to C5.
 
 ## Implementation Tasks
 
