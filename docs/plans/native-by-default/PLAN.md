@@ -530,4 +530,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 ## Log
 
-- Round 3 triaged unclean, the third since Collin's last decision. Pending: soft check-in `needs` card (keep reviewing or talk about it), round 3.
+- Round 3 triaged unclean, the third since Collin's last decision. Pending: soft check-in `needs` card (keep reviewing or talk about it), round 3. Card `bf500247-a1da-7801-e34e-ca14f9ad0641`.
