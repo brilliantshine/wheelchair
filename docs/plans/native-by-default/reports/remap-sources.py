@@ -82,9 +82,11 @@ for file in sorted(Path('docs/guide').glob('*.md')):
             path, first, last = match.groups()
             nums = [int(first)] + ([int(last)] if last else [])
             mapping = line_map(path, revision)
-            missing = [n for n in nums if n not in mapping]
+            cited = range(nums[0], nums[-1] + 1) if last else nums
+            missing = [n for n in cited if n not in mapping]
             if missing:
                 print(f'{file}: deleted or missing {path}:{",".join(map(str, missing))}')
+            if any(n not in mapping for n in nums):
                 return match.group(0)
             return f'`{path}:{mapping[nums[0]]}' + (f'-{mapping[nums[1]]}' if last else '') + '`'
         mapped = ref.sub(convert, origin)

@@ -74,7 +74,7 @@ If a native Antigravity agent tries a blocked built-in tool (such as `run_comman
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:106-108`, `viewer/pages/thread.js:7433-7453`, `viewer/pages/thread.js:7470-7482`, `viewer/app/agents.js:281-282`, `viewer/app/quiet.js:340-349`, `viewer/app/agents.js:294-299`, `viewer/app/agents.js:302-306`, `connectors/native-acp.js:60-91`, `machine/lib/native/protocol.js:128-168`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:4055-4228`
+Source: `viewer/pages/thread.js:7433-7453`, `viewer/pages/thread.js:7454-7458`, `viewer/app/agents.js:286-309`, `viewer/app/quiet.js:45-80`, `connectors/native-acp.js:60-91`, `viewer/app/sessions.js:4209-4213`, `viewer/app/sessions.js:4256-4295`
 
 ## How do I try a thread in my own copy?
 
@@ -102,7 +102,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Claude leads answer within about a minute while waiting on something, then carry on with what they were doing. An answer written in the middle of work may appear in a shortened form. GPT leads are told to answer too, but their answer may not show until they finish what they are doing. Antigravity leads answer when they finish. To cut the lead off instead, open the thread header's **⋯** menu and choose **Stop the lead** (**Stop** in the Assistant's or project lead's own thread). It shows only while a lead that supports it is working. Messages still marked **queued** go next. If the lead had already received your message, send another to get it going again.
 
-Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. Other waiting messages can resume in order after Typing ends, once the terminal is ready and its composer is positively empty.
+Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. After Typing ends, Wheelchair can retry its own proven draft; it leaves different text alone and resumes other messages in order when it is safe.
 
 Source: `viewer/pages/thread.js:1312-1318`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:3-5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1568-1577`, `viewer/app/sessions.js:1624-1641`, `viewer/app/sessions.js:3410-3425`, `viewer/app/sessions.js:3441-3451`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3333-3346`, `machine/lib/lead-input.js:404-416`
 
@@ -110,7 +110,7 @@ Source: `viewer/pages/thread.js:1312-1318`, `viewer/app/follow-through-publicati
 
 The queue note shows **N queued**. When **Retry delivery** is available, select it to ask Wheelchair to recheck the current delivery. Eligible queued messages can also be taken back; a message whose delivery is uncertain stays marked **may already be sent** until it is settled.
 
-Source: `viewer/app/message-start.js:150-169`, `viewer/app/sessions.js:3183-3215`
+Source: `viewer/pages/thread.js:7547-7552`, `viewer/pages/thread.js:3357-3359`, `viewer/app/sessions.js:3356-3379`
 
 ### Can I take back a queued message?
 
@@ -130,7 +130,7 @@ If a helper stays stuck, Wheelchair tells the agent that started it and the lead
 
 A helper working without progress for 30 minutes is also reported. The lead and its supervisor can decide what to do when a step is still running. After an update, Wheelchair closes old stuck-agent cards once and continues handling any remaining hold.
 
-Source: `viewer/app/quiet.js:9-11`, `viewer/app/quiet.js:122-140`, `viewer/app/quiet.js:143-173`, `viewer/app/quiet.js:425-440`, `viewer/app/quiet.js:491-520`
+Source: `machine/service.js:3727-3732`, `viewer/app/quiet.js:45-80`, `viewer/app/quiet.js:122-140`, `viewer/app/quiet.js:143-173`, `viewer/app/quiet.js:425-440`, `viewer/app/quiet.js:491-520`
 
 ### What happens to messages when a helper stops?
 
@@ -138,7 +138,7 @@ Once Wheelchair confirms that a helper has stopped, it refuses new messages from
 
 In **Agents**, select the stopped helper to see the number of pending recovery items; use **Show finished agents** if it is hidden. The contents stay private. If no supervisor is available, recovery waits for the lead.
 
-Source: `viewer/app/helper-recovery.js:58-81`, `viewer/app/quiet.js:170-173`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/agents.js:201-204`
+Source: `viewer/app/helper-recovery.js:58-81`, `viewer/app/quiet.js:170-173`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/agents.js:205-207`, `viewer/pages/agents.js:314-319`, `viewer/pages/agents.js:758-763`
 
 ### What if an agent may have missed a message?
 
@@ -251,6 +251,8 @@ If the lead stops responding, Wheelchair first tries its existing recovery. If t
 Press **Restart lead** to start the replacement. The button is disabled while a restart is underway. If it fails, the card says **That restart did not work: <reason>. Try again.** The card closes when the lead moves again or the restart succeeds. You can dismiss it if the lead has ended. A thread's first start keeps the New thread screen and its message if starting fails.
 
 If an earlier delivery remains unsettled, the replacement waits for the original machine to settle it before sending later messages.
+
+Source: `viewer/app/quiet.js:27-34`, `viewer/app/quiet.js:195-209`, `viewer/app/quiet.js:268-294`, `viewer/app/quiet.js:317-329`, `viewer/app/threads.js:1184-1204`, `viewer/app/threads.js:1465-1472`
 
 Open **Archive** in the thread header or on its merged card to see what may need to stop or be preserved. **Confirm archive** moves the thread to Archive immediately. The app stops sending queued messages and keeps their text and available attachments in the archived conversation, with uncertain deliveries marked separately.
 

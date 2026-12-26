@@ -43,7 +43,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
 | `app/native-activity.js` | Short-lived runner activity from the existing machine roster for agent status and queue warnings. |
 | `app/delivery-checks.js` | Hub idle verdicts, queue and screen stall detection, safe cancellation and reports to the quiet ladder. |
-| `app/delivery-status.js`, `app/retry-delivery.js` | Private delivery evidence, queue status projection and the authenticated retry handler. |
+| `app/delivery-status.js`, `app/retry-delivery.js` | Private delivery evidence, queue status projection and the authenticated retry handler; the page shows a queue count and an available retry action. |
 | `app/quota-pending.js` | Durable pending quota evidence, exact launch holds and background attribution. |
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
 | `app/launch-admission.js` | Coalesces authorized launch attempts, bounds receipt waits, and records launch timing by hop. |
