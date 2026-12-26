@@ -45,7 +45,7 @@ async function run() {
   }
   function ps(script) { return command('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]); }
   const quote = s => `'${s.replace(/'/g, "''")}'`;
-  function processes() { const raw = ps("@(Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'godot|unity' } | Select-Object Name,ProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"); return raw ? JSON.parse(raw.replace(/^\uFEFF/, '')) : []; }
+  function processes() { const raw = ps("@(Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'godot|unity' } | Select-Object Name,ProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress"); if (!raw) return []; const parsed = JSON.parse(raw.replace(/^\uFEFF/, '')); return Array.isArray(parsed) ? parsed : [parsed]; }
   function ownProcesses() { return processes().filter(p => p.ExecutablePath && p.ExecutablePath.toLowerCase().startsWith(winDirWindows.toLowerCase() + '\\')); }
   async function poll(fn, timeout, description) { const until = Date.now() + timeout; while (Date.now() < until) { if (interrupted) throw new Error('interrupted'); const v = await fn(); if (v) return v; await delay(1000); } throw new Error(`timed out waiting for ${description}`); }
   async function api(route, body, method = 'POST') { const r = await fetch(`${env.WHEELCHAIR_MACHINE_ORIGIN}${route}`, { method, headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': secret }, body: body === undefined ? undefined : JSON.stringify(body) }); const data = await r.json(); if (!r.ok) throw new Error(`${route}: ${r.status} ${JSON.stringify(data)}`); return data; }
