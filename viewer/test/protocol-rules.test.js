@@ -640,11 +640,11 @@ test('thread branch rules use the current branch and name stub branches', () => 
   assert.ok(read('project-lead').includes('<printed-branch>:docs/plans/<slug>/PLAN.md'));
 });
 
-test('lead.md says what a publish refused after a switch allows', () => {
+test('lead.md says what a publish refused after a switch or a round allows', () => {
   const section = read('lead').match(/^## Switching the base branch\n([\s\S]*?)(?=^## )/m)[1];
-  for (const part of ['`--finish` or `wc.js git push`) or a handoff is refused', 'Committing such a file by name publishes it',
-    'never name a private file to get past the refusal', 'run `--abort` and switch again while the switch is pending',
-    'after a finished switch, stop and ask the user']) assert.ok(section.includes(part), part);
+  for (const part of ['`--finish` or `wc.js git push`), `wc.js git pr` or a handoff is refused', 'by a switch or by a new round', 'Committing such a file by name publishes it',
+    'never name a private file to get past the refusal', 'run `--abort` and switch again while a switch is pending',
+    'after a finished switch or a round, stop and ask the user']) assert.ok(section.includes(part), part);
 });
 
 test('thread base rules name command syntax and define the base once', () => {
