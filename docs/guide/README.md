@@ -32,6 +32,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [How do I open a plan document from chat?](threads.md#how-do-i-open-a-plan-document-from-chat)
+- [How do diagrams show in documents?](threads.md#how-do-diagrams-show-in-documents)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Covers delivery holds after restart and how to confirm Archive, read cleanup status, and find preserved work.
 - [Can I keep going in the same thread after a merge?](threads.md#can-i-keep-going-in-the-same-thread-after-a-merge) Covers rounds, saved work and earlier documents.
 - [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request) Covers the one follow-up chance and when chat requests need card approval.
@@ -84,7 +85,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ) Covers when a forecast can warn and when it can hold agents back.
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
-- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes direct Typing, ownership and timeout, queued chat, and the Codex model picker.
+- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes direct Typing, also while an agent is starting, ownership and timeout, queued chat, repository trust screens, and the Codex model picker.
 - [How do I read an agent's report?](agents-and-models.md#how-do-i-read-an-agents-report) Covers formatting and which links open.
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree) Includes opening a stack and finding finished agents.

@@ -130,7 +130,7 @@ If a helper stays stuck, Wheelchair tells the agent that started it and the lead
 
 A helper working without progress for 30 minutes is also reported. The lead and its supervisor can decide what to do when a step is still running. After an update, Wheelchair closes old stuck-agent cards once and continues handling any remaining hold.
 
-Source: `machine/service.js:3727-3732`, `viewer/app/quiet.js:46-90`, `viewer/app/quiet.js:131-150`, `viewer/app/quiet.js:152-198`, `viewer/app/quiet.js:464-480`, `viewer/app/quiet.js:546-575`
+Source: `machine/service.js:3736-3741`, `viewer/app/quiet.js:46-90`, `viewer/app/quiet.js:131-150`, `viewer/app/quiet.js:152-198`, `viewer/app/quiet.js:464-480`, `viewer/app/quiet.js:546-575`
 
 ### What happens to messages when a helper stops?
 
@@ -243,6 +243,12 @@ Select a link to `IDEA.md`, `MAP.md` or `PLAN.md` in chat to open the full docum
 To find the same documents on the thread, look under **Project documents** in **Files**. On a phone, tap **Files** in the thread header.
 
 Source: `viewer/pages/thread.js:2228`, `viewer/pages/thread.js:2264-2310`, `viewer/pages/thread.js:1131`, `viewer/pages/thread.js:1788-1789`, `viewer/pages/thread.js:2367`, `viewer/pages/thread.html:145-157`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
+
+### How do diagrams show in documents?
+
+Diagrams written in Mermaid, a text format for flowcharts, are drawn as pictures in plan documents and in Markdown files opened from **Files**. They follow your theme, and a wide one scrolls sideways. If a diagram cannot be drawn, its source text stays in place. Chat messages show the source text.
+
+Source: `viewer/pages/markdown.js:378-480`
 
 ### What if the lead stops or I am finished with a thread?
 

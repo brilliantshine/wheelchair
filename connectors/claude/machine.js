@@ -63,7 +63,24 @@ function parseUsage(raw, now = Date.now()) {
 }
 const DISALLOWED_TOOLS = ['Artifact', 'Workflow', 'ScheduleWakeup', 'SendFeedback', 'ShareOnboardingGuide', 'ReportFindings', 'ListAgents', 'ArtifactComments', 'ArtifactData', 'CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger', 'PushNotification', 'PublishPlugin', 'DesignSync', 'EnterWorktree', 'ExitWorktree', 'EnterPlanMode', 'ExitPlanMode', 'AskUserQuestion', 'EndConversation'];
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
-const CLAUDE_MODALS = ['Try the new fullscreen renderer?', 'Choose the text style that looks best with your terminal', 'Yes, I trust this folder', 'Yes, I accept'];
+const CLAUDE_MODALS = ['Try the new fullscreen renderer?', 'Choose the text style that looks best with your terminal', 'Yes, I accept'];
+// Claude says "folder" in a plain checkout and "repository" in a linked worktree.
+const TRUST_ROW = /^\s*❯?\s*(?:\d+\.\s*)?Yes, I trust this (?:folder|repository)\b/m;
+// The two choices of a trust screen for this checkout alone. Wider grants, such as
+// "and my home folder", and any other layout stay with the user.
+function trustChoices(pane) {
+  const lines = pane.split(/\r?\n/);
+  const rows = lines.flatMap((line, index) => {
+    const [, pointer, label] = /^\s*(❯)?\s*(?:\d+\.\s*)?(No, exit|Yes, I trust this (?:folder|repository))\s*$/.exec(line) || [];
+    return label ? [{ index, selected: !!pointer, yes: label !== 'No, exit' }] : [];
+  });
+  if (rows.length !== 2 || rows[1].index !== rows[0].index + 1 || rows[0].yes === rows[1].yes
+      || rows[0].selected === rows[1].selected) return null;
+  // Another choice, or a second line of one of these, would sit right against them.
+  const around = [lines[rows[0].index - 1] || '', ...lines.slice(rows[1].index + 1)];
+  if (around.some(line => line.trim() && !/^\s*enter to confirm\b/i.test(line))) return null;
+  return { selected: rows.find(row => row.yes).selected, move: rows[0].yes ? 'Up' : 'Down' };
+}
 function claudeTextOf(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -251,7 +268,7 @@ function extractClaudeComposer(pane) {
   return { text: lines[promptIdx].replace(/^\s*❯\s?/, '').trim(), footer: lines.slice(promptIdx + 1).join('\n') };
 }
 function hasClaudeModal(pane) {
-  return typeof pane === 'string' && (CLAUDE_MODALS.some(s => pane.includes(s)) || (pane.includes('Security notes:') && pane.includes('Press Enter to continue')));
+  return typeof pane === 'string' && (CLAUDE_MODALS.some(s => pane.includes(s)) || TRUST_ROW.test(pane) || (pane.includes('Security notes:') && pane.includes('Press Enter to continue')));
 }
 async function findBoundTranscript(session, findTranscriptFn) {
   if (session?.source_transcript && fs.existsSync(session.source_transcript)) return session.source_transcript;
@@ -386,14 +403,16 @@ module.exports = {
     return { loaded: [...c.loadedTools(loadedNames, context.mcp, context.mount, replacements), ...extras.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))], ...(configEntries.length ? { mcpConfig: { path: mcpPath, data: { mcpServers: Object.fromEntries(configEntries) } } } : {}), settingsPath, settings, argv: ['claude', ...(Number.isInteger(session.compaction_limit) ? ['--autocompact', String(session.compaction_limit)] : []), context.resume ? '--resume' : '--session-id', session.cli_session_id, '--settings', settingsPath, ...((session.project_lead === true || session.project_lead_helper === true) ? ['--setting-sources', 'user', '--strict-mcp-config'] : []), ...(configEntries.length ? ['--mcp-config', mcpPath] : []), '--permission-mode', session.permission_mode === 'bypass' ? 'bypassPermissions' : (session.project_lead_helper === true ? 'dontAsk' : 'auto'), ...(session.project_lead_helper === true ? ['--tools', 'Read,Grep,Glob,WebFetch,WebSearch'] : []), ...(input.model ? ['--model', input.model] : []), ...(session.effort ? ['--effort', session.effort] : []), '--append-system-prompt-file', context.promptPath, '--disallowedTools', DISALLOWED_TOOLS.join(',')] };
   },
   firstMessage(input) { return input.brief || input.first_message || ''; },
-  readyText(session, pane) { const modeReady = session.permission_mode === 'bypass' ? pane.includes('bypass permissions on') : (session.project_lead_helper === true ? /dont ?ask/i.test(pane) : pane.includes('auto mode on')); return !pane.includes('Choose the text style that looks best with your terminal') && !pane.includes('Press Enter to continue') && !pane.includes('Yes, I trust this folder') && !pane.includes('No, exit') && !pane.includes('Yes, I accept') && modeReady && /(^|\n).*❯\s/m.test(pane); },
+  readyText(session, pane) { const modeReady = session.permission_mode === 'bypass' ? pane.includes('bypass permissions on') : (session.project_lead_helper === true ? /dont ?ask/i.test(pane) : pane.includes('auto mode on')); return !pane.includes('Choose the text style that looks best with your terminal') && !pane.includes('Press Enter to continue') && !TRUST_ROW.test(pane) && !pane.includes('No, exit') && !pane.includes('Yes, I accept') && modeReady && /(^|\n).*❯\s/m.test(pane); },
   // First-run screens on an account whose config lost its onboarding flag: the theme picker
-  // and the security notes take Enter (the default); trust and bypass default to "No, exit".
+  // and the security notes take Enter (the default). Trust moves to Yes first and is confirmed
+  // on a later poll, once the screen shows Yes selected. Bypass defaults to "No, exit".
   answerPrompts(session, pane) {
     if (pane.includes('Try the new fullscreen renderer?')) return { step: 'renderer', keys: ['Down', 'Enter'] };
     if (pane.includes('Choose the text style that looks best with your terminal')) return { step: 'theme', keys: ['Enter'] };
     if (pane.includes('Security notes:') && pane.includes('Press Enter to continue')) return { step: 'notes', keys: ['Enter'] };
-    if (pane.includes('Yes, I trust this folder')) return { step: 'trust', keys: ['Down', 'Enter'] };
+    const trust = trustChoices(pane);
+    if (trust) return trust.selected ? { step: 'trust', keys: ['Enter'] } : { step: 'trust-select', keys: [trust.move] };
     if (session.permission_mode === 'bypass' && pane.includes('Yes, I accept')) return { step: 'bypass', keys: ['Down', 'Enter'] };
     return null;
   },

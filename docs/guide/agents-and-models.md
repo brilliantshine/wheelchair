@@ -72,14 +72,16 @@ Source: `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents. [Native agents](threads.md#can-i-take-control-of-a-native-agent) have no terminal, so the terminal controls below do not appear for them. For other agents you can open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. **Open in terminal** in a thread header's **⋯** menu and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
-Turn on **Typing** to send keys directly to a managed agent's live terminal, including Enter at a prompt or model picker, or while a warning or queued delivery is present. The on-screen keys work too. Labeled actions such as **Back** remain scoped to the displayed prompt; if it has changed, the action is refused. View only remains the default.
+Turn on **Typing** to send keys directly to a managed agent's live terminal, including Enter at a prompt or model picker, or while a warning or queued delivery is present. It also works while a new agent is still starting: Wheelchair's own startup keys and first message wait until you leave Typing. If you leave text in the input box, the first message waits until you clear or send it. The on-screen keys work too. Labeled actions such as **Back** remain scoped to the displayed prompt; if it has changed, the action is refused. View only remains the default.
 
 Only one view controls a terminal at a time. Turning on **Typing** in another view takes control and returns the first view to View only. Typing times out after two minutes without a key or labeled action; turn it on again to send keys. A failed send may have reached the terminal: unsent keys are discarded, including a waiting Enter, and are not replayed.
 
 Typing pauses queued chat. If Wheelchair has already pasted an unedited message into an enrolled lead terminal, pressing **Enter** under **Typing** submits it as that message's continuation and settles it from the transcript; editing keys on Wheelchair's owned draft stay refused to protect it. After leaving Typing or timing out, Wheelchair can retry its own proven draft and resumes other messages in order when it is safe. A different draft or an unknown input state keeps messages waiting. If taking control affects a chat delivery, its original text stays in chat for review as **may already be sent**, with no **Send now**, **Retry delivery** or **Take back** for that entry.
 
+Wheelchair trusts the repository you work on by itself, so agents in terminals get past their trust screen without you. If Claude Code asks to trust more than that, such as your home folder, the choice is yours: open the terminal, turn on **Typing** and answer it.
+
 Wheelchair closes a recognised Codex rate-limit model picker for you when nobody is typing.
-Source: `machine/service.js:3725-3738`, `connectors/codex/machine.js:687-690`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1845`, `viewer/pages/thread.js:1848`, `viewer/pages/thread.js:5675`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:81-88`, `machine/lib/terminal-typing.js:170-193`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3333-3346`
+Source: `machine/service.js:3734-3747`, `connectors/codex/machine.js:687-690`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1845`, `viewer/pages/thread.js:1848`, `viewer/pages/thread.js:5675`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3333-3346`
 
 ### How do I read an agent's report?
 
@@ -99,7 +101,7 @@ Open **Agents** and select a lead to see its tree. Wheelchair shows native subag
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to include finished Internal agents. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:387`, `connectors/codex/machine.js:230`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:151`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:312`, `viewer/pages/agents.js:326`, `viewer/pages/agents.js:487`
+Source: `connectors/claude/machine.js:404`, `connectors/codex/machine.js:230`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:151`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:312`, `viewer/pages/agents.js:326`, `viewer/pages/agents.js:487`
 
 ### Where can I see archived packages?
 
