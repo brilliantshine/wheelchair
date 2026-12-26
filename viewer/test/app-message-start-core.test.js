@@ -253,3 +253,32 @@ test('retained draft attempts follow all three retry intervals with an injected 
   }
   assert.deepEqual(counts, [12, 20, 4]);
 });
+
+test('late paste evidence removes re-paste permission from an undispatched retry', async () => {
+  const f = fixture(); const chain = await f.reserve();
+  await f.api.settle(f.thread, f.target, { ...f.envelope('unstarted'), pasted: true });
+  const first = await f.api.bind(f.thread, f.target, 1);
+  await f.api.settle(f.thread, f.target, { ...f.envelope('unstarted', first.payload.attempt_id), pasted: false });
+  const next = await f.api.bind(f.thread, f.target, 1);
+  assert.equal(next.payload.allow.paste, true);
+  await f.api.settle(f.thread, f.target, { ...f.verdict('blocked', first.payload.attempt_id, 'late-paste'), reason: 'paste_pending', pasted: true }, { event: true });
+  assert.equal(chain.automatic_used, true);
+  assert.equal(next.payload.allow.paste, false);
+});
+
+test('an old held-takeover refusal remains held when pasted evidence is absent', async () => {
+  const f = fixture(); const chain = await f.reserve();
+  await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'held_takeover', no_keys: true });
+  assert.equal(chain.settled, false); assert.equal(f.target.retain_queue, true);
+});
+
+test('a reserved retry still reports its hold after one minute', async () => {
+  const f = fixture(); const chain = await f.reserve();
+  await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'typed', pasted: true });
+  const retry = await f.api.bind(f.thread, f.target, 1);
+  f.target.independent_hold = true;
+  assert.equal(await f.api.prepareSubmit(f.thread, f.target), null);
+  f.advance(60_000); await f.api.reportDue(f.thread, f.target);
+  assert.equal(chain.current, retry.payload.attempt_id);
+  assert.deepEqual(f.counts.alerts, [{ reason: 'queue', detail: { delivery: 'may_have_been_received' } }]);
+});

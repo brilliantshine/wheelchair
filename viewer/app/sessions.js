@@ -2587,6 +2587,7 @@ async function tickMessageStart(hub, thread, target) {
     if (chain.ack_pending) { await policy.acknowledge(thread, target); return; }
   }
   if (!target.live) return;
+  if (chain.attempts[chain.current].state === 'reserved') await policy.reportDue(thread, target);
   await policy.bind(thread, target, target.pane_generation);
   let inflight = activeWatchCalls.get(hub);
   if (!inflight) { inflight = new Set(); activeWatchCalls.set(hub, inflight); }

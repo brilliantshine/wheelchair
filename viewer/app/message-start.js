@@ -77,13 +77,14 @@ function create(deps) {
   async function reportPending(thread, target, chain, state, reason) {
     if (chain.settled || target.live === false || state === 'stopped') return;
     chain.no_start_at ??= now();
+    chain.last_no_start = { state, reason };
     if (reason === 'provider_queued') {
       chain.provider_queued_at ??= now();
       if (now() - chain.provider_queued_at < PROVIDER_QUEUED_ALERT_MS) return;
     } else if (!['pane_changed', 'session_changed'].includes(reason) && state !== 'retired'
         && now() - chain.no_start_at < WINDOW_MS) return;
     const draft = ['foreign_text', 'draft_not_empty', 'draft_mismatch'].includes(reason);
-    const held = ['paste_pending', 'paste_unconfirmed', 'typed', 'client_keys', 'held_takeover', 'takeover_ended'].includes(reason);
+    const held = reason === 'paste_pending';
     const delivery = (!chain.pasted && !chain.first_delivered) || held ? 'not_sent' : 'may_have_been_received';
     await report(thread, target, chain, draft ? 'draft' : 'queue', { delivery });
   }
@@ -97,14 +98,16 @@ function create(deps) {
   async function apply(thread, target, chain, value) {
     const a = chain.attempts[value.attempt_id];
     if (value.pasted === true) chain.pasted = true;
+    if ((value.action === 'paste' || value.pasted === true) && a.payload.kind === 'automatic') {
+      chain.automatic_used = true;
+      const next = current(chain);
+      if (next !== a && ['reserved', 'absent'].includes(next.state) && next.payload.allow) next.payload.allow.paste = false;
+    }
     if (TERMINAL.has(value.state)) { a.state = value.state; await finish(thread, target, chain, a, value); return; }
     if (chain.settled || value.attempt_id !== chain.current) return;
     a.state = value.state;
     if (value.reason !== undefined) a.reason = value.reason;
     else delete a.reason;
-    if ((value.action === 'paste' || value.pasted === true) && a.payload.kind === 'automatic') chain.automatic_used = true;
-    const isNotReady = value.state === 'blocked' && value.reason === 'not_ready';
-    const isHeldTakeover = value.state === 'blocked' && value.reason === 'held_takeover';
     if (value.state === 'blocked' && ['paste_pending', 'paste_unconfirmed', 'not_ready',
       'typed', 'client_keys', 'takeover_ended', 'held_takeover'].includes(value.reason)) {
       chain.enter_retry_started_at ??= now();
@@ -118,7 +121,10 @@ function create(deps) {
       releaseBusy(thread, target, chain, a);
       await reportPending(thread, target, chain, value.state, value.reason);
     } else if (value.state === 'blocked') {
-      const preKey = value.no_keys === true || value.reason === 'not_ready';
+      const oldSpecific = ['paste_pending', 'paste_unconfirmed', 'held_takeover', 'takeover_ended', 'typed', 'client_keys',
+        'pane_changed', 'session_changed', 'foreign_text', 'budget_exhausted', 'interrupted_before_enter'];
+      const preKey = value.reason === 'not_ready' || (value.no_keys === true
+        && (value.pasted !== undefined || !oldSpecific.includes(value.reason)));
       if (!chain.pasted && !chain.first_delivered && preKey &&
           (a.payload.kind === 'initial' || value.pasted === false)) {
         blockedInitial(thread, target, chain, a, value);
@@ -160,6 +166,12 @@ function create(deps) {
     chain.lookup_failed_at ??= now();
     await reportPending(thread, target, chain, 'unavailable');
     await persist(thread); return true;
+  }
+  async function reportDue(thread, target) {
+    const chain = get(target);
+    if (!chain || chain.settled || !chain.last_no_start) return;
+    await reportPending(thread, target, chain, chain.last_no_start.state, chain.last_no_start.reason);
+    await persist(thread);
   }
   async function bind(thread, target, paneGeneration) {
     const chain = get(target); if (!chain || chain.settled || target.live === false) return null;
@@ -236,6 +248,6 @@ function create(deps) {
     else delete target._message_start_acks;
     await persist(thread);
   }
-  return { get, ownsGate, releaseGate, reserve, settle, failure, bind, prepareSubmit, replay, lookup, acknowledge, retryAcks };
+  return { get, ownsGate, releaseGate, reserve, settle, failure, reportDue, bind, prepareSubmit, replay, lookup, acknowledge, retryAcks };
 }
 module.exports = { create, enterRetryDue, WINDOW_MS, ENTER_ONLY_INTERVAL_MS, PROVIDER_QUEUED_ALERT_MS };
