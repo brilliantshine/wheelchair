@@ -1,0 +1,97 @@
+---
+slug: prompt-helper-reports
+date: 2026-12-26
+implemented-by: heavy (gpt-6.2-sol), four workers; sub-lead claude
+verified-by: []
+---
+
+# Completion Report — A finished helper's report arrives promptly
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence. Line numbers are
+those of ab178967b, the last commit that changed anything outside this plan's folder. Test names below are in
+`machine/test/native-runner.test.js` (M), `viewer/test/app-durable-lead-delivery.test.js` (H) and
+`viewer/test/app-planning-remote-single.test.js` (P).
+
+## Spec coverage
+
+The plan has no Prior Work: every row was built in this run.
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| 1. Three routes, one owner of "may this enter the open turn" | this run | `viewer/app/turn-input.js:16-60`; called from `viewer/app/sessions.js:2429-2437` | H:4051, H:4214, H:4651; P:507, P:557 |
+| 1. User-message rule kept | this run | `viewer/app/turn-input.js:34-41` | H:3934 (existing test, still passing) |
+| 2. What counts as a report | this run | `viewer/app/turn-input.js:8-13` | H:4103 |
+| 2. `about` set by the creator of each notice | this run | `viewer/app/quiet.js:86,97`; `viewer/app/sessions.js:4172,5244`; hidden from the public queue at `sessions.js:364` | H:4103 |
+| 2. Queue order, one at a time, an `id` given on reservation | this run | `viewer/app/turn-input.js:27-29,46`; `viewer/app/lead-input.js:132-141` | H:4077 |
+| 3. Never joins a lead; first turn counts; `isSendNowBlocked` dropped for others | this run | `viewer/app/turn-input.js:33-48` | H:4051, H:4301, H:4335 |
+| 3. Same-turn acceptance judged by the saved turn and leaves the turn's state alone | this run | `viewer/app/lead-input.js:120-122,643,1035,1113`; `viewer/app/sessions.js:2247-2282` | H:4051, H:4356 (two cases) |
+| 3. A different turn is ordinary delivery | this run | same | H:4404 |
+| 4. Nudge route, launch and turn checks | this run | `machine/service.js:8669`; `machine/lib/native/lead.js:221-232`; `machine/lib/native/owners.js:215-223`; `machine/lib/native/protocol.js:59-63` | M:4602 |
+| 4. Hub sends it; quiet notices skipped; stable key | this run | `viewer/app/turn-input.js:46-60,66-83` | H:4214, H:4285; P:557 |
+| 4. Repeated key does not wake again; line read on return, successful results only, cleared at settlement | this run | `machine/lib/native/reply-due.js:5,50-60`; `machine/lib/native/runner.js:297`; `machine/lib/native/tools.js:812` | M:4424, M:4447, M:4463 |
+| 5. An accepted report changes no user reminder; flag journalled and hashed | this run | `machine/lib/native/reply-due.js:44-45`; `machine/lib/native/runner.js:207`; `machine/lib/native/protocol.js:68-70,94-95` | M:4179, M:4226 |
+| 6. Shell wake and latch | this run | `machine/lib/native/shell.js:45,56-70,125-130`; `machine/lib/native/runner.js:199,297` | M:4372, M:4403 |
+| 7. Admission of report steers | this run | `machine/lib/native/lead.js:181-185` | M:4211 |
+| 7. Capabilities added by the runner | this run | `machine/lib/native/runner.js:319-320` | M:4624; H:4651 (two cases) |
+| 7. 409 from an older machine has no effect | this run | `viewer/app/lead-input.js:899` | H:4730 |
+| 8. Turn ended, busy, input pending, permission open | this run | `machine/lib/native/protocol.js:77-92`; `machine/lib/native/lead.js:207-210` | M:4192; H:4685 |
+| 8. Codex `-32600` refused, others uncertain | this run | `connectors/codex/native.js:192-193` | M:4476; C2 below |
+| 8. Pi failed and late steers | this run | `connectors/pi/native.js:42-52` | M:4558, M:4577, M:4587 |
+| 8. Lost reply; uncertain row stays reserved | this run | `viewer/app/lead-input.js:899-930` | H:4424, H:4437; P:594 |
+| 8. `recorded: false` and same-id repeat, or a fresh ordinary send | this run | `machine/lib/native/protocol.js:55-56`; `machine/lib/native/lead.js:124-127`; `viewer/app/lead-input.js:124-130` | M:4524; H:4510 (two cases), H:4541; P:612 (two cases) |
+| 8. Quiet notice withdrawn mid-send | this run | `viewer/app/quiet.js:438-450`; `viewer/app/lead-input.js:889` | H:4618 (two cases) |
+| 8. Mid-turn refusal of a recovery notice | this run | `viewer/app/helper-recovery.js:185-188` | H:4582 |
+| 9. Wording in the role files | this run | `protocol/app/cards.md:207,216,259-266`; `protocol/app/sub-lead.md:29-30`; `protocol/app/lead.md:210` | Compared with the Spec's text word for word |
+| 9. Wording in tools | this run | `machine/lib/native/tools.js:74-75,750-752`; `machine/lib/native/lead.js:3-5` | Read |
+| Docs | this run | `viewer/app/API.md:329-345`; `machine/API.md:44,500-513,528`; `viewer/AGENTS.md:56`; `docs/guide/threads.md:133-135`; `docs/guide/README.md` | Read; 224 moved guide citations compared with the merge base |
+| Required proof | this run | `test-support/native-planning.js:85`; P:507-660 | P, 28 of 28; T4's report shows test 1 failing at the steer poll on ac65195b1, and the others failing with their product line broken |
+
+## Deviations from plan
+
+- None from the Spec. Choices it left open are in the PLAN.md Log, one line each.
+- `docs/guide/`: some citations were already out of date before this change. The worker re-pointed
+  those too, which is why the guide diff is wider than the moved lines alone.
+
+## Routers
+
+`viewer/AGENTS.md` gained the row for `app/turn-input.js`. No other ownership moved.
+
+## Validation evidence
+
+On ab178967b, run by the sub-lead:
+
+```
+node --test machine/test/native-runner.test.js                            tests 124  pass 124  fail 0
+node --test machine/test/native-providers.test.js                         tests 35   pass 35   fail 0
+npm --prefix viewer test -- test/app-durable-lead-delivery.test.js        tests 103  pass 103  fail 0
+npm --prefix viewer test -- test/app-planning-remote-single.test.js       tests 28   pass 28   fail 0
+```
+
+### Check Once Built
+
+Real provider sessions against a throwaway hub, machine state and repository. The scripts are kept
+outside the repository.
+
+| # | Result |
+|---|--------|
+| C1, Codex 0.180.0 | Passed on 2c4b5f442's product code. One turn throughout. The report was accepted at 47.9 s while the sub-lead waited on a shell job, used by a tool call at 53.9 s, and the job ran to its normal end at about 117 s |
+| C1, Claude | C1-CLAUDE-PENDING |
+| C2, Codex 0.180.0 | Passed. 30 steers aimed at the end of short turns: 21 joined, 6 stopped by the runner as `stale turn`, 3 refused by Codex (`-32600`). Refused ones went out as ordinary input with a new id. Each report was answered exactly once and every later input was accepted |
+| C3, Antigravity 1.6.4 | Passed. Nudge at 61.2 s, waiting line once in the transcript, turn ended at 64.3 s, report once in the next turn |
+
+### Full run and later checks
+
+Not run yet: it follows the independent check.
+
+## Known gaps / residual risks
+
+- `viewer/test/app-quiet.test.js:1190` ("replayed result delivery leaves a later stall untouched") is
+  unreliable under load with or without this change: 22 of 80 runs failed on the old hub code, 21 of
+  80 with it.
+- Four branch-renaming and round-route cases in `machine/test/service.test.js` failed in one wide
+  parallel run and passed 177 of 177 alone. The full run decides this.
+- A session started before the update keeps the old delivery until it is restarted (Spec 7).
+
+## Remediation rounds
+
+None.
