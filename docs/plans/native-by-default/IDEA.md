@@ -30,7 +30,7 @@ the agent in seconds. Agents without terminals stall too, for example after a us
 - An agent that stops without reporting, or sits idle with messages waiting, is handled
   the same way.
 - After a usage limit, work continues on another account or when the limit resets. Moving a
-  lead to another account takes a Restart lead press.
+  stuck lead that has no terminal to another account takes a Restart lead press.
 - A message left typed but unsent in an agent's terminal gets sent without Collin.
 - No card tells Collin that an agent is stuck, missed a message or has messages waiting.
 - If the lead itself gets stuck, one card offers Restart lead, and pressing it works.
