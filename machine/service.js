@@ -6034,7 +6034,7 @@ class MachineService {
         if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
         return { gone: true };
       } });
-      if (retirement.kept && !kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, 'unity_open');
+      if (retirement.kept && !kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, retirement.engine === 'godot' ? 'godot_open' : 'unity_open');
 
     }
     return { committed, removed, kept };
