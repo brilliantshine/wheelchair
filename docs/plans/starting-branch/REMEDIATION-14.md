@@ -49,7 +49,8 @@ Not run again by the sub-lead, except the first.
 
 - E is a rare path and N is not caused by this build: both in Accepted Risks (the lead). N is also for the Done card, as something a thread can be
   started about.
-- A, B, D, S and K are with Collin. No code changes before the answer.
+- Collin chose to fix A, B and D and to accept S and K (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644). One task, R20, with the wider form of D below.
+- Attempt 15 is limited to the changed code and these three. A route outside it goes to Accepted Risks.
 
 While preparing the brief the sub-lead found that D is wider: when `out/` holds only its tracked file at the move, git names nothing there, so
 no file in it is protected.
