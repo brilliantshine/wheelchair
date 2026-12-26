@@ -42,4 +42,8 @@ file, and by name only those a `!` rule of the new base takes in again. All four
 
 ## Decided
 
-Nothing yet. No code changes on the branch before the lead's answer.
+The lead: fix merged-base-file and too-many-files in one task, R21, starting from the tried change; it repairs what R20 broke, so it needs no new
+choice by Collin. own-excludes and newline-name are accepted.
+
+The lead asked that private text written over a merged file is copied and named, not kept in `after`. The sub-lead applies that to every path the old
+base ignores and the new one tracks, also one tracked from the start: one rule, the mirror of B, instead of a case for merged files only.
