@@ -140,8 +140,9 @@ function mayEnter({ settledBefore, landed, continuity: continuityResult, visible
   if (!settledBefore) return { ok: false, reason: 'not_settled' };
   if (!landed) return { ok: false, reason: 'paste_unconfirmed' };
   if (!continuityResult?.ok) {
-    if (continuityResult?.reason !== 'client_keys') return { ok: false, reason: continuityResult?.reason || 'continuity_lost' };
-    if (typingLease) return { ok: false, reason: 'client_keys' };
+    const reason = continuityResult?.reason || 'continuity_lost';
+    if (reason !== 'client_keys' && reason !== 'typed') return { ok: false, reason };
+    if (typingLease) return { ok: false, reason };
     const compact = value => String(value ?? '').replace(/\s+/g, '');
     const shown = paste_text ?? visible;
     const landedText = record?.landed_observation?.paste_text ?? record?.landed_observation?.text;
@@ -149,9 +150,8 @@ function mayEnter({ settledBefore, landed, continuity: continuityResult, visible
     const matches = recordedChip && paste_text !== undefined
       ? shown === landedText
       : (recordedChip && shown === landedText) || (compact(shown) !== '' && compact(shown) === compact(payload));
-    if (!matches) {
-      return { ok: false, reason: 'foreign_text' };
-    }
+    if (!matches) return { ok: false, reason: reason === 'typed' && compact(shown) === '' ? reason : 'foreign_text' };
+    if (reason === 'typed') return { ok: false, reason };
   }
   return { ok: true };
 }

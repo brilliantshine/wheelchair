@@ -426,6 +426,7 @@ test('machine and hub send once with an unknown footer or an authored ellipsis',
     f.entry.text = scenario === 'ellipsis' ? 'Use this … then continue' : 'hello';
     const chain = await f.api.reserve(f.thread, f.target, f.entry, { sessionInstance: 'instance', paneGeneration: 1 });
     let data, clock = 0, draft = '', working = false, pastes = 0, enters = 0;
+    const received = [];
     const footer = '  GPT-6.1 Terra medium · /example\n' + (scenario === 'footer' ? '  Workspace indexing paused\n' : '');
     const machine = createMessageStart({
       now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
@@ -439,7 +440,7 @@ test('machine and hub send once with an unknown footer or an authored ellipsis',
           session_instance: 'instance', pane_generation: 1, eligible: true };
       },
       paste: async (_, __, text) => { pastes++; draft = text; working = true; },
-      enter: async () => { enters++; draft = ''; }, canRecoverDraft: () => true,
+      enter: async () => { enters++; received.push(draft); draft = ''; }, canRecoverDraft: () => true,
     });
     const first = await machine.submit(await f.api.prepareSubmit(f.thread, f.target));
     assert.equal(first.reason, 'paste_pending');
@@ -448,6 +449,7 @@ test('machine and hub send once with an unknown footer or an authored ellipsis',
     const result = await machine.submit(await f.api.prepareSubmit(f.thread, f.target));
     await f.api.settle(f.thread, f.target, result);
     assert.equal(result.state, 'started'); assert.equal(pastes, 1); assert.equal(enters, 1); assert.equal(f.counts.sent, 1);
+    assert.deepEqual(received, [f.entry.text]);
     assert.deepEqual(f.counts.alerts, []);
   }
 });
