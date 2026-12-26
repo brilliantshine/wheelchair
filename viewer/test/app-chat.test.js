@@ -3162,9 +3162,10 @@ test('chat publishes a live Restart lead card before, during and after a real pr
   await assert.rejects(f.request(f.hub, `/cards/${f.card.id}/dismiss`, { body: {} }),
     { status: 422, message: 'This closes itself when the lead moves again' });
 
-  const held = Promise.withResolvers();
+  let releaseStatus;
+  const held = new Promise(resolve => { releaseStatus = resolve; });
   let statusReads = 0;
-  f.machine.statusOverride = async () => { statusReads++; await held.promise; return null; };
+  f.machine.statusOverride = async () => { statusReads++; await held; return null; };
   try {
     assert.deepEqual((await f.press()).body, { ok: true, state: 'running' });
     await waitForHubEffect(() => statusReads, 'machine status request');
@@ -3173,7 +3174,7 @@ test('chat publishes a live Restart lead card before, during and after a real pr
     assert.equal(running.blocking, true);
     assert.match(running.body, /The lead is being restarted/);
   } finally {
-    held.resolve();
+    releaseStatus();
     f.machine.statusOverride = null;
   }
   const failed = await waitForHubEffect(async () => {
