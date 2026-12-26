@@ -8,8 +8,12 @@ Attempt 5 checked `aa1edd309`. Both verifiers said FAIL.
 `git add -- conf` and a commit of `conf` through the machine's normal handler included `conf/local.log`, though
 neither command named that file. The finish check returned `ready` and the push sent the file to the local bare
 remote. The same folder commit included it after a completed switch. `machine/lib/base-switch.js:72`,
-`machine/service.js:7408`. The same problem survived two fixes, so Collin has been asked; nothing starts on it before
-the answer.
+`machine/service.js:7408`. The same problem survived two fixes, so Collin was asked and
+picked "Fix it" (card 21708ef2-9253-53ca-c8bb-533e84b5806f). To be fixed as R8, with a last check before publishing.
+
+Cause: `stage` keeps the listed files out of what it adds itself, but a file already in the index stays there and the
+commit takes it. And nothing looks at the commits themselves before they are published, so each new way of making a
+commit is a new route.
 
 **stale-default** — S1/S9: after the remote default changes from `main` to `dev`, the picker shows `dev` as the
 repository default while the machine reports `main` for the same clone. `machine/service.js:1869`, `:1968`,
