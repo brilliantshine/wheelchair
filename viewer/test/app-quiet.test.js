@@ -1868,6 +1868,9 @@ test('Restart lead C5: Pi ignores Enter and its real failed submit leaves the me
 test('Restart lead can only be dismissed when the lead ended', async () => {
   const ended = await leadStallFixture({ reason: 'ended', live: false });
   const card = await ended.tick(0);
+  const thread = await ended.read();
+  assert.equal(ladder.dismissibleRestartCardLead(thread, card)?.name, ended.lead.name);
+  assert.equal(ladder.dismissibleRestartCardLead(thread, { ...card, id: 'older-card' }), null);
   assert.deepEqual(await ended.hub().dismiss('stall', card.id), { ok: true });
   assert.equal((await ended.read()).sessions[0]._stall, undefined);
   assert.equal(await ended.tick(minute), undefined);

@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/isolate-models.js');
 const { makeTemp } = require('../../test-support/run-dir');
 
 const assert = require('node:assert/strict');
@@ -3093,4 +3094,182 @@ test('Restart lead card keeps its saved attempt out of public chat copies', () =
   assert.equal(result.cards[0].body, 'Restart the lead.');
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE-ATTEMPT/);
   assert.equal(card.attempt.id, 'PRIVATE-ATTEMPT');
+});
+
+async function restartChatFixture(t, { ended = false } = {}) {
+  const fs = require('node:fs/promises');
+  const { Readable } = require('node:stream');
+  const { Hub, handle } = require('../app/hub.js');
+  const quiet = require('../app/quiet.js');
+  const { startMachine, REPO_HEAD } = require('./helpers/app-machine.js');
+  const stateDir = await makeTemp('restart-chat-');
+  const machine = await startMachine();
+  const now = () => Date.UTC(2026, 0, 1);
+  const at = new Date(now()).toISOString();
+  const id = 'restart-chat';
+  const name = 'wc-restart-chat-lead';
+  const openHub = async () => {
+    const hub = new Hub({ stateDir, codeVersion: REPO_HEAD, now });
+    await hub.state.init();
+    t.after(() => hub.close());
+    return hub;
+  };
+  t.after(() => machine.stop());
+  await fs.writeFile(path.join(stateDir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
+  }));
+  const hub = await openHub();
+  const lead = { name, role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', token: 'fixture-token',
+    transport: 'tmux', live: !ended, ready: !ended, status: ended ? 'ended' : 'ready', turn_ended: true,
+    launch_confirmed: true, queue: [], created_at: at };
+  const thread = { id, title: 'Restart chat', machine: 'hub', project: stateDir, worktree: stateDir, branch: 'wc/restart-chat',
+    default_branch: 'main', provider: 'claude', cli: 'claude', active_lead: name, created_at: at, user_at: at, sessions: [lead],
+    cards: [], pinned: {}, queues: {}, sent: [{ id: 'first', session: name, source: 'user', text: 'Continue', at }] };
+  machine.sessions.set(name, { ...lead, thread_id: id, running: !ended, transcriptGeneration: 'fixture' });
+  await quiet.report(hub, thread, lead, ended ? 'ended' : 'turn_failed');
+  await hub.save(thread);
+  await quiet.checkQuiet(hub);
+  const card = (await hub.threadSnapshot(id)).cards.find(item => item.reason === 'lead_restart');
+  assert.ok(card);
+
+  async function request(activeHub, suffix, { etag, body } = {}) {
+    const url = new URL('http://localhost/wheelchair/api/threads/' + id + suffix);
+    const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: etag ? { 'if-none-match': etag } : {},
+    });
+    const reply = {};
+    const res = {
+      writeHead(status, headers) { Object.assign(reply, { status, etag: headers.etag }); },
+      end(bytes) { reply.body = bytes && JSON.parse(bytes); },
+    };
+    await handle(activeHub, req, res, url);
+    if (reply.body) assert.doesNotMatch(JSON.stringify(reply.body), /"attempt":/);
+    return reply;
+  }
+  const chat = (etag, activeHub = hub) => request(activeHub, '/chat', { etag });
+  const press = () => request(hub, `/cards/${card.id}/press`, { body: { action: 'stop-and-restart' } });
+  const readCard = body => body.cards.find(item => item.id === card.id);
+  return { hub, id, name, machine, card, openHub, chat, press, readCard, request };
+}
+
+test('chat publishes a live Restart lead card before, during and after a real press', async t => {
+  const f = await restartChatFixture(t);
+  const { waitForHubEffect } = require('./helpers/app.js');
+  const before = f.readCard((await f.chat()).body);
+  assert.equal(before.restarting, false);
+  assert.equal(before.blocking, true);
+  await assert.rejects(f.request(f.hub, `/cards/${f.card.id}/dismiss`, { body: {} }),
+    { status: 422, message: 'This closes itself when the lead moves again' });
+
+  const held = Promise.withResolvers();
+  let statusReads = 0;
+  f.machine.statusOverride = async () => { statusReads++; await held.promise; return null; };
+  try {
+    assert.deepEqual((await f.press()).body, { ok: true, state: 'running' });
+    await waitForHubEffect(() => statusReads, 'machine status request');
+    const running = f.readCard((await f.chat()).body);
+    assert.equal(running.restarting, true);
+    assert.equal(running.blocking, true);
+    assert.match(running.body, /The lead is being restarted/);
+  } finally {
+    held.resolve();
+    f.machine.statusOverride = null;
+  }
+  const failed = await waitForHubEffect(async () => {
+    const card = f.readCard((await f.chat()).body);
+    return card.body.includes('That restart did not work:') && card;
+  }, 'restart failure in chat');
+  assert.equal(failed.restarting, false);
+  assert.equal(failed.blocking, true);
+  assert.equal(f.machine.sessions.get(f.name).running, true);
+
+  f.machine.status.live_restart = 1;
+  assert.deepEqual((await f.press()).body, { ok: true, state: 'running' });
+  const restarted = await waitForHubEffect(async () => {
+    const { body } = await f.chat();
+    assert.notEqual(body.thread.restart?.state, 'failed', body.thread.restart?.error);
+    return f.readCard(body).answered && body;
+  }, 'closed Restart lead card');
+  const replacement = restarted.thread.sessions.find(session => session.role === 'lead' && session.live);
+  assert.ok(replacement);
+  assert.notEqual(replacement.name, f.name);
+  assert.equal(f.machine.sessions.get(replacement.name)?.running, true);
+});
+
+test('chat publishes an ended Restart lead card that can be dismissed', async t => {
+  const f = await restartChatFixture(t, { ended: true });
+  const before = f.readCard((await f.chat()).body);
+  assert.equal(before.restarting, false);
+  assert.equal(Object.hasOwn(before, 'blocking'), false);
+  assert.equal(Boolean(before.answered), false);
+  assert.deepEqual((await f.request(f.hub, `/cards/${f.card.id}/dismiss`, { body: {} })).body, { ok: true });
+  const after = f.readCard((await f.chat()).body);
+  assert.equal(after.answered, true);
+  assert.equal(after.resolved_note, 'Dismissed');
+});
+
+test('chat ETags track lead restart calls without a thread save', async t => {
+  const f = await restartChatFixture(t);
+  const snapshot = await f.hub.threadSnapshot(f.id);
+  const before = await f.chat();
+  assert.equal(before.status, 200);
+  assert.equal(f.readCard(before.body).restarting, false);
+  assert.equal((await f.chat(before.etag)).status, 304);
+
+  f.hub._leadRestartCalls = new Set([f.id]);
+  const running = await f.chat(before.etag);
+  assert.equal(running.status, 200);
+  assert.notEqual(running.etag, before.etag);
+  assert.equal(f.readCard(running.body).restarting, true);
+
+  f.hub._leadRestartCalls.delete(f.id);
+  const stopped = await f.chat(running.etag);
+  assert.equal(stopped.status, 200);
+  assert.equal(f.readCard(stopped.body).restarting, false);
+  assert.equal(stopped.etag, before.etag);
+  assert.equal((await f.chat(stopped.etag)).status, 304);
+  assert.strictEqual(await f.hub.threadSnapshot(f.id), snapshot);
+});
+
+test('conditional chat rejects a stale 304 when restart calls change after sampling or on a cache hit', async t => {
+  const f = await restartChatFixture(t);
+  const { ChatResponseCache, conditionalChat, decorateChatResult } = require('../app/chat-cache.js');
+  const cache = new ChatResponseCache();
+  const calls = f.hub._leadRestartCalls = new Set();
+  const before = await f.chat();
+  assert.equal(f.readCard(before.body).restarting, false);
+  const read = options => conditionalChat(f.hub, f.id, { cache, decorate: decorateChatResult, includeResult: true, ...options });
+  const start = () => calls.add(f.id);
+  const raced = await read({ ifNoneMatch: before.etag, onDueWork: start });
+  assert.equal(raced.status, 200);
+  assert.equal(raced.etag, before.etag, 'the assembled bytes reflect the pre-change sample');
+  assert.equal(f.readCard(raced.result).restarting, false);
+  assert.equal(cache.stats().entries, 0);
+  const running = await read({ ifNoneMatch: before.etag });
+  assert.equal(running.status, 200);
+  assert.equal(f.readCard(running.result).restarting, true);
+  assert.equal((await read({ ifNoneMatch: running.etag })).status, 304);
+  const stopped = await read({ ifNoneMatch: running.etag, onDueWork: () => calls.clear() });
+  assert.equal(stopped.status, 200);
+  assert.equal(f.readCard(stopped.result).restarting, false);
+  assert.equal((await read({ ifNoneMatch: stopped.etag })).status, 304);
+});
+
+test('chat enables a Restart lead card after reopening the hub before dispatch', async t => {
+  const f = await restartChatFixture(t, { ended: true });
+  assert.deepEqual((await f.press()).body, { ok: true, state: 'running' });
+  assert.equal(f.hub._leadRestartCalls.has(f.id), true);
+  await f.hub.close();
+  // The already scheduled callback observes the closed hub and exits before admission.
+  await new Promise(resolve => setImmediate(resolve));
+  await f.hub.withThread(f.id, () => {});
+  assert.equal(f.machine.calls.some(call => call.method === 'POST' && call.path === '/v1/sessions'), false);
+  const reopened = await f.openHub();
+  const saved = await reopened.threadSnapshot(f.id);
+  assert.ok(f.readCard(saved).attempt?.id);
+  assert.equal(saved.sessions.length, 1);
+  const card = f.readCard((await f.chat(undefined, reopened)).body);
+  assert.equal(Boolean(card.answered), false);
+  assert.equal(card.restarting, false);
 });
