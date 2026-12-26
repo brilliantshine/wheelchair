@@ -75,9 +75,8 @@ its text. Everything else is out, including helper questions and cross-thread me
 (`source: 'session'`), "Continue.", carry-on prompts, restart and initialization context,
 consultations, follow updates and recovery handoffs.
 
-**Order.** An eligible direct message from the user goes first. Then reports in queue order, each
-its own submit, the next only once the previous one has settled. Reports may pass an entry the user
-marked for the next turn. Give a reported entry an `id` when it is reserved if it has none.
+**Order.** Reports go in queue order, each its own submit, the next only once the previous one has
+settled. Give a report an `id` when it is reserved if it has none.
 
 ### 3. When a report may join
 
@@ -115,7 +114,8 @@ no `delivery_error`.
 
 Used when the runner advertises `report_notice`, the turn is open, and the report would otherwise pass
 but its starter is a lead or its provider cannot steer (Kimi, Antigravity). A lead in a follow-update
-turn is not nudged.
+turn is not nudged. A `quiet: 'starter'` notice causes no nudge: it is withdrawn when the helper moves
+again, and the agent would wrap up for nothing.
 
 1. The hub calls a new machine route with the launch identity and exact turn id. No report text, no
    submit id, nothing reserved. It returns `{ noted: true }`, or 409 for a stale turn. The call carries
@@ -125,7 +125,7 @@ turn is not nudged.
    operation on its allowed list). The runner checks the turn, sets a flag and wakes an open shell
    wait (section 6). The hub repeats the call on queue retry (5 s), so a lost call or a restart heals
    itself. A repeat of a key already seen in that turn does not wake again.
-3. While the flag is set, each tool result in that turn gains one line: `[wc:reply-due] News from a
+3. While the flag is set, each successful tool result in that turn gains one line: `[wc:reply-due] News from a
    helper is waiting. It reaches you when this turn ends. Finish what you are doing and any command
    you still need, give the user any answer you owe, then end your turn.` The flag is read when the
    tool **returns**, not when it starts as today's reminders are (`tools.js:809-817`), so the wait that
@@ -177,16 +177,13 @@ tool, come on top.
 | Codex answers `turn/steer` with an error | Code `-32600` (invalid request) covers no active turn, wrong turn, a turn that cannot be steered and bad input, all decided before the input is taken (`turn_steer_inner` in Codex 0.178.0): emit `refused`. Today it stays `uncertain` and blocks all later input. Any other error, or no answer, stays `uncertain` |
 | Pi reports a failed steer, or answers after the turn ended | Today both throw and can end the runner (`connectors/pi/native.js`). A failed steer is `refused`; a late success settles the receipt without failing the runner. Interrupt and submit keep today's handling |
 | Reply lost; hub or machine restart | The reservation is saved before the call and the same submit id is reconciled from the journal. A new id only after proof of no effect |
-| The hub stopped before the call went out, or a refusal that is not journalled lost its reply | Today a live runner with no journal row answers `pending` for ever (`machine/lib/native/lead.js:113-154`). The machine now says the id has no journal row (`recorded: false`). For a mid-turn submit the hub then sends the **same id and payload** again. The journal returns the first receipt for a repeated id, so this cannot deliver twice, and a turn that has ended refuses it. This covers the user's mid-turn messages too |
+| The hub stopped before the call went out, or a refusal that is not journalled lost its reply | Today a live runner with no journal row answers `pending` for ever (`machine/lib/native/lead.js:113-154`). The machine now says the id has no journal row (`recorded: false`). For a mid-turn submit the hub then clears the way for ordinary dispatch to send the **same id, saved payload and saved expected turn** again. It goes through every admission check a first try does, never from receipt reconciliation, which runs before those checks (`sessions.js:2371,5690`). If admission no longer allows it, it stays reserved for the existing retirement and restart rules. The journal returns the first receipt for a repeated id, so this cannot deliver twice, and a turn that has ended refuses it. This covers the user's mid-turn messages too |
 | Journal row exists, still uncertain | The report stays reserved, is never resent, and holds the queue until settled |
 | A quiet helper moves again or finishes while its notice is being sent | `quiet.reset` (`quiet.js:438`) must not remove an entry with an unresolved receipt. If the try had no effect, drop the notice then |
 | Mid-turn refusal of a recovery notice | `refusedReceipt` and `definitiveRefusal` (`helper-recovery.js:178-190`) treat native no-effect as final. For a mid-turn try it is not final: keep the notice and its custody |
 | Starter stopped or replaced | Existing helper recovery and ended-lead queue rules |
 | Compaction, permission or open prompt | Existing gates hold the report; no nudge |
 | Report from a historical comparison round | Still never queued (`sessions.js:1492-1515`) |
-
-Known cost: between writing a report to Claude and its confirmation, the user's next message waits
-for that receipt, normally until the current tool ends. The wake keeps this short.
 
 ### 9. Wording for agents
 
@@ -256,16 +253,17 @@ agent and that a command wait can return early. Update its line in `docs/guide/R
 `viewer/test/app-durable-lead-delivery.test.js`, beside the direct-steer test:
 1. A native sub-lead in its `initial_role` turn gets a queued result by `send_now` while the lead's own
    turn is open too; hold, turn start and reply debt are unchanged.
-2. The user's direct message goes before two reports; reports go separately and in order; a next-turn
-   message stays queued.
+2. Two reports go separately and in order.
 3. Every row of section 2 qualifies; a helper question and an agent's own reminder do not.
-4. A lead, visible or hidden, gets a nudge and no submit, through the real route with a result card
-   that has no entry id. Its open request stays unshared, its answer visible, and the report follows
+4. A lead, visible or hidden, gets a nudge call and no submit for a result card that has no entry id; a
+   `quiet: 'starter'` notice causes none. Its open request stays unshared, its answer visible, and the report follows
    after the turn. A project lead's researcher report keeps today's visible reply.
-5. A same-turn receipt that arrives after the turn's end still counts as same-turn, and an empty-reply
-   recovery owed to the original input still happens. Acceptance into a new turn is ordinary delivery.
-6. A lost reply after acceptance: same id, one machine write. A reservation saved but never sent: the
-   same id is sent once after a hub restart, and later messages flow.
+5. A sub-lead's same-turn receipt that arrives with or after the turn's end still counts as same-turn,
+   and the completion is applied once, as the original input's. Acceptance into a new turn is ordinary
+   delivery.
+6. A lost reply after acceptance settles by receipt with no second send. A reservation saved but never
+   sent goes out with the same id, payload and turn after a hub restart, and later messages flow. A
+   user message saved for a project lead that has since been retired is not sent.
 7. A mid-turn refusal of a recovery notice keeps the notice and its custody. A quiet helper that
    finishes while its notice is pending leaves no stuck reservation.
 8. Neither capability: ordinary delivery only. `report_notice` alone: nudge, report still queued.
@@ -275,14 +273,17 @@ agent and that a command wait can return early. Update its line in `docs/guide/R
 **Required proof**, `viewer/test/app-planning-remote-single.test.js` with `test-support/native-planning.js`
 (its scripted builder ends right after `verifier_start`, and it has no `turn/steer` handler: add a
 marker that holds the turn, and a handler that accepts every steer, recording text and expected turn id;
-the worker's report may now arrive this way before the verifier starts):
+the worker's report may now arrive this way before the verifier starts. Keep the fixture's existing
+`verified` marker working when the verdict arrives by steer, since two other tests wait on it):
 1. The sub-lead starts its verifier and its turn stays open. The verifier finishes with known text.
 2. Poll at 50 ms or less, with a deadline, for the steer record.
 3. Before releasing the turn: no `turn/completed` was sent, the turn id is the original one, and the
    text arrived exactly once.
 4. Release. The queue is empty, no later `turn/start` holds the report, and the chat JSON lacks it.
 
-It must fail on the unchanged code at step 2.
+It must fail on the unchanged code at step 2. The same file also checks, through the real machine
+handlers, that a nudge for a result card without an entry id reaches a lead's tool result, and that a
+report whose accepted reply was lost is written to the provider once.
 
 ```bash
 node --test machine/test/native-runner.test.js
@@ -343,7 +344,7 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 
 ### Round 2 — 2026-12-26
 
-**Input:** `f553d2555d88137ec634aff76477a1c5f1eee089`. **State:** reserved.
+**Input:** `f553d2555d88137ec634aff76477a1c5f1eee089`. **Outcome:** unclean.
 
 **Changed since Round 1:** `git diff a45d96dda f553d2555 -- docs/plans/prompt-helper-reports/`
 - Section 1 and 3: leads never join; non-leads skip `isSendNowBlocked`; same turn is judged by the
@@ -353,6 +354,20 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 - Section 8: Codex `-32600` only; same-id repeat when the journal has no row; quiet notices with a
   pending receipt.
 - Owners, Docs, Validation and Suggested tasks to match. IDEA.md and D11.
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | User-first ordering has no case left now that leads never join | upheld | Cut from sections 2 and 8 and hub test 2 |
+| intent | minor | A nudge can outlive a withdrawn quiet notice | upheld | No nudge for those notices, section 4 |
+| mechanics | blocking | Hub test 5 needs empty-reply recovery, which only leads have | downgraded to major | A wrong test, not a wrong design. Rewritten for a sub-lead |
+| mechanics | major | Resending from receipt reconciliation skips the dispatch checks | upheld | Goes through ordinary dispatch, section 8 |
+| mechanics | major | Rare path: the runner dies between its reservation and the provider write | declined | Already handled: when a helper's exit is confirmed, `capture` (`helper-recovery.js:65-105`) moves the entry to its supervisor marked `uncertain` and empties the queue |
+| mechanics | minor | Hub stub cannot prove one provider write | upheld | Real-handler check added to the required proof file |
+| mechanics | minor | T2's real-route test depends on T1 | upheld | Moved to T4's file |
+| mechanics | minor | Failed tool calls would not carry the line | upheld | "Successful" results only; the next one carries it |
+| mechanics | minor | `verified` marker must survive delivery by steer | upheld | Required proof text |
 
 ## Implementation Tasks
 

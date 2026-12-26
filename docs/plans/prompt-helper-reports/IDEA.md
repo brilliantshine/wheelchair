@@ -33,8 +33,8 @@ not remove this stall by itself.
 
 - A helper finishes while its starter is still working, and the starter acts on the report
   without its turn having to end first.
-- Two cases differ: a thread's lead, and any Kimi or Antigravity agent. They are told a report is waiting, wrap up, and get it as soon as their
-  turn ends.
+- Two cases differ: a thread's lead, and any Kimi or Antigravity agent. They are told a report
+  is waiting, wrap up, and get it as soon as their turn ends.
 - Every report arrives once: none lost, none acted on twice, including when an agent is
   restarted around the same moment.
 - It works for every kind of helper and every AI that Wheelchair runs without a terminal.
