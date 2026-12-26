@@ -595,6 +595,14 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 3.7: the project-lead filter is applied at sending.
 - Section 5: `_unfinished` row. Section 9: cases 6, 12, 15. C6. One accepted risk.
 
+**Lanes:** intent, claude / opus; mechanics, gpt; cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | R6-1 A turn that ended on a refused tool is reported as completed, so it clears `_unfinished` before the restart the refusals cause. `machine/lib/native/protocol.js` `observe()` | pending | |
+| intent | minor | R6-2 The session id test adds nothing and may not work on a Mac. `machine/lib/native/shell.js` `create()` | pending | |
+| intent | minor | R6-3 Rare path: the one-time rebuild does not skip restart context notes | pending | |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
