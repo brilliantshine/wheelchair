@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { MachineService, commandAsync } = require('../service');
 const baseSwitch = require('../lib/base-switch');
 const { makeTempSync } = require('../../test-support/run-dir');
@@ -770,6 +770,11 @@ async function pushesWithout(f, finished = false) {
   onDisk(f);
 }
 const LEFT_OUT = 'Left out of the commit because they were ignored before the switch: ';
+const NAMING = 'Committing one by name will publish it: do that only for a file that is meant to be shared.';
+const ABORT = 'run `wc.js session switch-base --abort`, then `wc.js session switch-base main` to switch again';
+const ASK = 'stop and ask the user';
+const refusalOf = (files, were, otherwise) => `these commits add ${files}, which ${were} ignored before the switch. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise ${otherwise}`;
+const short = f => run(f.worktree, 'log', '-1', '--format=%h');
 
 test('committing a folder or a pattern after a switch leaves out and names what was ignored before it', async () => {
   for (const finished of [false, true]) {
@@ -778,7 +783,7 @@ test('committing a folder or a pattern after a switch leaves out and names what 
       if (finished) await f.call('clear');
       const result = await commitPaths(f, paths);
       assert.equal(result.ok, true, result.stderr);
-      assert.ok(result.stdout.includes(`${LEFT_OUT}${skipped}. `), result.stdout);
+      assert.ok(result.stdout.includes(`${LEFT_OUT}${skipped}. ${NAMING}\n`), result.stdout);
       assert.equal(run(f.worktree, 'diff', '--name-only', 'HEAD^', 'HEAD'), 'conf/app.txt', paths[0]);
       await pushesWithout(f, finished);
     }
@@ -869,7 +874,7 @@ async function refusesBoth(f, name) {
   for (const action of ['check', 'push']) {
     const answer = await f.call(action, { commit: f.head() });
     assert.deepEqual([answer.outcome, answer.code], ['refused', 'ignored_file'], JSON.stringify(answer));
-    assert.ok(answer.reason.startsWith(`these commits add ${name}, which was ignored before the switch.`), answer.reason);
+    assert.ok(answer.reason.startsWith(`these commits add ${name} (commit `), answer.reason);
   }
   assert.equal(f.remote(BRANCH), '');
 }
@@ -918,12 +923,88 @@ test('a rename to a listed name and a file a merge alone adds are refused, and s
   assert.equal(f.remote(BRANCH), '');
 });
 
+test('a publish refused while the switch is pending says to abort and switch again, which gets the push through', async () => {
+  const f = await movedWithIgnored();
+  rawCommit(f, 'conf/app.txt', 'conf/local.log');
+  const added = short(f);
+  run(f.worktree, 'rm', '-q', '--cached', 'conf/local.log');
+  run(f.worktree, 'commit', '-q', '-m', 'take it out');
+  for (const action of ['check', 'push']) {
+    const answer = await f.call(action, { commit: f.head() });
+    assert.equal(answer.reason, refusalOf(`conf/local.log (commit ${added})`, 'was', ABORT));
+  }
+  assert.equal((await f.call('abort')).outcome, 'aborted');
+  const again = await f.call('start', { operation: 'op2' });
+  assert.equal(again.outcome, 'moved', JSON.stringify(again));
+  assert.deepEqual(await f.call('push', { operation: 'op2', commit: f.head() }), { outcome: 'pushed' });
+  assert.equal(f.remote(BRANCH), f.head());
+  assert.deepEqual(inHistory(f.bare), []);
+  onDisk(f);
+});
+
+test('the refusal names each file with a commit that adds it, ten at most', async () => {
+  const f = fixture(); ignoring(f);
+  commit(f.worktree, { 'conf/app.txt': 'app\n' }, 'add conf');
+  const many = Array.from({ length: 12 }, (_, n) => `conf/m${n + 10}.log`);
+  write(f.worktree, { ...IGNORED, ...Object.fromEntries(many.map(name => [name, 'x\n'])) });
+  assert.equal((await f.call('start')).outcome, 'moved');
+  rawCommit(f, '.env');
+  const env = short(f);
+  rawCommit(f, 'conf/local.log');
+  const log = short(f);
+  const reason = async () => (await f.call('push', { commit: f.head() })).reason;
+  assert.equal(await reason(), refusalOf(`conf/local.log (commit ${log}), .env (commit ${env})`, 'were', ABORT));
+  rawCommit(f, ...many);
+  const rest = short(f);
+  assert.equal(await reason(), refusalOf(`${many.slice(0, 10).map(name => `${name} (commit ${rest})`).join(', ')} and 4 more`, 'were', ABORT));
+});
+
+// A round start as the hub asks for it, on the checkout the switch moved.
+const commandSync = (program, args, options = {}) => {
+  const result = spawnSync(program, args, { ...options, encoding: 'utf8' });
+  return { ok: result.status === 0, status: result.status, stdout: result.stdout || '', stderr: result.stderr || '' };
+};
+const NEXT = `wc/next-r2/${ID}`;
+async function newRound(f) {
+  const result = await require('../lib/thread-round').startRound(f.m, { operation: 'round', thread_id: ID, n: 2, from: BRANCH, to: NEXT,
+    project: f.repo, slug: null, heads: { primary: f.head() } }, { command: commandSync, commandAsync });
+  assert.equal(result.outcome, 'finished', JSON.stringify(result));
+  assert.equal(f.branch(), NEXT);
+  return result.receipt.members[0];
+}
+
+test('a new round after a finished switch saves real work and leaves what was ignored before it on disk', async () => {
+  const f = await movedWithIgnored();
+  await f.call('clear');
+  write(f.worktree, { 'new.txt': 'new\n' });
+  run(f.worktree, 'add', '--', 'conf/local.log');
+  const tip = f.head();
+  const member = await newRound(f);
+  assert.deepEqual(run(f.worktree, 'diff', '--name-only', tip, member.saved).split('\n'), ['conf/app.txt', 'new.txt']);
+  assert.deepEqual(member.left_over, [member.saved]);
+  assert.deepEqual(inHistory(f.repo), []);
+  onDisk(f);
+});
+
+test('a new round with nothing unsaved but what was ignored before the switch makes no saved commit', async () => {
+  const f = await movedWithIgnored();
+  await f.call('clear');
+  write(f.worktree, { 'conf/app.txt': 'app\n' });
+  run(f.worktree, 'add', '--', 'conf/local.log', '.env');
+  const tip = f.head();
+  const member = await newRound(f);
+  assert.deepEqual([member.saved, member.left_over, member.tip], [null, [], tip]);
+  assert.deepEqual(inHistory(f.repo), []);
+  onDisk(f);
+});
+
 test('after a finished switch, git push refuses such commits from every session and branch', async () => {
   const f = await movedWithIgnored();
   await f.call('clear');
   run(f.worktree, 'commit', '-q', '-am', 'edit');
   run(f.worktree, 'checkout', '-q', '-b', 'side');
   rawCommit(f, 'conf/local.log');
+  const expected = refusalOf(`conf/local.log (commit ${short(f)})`, 'was', ASK);
   run(f.worktree, 'checkout', '-q', BRANCH);
   const worktree = path.join(path.dirname(f.repo), 'worker');
   run(f.repo, 'worktree', 'add', '-q', '-b', `wc-${ID}-w1`, worktree, 'side');
@@ -931,7 +1012,7 @@ test('after a finished switch, git push refuses such commits from every session 
   const refuses = async (args, session) => {
     const result = await gitPush(f, args, session);
     assert.equal(result.ok, false, args.join(' '));
-    assert.match(result.stderr, /^these commits add conf\/local\.log, which was ignored before the switch\./);
+    assert.equal(result.stderr, `${expected}.\n`);
   };
   await refuses(['origin', 'HEAD'], worker);
   await refuses(['origin', 'side:other']);
@@ -953,8 +1034,9 @@ test('both handoff pushes refuse such a commit and push nothing', async () => {
   const input = { action: 'push', thread_id: ID, project: f.repo, worktree: f.worktree, branch: BRANCH, sha: f.head() };
   const reply = await f.m.handoffAction({ ...input, export_id: 'e1', pre_push_remote_tip: null }, f.repo);
   assert.deepEqual([reply.result, reply.remote_tip, reply.drained, reply.export_id], ['rejected', null, true, 'e1'], JSON.stringify(reply));
-  assert.match(reply.error, /these commits add conf\/local\.log/);
-  await assert.rejects(f.m.handoffAction(input, f.repo), /these commits add conf\/local\.log/);
+  const expected = refusalOf(`conf/local.log (commit ${short(f)})`, 'was', ASK);
+  assert.equal(reply.error, expected);
+  await assert.rejects(f.m.handoffAction(input, f.repo), { message: expected });
   assert.equal(f.remote(BRANCH), '');
 });
 

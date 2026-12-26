@@ -161,7 +161,10 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
               || git(m.worktree, 'rev-parse', `HEAD~${commits.length}`).stdout.trim() !== rec.tip) return outcome('incomplete', 'old branch changed');
           for (const commit of commits) keep(commit.sha);
         }
-        const status = git(m.worktree, 'status', '--porcelain', '--untracked-files=all');
+        // What a base switch keeps out is not unsaved work.
+        const saving = require('./base-switch').savingGit(service, input.thread_id, m.alias, m.worktree, { command });
+        if (!saving.ok) return refuse('status failed');
+        const status = await saving.git(['status', '--porcelain', '--untracked-files=all']);
         if (!status.ok) return refuse('status failed');
         if (status.stdout.trim()) {
           const args = [];
@@ -169,8 +172,8 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           if (!git(m.worktree, 'config', 'user.email').stdout.trim()) args.push('-c', 'user.email=wheelchair@localhost');
           const commit = message => git(m.worktree, ...args, 'commit', '--no-verify', '-m', message).ok;
           // `add -A` replaces the index, so a staged version that differs from the file on disk is committed first.
-          const lists = [['diff', '--no-renames', '--name-only', '-z', '--cached', '--diff-filter=u'], ['diff', '--no-renames', '--name-only', '-z'], ['ls-files', '-z', '--others', '--exclude-standard']]
-            .map(list => git(m.worktree, ...list));
+          const lists = [git(m.worktree, 'diff', '--no-renames', '--name-only', '-z', '--cached', '--diff-filter=u'), git(m.worktree, 'diff', '--no-renames', '--name-only', '-z'),
+            await saving.git(['ls-files', '-z', '--others', '--exclude-standard'])];
           if (lists.some(list => !list.ok)) return refuse('status failed');
           const [staged, changed, untracked] = lists.map(list => list.stdout.split('\0').filter(Boolean));
           const onDisk = new Set([...changed, ...untracked]);
@@ -178,7 +181,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
             if (!commit(stagedSubject)) return refuse('save failed');
             keep(head()); write(`staged:${m.alias}`);
           }
-          if (!git(m.worktree, 'add', '-A').ok || !commit(subject)) return refuse('save failed');
+          if (!(await saving.git(['add', '-A'])).ok || !commit(subject)) return refuse('save failed');
           keep(head());
         }
         if (head() !== rec.tip) delete rec.left_over;

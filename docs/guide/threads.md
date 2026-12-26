@@ -74,7 +74,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 **What moves.** Only this thread's own changes, replayed on the new branch as one combined commit. Other work on the old branch does not come along. The originals are kept in a local backup.
 
-**Conflicts.** The lead fixes them and carries on, or aborts. Aborting puts the old branch and base back and keeps anything new in the backup. Files the old branch ignored, such as a `.env`, stay in the checkout and are never committed or backed up. Once GitHub has the moved branch, the switch can only be finished.
+**Conflicts.** The lead fixes them and carries on, or aborts. Aborting puts the old branch and base back and keeps anything new in the backup. Files that only the old branch ignored, such as a `.env`, stay in the checkout through the switch and later new rounds, are not backed up, and are committed or published only if one is committed by name, which is meant only for a file you want to share. Once GitHub has the moved branch, the switch can only be finished.
 
 **What is checked again.** Earlier test runs, verification, screen comparisons and done cards count as history. The lead rechecks the plan or verifies again, depending on how far the thread got; on **Full**, a fresh verifier and full run come before the move is pushed. An open pull request is pointed at the new branch when the switch finishes, and the lead tells you what moved, any conflicts and what was checked.
 
@@ -82,7 +82,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 After a merge, start [a new round from another branch](#can-a-new-round-start-from-another-branch) instead.
 
-Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:331-372`, `machine/lib/base-switch.js:425-459`, `machine/lib/base-switch.js:483-511`, `machine/lib/base-switch.js:582-586`, `machine/service.js:7374`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:224-236`, `viewer/app/base-switch.js:417-435`
+Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:363-404`, `machine/lib/base-switch.js:457-491`, `machine/lib/base-switch.js:515-543`, `machine/lib/base-switch.js:614-618`, `machine/service.js:7374`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:224-236`, `viewer/app/base-switch.js:417-435`, `machine/lib/base-switch.js:156-178`, `machine/lib/base-switch.js:102-110`, `machine/lib/thread-round.js:164-184`
 
 ### Can a new round start from another branch?
 

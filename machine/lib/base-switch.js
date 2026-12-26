@@ -81,6 +81,34 @@ async function keepingIgnored(run, worktree, list, file, args, options) {
   finally { fs.rmSync(file, { force: true }); }
 }
 
+// Takes out of the index the kept-out files staged under `paths` (anywhere, when there are none) that
+// `HEAD` does not hold. They stay on disk. Answers `{ok, held}` with their names, or git's failure.
+function unstageKept(rec, cwd, paths, command) {
+  const staged = command('git', ['diff', '--cached', '--name-only', '-z', '--no-renames', '--diff-filter=A', 'HEAD', '--', ...paths], { cwd, maxBuffer: MANY });
+  if (!staged.ok) return staged;
+  // A merge or pick under way brings files of its own, which are not from this disk.
+  const arriving = name => ['MERGE_HEAD', 'CHERRY_PICK_HEAD'].some(ref => command('git', ['cat-file', '-e', `${ref}:${name}`], { cwd }).ok);
+  const held = names(staged.stdout).filter(name => keptOut(rec, name) && !arriving(name));
+  if (held.length) {
+    const removed = command('git', ['--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...held], { cwd });
+    if (!removed.ok) return removed;
+  }
+  return { ok: true, held };
+}
+
+// How a round start's save of member `key`, checked out at `cwd`, runs git: what `stage` keeps out of
+// a folder is kept out here too, once anything of it staged by hand is out of the index. `command` is
+// the synchronous runner. Answers `{ok, git}`, or git's failure.
+function savingGit(service, id, key, cwd, { command }) {
+  const git = args => command('git', ['-C', cwd, ...args]);
+  const rec = THREAD.test(id) ? read(service, id).members[key] : null;
+  const list = inForce(rec).filter(entry => !(rec.named || []).includes(entry));
+  if (!list.length || path.resolve(rec.worktree) !== path.resolve(cwd)) return { ok: true, git };
+  const unstaged = unstageKept(rec, cwd, [], command);
+  if (!unstaged.ok) return unstaged;
+  return { ok: true, git: args => keepingIgnored(command, cwd, list, scratchFile(service, id, 'exclude'), args) };
+}
+
 // Stages the paths a session of member `key` names in the checkout `cwd`, answering as `command`
 // does, with `note` naming what was left out. Naming a file is a deliberate choice and is remembered;
 // a folder or pattern leaves out what a switch of that checkout keeps out, also when staged already.
@@ -103,19 +131,11 @@ async function stage(service, id, { key, cwd }, paths, { command }) {
   const others = paths.filter(name => !files.includes(name));
   let skipped = [];
   if (others.length) {
-    const listing = args => command('git', args, { cwd, maxBuffer: MANY });
-    const staged = listing(['diff', '--cached', '--name-only', '-z', '--no-renames', '--diff-filter=A', 'HEAD', '--', ...others]);
-    if (!staged.ok) return staged;
-    const untracked = listing(['ls-files', '-o', '--exclude-standard', '-z', '--', ...others]);
+    const untracked = command('git', ['ls-files', '-o', '--exclude-standard', '-z', '--', ...others], { cwd, maxBuffer: MANY });
     if (!untracked.ok) return untracked;
-    // A merge or pick under way brings files of its own, which are not from this disk.
-    const arriving = name => ['MERGE_HEAD', 'CHERRY_PICK_HEAD'].some(ref => command('git', ['cat-file', '-e', `${ref}:${name}`], { cwd }).ok);
-    const held = names(staged.stdout).filter(name => keptOut(rec, name) && !arriving(name));
-    if (held.length) {
-      const removed = command('git', ['--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...held], { cwd });
-      if (!removed.ok) return removed;
-    }
-    skipped = [...new Set([...names(untracked.stdout).filter(name => keptOut(rec, name)), ...held])];
+    const unstaged = unstageKept(rec, cwd, others, command);
+    if (!unstaged.ok) return unstaged;
+    skipped = [...new Set([...names(untracked.stdout).filter(name => keptOut(rec, name)), ...unstaged.held])];
   }
   let result;
   if (files.length) {
@@ -127,7 +147,7 @@ async function stage(service, id, { key, cwd }, paths, { command }) {
     result = await keepingIgnored(command, cwd, exclude, scratchFile(service, id, 'exclude'), add(others), { cwd });
   }
   return { ...result, note: skipped.length
-    ? `Left out of the commit because they were ignored before the switch: ${shown(skipped)}. Commit one by name if it should be published.\n` : '' };
+    ? `Left out of the commit because they were ignored before the switch: ${shown(skipped)}. Committing one by name will publish it: do that only for a file that is meant to be shared.\n` : '' };
 }
 
 // Why publishing `commits` from `cwd` is refused for member `key`, or null. Every commit no branch of
@@ -136,13 +156,25 @@ async function stage(service, id, { key, cwd }, paths, { command }) {
 async function publishRefusal(service, id, key, cwd, commits, run) {
   const rec = THREAD.test(id) ? read(service, id).members[key] : null;
   if (!inForce(rec).length) return null;
-  const result = await run('git', ['-C', cwd, '-c', 'log.showRoot=true', 'log', '-z', '--format=', '--name-only', '--no-renames',
+  const result = await run('git', ['-C', cwd, '-c', 'log.showRoot=true', 'log', '-z', '--format=%x01%h', '--name-only', '--no-renames',
     '--diff-merges=combined', '--diff-filter=A', ...commits, '--not', '--remotes=origin', '--'], { maxBuffer: MANY });
   if (!result.ok) return `couldn't check these commits for files ignored before the switch (${result.stderr.trim().split('\n')[0] || 'git log failed'})`;
-  const found = [...new Set(names(result.stdout).filter(name => keptOut(rec, name)))];
-  if (!found.length) return null;
-  const [were, they, them] = found.length === 1 ? ['was', 'it', 'it'] : ['were', 'they', 'them'];
-  return `these commits add ${shown(found)}, which ${were} ignored before the switch. If ${they} should be published, commit ${them} by name first (git may answer that there is nothing to commit; push again all the same); otherwise take ${them} out of those commits`;
+  // Each name with the oldest commit that adds it. A commit's hash is followed by its names.
+  const found = new Map();
+  let commit, first;
+  for (const token of names(result.stdout)) {
+    if (token.startsWith('\x01')) { commit = token.slice(1); first = true; continue; }
+    const name = first ? token.replace(/^\n/, '') : token;
+    first = false;
+    if (keptOut(rec, name)) found.set(name, commit);
+  }
+  if (!found.size) return null;
+  const files = shown([...found].map(([name, sha]) => `${name} (commit ${sha})`));
+  const member = key === 'primary' ? '' : ` --repo ${key}`;
+  // Agents cannot rewrite history, so only a switch done again drops a commit.
+  const otherwise = DONE.includes(rec.step) ? 'stop and ask the user'
+    : `run \`wc.js session switch-base --abort${member}\`, then \`wc.js session switch-base ${rec.to}${member}\` to switch again`;
+  return `these commits add ${files}, which ${found.size === 1 ? 'was' : 'were'} ignored before the switch. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise ${otherwise}`;
 }
 
 // The refusal for a `git push` with `args`: HEAD and every source the arguments name are read.
@@ -644,4 +676,4 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   return { act };
 }
 
-module.exports = { run, pending, preparing, guardRound, stage, publishRefusal, pushRefusal };
+module.exports = { run, pending, preparing, guardRound, stage, savingGit, publishRefusal, pushRefusal };
