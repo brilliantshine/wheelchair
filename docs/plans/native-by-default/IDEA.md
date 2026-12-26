@@ -54,3 +54,4 @@ the agent in seconds. Agents without terminals stall too, for example after a us
 ## Approval record
 
 - Approval card `72a8239b-2e1b-8e8f-d06d-e976e41f4799` for PLAN.md at commit 8a42cd5b8a3732ee1c4ef659d8f7596bea42ed58 (capped review; checks C1, C3, C5, C7, C8, C9 carried).
+- Build accepted: approval 72a8239b-2e1b-8e8f-d06d-e976e41f4799
