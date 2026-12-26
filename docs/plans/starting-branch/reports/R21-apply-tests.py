@@ -90,6 +90,18 @@ test('a file the new base gained and the thread merged leaves with an abort, and
   }
 });
 
+test('a file that a merge of another published branch brought leaves with an abort too', async () => {
+  const f = await switched('*.log\n');
+  run(f.other, 'fetch', '-q', 'origin');
+  run(f.other, 'push', '-q', 'origin', 'origin/main:refs/heads/side');
+  f.elsewhere('side', { 'shared.log': 'public\n' }, 'side gains it');
+  fetchMain(f);
+  assert.equal((await gitOp(f, 'merge', ['origin/side'])).ok, true);
+  const answer = await f.call('abort');
+  assert.deepEqual([answer.outcome, answer.copies, answer.protected], ['aborted', undefined, undefined], JSON.stringify(answer));
+  assert.deepEqual([disk(f, 'shared.log'), f.status(), restoredList(f)], [null, '', []]);
+});
+
 const STAGED = 'top-secret staged\n';
 const OVERWRITES = {
   disk: (f, name) => { write(f.worktree, { [name]: SECRET }); return { [name]: SECRET }; },
