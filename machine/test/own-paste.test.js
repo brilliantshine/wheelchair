@@ -254,7 +254,7 @@ test('12. mayEnter: precedence order', () => {
   );
   assert.deepEqual(
     mayEnter({ settledBefore: true, landed: true, continuity: { ok: false, reason: 'typed' }, visible: 'foreign', payload: 'own' }),
-    { ok: false, reason: 'typed' }
+    { ok: false, reason: 'foreign_text' }
   );
   assert.deepEqual(
     mayEnter({ settledBefore: true, landed: true, continuity: { ok: true }, visible: 'foreign', payload: 'own' }),
