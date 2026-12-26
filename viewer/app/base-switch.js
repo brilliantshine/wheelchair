@@ -151,7 +151,10 @@ function restoreBases(thread, key, mark) {
   delete mark.prior;
 }
 
-const restoredText = (mark, reply) => `The thread is back on \`${mark.from}\`.${reply.new_work && reply.ref ? ` Work done since the switch began is kept at ${reply.ref}.` : ''}`;
+const restoredText = (mark, reply) => `The thread is back on \`${mark.from}\`.${reply.new_work && reply.ref ? ` Work done since the switch began is kept at ${reply.ref}.` : ''}${copiedText(reply)}`;
+const copiedText = reply => (reply.copies
+  ? ` Protected files were copied out of the checkout to ${reply.copies.folder}: ${listed(reply.copies.files)}. They are now only there, not in the checkout: tell the user, and never commit them.`
+  : '');
 
 // The machine kept nothing for this operation, so nothing is pending.
 async function nothingKept(hub, thread, key, mark, reply) {
@@ -210,7 +213,9 @@ async function move(hub, id, key, action) {
   const dropped = await nothingKept(hub, thread, key, mark, reply);
   if (dropped) await forget(hub, id, key, mark);
   const create = reply.code === 'base_missing' ? ` To create it, ask the user first, then run \`wc.js session create-branch ${mark.to}${flag(thread, key)}\`.` : '';
-  const next = dropped ? ' Nothing changed.' : ` The switch is still pending; fix that and run the command again, or \`${abortCommand(thread, key)}\`.`;
+  // A switch the machine dropped itself may still have kept something.
+  const back = reply.new_work || reply.copies ? ` ${restoredText(mark, reply)}` : '';
+  const next = dropped ? back || ' Nothing changed.' : `${back} The switch is still pending; fix that and run the command again, or \`${abortCommand(thread, key)}\`.`;
   return no(`${reply.reason}${/[.!?]$/.test(reply.reason) ? '' : '.'}${create}${next}`, { code: reply.code, ...(reply.files ? { files: reply.files } : {}) });
 }
 

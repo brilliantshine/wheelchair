@@ -7443,7 +7443,7 @@ class MachineService {
     else if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
     if (operation === 'push' || operation === 'pr') {
       // A pull request can publish the branch too, so it gets the push's check, on HEAD.
-      const refusal = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, operation === 'push' ? args : [], commandAsync);
+      const refusal = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, operation === 'push' ? args : null, commandAsync);
       if (refusal) result = { ok: false, status: 1, stdout: '', stderr: `${refusal}.\n` };
       else if (operation === 'push') result = run('git', ['push', ...args]);
       else {

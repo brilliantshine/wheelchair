@@ -647,7 +647,10 @@ test('lead.md says what a publish refused after a switch or a round allows', () 
     'run `--abort` and switch again while a switch is pending', 'after a finished switch or a round, stop and ask the user',
     'abort, stay on the old base and ask the user', 'have the work redone with the file at another path',
     'holds that path with exactly the contents and mode that commit adds', 'abort the switch, push the edit and switch again',
-    'otherwise, or with no switch pending, ask the user']) assert.ok(section.includes(part), part);
+    'otherwise, or with no switch pending, ask the user',
+    'push only as `wc.js git push -u origin HEAD:<branch>` (add `--repo <alias>` with several repositories)', 'any other push needs a `command` card for the user',
+    'refused before it starts when the thread\'s unpublished commits add such a file: ask the user about the named file',
+    'tell the user which file is in which folder and never commit it']) assert.ok(section.includes(part), part);
   assert.doesNotMatch(section, /by name/);
 });
 

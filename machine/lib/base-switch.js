@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const branches = require('./branches');
 const { matches } = require('./thread-branch');
 
@@ -105,6 +106,81 @@ async function saveIgnored(run, service, id, key, rec, step, options) {
   rec.ignored = [...new Set([...earlier, ...ignored])];
   saveRecord(service, id, key, rec, step);
   return result;
+}
+
+// Copies of protected files, kept outside git beside the journals. Nothing deletes them.
+function copyDisk(source, file) {
+  if (fs.lstatSync(source).isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(source, { encoding: 'buffer' }), file);
+  else fs.copyFileSync(source, file);
+}
+// The same for what an index holds, `entry` being `<mode> <object>`.
+function copyBlob(cwd, name, entry, file) {
+  const [mode, object] = entry.split(' ');
+  const link = mode === '120000';
+  const target = link ? `${file}.link` : file;
+  const fd = fs.openSync(target, 'wx', 0o600);
+  try {
+    const result = spawnSync('git', ['-C', cwd, 'cat-file', ...(link ? ['blob'] : ['--filters', `--path=${name}`]), object],
+      { stdio: ['ignore', fd, 'pipe'], timeout: 120000 });
+    if (result.status !== 0) throw new Error(String(result.stderr || result.error?.message || 'git cat-file failed').trim());
+  } finally { fs.closeSync(fd); }
+  if (link) { fs.symlinkSync(fs.readFileSync(target), file); fs.rmSync(target); }
+}
+function onDisk(file) {
+  try { fs.lstatSync(file); return true; }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+}
+// A link's target is compared as written and never read.
+function sameCopy(a, b) {
+  const [x, y] = [a, b].map(file => fs.lstatSync(file));
+  const target = file => fs.readlinkSync(file, { encoding: 'buffer' });
+  if (x.isSymbolicLink() || y.isSymbolicLink()) return x.isSymbolicLink() && y.isSymbolicLink() && target(a).equals(target(b));
+  return x.isFile() && y.isFile() && x.size === y.size && fs.readFileSync(a).equals(fs.readFileSync(b));
+}
+function flush(file) {
+  const fd = fs.openSync(file, 'r');
+  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
+function filesUnder(folder, prefix = '') {
+  let entries;
+  try { entries = fs.readdirSync(folder, { withFileTypes: true }); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  return entries.flatMap(entry => entry.isDirectory() ? filesUnder(path.join(folder, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`]).sort();
+}
+// Writes each item's copy to `relative` under `root`, flushed, in folders only the service's user
+// opens. A copy already there with other contents stays, and the new one goes beside it. On a failure
+// what this call wrote is taken away again. Answers every file the folder now holds.
+function keepCopies(root, relative, items, scratch) {
+  const made = [];
+  const folderFor = name => {
+    let folder = root;
+    for (const part of path.join(relative, path.dirname(name)).split(path.sep)) {
+      folder = path.join(folder, part);
+      try { fs.mkdirSync(folder, { mode: 0o700 }); fs.chmodSync(folder, 0o700); }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+      // Never through a link, which would lead out of the folder.
+      if (!fs.lstatSync(folder).isDirectory()) throw new Error(`${folder} is not a folder`);
+    }
+    return folder;
+  };
+  try {
+    for (const { name, make } of items) {
+      const folder = folderFor(name), temp = scratch();
+      let target = path.join(folder, path.basename(name));
+      try {
+        make(temp);
+        if (!fs.lstatSync(temp).isSymbolicLink()) fs.chmodSync(temp, 0o600);
+        for (let n = 2; onDisk(target) && !sameCopy(target, temp); n++) target = path.join(folder, `${path.basename(name)}.${n}`);
+        if (!onDisk(target)) { fs.renameSync(temp, target); made.push(target); }
+      } finally { fs.rmSync(temp, { force: true }); }
+      if (!fs.lstatSync(target).isSymbolicLink()) flush(target);
+      for (let dir = folder; dir !== path.dirname(root); dir = path.dirname(dir)) flush(dir);
+    }
+    return filesUnder(path.join(root, relative));
+  } catch (error) {
+    for (const file of made) fs.rmSync(file, { force: true });
+    throw error;
+  }
 }
 
 // The git directory of the checkout at `cwd`, where its own markers and index are.
@@ -379,9 +455,10 @@ function threadLead(service, id) {
 // origin holds is read, since a file added and later removed is published too. A listed file is
 // accepted only when every commit that adds it holds the contents and mode the thread's branch on
 // GitHub has at that path: `tip` when the caller has just read that branch (null when it is not
-// there), else `branch`, or the lead's, is read now.
-async function publishRefusal(service, id, key, cwd, commits, run, { branch, tip } = {}) {
-  const rec = THREAD.test(id) ? read(service, id).members[key] : null;
+// there), else `branch`, or the lead's, is read now. A switch asks about its own commits before it
+// moves, with its `record` not yet saved and its own `advice` on the files refused.
+async function publishRefusal(service, id, key, cwd, commits, run, { branch, tip, record, advice } = {}) {
+  const rec = record || (THREAD.test(id) ? read(service, id).members[key] : null);
   if (!inForce(rec).length) return null;
   const { found, failed } = await additions(run, cwd, rec, { log: [...commits, '--not', '--remotes=origin'] });
   if (!found) return unchecked(failed);
@@ -415,6 +492,7 @@ async function publishRefusal(service, id, key, cwd, commits, run, { branch, tip
     }
     if (!found.size) return null;
   }
+  if (advice) return `${added(found)} ${other.length ? `GitHub's branch has another version of ${shown(other)}. ` : ''}${advice([...found.keys()])}`;
   const member = key === 'primary' ? '' : ` --repo ${key}`;
   // Agents cannot rewrite history, so only a switch done again drops a commit.
   const finished = DONE.includes(rec.step);
@@ -425,22 +503,40 @@ async function publishRefusal(service, id, key, cwd, commits, run, { branch, tip
   return `${added(found)} ${otherwise}`;
 }
 
-// The refusal for publishing from `cwd`, by `git push` with `args` or by a pull request (no `args`):
-// HEAD and every source the arguments name are read.
+// The options of the one push allowed: none takes a value or sends another ref.
+const PUSH_OPTIONS = ['-u', '--set-upstream', '-q', '--quiet', '-v', '--verbose', '--progress', '-n', '--dry-run', '--porcelain'];
+// The source `git push` with `args` sends, when that is only what `HEAD` of a checkout on `branch`
+// holds: `origin`, by that name, and one refspec from `HEAD` or `branch`. Anything else is not read
+// but refused, with null.
+function namedPush(args, branch) {
+  const words = args.filter(arg => !PUSH_OPTIONS.includes(arg));
+  if (words.length !== 2 || words[0] !== 'origin' || words[1].includes('*')) return null;
+  const [source, destination, ...more] = words[1].split(':');
+  return (source === 'HEAD' || (!!branch && source === branch)) && destination !== '' && !more.length ? source : null;
+}
+// The refs git push takes a source `HEAD` for, sending what they hold instead of the checkout.
+const NAMED_HEAD = ['refs/HEAD', 'refs/tags/HEAD', 'refs/heads/HEAD', 'refs/remotes/HEAD'];
+
+// The refusal for publishing from `cwd`, by `git push` with `args` or by a pull request (`args`
+// null). With files protected, a push of any other form is refused; what is left sends `HEAD`.
 async function pushRefusal(service, id, key, cwd, args, run) {
   if (!THREAD.test(id) || !inForce(read(service, id).members[key]).length) return null;
-  const commits = ['HEAD'];
-  for (const arg of args) {
-    if (['--all', '--branches'].includes(arg)) commits.push('--branches');
-    if (arg === '--tags') commits.push('--tags');
-    // A mirror sends every ref, an abort's backup refs among them.
-    if (arg === '--mirror') commits.push('--all');
-    if (arg.startsWith('-')) continue;
-    const source = arg.replace(/^\+/, '').split(':')[0];
-    if (source.includes('*')) commits.push(`--glob=${source}`);
-    else if (source && (await run('git', ['-C', cwd, 'rev-parse', '-q', '--verify', `${source}^{commit}`])).ok) commits.push(source);
+  if (args) {
+    // Not `--short`, which lengthens the name when a tag has it too.
+    const head = await run('git', ['-C', cwd, 'symbolic-ref', '-q', 'HEAD']);
+    const branch = head.ok ? head.stdout.trim().replace(/^refs\/heads\//, '') : null;
+    const member = key === 'primary' ? '' : ` --repo ${key}`;
+    const source = namedPush(args, branch);
+    if (!source) {
+      return `files ${BEFORE} are protected here, so the only push allowed is \`wc.js git push -u origin HEAD:${branch || '<branch>'}${member}\`. Another push needs the lead to post a \`command\` card for the user`;
+    }
+    for (const ref of source === 'HEAD' ? NAMED_HEAD : []) {
+      if ((await run('git', ['-C', cwd, 'rev-parse', '-q', '--verify', ref])).ok) {
+        return `${ref} exists, so git would push it instead of \`HEAD\`. Name the branch: \`wc.js git push -u origin ${branch || '<branch>'}${member}\``;
+      }
+    }
   }
-  return publishRefusal(service, id, key, cwd, commits, run);
+  return publishRefusal(service, id, key, cwd, ['HEAD'], run);
 }
 
 // The revisions `git merge`, `cherry-pick` or `revert` with `args` names, and the parent `-m` picks.
@@ -583,8 +679,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   }
   const tracked = async commit => names(await raw(['ls-tree', '-r', '-z', '--name-only', commit]));
   // Takes files ignored at the start out of an index, never off the disk. Answers their names.
-  async function unstageIgnored(extra) {
-    const onBase = new Set(await tracked(rec.base));
+  async function unstageIgnored(extra, held = []) {
+    const onBase = new Set([...await tracked(rec.base), ...held]);
     const wasIgnored = await ignoredAtStart();
     const staged = [...new Set(names(await raw(['ls-files', '-z'], extra)))].filter(name => wasIgnored(name) && !onBase.has(name));
     if (staged.length) await git(rec.worktree, ['--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...staged], extra);
@@ -631,7 +727,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       copyIndex(rec.worktree, file);
       const unmerged = names(await raw(['diff', '--name-only', '-z', '--diff-filter=U'], copy));
       if (unmerged.length) await scratch(['--literal-pathspecs', 'add', '-A', '-f', '--', ...unmerged]);
-      await unstageIgnored(copy);
+      // What `HEAD` holds is committed already, so the trees keep it.
+      await unstageIgnored(copy, await tracked('HEAD'));
       const staged = await scratch(['write-tree']);
       // A path the old tip tracks and this index lacks is overwritten by checking the old branch out,
       // also when the new base ignores what was written there.
@@ -642,6 +739,11 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       return { staged, working: await scratch(['write-tree']) };
     } finally { fs.rmSync(file, { force: true }); }
   }
+
+  // The push check on the thread's own commits, with the list in force before this switch: the
+  // switch squashes them, and an added file would reach the new base as an edit the check passes.
+  const ownRefusal = () => publishRefusal(service, id, key, rec.worktree, [rec.before], commandAsync,
+    { tip: rec.remote_tip, record: { ignored: rec.kept || [] }, advice: files => `Ask the user about ${shown(files)} before switching` });
 
   async function updateRecords(base) {
     for (const session of sessions()) {
@@ -709,7 +811,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     Object.assign(rec, { branch, before, remote_tip: found.remote, base: found.target, common, commits,
       message: [`Move this thread's changes onto ${input.to_base}`, '', ...commits.map(c => `- ${c.subject}`)].join('\n'),
       nothing: await tree(common) === await tree(before), date: `${Math.floor(Date.now() / 1000)} +0000`, files: [], sent: [] });
-    return null;
+    const unsafe = await ownRefusal();
+    return unsafe ? refused('ignored_file', unsafe) : null;
   }
 
   // Phase 1 from wherever it was saved.
@@ -729,12 +832,12 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       const pick = rec.nothing ? null
         : await git(rec.worktree, [...identity(), 'commit-tree', await tree(rec.before), '-p', rec.common, '-m', rec.message], dates());
       const detached = await tryGit(rec.worktree, ['checkout', '-q', '--no-overwrite-ignore', '--detach', rec.base]);
-      if (!detached.ok) return abandon(detached.stderr.trim());
+      if (!detached.ok) return abandon('replay_failed', detached.stderr.trim() || 'the change could not be replayed');
       if (pick) {
         const picked = await tryGit(rec.worktree, [...identity(), 'cherry-pick', '--keep-redundant-commits', pick], dates());
         if (!picked.ok) {
           rec.files = (await here('diff', '--name-only', '-z', '--diff-filter=U')).split('\0').filter(Boolean);
-          if (!rec.files.length) return abandon(picked.stderr.trim());
+          if (!rec.files.length) return abandon('replay_failed', picked.stderr.trim() || 'the change could not be replayed');
           const left = await snapshot();
           Object.assign(rec, { conflict_tree: left.working, conflict_staged: left.staged });
           save('conflicts');
@@ -762,11 +865,54 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     return moved();
   }
 
+  const entries = async content => treeEntries(await raw(['ls-tree', '-r', '-z', content]));
+  // `content` with each of `files` as `own` (`HEAD`) has it, or gone where `HEAD` has none.
+  async function asIn(own, content, files) {
+    if (!files.length) return content;
+    const file = scratchFile(service, id, 'index');
+    const copy = { GIT_INDEX_FILE: file };
+    try {
+      await git(rec.worktree, ['read-tree', content], copy);
+      for (const [name] of files) {
+        await git(rec.worktree, own.has(name) ? ['update-index', '--add', '--replace', '--cacheinfo', `${own.get(name).replace(' ', ',')},${name}`]
+          : ['update-index', '--force-remove', '--', name], copy);
+      }
+      return await git(rec.worktree, ['write-tree'], copy);
+    } finally { fs.rmSync(file, { force: true }); }
+  }
+  // A backup is a ref, which can be pushed or merged. So a protected file whose staged or working
+  // version is neither side's nor `HEAD`'s is copied outside git, and the trees are answered without
+  // it, with what the answer says about the copies. `failed` says why a copy could not be written.
+  async function setAside(head, { staged, working }) {
+    const own = await entries(head), sides = [await entries(rec.base), await entries(rec.before)];
+    const list = inForce(rec);
+    const only = async content => [...await entries(content)].filter(([name, entry]) => listed(list, name)
+      && !entry.startsWith('160000') && entry !== own.get(name) && standing(sides, name, entry) !== 'edit');
+    const inWorking = await only(working), inStaged = await only(staged);
+    const disk = new Map(inWorking);
+    const root = path.dirname(journalFile(service, id)), relative = path.join('copies', id, input.operation, key);
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    let files;
+    try {
+      files = keepCopies(root, relative, [
+        ...inWorking.map(([name]) => ({ name, make: file => copyDisk(path.join(rec.worktree, name), file) })),
+        // A staged version the disk no longer shows is kept too, told apart by name.
+        ...inStaged.filter(([name, entry]) => disk.get(name) !== entry)
+          .map(([name, entry]) => ({ name: `${name}.staged`, make: file => copyBlob(rec.worktree, name, entry, file) })),
+      ], () => scratchFile(service, id, 'copy'));
+    } catch (error) { return { failed: error.message }; }
+    return { staged: await asIn(own, staged, inStaged), working: await asIn(own, working, inWorking),
+      ...(files.length ? { copies: { folder: path.join(root, relative), files } } : {}) };
+  }
+
   // Keeps what the checkout holds now at `after`, then puts the old branch and base back.
   async function restore(end) {
     if (rec.step !== 'restoring') {
       const head = await rev('HEAD');
-      const { staged, working } = await snapshot();
+      // Before the ref, the step and anything on disk: a failure here has changed nothing.
+      const { staged, working, copies, failed } = await setAside(head, await snapshot());
+      if (failed) return refused('copy_failed', `a protected file could not be copied out of the checkout, so nothing was changed (${failed})`);
+      if (copies) fault?.('copied');
       const headTree = await tree(head);
       const keep = (content, parent, message) => git(rec.worktree, [...identity(), 'commit-tree', content, '-p', parent, '-m', message]);
       // A staged version the checkout no longer shows is kept under the working one.
@@ -779,7 +925,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       // An interrupted replay left only its own work while detached.
       else if (rec.step === 'replay' && !await onBranch()) { heads = [head]; trees = [staged, working]; }
       await here('update-ref', backup('after'), kept);
-      rec.answer = { new_work: !heads.includes(head) || !trees.includes(staged) || !trees.includes(working), ref: backup('after') };
+      rec.answer = { new_work: !heads.includes(head) || !trees.includes(staged) || !trees.includes(working), ref: backup('after'), ...(copies ? { copies } : {}) };
       rec.end = end;
       save('restoring');
     }
@@ -798,10 +944,13 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     save(rec.end);
     return answer;
   }
-  // The replay could not run at all: nothing was shown to the lead, so the switch is dropped.
-  async function abandon(reason) {
-    await restore('aborted');
-    return refused('replay_failed', reason || 'the change could not be replayed');
+  // The switch cannot go on and nothing was shown to the lead, so it is dropped. The refusal still
+  // says what the restore kept.
+  async function abandon(code, reason) {
+    const done = await restore('aborted');
+    if (done.outcome !== 'aborted') return done;
+    const { outcome, ...left } = done;
+    return refused(code, reason, left.new_work || left.copies ? left : {});
   }
 
   async function finished() {
@@ -817,6 +966,11 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (!MOVED.includes(rec.step) && rec.step !== 'conflicts') {
       const held = await busy();
       if (held) return held;
+    }
+    // Nothing has moved yet, so the thread's own commits are asked about again.
+    if (['backup', 'replay'].includes(rec.step) && await onBranch() === rec.branch && await rev('HEAD') === rec.before && !await dirty()) {
+      const unsafe = await ownRefusal();
+      if (unsafe) return abandon('ignored_file', unsafe);
     }
     return forward();
   }

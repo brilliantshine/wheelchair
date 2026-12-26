@@ -702,3 +702,48 @@ test('a round started on another base keeps what only the old one ignored off Gi
   assert.deepEqual([published.includes('fix'), published.includes('.env')], [true, false]);
   assert.equal(fs.readFileSync(env, 'utf8'), 'secret\n');
 });
+
+// A world whose main takes `.env` in again, with private contents there.
+async function reincluding(t, extra = {}) {
+  const f = await world(t, { ignore: '.env\n' });
+  const dir = path.join(f.root, 'reinclude');
+  execFileSync('git', ['clone', '-q', path.join(f.root, 'origin.git'), dir], { stdio: 'ignore' });
+  gitIn(dir, 'config', 'user.name', 'Test'); gitIn(dir, 'config', 'user.email', 'test@example.test');
+  gitIn(dir, 'checkout', '-q', '-B', 'main', 'origin/main');
+  for (const [name, content] of Object.entries({ '.gitignore': '!.env\n', ...extra })) fs.writeFileSync(path.join(dir, name), content);
+  gitIn(dir, 'add', '-A'); gitIn(dir, 'commit', '-qm', 'main takes .env in'); gitIn(dir, 'push', '-q', 'origin', 'main');
+  fs.writeFileSync(path.join(f.members.main, '.env'), 'private\n');
+  return f;
+}
+const copied = f => ` Protected files were copied out of the checkout to ${path.join(f.context.instance.stateDir, 'base-switches', 'copies', f.id)}`;
+const assertCopied = (f, result) => {
+  assert.ok(result.message.includes(copied(f)), result.message);
+  assert.ok(result.message.includes(': .env. They are now only there, not in the checkout: tell the user, and never commit them.'), result.message);
+};
+
+test('an abort tells the lead which files were copied out of the checkout', { timeout: 90000 }, async t => {
+  const f = await reincluding(t);
+  const moved = await f.to('main');
+  assert.equal(moved.outcome, 'moved', moved.message);
+  const result = await f.abort();
+  assert.equal(result.outcome, 'aborted', result.message);
+  assertCopied(f, result);
+  assert.equal((await f.abort()).message, result.message);
+});
+
+test('a contained switch tells the lead which files were copied out of the checkout', { timeout: 90000 }, async t => {
+  const f = await reincluding(t, { mine: 'mine\n' });
+  const result = await f.to('main');
+  assert.equal(result.outcome, 'contained', result.message);
+  assertCopied(f, result);
+});
+
+test('a failed replay tells the lead which files were copied out of the checkout', { timeout: 90000 }, async t => {
+  const f = await reincluding(t);
+  f.git('config', 'commit.gpgsign', 'true');
+  f.git('config', 'gpg.program', 'false');
+  const result = await f.to('main');
+  assert.deepEqual([result.ok, result.code], [false, 'replay_failed'], result.message);
+  assertCopied(f, result);
+  assert.equal((await f.read())._base_switch, undefined);
+});
