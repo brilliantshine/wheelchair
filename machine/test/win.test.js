@@ -946,3 +946,18 @@ test('an unrelated editor found after a quit stays open and keeps the copy', asy
   const retry = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
   assert.match(retry.reason, /external Godot editor/); assert.equal(requests, 1);
 });
+
+test('cancelled Godot save prompt is not requested again by retirement but explicit close retries', async () => {
+  const { bridge, session, fakeDir, calls, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+  const proc = godotProcess(ctx.copy.windows, { title: '(*) main.tscn - Game - Godot Engine' });
+  writeGodot([proc]); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [proc] }));
+  bridge.retireTimeoutMs = 0;
+  const retire = () => bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.equal((await retire()).kept, true); assert.equal(calls.filter(x => x === 'unityquit').length, 1);
+  assert.equal((await retire()).kept, true); assert.equal(calls.filter(x => x === 'unityquit').length, 1);
+  assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/);
+  assert.equal(calls.filter(x => x === 'unityquit').length, 2); assert.equal(fs.existsSync(ctx.copy.linux), true);
+});
