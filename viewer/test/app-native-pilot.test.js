@@ -942,6 +942,7 @@ test('a lead reports a native limit once when another pinned account has room, i
     assert.match(card.body, /usage limit. Restarting moves it to another account/);
     assert.deepEqual(await f.hub().press(f.target.name.split('-').slice(1, -1).join('-'), card.id, { action: 'stop-and-restart' }), { ok: true, state: 'running' });
     await until(async () => !f.hub()._leadRestartCalls.size, 'the press to finish');
+    await f.hub().withThread(saved.id, async () => {});
     const moved = await f.read();
     const lead = moved.sessions.find(s => s.name === moved.active_lead);
     assert.notEqual(lead.name, f.target.name);

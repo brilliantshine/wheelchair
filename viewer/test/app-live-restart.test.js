@@ -3764,7 +3764,8 @@ async function restartCardFixture({ ended = false, native = false, member = fals
   return {
     ...f, lead, thread, read, card, cardId,
     press: (by, input = restartAction) => hub.press(thread.id, cardId, input, by),
-    async settled() { return until(async () => !hub._leadRestartCalls?.has(thread.id)); },
+    // The press leaves the set before it saves its outcome, under the same lock.
+    async settled() { await until(async () => !hub._leadRestartCalls?.has(thread.id)); await hub.withThread(thread.id, async () => {}); },
     countStarts: () => machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length,
   };
 }
