@@ -399,6 +399,7 @@ function liveSubmitBlock(service, session, input, name, adapter, { enter = false
   if (gate && !gate.ok) {
     const reason = gate.reason || 'draft_unverified';
     if (OVERLAY_REASONS.has(reason)) return reason;
+    if (!retry && !adapter?.leadInputEnterEvidenceOnly) return null;
   }
   const obs = observeSyncForOwnPaste(session, adapter, pane);
   if (!obs) return adapter?.leadInputEnterEvidenceOnly ? 'draft_unverified' : null;
@@ -412,7 +413,7 @@ function liveSubmitBlock(service, session, input, name, adapter, { enter = false
     pasteRecord,
     typingLease: Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session)),
   });
-  return may.ok ? null : (may.reason || 'draft_unverified');
+  return may.ok ? null : (gate && !gate.ok ? (gate.reason || 'draft_unverified') : (may.reason || 'draft_unverified'));
 }
 
 function assertTypingAvailable(service, session) {

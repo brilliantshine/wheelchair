@@ -727,6 +727,7 @@ test('buffered lead retries use owned paste despite unavailable evidence, missin
       assert.equal(first.body.reason, 'held_takeover', variant);
       assert.equal(env.enters(), 0, variant);
       env.setTypingActive(false);
+      if (variant === 'evidence') evidence = null;
       if (variant === 'boundary') {
         boundary = null;
         session.lead_input.receipts[input.id].boundary = null;
