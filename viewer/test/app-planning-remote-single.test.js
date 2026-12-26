@@ -12,7 +12,7 @@ const { api, machinePost, thread } = require('./helpers/app.js');
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex') {
+async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false) {
   const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
@@ -21,6 +21,10 @@ async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCl
       await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
     }
     Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
+    if (reportProof) {
+      await fs.writeFile(path.join(root, 'bin', 'record-turns'), '');
+      return { env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
+    }
   } });
   t.after(async () => {
     try {
@@ -431,6 +435,231 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   assert.equal((await service.start(winner)).session_instance, admitted.session_instance);
   await assert.rejects(service.start(candidate(4)), /invalid comparison verification replacement/);
   await hub.close();
+});
+
+const verdict = 'Verified pinned fixture';
+
+async function until(label, read) {
+  const deadline = Date.now() + 10000;
+  do {
+    const value = await read();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 30));
+  } while (Date.now() < deadline);
+  assert.fail(label);
+}
+
+function reportEvidence(f) {
+  const marker = name => path.join(f.context.root, 'bin', name);
+  const read = name => fs.readFile(marker(name), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  return {
+    read,
+    mark: name => fs.writeFile(marker(name), ''),
+    turns: async role => (await read('codex-turns')).split('\n').filter(Boolean)
+      .map(line => JSON.parse(line)).filter(row => row.role === role),
+    session: async name => JSON.parse(await fs.readFile(path.join(f.context.state, 'threads', f.id + '.json'), 'utf8'))
+      .sessions.find(session => session.name === name),
+  };
+}
+
+async function openVerifier(t) {
+  const f = await fixture(t, true, false, 'gpt', 'codex', true);
+  const evidence = reportEvidence(f);
+  f.context.instance.options.nativePilotBuilds = true;
+  await evidence.mark('hold-builder');
+  await f.save('approved');
+  f.git('remote', 'add', 'origin', f.origin);
+  assert.equal((await f.press(await f.approval())).status, 202);
+  const started = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
+    role: 'sub-lead', attempt_id: 'direct-build', brief: 'Build the approved plan.', title: 'Build directly' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const name = started.body.session.name;
+  const receipt = JSON.parse(await until('sub-lead did not start its verifier', () => evidence.read('verifier-started')));
+  assert.equal(f.context.instance.sessions[receipt.session.name]?.transport, 'native');
+  const [initial] = await evidence.turns('builder');
+  assert.equal(initial.method, 'turn/start');
+  await until('the hub did not record the original builder turn as open', async () =>
+    (await evidence.session(name))?.active_completion_hold?.turn_id === initial.turnId);
+  return { f, evidence, name, turnId: initial.turnId };
+}
+
+const withText = (rows, text) => rows.filter(row => row.text?.includes(text));
+
+async function assertOpenSteer(evidence, turnId) {
+  await until('verifier report did not arrive by steer', async () =>
+    withText(await evidence.turns('builder'), verdict).find(row => row.method === 'turn/steer'));
+  const turns = await evidence.turns('builder');
+  assert.deepEqual(withText(turns, verdict).map(row => [row.method, row.turnId, row.expectedTurnId]),
+    [['turn/steer', turnId, turnId]]);
+  assert.ok(!turns.some(row => row.method === 'turn/completed' && row.turnId === turnId));
+}
+
+async function builderIdle(evidence, name) {
+  await until('the builder did not end its turn and drain its queue', async () => {
+    const builder = await evidence.session(name);
+    return builder?.turn_ended === true && builder.queue?.length === 0;
+  });
+}
+
+test('a verifier report joins the original open Codex builder turn exactly once and stays out of chat', { timeout: 30000 }, async t => {
+  const { f, evidence, name, turnId } = await openVerifier(t);
+  await evidence.mark('release-verifier');
+  await until('the scripted verifier did not finish', async () =>
+    (await evidence.turns('helper')).some(row => row.method === 'turn/completed'));
+  await assertOpenSteer(evidence, turnId);
+  await evidence.mark('release-builder');
+  await builderIdle(evidence, name);
+  const turns = await evidence.turns('builder');
+  assert.ok(turns.some(row => row.method === 'turn/completed' && row.turnId === turnId));
+  assert.deepEqual(withText(turns, verdict).map(row => row.method), ['turn/steer']);
+  const chat = await api(f.context, '/threads/' + f.id + '/chat');
+  assert.equal(chat.status, 200);
+  assert.ok(!JSON.stringify(chat.body).includes(verdict));
+});
+
+// Observe actual HTTP replies and cut exactly one socket at the machine's HTTP boundary.
+// For an unsent request, the hub has already written its reservation when this socket opens.
+function machineEdge(t, f, name, fault) {
+  const service = f.context.instance;
+  const handle = service.handle.bind(service);
+  const base = '/v1/lead-input/' + encodeURIComponent(name);
+  const edge = { submits: [], receipts: [], notices: [] };
+  t.mock.method(service, 'handle', async (request, response) => {
+    const submit = request.method === 'POST' && request.url === base + '/submit';
+    const receipt = request.method === 'GET' && request.url.startsWith(base + '/receipts/');
+    const notice = request.method === 'POST' && request.url === base + '/report-notice';
+    if (!submit && !receipt && !notice) return handle(request, response);
+    const first = submit && edge.submits.length === 0;
+    const entry = {};
+    (submit ? edge.submits : receipt ? edge.receipts : edge.notices).push(entry);
+    if (first && fault === 'request') {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      entry.input = JSON.parse(Buffer.concat(chunks));
+      edge.cut = () => response.destroy();
+      return;
+    }
+    const end = response.end.bind(response);
+    response.end = (data, ...args) => {
+      entry.answer = JSON.parse(data);
+      entry.status = response.statusCode;
+      if (first && fault === 'response') return response.destroy();
+      return end(data, ...args);
+    };
+    return handle(request, response);
+  });
+  return edge;
+}
+
+test('an id-less helper result nudges the open lead through a real tool reply without steering', { timeout: 30000 }, async t => {
+  const f = await fixture(t, true, false, 'claude', 'codex', true);
+  const evidence = reportEvidence(f);
+  const text = 'pinned-source-report for the lead nudge';
+  await f.save('ready-for-review', text);
+  assert.equal((await api(f.context, '/settings/preferences', { method: 'PUT',
+    body: { provider_orders: { mapper: ['claude'] } } })).status, 200);
+  assert.equal((await api(f.context, '/threads/' + f.id + '/messages', { method: 'POST',
+    body: { text: 'report-nudge-fixture', client_id: 'open-lead' } })).status, 202);
+  const open = await until('the lead did not open its probe turn', async () =>
+    withText(await evidence.turns('lead'), 'report-nudge-fixture').find(row => row.method === 'turn/start'));
+  await until('the hub did not record the lead turn as open', async () =>
+    (await evidence.session(f.lead))?.active_completion_hold?.turn_id === open.turnId);
+  const edge = machineEdge(t, f, f.lead);
+  const helper = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
+    role: 'mapper', attempt_id: 'nudge-mapper', title: 'Map', brief: 'Read the assigned plan.' });
+  assert.equal(helper.status, 200, JSON.stringify(helper.body));
+  const queued = await until('mapper result did not reach the lead queue', async () =>
+    withText((await evidence.session(f.lead)).queue || [], text)[0]);
+  assert.equal(queued.id, undefined);
+  assert.equal(queued.source, 'result');
+  assert.ok(queued._helper_card_id);
+  await until('machine did not acknowledge the report notice', () =>
+    edge.notices.find(entry => entry.status === 200 && entry.answer?.noted === true));
+  await evidence.mark('probe-lead-tool');
+  const result = JSON.parse(await until('the lead did not receive its tool reply', () => evidence.read('lead-tool-result')));
+  assert.equal(result.success, true);
+  assert.match(result.contentItems.map(item => item.text).join('\n'), /\[wc:reply-due\] News from a helper is waiting\./);
+  const turns = await evidence.turns('lead');
+  assert.ok(!turns.some(row => row.method === 'turn/steer'));
+  assert.ok(!turns.some(row => row.method === 'turn/completed' && row.turnId === open.turnId));
+  assert.equal(edge.submits.length, 0);
+  await evidence.mark('release-lead');
+  await until('the lead did not get the queued report after its turn', async () =>
+    withText(await evidence.turns('lead'), text).find(row => row.method === 'turn/start'));
+});
+
+test('a lost accepted report reply reconciles without a second provider write', { timeout: 30000 }, async t => {
+  const { f, evidence, name, turnId } = await openVerifier(t);
+  const edge = machineEdge(t, f, name, 'response');
+  await evidence.mark('release-verifier');
+  await assertOpenSteer(evidence, turnId);
+  const lost = await until('machine did not answer the report submit', () => edge.submits[0]?.answer);
+  assert.equal(edge.submits[0].status, 200);
+  assert.equal(lost.disposition, 'accepted');
+  assert.equal(lost.turn_id, turnId);
+  await until('hub did not recover the accepted receipt', () => edge.receipts.find(entry =>
+    entry.answer?.id === lost.id && entry.answer.disposition === 'accepted'));
+  await until('the reconciled report remained queued', async () => (await evidence.session(name)).queue?.length === 0);
+  await evidence.mark('release-builder');
+  await builderIdle(evidence, name);
+  assert.equal(edge.submits.length, 1);
+  assert.deepEqual(withText(await evidence.turns('builder'), verdict).map(row => row.method), ['turn/steer']);
+});
+
+for (const ended of [false, true]) test(ended
+  ? 'a never-sent report gets a new ordinary id after the turn ends and the next message follows'
+  : 'a never-sent report retries with the same id in the open turn after a real unrecorded receipt',
+{ timeout: 30000 }, async t => {
+  const { f, evidence, name, turnId } = await openVerifier(t);
+  const edge = machineEdge(t, f, name, 'request');
+  await evidence.mark('release-verifier');
+  await until('the reserved report never reached the HTTP boundary', () => edge.cut);
+  const original = edge.submits[0].input;
+  assert.equal(original.intent, 'send_now');
+  assert.equal(original.turn_id, turnId);
+  assert.ok(original.text.includes(verdict));
+  const saved = (await evidence.session(name)).queue.find(entry => entry.submit_id === original.id);
+  assert.equal(saved?._lead_input?.id, original.id);
+  const next = 'next message after the reserved verdict';
+  if (ended) {
+    assert.equal((await machinePost(f.context, '/machine/cards', { thread_id: f.id, session: f.lead,
+      kind: 'message', to: name, text: next })).status, 202);
+    await evidence.mark('release-builder');
+    const owners = f.context.instance.nativeOwners;
+    const { launch } = owners.owners.get(name);
+    await until('the original builder turn did not end on the machine', async () => {
+      const state = await owners.inspect(launch);
+      return state.process === 'running' && state.turn === null;
+    });
+  }
+  edge.cut();
+  const unrecorded = await until('machine did not report the original reservation as unrecorded', () =>
+    edge.receipts.find(entry => entry.answer?.id === original.id && entry.answer.recorded === false));
+  assert.equal(unrecorded.status, 200);
+  assert.equal(unrecorded.answer.disposition, 'pending');
+  assert.equal(unrecorded.answer.current_turn_id, ended ? null : turnId);
+  const retried = await until('hub did not dispatch the unrecorded report', () => edge.submits[1]?.answer);
+  assert.equal(retried.disposition, 'accepted');
+  if (ended) {
+    assert.notEqual(retried.id, original.id);
+    assert.notEqual(retried.turn_id, turnId);
+    await until('the next message did not follow the report', async () => withText(await evidence.turns('builder'), next)[0]);
+    const delivered = (await evidence.turns('builder')).filter(row => row.text?.includes(verdict) || row.text?.includes(next));
+    assert.deepEqual(delivered.map(row => [row.method, row.text.includes(verdict)]), [['turn/start', true], ['turn/start', false]]);
+    assert.equal(delivered[0].turnId, retried.turn_id);
+  } else {
+    assert.equal(retried.id, original.id);
+    assert.equal(retried.turn_id, turnId);
+    await assertOpenSteer(evidence, turnId);
+    assert.equal(withText(await evidence.turns('builder'), verdict)[0].text, original.text);
+    await evidence.mark('release-builder');
+  }
+  await builderIdle(evidence, name);
+  assert.equal(edge.submits.length, ended ? 3 : 2);
+  assert.equal(withText(await evidence.turns('builder'), verdict).length, 1);
 });
 
 test('a missing native verdict requires custody and confirmed exit before a replacement can report', { timeout: 45000 }, async t => {
