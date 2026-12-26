@@ -239,6 +239,14 @@ async function run() {
     fs.renameSync(temp, target);
     return poll(() => readDriverAnswer(output), 60000, `driver ${op}`);
   }
+  function requests(pid) {
+    const apps = JSON.parse(
+      fs.readFileSync(path.join(state, "win", "apps.json"), "utf8"),
+    );
+    const editor = apps.find((app) => app.kind === "editor" && app.pid === pid);
+    return editor.events.filter((event) => event.type === "quit-request")
+      .length;
+  }
   async function archive() {
     const result = await poll(
       async () => {
@@ -606,6 +614,57 @@ async function run() {
     await openReuse(first);
     await close();
   }
+  async function dirtyQuit() {
+    const first = await open();
+    const scene = path.join(copy, "main.tscn");
+    const original = fs.readFileSync(scene);
+    await drive("dirty");
+    const dirty = await poll(
+      async () => {
+        const status = await win("editor", "--status");
+        return status.unsaved && status;
+      },
+      60000,
+      "unsaved status",
+    );
+    check(dirty.pid === first.pid, "status shows unsaved scene", dirty);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const result = await win("editor", "--close");
+      check(
+        result.pid === first.pid && /Quit requested/.test(result.reason),
+        `quit ${attempt} requested`,
+        result,
+      );
+      const until = Date.now() + (attempt === 1 ? 5000 : 1000);
+      do {
+        const status = await win("editor", "--status");
+        check(
+          status.state === "open" &&
+            status.pid === first.pid &&
+            fs.readFileSync(scene).equals(original),
+          `quit ${attempt} keeps editor and scene`,
+          status,
+        );
+        if (Date.now() < until) await delay(500);
+      } while (Date.now() < until);
+    }
+    check(
+      requests(first.pid) === 2,
+      "both quit requests recorded",
+      requests(first.pid),
+    );
+    const saved = await drive("save");
+    step(
+      `driver saved; confirmation windows hidden: ${saved.hidden_confirmations}`,
+    );
+    await close();
+    check(
+      fs
+        .readFileSync(path.join(repo, "main.tscn"), "utf8")
+        .includes("LiveUnsaved"),
+      "saved scene synced to checkout",
+    );
+  }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.on(signal, () => {
       interrupted = true;
@@ -631,13 +690,14 @@ async function run() {
       }
     }
     step("preflight: no Godot or Unity processes");
-    if (!["clean-quit", "open-reuse"].includes(name)) {
+    if (!["clean-quit", "open-reuse", "dirty-quit"].includes(name)) {
       console.log(`not covered - ${name}: not built yet`);
       process.exitCode = 77;
       return;
     }
     await setup();
     if (name === "open-reuse") await reuseScenario();
+    else if (name === "dirty-quit") await dirtyQuit();
     else await cleanQuit();
     code = 0;
     if (interrupted) throw new Error("interrupted");
