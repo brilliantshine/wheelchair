@@ -457,7 +457,7 @@ test('a good turn end renews the one carry-on, and a failure a new turn cannot f
     ({ child } = await read()); assert.equal(carried(), 2); assert.equal(child._stall, undefined);
     await send('turn-failed', { error: 'boom' });
     ({ child, lead } = await read()); assert.equal(carried(), 2); assert.equal(child._stall.reason, 'turn_failed');
-    assert.equal(lead.queue.filter(q => q.text.includes('child is stuck: its turn failed')).length, 1);
+    assert.equal(lead.queue.filter(q => q.text.includes('child is stuck: its turn failed (boom)')).length, 1);
   }
 });
 

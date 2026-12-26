@@ -924,10 +924,10 @@ test('managed completion event without instance clears a queue stall', () => run
 test('failed, interrupted and limit-ended machine turns keep a stall', () => run(async f => {
   for (const [type, extra] of [['turn-failed', { error: 'failed' }], ['turn-ended', { interrupted: true }],
     ['turn-ended', { reading: { account: f.worker.account, limited_until: new Date(Date.now() + 3600000).toISOString() } }]]) {
-    const thread = await f.read();
-    Object.assign(thread.sessions.find(s => s.name === f.worker.name), { session_instance: 'current-instance', pane_generation: 1, turn_ended: false,
-      _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } });
-    await f.hub.save(thread);
+    // The app's carry-on stays queued, so only the turn's end itself could clear the stall.
+    await seed(f, thread => Object.assign(thread.sessions.find(s => s.name === f.worker.name), { session_instance: 'current-instance', pane_generation: 1,
+      turn_ended: false, retain_queue: true, _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } }),
+    thread => { const s = thread.sessions.find(x => x.name === f.worker.name); return s._stall?.id === 'open' && s.retain_queue && !s.turn_ended; });
     assert.equal((await event(f.c, f.t.id, f.worker.name, type, { session_instance: 'current-instance', pane_generation: 1, ...extra })).status, 202);
     assert.equal((await f.session(f.worker))._stall?.id, 'open', type + JSON.stringify(extra));
   }

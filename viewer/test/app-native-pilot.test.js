@@ -911,6 +911,14 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     const leadCard = afterLeadFail.cards.find(c => c.title === "The lead's turn failed");
     assert.ok(leadCard);
     assert.match(leadCard.body, /after refusing run_command\. The automatic retry limit was reached/);
+    // The verifier's stuck notice waited behind that turn; end the turn it starts.
+    await hub.withThread('t5', async () => {
+      const t = await hub.thread('t5');
+      t.sessions[0].turn_ended = true;
+      delete t.sessions[0].active_completion_hold;
+      delete t.sessions[0].active_turns;
+      await hub.save(t);
+    });
     await hub.withThread('t5', async () => sessions.enqueue(hub, await hub.thread('t5'), lead.name, 'try again', 'user'));
     assert.ok(submits.some(s => s.text.includes('try again')));
 

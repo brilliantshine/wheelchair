@@ -280,12 +280,12 @@ test('limit hold releases with Continue and failed turns notify without a result
     const released = stored.sessions.find((s) => s.name === worker.name);
     assert.equal(released.limited_until, undefined);
     assert.ok(released.queue.some((q) => q.text === 'Continue.') || c.machine.sessions.get(worker.name).submits?.includes('Continue.'));
-    await event(c, made.id, worker.name, 'turn-failed', { error: 'worker broke' });
+    for (let i = 0; i < 2; i++) await event(c, made.id, worker.name, 'turn-failed', { error: 'worker broke' });
     await event(c, made.id, reviewer.name, 'turn-failed', { error: 'review broke', result: 'wrong result' });
     stored = await hub.thread(made.id);
     assert.equal(stored.sessions.find((s) => s.name === reviewer.name).finished, undefined);
     assert.ok(!JSON.stringify(stored).includes('wrong result'));
-    assert.ok(JSON.stringify(stored).includes('worker broke'));
+    assert.ok(JSON.stringify([stored.queues, c.machine.sessions.get(sub.name).submits]).includes('its turn failed (worker broke)'));
   } finally { await close(c); }
 });
 

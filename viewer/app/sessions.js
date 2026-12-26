@@ -4020,9 +4020,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         if (direct) {
           const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false });
           deliveryTargets.add(starter.name);
-          if (!payload.native_limit) await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received' });
+          if (!payload.native_limit) await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
         } else if (target._carry_on_at) {
-          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received' });
+          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
         } else {
           await enqueue(hub, thread, target.name, '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.', 'app', false, { save: false, deliver: false });
           target._carry_on_at = new Date(hub.now?.() ?? Date.now()).toISOString();

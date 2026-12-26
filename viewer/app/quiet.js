@@ -57,7 +57,7 @@ async function tell(hub, thread, session, reminder = false) {
   const starter = thread.sessions.find(s => s.name === session.started_by && s.live);
   const lead = currentLiveLead(thread);
   const targets = [...new Map([starter, lead].filter(Boolean).map(s => [s.name, s])).values()];
-  const plain = reasons[stall.reason] || 'it has stopped responding';
+  const plain = `${reasons[stall.reason] || 'it has stopped responding'}${stall.detail?.error ? ` (${stall.detail.error})` : ''}`;
   const delivery = stall.detail?.delivery === 'not_sent' ? 'Its message was not sent' : 'Its message may have been received';
   const instruction = reminder
     ? 'Wheelchair cannot tell whether it is working, so it will not stop it. If you agree it is stuck, stop it now.'
