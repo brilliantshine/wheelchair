@@ -6,11 +6,11 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 A round of work normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:74-80`, `protocol/app/lead.md:1303-1309`, `protocol/app/lead.md:1329-1344`, `protocol/app/lead.md:1333`, `protocol/app/lead.md:1337`, `protocol/app/lead.md:1338`, `viewer/pages/projects.html:135-137`
+Source: `protocol/app/lead.md:74-80`, `protocol/app/lead.md:1304-1310`, `protocol/app/lead.md:1330-1345`, `protocol/app/lead.md:1334`, `protocol/app/lead.md:1338`, `protocol/app/lead.md:1339`, `viewer/pages/projects.html:135-137`
 
 If a failed check needs a fix, Done includes **Why it broke:**. When its cause needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. A follow-up stops the thread and asks you to archive it.
 
-Source: `protocol/app/lead.md:380-400`, `protocol/app/lead.md:1297-1300`
+Source: `protocol/app/lead.md:381-401`, `protocol/app/lead.md:1298-1301`
 
 ### How do I turn on automatic merging?
 
@@ -59,8 +59,8 @@ If an in-place fix misses the merge, the lead saves the fix's commits and offers
 With several repositories, the lead checks which affected pull requests are open, merged
 or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:74-80`, `protocol/app/lead.md:1088-1095`, `protocol/app/lead.md:1362-1376`
+Source: `protocol/app/lead.md:74-80`, `protocol/app/lead.md:1089-1096`, `protocol/app/lead.md:1363-1377`
 
 A fix records its cause in the commit and Done explains **Why it broke:**. If the cause needs its own plan, choose a labelled stopgap or a follow-up; choosing the follow-up drops the in-place fix.
 
-Source: `protocol/app/lead.md:1100-1102`, `protocol/app/lead.md:380-400`, `protocol/app/lead.md:1297-1300`
+Source: `protocol/app/lead.md:1101-1103`, `protocol/app/lead.md:381-401`, `protocol/app/lead.md:1298-1301`
