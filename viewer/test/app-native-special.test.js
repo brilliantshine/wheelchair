@@ -591,5 +591,21 @@ test('empty assistant and project-lead turns retry once and keep one Restart lea
     await quiet.checkQuiet(hub);
     assert.equal(submits.length, 1);
     assert.deepEqual(openNeeds(await hub.thread(threadId)), []);
+
+    // 6. A project update that ends without text still shows the lead works, so it clears a failure.
+    await hub.withThread(threadId, async () => {
+      const t = await hub.thread(threadId);
+      await quiet.report(hub, t, t.sessions[0], 'turn_failed', { delivery: 'may_have_been_received' });
+      await hub.save(t);
+    });
+    await quiet.checkQuiet(hub);
+    assert.deepEqual(openNeeds(await hub.thread(threadId)).map(card => card.reason), ['lead_restart']);
+    await complete('fu-emp-6', 'turn-fu-2', {
+      ...empty,
+      follow_update: { submit_id: 'fu-2', state: 'consumed', turn_ended: true },
+    });
+    await quiet.checkQuiet(hub);
+    assert.equal((await hub.thread(threadId)).sessions[0]._stall, undefined);
+    assert.deepEqual(openNeeds(await hub.thread(threadId)), []);
   }
 });

@@ -4223,7 +4223,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
   );
   if (turnEnded) {
-    const emptyLeadReply = target.role === 'lead' && target.transport === 'native' && payload.native_empty_output === true;
+    // A project update may end without text. Only a turn that owed a reply counts as empty.
+    const emptyLeadReply = target.role === 'lead' && target.transport === 'native' && payload.native_empty_output === true && !payload.follow_update;
     if (!effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted
         && !limitEnded && !payload.native_limit && payload.native_outcome !== 'failed'
         && !launchDiffers(target, payload) && (!idleBackstopEnd || target._stall?.reason === 'progress')) {
@@ -4310,7 +4311,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       !effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted && !recoverableRefusal
       && emptyLeadReply && payload.native_outcome === 'completed'
       && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
-      && !payload.follow_update && !endedRestartIdentity && !succession.gateClosed(target),
+      && !endedRestartIdentity && !succession.gateClosed(target),
     );
     if (emptyLeadTurn) {
       const turnSource = settlingEntrySource || target._last_turn_source || null;
