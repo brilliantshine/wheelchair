@@ -900,3 +900,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — Choice: R20, D: a file an earlier list protects does not become an exception because a later tip tracks it.
 - 2026-12-26 — Choice: R20, D: what only the new base ignores is still listed file by file after an abort.
 - 2026-12-26 — Choice: R20, protocol-rules.test.js: one asserted phrase follows the rewritten sentence in lead.md.
+- 2026-12-26 — Verification attempt 15 on fc847745b: the lead's half PASS, the Claude half FAIL (REMEDIATION-15.md). A, B and D are closed; R20 broke a second switch after an abort when a newer new base was merged. With the lead; no code changes before the answer.
