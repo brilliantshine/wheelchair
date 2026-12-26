@@ -8213,6 +8213,12 @@ class MachineService {
         const input = await bodyOf(request);
         return send(response, 200, await this.getUnityPrep()(input));
       }
+      if (request.method === 'POST' && url.pathname === '/v1/project-tools/godot-location') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request);
+        if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.path !== 'string' || !input.path || !['read', 'save', 'clear'].includes(input.action) || (input.location !== undefined && typeof input.location !== 'string')) throw Object.assign(new Error('Invalid Godot location request.'), { status: 400 });
+        return send(response, 200, await require('./lib/win-godot').location({ winEnv: this.win?.winEnv, stateDir: this.stateDir, project: input.path, action: input.action, location: input.location, supported: !!this.win?.detected?.wsl }));
+      }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/builtin-prep') {
         await this.authorize(request, 'hub');
         const input = await bodyOf(request);
