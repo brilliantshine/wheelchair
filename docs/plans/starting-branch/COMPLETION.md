@@ -209,7 +209,7 @@ same there. The failures under load are counted for copies of the one test run a
 | "marker mode and app umask preserve service umask", `machine/test/screen.test.js:367` | ENOENT on the `umask` file | 3 of 3 with a slowed `env` | 3 of 3 with a slowed `env` | The test reads a file without waiting for the program that writes it |
 | "cached-run supports external repos …", `test-support/test/test-cache.test.js:423` | 0, not 1 | Every time with `WHEELCHAIR_NO_CACHE=1` | The same | The test inherits that setting from the run; without it, it passes on both |
 
-The umask error did not come up on main by itself: about 1,850 runs under several loads gave none or another error (422), here too. It came up on main's
+The umask error did not come up on main by itself: 1,976 runs under several loads gave no error or another one (422), and as many here did the same. It came up on main's
 unchanged code and test every time when the `env` program, which starts between the marker and the file, was made 0.3 seconds slower through `PATH`.
 
 Afterwards, at normal speed on `547e069ae`, the files with a failed test all pass: screen 47, the other three Node files 80 together, app-mockups 112 in
