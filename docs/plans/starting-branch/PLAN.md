@@ -920,3 +920,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — The worker saw three more ways: a committed edit of a merged file brought back after an abort (older than R20, the case Collin accepted on card 3679fcf6), a squash merge or pick of the new base, and a ! rule over thousands of files. All three are in Accepted Risks; the lead was told of the first two.
 - 2026-12-26 — Verification attempt 16 on dca9cf5ed: PASS, both halves.
 - 2026-12-26 — The lead: no full run on that commit. Merge origin/main first (507 commits, 26 conflicts), have the merge commit verified by a fresh Claude verifier and the lead, then one full run on it. If main moves again it is not chased unless it conflicts.
+- 2026-12-26 — Merged origin/main a09eb0b3c as c1d0b8707: 26 conflicts resolved keeping both sides, one fix in viewer/app/quiet.js; suites, browser specs and the leak matrix pass; attempt 17 checks it
