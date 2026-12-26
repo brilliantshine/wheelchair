@@ -430,7 +430,7 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky. Machine and connectors: report steers, the nudge, shell wake, `recorded`, provider refusals | `machine/lib/native/{lead,protocol,runner,reply-due,shell,tools,owners}.js`, `machine/service.js` (nudge route), `connectors/{codex,pi}/native.js`, `machine/test/`, connector tests, `machine/API.md` | heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-3 | `node --test machine/test/native-runner.test.js` | done |
-| T2 | tricky. Hub: which reports join, nudge or wait, and what acceptance changes | `viewer/app/{turn-input,sessions,lead-input,quiet,helper-recovery}.js`, viewer Node tests except T4's file, `viewer/app/API.md`, `viewer/AGENTS.md` | heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-2 | `npm --prefix viewer test -- test/app-durable-lead-delivery.test.js` | in_progress |
+| T2 | tricky. Hub: which reports join, nudge or wait, and what acceptance changes | `viewer/app/{turn-input,sessions,lead-input,quiet,helper-recovery}.js`, viewer Node tests except T4's file, `viewer/app/API.md`, `viewer/AGENTS.md` | heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-2 | `npm --prefix viewer test -- test/app-durable-lead-delivery.test.js` | done |
 | T3 | Role text and guide | `protocol/app/{cards,sub-lead,lead}.md`, `docs/guide/` | heavy (gpt-6.2-sol) | | Text matches Spec 9 and Docs; every moved `Source:` line checked | pending |
 | T4 | tricky. Required proof through the real hub and machine | `test-support/native-planning.js`, `viewer/test/app-planning-remote-single.test.js` | heavy (gpt-6.2-sol) | | `npm --prefix viewer test -- test/app-planning-remote-single.test.js`; fails on the unchanged code at step 2 | pending |
 
@@ -450,3 +450,14 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 - 2026-12-26 — Choice: T1, `shell.js`: each open poll is registered by job and by turn, so one wake ends every open poll of the turn.
 - 2026-12-26 — Choice: T1, `protocol.js`: only report steers are refused while a paged handoff is unacknowledged; the user's messages keep today's behaviour.
 - 2026-12-26 — T1's wider machine run failed once in `service.test.js` (branch renaming, line 3634); alone that file passed 177 of 177. Outside this change; the full run will show it again if it is real.
+- 2026-12-26 — Resumed by wc-c2933bae8877-sub-lead-3 after a usage limit stopped sub-lead-2. T1 stands as accepted; T2's worker was live and kept.
+- 2026-12-26 — T2 accepted (band: self): I read the whole diff and re-ran the durable delivery and quiet suites (274 of 274) on the combined code. Its result (card 15c9d4e71e96721624f9d44c5e211d8b) came through the lead. Merged at c7a2fe108 with the branch merge, because the merge tool only accepts workers the caller started.
+- 2026-12-26 — T2's quiet suite needed a rerun because of "replayed result delivery leaves a later stall untouched" (`app-quiet.test.js:1190`). It is unreliable without this change too: under load it failed 22 of 80 runs on the old hub code and 21 of 80 with T2. Not part of this change.
+- 2026-12-26 — With T1 and T2 merged, four "guarded native build" tests in `app-planning-remote-single.test.js` fail: the scripted Codex never answers a steer, and the scripted Claude coordinator ends its turn on one. Fixture gaps, given to T4.
+- 2026-12-26 — Choice: T2, `turn-input.js`: only one nudge call per thread, launch and turn is outstanding at a time; the next queue wake may call again.
+- 2026-12-26 — Choice: T2, `turn-input.js`: a user message that may be steered goes before a nudge to the same lead.
+- 2026-12-26 — Choice: T2, `sessions.js`: an account limit also suppresses nudges, without saving anything.
+- 2026-12-26 — Choice: T2, `sessions.js`: `about` on app notices is left out of the public queue.
+- 2026-12-26 — Choice: T2, `lead-input.js`: a new private state, `mid_turn_unrecorded`, marks a reservation the live runner has no row for; only that state may be sent again.
+- 2026-12-26 — Choice: T2, `lead-input.js`: a withdrawn quiet notice stays in the queue until its receipt settles.
+- 2026-12-26 — Choice: T2, `sessions.js`: when a receipt has no turn id, only non-report input falls back to the expected turn.
