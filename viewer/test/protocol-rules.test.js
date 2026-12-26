@@ -650,7 +650,9 @@ test('lead.md says what a publish refused after a switch or a round allows', () 
     'otherwise, or with no switch pending, ask the user',
     'push only as `wc.js git push -u origin HEAD:<branch>` (add `--repo <alias>` with several repositories)', 'any other push needs a `command` card for the user',
     'refused before it starts when the thread\'s unpublished commits add such a file: ask the user about the named file',
-    'tell the user which file is in which folder and never commit it']) assert.ok(section.includes(part), part);
+    'tell the user which file is in which folder and never commit it',
+    'would put other contents or another mode at such a path than `HEAD` has and an unpublished commit of what it brings added the file: ask the user about the named file',
+    'Name the commits to pick or revert', 'sends the checked-out branch by its full name, and is refused while no branch is checked out']) assert.ok(section.includes(part), part);
   assert.doesNotMatch(section, /by name/);
 });
 

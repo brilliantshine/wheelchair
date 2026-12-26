@@ -2645,19 +2645,262 @@ test('a file committed and then untracked and ignored does not stop the finish',
   assert.equal(remoteHolds(f, 'built'), '');
 });
 
-test('`HEAD` is not pushed while git would take it for a ref of that name', async () => {
+// Archive's own commit of a session's checkout, which is then checked out again.
+async function archive(f, session, worktree, branch) {
+  const archived = await f.m.teardownWorktrees([{ ...session, created_worktree: true }]);
+  assert.deepEqual(archived.removed, [worktree], JSON.stringify(archived));
+  run(f.repo, 'worktree', 'add', '-q', worktree, branch);
+  assert.equal(run(worktree, 'log', '-1', '--format=%s'), 'WIP: archived');
+  return shortOf(worktree);
+}
+// The thread deleted `out/base.txt`, which main tracks, and Archive committed a private file there.
+// With `round`, a new round then starts on main, which holds the path.
+async function archivedPrivate(round = true) {
+  const f = await thread();
+  await takesIn(f);
+  write(f.worktree, { 'out/base.txt': null });
+  await committed(f, ['out/base.txt']);
+  for (const name of ['.env', 'conf/local.log']) fs.rmSync(path.join(f.worktree, name));
+  write(f.worktree, { 'out/base.txt': PRIVATE });
+  const wip = await archive(f, f.lead, f.worktree, BRANCH);
+  if (round) await newRound(f, { bases: { primary: 'main' } });
+  return { f, wip };
+}
+const askAbout = (file, sha) => refusalOf(`${file} (commit ${sha})`, 'was', 'Ask the user about it');
+
+test("Archive's commit is not picked or squashed onto a branch that holds the path", async () => {
+  const { f, wip } = await archivedPrivate();
+  const forms = [['cherry-pick', [wip]], ['cherry-pick', ['-X', 'theirs', wip]], ['cherry-pick', ['-n', wip]], ['cherry-pick', ['-n', '-X', 'theirs', wip]],
+    ['merge', ['--squash', BRANCH]], ['merge', ['--squash', '-X', 'theirs', BRANCH]], ['merge', ['--squa', '-X', 'theirs', BRANCH]]];
+  for (const [operation, args] of forms) await refusedWhole(f, operation, args, askAbout('out/base.txt', wip));
+  assert.equal(remoteHolds(f, 'private'), '');
+});
+
+test('a pick that would conflict is refused before it starts, so there is nothing to continue', async () => {
+  const { f, wip } = await archivedPrivate();
+  await refusedWhole(f, 'cherry-pick', [wip], askAbout('out/base.txt', wip));
+  assert.equal((await gitOp(f, 'cherry-pick', ['--continue'])).ok, false);
+  await pushesByGit(f, ['origin', NEXT]);
+  assert.equal(remoteHolds(f, 'private'), '');
+});
+
+test("a worker's archived commit is not picked by the lead", async () => {
+  const f = await thread();
+  await takesIn(f);
+  const w = workerCheckout(f);
+  write(w.worktree, { 'out/base.txt': null });
+  assert.equal((await w.commit(['out/base.txt'])).ok, true);
+  write(w.worktree, { 'out/base.txt': PRIVATE });
+  const wip = await archive(f, w.session, w.worktree, w.branch);
+  await refusedWhole(f, 'cherry-pick', ['-X', 'theirs', wip], askAbout('out/base.txt', wip));
+  assert.equal(remoteHolds(f, 'private'), '');
+});
+
+test("a revert, or a pick or revert of a merge's side, does not bring the private contents back", async () => {
+  const { f, wip } = await archivedPrivate(false);
+  // A checkout of the thread at `from`, with one commit of its own.
+  const side = (leaf, from) => {
+    const w = workerCheckout(f, leaf);
+    run(w.worktree, 'reset', '-q', '--hard', from);
+    commit(w.worktree, { [`${leaf}.txt`]: 'side\n' }, leaf);
+    return w;
+  };
+  const first = side('w1', `${wip}^`);
+  run(first.worktree, 'merge', '-q', '--no-ff', '--no-edit', wip);
+  const merge = shortOf(first.worktree);
+  const second = side('w2', `${wip}^`);
+  run(second.worktree, 'merge', '-q', '--no-ff', '--no-edit', '-s', 'ours', wip);
+  const dropped = shortOf(second.worktree);
+  const third = workerCheckout(f, 'w3');
+  write(third.worktree, { 'out/base.txt': null });
+  assert.equal((await third.commit(['out/base.txt'])).ok, true);
+  const cleaned = shortOf(third.worktree);
+  await goes(f, 'revert', ['--no-edit', wip]);
+  const reverted = shortOf(f.worktree);
+  await newRound(f, { bases: { primary: 'main' } });
+  for (const [operation, args] of [['revert', ['--no-edit', reverted]], ['revert', ['--no-edit', cleaned]],
+    ['cherry-pick', ['-m', '1', merge]], ['revert', ['-m', '2', '--no-edit', dropped]]]) {
+    await refusedWhole(f, operation, args, askAbout('out/base.txt', wip));
+  }
+});
+
+test('a commit that only changes a private file an earlier unpublished commit added is not brought in', async () => {
+  const { f, wip } = await archivedPrivate(false);
+  const w = workerCheckout(f);
+  write(w.worktree, { 'out/base.txt': 'private 2\n' });
+  assert.equal((await w.commit(['out/base.txt'])).ok, true);
+  const edit = shortOf(w.worktree);
+  write(f.worktree, { 'out/base.txt': null });
+  await committed(f, ['out/base.txt']);
+  for (const [operation, args] of [['cherry-pick', [edit]], ['merge', ['--squash', w.branch]], ['revert', ['--no-edit', edit]]]) {
+    await refusedWhole(f, operation, args, notBrought('out/base.txt', wip));
+  }
+});
+
+test('contents and mode equal to what HEAD has pass a pick, a squash merge and a revert; another mode does not', async () => {
+  for (const mode of [0o644, 0o755]) {
+    const f = await thread();
+    await takesIn(f);
+    const w = workerCheckout(f);
+    write(w.worktree, { 'out/base.txt': null });
+    assert.equal((await w.commit(['out/base.txt'])).ok, true);
+    write(w.worktree, { 'out/base.txt': 'base\n', 'more.txt': 'more\n' });
+    fs.chmodSync(path.join(w.worktree, 'out/base.txt'), mode);
+    const wip = await archive(f, w.session, w.worktree, w.branch);
+    write(w.worktree, { 'out/base.txt': null, 'a.txt': 'changed\n' });
+    assert.equal((await w.commit(['out/base.txt', 'a.txt'])).ok, true);
+    const cleaned = shortOf(w.worktree);
+    const before = f.head();
+    const bring = [['cherry-pick', [wip]], ['merge', ['--squash', wip]]];
+    for (const [operation, args] of bring) {
+      if (mode !== 0o644) { await refusedWhole(f, operation, args, askAbout('out/base.txt', wip)); continue; }
+      await goes(f, operation, args);
+      assert.equal(fs.readFileSync(path.join(f.worktree, 'more.txt'), 'utf8'), 'more\n');
+      run(f.worktree, 'reset', '-q', '--hard', before);
+    }
+    write(f.worktree, { 'a.txt': 'changed\n' });
+    await committed(f, ['a.txt']);
+    if (mode !== 0o644) await refusedWhole(f, 'revert', ['--no-edit', cleaned], askAbout('out/base.txt', wip));
+    else await goes(f, 'revert', ['--no-edit', cleaned]);
+  }
+});
+
+test('an ordinary merge, squash merge, pick and revert of an edit of a tracked protected file go through and are pushed', async () => {
+  for (const from of ['worker', 'thread']) {
+    const f = await thread();
+    await takesIn(f);
+    const w = workerCheckout(f);
+    const lead = { session: f.lead, dir: f.worktree, branch: BRANCH, commit: paths => commitPaths(f, paths) };
+    const worker = { session: w.session, dir: w.worktree, branch: w.branch, commit: w.commit };
+    const [source, target] = from === 'worker' ? [worker, lead] : [lead, worker];
+    const git = async (operation, args) => {
+      const result = await f.m.git(target.session, { operation, args });
+      assert.equal(result.ok, true, `${from} ${operation} ${args.join(' ')}: ${result.stderr}`);
+    };
+    const contents = () => fs.readFileSync(path.join(target.dir, 'out/base.txt'), 'utf8');
+    write(source.dir, { 'out/base.txt': 'edited\n' });
+    assert.equal((await source.commit(['out/base.txt'])).ok, true);
+    const sha = run(source.dir, 'rev-parse', 'HEAD'), before = run(target.dir, 'rev-parse', 'HEAD');
+    for (const [operation, args, undo] of [['merge', ['--no-ff', '--no-edit', source.branch], ['-m', '1']],
+      ['merge', ['--squash', source.branch], []], ['cherry-pick', [sha], []]]) {
+      run(target.dir, 'reset', '-q', '--hard', before);
+      await git(operation, args);
+      if (args[0] === '--squash') assert.equal((await target.commit(['out/base.txt'])).ok, true);
+      assert.equal(contents(), 'edited\n');
+      await git('revert', [...undo, '--no-edit', 'HEAD']);
+      assert.equal(contents(), 'base\n');
+    }
+    await git('revert', ['--no-edit', 'HEAD']);
+    await git('push', ['origin', target.branch]);
+    assert.equal(f.remote(target.branch), run(target.dir, 'rev-parse', 'HEAD'));
+  }
+});
+
+test('a pick or revert must name its commits, and --skip and --quit still work', async () => {
+  const f = await thread();
+  const unnamed = (operation, option) => `name the commits to ${operation}${option ? ` and leave out ${option}` : ''}: files ignored before the thread moved to another base are protected here, and only named commits are checked`;
+  for (const [operation, args] of [['cherry-pick', []], ['cherry-pick', ['--reflog']], ['revert', ['--reflog', 'HEAD']],
+    ['cherry-pick', ['--boundary', 'HEAD~1..HEAD']], ['cherry-pick', ['--all']], ['revert', ['--mainl=1', 'HEAD']]]) {
+    await refusedWhole(f, operation, args, unnamed(operation, args[0]));
+  }
+  const plain = commit(workerCheckout(f, 'w2').worktree, { 'plain.txt': 'plain\n' }, 'plain');
+  for (const options of [['-x'], ['-xs', '--allow-empty'], ['--strategy=ort', '-Xtheirs'], ['--strategy', 'ort', '--no-edit'], ['-nX', 'theirs'], ['--ff']]) {
+    await goes(f, 'cherry-pick', [...options, plain]);
+    run(f.worktree, 'reset', '-q', '--hard', options[0] === '-nX' ? 'HEAD' : 'HEAD~1');
+  }
+  const w = workerCheckout(f);
+  commit(w.worktree, { 'a.txt': 'one\nworker\nthree\n' }, 'worker edits two');
+  commit(f.worktree, { 'a.txt': threadLine }, 'thread edits two');
+  const before = f.head();
+  for (const end of ['--skip', '--quit']) {
+    await stops(f, 'cherry-pick', [w.branch]);
+    await goes(f, 'cherry-pick', [end]);
+    run(f.worktree, 'reset', '-q', '--hard', before);
+  }
+});
+
+test('a push of HEAD or of the branch name sends the checked-out branch, whatever ref looks like it', async () => {
   const f = await thread(false);
   run(f.worktree, 'checkout', '-q', '-b', 'leak');
   write(f.worktree, { 'conf/local.log': PRIVATE });
   rawCommit(f, 'conf/local.log');
+  const leak = f.head();
   run(f.worktree, 'checkout', '-q', BRANCH);
-  await goes(f, 'fetch', ['.', 'leak:refs/tags/HEAD']);
-  await refusedWhole(f, 'push', ['origin', 'HEAD:refs/heads/x'],
-    `refs/tags/HEAD exists, so git would push it instead of \`HEAD\`. Name the branch: \`wc.js git push -u origin ${BRANCH}\``);
+  const forms = [[['origin', 'HEAD'], BRANCH], [['origin', BRANCH], BRANCH], [['-u', 'origin', 'HEAD'], BRANCH], [['-u', 'origin', BRANCH], BRANCH],
+    [['origin', 'HEAD:short'], 'short'], [['-u', 'origin', 'HEAD:refs/heads/full'], 'full'], [['origin', `${BRANCH}:other`], 'other']];
+  const more = () => run(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'more');
+  for (const ref of ['refs/HEAD', 'refs/tags/HEAD', 'refs/heads/HEAD', 'refs/remotes/HEAD', 'refs/remotes/HEAD/HEAD']) {
+    run(f.worktree, 'update-ref', ref, leak);
+    for (const [args, sent] of forms) {
+      const label = `${ref}: ${args.join(' ')}`;
+      // New to GitHub, then already there.
+      if (f.remote(sent)) run(f.bare, 'update-ref', '-d', `refs/heads/${sent}`);
+      for (const state of ['new', 'there']) {
+        more();
+        await goes(f, 'push', args);
+        assert.equal(f.remote(sent), f.head(), `${label}, ${state}`);
+      }
+      if (args[0] === '-u') assert.equal(run(f.worktree, 'config', `branch.${BRANCH}.merge`), `refs/heads/${sent}`, label);
+    }
+    run(f.worktree, 'update-ref', '-d', ref);
+  }
   assert.equal(remoteHolds(f, 'private'), '');
-  await goes(f, 'push', ['-u', 'origin', BRANCH]);
-  assert.equal(f.remote(BRANCH), f.head());
-  // A tag named as the branch does not change what the refusal offers.
-  run(f.worktree, 'tag', BRANCH, 'leak');
-  await refusedWhole(f, 'push', ['--all', 'origin'], oneForm());
+  run(f.worktree, 'checkout', '-q', '--detach');
+  for (const spec of ['HEAD', 'HEAD:loose']) {
+    await refusedWhole(f, 'push', ['origin', spec], 'files ignored before the thread moved to another base are protected here, and no branch is checked out, so nothing is pushed. Check out the branch first');
+  }
+});
+
+test('merging FETCH_HEAD is checked for every fetched commit, and git picks and merges what was checked', async () => {
+  const { f, wip } = await archivedPrivate();
+  const clean = commit(workerCheckout(f).worktree, { 'clean.txt': 'clean\n' }, 'clean');
+  run(f.worktree, 'branch', 'clean', clean);
+  await goes(f, 'fetch', ['.', 'clean', BRANCH]);
+  await refusedWhole(f, 'merge', ['--squash', '-X', 'theirs', 'FETCH_HEAD'], askAbout('out/base.txt', wip));
+  await goes(f, 'fetch', ['.', 'clean', `+${BRANCH}:refs/replace/${clean}`]);
+  const before = f.head();
+  for (const [operation, args] of [['cherry-pick', ['-X', 'theirs', clean]], ['merge', ['--squash', clean]], ['merge', ['--no-ff', '--no-edit', clean]]]) {
+    await goes(f, operation, args);
+    assert.equal(fs.readFileSync(path.join(f.worktree, 'clean.txt'), 'utf8'), 'clean\n');
+    assert.notEqual(fs.readFileSync(path.join(f.worktree, 'out/base.txt'), 'utf8'), PRIVATE);
+    run(f.worktree, 'reset', '-q', '--hard', before);
+  }
+});
+
+test('a replace ref over the commit that adds a listed file hides it from no check', async () => {
+  const f = await thread(false);
+  const clean = f.head();
+  write(f.worktree, { 'conf/local.log': PRIVATE });
+  rawCommit(f, 'conf/local.log');
+  const adding = f.head(), sha = short(f);
+  const stand = run(f.worktree, 'commit-tree', `${clean}^{tree}`, '-p', clean, '-m', 'stand-in');
+  run(f.worktree, 'replace', adding, stand);
+  const expected = refusalOf(`conf/local.log (commit ${sha})`, 'was', ASK);
+  const input = { action: 'push', thread_id: ID, project: f.repo, worktree: f.worktree, branch: BRANCH, sha: adding };
+  for (const state of ['new', 'there']) {
+    if (state === 'there') run(f.worktree, 'push', '-q', 'origin', `${clean}:refs/heads/${BRANCH}`);
+    await refusedWhole(f, 'push', ['origin', BRANCH], expected);
+    await assert.rejects(f.m.handoffAction(input, f.repo), { message: expected }, state);
+  }
+  run(f.worktree, 'reset', '-q', '--hard', clean);
+  await refusedWhole(f, 'cherry-pick', [adding], notBrought('conf/local.log', sha));
+  assert.equal(remoteHolds(f, 'private'), '');
+});
+
+test('a thread with no protected files pushes, picks and merges with the arguments as given', async () => {
+  const f = fixture(); work(f);
+  for (const args of [['origin', 'HEAD'], ['-u', 'origin', BRANCH]]) {
+    assert.deepEqual(await baseSwitch.pushRefusal(f.m, ID, 'primary', f.worktree, args, commandAsync), { args });
+  }
+  run(f.worktree, 'checkout', '-q', '--detach');
+  await goes(f, 'push', ['origin', 'HEAD:refs/heads/loose']);
+  run(f.worktree, 'checkout', '-q', BRANCH);
+  const w = workerCheckout(f);
+  commit(w.worktree, { 'picked.txt': 'picked\n' }, 'worker');
+  const before = f.head();
+  for (const [operation, args] of [['cherry-pick', [w.branch]], ['merge', ['--squash', w.branch]]]) {
+    await goes(f, operation, args);
+    run(f.worktree, 'reset', '-q', '--hard', before);
+  }
+  assert.doesNotMatch((await gitOp(f, 'cherry-pick', ['--reflog'])).stderr, /name the commits/);
 });

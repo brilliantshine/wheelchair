@@ -7437,15 +7437,16 @@ class MachineService {
     // Bringing in a file ignored before the thread moved is refused before anything happens.
     const bringing = ['merge', 'cherry-pick', 'revert'].includes(operation)
       && await require('./lib/base-switch').bringRefusal(this, session.thread_id, member, cwd, operation, args, commandAsync);
+    const bringOptions = require('./lib/base-switch').bringOptions(this, session.thread_id, member);
     if (bringing) result = { ok: false, status: 1, stdout: '', stderr: `${bringing}.\n` };
-    else if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
-    else if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
-    else if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
+    else if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...bringOptions, ...gitIdentityArgs(cwd), 'merge', ...args]));
+    else if (operation === 'cherry-pick') result = run('git', [...bringOptions, ...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
+    else if (operation === 'revert') result = run('git', [...bringOptions, ...gitIdentityArgs(cwd), 'revert', ...args]);
     if (operation === 'push' || operation === 'pr') {
       // A pull request can publish the branch too, so it gets the push's check, on HEAD.
-      const refusal = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, operation === 'push' ? args : null, commandAsync);
+      const { refusal, args: sent } = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, operation === 'push' ? args : null, commandAsync);
       if (refusal) result = { ok: false, status: 1, stdout: '', stderr: `${refusal}.\n` };
-      else if (operation === 'push') result = run('git', ['push', ...args]);
+      else if (operation === 'push') result = run('git', ['push', ...sent]);
       else {
         const argv = base ? prBaseArgs(args, base) : args;
         result = (base && await failedBase()) || run('gh', ['pr', 'create', ...argv]);
