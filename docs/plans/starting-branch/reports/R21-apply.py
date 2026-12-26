@@ -68,10 +68,11 @@ change(SWITCH, r"""  // The files only the old branch's rules take, among what w
   // The paths the new base holds in the checkout: what it tracked when the switch began, what `HEAD`
   // or an unfinished merge (`incoming`) has from a commit that is not the thread's own, and what the
   // merged part of the new base tracks, also where the thread added the path too. A path with
-  // conflicts is left as it is. `added` is what the thread's own commits add.
+  // conflicts (`conflicted`) counts only as far as the first. `added` is what the thread's own
+  // commits add.
   async function newBaseHolds(head) {
     const added = await addedSince(head), incoming = marker(rec.worktree, 'MERGE_HEAD');
-    const holds = new Set(await tracked(rec.base));
+    const holds = new Set();
     const tip = await rev(`refs/remotes/origin/${rec.to}`);
     for (const side of incoming ? [head, incoming] : [head]) {
       const own = side === head ? added : await addedSince(side);
@@ -81,8 +82,10 @@ change(SWITCH, r"""  // The files only the old branch's rules take, among what w
       if (merged && !merged.ok && merged.status !== 1) throw new Error(merged.stderr.trim() || 'git merge-base failed');
       for (const commit of merged?.ok ? shaLines(merged.stdout) : []) for (const name of await tracked(commit)) holds.add(name);
     }
-    for (const name of names(await raw(['diff', '--name-only', '-z', '--diff-filter=U']))) holds.delete(name);
-    return { holds, added, incoming };
+    const conflicted = new Set(names(await raw(['diff', '--name-only', '-z', '--diff-filter=U'])));
+    for (const name of conflicted) holds.delete(name);
+    for (const name of await tracked(rec.base)) holds.add(name);
+    return { holds, conflicted, added, incoming };
   }
   // What the old branch's rules ignore, or the list held already, among what was written during the
   // switch: staged, on disk, or added by its commits. A file the old tip tracks is an ordinary file.
@@ -97,7 +100,7 @@ change(SWITCH, r"""      const added = await additions(commandAsync, rec.worktre
       const onBase = new Set(await tracked(rec.base));
       const asked = [...new Set([...await tracked(staged), ...await tracked(working), ...added.found.keys()])]
         .filter(name => !oldSide.has(name) && !onBase.has(name));
-      if (!asked.length) return { ok: true, stays: [], except: [] };""", r"""      const { holds, added, incoming } = await newBaseHolds(head);
+      if (!asked.length) return { ok: true, stays: [], except: [] };""", r"""      const { holds, conflicted, added, incoming } = await newBaseHolds(head);
       const asked = [...new Set([...await tracked(staged), ...await tracked(working), ...added])]
         .filter(name => !oldSide.has(name));
       if (!asked.length) return { ok: true, stays: [], except: [], gone: [], both: [], incoming };""")
@@ -110,7 +113,7 @@ change(SWITCH, r"""      const stays = [...new Set(asked.flatMap(name => {
         return above ? `${above}/` : taken.has(name) ? name : null;
       };
       const stays = [...new Set(asked.filter(name => !holds.has(name)).map(entryOf).filter(Boolean))];
-      const held = asked.filter(name => holds.has(name) && (entryOf(name) || listed(atStart(), name))).sort();
+      const held = asked.filter(name => holds.has(name) && !conflicted.has(name) && (entryOf(name) || listed(atStart(), name))).sort();
       return { ok: true, stays, except: old.filter(name => stays.some(entry => entry.endsWith('/') && name.startsWith(entry)) && !listed(atStart(), name)),
         gone: held.filter(name => !added.has(name)), both: held.filter(name => added.has(name)), incoming };""")
 
