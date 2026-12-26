@@ -429,9 +429,9 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Find the Godot project, its version and a matching Godot; recognise running editors; engine rules | `machine/lib/win-godot.js`, `machine/lib/win-engines.js`, `win-godot.test.js` | Standard | — | `win-godot.test.js` | pending |
-| T2 | Guard that refuses unsafe Godot AI calls | `machine/lib/godot-guard.js`, `godot-guard.test.js` | Standard | — | `godot-guard.test.js`, `win-tool-proxy.test.js` | pending |
-| T3 | Browse entry and uv preparation | `builtin-tools.js`, `uvx-prep.js`, prep getter and routes in `service.js`, their tests | Standard | — | `builtin-tools`, `unity-prep`, `project-tools-service`, viewer `app-project-tools` | pending |
+| T1 | Find the Godot project, its version and a matching Godot; recognise running editors; engine rules | `machine/lib/win-godot.js`, `machine/lib/win-engines.js`, `win-godot.test.js` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-3 | `win-godot.test.js` | in_progress |
+| T2 | Guard that refuses unsafe Godot AI calls | `machine/lib/godot-guard.js`, `godot-guard.test.js` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker | `godot-guard.test.js`, `win-tool-proxy.test.js` | in_progress |
+| T3 | Browse entry and uv preparation | `builtin-tools.js`, `uvx-prep.js`, prep getter and routes in `service.js`, their tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-2 | `builtin-tools`, `unity-prep`, `project-tools-service`, viewer `app-project-tools` | in_progress |
 | T4 | tricky: Open, reuse, close, restart, merge and cleanup gates for Godot | `win.js`, `win-apps.js`, `gateEngines`, cleanup reasons in `service.js` and `archive-confirmed.js`, fake `powershell.exe`, `win*.test.js` lifecycle suites | Standard | — | `win`, `win-apps`, `win-service`, `service-confirmed-archive` | pending |
 | T5 | Launch wiring: guard insertion, `editor_tools`, multi-repo, Codex start limit, agent instructions | `prepareLaunch` in `service.js`, `win-tool-wrap.js`, `folder-tools.js`, `tool-launch.js`, `win-prompt.js`, `connectors/`, their tests | Standard | — | `win-launch`, `win-tool-wrap`, `folder-tools*`, `connectors-char`, `project-mcp-codex`, `win-tool-service` | pending |
 | T6 | Godot location route and its line on the card | location route in `service.js`, `viewer/app/routes.js`, `viewer/pages/project-tools.js`, `app-project-tools` tests | Standard | — | viewer `app-project-tools` node and browser, `win-service` | pending |
@@ -460,3 +460,6 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 
 - 2026-12-25 — Decomposed into T1-T9. First T1, T2, T3; then T4, T5, T6; then T7, T8, T9.
 - 2026-12-25 — Check Once Built owners: C1, C2, C4 and C5 are live checks the sub-lead runs with T8's scenarios; C3 (Codex and Antigravity cold start) is the sub-lead's on the integrated build.
+- 2026-12-25 — Confirmed the † facts on real Godot 4.8 with a throwaway self-contained copy, since removed: version info (.NET builds say `mono` in the product version), the console build starts the real editor as its child, ` - Godot Engine` titles, `(*)` for unsaved, a `project.godot` argument opens the editor, and a self-restart's new process has the old one as parent.
+- 2026-12-25 — C5 observed: a second close request with the save prompt open changed nothing and lost nothing.
+- 2026-12-25 — C4 observed: with its game running, a normal close makes Godot ask "Stop running project before exiting the editor?"; after Stop & Quit the editor and the game both end. Asked the lead about the wording (message 5a42c543).
