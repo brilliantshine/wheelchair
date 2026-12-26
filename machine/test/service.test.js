@@ -444,6 +444,10 @@ test('Claude leaves wider trust grants and unknown layouts to the user', () => {
   assert.deepEqual(adapter.answerPrompts({}, '  1. Yes, I trust this folder\n❯ 2. No, exit\n'), { step: 'trust-select', keys: ['Up'] });
   for (const pane of [
     worktreeTrust.replace('this repository\n\n enter', 'this repository and my home folder\n\n enter'),
+    worktreeTrust.replace('this repository\n\n enter', 'this repository\n   and my home folder\n\n enter'),
+    selectYes(worktreeTrust).replace('this repository\n\n enter', 'this repository\n   and my home folder\n\n enter'),
+    selectYes(worktreeTrust).replace('this repository\n\n enter', 'this repository\n   Something new\n\n enter'),
+    selectYes(worktreeTrust).replace('   No, exit', '   Something new\n   No, exit'),
     worktreeTrust.replace(' ❯ No', '   No'),
     worktreeTrust.replace('   Yes', ' ❯ Yes'),
     worktreeTrust.replace('   Yes, I trust', '   Something new\n   Yes, I trust'),
@@ -486,6 +490,29 @@ test('startup keys and the first message wait while someone types in a starting 
     await env.instance.checkReady(session);
     assert.ok(await waitFor(() => session.status === 'ready')); assert.match(await log(env), /paste-buffer/);
   } finally { await env.close(); }
+});
+test('a draft left after typing in a starting Pi terminal is never sent with the first message', async () => {
+  const pane = draft => `escape interrupt · ctrl+c/ctrl+d clear/exit • medium\n─────\n${draft}\n─────\n/scratch\n0.0%/2.0M (auto)     openrouter/auto • medium\n`;
+  const pi = require('../../connectors/pi/machine.js'), original = pi.manualResumeComposer;
+  // The fake tmux reports a fixed cursor and height, so hand the real check this pane's own.
+  pi.manualResumeComposer = (session, text) => original(session, text, { cursorX: 0, cursorY: 2, paneHeight: 6, inMode: false });
+  const env = await service(await temp(), { pane: 'loading' }); try {
+    await start(env); const session = env.instance.sessions['wc-t-lead'];
+    session.cli = 'pi'; session.pending_initial = 'first job';
+    session.typing_takeover = { session_instance: session.session_instance, pane_generation: session.pane_generation || 1, stamp: 's' };
+    await write(env.fake.pane, pane('my draft')); await env.instance.checkReady(session);
+    assert.equal(session.status, 'starting'); assert.equal(session.pending_initial, 'first job');
+    assert.doesNotMatch(await log(env), /paste-buffer|send-keys/);
+    await write(env.fake.pane, pane(''));
+    const tmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, options) => {
+      const result = tmux(args, options);
+      if (args[0] === 'send-keys' && args.at(-1) === 'Enter') require('node:fs').writeFileSync(env.fake.pane, 'Working ─\n');
+      return result;
+    };
+    await env.instance.checkReady(session);
+    assert.equal(session.status, 'ready'); assert.equal((await log(env)).match(/paste-buffer/g).length, 1);
+  } finally { pi.manualResumeComposer = original; await env.close(); }
 });
 const themePicker = " Let's get started.\n\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n     Auto (match terminal)\n ❯ ✔ Dark mode\n     Light mode\n";
 const securityNotes = ' Security notes:\n 1. Claude can make mistakes.\n Press Enter to continue…\n';

@@ -76,6 +76,9 @@ function trustChoices(pane) {
   });
   if (rows.length !== 2 || rows[1].index !== rows[0].index + 1 || rows[0].yes === rows[1].yes
       || rows[0].selected === rows[1].selected) return null;
+  // Another choice, or a second line of one of these, would sit right against them.
+  const around = [lines[rows[0].index - 1] || '', ...lines.slice(rows[1].index + 1)];
+  if (around.some(line => line.trim() && !/^\s*enter to confirm\b/i.test(line))) return null;
   return { selected: rows.find(row => row.yes).selected, move: rows[0].yes ? 'Up' : 'Down' };
 }
 function claudeTextOf(content) {

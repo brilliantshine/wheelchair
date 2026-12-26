@@ -84,7 +84,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ) Covers when a forecast can warn and when it can hold agents back.
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
-- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes direct Typing, ownership and timeout, queued chat, and Back for the Codex model picker.
+- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes direct Typing, also while an agent is starting, ownership and timeout, queued chat, repository trust screens, and Back for the Codex model picker.
 - [How do I read an agent's report?](agents-and-models.md#how-do-i-read-an-agents-report) Covers formatting and which links open.
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree) Includes opening a stack and finding finished agents.

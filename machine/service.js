@@ -5222,8 +5222,9 @@ class MachineService {
         if (this.legacySubmitClaims.has(name)) throw Object.assign(new Error('submission is being verified'), { status: 503 });
         physical = allowStarting ? { target: name, server: null } : this.legacySubmitPane(session);
         takeoverStamp = stamp();
-        needsEmptyComposer = !allowStarting && this.typing.hasTakenOver(session);
-        if (needsEmptyComposer) this.assertLegacyComposer(session, adapter, physical.target);
+        needsEmptyComposer = this.typing.hasTakenOver(session);
+        // The first message is checked right before its paste, once startup overlays are gone.
+        if (needsEmptyComposer && !allowStarting) this.assertLegacyComposer(session, adapter, physical.target);
         if (adapter?.submitBaseline && adapter?.submitCheck) baseline = adapter.submitBaseline(session, this.pane(name, false, 0, physical.target), { midTurn });
         // Only the exact stored draft can resume by Enter. The anonymous
         // compatibility retry is limited to the same live pre-takeover pane.
