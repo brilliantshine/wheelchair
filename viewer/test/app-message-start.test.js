@@ -522,15 +522,16 @@ esac
   const initialActivity = f.service.sessionList().find(row => row.name === f.session.name).activity_at;
   await sessions.enqueue(f.hub, f.thread, f.target.name, 'private payload', 'session', false, { deliver: false,
     onEnqueued: entry => { entry._message_sender = { name: sender.name, session_instance: 'sender-instance' }; } });
+  const advanceClock = ms => { now += ms; f.advance(ms); f.advanceMachine(ms); };
   const tick = async (ms = 0) => {
-    now += ms; f.advance(ms); f.advanceMachine(ms);
+    advanceClock(ms);
     await f.service.sampleActivity(f.session);
     await f.hub.pollDead();
     await f.hub.retryQueues(); await Promise.all([...f.hub.queueRetryRuns]);
     await f.drain();
     await require('../app/quiet').checkQuiet(f.hub);
   };
-  return { ...f, tick, initialActivity, lead, starter, sender, deletes: () => deletes,
+  return { ...f, tick, advanceClock, initialActivity, lead, starter, sender, deletes: () => deletes,
     keys: () => fs.readFileSync(keysFile, 'utf8').length,
     row: () => f.service.sessionList().find(row => row.name === f.session.name),
     redraw: () => fs.appendFileSync(paneFile, 'agent output\n'),
@@ -620,3 +621,114 @@ test('joined old machine without activity keeps the helper and reminds both supe
   }
   assert.equal((await f.read()).sessions.find(s => s.name === f.target.name).live, true);
 });
+
+for (const laterEvent of [false, true]) {
+  test(`joined native accepted input waits for a start${laterEvent ? ' and a provider event moves the stop window' : ''}`, async t => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const { fork } = require('node:child_process');
+    const runner = require('../../machine/lib/native/runner');
+    const native = require('../../machine/lib/native/lead');
+    const f = await joinedStall(t);
+    const dir = await makeTemp('joined-native-provider-');
+    const nativeRoot = path.join(dir, 'native'), clock = path.join(dir, 'clock'), frames = path.join(dir, 'frames');
+    fs.mkdirSync(nativeRoot); fs.writeFileSync(clock, String(f.now())); fs.writeFileSync(frames, '');
+    const preload = path.join(dir, 'clock.js');
+    fs.writeFileSync(preload, `Date.now = () => Number(require('node:fs').readFileSync(${JSON.stringify(clock)}, 'utf8'));`);
+    fs.writeFileSync(path.join(dir, 'codex'), `#!${process.execPath}
+const fs = require('node:fs');
+const send = value => console.log(JSON.stringify(value));
+let offset = 0;
+fs.watchFile('frames', { interval: 10 }, () => {
+  const data = fs.readFileSync('frames', 'utf8'), end = data.lastIndexOf('\\n') + 1;
+  if (end > offset) { process.stdout.write(data.slice(offset, end)); offset = end; }
+});
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const packet = JSON.parse(line);
+  if (packet.method === 'initialize') send({ id: packet.id, result: { protocolVersion: 1 } });
+  if (packet.method === 'thread/resume') send({ id: packet.id, result: { thread: { id: 'fixture' }, model: 'test-model' } });
+  if (packet.method === 'turn/start') {
+    fs.writeFileSync('accepted', packet.id.toString());
+    send({ id: packet.id, result: { turn: { id: 'turn' } } });
+  }
+});
+`, { mode: 0o755 });
+    const config = { version: 1, name: f.target.name, instance: 'original', generation: 1, thread: f.thread.id,
+      account: 'fixture', cli: 'codex', role: 'worker', cwd: dir, env: { PATH: dir }, model: 'test-model',
+      versionString: '0.178.0', sandbox: 'read-only', conversation: 'fixture' };
+    const handle = runner.launch(nativeRoot, config, (file, args, options) => fork(file, args, { ...options, execArgv: ['--require', preload] }));
+    f.service.nativeOwners.owners.set(config.name, handle);
+    Object.assign(f.session, { transport: 'native', account: 'fixture', native_runtime: { version: 1 }, worktree: dir });
+    await f.hub.withThread(f.thread.id, async () => {
+      const thread = await f.hub.thread(f.thread.id);
+      Object.assign(thread.sessions.find(s => s.name === f.target.name), { transport: 'native', account: 'fixture', native_runtime: { version: 1 } });
+      await f.hub.save(thread);
+    });
+    const advance = ms => { f.advanceClock(ms); fs.writeFileSync(clock, String(f.now())); };
+    const waitFor = async predicate => {
+      const deadline = f.now() + 2000;
+      while (f.now() < deadline) {
+        if (await predicate()) return;
+        advance(5); await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      assert.fail('native runner did not reach the expected state before the injected deadline');
+    };
+    let deletes = 0;
+    f.hub.call = async (_machine, route, method, body) => {
+      if (route === '/v1/sessions') {
+        if (!handle.stopped) await f.service.nativeOwners.inspect(handle.launch);
+        return [...f.service.sessionList(), ...[f.lead, f.starter, f.sender].map(s => ({ name: s.name, running: true }))];
+      }
+      if (method === 'DELETE') { deletes++; return (await f.service.stop(f.session.name)) || { ok: true }; }
+      const prefix = `/v1/lead-input/${f.session.name}`;
+      if (route === prefix) return native.status(f.service.nativeOwners, handle);
+      if (route === prefix + '/submit') return native.submit(f.service.nativeOwners, handle, body, 0);
+      if (route.startsWith(prefix + '/receipts/')) return native.receipt(f.service.nativeOwners, handle, decodeURIComponent(route.slice((prefix + '/receipts/').length)));
+      throw new Error(`unexpected native route ${route}`);
+    };
+    try {
+      await waitFor(async () => (await f.service.nativeOwners.inspect(handle.launch)).work === 'idle');
+      const frame = () => fs.appendFileSync(frames, JSON.stringify({ method: 'thread/tokenUsage/updated', params: { threadId: 'fixture', turnId: 'turn' } }) + '\n');
+      frame();
+      await waitFor(async () => { await f.service.nativeOwners.inspect(handle.launch); return Number.isSafeInteger(f.service.sessionList()[0].activity_at); });
+      await f.tick();
+      await waitFor(() => fs.existsSync(path.join(dir, 'accepted')));
+      const queued = (await f.read()).sessions.find(s => s.name === f.target.name).queue[0];
+      assert.ok(queued._lead_input?.id);
+      await waitFor(async () => (await f.service.nativeOwners.command(handle.launch, { op: 'receipt', id: queued._lead_input.id }))?.outcome === 'accepted');
+      for (let elapsed = 5000; elapsed <= 180_000; elapsed += 5000) { fs.writeFileSync(clock, String(f.now() + 5000)); await f.tick(5000); }
+      const saved = await f.read();
+      assert.equal(saved.sessions.find(s => s.name === f.target.name)._stall?.reason, 'queue');
+      assert.equal(deletes, 0);
+      if (laterEvent) {
+        for (let elapsed = 5000; elapsed <= 120_000; elapsed += 5000) { fs.writeFileSync(clock, String(f.now() + 5000)); await f.tick(5000); }
+        const before = f.service.sessionList()[0].activity_at;
+        frame();
+        await waitFor(async () => { await f.service.nativeOwners.inspect(handle.launch); return f.service.sessionList()[0].activity_at > before; });
+      }
+      for (let elapsed = 5000; elapsed <= 295_000; elapsed += 5000) {
+        fs.writeFileSync(clock, String(f.now() + 5000)); await f.tick(5000);
+        if (laterEvent && elapsed === 180_000) assert.equal(deletes, 0);
+      }
+      fs.writeFileSync(clock, String(f.now() + 4000)); await f.tick(4000); assert.equal(deletes, 0);
+      fs.writeFileSync(clock, String(f.now() + 1001)); await f.tick(1001); assert.equal(deletes, 1);
+      // Native stop may be pending while the existing runner drains its journal.
+      await waitFor(async () => {
+        await native.pump(f.service, handle);
+        await f.hub.pollDead(); await f.drain();
+        return !(await f.read()).sessions.find(s => s.name === f.target.name).live;
+      });
+      assert.equal(deletes, 1);
+      const stopped = await f.read();
+      const target = stopped.sessions.find(s => s.name === f.target.name);
+      assert.equal(target.live, false); assert.equal(target.worktree, '/tmp/checkouts/worker');
+      assert.equal(target.branch, 'worker-branch'); assert.equal(stopped.cards.length, 0);
+      const recovery = await f.hub.sessionRequest({ action: 'recovery-read', calling_session: f.starter.name, name: f.target.name }, async () => 'hub');
+      const entries = recovery.items.filter(item => item.text === 'private payload');
+      assert.equal(entries.length, 1);
+      assert.ok(['uncertain', 'undelivered'].includes(entries[0].delivery));
+    } finally {
+      await runner.call(handle, { op: 'stop' }, 500).catch(() => {});
+    }
+  });
+}
