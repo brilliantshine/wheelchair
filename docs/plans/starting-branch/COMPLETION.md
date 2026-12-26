@@ -831,3 +831,27 @@ Suites on `eda17747a`, run with nothing beside them (the one later commit before
 
 Limited to the changed code and A, B and D, as agreed with the lead: one Claude verifier, and the lead on the same commit. The lead's half is
 less independent. A leak that does not go through the changed code goes to Accepted Risks. The rest of the build was checked in attempt 14.
+
+### Attempt 15
+
+Checked commit: `fc847745b7c20caf157dfe840191e5256989123e`, limited to the changed code and A, B and D. Result: **FAIL**, on the Claude half.
+`REMEDIATION-15.md` has the steps and the cause.
+
+| Gap | At | State |
+|---|---|---|
+| merged-base-file | `machine/lib/base-switch.js:1282` (`ignoredBefore`), `:1068` (`unstageIgnored`) | must be fixed, with the lead |
+| own-excludes, too-many-files, newline-name | `machine/lib/base-switch.js:70`, `:1406`, `:26` | rare paths, proposed for Accepted Risks |
+
+The verifier's tests all passed: base-switch 188, thread-round 32, service 172, service-confirmed-archive 30, app-base-switch 34, protocol-rules 98. It
+broke A, B and D once each and their tests failed. In 200 random aborts of its own nothing private was pushed and no work was lost. It opened
+the changed line references and found them right.
+
+#### Attempt 15, the lead's half
+
+> PASS, no must-fix gaps, on fc847745b7c20caf157dfe840191e5256989123e (my own clone).
+> - Read the whole diff since 1f6457412 of machine/lib and viewer/app, the changed text in lead.md and the threads guide, and the viewer test changes. For base-switch.test.js I read the removed lines and the names of the new tests, not each body. I did not re-read API.md.
+> - Machine, eleven files: 686 passed, 0 failed, 0 skipped.
+> - Viewer Node, ten files: 477 passed, 0 failed, 0 skipped.
+> - viewer/pages unchanged since edf42ba4b. No browser specs or Firefox from me, and no attack cases beyond the suite.
+> - The changed tests match the behaviour Collin chose (A and B), and reports/R20.md lists all of them. None drops a leak check.
+> - The row about copying a very large folder file by file: accepted, lead-check.
