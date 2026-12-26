@@ -1265,8 +1265,11 @@
       const r = el('button', 'primary', 'Restart'); r.type = 'button';
       r.addEventListener('click', async () => {
         r.disabled = true; showError(c, '');
+        const card = c.data.cards.find(item => item.reason === 'lead_restart' && !item.answered && !item.retracted_at && !item.replaced);
+        if (card) { await press(c, card, 'stop-and-restart'); return; }
         try { await post(threadApi(c) + '/restart'); await poll(c); } catch (e) { showError(c, 'Restart failed: ' + e.message); r.disabled = false; }
       });
+      r.disabled = c.data.cards.some(item => item.reason === 'lead_restart' && !item.answered && !item.retracted_at && !item.replaced && (item.restarting || pressing[item.id]));
       stopped.append(r);
     }
     const outcome = c.restartState?.restart;

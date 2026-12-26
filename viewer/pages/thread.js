@@ -2684,11 +2684,13 @@
     if (shownError) failed.textContent = 'Could not start the lead: ' + shownError;
     deadEl.appendChild(button('Restart lead', 'primary', async () => {
       failed.hidden = true;
+      const card = data.cards.find(c => c.reason === 'lead_restart' && !c.answered && !c.retracted_at && !c.replaced);
+      if (card) { await press(card, 'stop-and-restart'); return; }
       try { await post(T + '/restart'); await poll(); } catch (e) {
         // Shown in the sticky box too: the page's error banner may be scrolled out of sight.
         showError('Restart failed: ' + e.message); failed.textContent = 'Restart failed: ' + e.message; failed.hidden = false;
       }
-    }));
+    }, Boolean(data.cards.some(c => c.reason === 'lead_restart' && !c.answered && !c.retracted_at && !c.replaced && (c.restarting || pressing[c.id])) || archiveBusy())));
     deadEl.appendChild(failed);
   }
 
@@ -6716,7 +6718,7 @@
     sync('wait', [waitingLine(), accountNames], renderWait);
     const followUpdate = followUpdateOf();
     sync('delegation', [t.project_lead, t.assistant, t.project_lead_delegation, delegationStopping, delegationStopError], renderDelegationBar);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
     sync('pinned', [openMerged(), t.round, t.round_start, t.next_round, pressing, data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinnedGapDetails, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
