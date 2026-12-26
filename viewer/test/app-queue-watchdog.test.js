@@ -49,12 +49,10 @@ test('watchdog respects legitimate holds and ignores old open cards', async () =
     ...['compacting', 'switching', 'recovery', 'restart_hold', 'permission_open', 'pending_submit_reconcile'].map(key => () => { target[key] = true; return () => delete target[key]; }),
     () => { target.awaiting_turn_end_seq = 3; return () => delete target.awaiting_turn_end_seq; },
     () => { target._message_start = { settled: false }; return () => delete target._message_start; },
-    () => { target._message_start = { alert: {} }; return () => delete target._message_start; },
     () => { thread._archive_input_hold = true; return () => delete thread._archive_input_hold; },
     () => { thread._live_restart = { state: 'pending' }; return () => delete thread._live_restart; },
     () => { thread.handed_off = { at: new Date(nowMs).toISOString() }; return () => delete thread.handed_off; },
     () => { target.succession_candidate = true; return () => delete target.succession_candidate; },
-    () => { thread.cards.push({ reason: 'message_start_failed', session: target.name }); return () => thread.cards.pop(); },
   ];
   for (const apply of holds) {
     const undo = apply();
@@ -64,7 +62,7 @@ test('watchdog respects legitimate holds and ignores old open cards', async () =
     undo();
   }
   target.needs_open = true;
-  thread.cards.push({ reason: 'prompt_stuck', session: target.name }, { reason: 'sessions_ended', session: target.name });
+  thread.cards.push({ reason: 'message_start_failed', session: target.name }, { reason: 'prompt_stuck', session: target.name }, { reason: 'sessions_ended', session: target.name });
   await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
   await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 180_000 });
   assert.equal(target._stall.reason, 'queue');

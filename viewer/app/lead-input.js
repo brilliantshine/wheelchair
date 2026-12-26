@@ -1065,7 +1065,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     if (disp === 'unsent') {
       if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
       clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
-          changed = true;
+      changed = true;
       continue;
     }
 
@@ -1661,7 +1661,8 @@ async function surfaceBufferedReason(hub, thread, target, entry, reason) {
   const receipt = entry._lead_input;
   receipt.enter_retry_started_at ??= now;
   delete target.delivery_error;
-  if (now - receipt.enter_retry_started_at < 60_000) return;
+  if (now - receipt.enter_retry_started_at < 60_000 || !target.turn_ended
+      || require('./typing-transfers.js').active(hub, thread.id, target.name)) return;
   const draft = ['foreign_text', 'draft_not_empty', 'draft_mismatch'].includes(reason);
   await require('./quiet.js').report(hub, thread, target, draft ? 'draft' : 'queue', { delivery: 'not_sent' });
 }

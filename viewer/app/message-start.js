@@ -10,6 +10,17 @@ const STATES = new Set(['absent', 'watching', 'started', 'unstarted', 'blocked',
 const TERMINAL = new Set(['started', 'unverified']);
 const id = value => typeof value === 'string' && value.length > 0;
 const current = chain => chain.attempts[chain.current];
+// The machine never touches another text or a replaced terminal. Every other refusal can pass,
+// so one unlucky reading must not end the retries for a message Wheelchair already typed.
+const DRAFT_REASONS = ['foreign_text', 'draft_not_empty', 'draft_mismatch'];
+const FINAL_REASONS = new Set([...DRAFT_REASONS, 'pane_changed', 'session_changed']);
+function retryable(chain, a) {
+  if (a.state === 'unstarted') return true;
+  if (a.state === 'blocked') return Boolean(a.reason) && !FINAL_REASONS.has(a.reason);
+  return a.state === 'unavailable' && chain.pasted === true && a.reason !== 'provider_queued';
+}
+// Only these two answers prove an empty box and a complete scan without a start.
+const provenUnsent = a => a.state === 'unstarted' || (a.state === 'blocked' && a.reason === 'budget_exhausted');
 // The first result starts the durable schedule; no retry is capped.
 function enterRetryDue(start, last, now) {
   if (start == null || last == null) return true;
@@ -83,7 +94,7 @@ function create(deps) {
       if (now() - chain.provider_queued_at < PROVIDER_QUEUED_ALERT_MS) return;
     } else if (!['pane_changed', 'session_changed'].includes(reason) && state !== 'retired'
         && now() - chain.no_start_at < WINDOW_MS) return;
-    const draft = ['foreign_text', 'draft_not_empty', 'draft_mismatch'].includes(reason);
+    const draft = DRAFT_REASONS.includes(reason);
     const held = reason === 'paste_pending';
     const delivery = (!chain.pasted && !chain.first_delivered) || held ? 'not_sent' : 'may_have_been_received';
     await report(thread, target, chain, draft ? 'draft' : 'queue', { delivery });
@@ -108,10 +119,7 @@ function create(deps) {
     a.state = value.state;
     if (value.reason !== undefined) a.reason = value.reason;
     else delete a.reason;
-    if (value.state === 'blocked' && ['paste_pending', 'paste_unconfirmed', 'not_ready',
-      'typed', 'client_keys', 'takeover_ended', 'held_takeover'].includes(value.reason)) {
-      chain.enter_retry_started_at ??= now();
-    }
+    if (retryable(chain, a)) chain.enter_retry_started_at ??= now();
     if (value.state === 'watching' && value.no_keys !== true) {
       await delivered(thread, target, chain, a, value);
       deps.provisional?.(thread, target, chain, a, value);
@@ -176,13 +184,14 @@ function create(deps) {
   async function bind(thread, target, paneGeneration) {
     const chain = get(target); if (!chain || chain.settled || target.live === false) return null;
     const a = current(chain);
-    const retryableBlocked = a.state === 'blocked' && ['paste_unconfirmed', 'paste_pending', 'not_ready', 'typed', 'client_keys', 'takeover_ended', 'held_takeover'].includes(a.reason);
-    if (a.state !== 'unstarted' && !retryableBlocked) return null;
-    if (a.state === 'blocked' && !enterRetryDue(chain.enter_retry_started_at, chain.last_enter_only_at, now())) return null;
-    if (!await admit(thread, target, chain, a)) return null;
+    if (!retryable(chain, a)) return null;
+    const paste = provenUnsent(a) && !chain.automatic_used;
+    if (!paste && !enterRetryDue(chain.enter_retry_started_at, chain.last_enter_only_at, now())) return null;
+    // The retry goes to the terminal of now, which can be newer than the last attempt's.
+    if (!await admit(thread, target, chain, { payload: { pane_generation: paneGeneration } })) return null;
     const nextId = uuid();
     const next = attempt(chain, 'automatic', nextId, paneGeneration,
-      { enter_only: true, paste: a.state === 'unstarted' && !chain.automatic_used });
+      { enter_only: true, paste });
     await persist(thread); return next;
   }
   async function prepareSubmit(thread, target) {

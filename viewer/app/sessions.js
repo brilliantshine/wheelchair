@@ -3418,6 +3418,7 @@ async function prioritize(hub, thread, at) {
   if (splitState(hub).inflight.has(thread.id)) return false;
   const targetEntry = lead.queue[index];
   targetEntry.send_now_priority = true;
+  if (targetEntry._lead_input) delete targetEntry._lead_input.last_enter_only_at;
   targetEntry.send_now_at ||= new Date().toISOString();
   if (!targetEntry._send_now_boundary && lead.active_completion_hold?.turn_id) {
     targetEntry._send_now_boundary = { turn_id: lead.active_completion_hold.turn_id };

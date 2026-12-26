@@ -254,6 +254,55 @@ test('retained draft attempts follow all three retry intervals with an injected 
   assert.deepEqual(counts, [12, 20, 4]);
 });
 
+test('one unlucky refusal never ends the retries for a pasted message', async () => {
+  const bindAfter = async (state, reason, pasted = true) => {
+    const f = fixture(); await f.reserve();
+    await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'paste_pending', pasted });
+    const retry = await f.api.bind(f.thread, f.target, 1);
+    await f.api.prepareSubmit(f.thread, f.target);
+    await f.api.settle(f.thread, f.target, { ...f.envelope(state, retry.payload.attempt_id), reason, pasted: false });
+    f.advance(5000);
+    return f.api.bind(f.thread, f.target, 1);
+  };
+  for (const [state, reason] of [['blocked', 'screen_unavailable'], ['blocked', 'screen_unsafe'], ['blocked', 'interrupted_before_enter'],
+    ['blocked', 'paste_uncertain'], ['unavailable', 'enter_uncertain'], ['unavailable', 'evidence_unavailable']]) {
+    assert.deepEqual((await bindAfter(state, reason))?.payload.allow, { enter_only: true, paste: false }, reason);
+  }
+  for (const [state, reason] of [['blocked', 'foreign_text'], ['blocked', 'draft_not_empty'], ['blocked', 'pane_changed'],
+    ['blocked', 'session_changed'], ['unavailable', 'provider_queued']]) {
+    assert.equal(await bindAfter(state, reason), null, reason);
+  }
+});
+
+test('a paste that never landed is pasted once more, and only once', async () => {
+  const f = fixture(); await f.reserve();
+  await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'paste_unconfirmed', action: 'paste', pasted: true });
+  const allows = [];
+  for (let i = 0; i < 6; i++) {
+    const next = await f.api.bind(f.thread, f.target, 1);
+    allows.push(next.payload.allow.paste);
+    await f.api.prepareSubmit(f.thread, f.target);
+    // The machine reads an empty box and a complete scan without a start.
+    await f.api.settle(f.thread, f.target, { ...f.envelope('blocked', next.payload.attempt_id),
+      ...(next.payload.allow.paste ? { reason: 'paste_unconfirmed', action: 'paste', pasted: true } : { reason: 'budget_exhausted', pasted: false }) });
+    f.advance(5000);
+  }
+  assert.deepEqual(allows, [false, true, false, false, false, false]);
+});
+
+test('an unstarted message follows the retry schedule after its one re-paste', async () => {
+  const f = fixture(); const chain = await f.reserve();
+  await f.api.settle(f.thread, f.target, { ...f.envelope('unstarted'), pasted: true });
+  const paste = await f.api.bind(f.thread, f.target, 1);
+  assert.equal(paste.payload.allow.paste, true);
+  await f.api.prepareSubmit(f.thread, f.target);
+  await f.api.settle(f.thread, f.target, { ...f.envelope('unstarted', paste.payload.attempt_id), action: 'paste', pasted: true });
+  assert.equal(await f.api.bind(f.thread, f.target, 1), null);
+  f.advance(4999); assert.equal(await f.api.bind(f.thread, f.target, 1), null);
+  f.advance(1); assert.deepEqual((await f.api.bind(f.thread, f.target, 1)).payload.allow, { enter_only: true, paste: false });
+  assert.equal(Object.keys(chain.attempts).length, 3);
+});
+
 test('late paste evidence removes re-paste permission from an undispatched retry', async () => {
   const f = fixture(); const chain = await f.reserve();
   await f.api.settle(f.thread, f.target, { ...f.envelope('unstarted'), pasted: true });

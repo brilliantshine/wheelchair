@@ -3780,7 +3780,11 @@ test('takeover_ended buffered receipt reports a stall and retries Enter without 
     thread = await h.hub.thread(h.threadId);
     assert.equal(thread.sessions[0]._stall.reason, 'queue');
     assert.equal(thread.sessions[0]._stall.detail.delivery, 'not_sent');
-    accept = true; now += 30_000; await h.hub.retryQueues();
+    accept = true; await h.hub.retryQueues();
+    thread = await h.hub.thread(h.threadId);
+    assert.equal(thread.sessions[0].queue.length, 1, 'the next try is not due yet');
+    // Send now does not wait for the next retry time.
+    await h.hub.sendNow(h.threadId, thread.sessions[0].queue[0].at);
     thread = await h.hub.thread(h.threadId);
     assert.equal(thread.sessions[0].queue.length, 0);
     assert.equal(thread.sent.filter(entry => entry.text.includes('Held message')).length, 1);

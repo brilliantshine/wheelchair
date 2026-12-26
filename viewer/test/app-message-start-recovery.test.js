@@ -313,12 +313,24 @@ test('F: unstarted can re-paste once and keeps retrying without a budget', async
   const f = await scriptedFixture(t);
   f.submit = body => f.result(body, 'unstarted', { action: body.kind === 'automatic' ? 'paste' : 'none', pasted: body.kind === 'automatic' });
   f.status = id => f.result(id, 'unstarted', { action: 'none', pasted: false });
-  await f.enqueue('msg'); await f.tick(); await f.tick(); await f.tick(); await f.tick();
+  await f.enqueue('msg');
+  for (let i = 0; i < 5; i++) { await f.tick(); f.advance(5000); }
   const submits = watchedSubmits(f);
   assert.ok(submits.length >= 4);
   assert.equal(submits[1].allow.paste, true);
   for (const attempt of submits.slice(2)) assert.equal(attempt.allow.paste, false);
   assert.equal(failedCards(await f.read()).length, 0);
+});
+
+test('a retry goes to the terminal the helper has now', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'paste_pending', pasted: true });
+  f.status = id => f.result(id, 'blocked', { reason: 'paste_pending', pasted: true });
+  await f.enqueue('msg'); await f.tick();
+  const [first] = watchedSubmits(f);
+  await f.edit((_thread, target) => { target.pane_generation = first.pane_generation + 1; });
+  await f.tick();
+  assert.equal(watchedSubmits(f)[1].pane_generation, first.pane_generation + 1);
 });
 
 test('G: a saved retired card does not authorize a user attempt', async t => {
