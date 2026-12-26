@@ -442,7 +442,7 @@ Filled by Stage 3. One row per worker brief.
 | T8 | Live Windows check: the script, the Godot fixture, `clean-quit` and `open-reuse` (C2) | `machine/test/windows-live-godot.js`, `windows-live.sh`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-19 | `windows-live-scenarios.test.js`; both scenarios on real Windows | done |
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-15 | `win-launch`, viewer `protocol-rules` | done |
 | T10 | Lifecycle regression tests through the fake Windows layer | `win.test.js`, `win-apps.test.js`, `win-godot.test.js` (new cases) | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-20 | the three suites | done |
-| T11 | Live Windows check: `dirty-quit`, `game-running`, `two-copies`, `worker-merge`, `guard` (C1, C4, C5) | `machine/test/windows-live-godot.js`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-21 | the five scenarios on real Windows | in_progress |
+| T11 | Live Windows check: `dirty-quit`, `game-running`, `two-copies`, `worker-merge`, `guard` (C1, C4, C5) | `machine/test/windows-live-godot.js`, `fixtures/godot-min/` | Standard (gpt-6.1-terra), effort xhigh | wc-330997182fc0-worker-22 | the five scenarios on real Windows | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -524,3 +524,4 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — Choice: T8, `windows-live-godot.js`: the check for a running Godot or Unity comes before anything else, also for scenarios it would skip; runs always live under `~/.local/state/wheelchair-windows-live`.
 - 2026-12-25 — T11 starts at effort xhigh: it continues T8, which two workers could not finish below that.
 - 2026-12-25 — Found live, left as it is: when a session was given an existing checkout (one Wheelchair did not create), a Windows copy kept by one archive is not retried by the next. Unity behaves the same today and must not change; checkouts Wheelchair creates are retried. T11's `game-running` uses a created checkout.
+- 2026-12-25 — T11: worker-21 stopped at 0e3e73060 with a message stuck unsent in its input box. Replaced by worker-22 (`build-T11-2`) on the same branch, with both pending answers in its brief: `game-running` uses a created checkout and the script owns its cleanup; `guard` keeps a client connected until both copies are removed.
