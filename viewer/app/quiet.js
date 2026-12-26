@@ -18,6 +18,7 @@ const reasons = {
   ended: 'it ended',
   turn_failed: 'its turn failed',
   quiet: 'it stopped without reporting back',
+  recovery: 'it did not act on a stopped agent',
   limit: 'its account hit its usage limit',
 };
 const quietNativeKinds = new Set(['turn', 'response']);

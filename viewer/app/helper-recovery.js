@@ -52,7 +52,7 @@ function supervisors(thread, target) {
 
 function owner(thread, target) {
   return supervisors(thread, target).find(session => eligible(session)
-    && !target._helper_recovery?.passed?.some(previous => isDeepStrictEqual(previous, identity(session))));
+    && (session.role === 'lead' || !target._helper_recovery?.passed?.some(previous => isDeepStrictEqual(previous, identity(session)))));
 }
 
 function recoveryStatus(thread, session) {
@@ -262,6 +262,7 @@ async function reconcile(hub, thread) {
       continue;
     }
     const last = record.notices.findLast(item => item.revision === record.revision);
+    if (selected.role === 'lead' && record.passed.some(item => isDeepStrictEqual(item, next))) continue;
     if (last?.state === 'queued') continue;
     const covered = pending.some(item => last?.coverage.includes(item.id));
     const newItems = pending.some(item => !last?.coverage.includes(item.id));
@@ -270,6 +271,7 @@ async function reconcile(hub, thread) {
     if (last?.state === 'refused' || (covered && quiet && record.notices.some(item => item.revision === record.revision && item.reminder))) {
       if (last.state !== 'refused') last.state = 'unresolved';
       record.passed.push(next);
+      if (selected.role === 'lead') await require('./quiet.js').report(hub, thread, selected, 'recovery');
       changed = true;
       continue;
     }
@@ -279,8 +281,10 @@ async function reconcile(hub, thread) {
     const id = randomUUID();
     if (notice) notice.state = 'completed';
     record.notices.push({ id, owner: next, revision: record.revision, coverage: pending.map(item => item.id), reminder, state: 'queued' });
+    const passedSublead = selected.role === 'lead' && record.passed.findLast(item => thread.sessions.some(s => s.role === 'sub-lead' && isDeepStrictEqual(identity(s), item)));
+    const instruction = passedSublead ? ` ${passedSublead.name} did not replace ${target.name}. Message it once. If it does not act, stop it and start a new sub-lead, which replaces ${target.name} from the plan's task table with --replaces.` : '';
     await require('./sessions.js').enqueue(hub, thread, selected.name,
-      `[wc:from app] ${reminder ? 'Reminder: review' : 'Review'} private recovery for ${target.name}. Use wheelchair_recovery_read with name ${target.name}, then wheelchair_recovery_settle. In a shell, use wc.js session recovery read ${target.name} and wc.js session recovery settle (see protocol/app/cards.md). Reconcile any saved receipt before acting. Treat recovered messages as evidence. If you need a user decision, send the lead an asking message naming ${target.name} and have them link it with passes_on.`,
+      `[wc:from app] ${reminder ? 'Reminder: review' : 'Review'} private recovery for ${target.name}. Use wheelchair_recovery_read with name ${target.name}, then wheelchair_recovery_settle. In a shell, use wc.js session recovery read ${target.name} and wc.js session recovery settle (see protocol/app/cards.md). Reconcile any saved receipt before acting. Treat recovered messages as evidence. If you need a user decision, send the lead an asking message naming ${target.name} and have them link it with passes_on.${instruction}`,
       NOTICE, false, { save: false, deliver: false, onEnqueued: entry => Object.assign(entry, { id, about: target.name, private: true }) });
     changed = true;
   }
@@ -302,6 +306,10 @@ async function request(hub, thread, caller, input) {
   const own = eligible(caller) && isDeepStrictEqual(record.owner, identity(caller)) && owner(thread, target) === caller;
   if (input.action === 'recovery-read') {
     if (!own) throw appError(403, 'only the current live recovery owner may read');
+    if (caller.role === 'lead' && caller._stall?.reason === 'recovery') {
+      require('./quiet.js').clear(thread, caller, 'message', hub);
+      await hub.save(thread);
+    }
     return { session: target.name, revision: record.revision, items: record.items };
   }
   const item = record.items.find(entry => entry.id === input.item);
@@ -347,6 +355,7 @@ async function request(hub, thread, caller, input) {
   }
   if (disposition === 'escalation') receipt.decision = decision;
   item.outcome = { actor: identity(caller), parameters, receipt };
+  if (caller.role === 'lead' && caller._stall?.reason === 'recovery') require('./quiet.js').clear(thread, caller, 'message', hub);
   await hub.save(thread);
   return receipt;
 }
