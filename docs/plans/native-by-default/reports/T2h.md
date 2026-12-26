@@ -169,9 +169,9 @@ not ok 1 - joined typing lease keeps a changed draft untouched and reports draft
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     'queue' !== 'draft'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 'draft'
@@ -410,9 +410,9 @@ not ok 3 - joined old machine without activity keeps the helper and reminds both
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     4 !== 3
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 3
@@ -630,9 +630,9 @@ not ok 1 - joined native accepted input waits for a start
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     true !== false
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: false
