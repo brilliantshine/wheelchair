@@ -45,4 +45,9 @@ The sub-lead tried 74 setting values, each with the push check, a squash merge, 
 
 ## Decided
 
-Nothing yet. With the lead.
+Collin chose to fix all of it, with attempt 14 as the last hunt for rare leaks (card f522bd83-81d2-2f8d-7e69-b5da9836a86e). One task, R19:
+
+- A: a switch that moved anything and is undone leaves the thread's protection on, with the files only the new base ignored added to it;
+- B: a check that cannot read its input refuses. That includes the encodings, `mergeOptions` and `merge -F`.
+
+`pr --body-file` with a private file stays as it is: a deliberate copy (Accepted Risks).
