@@ -629,6 +629,15 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 3.4: when the card appears (one table), today's lead recovery stays and goes first, starts refused before a session exists, how the press works, when the card closes or can be dismissed.
 - 3.1, 3.2, 4, 5, 10: matching wording, `thread._stall`, T3. Cases 7 and 12, C7. One IDEA.md sentence.
 
+**Lanes:** intent, claude / opus; mechanics, gpt; cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | R8-1 The press always fails for a live lead whose setup never finished: both hub entry points refuse it. Today `pressRecovery` handles it. `viewer/app/live-restart.js` `startOrReplay`, `viewer/app/succession.js` `pressRecovery` | pending | |
+| intent | major | R8-2 A lead that resumes inside the same turn keeps its card until the turn ends, because `clear` does not count progress. 3.1 against 3.4 | pending | |
+| intent | minor | R8-3 `clear` on an ended session would close a lead's card in the middle of its restart | pending | |
+| intent | minor | R8-4 Rare path: a hub restart between saving the press and reserving the session leaves the button off | pending | |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
