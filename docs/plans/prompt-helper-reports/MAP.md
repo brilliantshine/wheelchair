@@ -1,6 +1,6 @@
-# Map: prompt helper reports (partial)
+# Map: prompt helper reports
 
-Checked against worktree source at `a4c6f8dc3c1a0b509ef4d480fec71eaba1540472`. This map is incomplete; see Not checked.
+Checked against worktree source at `a4c6f8dc3c1a0b509ef4d480fec71eaba1540472`; subsequent commits here change only this map.
 
 ```text
 helper result card / completed final report
@@ -79,6 +79,10 @@ The native adapter's runtime inspection exposes its capabilities; machine launch
 Queue identities differ from delivery identities: the watchdog uses entry UUID, else helper-card ID, else a hash of source/time/text (`viewer/app/delivery-checks.js:14-18`). Incoming card IDs use delivery ID or UUID and start `answered: false`; acceptance removes the queue item and records sent/receipt evidence, rather than marking the result card answered (`viewer/app/cards.js:71-80`; `viewer/app/lead-input.js:603-645`). Tool-write journal records only turn/key/hash reservation and confirmation, and caches results in memory for the call ID; read tools bypass that record (`machine/lib/native/tools.js:759-807`). Transcript folding can display tool output in the tool item's detail, with special filtering for reply-due and private/follow outputs (`connectors/hub-common.js:219-239`).
 
 The sub-lead must wait for every verifier report, seal and checkpoint the eligible roster before its batch delivery to the lead; the local checkpoint receipt means enrollment only and does not wait for final publication (`protocol/app/sub-lead.md:382-394`). This batch is distinct from individual report arrival to the sub-lead.
+
+## Follow-through on a hidden mid-turn result
+
+Ordinary result entries have no follow-through record unless explicitly tagged; `reserve` creates one only for user input or an entry already carrying follow metadata. Nonetheless, `delivered` on any lead result sets `turn_visibility` private, removes unpinned queued follow-through continuations, and marks every open non-steered lead request shared when mid-turn (`viewer/app/follow-through.js:84-108,153-174`). Thus steering a hidden report into an already public lead turn can change the existing turn's later visibility and follow-through attribution; a hidden lead turn can have its existing requests marked shared even though the report has no user request of its own. A sub-lead exits this lead-only follow-through routine but still reaches the general delivery and reply-due code (`viewer/app/follow-through.js:153-160`; `viewer/app/sessions.js:2258-2269`; `machine/lib/native/reply-due.js:43-47`). Ordinary user follow-through records carry a private proof and disposition instructions requiring a visible answer, and those records are confirmed against transcript evidence (`viewer/app/follow-through.js:26-29,94-106,153-185`; `viewer/app/lead-input.js:696-705`).
 
 ## Remaining queue and test details
 
