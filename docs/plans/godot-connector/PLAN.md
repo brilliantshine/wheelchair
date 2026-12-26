@@ -1,6 +1,6 @@
 ---
 slug: godot-connector
-status: implementing
+status: verifying
 created: 2026-12-25
 ---
 
@@ -530,3 +530,7 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — Choice: T11, `dirty-quit`: the fixture driver hides the still-visible save prompt after saving, standing in for the user dismissing it.
 - 2026-12-25 — C1, C4, C5 confirmed live. C2 confirmed live as the row's second outcome: while the shared Godot AI server runs, Windows refuses to delete the copy whose editor started it, so that copy is logged and left behind; the other copy is deleted.
 - 2026-12-25 — T11 accepted (band: self): I read the whole diff and ran all seven scenarios together on real Windows with Godot 4.8 and the 4.6.3 server; all pass, no process, port or folder left.
+- 2026-12-25 — C3 confirmed on the integrated build: with an empty uv cache and no server running, real Codex and real Antigravity both connected and called `session_manage`, well inside Codex's 60 s limit.
+- 2026-12-25 — The Godot search ran on real Windows against a temporary folder tree and found every source tried (running process, PATH, WinGet, scoop, both Steam libraries, Program Files, Programs, Downloads); the scoop shim was skipped.
+- 2026-12-25 — Unity live `clean-quit` and `dirty-quit` pass on Unity 6000.5.0f1.
+- 2026-12-25 — Build complete; verification attempt 1 starts.
