@@ -82,7 +82,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 After a merge, start [a new round from another branch](#can-a-new-round-start-from-another-branch) instead.
 
-Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:776-816`, `machine/lib/base-switch.js:909-946`, `machine/lib/base-switch.js:995-1025`, `machine/lib/base-switch.js:1096-1100`, `machine/service.js:7374`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:229-241`, `viewer/app/base-switch.js:422-440`, `machine/lib/base-switch.js:460-504`, `machine/lib/base-switch.js:522-540`, `machine/lib/base-switch.js:886-906`, `machine/lib/base-switch.js:279-287`, `machine/lib/thread-round.js:166-186`
+Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:913-953`, `machine/lib/base-switch.js:1046-1083`, `machine/lib/base-switch.js:1132-1162`, `machine/lib/base-switch.js:1233-1237`, `machine/service.js:7394`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:229-241`, `viewer/app/base-switch.js:422-440`, `machine/lib/base-switch.js:545-589`, `machine/lib/base-switch.js:606-629`, `machine/lib/base-switch.js:1023-1043`, `machine/lib/base-switch.js:354-362`, `machine/lib/thread-round.js:166-186`
 
 ### Can a new round start from another branch?
 
@@ -210,7 +210,7 @@ Once Wheelchair confirms that a helper has stopped, it refuses new messages from
 
 In **Agents**, select the stopped helper to see the number of items still pending in its details. Use **Show finished agents** if the helper is hidden. The status says when recovery is waiting for a lead. The message contents stay private. The thread asks you to act only if an agent needs a concrete decision or the lead needs a recovery action you can take. If you need to restart the lead, use the existing [lead recovery controls](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
 
-Source: `viewer/app/cards.js:565-577`, `viewer/app/cards.js:580-583`, `viewer/app/helper-recovery.js:37-56`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/helper-recovery.js:275-278`, `viewer/app/helper-recovery.js:296-299`, `viewer/app/threads.js:604-605`, `viewer/app/sessions.js:4869-4879`, `viewer/app/agents.js:201-204`, `viewer/pages/agents.js:319`, `viewer/pages/agents.js:561`, `viewer/pages/agents.js:758-763`
+Source: `viewer/app/cards.js:565-577`, `viewer/app/cards.js:580-583`, `viewer/app/helper-recovery.js:37-56`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/helper-recovery.js:275-278`, `viewer/app/helper-recovery.js:296-299`, `viewer/app/threads.js:605-606`, `viewer/app/sessions.js:4869-4879`, `viewer/app/agents.js:201-204`, `viewer/pages/agents.js:319`, `viewer/pages/agents.js:561`, `viewer/pages/agents.js:758-763`
 
 ### What if an agent may have missed a message?
 
@@ -334,7 +334,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:2775`, `viewer/app/threads.js:953`, `viewer/app/threads.js:955`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1851`, `viewer/pages/thread.js:2420`, `viewer/pages/thread.js:1483`, `viewer/pages/thread.js:3463`
+Source: `viewer/pages/thread.js:2775`, `viewer/app/threads.js:954`, `viewer/app/threads.js:956`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1851`, `viewer/pages/thread.js:2420`, `viewer/pages/thread.js:1483`, `viewer/pages/thread.js:3463`
 
 ### Can I keep going in the same thread after a merge?
 
