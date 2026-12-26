@@ -1221,15 +1221,17 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.equal(submits.length, 1);
   }
 
-  // 5. Exhaustion failure surfaces on lead and child starter; comparison verifier routes to comparison recovery; delayed init shows refusal on recovery card
+  // 5. Exhaustion reports a lead stall and a child failure; verifier and delayed init keep their recovery paths
   {
-    const lead = agySession('wc-t5-lead', 'lead', { turn_ended: true });
+    const lead = agySession('wc-t5-lead', 'lead', { turn_ended: true, _carry_on_at: new Date().toISOString() });
     const child = agySession('wc-t5-sub', 'sub-lead', { started_by: lead.name, owes_reply: true });
     const verifier = agySession('wc-t5-ver', 'verifier', {
       started_by: lead.name, owes_reply: true, attempt_id: 'att-v1',
       comparison_report: { round_id: 'round-1', slot: 2 }, _native_verifier_turn: 'v-turn-1',
     });
-    const { hub, submits } = await makeHub(baseThread('t5', [lead, child, verifier]));
+    const seeded = baseThread('t5', [lead, child, verifier]);
+    seeded.sent = [{ to: lead.name, source: 'user', text: 'Keep working' }];
+    const { hub, submits } = await makeHub(seeded);
 
     // Child exhaustion: one carry-on for the child and nothing for its starter; duplicate delivery_id does not repeat
     const childFail = {
@@ -1268,7 +1270,7 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.match(vNotice.text, /round round-1 slot 2 attempt att-v1/);
     assert.equal((await hub.thread('t5')).sessions.find(s => s.name === verifier.name).queue.length, 0);
 
-    // Lead exhaustion failure posts "The lead's turn failed" card with refusal reason; real input still delivers afterwards
+    // Lead exhaustion after a carry-on reports the refusal; real input still delivers afterwards.
     const leadTurnId = (await hub.thread('t5')).sessions[0].active_completion_hold.turn_id;
     await hub.withThread('t5', () => sessions.event(hub, {
       thread_id: 't5', session: lead.name, type: 'turn-failed', delivery_id: 'fail-l1',
@@ -1278,9 +1280,10 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
       native_refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
     }));
     const afterLeadFail = await hub.thread('t5');
-    const leadCard = afterLeadFail.cards.find(c => c.title === "The lead's turn failed");
-    assert.ok(leadCard);
-    assert.match(leadCard.body, /after refusing run_command\. The automatic retry limit was reached/);
+    assert.equal(afterLeadFail.sessions[0]._stall?.reason, 'turn_failed');
+    assert.match(afterLeadFail.sessions[0]._stall.detail.error, /after refusing run_command\. The automatic retry limit was reached/);
+    await require('../app/quiet.js').checkQuiet(hub);
+    assert.deepEqual((await hub.thread('t5')).cards.filter(c => c.kind === 'needs' && !c.answered).map(c => c.reason), ['lead_restart']);
     // The verifier's stuck notice waited behind that turn; end the turn it starts.
     await hub.withThread('t5', async () => {
       const t = await hub.thread('t5');
@@ -1311,7 +1314,8 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.equal(l6.queue.length, 0);
     assert.ok(l6.init_gate.restart_entry);
     assert.equal(submits6.length, 0);
-    assert.equal(t6.cards.some(c => c.title === "The lead's turn failed"), false);
+    assert.equal(l6._stall, undefined);
+    assert.equal(t6.cards.some(c => c.reason === 'lead_turn_failure' || c.reason === 'lead_restart'), false);
     succession.syncRecoveryNotice(t6, l6);
     const recCard = t6.cards.find(c => c.reason === 'initialization_recovery');
     assert.ok(recCard);

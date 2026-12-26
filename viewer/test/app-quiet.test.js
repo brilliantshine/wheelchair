@@ -1430,6 +1430,166 @@ async function leadStallFixture({ reason, detail, since = 0, live = true, open =
   };
 }
 
+const carryOnText = '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.';
+
+async function leadTurnFixture({ transport = 'native', firstStart = false } = {}) {
+  const f = await stallFixture({ reported: false });
+  await f.edit(thread => {
+    const lead = thread.sessions[0];
+    // A lead can complete a startup turn before the ready event allows delivery.
+    Object.assign(lead, { transport, cli: 'codex', provider: 'gpt', account: 'default-gpt',
+      ready: false, status: 'starting', turn_ended: false, session_instance: 'lead-instance', pane_generation: 1 });
+    if (!firstStart) thread.sent = [{ to: lead.name, source: 'user', text: 'Keep working' }];
+  });
+  let sequence = 0;
+  return {
+    ...f,
+    async send(type, extra = {}) {
+      const payload = {
+        thread_id: 'stall', session: f.lead.name, type, delivery_id: `lead-event-${++sequence}`,
+        session_instance: 'lead-instance', pane_generation: 1, account: 'default-gpt',
+        ...(transport === 'native' && { native_outcome: type === 'turn-failed' ? 'failed' : 'completed', receipt_turn_id: `turn-${sequence}` }),
+        ...extra,
+      };
+      const request = Object.assign([Buffer.from(JSON.stringify(payload))], { method: 'POST' });
+      let status;
+      const response = { writeHead: code => { status = code; }, end() {} };
+      await require('../app/routes.js').handle(f.hub(), request, response, new URL('http://localhost/wheelchair/api/machine/events'), true);
+      assert.equal(status, 202);
+      const thread = await f.read();
+      assert.ok(thread.delivered_ids.includes(payload.delivery_id));
+      return thread.sessions[0];
+    },
+    async needs() {
+      await ladder.checkQuiet(f.hub());
+      const { cards } = await f.read();
+      assert.equal(cards.some(card => card.reason === 'lead_turn_failure'), false);
+      return cards.filter(card => card.kind === 'needs' && !card.answered);
+    },
+  };
+}
+
+for (const transport of ['native', 'tmux']) {
+  test(`a ${transport} lead gets one carry-on before a failed turn needs Restart lead`, async () => {
+    const f = await leadTurnFixture({ transport });
+    let lead = await f.send('turn-failed', { error: 'first failure' });
+    assert.equal(lead.turn_ended, true);
+    assert.deepEqual(lead.queue.map(({ text, source }) => [text, source]), [[carryOnText, 'app']]);
+    assert.equal(lead._carry_on_at, new Date(f.start).toISOString());
+    assert.equal(lead._stall, undefined);
+    assert.deepEqual(await f.needs(), []);
+
+    await f.edit(thread => { thread.sessions[0].turn_ended = false; });
+    lead = await f.send('turn-failed', { error: 'second failure' });
+    assert.equal(lead.turn_ended, true);
+    assert.deepEqual(lead.queue.map(entry => entry.text), [carryOnText]);
+    assert.equal(lead._stall?.reason, 'turn_failed');
+    assert.deepEqual(lead._stall.detail, { delivery: 'may_have_been_received', error: 'second failure' });
+    const needs = await f.needs();
+    assert.deepEqual(needs.map(card => [card.reason, card.session]), [['lead_restart', lead.name]]);
+    assert.equal((await f.needs())[0]?.id, needs[0].id);
+  });
+}
+
+test('a good lead turn renews the one carry-on for later failures', async () => {
+  const f = await leadTurnFixture();
+  const first = await f.send('turn-failed', { error: 'first failure' });
+  assert.equal(first.queue[0]?.text, carryOnText);
+  assert.deepEqual(await f.needs(), []);
+  await f.edit(thread => {
+    // The queued carry-on has started its turn.
+    const lead = thread.sessions[0];
+    thread.queues[lead.name] = lead.queue = [];
+    lead.turn_ended = false;
+  });
+  const done = await f.send('turn-ended');
+  assert.equal(done.turn_ended, true);
+  assert.equal(done._carry_on_at, undefined);
+  assert.equal(done._stall, undefined);
+  assert.deepEqual(await f.needs(), []);
+  f.setTime(1000);
+  const failed = await f.send('turn-failed', { error: 'later failure' });
+  assert.deepEqual(failed.queue.map(entry => entry.text), [carryOnText]);
+  assert.equal(failed._carry_on_at, new Date(f.start + 1000).toISOString());
+  assert.equal(failed._stall, undefined);
+  assert.deepEqual(await f.needs(), []);
+});
+
+test('native lead context, sign-in and usage failures keep their distinct holds', async t => {
+  for (const [kind, flag] of [['context', 'native_context_failed'], ['sign-in', 'native_auth_failed'], ['usage', 'native_limit']]) {
+    await t.test(kind, async () => {
+      const f = await leadTurnFixture();
+      let signIn;
+      await f.edit(thread => {
+        const lead = thread.sessions[0];
+        lead.active_completion_hold = { turn_id: 'turn-1', session_instance: lead.session_instance, pane_generation: lead.pane_generation };
+        if (kind === 'sign-in') signIn = require('../app/cards.js').addCard(thread,
+          { kind: 'needs', title: 'Sign in', blocker_type: 'sign_in', waiting_session: lead.name },
+          { system: true });
+      });
+      const lead = await f.send('turn-failed', { error: `${kind} failed`, [flag]: true });
+      assert.equal(lead.turn_ended, true);
+      assert.equal(lead.active_completion_hold, undefined);
+      assert.deepEqual(lead.queue, []);
+      assert.equal(lead._carry_on_at, undefined);
+      const needs = await f.needs();
+      if (kind === 'context') {
+        assert.equal(lead.native_limit?.context, true);
+        assert.equal(lead._stall?.reason, 'turn_failed');
+        assert.deepEqual(lead._stall.detail, { delivery: 'may_have_been_received', error: 'context failed' });
+        assert.deepEqual(needs.map(card => card.reason), ['lead_restart']);
+      } else {
+        assert.equal(lead._stall, undefined);
+        assert.ok(lead.native_limit?.key);
+        if (kind === 'sign-in') {
+          assert.equal(lead.native_limit.authentication, true);
+          assert.deepEqual(needs.map(card => card.id), [signIn.id]);
+        } else {
+          assert.ok(lead.limited_until);
+          assert.deepEqual(needs, []);
+        }
+      }
+    });
+  }
+});
+
+test('failed turns add no carry-on or stall behind a closed gate or after a restart', async t => {
+  for (const state of ['closed gate', 'replaced identity']) await t.test(state, async () => {
+    const f = await leadTurnFixture();
+    await f.edit(thread => {
+      const lead = thread.sessions[0];
+      if (state === 'closed gate') {
+        lead.init_gate = { state: 'pending', turn_id: 'initializing-turn' };
+      } else {
+        const successor = { ...lead, name: 'wc-stall-lead-2', status: 'ready', ready: true, turn_ended: true };
+        thread.sessions.push(successor);
+        thread.active_lead = successor.name;
+        thread._ended_restart_identities = [lead.name];
+        lead.live = false;
+        lead.status = 'ended';
+      }
+    });
+    const lead = await f.send('turn-failed', { error: 'ignored for recovery' });
+    assert.equal(lead.turn_ended, true);
+    assert.deepEqual(lead.queue, []);
+    assert.equal(lead._carry_on_at, undefined);
+    assert.equal(lead._stall, undefined);
+    assert.deepEqual(await f.needs(), []);
+  });
+});
+
+test('a failed carry-on at first start waits for the first user message before offering Restart lead', async () => {
+  const f = await leadTurnFixture({ firstStart: true });
+  const first = await f.send('turn-failed', { error: 'first failure' });
+  assert.equal(first.queue[0]?.text, carryOnText);
+  assert.deepEqual(await f.needs(), []);
+  const second = await f.send('turn-failed', { error: 'second failure' });
+  assert.equal(second._stall?.reason, 'turn_failed');
+  assert.deepEqual(await f.needs(), []);
+  await f.edit(thread => { thread.sent = [{ to: f.lead.name, source: 'user', text: 'First request' }]; });
+  assert.deepEqual((await f.needs()).map(card => card.reason), ['lead_restart']);
+});
+
 test('Restart lead 1: each stall reaches its card at the specified time', async t => {
   for (const [name, options, due, evidence] of [
     ['ended', { reason: 'ended', live: false, since: minute }, minute],

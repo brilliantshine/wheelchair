@@ -51,11 +51,15 @@ test('default placement, strict and preferred constraints, and invalid flags', a
     }
     const failed = await event(c, made.id, lead, 'turn-failed', { error: 'broken' });
     assert.equal(failed.status, 202);
-    let current = (await api(c, `/threads/${made.id}/chat`)).body.thread;
-    assert.ok(current.cards.some((card) => card.title === "The lead's turn failed" && card.reason === 'lead_turn_failure' && !card.answered));
-    await event(c, made.id, lead, 'turn-ended');
-    current = (await api(c, `/threads/${made.id}/chat`)).body.thread;
-    assert.ok(current.cards.some((card) => card.title === "The lead's turn failed" && card.answered));
+    const hub = new (require('../app/hub.js').Hub)({ stateDir: c.state });
+    let current = await hub.thread(made.id);
+    assert.ok(current.sessions[0]._carry_on_at);
+    assert.equal(current.sessions[0]._stall, undefined);
+    assert.equal(current.cards.some(card => card.kind === 'needs'), false);
+    assert.equal((await event(c, made.id, lead, 'turn-ended')).status, 202);
+    current = await hub.thread(made.id);
+    assert.equal(current.sessions[0]._carry_on_at, undefined);
+    assert.equal(current.cards.some(card => card.kind === 'needs'), false);
   } finally { await close(c); }
 });
 

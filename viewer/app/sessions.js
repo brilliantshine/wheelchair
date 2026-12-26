@@ -4101,6 +4101,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (type === 'turn-failed') {
+    const failure = { delivery: 'may_have_been_received', error: payload.error };
+    const canReportLeadFailure = target.role === 'lead' && !endedRestartIdentity && !succession.gateClosed(target);
+    async function carryOnOrReport() {
+      if (target._carry_on_at) {
+        await quiet.report(hub, thread, target, 'turn_failed', failure);
+      } else {
+        await enqueue(hub, thread, target.name, '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.', 'app', false, { save: false, deliver: false });
+        target._carry_on_at = new Date(hub.now?.() ?? Date.now()).toISOString();
+        deliveryTargets.add(target.name);
+      }
+    }
     if (!effectiveStaleTurnEnd) {
       const endedAt = nativeUsageLimit ? new Date(hub.now?.() ?? Date.now()).toISOString() : new Date().toISOString();
       endTurn(target, endedAt);
@@ -4119,6 +4130,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           && (payload.receipt_turn_id === target.active_completion_hold?.turn_id || (receiptResult && skipFollowBoundary))) {
         target.native_limit = payload.native_context_failed ? { context: true, at: receivedAt }
           : { key: crypto.randomUUID(), at: receivedAt, ...(payload.native_auth_failed ? { authentication: true } : {}) };
+        if (payload.native_context_failed && canReportLeadFailure) await quiet.report(hub, thread, target, 'turn_failed', failure);
       }
     } else if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {
@@ -4134,16 +4146,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         if (direct) {
           const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false });
           deliveryTargets.add(starter.name);
-          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
-        } else if (target._carry_on_at) {
-          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
+          await quiet.report(hub, thread, target, 'turn_failed', failure);
         } else {
-          await enqueue(hub, thread, target.name, '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.', 'app', false, { save: false, deliver: false });
-          target._carry_on_at = new Date(hub.now?.() ?? Date.now()).toISOString();
-          deliveryTargets.add(target.name);
+          await carryOnOrReport();
         }
-      } else if (target.role === 'lead' && !endedRestartIdentity && !succession.gateClosed(target)) {
-        addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
+      } else if (canReportLeadFailure) {
+        await carryOnOrReport();
       }
     }
   }

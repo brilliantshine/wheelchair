@@ -244,6 +244,11 @@ test('applied trace covers Claude turn-failed and valid limit-hit, and skips inv
       },
     });
     assert.equal(failRes.status, 202);
+    const hub = new Hub({ stateDir: context.state });
+    await waitForHubEffect(async () => (await hub.thread(made.id)).sent.some(entry =>
+      entry.to === lead.name && entry.source === 'app' && entry.text.includes('Carry on from where you stopped')),
+    'the carry-on to start');
+    assert.equal((await event(context, made.id, lead.name, 'turn-ended')).status, 202);
 
     const limitId = '99999999-9999-4999-8999-999999999999';
     const limitRes = await event(context, made.id, lead.name, 'limit-hit', {
@@ -344,7 +349,9 @@ test('stale end, failure, and limit events do not emit applied trace even when t
     const stored = await hub.thread(made.id);
     assert.equal(stored.sessions[0].turn_ended, false);
     assert.equal(stored.sessions[0].context_tokens, 456);
-    assert.ok(stored.cards.some(c => c.title === "The lead's turn failed"));
+    assert.ok(stored.sessions[0].queue.some(entry => entry.text === '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.'));
+    assert.equal(stored.sessions[0]._stall, undefined);
+    assert.equal(stored.cards.some(card => card.kind === 'needs'), false);
   });
 });
 
