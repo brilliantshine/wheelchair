@@ -436,6 +436,8 @@
     } catch (e) { return; } // unreadable diagram: its source stays on the page
     const figure = document.createElement('div');
     figure.className = 'diagram-wrap';
+    // Styled here, not in a stylesheet: the pages that share this renderer do not share one.
+    figure.style.cssText = 'overflow-x: auto; max-width: 100%; margin: .8em 0';
     figure.innerHTML = svg; // sanitized by mermaid under securityLevel 'strict'
     const links = figure.querySelectorAll('a');
     for (let i = 0; i < links.length; i++) {
@@ -445,6 +447,8 @@
     }
     const el = figure.querySelector('svg');
     const width = el.viewBox.baseVal && el.viewBox.baseVal.width;
+    el.style.display = 'block';
+    el.style.margin = '0 auto';
     if (width) { el.style.width = '100%'; el.style.maxWidth = width + 'px'; el.style.minWidth = Math.round(width * MIN_SCALE) + 'px'; }
     (diagram.figure || diagram.pre).replaceWith(figure);
     diagram.figure = figure;

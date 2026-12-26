@@ -32,6 +32,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
 - [What files does a planned feature leave behind?](threads.md#what-files-does-a-planned-feature-leave-behind)
 - [How do I open a plan document from chat?](threads.md#how-do-i-open-a-plan-document-from-chat)
+- [How do diagrams show in documents?](threads.md#how-do-diagrams-show-in-documents)
 - [What if the lead stops or I am finished with a thread?](threads.md#what-if-the-lead-stops-or-i-am-finished-with-a-thread) Covers delivery holds after restart and how to confirm Archive, read cleanup status, and find preserved work.
 - [Can I keep going in the same thread after a merge?](threads.md#can-i-keep-going-in-the-same-thread-after-a-merge) Covers rounds, saved work and earlier documents.
 - [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request) Covers the one follow-up chance and when chat requests need card approval.
