@@ -51,6 +51,7 @@ test('watchdog respects legitimate holds and ignores old prompt holds and cards'
     () => { target._message_start = { settled: false }; return () => delete target._message_start; },
     () => { target._message_start = { alert: {} }; return () => delete target._message_start; },
     () => { thread._archive_input_hold = true; return () => delete thread._archive_input_hold; },
+    () => { thread._live_restart = { state: 'pending' }; return () => delete thread._live_restart; },
     () => { thread.handed_off = { at: new Date(nowMs).toISOString() }; return () => delete thread.handed_off; },
     () => { target.succession_candidate = true; return () => delete target.succession_candidate; },
     () => { thread.cards.push({ reason: 'message_start_failed', session: target.name }); return () => thread.cards.pop(); },
@@ -99,6 +100,43 @@ test('busy lead reports one stall after thirty minutes and running steps prevent
   const id = target._stall.id;
   assert.equal(await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 62 * 60000 }), false);
   assert.equal(target._stall.id, id); assert.equal(stalledCards(thread).length, 0);
+});
+
+test('ended and stop-pending helpers retain their queues without opening a watchdog stall', async () => {
+  const { hub, thread, target, nowMs } = makeState();
+  for (const state of [{ live: false }, { live: true, _helper_stop_pending: {} }]) {
+    Object.assign(target, state);
+    await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
+    await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 180_000 });
+    assert.equal(target._stall, undefined); assert.equal(target.queue.length, 1);
+  }
+});
+
+test('native output resets a busy warning but silent roster polling does not', async () => {
+  const { hub, thread, target, nowMs } = makeState();
+  const activity = require('../app/native-activity');
+  const lead = { name: 'lead', role: 'lead', live: true, queue: [] };
+  thread.sessions.push(lead); thread.active_lead = lead.name; thread.queues = {};
+  Object.assign(target, { transport: 'native', session_instance: 'instance', pane_generation: 1,
+    turn_ended: false, turn_started_at: new Date(nowMs).toISOString(), started_by: lead.name });
+  const remote = { name: target.name, thread_id: thread.id, transport: 'native', running: true,
+    session_instance: target.session_instance, pane_generation: 1,
+    native_activity: { kind: 'shell', started: nowMs, updated: nowMs } };
+  activity.remember(hub, thread, target, remote, nowMs);
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
+  activity.remember(hub, thread, target, remote, nowMs + 30 * 60000);
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 30 * 60000 });
+  assert.equal(lead.queue.length, 1);
+  const resumed = nowMs + 31 * 60000; remote.native_activity.updated = resumed;
+  activity.remember(hub, thread, target, remote, resumed);
+  await checks.checkQueueWatchdog(hub, thread, target, { now: resumed });
+  assert.equal(target._watchdog_busy_told_at, undefined);
+  activity.remember(hub, thread, target, remote, resumed + 29 * 60000);
+  await checks.checkQueueWatchdog(hub, thread, target, { now: resumed + 29 * 60000 });
+  assert.equal(lead.queue.length, 1);
+  activity.remember(hub, thread, target, remote, resumed + 30 * 60000);
+  await checks.checkQueueWatchdog(hub, thread, target, { now: resumed + 30 * 60000 });
+  assert.equal(lead.queue.length, 2); assert.equal(target._stall, undefined);
 });
 
 test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_open, at most one per target', async t => {
