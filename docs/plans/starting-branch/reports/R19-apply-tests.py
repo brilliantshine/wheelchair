@@ -1,4 +1,13 @@
-# Loaded by R19-apply.py: the test and document changes of R19. `sub`, `between`, `load` and `save` come from it.
+# Loaded by R19-apply.py: the test and document changes of R19, and the one neutralised setting of the
+# replay. `sub`, `between`, `load` and `save` come from it.
+
+# ---------------------------------------------------------------- machine/lib/base-switch.js (the replay)
+p = 'machine/lib/base-switch.js'
+s = load(p)
+# `pull.twohead` is read by `cherry-pick` too: with `ours` the replay came out empty and the switch was answered "contained".
+s = sub(s, "const picked = await tryGit(rec.worktree, [...identity(), 'cherry-pick', '--keep-redundant-commits', pick], dates());",
+        "const picked = await tryGit(rec.worktree, ['-c', 'pull.twohead=ort', ...identity(), 'cherry-pick', '--keep-redundant-commits', pick], dates());")
+save(p, s)
 
 # ---------------------------------------------------------------- machine/test/base-switch.test.js
 p = 'machine/test/base-switch.test.js'
@@ -31,6 +40,8 @@ s = sub(s, """  write(f.worktree, { '.gitignore': '.env\\nout/\\n' });
   assert.deepEqual(await committed(f, ['.gitignore', 'conf']), ['.gitignore', 'conf/app.txt']);""")
 s = sub(s, "  // With the rule gone, nothing but a saved list could still leave the log out.\n",
         "  // With the rule gone, the list the undone switch kept still leaves the log out.\n")
+# a shortened option is no longer taken: the words test below covers it
+s = sub(s, ", ['merge', ['--squa', '-X', 'theirs', BRANCH]]];", "];")
 
 s += r"""
 // ---- an undone switch keeps its protection, and a check that cannot read its input refuses
@@ -100,6 +111,24 @@ test('a file only the new base ignores stays out of a folder commit and a push a
     assert.match(refused.stderr, /these commits add dir\/private\.cfg/, how);
     assert.equal(remoteHolds(f, 'top-secret'), '', how);
   }
+});
+
+test('the list of an undone switch belongs to the member that switched', async () => {
+  const { f, second, commitIn } = twoMembers();
+  f.elsewhere('main', { '.gitignore': 'private.cfg\n' }, 'main ignores the file');
+  commit(f.worktree, { 'mine.txt': 'mine\n' }, 'add mine');
+  assert.equal((await f.call('start', { alias: 'a' })).outcome, 'moved');
+  write(f.worktree, { 'dir/private.cfg': TOPSECRET });
+  assert.equal((await f.call('abort', { alias: 'a' })).outcome, 'aborted');
+  write(f.worktree, { 'dir/ok.txt': 'ok\n' });
+  const result = await commitIn('a', ['dir']);
+  assert.equal(result.ok, true, result.stderr);
+  assert.deepEqual(changed(f), ['dir/ok.txt']);
+  // The other member never switched: its folder commit takes the same name.
+  write(second.worktree, { 'dir/private.cfg': TOPSECRET, 'dir/ok.txt': 'ok\n' });
+  assert.equal((await commitIn('b', ['dir'])).ok, true);
+  assert.deepEqual(run(second.worktree, 'diff', '--name-only', 'HEAD^', 'HEAD').split('\n').sort(), ['dir/ok.txt', 'dir/private.cfg']);
+  assert.deepEqual(Object.keys(records(f)), ['a']);
 });
 
 test('the same file after an earlier finished switch, and through Archive, reaches nothing', async () => {
@@ -313,6 +342,14 @@ test('settings that change what git prints or does change nothing the checks dec
   }
 });
 
+test('pull.twohead=ours does not empty the replay of a switch', async () => {
+  const f = fixture(); work(f);
+  run(f.worktree, 'config', 'pull.twohead', 'ours');
+  const moved = await f.call('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  assert.equal(disk(f, 'mine.txt'), 'mine\n');
+});
+
 test('a plain merge stays a plain merge while files are protected, and honours branch.<name>.mergeOptions when none are', async () => {
   const parents = f => run(f.worktree, 'rev-list', '--parents', '-1', 'HEAD').split(' ').length - 1;
   for (const [option, branch] of [['--squash', BRANCH], ['--no-commit', BRANCH], ['--squash', 'odd=name'], ['--no-commit', 'odd=name']]) {
@@ -350,7 +387,7 @@ test('with files protected, a merge takes only listed options, spelled in full, 
   for (const args of refusedWords) {
     const result = await gitOp(f, 'merge', args);
     assert.equal(result.ok, false, args.join(' '));
-    assert.match(result.stderr, /protected here/, args.join(' '));
+    assert.match(result.stderr, /is not an option a merge takes while files|is accepted only as the single word/, args.join(' '));
     assert.deepEqual(stateOf(f.worktree), before, args.join(' '));
   }
   for (const [args, subject] of [[['--no-ff', '-m', '--continue', 'side'], '--continue'], [['--no-ff', '--message', '--skip', 'side'], '--skip'], [['--no-ff', '-m', 'text', 'side'], 'text'],
@@ -395,12 +432,10 @@ test('with files protected, every revision a merge or pick names must resolve, a
   const brought = await baseSwitch.bringing(f.m, ID, 'primary', f.worktree, 'merge', ['--squash', ':/clean subject'], commandAsync);
   assert.deepEqual(brought.args, ['--squash', clean]);
   process.env.GIT_COMMITTER_DATE = '2099-01-01T00:00:00+0000';
-  try { commit(w.worktree, { 'later.txt': 'later\n' }, 'clean subject, later'); } finally { delete process.env.GIT_COMMITTER_DATE; }
-  run(f.worktree, 'fetch', '-q', w.worktree, 'HEAD');
-  run(f.worktree, 'branch', 'later', 'FETCH_HEAD');
+  try { run(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'clean subject, on the thread'); } finally { delete process.env.GIT_COMMITTER_DATE; }
   assert.notEqual(run(f.worktree, 'rev-parse', ':/clean subject'), clean);
   run(f.worktree, 'merge', '--squash', ...brought.args.slice(1));
-  assert.equal(fs.existsSync(path.join(f.worktree, 'later.txt')), false);
+  assert.equal(fs.existsSync(path.join(f.worktree, 'clean.txt')), true);
 });
 
 test('a reader that cannot read git output refuses, whatever is wrong with it', async () => {
@@ -430,6 +465,34 @@ test('a reader that cannot read git output refuses, whatever is wrong with it', 
   };
   await assert.rejects(f.call('start', {}, { commandAsync: odd }), /unexpected output of git status/);
   assert.equal(baseSwitch.pending(f.m, ID), false);
+});
+
+test('the readers of a pick and of a squash merge refuse output they cannot read', async () => {
+  const f = await thread();
+  const w = workerCheckout(f);
+  const clean = commit(w.worktree, { 'clean.txt': 'clean\n' }, 'clean');
+  write(w.worktree, { 'out/leak.txt': PRIVATE });
+  run(w.worktree, 'add', '-f', 'out/leak.txt');
+  run(w.worktree, 'commit', '-q', '-m', 'leak');
+  const leak = run(w.worktree, 'rev-parse', 'HEAD');
+  const tampering = change => async (program, args, options) => {
+    const result = await commandAsync(program, args, options);
+    return result.ok ? { ...result, stdout: change(args, result.stdout) } : result;
+  };
+  const cases = [
+    ['cherry-pick', [clean], (args, out) => args.includes('--name-status') ? out.replace(/^A/, 'Z') : out, 'an unknown status letter'],
+    ['cherry-pick', [clean], (args, out) => args.includes('--name-status') && out ? out.slice(0, -1) : out, 'a cut-off record'],
+    ['cherry-pick', [clean], (args, out) => args.includes('--parents') && out ? out.replace('\n', ' zz\n') : out, 'a parent that is no commit'],
+    ['merge', ['--squash', leak], (args, out) => args.includes('ls-tree') ? `${out}garbage\0` : out, 'a tree line of no shape'],
+    ['merge', ['--squash', leak], (args, out) => args.includes('ls-tree') && out ? out.slice(0, -1) : out, 'a cut-off tree'],
+  ];
+  for (const [operation, args, change, label] of cases) {
+    const brought = await baseSwitch.bringing(f.m, ID, 'primary', f.worktree, operation, args, tampering(change));
+    assert.match(brought.refusal, /^couldn't check these commits/, `${operation}: ${label}: ${JSON.stringify(brought)}`);
+  }
+  // Untouched, the same reads pass for the clean commit and refuse the private one.
+  assert.equal((await baseSwitch.bringing(f.m, ID, 'primary', f.worktree, 'cherry-pick', [clean], commandAsync)).refusal, undefined);
+  assert.match((await baseSwitch.bringing(f.m, ID, 'primary', f.worktree, 'merge', ['--squash', leak], commandAsync)).refusal, /^these commits add out\/leak\.txt /);
 });
 
 test('a failing git command in each check is a refusal', async () => {
@@ -501,6 +564,21 @@ r"""  const reason = `The push did not happen: these commits add .env (commit ${
   assert.ok(result.message.includes('never bring that commit back whole'), result.message);
   assert.ok(result.message.endsWith(', then run `wc.js session switch-base main` to switch again. The switch is still pending; fix that and run `wc.js session switch-base --finish <commit>` again.'), result.message);
 """)
+s = sub(s, "test('--finish on a tip that adds a file ignored before the switch changes nothing and names it', { timeout: 90000 }, async t => {",
+r"""test('an abort whose kept commits add a protected file tells the lead not to bring them back whole', { timeout: 90000 }, async t => {
+  const f = await world(t, { ignore: '.env\n' });
+  fs.writeFileSync(path.join(f.members.main, '.env'), 'secret\n');
+  assert.equal((await f.to('main')).outcome, 'moved');
+  f.git('add', '.env');
+  f.git('commit', '-qm', 'raw');
+  assert.equal((await f.finish()).ok, false);
+  const result = await f.abort();
+  assert.equal(result.outcome, 'aborted', result.message);
+  assert.match(result.message, /The commits kept at refs\/wheelchair\/base-switch\/[^ ]+\/after add \.env, which was ignored before the thread moved to another base, so it stays protected: do not pick, merge or revert that commit back whole\. Do the other changes again on `dev` without that file \(`git show refs\/wheelchair\/base-switch\/[^ ]+\/after:<path>` reads them\), then switch again\./);
+  assert.equal((await f.abort()).message, result.message);
+});
+
+test('--finish on a tip that adds a file ignored before the switch changes nothing and names it', { timeout: 90000 }, async t => {""")
 save(p, s)
 
 p = 'viewer/test/protocol-rules.test.js'
