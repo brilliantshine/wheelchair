@@ -7421,7 +7421,7 @@ class MachineService {
     }
     if (operation === 'commit' && result.ok) {
       const merging = run('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).ok;
-      result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);
+      result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging || result.whole ? [] : ['--', ...input.paths])]);
     }
     const base = session.repos ? session.repos[input.repo]?.default_branch : session.default_branch;
     const failedBase = async (output) => {
