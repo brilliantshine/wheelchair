@@ -952,6 +952,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     const disp = lookup?.disposition;
     const initializing = entry.source === 'initialize' && entry.submit_id === target.init_gate?.submit_id;
     if (disp === 'accepted') {
+      require('./quiet.js').idleStart(target, entry);
       if (lookup.transcript_record) {
         recordTranscriptCoordinate(thread, entry.submit_id, lookup.transcript_record);
       }

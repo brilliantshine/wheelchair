@@ -185,20 +185,29 @@ const agentText = s => reportRole(s)
   : '[wc:from app] Your turn ended without a result or a question (a message card with asks: true), and the session that started you is waiting for one. A status message does not count: it leaves you looking idle. Your own wc.js and card.js commands are always allowed, whatever your brief says about ports or the network. If your task is done, post your result. If you cannot finish, post a result with outcome blocked and the reason. If you need an answer, send a message with asks: true. If work remains, carry on with it. If you ended your turn to wait on your own background work, wait for it in the foreground now and report when it is done. If you already posted a result or a question, ignore this.';
 const starterText = s => `[wc:from app] your session ${s.name} ended two turns ${reportRole(s) ? 'with no report' : 'without a result or question'}, one of them after a reminder from the app. Check on it: message it, or stop and replace it.`;
 const idleText = '[wc:from app] Nothing is running in this thread and no card is waiting on the user. If you meant to start something, start it now. If you need the user, post a card. If the work is waiting on something else, or you were only answering a question, end your turn.';
+const idleNudged = s => typeof s._idle_nudged === 'object' && s._idle_nudged !== null ? s._idle_nudged.nudged === true : Boolean(s._idle_nudged);
 function idleStart(s, entry) {
   if (s.role !== 'lead') return;
+  const id = entry?.id || entry?.submit_id || null;
+  // Only a dispatch time orders two turns. The time a message was queued says nothing about it.
+  const at = Date.parse(entry?._lead_input?.dispatched_at);
+  const previous = typeof s._idle_nudged === 'object' && s._idle_nudged !== null ? s._idle_nudged : null;
+  if (id && previous?.id === id) return;
+  if (Number.isFinite(at) && Number.isFinite(previous?.at) && at < previous.at) return;
+  if (!s.turn_ended && Number.isFinite(at) && Date.parse(s.turn_started_at) > at
+      && (!entry?.submit_id || s.active_completion_hold?.submit_id !== entry.submit_id)) return;
+  s._idle_nudged = { nudged: idleNudged(s), reminder: entry?._idle_lead_reminder === true, id, at: Number.isFinite(at) ? at : null };
   delete s._idle_check_at;
-  if (entry?._idle_lead_reminder === true) s._idle_nudged = 'reminder_turn';
-  else if (s._idle_nudged === 'reminder_turn') s._idle_nudged = true;
 }
 function idleEnd(hub, s) {
   if (s.role !== 'lead') return;
-  if (s._idle_nudged === 'reminder_turn') s._idle_nudged = true;
+  if (s._idle_nudged && typeof s._idle_nudged === 'object') s._idle_nudged.nudged = s._idle_nudged.reminder;
+  else if (s._idle_nudged === 'reminder_turn') s._idle_nudged = true;
   else delete s._idle_nudged;
-  if (!s._idle_nudged) s._idle_check_at = new Date((hub.now?.() ?? Date.now()) + 180_000).toISOString();
+  if (!idleNudged(s)) s._idle_check_at = new Date((hub.now?.() ?? Date.now()) + 180_000).toISOString();
 }
 async function checkIdleLead(hub, thread, s, now) {
-  if (!s._idle_check_at || Date.parse(s._idle_check_at) > now || s._idle_nudged
+  if (!s._idle_check_at || Date.parse(s._idle_check_at) > now || idleNudged(s)
       || !s.live || !s.ready || !s.turn_ended || s.queue?.length || thread.queues?.[s.name]?.length
       || thread.sessions.some(other => other.role !== 'lead' && other.live
         && (other.turn_ended === false || other.status === 'starting' || other.status === 'waiting' || !other.ready))
@@ -211,10 +220,14 @@ async function checkIdleLead(hub, thread, s, now) {
           || (card.kind === 'post_verify' && card.state === 'running')))) return false;
   const status = await require('./views.js').currentStatus(hub, thread);
   const progress = thread.pinned?.progress;
-  if ((!status || status === 'done') && (!progress || progress.phase === 'clean' || progress.replaced || progress.retracted_at)) return false;
+  if ((!status || status === 'done') && (!progress || progress.phase === 'clean' || progress.replaced || progress.retracted_at)) {
+    delete s._idle_check_at;
+    return true;
+  }
   await require('./sessions.js').enqueue(hub, thread, s.name, idleText, 'app', false,
     { save: false, deliver: false, onEnqueued: entry => { entry._idle_lead_reminder = true; entry.private = true; } });
-  s._idle_nudged = true;
+  if (s._idle_nudged && typeof s._idle_nudged === 'object') s._idle_nudged.nudged = true;
+  else s._idle_nudged = true;
   delete s._idle_check_at;
   return true;
 }

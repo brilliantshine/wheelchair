@@ -597,7 +597,8 @@ test('idle lead reminder uses the indexed pass and respects work, cards, limits 
   await edit(t => { t.pinned.progress = { kind: 'progress', phase: 'clean' }; });
   await ladder.checkQuiet(hub);
   assert.equal((await read()).sessions[0].queue.length, 0);
-  await edit(t => { t.pinned.progress.phase = 'building'; });
+  assert.equal((await read()).sessions[0]._idle_check_at, undefined);
+  await edit((t, s) => { t.pinned.progress.phase = 'building'; s._idle_check_at = new Date(now).toISOString(); });
   // Keep delivery queued so this test can inspect the exact hidden entry.
   hub.call = async () => { throw Object.assign(new Error('fixture offline'), { status: 503 }); };
   await ladder.checkQuiet(hub);
@@ -605,6 +606,11 @@ test('idle lead reminder uses the indexed pass and respects work, cards, limits 
   assert.equal(saved.sessions[0].queue.length, 1);
   assert.equal(saved.sessions[0].queue[0].text, '[wc:from app] Nothing is running in this thread and no card is waiting on the user. If you meant to start something, start it now. If you need the user, post a card. If the work is waiting on something else, or you were only answering a question, end your turn.');
   assert.equal(saved.sessions[0].queue[0]._idle_lead_reminder, true);
+  // Only the reminder is hidden. Any other private entry shows as it did before.
+  const other = { id: 'other', source: 'app', text: 'another private entry', private: true };
+  const shown = { ...saved.sessions[0], queue: [...saved.sessions[0].queue, other] };
+  assert.deepEqual(managed.publicSession(shown).queue.map(entry => entry.text), ['another private entry']);
+  assert.doesNotMatch(JSON.stringify(managed.publicSession(shown)), /idle_lead_reminder|Nothing is running/);
   await ladder.checkQuiet(hub);
   assert.equal((await read()).sessions[0].queue.length, 1);
 });
@@ -650,8 +656,8 @@ test('the reminder turn cannot rearm itself but a later user turn can', async ()
   await end('first'); now += 180_000;
   await ladder.checkQuiet(hub);
   assert.equal(submits.length, 1);
-  assert.equal((await readLead())._idle_nudged, 'reminder_turn');
-  assert.doesNotMatch(JSON.stringify(managed.publicSession(await readLead())), /reminder_turn/);
+  assert.equal((await readLead())._idle_nudged.reminder, true);
+  assert.doesNotMatch(JSON.stringify(managed.publicSession(await readLead())), /_idle_nudged/);
   await end('reminder');
   assert.equal((await readLead())._idle_check_at, undefined);
   now += 180_000; await ladder.checkQuiet(hub);
@@ -661,12 +667,86 @@ test('the reminder turn cannot rearm itself but a later user turn can', async ()
     await managed.enqueue(hub, t, name, 'Please continue', 'user', false);
   });
   assert.equal(submits.length, 2);
-  assert.equal((await readLead())._idle_nudged, true);
+  assert.equal((await readLead())._idle_nudged.reminder, false);
   await end('user-turn');
   assert.equal((await readLead())._idle_check_at, new Date(now + 180_000).toISOString());
   now += 180_000; await ladder.checkQuiet(hub);
   assert.equal(submits.length, 3);
 });
+
+test('a reminder sent on the older send path cannot rearm itself', () => {
+  // This path has no receipt, and the turn starts after the message was queued.
+  const lead = { role: 'lead', turn_ended: false, turn_started_at: new Date(2_000).toISOString(), _idle_nudged: true };
+  ladder.idleStart(lead, { id: 'reminder', at: new Date(1_000).toISOString(), _idle_lead_reminder: true });
+  ladder.idleEnd({ now: () => 3_000 }, lead);
+  assert.equal(lead._idle_check_at, undefined);
+  lead.turn_started_at = new Date(4_000).toISOString();
+  ladder.idleStart(lead, { id: 'user', at: new Date(1_500).toISOString() });
+  ladder.idleEnd({ now: () => 5_000 }, lead);
+  assert.equal(lead._idle_check_at, new Date(185_000).toISOString());
+});
+
+for (const scenario of ['reminder with completion', 'running reminder', 'user message', 'duplicate reminder', 'older reminder']) {
+  test(`receipt reconciliation preserves idle turn attribution: ${scenario}`, async () => {
+    const { makeDir } = require('./helpers/server.js');
+    const leadInput = require('../app/lead-input.js');
+    let now = Date.now();
+    const hub = new Hub({ stateDir: await makeDir('idle-receipt-'), now: () => now });
+    await hub.state.init(); hub.initialized = true;
+    const name = 'wc-receipt-lead';
+    const reminder = scenario !== 'user message';
+    const entry = { id: 'entry', submit_id: 'submit', source: reminder ? 'app' : 'user', text: 'input',
+      at: new Date(now - 1000).toISOString(), ...(reminder ? { _idle_lead_reminder: true, private: true } : {}),
+      _lead_input: { protocol: 'enrolled', state: 'dispatched', dispatched_at: new Date(now - 1000).toISOString(), text: 'input' } };
+    const lead = { name, role: 'lead', cli: 'agy', provider: 'gemini', transport: 'native', account: 'test-account',
+      live: true, ready: true, status: 'ready', turn_ended: true, queue: [entry], _idle_nudged: true,
+      session_instance: 'lead-instance', pane_generation: 1,
+      _lead_input_enrollment: { session: name, session_instance: 'lead-instance', pane_generation: 1, state: 'committed', id: 'lead-instance', protocol: 1, account: 'test-account' } };
+    const thread = { id: 'idle-receipt', machine: 'hub', last_status: 'implementing', active_lead: name,
+      sessions: [lead], cards: [], pinned: {}, queues: { [name]: lead.queue }, sent: [], delivered_ids: [], asides: [] };
+    const attached = scenario === 'reminder with completion';
+    hub.call = async (_machine, route) => {
+      assert.equal(route, `/v1/lead-input/${name}/receipts/submit`);
+      return { id: 'submit', disposition: 'accepted', turn_id: 'receipt-turn', turn_state: attached ? 'ended' : 'active',
+        ...(attached ? { completion: { type: 'turn-ended', session: name, delivery_id: 'receipt-end', receipt_turn_id: 'receipt-turn' } } : {}) };
+    };
+    if (scenario === 'duplicate reminder') ladder.idleStart(lead, entry);
+    if (scenario === 'older reminder') {
+      const later = { id: 'later', submit_id: 'later-submit', at: new Date(now).toISOString(), source: 'user' };
+      ladder.idleStart(lead, later);
+      lead.turn_ended = false;
+      lead.turn_started_at = new Date(now).toISOString();
+      lead.active_completion_hold = { submit_id: later.submit_id, turn_id: 'later-turn' };
+    }
+    await hub.save(thread);
+    await hub.withThread(thread.id, async () => {
+      const saved = await hub.thread(thread.id);
+      const target = saved.sessions[0];
+      const result = await leadInput.reconcileSessionReceipts(hub, saved, target, {
+        applyCompletion: (h, t, _s, completion, _receipt, receiptSubmitId, settlingEntryId, settlingEntrySource) =>
+          managed.event(h, { ...completion, thread_id: t.id }, new Date().toISOString(),
+            { thread: t, deliver: false, skipDefer: true, receiptResult: true, receiptSubmitId, settlingEntryId, settlingEntrySource }),
+      });
+      assert.equal(result.changed, true);
+      assert.equal(target.queue.length, 0);
+      await hub.save(saved);
+    });
+    let saved = await hub.thread(thread.id);
+    assert.equal(saved.sessions[0]._idle_nudged.reminder, scenario === 'older reminder' ? false : reminder);
+    if (!attached) {
+      await hub.event({ thread_id: thread.id, session: name, type: 'turn-ended', delivery_id: 'later-end' });
+      saved = await hub.thread(thread.id);
+    }
+    if (scenario === 'user message' || scenario === 'older reminder') {
+      assert.equal(saved.sessions[0]._idle_check_at, new Date(now + 180_000).toISOString());
+    } else {
+      assert.equal(saved.sessions[0]._idle_check_at, undefined);
+      now += 180_000;
+      await ladder.checkQuiet(hub);
+      assert.equal((await hub.thread(thread.id)).sessions[0].queue.length, 0);
+    }
+  });
+}
 const minute = 60_000;
 
 async function stallFixture({ transport = 'tmux', reason = 'queue', reported = true } = {}) {

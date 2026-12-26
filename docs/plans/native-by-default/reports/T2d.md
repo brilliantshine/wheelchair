@@ -2,10 +2,12 @@
 
 ## Status
 
-Incomplete: the recovery chain is implemented, and the idle-lead check works on the normal delivery path, but two integration gaps outside the assigned ownership boundary remain. The lead has been asked to extend the boundary. Do not treat the idle reminder as fully hidden or once-only across receipt reconciliation until those gaps are fixed.
+Complete. The worker's first result named two gaps outside its files. The boundary was widened and the sub-lead finished them on the feature branch:
 
-- `viewer/app/sessions.js:350` does not filter an entry marked `private`, and `publicSession` and `publicQueues` both use that predicate. The reminder enqueued by `viewer/app/quiet.js:215` can therefore appear in public queue projections, including its private marker. The projection is outside the authorized turn hooks.
-- `viewer/app/lead-input.js:961` applies a reconciled completion before `settleAcceptedEntry`, and `viewer/app/lead-input.js:967` settles an accepted receipt without invoking the turn-start hook at `viewer/app/sessions.js:2106`. In that path the reminder mark does not reach `viewer/app/quiet.js:194`, so its own turn can rearm the check. Receipt reconciliation is outside the assigned boundary.
+- `viewer/app/sessions.js` (`isPublicEntry`, `publicQueueEntry`) hides only the idle reminder and strips its marker. Other private entries show as before.
+- `viewer/app/lead-input.js` (`reconcileSessionReceipts`) records the turn's start before a receipt's completion is applied, through `idleStart` in `quiet.js`. The same reminder settled by both paths counts once, and an older reminder settled late does not take over a later user turn.
+- `idleStart` orders turns by dispatch time only. Queue time made a reminder on the older send path (Pi leads) look older than its own turn, which would have repeated the reminder every three minutes.
+- A due check with nothing unfinished in the thread is dropped instead of being read again on every pass.
 
 ## Changes
 
@@ -18,7 +20,7 @@ Incomplete: the recovery chain is implemented, and the idle-lead check works on 
 
 | Brief # | Tests and file | Result |
 |---|---|---|
-| 13 | `idle lead reminder uses the indexed pass and respects work, cards, limits and plan status`; `old idle leads and failed turns do not arm the idle check`; `the reminder turn cannot rearm itself but a later user turn can` — `viewer/test/app-quiet.test.js` | Pass for the normal path. Public projection and reconciled receipt gaps above remain untested and unresolved. |
+| 13 | `idle lead reminder uses the indexed pass and respects work, cards, limits and plan status`; `old idle leads and failed turns do not arm the idle check`; `the reminder turn cannot rearm itself but a later user turn can` — `viewer/test/app-quiet.test.js` | Pass for the normal path. Projection, receipts and the older send path: the last assertions of the first test, `a reminder sent on the older send path cannot rearm itself`, and five `receipt reconciliation preserves idle turn attribution` tests. |
 | 14 | `two ignored sub-lead recovery notices transfer the replacement instruction to the lead` — `viewer/test/app-queue-watchdog.test.js`; `a successor sub-lead starts the stopped worker replacement on its checkout` — `viewer/test/app-quiet.test.js`; existing `successor replacement requires matching predecessor provenance and retains checkout` — `viewer/test/app-comparison-launch-integration.test.js` | Pass; these are separate tests for custody, the real launch route, and same-build provenance. |
 | 15 | `lead ignoring both recovery notices is reported and reading clears its recovery stall` — `viewer/test/app-queue-watchdog.test.js` | Pass. |
 
