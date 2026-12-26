@@ -551,6 +551,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     assert.equal((await calls()).filter(row => row[1] === text).length, 1);
   }
   await fs.writeFile(path.join(ctx.root, 'native-calls-question'), JSON.stringify({ to: lead.name, text: 'Can you check?', asks: true }));
+  // The limit above holds this account for every new agent. Let it end before the second thread starts.
+  const usageFile = path.join(ctx.state, 'usage.json');
+  const saved = JSON.parse(await fs.readFile(usageFile, 'utf8'));
+  const [heldAccount] = Object.keys(saved.recovery_limits);
+  assert.ok(Date.parse(saved.recovery_limits[heldAccount].limited_until) > Date.now(), 'the limit is recorded for placement');
+  saved.recovery_limits[heldAccount].limited_until = new Date(Date.now() - 1000).toISOString();
+  await fs.writeFile(usageFile, JSON.stringify(saved));
   const peerProject = children ? otherProject : ctx.project;
   const peer = await thread(ctx, { project: peerProject, cli: 'codex', message: 'different thread' });
   assert.ok(peer.id, JSON.stringify(peer));
