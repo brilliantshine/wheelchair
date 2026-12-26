@@ -349,7 +349,7 @@ test('Codex leadInputComposer distinguishes empty, verified draft, pasteIndicato
   assert.deepEqual(codex.leadInputComposer({}, '› \n'), { focused: true, empty: true });
   assert.deepEqual(codex.leadInputComposer({}, '› exact single line draft\n  ? for shortcuts\n'), { focused: true, empty: false, draft: 'exact single line draft' });
   assert.deepEqual(codex.leadInputComposer({}, '› line one\nline two\n100% context left\n'), { focused: true, empty: false, draft: 'line one\nline two' });
-  assert.deepEqual(codex.leadInputComposer({}, '› [Pasted Content 4500 chars]\n'), { focused: true, empty: false, pasteIndicator: true });
+  assert.deepEqual(codex.leadInputComposer({}, '› [Pasted Content 4500 chars]\n'), { focused: true, empty: false, pasteIndicator: true, paste_text: '[Pasted Content 4500 chars]' });
   assert.deepEqual(codex.leadInputComposer({}, '› clipped prefix…\n'), { focused: true, empty: false, draft: 'clipped prefix…', truncated: true });
   assert.deepEqual(codex.leadInputComposer({}, '› exact draft\nPress enter to confirm\n'), { focused: false, empty: false });
   assert.deepEqual(codex.leadInputComposer({}, 'no prompt here'), { focused: false, empty: false });
@@ -666,10 +666,11 @@ test('Codex model picker: scrollback mentions, a live composer and long pastes a
   }
   // A genuine long paste indicator keeps its existing meaning.
   const paste = '› [Pasted Content 4500 chars]\n  ? for shortcuts\n';
-  assert.deepEqual(codex.leadInputComposer({}, paste), { focused: true, empty: false, pasteIndicator: true });
+  assert.deepEqual(codex.leadInputComposer({}, paste), { focused: true, empty: false, pasteIndicator: true, paste_text: '[Pasted Content 4500 chars]' });
   const pasteObs = codex.observeTerminalState({}, paste);
   assert.equal(pasteObs.focus, 'composer');
   assert.equal(pasteObs.composer.paste_indicator, true);
+  assert.equal(pasteObs.composer.paste_text, '[Pasted Content 4500 chars]');
   // A long draft that quotes the picker title is still a draft behind the composer footer.
   const quoted = '› Approaching rate limits\n  Switch to x for lower credit usage?\n  ? for shortcuts\n';
   assert.equal(codex.observeTerminalState({}, quoted).focus, 'composer');

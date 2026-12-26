@@ -257,7 +257,7 @@ test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary r
     assert.equal(buf.status, 200);
     assert.equal(buf.body.disposition, 'buffered');
 
-    // With foreign draft text, Enter-only retry refuses to press Enter
+    // Spec 2, Machine item 1: intact continuity makes the visible draft non-vetoing.
     env.setEnterFail(false);
     composerState = { focused: true, empty: false, draft: 'something else' };
     const badDraft = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
@@ -265,7 +265,7 @@ test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary r
       pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary', retry: true,
     });
     assert.equal(badDraft.body.disposition, 'buffered');
-    assert.equal(badDraft.body.reason, 'draft_unverified');
+    assert.equal(badDraft.body.reason, 'predecessor_turn_unsettled');
 
     // Retry conversion requires confirmed predecessor completion
     composerState = { focused: true, empty: false, draft: 'steer me' };

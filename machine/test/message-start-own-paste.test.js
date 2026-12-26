@@ -7,7 +7,7 @@ const path = require('node:path');
 const { MachineService } = require('../service');
 const { makeTemp } = require('../../test-support/run-dir');
 
-async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', serviceOptions = {} } = {}) {
+async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false, serviceOptions = {} } = {}) {
   const root = await makeTemp('message-start-own-paste-');
   const state = path.join(root, 'state');
   const secret = path.join(root, 'secret');
@@ -50,6 +50,7 @@ async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pas
   service.pane = () => pane;
   service.tmux = (args, opts) => {
     calls.push({ args, input: opts?.input });
+    if (!ignoreEnter && args[0] === 'send-keys' && args.includes('Enter')) pane = emptyPane;
     if (args[0] === 'paste-buffer') {
       if (onPaste) onPaste();
       else pane = pastedPane;
@@ -82,6 +83,7 @@ async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pas
     api,
     setClock: v => { clock = v; },
     setPane: v => { pane = v; },
+    setIgnoreEnter: v => { ignoreEnter = v; },
     setOnPaste: fn => { onPaste = fn; },
     setClientActivity: v => { clientActivity = v; },
     close: async () => {
@@ -139,7 +141,7 @@ test('2. Truncated ellipsis box -> Enter sent', async () => {
 
 test('3. Slow echo (400 ms) -> Enter sent after landed; never echoes -> paste_unconfirmed, no Enter, no_keys false, action paste', async () => {
   const emptyPane = 'auto mode on\n❯ \n';
-  const pastedPane = 'auto mode on\n❯ hello\n';
+  const pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false;
   const h = await fixture({
     emptyPane,
     pastedPane,
@@ -173,17 +175,27 @@ test('3. Slow echo (400 ms) -> Enter sent after landed; never echoes -> paste_un
   } finally { await h.close(); }
 });
 
-test('4. Busy screen before paste -> not_ready, no keys, no_keys true', async () => {
+test('4. Busy screen before paste -> not_ready, no keys, then a fresh attempt pastes', async () => {
   const busyPane = 'esc to interrupt\nauto mode on\n❯ \n';
-  const h = await fixture({ emptyPane: busyPane });
+  const h = await fixture();
   try {
+    h.setPane(busyPane);
     const res = await h.api('POST', `${prefix}/submit`, baseInput);
     assert.equal(res.body.state, 'blocked');
     assert.equal(res.body.reason, 'not_ready');
     assert.equal(res.body.no_keys, true);
+    assert.equal(res.body.pasted, false);
+    assert.equal(res.body.verdicts[0].pasted, false);
     assert.equal(res.body.action, 'none');
     assert.equal(pastes(h), 0);
     assert.equal(enters(h), 0);
+
+    h.setPane('auto mode on\n❯ \n');
+    const next = await h.api('POST', `${prefix}/submit`, { ...baseInput, kind: 'automatic', attempt_id: 'ready' });
+    assert.equal(next.body.state, 'watching');
+    assert.equal(next.body.pasted, true);
+    assert.equal(pastes(h), 1);
+    assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
 
@@ -203,7 +215,7 @@ test('5. Typing stamp changed between paste and Enter -> typed, no Enter', async
   } finally { await h.close(); }
 });
 
-test('6. Client activity increased after paste -> client_keys, no Enter', async () => {
+test('6. Client activity increased after paste with matching text -> Enter', async () => {
   const h = await fixture();
   try {
     h.setOnPaste(() => {
@@ -211,23 +223,21 @@ test('6. Client activity increased after paste -> client_keys, no Enter', async 
       h.setClientActivity(105);
     });
     const res = await h.api('POST', `${prefix}/submit`, baseInput);
-    assert.equal(res.body.state, 'blocked');
-    assert.equal(res.body.reason, 'client_keys');
+    assert.equal(res.body.state, 'watching');
     assert.equal(res.body.no_keys, undefined);
     assert.equal(res.body.action, 'paste');
-    assert.equal(enters(h), 0);
+    assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
 
-test('7. Foreign text in box after paste -> foreign_text, no Enter', async () => {
+test('7. Different rendering after paste with intact continuity -> Enter', async () => {
   const h = await fixture({ pastedPane: 'auto mode on\n❯ completely different text\n' });
   try {
     const res = await h.api('POST', `${prefix}/submit`, baseInput);
-    assert.equal(res.body.state, 'blocked');
-    assert.equal(res.body.reason, 'foreign_text');
+    assert.equal(res.body.state, 'watching');
     assert.equal(res.body.no_keys, undefined);
     assert.equal(res.body.action, 'paste');
-    assert.equal(enters(h), 0);
+    assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
 
@@ -301,7 +311,7 @@ test('9. Automatic attempt with box empty and no start -> re-paste (action paste
   } finally { await h.close(); }
 });
 
-test('10. Automatic attempt with non-empty box and broken continuity -> continuity reason, no keys', async () => {
+test('10. Automatic attempt after client activity with different text -> foreign_text, no keys', async () => {
   const h = await fixture();
   try {
     assert.equal((await h.api('POST', `${prefix}/submit`, baseInput)).body.state, 'watching');
@@ -309,7 +319,7 @@ test('10. Automatic attempt with non-empty box and broken continuity -> continui
       h.setClock(t);
       await h.service.messageStartController().sample('instance-1');
     }
-    h.setPane('auto mode on\n❯ hello\n');
+    h.setPane('auto mode on\n❯ different text\n');
     h.setClientActivity(200);
 
     const res = await h.api('POST', `${prefix}/submit`, {
@@ -318,11 +328,62 @@ test('10. Automatic attempt with non-empty box and broken continuity -> continui
       kind: 'automatic',
     });
     assert.equal(res.body.state, 'blocked');
-    assert.equal(res.body.reason, 'client_keys');
+    assert.equal(res.body.reason, 'foreign_text');
     assert.equal(res.body.no_keys, true);
     assert.equal(res.body.action, 'none');
     assert.equal(enters(h), 1);
   } finally { await h.close(); }
+});
+
+test('Client activity permits only the same recorded paste chip', async () => {
+  const chip = '[Pasted text #1 +3 lines]';
+  const withDraft = draft => `auto mode on\n❯ ${draft}\n`;
+  const h = await fixture({ pastedPane: withDraft(chip), ignoreEnter: true });
+  try {
+    const submit = async payload => (await h.api('POST', `${prefix}/submit`, payload)).body;
+    assert.equal((await submit(baseInput)).reason, 'paste_pending');
+    assert.equal(enters(h), 1);
+    h.setClientActivity(200);
+    h.setIgnoreEnter(false);
+    for (const [index, text] of [`${chip} extra words`, '[Pasted text #2 +3 lines]', '[Pasted text #1  +3 lines]'].entries()) {
+      h.setPane(withDraft(text));
+      const refused = await submit({ ...baseInput, kind: 'automatic', attempt_id: `chip-${index}` });
+      assert.equal(refused.reason, 'foreign_text');
+      assert.equal(refused.no_keys, true);
+      assert.equal(enters(h), 1);
+    }
+    h.setPane(withDraft(chip));
+    const retry = await submit({ ...baseInput, kind: 'automatic', attempt_id: 'same-chip' });
+    assert.equal(retry.state, 'watching');
+    assert.equal(retry.action, 'enter_only');
+    assert.equal(retry.pasted, false);
+    assert.equal(retry.no_keys, undefined);
+    assert.equal(enters(h), 2);
+    assert.equal(pastes(h), 1);
+  } finally { await h.close(); }
+});
+
+test('Authored ellipsis and paste chip strings submit after client activity', async () => {
+  for (const marker of ['…', '[Pasted text #1 +3 lines]', '[+4 lines]']) {
+    const h = await fixture();
+    try {
+      const text = `status ${marker} report`;
+      h.setOnPaste(() => {
+        h.setPane(`auto mode on\n❯ ${text}\n`);
+        h.setClientActivity(105);
+      });
+      const res = await h.api('POST', `${prefix}/submit`, { ...baseInput, text });
+      assert.equal(res.body.state, 'watching', marker);
+      assert.equal(res.body.pasted, true, marker);
+      assert.equal(enters(h), 1, marker);
+      await fs.appendFile(h.transcript, JSON.stringify({
+        type: 'user', origin: { kind: 'human' }, sessionId: 'session', uuid: 'literal-turn',
+        message: { role: 'user', content: text },
+      }) + '\n');
+      const opened = await h.api('GET', `${prefix}/status?version=1&session_instance=instance-1&chain_id=a1&attempt_id=a1&scan=1`);
+      assert.equal(opened.body.verdicts.filter(v => v.state === 'started').length, 1, marker);
+    } finally { await h.close(); }
+  }
 });
 
 test('11. Takeover lease live at Enter -> held_takeover; later scan finds start -> started; lease gone with no start -> takeover_ended', async () => {
@@ -409,10 +470,13 @@ test('12. recover() on pasted-not-entered attempt: continuity holds -> paste_pen
     await fs.writeFile(file, JSON.stringify(record));
     h.service.indexMessageStart(h.session.name, 'instance-1');
 
+    h.setPane('auto mode on\n❯ hello\n');
+    h.setClientActivity(200);
     await controller.recover('instance-1');
     const pending = await h.api('GET', `${prefix}/status?version=1&session_instance=instance-1&chain_id=a1&attempt_id=a1`);
     assert.equal(pending.body.state, 'blocked');
     assert.equal(pending.body.reason, 'paste_pending');
+    assert.equal(pending.body.pasted, true);
 
     // Now pane changed -> interrupted_before_enter
     await fs.writeFile(file, JSON.stringify(record));
@@ -421,6 +485,8 @@ test('12. recover() on pasted-not-entered attempt: continuity holds -> paste_pen
     const broken = await h.api('GET', `${prefix}/status?version=1&session_instance=instance-1&chain_id=a1&attempt_id=a1`);
     assert.equal(broken.body.state, 'blocked');
     assert.equal(broken.body.reason, 'interrupted_before_enter');
+    assert.equal(broken.body.pasted, true);
+    assert.equal(broken.body.no_keys, undefined);
   } finally { await h.close(); }
 });
 
@@ -460,7 +526,7 @@ test('14. Replay of an attempt with a different allow -> identity conflict', asy
 
 test('15. Paste lands after land timeout -> paste_unconfirmed; next automatic attempt -> enter_only continuation', async () => {
   const emptyPane = 'auto mode on\n❯ \n';
-  const pastedPane = 'auto mode on\n❯ hello\n';
+  const pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false;
   const h = await fixture({
     emptyPane,
     pastedPane,

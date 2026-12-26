@@ -7,7 +7,7 @@ const http = require('node:http');
 const { MachineService } = require('../service');
 const { makeTemp } = require('../../test-support/run-dir');
 
-async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n' } = {}) {
+async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false } = {}) {
   const root = await makeTemp('message-start-route-');
   const state = path.join(root, 'state'), secret = path.join(root, 'secret');
   await fs.mkdir(state, { recursive: true });
@@ -25,6 +25,7 @@ async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pas
   service.pane = () => pane;
   service.tmux = (args, opts) => {
     calls.push({ args, input: opts?.input });
+    if (!ignoreEnter && args[0] === 'send-keys' && args.includes('Enter')) pane = emptyPane;
     if (args[0] === 'paste-buffer') pane = pastedPane;
     const stdout = args[0] === 'display-message' ? `${session.name}\t1234\t@1\t%1\t0\n` : '';
     return { ok: true, status: 0, stdout, stderr: '' };
@@ -36,7 +37,7 @@ async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pas
     const response = await fetch(base + route, { method, headers: { 'content-type': 'application/json', ...(auth ? { 'x-wheelchair-machine-secret': 'correct-secret' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   }
-  return { service, session, transcript, calls, api, setClock: value => { clock = value; }, setPane: value => { pane = value; }, close: async () => { service.server.closeAllConnections?.(); await new Promise(resolve => service.server.close(resolve)); } };
+  return { service, session, transcript, calls, api, setClock: value => { clock = value; }, setPane: value => { pane = value; }, setIgnoreEnter: value => { ignoreEnter = value; }, close: async () => { service.server.closeAllConnections?.(); await new Promise(resolve => service.server.close(resolve)); } };
 }
 const prefix = '/v1/sessions/wc-t-worker/message-start/v1';
 const input = { version: 1, session_instance: 'instance-1', chain_id: 'attempt-1', attempt_id: 'attempt-1', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
@@ -98,26 +99,62 @@ test('Codex reconciles a completed turn from saved draft mismatches without send
 test('Codex retries a retained matching draft above the status line without pasting again', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example\n';
   const pastedPane = `› hello\n\n${footer}`;
-  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}`, pastedPane });
+  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}`, pastedPane, ignoreEnter: true });
   try {
-    assert.equal((await h.api('POST', `${prefix}/submit`, input)).body.state, 'watching');
+    const initial = await h.api('POST', `${prefix}/submit`, input);
+    assert.equal(initial.body.reason, 'paste_pending');
     assert.equal(enters(h), 1);
-    for (let time = 0; time <= 60_000; time += 10_000) {
-      h.setClock(time);
-      await h.service.messageStartController().sample('instance-1');
-    }
-    assert.equal((await h.api('GET', status(false))).body.state, 'unstarted');
 
+    h.setIgnoreEnter(false);
     h.setPane(`› hello\n\n${footer}  unrelated draft text\n\n${footer}`);
-    const blocked = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-2', kind: 'automatic' });
-    assert.equal(blocked.body.reason, 'foreign_text');
-    assert.equal(enters(h), 1);
-
-    h.setPane(pastedPane);
-    const retry = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-3', kind: 'user' });
+    const retry = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-2', kind: 'automatic' });
     assert.equal(retry.body.state, 'watching');
+    assert.equal(retry.body.action, 'enter_only');
     assert.equal(enters(h), 2);
     assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+  } finally { await h.close(); }
+});
+
+test('Codex sends the owned draft once with an unknown footer row still visible', async () => {
+  const footer = '  GPT-6.1 Terra medium · ~/example\n  Workspace indexing paused\n';
+  const emptyPane = `› Ask Codex to do anything\n\n${footer}`;
+  const pastedPane = `› hello\n\n${footer}`;
+  const h = await fixture({ cli: 'codex', emptyPane, pastedPane });
+  try {
+    const codex = require('../../connectors').machine('codex');
+    const composer = codex.observeTerminalState(h.session, pastedPane).composer;
+    assert.equal(composer.focused, true);
+    assert.equal(composer.empty, false);
+    assert.match(composer.draft_text, /Workspace indexing paused/);
+
+    const tmux = h.service.tmux;
+    h.service.tmux = (args, opts) => {
+      const result = tmux(args, opts);
+      if (args[0] === 'paste-buffer') h.setPane(`• Working\n${pastedPane}`);
+      return result;
+    };
+    const first = (await h.api('POST', `${prefix}/submit`, input)).body;
+    assert.equal(first.reason, 'paste_pending');
+    assert.equal(enters(h), 0);
+
+    h.setPane(pastedPane);
+    const retry = (await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'next', kind: 'automatic' })).body;
+    assert.equal(retry.state, 'watching');
+    assert.equal(retry.action, 'enter_only');
+    assert.equal(enters(h), 1);
+    assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+    const cleared = codex.observeTerminalState(h.session, h.service.pane()).composer;
+    assert.equal(cleared.focused, true);
+    assert.equal(cleared.empty, true);
+
+    await fs.appendFile(h.transcript, [
+      { type: 'task_started', turn_id: 'one-turn' },
+      { type: 'user_message', message: input.text },
+      { type: 'task_complete', turn_id: 'one-turn' },
+    ].map(payload => JSON.stringify({ type: 'event_msg', payload }) + '\n').join(''));
+    const result = (await h.api('GET', status(true))).body;
+    assert.equal(result.verdicts.filter(v => v.state === 'started').length, 1);
+    assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
 
@@ -140,20 +177,21 @@ test('Codex submits a freshly pasted designer message wrapped above a warning', 
     assert.equal(enters(h), 0);
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n${warning}\n`);
     const mismatched = await send({ ...message, chain_id: 'other', attempt_id: 'other', text: `${first} Different text.` });
-    assert.equal(mismatched.reason, 'foreign_text');
-    assert.equal(enters(h), 0);
+    assert.equal(mismatched.state, 'watching');
+    assert.equal(enters(h), 1);
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n${warning}\n`);
     const sent = await send({ ...message, chain_id: 'matching', attempt_id: 'matching' });
     assert.equal(sent.state, 'watching');
-    assert.equal(enters(h), 1);
+    assert.equal(enters(h), 2);
     for (let time = 0; time <= 60_000; time += 10_000) {
       h.setClock(time);
       await h.service.messageStartController().sample('instance-1');
     }
+    h.setPane(`› ${first}\n  ${second}\n\n${footer}\n${warning}\n`);
     const retry = await send({ ...message, chain_id: 'matching', attempt_id: 'retry', kind: 'automatic' });
     assert.equal(retry.state, 'watching');
     assert.equal(retry.action, 'enter_only');
-    assert.equal(enters(h), 2);
+    assert.equal(enters(h), 3);
     assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 2);
     await fs.appendFile(h.transcript, [
       { type: 'task_started', turn_id: 'turn-wrapped' },
@@ -237,6 +275,7 @@ test('manual typing pauses watched writes and a takeover requires a user retry',
       await h.service.messageStartController().sample('instance-1');
     }
     assert.equal((await h.api('GET', status(false))).body.state, 'unstarted');
+    h.setPane('auto mode on\n❯ hello\n');
     const retry = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-2', kind: 'automatic' });
     assert.equal(retry.body.state, 'blocked');
     assert.equal(retry.body.reason, 'typed');
@@ -328,7 +367,7 @@ test('Codex submits fresh paste with prompt wording inside focused composer and 
   } finally { await h.close(); }
 });
 
-test('Check Once Built #1: Codex retained draft with authored box-drawing divider and suffix emits zero Enters on retry', async () => {
+test('Check Once Built #1: Codex retained draft with box-drawing divider and suffix permits Enter with intact continuity', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example';
   const h = await fixture({
     cli: 'codex',
@@ -347,11 +386,10 @@ test('Check Once Built #1: Codex retained draft with authored box-drawing divide
       const retainedWithSuffix = `› hello\n${divider}\nextra user text\n\n${footer}\n`;
       h.setPane(retainedWithSuffix);
       const retry = await send({ ...input, attempt_id: `retry-${idx}`, kind: 'automatic' });
-      assert.equal(retry.state, 'blocked');
-      assert.equal(retry.reason, 'foreign_text');
-      assert.equal(enters(h), 1);
+      assert.equal(retry.state, 'watching');
+      assert.equal(retry.action, 'enter_only');
+      assert.equal(enters(h), idx + 2);
       assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
-      assert.equal(h.service.pane(), retainedWithSuffix);
     }
   } finally { await h.close(); }
 });
@@ -370,11 +408,10 @@ async function checkRetainedCodexRows(panes) {
     for (const [index, pane] of panes(footer).entries()) {
       h.setPane(pane);
       const retry = await send({ ...input, attempt_id: `authored-retry-${index}`, kind: 'user' });
-      assert.equal(retry.state, 'blocked');
-      assert.equal(retry.reason, 'foreign_text');
+      assert.equal(retry.state, 'watching');
+      assert.equal(retry.action, 'enter_only');
       assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
-      assert.equal(enters(h), 0);
-      assert.equal(h.service.pane(), pane);
+      assert.equal(enters(h), index + 1);
     }
   } finally { await h.close(); }
 }
@@ -403,8 +440,9 @@ test('Codex retained draft keeps an indented prompt glyph after a divider', asyn
 test('Codex does not paste over a blank first composer row with text below it', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/example';
   const occupied = `› \n  an existing draft\n\n${footer}\n`;
-  const h = await fixture({ cli: 'codex', emptyPane: occupied, pastedPane: `› hello\n\n${footer}\n` });
+  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}\n`, pastedPane: `› hello\n\n${footer}\n` });
   try {
+    h.setPane(occupied);
     const { body } = await h.api('POST', `${prefix}/submit`, input);
     assert.equal(body.reason, 'draft_not_empty');
     assert.equal(enters(h), 0);
@@ -425,13 +463,13 @@ test('Codex does not paste over a blank first composer row with text below it', 
   } finally { await h.close(); }
 });
 
-test('Claude checks a possible manual start and withholds retry on a replacement pane', async () => {
+test('Claude checks transcript proof after a paste with different rendering', async () => {
   for (const replaced of [false, true]) {
     const h = await fixture({ pastedPane: 'auto mode on\n❯ a different rendering\n' });
     try {
       const submit = payload => h.api('POST', `${prefix}/submit`, payload);
-      assert.equal((await submit(input)).body.reason, 'foreign_text');
-      assert.equal(enters(h), 0);
+      assert.equal((await submit(input)).body.state, 'watching');
+      assert.equal(enters(h), 1);
       await fs.appendFile(h.transcript, JSON.stringify({
         type: 'user', origin: { kind: 'human' }, sessionId: 'session', uuid: 'manual-turn',
         message: { role: 'user', content: 'hello' },
@@ -441,14 +479,14 @@ test('Claude checks a possible manual start and withholds retry on a replacement
       const retry = await submit({
         ...input, attempt_id: 'manual-retry', kind: 'user', pane_generation: h.session.pane_generation,
       });
-      assert.equal(retry.body.reason, replaced ? 'evidence_unavailable' : 'earlier_attempt_started');
-      assert.equal(enters(h), 0);
+      assert.equal(retry.body.reason, 'earlier_attempt_started');
+      assert.equal(enters(h), 1);
       assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
     } finally { await h.close(); }
   }
 });
 
-test('Codex negative controls emit zero Enter keys', async () => {
+test('Codex permits Enter for owned drafts and refuses prompts and pane changes', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example';
   const h = await fixture({
     cli: 'codex',
@@ -461,19 +499,21 @@ test('Codex negative controls emit zero Enter keys', async () => {
     h.setPane(`Requesting permission\n› hello\nPress enter to confirm\n`);
     assert.equal((await send({ ...input, chain_id: 'neg-prompt', attempt_id: 'neg-prompt' })).reason, 'not_ready');
 
-    // Unrelated text in composer after paste
+    // Different rendering with intact continuity after paste
     h.service.tmux = (args, opts) => {
       h.calls.push({ args, input: opts?.input });
+      if (args[0] === 'send-keys' && args.includes('Enter')) h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
       if (args[0] === 'paste-buffer') h.setPane(`› something else entirely\n\n${footer}\n`);
       const stdout = args[0] === 'display-message' ? `${h.session.name}\t1234\t@1\t%1\t0\n` : '';
       return { ok: true, status: 0, stdout, stderr: '' };
     };
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
-    assert.equal((await send({ ...input, chain_id: 'neg-unrelated', attempt_id: 'neg-unrelated' })).reason, 'foreign_text');
+    assert.equal((await send({ ...input, chain_id: 'neg-unrelated', attempt_id: 'neg-unrelated' })).state, 'watching');
 
     // Truncated ellipsis-ended draft after paste submits under S1
     h.service.tmux = (args, opts) => {
       h.calls.push({ args, input: opts?.input });
+      if (args[0] === 'send-keys' && args.includes('Enter')) h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
       if (args[0] === 'paste-buffer') h.setPane(`› hello clipped…\n\n${footer}\n`);
       const stdout = args[0] === 'display-message' ? `${h.session.name}\t1234\t@1\t%1\t0\n` : '';
       return { ok: true, status: 0, stdout, stderr: '' };
@@ -484,6 +524,7 @@ test('Codex negative controls emit zero Enter keys', async () => {
     // Multiline payload submits under S1 (whitespace-insensitive own paste)
     h.service.tmux = (args, opts) => {
       h.calls.push({ args, input: opts?.input });
+      if (args[0] === 'send-keys' && args.includes('Enter')) h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
       if (args[0] === 'paste-buffer') h.setPane(`› line one\n  line two\n\n${footer}\n`);
       const stdout = args[0] === 'display-message' ? `${h.session.name}\t1234\t@1\t%1\t0\n` : '';
       return { ok: true, status: 0, stdout, stderr: '' };
@@ -494,6 +535,7 @@ test('Codex negative controls emit zero Enter keys', async () => {
     // Pane/ownership change after paste
     h.service.tmux = (args, opts) => {
       h.calls.push({ args, input: opts?.input });
+      if (args[0] === 'send-keys' && args.includes('Enter')) h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
       if (args[0] === 'paste-buffer') {
         h.setPane(`› hello\n\n${footer}\n`);
         h.session.pane_generation = 2;
@@ -508,6 +550,7 @@ test('Codex negative controls emit zero Enter keys', async () => {
     // Retained wrapped own draft continues with Enter-only under S1
     h.service.tmux = (args, opts) => {
       h.calls.push({ args, input: opts?.input });
+      if (args[0] === 'send-keys' && args.includes('Enter')) h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
       if (args[0] === 'paste-buffer') h.setPane(`› alpha beta\n  gamma delta\n\n${footer}\n`);
       const stdout = args[0] === 'display-message' ? `${h.session.name}\t1234\t@1\t%1\t0\n` : '';
       return { ok: true, status: 0, stdout, stderr: '' };
@@ -519,10 +562,11 @@ test('Codex negative controls emit zero Enter keys', async () => {
       h.setClock(time);
       await h.service.messageStartController().sample('instance-1');
     }
+    h.setPane(`› alpha beta\n  gamma delta\n\n${footer}\n`);
     const retainedWrap = await send({ ...input, chain_id: 'neg-retained-wrap', attempt_id: 'neg-retained-wrap-retry', kind: 'automatic', text: 'alpha beta gamma delta' });
     assert.equal(retainedWrap.state, 'watching');
     assert.equal(retainedWrap.action, 'enter_only');
-    assert.equal(enters(h), 4);
+    assert.equal(enters(h), 5);
   } finally { await h.close(); }
 });
 
@@ -594,4 +638,236 @@ test('S1 watched-route provider matrix covers Codex, Claude, Agy, and Kimi layou
       assert.equal(opened.state, 'started', `${id} started`);
     } finally { await h.close(); }
   }
+});
+
+function controlledWatcher({ boundary, evidence, afterPaste, afterEnter, ...options } = {}) {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, clock = 0, pastes = 0, enters = 0;
+  const screen = { text: '', focused: true, readable: true, overlay: false, working: false };
+  const request = { ...input, session_instance: 's' };
+  const controller = createMessageStart({
+    now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
+    settleMs: 0, pasteLandStableMs: 0, cadenceMs: 10000, boundaryTimeoutMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: boundary ?? (async () => ({ offset: 1 })),
+    evidence: evidence ?? (async () => ({ disposition: 'no_match' })),
+    observe: async () => ({ ...screen, session_instance: 's', pane_generation: 1, eligible: true, empty: !screen.text }),
+    paste: async (_, __, text) => { pastes++; screen.text = text; afterPaste?.(screen); },
+    enter: async () => { enters++; screen.text = ''; afterEnter?.(screen); },
+    ...options,
+  });
+  return {
+    screen, request, controller, status: () => controller.status(request),
+    retry: (attempt_id = 'retry') => controller.submit({ ...request, attempt_id, kind: 'automatic',
+      allow: { enter_only: true, paste: true } }),
+    get pastes() { return pastes; },
+    get enters() { return enters; },
+    sample: async (ms = 0) => { clock += ms; await controller.sample('s'); },
+  };
+}
+
+test('Owned draft gets one Enter and one delivery with unreadable evidence or a missing boundary', async () => {
+  for (const missing of [false, true]) {
+    let boundaryReads = 0, evidenceReads = 0;
+    const h = controlledWatcher({
+      boundary: async () => missing && ++boundaryReads === 1 ? null : { offset: 1 },
+      evidence: async (_, attempt) => {
+        evidenceReads++;
+        return attempt.id === input.attempt_id
+          ? { disposition: 'unavailable' }
+          : { disposition: 'started', turn_id: 'one-turn' };
+      },
+      afterPaste: screen => { screen.working = true; },
+      canRecoverDraft: () => true,
+    });
+    assert.equal((await h.controller.submit(h.request)).reason, 'paste_pending');
+    assert.equal(h.enters, 0);
+    h.screen.working = false;
+    const retry = await h.retry();
+    assert.equal(retry.action, 'enter_only');
+    assert.equal(retry.state, 'started');
+    assert.equal(retry.verdicts.filter(v => v.state === 'started').length, 1);
+    assert.equal(evidenceReads, missing ? 1 : 3);
+    assert.equal(h.pastes, 1);
+    assert.equal(h.enters, 1);
+    assert.equal((await h.retry('already-started')).reason, 'earlier_attempt_started');
+    assert.equal(h.enters, 1);
+  }
+});
+
+test('No boundary leaves an unreadable or overlaid composer watching until it is known empty', async () => {
+  for (const obscured of [{ readable: false }, { overlay: true }, { focused: false }]) {
+    const h = controlledWatcher({
+      boundary: async () => null,
+      afterEnter: screen => Object.assign(screen, obscured),
+    });
+    assert.equal((await h.controller.submit(h.request)).state, 'watching');
+    for (let i = 0; i <= 7; i++) await h.sample(10000);
+    assert.equal((await h.status()).state, 'watching');
+    assert.equal((await h.retry()).pasted, false);
+    assert.equal(h.pastes, 1);
+    assert.equal(h.enters, 1);
+    Object.assign(h.screen, { readable: true, overlay: false, focused: true });
+    await h.sample();
+    const result = await h.status();
+    assert.equal(result.state, 'unverified');
+    assert.equal(result.reason, 'boundary_unavailable');
+    assert.equal(result.pasted, true);
+    assert.equal(result.no_keys, undefined);
+    assert.equal((await h.retry('empty')).reason, 'evidence_unavailable');
+    assert.equal(h.pastes, 1);
+  }
+  const h = controlledWatcher({ boundary: async () => null });
+  assert.equal((await h.controller.submit(h.request)).state, 'unverified');
+  assert.equal(h.enters, 1);
+});
+
+test('Unreadable evidence with an empty box blocks re-paste and expires only after the watch window', async () => {
+  const h = controlledWatcher({ evidence: async () => ({ disposition: 'unavailable' }) });
+  assert.equal((await h.controller.submit(h.request)).state, 'watching');
+  assert.equal(h.screen.text, '');
+  assert.equal((await h.retry()).reason, 'evidence_unavailable');
+  for (let i = 0; i <= 5; i++) await h.sample(10000);
+  assert.equal((await h.status()).state, 'watching');
+  await h.sample(10000);
+  const result = await h.status();
+  assert.equal(result.state, 'unavailable');
+  assert.equal(result.reason, 'evidence_unavailable');
+  assert.equal(result.pasted, true);
+  assert.equal((await h.retry('after-window')).reason, 'evidence_unavailable');
+  assert.equal(h.pastes, 1);
+  assert.equal(h.enters, 1);
+});
+
+test('A proven start wins over an apparently retained owned draft', async () => {
+  let started = false;
+  const h = controlledWatcher({
+    evidence: async () => started ? { disposition: 'started', turn_id: 'one-turn' } : { disposition: 'no_match' },
+    afterEnter: screen => { screen.text = 'hello'; screen.working = true; },
+  });
+  assert.equal((await h.controller.submit(h.request)).state, 'watching');
+  h.screen.working = false;
+  started = true;
+  const result = await h.retry();
+  assert.equal(result.state, 'started');
+  assert.equal(result.reason, 'earlier_attempt_started');
+  assert.equal(result.verdicts.filter(v => v.state === 'started').length, 1);
+  assert.equal(h.screen.text, 'hello');
+  assert.equal(h.enters, 1);
+  assert.equal(h.pastes, 1);
+});
+
+test('paste refusal reports custody on the reply, verdict and recovery', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', busy = false;
+  const controller = createMessageStart({
+    now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0, pasteLandStableMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({}), observe: async () => ({ session_instance: 's', pane_generation: 1,
+      eligible: true, readable: true, focused: true, empty: !draft, text: draft, working: busy }),
+    paste: async (_, __, text) => { draft = text; busy = true; }, enter: async () => assert.fail('unexpected Enter'),
+  });
+  const request = { version: 1, session_instance: 's', chain_id: 'a', attempt_id: 'a', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
+  const result = await controller.submit(request);
+  assert.equal(result.reason, 'paste_pending');
+  assert.equal(result.pasted, true);
+  assert.equal(result.verdicts[0].pasted, true);
+  busy = false;
+  const attempt = data.chains.a.attempts.a;
+  attempt.state = 'watching'; attempt.reason = undefined; attempt.verdicts = [];
+  await controller.recover('s');
+  assert.equal(data.chains.a.attempts.a.reason, 'paste_pending');
+  assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).pasted, true);
+});
+
+test('Recovery locates the paste after interruption before the landed observation', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '';
+  const controller = createMessageStart({
+    now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0, pasteLandStableMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({}),
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true,
+      readable: true, focused: true, empty: !draft, text: draft }),
+    paste: async (_, __, text) => { draft = text; },
+    pasteDelay: async () => { throw new Error('interrupted'); },
+    enter: async () => assert.fail('unexpected Enter'),
+  });
+  const req = { ...input, session_instance: 's' };
+  await assert.rejects(controller.submit(req), /interrupted/);
+  const before = await controller.status(req);
+  assert.equal(before.state, 'watching');
+  assert.equal(before.verdicts.length, 0);
+  await controller.recover('s');
+  const after = await controller.status(req);
+  assert.equal(after.state, 'blocked');
+  assert.equal(after.reason, 'paste_pending');
+  assert.equal(after.pasted, true);
+  assert.equal(after.verdicts[0].pasted, true);
+  assert.equal(after.no_keys, undefined);
+});
+
+test('A typing lease acquired after client activity holds Enter until release', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', activity = 100, lease = false, leaseReads = 0, pastes = 0, enters = 0;
+  const controller = createMessageStart({
+    now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0, pasteLandStableMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({}), evidence: async () => ({ disposition: 'no_match' }),
+    isTakeoverLive: () => lease && ++leaseReads >= 2,
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true,
+      readable: true, focused: true, empty: !draft, text: draft,
+      continuityNow: { session_instance: 's', pane_generation: 1, physical: { server: 'server', target: 'pane' }, client_activity: activity } }),
+    paste: async (_, __, text) => { pastes++; draft = text; activity++; lease = true; },
+    enter: async () => { enters++; draft = ''; },
+  });
+  const req = { ...input, session_instance: 's' };
+  const first = await controller.submit(req);
+  assert.equal(first.state, 'blocked');
+  assert.equal(first.reason, 'client_keys');
+  assert.equal(first.pasted, true);
+  assert.equal(enters, 0);
+  lease = false;
+  const retry = await controller.submit({ ...req, kind: 'automatic', attempt_id: 'next' });
+  assert.equal(retry.action, 'enter_only');
+  assert.equal(enters, 1);
+  assert.equal(pastes, 1);
+});
+
+test('ignored Enter is pending immediately, while a working agent suppresses it', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', working = false, calls = 0;
+  const controller = createMessageStart({ now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0,
+    pasteLandStableMs: 0, cadenceMs: 10000, load: async () => data, save: async (_, d) => { data = d; },
+    spool: async () => {}, boundary: async () => ({}), evidence: async () => ({ disposition: 'no_match' }),
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true, readable: true,
+      focused: true, empty: !draft, text: draft, working }),
+    paste: async (_, __, text) => { draft = text; }, enter: async () => { calls++; working = true; },
+  });
+  const input = { version: 1, session_instance: 's', chain_id: 'a', attempt_id: 'a', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
+  assert.equal((await controller.submit(input)).state, 'watching');
+  await controller.sample('s');
+  assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).state, 'watching');
+  working = false;
+  await controller.sample('s');
+  assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).reason, 'paste_pending');
+  assert.equal(calls, 1);
+});
+
+test('boundary retries use a transiently available boundary', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', clock = 0, reads = 0;
+  const controller = createMessageStart({ now: () => clock, pollNow: () => clock,
+    sleep: async ms => { clock += ms; }, settleMs: 0, pasteLandStableMs: 0, boundaryPollMs: 100,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ++reads < 3 ? null : { offset: 3 },
+    evidence: async () => ({ disposition: 'no_match' }),
+    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true,
+      readable: true, focused: true, empty: !draft, text: draft }),
+    paste: async (_, __, text) => { draft = text; }, enter: async () => { draft = ''; },
+  });
+  const input = { version: 1, session_instance: 's', chain_id: 'a', attempt_id: 'a', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
+  await controller.submit(input);
+  assert.equal(reads, 3);
+  assert.deepEqual(data.chains.a.attempts.a.boundary, { offset: 3 });
 });
