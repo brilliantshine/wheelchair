@@ -69,3 +69,18 @@ test('Godot guidance follows role and leaves other prompts unchanged', () => {
   assert.match(prompt({ loaded, wsl: false, worktree: process.cwd() }), /ask the user to open it/);
   assert.equal(prompt({ loaded: [] }), '');
 });
+
+test('Godot lines are complete and each role gets its own way out', () => {
+  const loaded = [{ name: 'godot', engine: 'godot' }], cmd = 'node /root/viewer/app/wc.js win';
+  const lines = action => [
+    'Godot: your project copy on Windows is `C:\\copy`.',
+    `Check \`${cmd} editor --status\` first. If absent, run \`${cmd} editor\`. If starting, wait. Never open Godot another way.`,
+    `Then call \`session_manage\` with op \`list\` and find the session whose \`project_path\` is \`project_windows\` from \`${cmd} editor --status\` (ignore case, slash direction and a trailing slash). Pass its \`session_id\` on every Godot call; calls without it are refused. List again after any reopen.`,
+    `Wheelchair blocks \`session_activate\`, \`client_manage\`, Godot AI's own quit, calls without \`session_id\` and \`godot://\` resources other than \`godot://sessions\`. Close only with \`${cmd} editor --close\`; it lets Godot ask about unsaved work.`,
+    `A first open imports every asset and can take several minutes. If the editor is still not listed after ten minutes, run \`${cmd} editor --close\`, wait for absent, then \`${cmd} editor\` once. If the close is refused because the editor was opened outside Wheelchair, or it is still not listed ten minutes after reopening, ${action} with the status you saw.`,
+    'Save your scenes and stop the game before closing or finishing. Leave Godot open between tasks. Close it before a headless import or export.',
+  ].join('\n');
+  assert.equal(prompt({ loaded, role: 'worker' }), lines('ask your starter and pause'));
+  assert.equal(prompt({ loaded, role: 'verifier' }), lines('return COULD NOT TRY'));
+  for (const role of ['lead', 'sub-lead']) assert.equal(prompt({ loaded, role }), lines('report it and stop'));
+});

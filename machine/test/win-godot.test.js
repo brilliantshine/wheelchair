@@ -105,7 +105,7 @@ test('metadata, process names, console redirect, and engine adapters', async () 
  const scan=await godot.discover({ps:async()=>({code:0,stdout:JSON.stringify([scanrow])})},'C:\\copy',['Renamed.exe']); assert.equal(scan.editors.length,1);
  assert.throws(()=>engines.gateEngines({}),/Copy key is required/); assert.equal(engines.engineOf({}),'unity');
  const ctx={winEnv:env,worktree:p,copy:{windows:'C:\\copy',linux:p},stateDir:state};
- const g=await engines.engines.godot.prepareOpen(ctx); assert.equal(g.projectPath,'C:\\copy'); assert.deepEqual(g.argv,['--editor','--path','C:\\copy']);
+ const g=await engines.engines.godot.prepareOpen(ctx); assert.equal(g.projectPath,'C:\\copy'); assert.deepEqual(g.argv,['--editor','--path','C:\\copy']); assert.deepEqual(g.env,[['GODOT_AI_DISABLE_TELEMETRY','true']]);
  put(p,'ProjectSettings/ProjectVersion.txt','m_EditorVersion: 2022.3.1f1'); put(p,'unity.exe'); const u=await engines.engines.unity.prepareOpen(ctx); assert.equal(u.projectPath,g.projectPath); assert.deepEqual(u.argv,['-projectPath','C:\\copy']);
  for (const engine of Object.values(engines.engines)) for (const name of ['discover','prepareOpen','identityAlive','requestQuit']) assert.equal(typeof engine[name],'function');
 });
