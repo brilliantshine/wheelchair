@@ -86,4 +86,14 @@ Collin chose to fix brought-over-held (card 650e912a-493e-ae24-d248-41ae818ca505
 After it the 210 runs of the table have no leak. What still goes out in the other runs is accepted: private contents put over a file the branch
 holds, and a forged `origin` ref.
 
-archived-other-thread is not fixed by this. It is with Collin (card d726ebbe-8cab-fb30-5085-f975464d40d9), and would be task R18.
+Collin chose to keep private files out of Archive's commit (card d726ebbe-8cab-fb30-5085-f975464d40d9), task R18, commit `262f235f5`:
+
+- before Archive commits anything it copies every protected file its commit would newly take to `base-switches/copies/<thread>/archive/` in the
+  machine service's state, one folder per checkout, and leaves it out of the commit;
+- a copy that fails keeps that checkout as it was; an interrupted and repeated Archive loses no version;
+- the archived thread's page names the files and the folder, and so does what a reopened lead is given. Nothing is restored automatically;
+- workers' checkouts and every repository of a thread are covered. A thread that never moved archives as before.
+
+The sub-lead ran the leak from start to finish on it: a thread with `.env` moves and is archived, then another thread on `main` or on `dev`
+picks, merges or squash-merges the commit and pushes, and the same thread reopened pushes. Seven runs, no private file on the remote, and the
+archived commit holds only the ordinary change.
