@@ -597,25 +597,121 @@ test('S1 watched-route provider matrix covers Codex, Claude, Agy, and Kimi layou
   }
 });
 
-test('retained owned draft permits Enter when evidence and boundary are unavailable', async () => {
+function controlledWatcher({ boundary, evidence, afterPaste, afterEnter, ...options } = {}) {
   const { createMessageStart } = require('../lib/message-start');
-  let data, draft = '', enterCount = 0, pasteCount = 0;
+  let data, clock = 0, pastes = 0, enters = 0;
+  const screen = { text: '', focused: true, readable: true, overlay: false, working: false };
+  const request = { ...input, session_instance: 's' };
   const controller = createMessageStart({
-    now: () => 0, pollNow: () => 0, sleep: async () => {}, settleMs: 0, boundaryTimeoutMs: 0,
-    pasteLandStableMs: 0, cadenceMs: 10000,
+    now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
+    settleMs: 0, pasteLandStableMs: 0, cadenceMs: 10000, boundaryTimeoutMs: 0,
     load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
-    boundary: async () => null, evidence: async () => ({ disposition: 'unavailable' }),
-    observe: async () => ({ session_instance: 's', pane_generation: 1, eligible: true,
-      readable: true, focused: true, empty: !draft, text: draft }),
-    paste: async (_, __, text) => { pasteCount++; draft = text; },
-    enter: async () => { enterCount++; },
+    boundary: boundary ?? (async () => ({ offset: 1 })),
+    evidence: evidence ?? (async () => ({ disposition: 'no_match' })),
+    observe: async () => ({ ...screen, session_instance: 's', pane_generation: 1, eligible: true, empty: !screen.text }),
+    paste: async (_, __, text) => { pastes++; screen.text = text; afterPaste?.(screen); },
+    enter: async () => { enters++; screen.text = ''; afterEnter?.(screen); },
+    ...options,
   });
-  const initial = { version: 1, session_instance: 's', chain_id: 'a', attempt_id: 'a', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
-  await controller.submit(initial);
-  const result = await controller.submit({ ...initial, attempt_id: 'b', kind: 'automatic' });
-  assert.equal(result.action, 'enter_only');
-  assert.equal(enterCount, 2);
-  assert.equal(pasteCount, 1);
+  return {
+    screen, request, controller, status: () => controller.status(request),
+    retry: (attempt_id = 'retry') => controller.submit({ ...request, attempt_id, kind: 'automatic',
+      allow: { enter_only: true, paste: true } }),
+    get pastes() { return pastes; },
+    get enters() { return enters; },
+    sample: async (ms = 0) => { clock += ms; await controller.sample('s'); },
+  };
+}
+
+test('Owned draft gets one Enter and one delivery with unreadable evidence or a missing boundary', async () => {
+  for (const missing of [false, true]) {
+    let boundaryReads = 0, evidenceReads = 0;
+    const h = controlledWatcher({
+      boundary: async () => missing && ++boundaryReads === 1 ? null : { offset: 1 },
+      evidence: async (_, attempt) => {
+        evidenceReads++;
+        return attempt.id === input.attempt_id
+          ? { disposition: 'unavailable' }
+          : { disposition: 'started', turn_id: 'one-turn' };
+      },
+      afterPaste: screen => { screen.working = true; },
+      canRecoverDraft: () => true,
+    });
+    assert.equal((await h.controller.submit(h.request)).reason, 'paste_pending');
+    assert.equal(h.enters, 0);
+    h.screen.working = false;
+    const retry = await h.retry();
+    assert.equal(retry.action, 'enter_only');
+    assert.equal(retry.state, 'started');
+    assert.equal(retry.verdicts.filter(v => v.state === 'started').length, 1);
+    assert.equal(evidenceReads, missing ? 1 : 3);
+    assert.equal(h.pastes, 1);
+    assert.equal(h.enters, 1);
+    assert.equal((await h.retry('already-started')).reason, 'earlier_attempt_started');
+    assert.equal(h.enters, 1);
+  }
+});
+
+test('No boundary leaves an unreadable or overlaid composer watching until it is known empty', async () => {
+  for (const obscured of [{ readable: false }, { overlay: true }, { focused: false }]) {
+    const h = controlledWatcher({
+      boundary: async () => null,
+      afterEnter: screen => Object.assign(screen, obscured),
+    });
+    assert.equal((await h.controller.submit(h.request)).state, 'watching');
+    for (let i = 0; i <= 7; i++) await h.sample(10000);
+    assert.equal((await h.status()).state, 'watching');
+    assert.equal((await h.retry()).pasted, false);
+    assert.equal(h.pastes, 1);
+    assert.equal(h.enters, 1);
+    Object.assign(h.screen, { readable: true, overlay: false, focused: true });
+    await h.sample();
+    const result = await h.status();
+    assert.equal(result.state, 'unverified');
+    assert.equal(result.reason, 'boundary_unavailable');
+    assert.equal(result.pasted, true);
+    assert.equal(result.no_keys, undefined);
+    assert.equal((await h.retry('empty')).reason, 'evidence_unavailable');
+    assert.equal(h.pastes, 1);
+  }
+  const h = controlledWatcher({ boundary: async () => null });
+  assert.equal((await h.controller.submit(h.request)).state, 'unverified');
+  assert.equal(h.enters, 1);
+});
+
+test('Unreadable evidence with an empty box blocks re-paste and expires only after the watch window', async () => {
+  const h = controlledWatcher({ evidence: async () => ({ disposition: 'unavailable' }) });
+  assert.equal((await h.controller.submit(h.request)).state, 'watching');
+  assert.equal(h.screen.text, '');
+  assert.equal((await h.retry()).reason, 'evidence_unavailable');
+  for (let i = 0; i <= 5; i++) await h.sample(10000);
+  assert.equal((await h.status()).state, 'watching');
+  await h.sample(10000);
+  const result = await h.status();
+  assert.equal(result.state, 'unavailable');
+  assert.equal(result.reason, 'evidence_unavailable');
+  assert.equal(result.pasted, true);
+  assert.equal((await h.retry('after-window')).reason, 'evidence_unavailable');
+  assert.equal(h.pastes, 1);
+  assert.equal(h.enters, 1);
+});
+
+test('A proven start wins over an apparently retained owned draft', async () => {
+  let started = false;
+  const h = controlledWatcher({
+    evidence: async () => started ? { disposition: 'started', turn_id: 'one-turn' } : { disposition: 'no_match' },
+    afterEnter: screen => { screen.text = 'hello'; screen.working = true; },
+  });
+  assert.equal((await h.controller.submit(h.request)).state, 'watching');
+  h.screen.working = false;
+  started = true;
+  const result = await h.retry();
+  assert.equal(result.state, 'started');
+  assert.equal(result.reason, 'earlier_attempt_started');
+  assert.equal(result.verdicts.filter(v => v.state === 'started').length, 1);
+  assert.equal(h.screen.text, 'hello');
+  assert.equal(h.enters, 1);
+  assert.equal(h.pastes, 1);
 });
 
 test('paste refusal reports custody on the reply, verdict and recovery', async () => {

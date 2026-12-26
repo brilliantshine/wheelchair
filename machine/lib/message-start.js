@@ -232,11 +232,14 @@ function createMessageStart(deps) {
     return { ok: false, reason: 'screen_unsafe' };
   }
 
-  async function retainedDraft(session, pane, text, record) {
-    if (!record || await deps.isTakeoverLive?.(session)) return false;
-    const obs = await observeNormalized(session, pane);
-    if (obs.error || !obs.norm.readable || !obs.norm.focused || obs.norm.overlay || obs.norm.empty || obs.norm.working) return false;
-    return (await pasteDecision(session, obs, text, record)).ok;
+  const composerAvailable = obs => obs?.readable && obs.focused && !obs.overlay;
+  const composerEmpty = obs => composerAvailable(obs) && obs.empty && !obs.paste_indicator;
+
+  async function retainedDraft(session, observation, text, record) {
+    const { norm } = observation;
+    if (!record || !composerAvailable(norm) || composerEmpty(norm) || norm.working ||
+        await deps.isTakeoverLive?.(session)) return false;
+    return (await pasteDecision(session, observation, text, record)).ok;
   }
 
   async function submit(req) {
@@ -309,11 +312,12 @@ function createMessageStart(deps) {
         await refuse('blocked', 'earlier_attempt_started');
         return reply(session, chainId, id, 'started', 'earlier_attempt_started', chain);
       }
-      if (proof.unsafe || proof.queued || Object.values(chain.attempts).some(attempt =>
+      if (proof.queued) return refuse('unavailable', 'provider_queued');
+      if (proof.unsafe || Object.values(chain.attempts).some(attempt =>
           attempt.id !== id && ((!attempt.boundary && attempt.may_enter) ||
             (!attempt.may_enter && attempt.no_keys === false && draftRecoveryEligible(session, attempt) &&
               (!attempt.boundary || !canRecoverAttempt(session, attempt, !chain.stopped)))))) {
-        retryRefusal = proof.queued ? 'provider_queued' : 'evidence_unavailable';
+        retryRefusal = 'evidence_unavailable';
       }
       if (Object.values(chain.attempts).some(attempt => attempt.may_enter && attempt.state !== 'unstarted')) {
         retryRefusal ||= 'attempt_pending';
@@ -460,12 +464,18 @@ function createMessageStart(deps) {
     }
     await (deps.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms))))(deps.enterClearMs ?? 150);
     const proofAfterEnter = await scan(session, data, chain);
-    if (!proofAfterEnter.started && await retainedDraft(session, pane, text, activeRecord)) {
-      await emit(session, data, chain, a, 'blocked', 'paste_pending');
-    } else if (!proofAfterEnter.started && !boundary) {
+    if (!proofAfterEnter.started) {
       const after = await observeNormalized(session, pane);
-      if (!after.error && after.norm.readable && after.norm.empty) await emit(session, data, chain, a, 'unverified', 'boundary_unavailable');
-    } else if (!proofAfterEnter.started) { a.last_sample = null; a.last_nonworking = false; await save(session, data); }
+      if (await retainedDraft(session, after, text, activeRecord)) {
+        return refuse('blocked', 'paste_pending');
+      }
+      if (!a.boundary && composerEmpty(after.norm)) {
+        return refuse('unverified', 'boundary_unavailable');
+      }
+      a.last_sample = null;
+      a.last_nonworking = false;
+      await save(session, data);
+    }
     return reply(session, chainId, id, a.state, a.reason, chain);
   }
 
@@ -491,21 +501,27 @@ function createMessageStart(deps) {
     for (const chain of Object.values(data.chains)) {
       const proof = await scan(session, data, chain);
       await settleTakeoverIfEnded(session, data, chain, proof);
+      if (proof.started) continue;
       for (const a of Object.values(chain.attempts)) {
         if (a.state !== 'watching' || !a.may_enter) continue;
-        let obs;
-        try { obs = await deps.observe(session, a.pane_generation); } catch { obs = null; }
+        const observation = await observeNormalized(session, a.pane_generation);
+        if (await retainedDraft(session, observation, a.payload.text, a.paste_record || latestPasteRecord(chain))) {
+          await emit(session, data, chain, a, 'blocked', 'paste_pending');
+          continue;
+        }
+        if (!a.boundary) {
+          if (composerEmpty(observation.norm)) await emit(session, data, chain, a, 'unverified', 'boundary_unavailable');
+          continue;
+        }
+        const obs = observation.norm;
         const t = now(), last = a.last_sample;
         // A delayed sample or downtime contributes no elapsed time.
-        if (obs?.readable === true && obs.session_instance === session && obs.pane_generation === a.pane_generation &&
-            obs.working !== true && a.last_nonworking && last != null && t >= last && t - last <= deps.cadenceMs * 2) {
+        if (obs?.readable && !obs.working && a.last_nonworking && last != null && t >= last && t - last <= deps.cadenceMs * 2) {
           a.elapsed += t - last;
         }
-        a.last_sample = obs?.readable === true && obs.session_instance === session && obs.pane_generation === a.pane_generation ? t : null;
-        a.last_nonworking = a.last_sample !== null && obs.working !== true;
-        if (!proof.started && await retainedDraft(session, a.pane_generation, a.payload.text, a.paste_record || latestPasteRecord(chain))) {
-          await emit(session, data, chain, a, 'blocked', 'paste_pending');
-        } else if (!proof.started && !proof.queued && a.elapsed >= a.payload.window_ms) {
+        a.last_sample = obs?.readable ? t : null;
+        a.last_nonworking = a.last_sample !== null && !obs.working;
+        if (!proof.queued && a.elapsed >= a.payload.window_ms) {
           if (proof.unsafe) await emit(session, data, chain, a, 'unavailable', 'evidence_unavailable');
           else await emit(session, data, chain, a, 'unstarted', 'window_elapsed');
         }
@@ -549,8 +565,8 @@ function createMessageStart(deps) {
         a.last_sample = null;
         a.last_nonworking = false;
         if (a.state === 'watching' && !a.may_enter) {
-          const pending = a.no_keys === false &&
-            await retainedDraft(session, a.pane_generation, a.payload.text, a.paste_record);
+          const pending = a.no_keys === false && a.paste_record &&
+            await retainedDraft(session, await observeNormalized(session, a.pane_generation), a.payload.text, a.paste_record);
           const reason = pending ? 'paste_pending' : 'interrupted_before_enter';
           await emit(session, data, chain, a, 'blocked', reason);
         }
