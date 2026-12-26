@@ -19,13 +19,14 @@ const reasons = {
   turn_failed: 'its turn failed',
   quiet: 'it stopped without reporting back',
   recovery: 'it did not act on a stopped agent',
+  recovery_failed: 'it could not get its model back',
   limit: 'its account hit its usage limit',
 };
 // The lead a restart would replace. The card and its press must name the same one.
 const cardLead = thread => require('./live-restart.js').latestRootLead(thread);
 const quietNativeKinds = new Set(['turn', 'response']);
 const leadCardWait = {
-  ended: 0, startup: 0, turn_failed: 0, limit: 0,
+  ended: 0, startup: 0, turn_failed: 0, limit: 0, recovery_failed: 0,
   idle: stopWaitMs, draft: stopWaitMs, prompt: stopWaitMs, recovery: stopWaitMs,
   midTurn: stopWaitMs, working: 2 * 60 * 60_000,
 };
@@ -301,7 +302,7 @@ function syncRestartCards(hub, thread, failure) {
 }
 
 function leadCardHeld(hub, thread, session, now) {
-  const waitingForLimit = session._stall.reason !== 'limit'
+  const waitingForLimit = !['limit', 'recovery_failed'].includes(session._stall.reason)
     && !(session._stall.reason === 'startup' && session.init_gate?.state === 'recovering')
     && Date.parse(session.limited_until) > now;
   return permissionOpen(thread, session) || require('./typing-transfers.js').active(hub, thread.id, session.name)
@@ -322,6 +323,13 @@ function leadStall(hub, thread, session, now, observation) {
     return restartInProgress(hub, thread) ? false : clear(thread, session, 'replaced', hub);
   }
   const stall = session._stall;
+  if (stall.reason === 'recovery_failed' && stall.card && leadRecoveryPending(hub, thread, session)) {
+    const card = thread.cards.find(item => item.id === stall.card && openRestartCard(item));
+    if (card) require('./cards.js').resolveCard(card, 'app', null);
+    delete stall.card;
+    stall.step = 0;
+    return true;
+  }
   if (require('./assistant-notices.js').firstStart(thread, session)
       || (stall.reason === 'ended' && answeredEnd(thread, session))
       || leadCardHeld(hub, thread, session, now) || !leadCardDue(stall, session, observation, now)) return false;

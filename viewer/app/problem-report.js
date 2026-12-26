@@ -20,7 +20,7 @@ function threadDetails(thread, planStatus, deliveries = new Map()) {
   for (const entry of (Array.isArray(thread._stall_log) ? thread._stall_log : []).slice(-50)) {
     if (!entry || typeof entry !== 'object') continue;
     lines.push('Stall', `time: ${date(entry.at)}`, `session: ${text(word(entry.session, sessionNames))}`,
-      `reason: ${word(entry.reason, ['queue', 'draft', 'progress', 'prompt', 'startup', 'ended', 'turn_failed', 'quiet', 'limit', 'recovery'])}`,
+      `reason: ${word(entry.reason, ['queue', 'draft', 'progress', 'prompt', 'startup', 'ended', 'turn_failed', 'quiet', 'limit', 'recovery', 'recovery_failed'])}`,
       `step: ${word(entry.step, [0, 1, 2])}`,
       `outcome: ${word(entry.outcome, ['reported', 'told', 'reminded', 'cleared', 'pending', 'stopped', 'refused', 'card'])}`);
     if (entry.cause !== undefined) lines.push(`cause: ${word(entry.cause, ['ended', 'progress', 'message', 'turn', 'queue', 'result', 'report', 'screen', 'ready', 'replaced', 'dismissed'])}`);
