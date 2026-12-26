@@ -1,6 +1,6 @@
 ---
 slug: native-by-default
-status: approved
+status: implementing
 created: 2026-12-25
 ---
 
