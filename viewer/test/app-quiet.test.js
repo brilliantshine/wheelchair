@@ -1391,3 +1391,79 @@ test('a stale reviewer report does not clear the current launch stall', () => ru
   await f.end(reviewer, { session_instance: 'older', pane_generation: 1, 'last-assistant-message': 'A late report' });
   assert.equal((await f.session(reviewer))._stall?.id, 'open');
 }));
+
+async function leadStallFixture({ reason, detail, since = 0, live = true, open = false, step = false, queued = true } = {}) {
+  const f = await stallFixture({ reported: false });
+  await f.edit(async thread => {
+    const lead = thread.sessions[0];
+    Object.assign(lead, {
+      live, ready: live, turn_ended: !open, session_instance: 'lead-instance', pane_generation: 1,
+      ...(open && { turn_started_at: new Date(f.start).toISOString() }),
+      ...(step && { steps: [{ started_at: new Date(f.start).toISOString() }] }),
+    });
+    // A saved idea can be restarted before any user message has run.
+    thread.stub = true;
+    if (queued) lead.queue = thread.queues[lead.name] = [{ id: 'lead-message', source: 'user', text: 'Keep working' }];
+    if (reason) await ladder.report({ now: () => f.start + since }, thread, lead, reason, detail);
+  });
+  return {
+    ...f,
+    async tick(elapsed, observation = {}) {
+      f.setTime(elapsed);
+      const thread = await f.read();
+      const lead = thread.sessions[0];
+      rosterActivity.remember(f.hub(), thread, lead, {
+        name: lead.name, thread_id: thread.id, session_instance: lead.session_instance,
+        pane_generation: lead.pane_generation, running: true, ...observation,
+      }, f.start + elapsed);
+      await ladder.checkQuiet(f.hub());
+      return this.card();
+    },
+    async card() { return (await f.read()).cards.find(card => card.reason === 'lead_restart' && !card.answered); },
+  };
+}
+
+test('Restart lead 1: each stall reaches its card at the specified time', async t => {
+  for (const [name, options, due, evidence] of [
+    ['ended', { reason: 'ended', live: false, since: minute }, minute],
+    ['startup', { reason: 'startup', live: false, since: minute }, minute],
+    ['failed turn', { reason: 'turn_failed', since: minute }, minute],
+    ['limit', { reason: 'limit', since: minute }, minute],
+    ['idle queue', { reason: 'queue', detail: { case: 'idle' } }, 5 * minute],
+    ['draft', { reason: 'draft' }, 5 * minute],
+    ['prompt', { reason: 'prompt' }, 5 * minute],
+    ['recovery', { reason: 'queue', detail: { case: 'recovery' } }, 5 * minute],
+    ['mid-turn', { reason: 'progress', open: true, queued: false, since: 30 * minute }, 35 * minute],
+    ['open step', { reason: 'progress', open: true, step: true, queued: false, since: 30 * minute }, 120 * minute],
+    ['spinner', { reason: 'progress', open: true, since: 30 * minute }, 120 * minute, elapsed => ({ activity_at: elapsed })],
+    ['queued behind open step', { open: true, step: true }, 120 * minute],
+  ]) await t.test(name, async () => {
+    const f = await leadStallFixture(options);
+    if (!options.reason) {
+      await f.tick(30 * minute, { progress_at: f.start });
+      assert.equal((await f.read()).sessions[0]._stall?.reason, 'progress');
+    }
+    const tick = elapsed => f.tick(elapsed, { progress_at: f.start, ...evidence?.(f.start + elapsed) });
+    assert.equal(await tick(due - 1000), undefined);
+    const card = await tick(due);
+    assert.equal(card?.title, 'Restart lead');
+    assert.equal(card.kind, 'needs');
+    assert.equal(card.system, true);
+    assert.equal(card.session, f.lead.name);
+    assert.equal(card.blocker_type, undefined);
+    assert.equal((await f.read()).sessions[0]._stall.card, card.id);
+    assert.equal((await tick(due + 1000)).id, card.id);
+    if (name === 'limit') assert.match(card.body, /usage limit/);
+  });
+});
+
+test('Restart lead 2: idle waits five minutes from activity, and needs no roster evidence', async () => {
+  const options = { reason: 'queue', detail: { case: 'idle' } };
+  const active = await leadStallFixture(options);
+  const activity_at = active.start + minute;
+  assert.equal(await active.tick(5 * minute, { activity_at }), undefined);
+  assert.equal(await active.tick(6 * minute - 1000, { activity_at }), undefined);
+  assert.ok(await active.tick(6 * minute, { activity_at }));
+  const unknown = await leadStallFixture(options);
+  assert.ok(await unknown.tick(5 * minute));
+});

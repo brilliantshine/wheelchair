@@ -1,6 +1,6 @@
 'use strict';
 
-const { currentLiveLead } = require('./lead-recipient.js');
+const { activeLead, currentLiveLead } = require('./lead-recipient.js');
 const { randomUUID } = require('node:crypto');
 const { stripVTControlCharacters, isDeepStrictEqual } = require('node:util');
 const activity = require('./native-activity.js');
@@ -22,6 +22,13 @@ const reasons = {
   limit: 'its account hit its usage limit',
 };
 const quietNativeKinds = new Set(['turn', 'response']);
+const leadCardWait = {
+  ended: 0, startup: 0, turn_failed: 0, limit: 0,
+  idle: stopWaitMs, draft: stopWaitMs, prompt: stopWaitMs, recovery: stopWaitMs,
+  midTurn: stopWaitMs, working: 2 * 60 * 60_000,
+};
+const restartBody = 'The lead stopped responding. Restarting it keeps your messages and the work so far.';
+const limitBody = "The lead's account hit its usage limit. Restarting moves it to another account.";
 
 // The log is deliberately limited to structured metadata; detail can contain message text.
 function logStep(hub, thread, session, reason, step, outcome, cause) {
@@ -94,11 +101,22 @@ function headLeft(thread, session, entry, hub) {
   return clear(thread, session, 'queue', hub);
 }
 
-function inactive(observation, now, wait) {
+function observedActivity(observation, now) {
   const at = observation?.activity_at;
-  return Number.isSafeInteger(at) && at > 0 && at <= now
-    && (!wait || at + stopWaitMs <= now)
-    && (observation.native_activity === undefined || quietNativeKinds.has(observation.native_activity?.kind));
+  return Number.isSafeInteger(at) && at > 0 && at <= now ? at : null;
+}
+
+function nativeStep(observation) {
+  return observation?.native_activity !== undefined && !quietNativeKinds.has(observation.native_activity?.kind);
+}
+
+function openStep(session) {
+  return session.turn_ended === false && session.steps?.some(step => step && !step.ended_at);
+}
+
+function inactive(observation, now, wait) {
+  const at = observedActivity(observation, now);
+  return at !== null && (!wait || at + stopWaitMs <= now) && !nativeStep(observation);
 }
 
 function mayStop(hub, thread, session, stall, now, wait) {
@@ -114,7 +132,7 @@ function mayStop(hub, thread, session, stall, now, wait) {
     && !waiting(thread, session) && !waitingOnUser(thread, session, 0, now)
     && !session.permission_open && !(thread.cards || []).some(card => card.session === session.name
       && card.reason === 'permission_prompt' && !card.answered && !card.retracted_at)
-    && !(session.turn_ended === false && session.steps?.some(step => step && !step.ended_at)));
+    && !openStep(session));
 }
 
 // Call under the thread lock and save the outcome with the authoritative thread.
@@ -165,8 +183,46 @@ async function stopStalled(hub, thread, session, { wait = true } = {}) {
   return outcome;
 }
 
-// T3 supplies the Restart lead card here; this pass never restarts a lead.
-async function leadStall(hub, thread, session) {}
+function midTurnStall(stall) {
+  return stall.reason === 'progress' || (stall.reason === 'queue' && stall.detail?.case === 'busy');
+}
+
+function leadCardDue(stall, session, observation, now) {
+  const since = Date.parse(stall.since);
+  const lastActivity = observedActivity(observation, now);
+  if (midTurnStall(stall)) {
+    if (openStep(session) || nativeStep(observation) || (lastActivity !== null && lastActivity + stopWaitMs > now)) {
+      const started = Date.parse(session.turn_started_at);
+      const observed = observation?.progress_at;
+      const progress = [started, observed].filter(at => Number.isFinite(at) && at <= now);
+      return progress.length > 0 && Math.max(...progress) + leadCardWait.working <= now;
+    }
+    return since + leadCardWait.midTurn <= now;
+  }
+  const reason = stall.reason === 'queue' ? stall.detail?.case : stall.reason;
+  const wait = leadCardWait[reason];
+  return since + wait <= now && (!wait || lastActivity === null || lastActivity + wait <= now);
+}
+
+function openRestartCard(card) {
+  return card.reason === 'lead_restart' && !card.answered && !card.retracted_at && !card.replaced;
+}
+
+function leadStall(hub, thread, session, now, observation) {
+  if (activeLead(thread) !== session) return false;
+  const stall = session._stall;
+  if (!leadCardDue(stall, session, observation, now)) return false;
+  const body = stall.reason === 'limit' ? limitBody : restartBody;
+  const existing = thread.cards.find(openRestartCard);
+  const card = existing || require('./cards.js').addCard(thread,
+    { kind: 'needs', reason: 'lead_restart', title: 'Restart lead', body },
+    { system: true, session: session.name });
+  if (stall.card === card.id && stall.step === 2 && card.body === body) return false;
+  Object.assign(card, { session: session.name, body });
+  Object.assign(stall, { card: card.id, step: 2 });
+  if (!existing) logStep(hub, thread, session, stall.reason, 2, 'card');
+  return true;
+}
 
 const roles = new Set(['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'verifier', 'researcher']);
 const { RETIRED_CARD_REASONS: retiredReasons } = require('./stall-reasons.js');
@@ -336,7 +392,7 @@ async function checkQuiet(hub) {
         if (!s.live && s._stall?.step === 2) { clear(thread, s, 'ended', hub); changed = true; }
         if (s.switching || isCompacting(s)) continue;
         if (s.role === 'lead' && await checkIdleLead(hub, thread, s, now)) { changed = true; targets.add(s.name); }
-        if (s.role === 'lead' && s._stall) await module.exports.leadStall(hub, thread, s);
+        if (s.role === 'lead' && s._stall && leadStall(hub, thread, s, now, observation)) changed = true;
         const stage = s.quiet_stage || 0;
         const originalStarter = thread.sessions.find(x => x.name === s.started_by);
         const starter = originalStarter?.role === 'lead' && !originalStarter.live
