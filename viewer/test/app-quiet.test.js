@@ -162,10 +162,10 @@ async function fixture(extraEnv = {}) {
   const end = (s, extra) => event(c, t.id, s.name, 'turn-ended', extra);
   const result = s => card(c, t.id, s.name, { kind: 'result', task: 'T1', outcome: 'done', summary: 'done' });
   const message = (s, to) => card(c, t.id, s.name, { kind: 'message', to: to.name, text: 'question', asks: true });
-  const quietCard = async () => (await read()).cards.find(x => x.title === 'An agent stopped without reporting');
+  const quietStall = async () => { const stall = (await session(worker))._stall; return stall?.reason === 'quiet' ? stall : undefined; };
   const stage1 = async () => { await end(worker); await until(() => submits(worker).some(x => x.includes('[wc:from app]'))); };
   const stage2 = async () => { await stage1(); await end(sub); await end(worker); await until(() => submits(sub).some(x => x.includes('ended two turns'))); };
-  return { c, t, lead, sub, worker, hub, read, session, submits, end, result, message, quietCard, stage1, stage2, start, stop };
+  return { c, t, lead, sub, worker, hub, read, session, submits, end, result, message, quietStall, stage1, stage2, start, stop };
 }
 // Ends s's turns until a message from `from` has been delivered to it and its queue is empty, so
 // s is mid-turn on that work and owes a reply; its next turn end is then the one under test.
@@ -183,8 +183,8 @@ async function run(fn, extraEnv) { const f = await fixture(extraEnv); await fn(f
 
 test('1 first quiet turn nudges worker', () => run(async f => { await f.stage1(); assert.match(f.submits(f.worker)[0], /Your turn ended without a result or a question/); assert.equal(f.submits(f.sub).length, 0); }));
 test('2 second quiet turn nudges starter', () => run(async f => { await f.stage2(); assert.match(f.submits(f.sub).join(' '), /ended two turns/); }));
-test('3 third quiet turn creates and result closes card', () => run(async f => { await f.stage2(); await f.end(f.worker); const a = await until(f.quietCard); assert.equal(a.system, true); assert.equal((await f.result(f.worker)).status, 202); assert.equal((await f.quietCard()).answered, true); assert.equal((await f.session(f.worker)).quiet_stage, 0); }));
-test('4 timer escalates after starter told', () => run(async f => { await f.stage2(); const a = await until(f.quietCard); assert.match(a.body, /hasn't reported back/); }));
+test('3 third quiet turn reports a stall without a card and a result clears it', () => run(async f => { await f.stage2(); await f.end(f.worker); await until(f.quietStall); const t = await f.read(); assert.equal(t.cards.some(c => c.kind === 'needs'), false); const told = s => [...f.submits(s), ...t.sessions.find(x => x.name === s.name).queue.map(q => q.text)].filter(x => x.includes(`${f.worker.name} is stuck: it stopped without reporting back`)).length; assert.equal(told(f.sub), 1); assert.equal(told(f.lead), 1); assert.equal((await f.result(f.worker)).status, 202); assert.equal(await f.quietStall(), undefined); assert.equal((await f.session(f.worker)).quiet_stage, 0); }));
+test('4 timer escalates after starter told', () => run(async f => { await f.stage2(); assert.ok(await until(f.quietStall)); }));
 test('5 late result within grace prevents nudge', () => run(async f => { await f.end(f.worker); await delay(100); assert.equal((await f.session(f.worker)).turn_ended, true); assert.equal(f.submits(f.worker).length, 0); assert.equal((await f.result(f.worker)).status, 202); await delay(350); assert.equal((await f.session(f.worker)).owes_reply, false); assert.equal(f.submits(f.worker).length, 0); }, longGrace));
 test('6b status message without a question does not clear debt', () => run(async f => { await f.end(f.worker); assert.equal((await card(f.c, f.t.id, f.worker.name, { kind: 'message', to: f.sub.name, text: 'status' })).status, 202); await until(() => f.submits(f.worker).some(x => x.includes('Your turn ended without a result or a question'))); }));
 test('6c finished agent answering a follow-up with a plain message is not nudged', () => run(async f => { await f.result(f.worker); await f.end(f.worker); await f.message(f.sub, f.worker); await until(async () => (await f.session(f.worker)).owes_reply); assert.equal((await card(f.c, f.t.id, f.worker.name, { kind: 'message', to: f.sub.name, text: 'Re: it is in T1' })).status, 202); await f.end(f.worker); await delay(350); assert.equal(f.submits(f.worker).filter(x => x.includes('Your turn ended')).length, 0); assert.equal((await f.session(f.worker)).owes_reply, false); }, longGrace));
@@ -227,15 +227,15 @@ test('7 child owing reply or waiting protects sub-lead', () => run(async f => {
 }, longGrace));
 test('8 reviewer empty report nudges, text reports', () => run(async f => { const a = await f.start(f.lead, 'reviewer', 'review-a'); const b = await f.start(f.lead, 'reviewer', 'review-b'); await f.end(a); await f.end(b, { 'last-assistant-message': 'A report' }); await until(() => f.submits(a).length); await delay(220); assert.match(f.submits(a)[0], /Your turn ended with no report/); assert.equal(f.submits(b).length, 0); assert.equal((await f.session(b)).finished, true); }));
 test('researcher empty report is nudged', () => run(async f => { const a = await f.start(f.lead, 'researcher'); await f.end(a); await until(() => f.submits(a).length); assert.match(f.submits(a)[0], /Your turn ended with no report/); }));
-test('9 lead is never watched', () => run(async f => { await f.end(f.lead); await delay(220); assert.equal((await f.session(f.lead)).turn_ended, true); assert.equal(f.submits(f.lead).length, 0); assert.equal(await f.quietCard(), undefined); }));
-test('10 stopping answers card', () => run(async f => { await f.stage2(); await f.end(f.worker); await until(f.quietCard); assert.equal((await f.stop(f.sub, f.worker)).status, 200); assert.equal((await f.quietCard()).answered, true); }));
+test('9 lead is never watched', () => run(async f => { await f.end(f.lead); await delay(220); assert.equal((await f.session(f.lead)).turn_ended, true); assert.equal(f.submits(f.lead).length, 0); assert.equal(await f.quietStall(), undefined); }));
+test('10 stopping clears the stall', () => run(async f => { await f.stage2(); await f.end(f.worker); await until(f.quietStall); assert.equal((await f.stop(f.sub, f.worker)).status, 200); await until(async () => !(await f.quietStall())); }));
 test('11 failed nudge is removed by result', () => run(async f => { f.c.machine.sessions.get(f.worker.name).submitFail = true; await f.end(f.worker); await until(async () => (await f.session(f.worker)).queue.some(q => q.quiet === 'agent')); assert.equal((await f.result(f.worker)).status, 202); f.c.machine.sessions.get(f.worker.name).submitFail = false; await delay(220); assert.equal((await f.session(f.worker)).queue.length, 0); assert.equal(f.submits(f.worker).length, 0); }));
-test('12 timer starts on delivery to held starter', () => run(async f => { await f.stage1(); await f.end(f.sub); await event(f.c, f.t.id, f.sub.name, 'prompt', { notification_type: 'permission_prompt' }); await f.end(f.worker); await until(async () => (await f.session(f.sub)).queue.some(q => q.quiet === 'starter')); await delay(500); assert.equal(await f.quietCard(), undefined); await event(f.c, f.t.id, f.sub.name, 'prompt-cleared'); await until(() => f.submits(f.sub).some(x => x.includes('ended two turns'))); assert.equal(await f.quietCard(), undefined); await until(f.quietCard); }));
+test('12 timer starts on delivery to held starter', () => run(async f => { await f.stage1(); await f.end(f.sub); await event(f.c, f.t.id, f.sub.name, 'prompt', { notification_type: 'permission_prompt' }); await f.end(f.worker); await until(async () => (await f.session(f.sub)).queue.some(q => q.quiet === 'starter')); await delay(500); assert.equal(await f.quietStall(), undefined); await event(f.c, f.t.id, f.sub.name, 'prompt-cleared'); await until(() => f.submits(f.sub).some(x => x.includes('ended two turns'))); assert.equal(await f.quietStall(), undefined); await until(f.quietStall); }));
 test('13 re-messaged finished child protects sub-lead', () => run(async f => { await f.result(f.worker); await f.end(f.worker); await f.message(f.sub, f.worker); await until(async () => (await f.session(f.worker)).owes_reply); assert.equal((await f.message(f.lead, f.sub)).status, 202); await feed(f, f.sub, f.lead); await f.end(f.sub); await delay(300); assert.ok((await f.session(f.worker)).owes_reply); assert.equal(f.submits(f.sub).filter(x => x.includes('Your turn ended')).length, 0); assert.equal((await f.session(f.sub)).quiet_stage || 0, 0); }));
 test('14 due check survives needs hold', () => run(async f => { await event(f.c, f.t.id, f.worker.name, 'stuck'); await f.end(f.worker); await delay(220); assert.equal(f.submits(f.worker).length, 0); const held = await f.session(f.worker); assert.ok(held.needs_open); assert.ok(held.quiet_check_at); assert.equal(held.quiet_stage || 0, 0); assert.ok(!held.queue?.some(q => q.quiet === 'agent')); await event(f.c, f.t.id, f.worker.name, 'prompt-cleared'); await until(() => f.submits(f.worker).length); }));
 test('15 child question does not protect starter', () => run(async f => { assert.equal((await f.message(f.worker, f.sub)).status, 202); await f.end(f.sub); await until(() => f.submits(f.sub).some(x => x.includes('question'))); await f.end(f.sub); await until(() => f.submits(f.sub).some(x => x.includes('Your turn ended'))); assert.equal((await f.session(f.worker)).live, true); }));
-test('16 quiet turn waits for queued starter reminder', () => run(async f => { await f.stage1(); await f.end(f.sub); await f.message(f.lead, f.sub); await until(async () => !(await f.session(f.sub)).turn_ended); await f.end(f.worker); await until(async () => (await f.session(f.sub)).queue.some(q => q.quiet === 'starter')); await f.message(f.sub, f.worker); await f.end(f.worker); await delay(220); assert.equal(await f.quietCard(), undefined); await f.end(f.sub); await until(f.quietCard); }));
-test('17 dead starter escalates queued reminder', () => run(async f => { await f.stage1(); await f.end(f.sub); await f.message(f.lead, f.sub); await until(async () => !(await f.session(f.sub)).turn_ended); await f.end(f.worker); await until(async () => (await f.session(f.sub)).queue.some(q => q.quiet === 'starter')); const stopped = await f.stop(f.lead, f.sub); assert.equal(stopped.status, 200); const a = await until(f.quietCard); assert.match(a.body, /no longer running/); }));
+test('16 quiet turn waits for queued starter reminder', () => run(async f => { await f.stage1(); await f.end(f.sub); await f.message(f.lead, f.sub); await until(async () => !(await f.session(f.sub)).turn_ended); await f.end(f.worker); await until(async () => (await f.session(f.sub)).queue.some(q => q.quiet === 'starter')); await f.message(f.sub, f.worker); await f.end(f.worker); await delay(220); assert.equal(await f.quietStall(), undefined); await f.end(f.sub); await until(f.quietStall); }));
+test('17 dead starter escalates queued reminder', () => run(async f => { await f.stage1(); await f.end(f.sub); await f.message(f.lead, f.sub); await until(async () => !(await f.session(f.sub)).turn_ended); await f.end(f.worker); await until(async () => (await f.session(f.sub)).queue.some(q => q.quiet === 'starter')); const stopped = await f.stop(f.lead, f.sub); assert.equal(stopped.status, 200); assert.ok(await until(f.quietStall)); }));
 test('18 queued child answer protects starter', () => run(async f => { await f.message(f.worker, f.sub); await event(f.c, f.t.id, f.worker.name, 'stuck'); await f.end(f.worker); await f.message(f.sub, f.worker); await f.end(f.sub); assert.equal((await f.message(f.lead, f.sub)).status, 202); await feed(f, f.sub, f.lead); await f.end(f.sub); await delay(300); assert.ok((await f.session(f.worker)).queue.length); assert.equal(f.submits(f.sub).filter(x => x.includes('Your turn ended')).length, 0); assert.equal((await f.session(f.sub)).quiet_stage || 0, 0); }));
 
 // The server is a separate process that saves the same file without sharing this hub's lock,
@@ -249,83 +249,77 @@ async function seed(f, change, kept) {
   }
   assert.fail('seeded state did not stick');
 }
-async function seedQuiet(f, who, dismissed = false) {
-  let id;
+async function seedQuiet(f, who) {
+  const id = require('node:crypto').randomUUID(); const now = new Date().toISOString();
   await seed(f, t => {
-    const s = t.sessions.find(x => x.name === who.name);
-    const c = require('../app/cards.js').addCard(t, { kind: 'needs', title: 'An agent stopped without reporting', body: 'quiet' }, { system: true, session: who.name });
-    id = c.id; s.quiet_card = id; s.quiet_stage = 3; s.turn_ended = false;
-    if (dismissed) require('../app/cards.js').resolveCard(c, 'user', 'Dismissed');
-  }, t => t.sessions.find(x => x.name === who.name).quiet_card === id && t.cards.some(c => c.id === id));
+    Object.assign(t.sessions.find(x => x.name === who.name), { quiet_stage: 3, turn_ended: false,
+      _stall: { id, reason: 'quiet', since: now, told_at: now, step: 1 } });
+  }, t => t.sessions.find(x => x.name === who.name)._stall?.id === id);
   return id;
 }
-test('starter message resets open or dismissed quiet card on acceptance and stays queued', () => run(async f => {
-  for (const dismissed of [false, true]) {
-    const id = await seedQuiet(f, f.worker, dismissed);
-    assert.equal((await f.message(f.sub, f.worker)).status, 202);
-    const t = await f.read(); const s = t.sessions.find(x => x.name === f.worker.name);
-    assert.equal(s.quiet_stage, 0); assert.equal(s.quiet_card, undefined);
-    assert.equal(t.cards.find(x => x.id === id).answered, true);
-    assert.ok(s.queue.some(x => x.text.includes(`[wc:from ${f.sub.name}]`)));
-  }
+test('starter message resets a reported silent agent on acceptance and stays queued', () => run(async f => {
+  await seedQuiet(f, f.worker);
+  assert.equal((await f.message(f.sub, f.worker)).status, 202);
+  const s = await f.session(f.worker);
+  assert.equal(s.quiet_stage, 0); assert.equal(s._stall, undefined);
+  assert.ok(s.queue.some(x => x.text.includes(`[wc:from ${f.sub.name}]`)));
 }));
-test('child starts reset quiet card on new and duplicate starts, but not refusal', () => run(async f => {
-  let id = await seedQuiet(f, f.sub);
+test('child starts reset a reported silent agent on new and duplicate starts, but not refusal', () => run(async f => {
+  const id = await seedQuiet(f, f.sub);
   const bad = await machinePost(f.c, '/machine/session', { calling_session: f.sub.name, action: 'start', role: 'lead', attempt_id: 'bad', brief: 'work' });
-  assert.equal(bad.status, 403); assert.equal((await f.session(f.sub)).quiet_card, id);
+  assert.equal(bad.status, 403); assert.equal((await f.session(f.sub))._stall.id, id);
   await f.start(f.sub, 'worker', 'new-child');
-  assert.equal((await f.session(f.sub)).quiet_stage, 0); assert.equal((await f.read()).cards.find(c => c.id === id).answered, true);
-  id = await seedQuiet(f, f.sub);
+  let sub = await f.session(f.sub);
+  assert.equal(sub.quiet_stage, 0); assert.equal(sub._stall, undefined);
+  await seedQuiet(f, f.sub);
   const dup = await machinePost(f.c, '/machine/session', { calling_session: f.sub.name, action: 'start', role: 'worker', attempt_id: 'new-child', brief: 'work' });
   assert.equal(dup.status, 200); assert.equal(dup.body.duplicate, true);
-  const fresh = await f.read(); const sub = fresh.sessions.find(x => x.name === f.sub.name);
-  assert.equal(sub.quiet_card, undefined); assert.equal(sub.quiet_stage, 0); assert.equal(fresh.cards.find(c => c.id === id).answered, true);
+  sub = await f.session(f.sub);
+  assert.equal(sub.quiet_stage, 0); assert.equal(sub._stall, undefined);
 }));
 test('starter message before warning leaves quiet stage unchanged', () => run(async f => {
-  const t = await f.read(); const s = t.sessions.find(x => x.name === f.worker.name); s.quiet_stage = 1; s.turn_ended = false; await f.hub.save(t);
-  await f.message(f.sub, f.worker); assert.equal((await f.session(f.worker)).quiet_stage, 1);
+  await seedQuiet(f, f.worker);
+  await seed(f, t => { t.sessions.find(x => x.name === f.worker.name).quiet_stage = 1; }, t => t.sessions.find(x => x.name === f.worker.name).quiet_stage === 1);
+  await f.message(f.sub, f.worker); const s = await f.session(f.worker); assert.equal(s.quiet_stage, 1); assert.equal(s._stall.reason, 'quiet');
 }));
 test('retry of unanswered child start resets its starter after success', () => run(async f => {
-  const id = await seedQuiet(f, f.sub);
+  await seedQuiet(f, f.sub);
   const t = await f.read(); const child = t.sessions.find(x => x.name === f.worker.name);
   const request = f.c.machine.calls.find(call => call.method === 'POST' && call.path === '/v1/sessions' && call.body.name === child.name);
   assert.ok(request);
   child.live = false; child.unanswered_start = { body: request.body, first_message: false };
   await f.hub.save(t);
   await f.start(f.sub, 'worker', 'worker');
-  const fresh = await f.read(); assert.equal(fresh.sessions.find(x => x.name === f.sub.name).quiet_card, undefined);
-  assert.equal(fresh.sessions.find(x => x.name === f.sub.name).quiet_stage, 0); assert.equal(fresh.cards.find(x => x.id === id).answered, true);
+  const sub = await f.session(f.sub); assert.equal(sub.quiet_stage, 0); assert.equal(sub._stall, undefined);
 }));
-test('app queue messages do not close a quiet card', () => run(async f => {
+test('app queue messages do not reset a reported silent agent', () => run(async f => {
   const id = await seedQuiet(f, f.worker);
   await f.hub.withThread(f.t.id, async () => { const t = await f.read(); await require('../app/sessions.js').enqueue(f.hub, t, f.worker.name, '[wc:from app] reminder', 'app'); });
-  assert.equal((await f.session(f.worker)).quiet_card, id); assert.equal((await f.read()).cards.find(x => x.id === id).answered, false);
+  const s = await f.session(f.worker); assert.equal(s.quiet_stage, 3); assert.equal(s._stall.id, id);
 }));
 
-test('dismissed quiet episode rearms the ladder after starter message or child start', async () => {
-  async function ladder(f, who, starter, dismissed) {
+test('a reported silent agent rearms the ladder after starter message or child start', async () => {
+  async function ladder(f, who, starter, before) {
     assert.equal((await f.session(who)).quiet_stage, 0);
     await f.end(who);
     await until(() => f.submits(who).some(x => x.includes('Your turn ended')));
     await f.end(starter); await f.end(who);
     await until(() => f.submits(starter).some(x => x.includes('ended two turns')));
     await f.end(who);
-    const fresh = await until(async () => (await f.read()).cards.find(c =>
-      c.title === 'An agent stopped without reporting' && c.id !== dismissed && !c.answered));
-    assert.notEqual(fresh.id, dismissed);
+    await until(async () => { const stall = (await f.session(who))._stall; return stall?.reason === 'quiet' && stall.id !== before; });
   }
   await run(async f => {
-    const dismissed = await seedQuiet(f, f.worker, true);
+    const before = await seedQuiet(f, f.worker);
     await f.message(f.sub, f.worker); await feed(f, f.worker, f.sub);
-    await ladder(f, f.worker, f.sub, dismissed);
+    await ladder(f, f.worker, f.sub, before);
   });
   await run(async f => {
     await f.result(f.worker);
-    const dismissed = await seedQuiet(f, f.sub, true);
+    const before = await seedQuiet(f, f.sub);
     const child = await f.start(f.sub, 'worker', 'rearm-child');
     await f.result(child);
     await feed(f, f.sub, f.worker); await feed(f, f.sub, child);
-    await ladder(f, f.sub, f.lead, dismissed);
+    await ladder(f, f.sub, f.lead, before);
   });
 });
 
@@ -353,7 +347,7 @@ test('an open question passed on to the user pauses the quiet ladder at every st
     await checkQuiet(hub);
     assert.equal(sub.quiet_stage, stage);
     assert.equal(other.quiet_stage, stage + 1);
-    assert.equal(thread.cards.some(c => c.reason === 'quiet_agent' && c.body.startsWith('sub ')), false);
+    assert.equal(sub._stall, undefined); assert.equal(other._stall?.reason, stage === 2 ? 'quiet' : undefined);
     // The timer path has no due check of its own.
     if (stage === 2) { delete sub.quiet_check_at; await checkQuiet(hub); assert.equal(sub.quiet_stage, 2); }
   }
@@ -372,7 +366,7 @@ test('passing a question to the user drops the queued starter reminder and rearm
   const asked = await f.message(f.worker, f.sub); assert.equal(asked.status, 202);
   const relay = await card(f.c, f.t.id, f.sub.name, { kind: 'message', to: f.lead.name, text: 'question', asks: true, passes_on: asked.body.id }); assert.equal(relay.status, 202);
   // The worker was told to hold, went quiet twice, and the reminder for its busy starter is still queued.
-  const popup = await seedQuiet(f, f.worker);
+  await seedQuiet(f, f.worker);
   const at = (t, name) => t.sessions.find(x => x.name === name);
   await seed(f, t => {
     Object.assign(at(t, f.worker.name), { quiet_stage: 2, owes_reply: true, turn_ended: true });
@@ -385,33 +379,31 @@ test('passing a question to the user drops the queued starter reminder and rearm
   const worker = await f.session(f.worker);
   assert.equal((await f.session(f.sub)).queue.some(q => q.quiet === 'starter'), false);
   assert.equal(worker.quiet_stage, 0); assert.ok(worker.quiet_check_at);
-  assert.equal((await f.read()).cards.find(c => c.id === popup).answered, true);
 }));
 
-test('a failed turn is a real stop: a passed-on question keeps its notice and does not hold back the popup', async () => {
+test('a failed turn is a real stop: a passed-on question does not hold it back', async () => {
   const quiet = require('../app/quiet.js');
   const { thread, hub, sub } = heldThread();
-  const notice = { text: "your session sub's turn failed", source: 'app', quiet: 'starter', about: 'sub' };
-  Object.assign(sub, { quiet_stage: 2, quiet_failed: true, quiet_check_at: undefined });
-  thread.sessions[0].queue = [notice];
+  sub.quiet_stage = 2;
+  assert.equal(quiet.waitingOnUser(thread, sub), true);
+  sub._stall = { id: 'failed', reason: 'turn_failed', since: new Date().toISOString(), told_at: new Date().toISOString(), step: 1 };
+  assert.equal(quiet.waitingOnUser(thread, sub), false);
   quiet.passedToUser(hub, thread, thread.cards[1]);
-  assert.deepEqual(thread.sessions[0].queue, [notice]); assert.equal(sub.quiet_stage, 2);
-  sub.quiet_starter_at = agoIso(3600000);
-  await checkQuiet(hub);
-  assert.equal(thread.cards.filter(c => c.reason === 'quiet_agent').length, 1);
-  quiet.arm(hub, sub);
-  assert.equal(sub.quiet_failed, undefined, 'a later turn that ends normally clears the failure');
+  assert.equal(sub.quiet_stage, 2);
 });
 
-test('a failed native turn is marked while the question is open, and still alerts', () => run(async f => {
+test('a failed native turn gets one carry-on while a question is open, and a second failure is reported', () => run(async f => {
   const asked = await f.message(f.worker, f.lead); assert.equal(asked.status, 202);
   const question = await card(f.c, f.t.id, f.lead.name, { kind: 'question', fits: 'Fits.', question: 'Which?', leaning: 'a', why: 'Why.', passes_on: asked.body.id, options: [{ id: 'a', label: 'A', consequence: 'A.' }, { id: 'b', label: 'B', consequence: 'B.' }] });
   assert.equal(question.status, 202);
   await f.message(f.sub, f.worker); await feed(f, f.worker, f.sub);
+  const carried = () => f.submits(f.worker).filter(x => x.includes('Carry on from where you stopped')).length;
   assert.equal((await event(f.c, f.t.id, f.worker.name, 'turn-failed', { error: 'boom', native_refusal: true })).status, 202);
-  assert.equal((await f.session(f.worker)).quiet_failed, true);
-  await f.end(f.sub);
-  assert.match((await until(f.quietCard)).body, /hasn't reported back/);
+  await until(async () => carried() === 1 && !(await f.session(f.worker)).turn_ended);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+  assert.equal((await event(f.c, f.t.id, f.worker.name, 'turn-failed', { error: 'boom', native_refusal: true })).status, 202);
+  await until(async () => (await f.session(f.worker))._stall?.reason === 'turn_failed');
+  assert.equal(carried(), 1); assert.equal((await f.read()).cards.some(c => c.kind === 'needs'), false);
 }));
 
 test('a question that passes on nothing, or a question still with the lead, does not pause the quiet ladder', async () => {
@@ -498,38 +490,23 @@ test('agy recoverable refusal suppresses quiet checks and refusal exhaustion esc
   }));
   assert.ok((await hub.thread('q1')).sessions[1].quiet_check_at);
 
-  // Refusal exhaustion on owing child sends one starter failure notice and starts quiet escalation timer
-  await hub.withThread('q1', () => sessions.event(hub, {
-    thread_id: 'q1', session: child.name, type: 'turn-failed', delivery_id: 'q-fail-1',
+  // Refusal exhaustion: one carry-on for the child and nothing for its starter; again: a stall.
+  const fail = id => hub.withThread('q1', () => sessions.event(hub, {
+    thread_id: 'q1', session: child.name, type: 'turn-failed', delivery_id: id,
     session_instance: child.session_instance, pane_generation: 1, account: 'default-gemini',
-    native_outcome: 'failed', receipt_turn_id: 'qt-3',
+    native_outcome: 'failed', receipt_turn_id: `${id}-turn`,
     error: 'Antigravity ended the turn after refusing run_command. The automatic retry limit was reached',
     native_refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
   }));
-  const starterNotices = submits.filter(s => s.name === lead.name);
-  assert.equal(starterNotices.length, 1);
-  assert.match(starterNotices[0].text, /after refusing run_command\. The automatic retry limit was reached/);
-  const mid = (await hub.thread('q1')).sessions[1];
-  assert.equal(mid.quiet_stage, 2);
-  assert.ok(mid.quiet_starter_at);
-  await delay(50);
-  await quiet.checkQuiet(hub);
-  const after = await hub.thread('q1');
-  const qCard = after.cards.find(c => c.reason === 'quiet_agent');
-  assert.ok(qCard);
-  assert.equal(after.sessions[1].quiet_stage, 3);
+  await fail('q-fail-1');
+  const carried = name => submits.filter(s => s.name === name && /Carry on from where you stopped/.test(s.text)).length;
+  assert.equal(carried(child.name), 1); assert.equal(submits.filter(s => s.name === lead.name).length, 0);
+  assert.equal((await hub.thread('q1')).sessions[1]._stall, undefined);
+  await fail('q-fail-2');
+  assert.equal(carried(child.name), 1);
+  assert.equal((await hub.thread('q1')).sessions[1]._stall.reason, 'turn_failed');
 
-  // Valid result closes the quiet card and resets stage
-  await hub.withThread('q1', async () => {
-    const t = await hub.thread('q1');
-    quiet.reset(t, t.sessions[1]);
-    await hub.save(t);
-  });
-  const resetThread = await hub.thread('q1');
-  assert.equal(resetThread.cards.find(c => c.id === qCard.id).answered, true);
-  assert.equal(resetThread.sessions[1].quiet_stage, 0);
-
-  // Non-refusal native missingReport turn-failed on an owing verifier also escalates through quiet
+  // A native verifier turn that failed for a missing report gets the same one carry-on
   const ver = {
     name: 'wc-q1-ver', role: 'verifier', cli: 'codex', provider: 'gpt', account: 'work1',
     transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'steer', 'interrupt'], versionString: '0.178.0' },
@@ -551,14 +528,9 @@ test('agy recoverable refusal suppresses quiet checks and refusal exhaustion esc
     native_outcome: 'failed', native_missing_report: true, receipt_turn_id: 'vt-1',
     error: 'No verified final answer for this assignment',
   }));
-  const midVer = (await hub.thread('q1')).sessions.find(s => s.name === ver.name);
-  assert.equal(midVer.quiet_stage, 2);
-  assert.ok(midVer.quiet_starter_at);
-  await delay(50);
-  await quiet.checkQuiet(hub);
-  const afterVer = await hub.thread('q1');
-  assert.equal(afterVer.sessions.find(s => s.name === ver.name).quiet_stage, 3);
-  assert.ok(afterVer.cards.some(c => c.reason === 'quiet_agent' && c.session === ver.name));
+  assert.equal(carried(ver.name), 1);
+  const after = await hub.thread('q1');
+  assert.equal(after.sessions.find(s => s.name === ver.name)._stall, undefined); assert.equal(after.cards.length, 0);
 });
 const ladder = require('../app/quiet.js');
 const rosterActivity = require('../app/native-activity.js');

@@ -861,7 +861,7 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     });
     const { hub, submits } = await makeHub(baseThread('t5', [lead, child, verifier]));
 
-    // Child exhaustion failure notifies starter with plain reason; duplicate delivery_id does not repeat
+    // Child exhaustion: one carry-on for the child and nothing for its starter; duplicate delivery_id does not repeat
     const childFail = {
       thread_id: 't5', session: child.name, type: 'turn-failed', delivery_id: 'fail-c1',
       session_instance: child.session_instance, pane_generation: 1, account: 'default-gemini',
@@ -871,8 +871,8 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     };
     await hub.withThread('t5', () => sessions.event(hub, childFail));
     await hub.withThread('t5', () => sessions.event(hub, childFail));
-    assert.equal(submits.filter(s => s.text.includes(child.name)).length, 1);
-    assert.match(submits[0].text, /Antigravity ended the turn after refusing run_command\. The automatic retry limit was reached/);
+    assert.deepEqual(submits.map(s => [s.name, /Carry on from where you stopped/.test(s.text)]), [[child.name, true]]);
+    assert.equal((await hub.thread('t5')).sessions[1]._stall, undefined);
 
     // Comparison verifier refusal fails immediately and directs starter to comparison recovery (not carry on)
     await hub.withThread('t5', async () => {
@@ -889,6 +889,8 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
       error: 'Antigravity ended the turn after refusing run_command. This kind of turn is not retried automatically',
       native_refusal: { tool: 'run_command', declined: false, outcome: 'not_retried', comparison_verifier: true },
     }));
+    assert.equal(submits.some(s => s.name === verifier.name), false);
+    assert.equal((await hub.thread('t5')).sessions[2]._stall.reason, 'turn_failed');
     const vNotice = submits.find(s => s.text.includes(verifier.name));
     assert.ok(vNotice);
     assert.match(vNotice.text, /This kind of turn is not retried automatically/);

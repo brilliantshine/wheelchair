@@ -1657,7 +1657,9 @@ test('replayed machine needs keep one card and one notice, and stuck agents give
     await hub.save(stored);
     await require('../app/quiet.js').checkQuiet(hub);
     stored = await hub.thread(made.id);
-    assert.equal(stored.cards.find(c => c.title === 'An agent stopped without reporting').reason, 'quiet_agent');
+    assert.equal(stored.sessions.at(-1)._stall.reason, 'quiet');
+    assert.equal(stored.sessions[0]._stall.reason, 'startup');
+    assert.equal(stored.cards.length, 2);
     assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Ordinary need', 'Permission needed']);
   });
 });

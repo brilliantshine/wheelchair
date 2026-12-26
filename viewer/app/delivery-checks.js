@@ -77,7 +77,6 @@ async function checkQueueWatchdog(hub, thread, target, opts = {}) {
   const headKey = queueHeadKey(head);
   let changed = false;
   const drop = key => { if (target[key] !== undefined) { delete target[key]; changed = true; } };
-  drop('_watchdog_rearmed');
   if (!target.live || target._helper_stop_pending || require('./helper-recovery.js').privateEntry(head) || !head
       || hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, opts.isCompacting)) {
     drop('_watchdog_stalled'); drop('_watchdog_busy_told_at');

@@ -410,7 +410,8 @@ function publicSession(session) {
   delete value._follow_update_turn;
   delete value._follow_update_detached;
   delete value._watchdog_stalled;
-  delete value._watchdog_rearmed;
+  delete value.quiet_card;
+  delete value._carry_on_at;
   delete value._watchdog_busy_told_at;
   delete value._finished_at;
   delete value._working_after_finish;
@@ -796,6 +797,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   delete session.error;
   delete session.pending_start; clearWait(session);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
+  delete session._carry_on_at;
   Object.assign(session, started, identity, {
     token: pending.body.token,
     // The admitted identity is the frozen dispatch, never a later reading of the pins.
@@ -4007,7 +4009,6 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     } else if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {
         const starterName = resolveLeadRecipient(thread, target.started_by);
-        const starterSession = thread.sessions.find((s) => s.name === starterName);
         const isPinnedComparisonVerifierFailure = Boolean(
           target.role === 'verifier' && target.comparison_report
           && (payload.native_refusal || payload.native_missing_report || target.transport === 'native'),
@@ -4015,30 +4016,18 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         const failText = isPinnedComparisonVerifierFailure
           ? `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}. This comparison verifier is pinned to its launch turn and cannot recover on a later turn; reconcile and replace round ${target.comparison_report.round_id} slot ${target.comparison_report.slot} attempt ${target.attempt_id} using the comparison recovery procedure.`
           : `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`;
-        const escalateQuiet = Boolean(
-          (payload.native_refusal || payload.native_missing_report || (target.transport === 'native' && payload.native_outcome === 'failed'))
-          && quiet.watched(target) && target.owes_reply && !target.finished,
-        );
-        if (escalateQuiet) {
-          target.quiet_failed = true;
-          delete target.quiet_check_at;
-          for (const s of thread.sessions) {
-            if (!s.queue) continue;
-            s.queue = s.queue.filter(q => !(s.name === target.name && q.quiet === 'agent' && !isPinnedQueueEntry(q))
-              && !(q.quiet === 'starter' && q.about === target.name && !isPinnedQueueEntry(q)));
-            if (thread.queues) thread.queues[s.name] = s.queue;
-          }
-          if (!starterSession?.live) {
-            if ((target.quiet_stage || 0) !== 3) quiet.alert(hub, thread, target, 'dead');
-          } else {
-            if ((target.quiet_stage || 0) < 2) target.quiet_stage = 2;
-            delete target.quiet_starter_at;
-          }
+        const direct = isPinnedComparisonVerifierFailure || payload.native_limit || payload.native_auth_failed || payload.native_context_failed || planning.is(target);
+        if (direct) {
+          const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false });
+          deliveryTargets.add(starter.name);
+          if (!payload.native_limit) await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received' });
+        } else if (target._carry_on_at) {
+          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received' });
+        } else {
+          await enqueue(hub, thread, target.name, '[wc:from app] Your turn failed before it finished. Carry on from where you stopped.', 'app', false, { save: false, deliver: false });
+          target._carry_on_at = new Date(hub.now?.() ?? Date.now()).toISOString();
+          deliveryTargets.add(target.name);
         }
-        const quietOpts = escalateQuiet && starterSession?.live && (target.quiet_stage || 0) === 2
-          ? { quiet: 'starter', about: target.name } : {};
-        const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false, ...quietOpts });
-        deliveryTargets.add(starter.name);
       } else if (target.role === 'lead' && !endedRestartIdentity && !succession.gateClosed(target)) {
         addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
       }
@@ -4114,6 +4103,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         && !limitEnded && !payload.native_limit && payload.native_outcome !== 'failed'
         && !launchDiffers(target, payload) && (!idleBackstopEnd || target._stall?.reason === 'progress')) {
       quiet.clear(thread, target, 'turn', hub);
+      if (!idleBackstopEnd) delete target._carry_on_at;
     }
     if (!effectiveStaleTurnEnd && !lateIdleEnd) {
       endTurn(target, new Date().toISOString());
@@ -4258,12 +4248,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (type === 'stuck' && !inheritedPermissionHold && !endedRestartIdentity) {
     target.needs_open = true;
     target.permission_open = false;
-    const body = `${target.name} needs attention before messages can continue.${payload.note || ''}`;
-    target.needs_card = addCard(
-      thread,
-      { kind: 'needs', title: 'Session stuck at startup', body, reason: 'startup_stuck' },
-      { system: true, session: target.name },
-    ).id;
+    await quiet.report(hub, thread, target, 'startup', { delivery: 'not_sent' });
   }
   const enrolledCommitted = target._lead_input_enrollment?.state === 'committed';
   if (!promptResult.handled && !inheritedPermissionHold) {
@@ -4812,7 +4797,7 @@ async function sessionRequest(hub, payload, options = {}) {
   if (payload.action === 'start' && (payload.purpose !== undefined || payload.input_commit !== undefined)) {
     if (payload.purpose !== 'planning') throw appError(400, 'the only purpose is planning, which takes --input-commit');
     const result = await planning.start(hub, thread, caller, payload);
-    if (caller.quiet_card) { quiet.reset(thread, caller); await hub.save(thread); }
+    if (quiet.revive(hub, thread, caller)) await hub.save(thread);
     return result;
   }
   if (payload.action === 'start' && payload.round !== undefined && (payload.role !== 'reviewer' || !((typeof payload.round === 'number' && Number.isInteger(payload.round)) || (typeof payload.round === 'string' && /^[0-9]+$/.test(payload.round))) || !Number.isSafeInteger(Number(payload.round)) || Number(payload.round) < 1)) throw appError(400, '--round requires a positive integer and is only allowed for reviewers');
@@ -4830,7 +4815,7 @@ async function sessionRequest(hub, payload, options = {}) {
   };
   const sameAttempt = (item) => item.started_by === caller.name && item.attempt_id === payload.attempt_id;
   const finishStart = async (result) => {
-    if (caller.quiet_card) { quiet.reset(thread, caller); await hub.save(thread); }
+    if (quiet.revive(hub, thread, caller)) await hub.save(thread);
     return result;
   };
   if (thread.sessions.some((item) => sameAttempt(item) && planning.is(item))) throw appError(409, 'that attempt id already names a planning assignment');
@@ -5113,20 +5098,8 @@ async function notifyEnded(hub, thread, target) {
   if (target.started_by) {
     const text = `[wc:from app] your session ${target.name} ended${target.end_reason ? `: ${target.end_reason}` : ''}`;
     await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), text, 'app');
-    if (target.end_reason) {
-      addCard(thread, { kind: 'needs', title: 'Session ended', reason: 'sessions_ended', body: `${target.name} ended: ${target.end_reason}. Its starter has been told.` }, { system: true });
-    }
   } else if (target.role === 'lead' && !target.restart_hold) {
-    addCard(
-      thread,
-      {
-        kind: 'needs',
-        title: 'Sessions ended',
-        reason: 'sessions_ended',
-        body: `The lead session ended${target.end_reason ? `: ${target.end_reason}` : ''}. Restart it to continue.`,
-      },
-      { system: true },
-    );
+    await quiet.report(hub, thread, target, 'ended', { delivery: 'may_have_been_received' });
   }
 }
 

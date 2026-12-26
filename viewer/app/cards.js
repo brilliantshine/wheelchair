@@ -856,12 +856,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       target.queue.push(message);
       const starter = thread.sessions.find(item => item.name === target.started_by);
       const inheritedLead = starter?.role === 'lead' && session.name === currentLiveLead(thread)?.name;
-      if ((target.started_by === session.name || inheritedLead) && target.quiet_card) require('./quiet.js').reset(thread, target);
+      if (target.started_by === session.name || inheritedLead) require('./quiet.js').revive(hub, thread, target);
       thread.queues[target.name] = target.queue;
       targetName = target.name;
     }
     if (card.kind === 'result') {
       require('./quiet.js').clear(thread, session, 'result', hub);
+      delete session._carry_on_at;
       session.finished = true;
       session._finished_at = card.created_at;
       delete session._working_after_finish;
