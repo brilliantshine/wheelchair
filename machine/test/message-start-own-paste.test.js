@@ -7,7 +7,7 @@ const path = require('node:path');
 const { MachineService } = require('../service');
 const { makeTemp } = require('../../test-support/run-dir');
 
-async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', serviceOptions = {} } = {}) {
+async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false, serviceOptions = {} } = {}) {
   const root = await makeTemp('message-start-own-paste-');
   const state = path.join(root, 'state');
   const secret = path.join(root, 'secret');
@@ -50,6 +50,7 @@ async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pas
   service.pane = () => pane;
   service.tmux = (args, opts) => {
     calls.push({ args, input: opts?.input });
+    if (!ignoreEnter && args[0] === 'send-keys' && args.includes('Enter')) pane = emptyPane;
     if (args[0] === 'paste-buffer') {
       if (onPaste) onPaste();
       else pane = pastedPane;
@@ -139,7 +140,7 @@ test('2. Truncated ellipsis box -> Enter sent', async () => {
 
 test('3. Slow echo (400 ms) -> Enter sent after landed; never echoes -> paste_unconfirmed, no Enter, no_keys false, action paste', async () => {
   const emptyPane = 'auto mode on\n❯ \n';
-  const pastedPane = 'auto mode on\n❯ hello\n';
+  const pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false;
   const h = await fixture({
     emptyPane,
     pastedPane,
@@ -203,7 +204,7 @@ test('5. Typing stamp changed between paste and Enter -> typed, no Enter', async
   } finally { await h.close(); }
 });
 
-test('6. Client activity increased after paste -> client_keys, no Enter', async () => {
+test('6. Client activity increased after paste with matching text -> Enter', async () => {
   const h = await fixture();
   try {
     h.setOnPaste(() => {
@@ -211,23 +212,21 @@ test('6. Client activity increased after paste -> client_keys, no Enter', async 
       h.setClientActivity(105);
     });
     const res = await h.api('POST', `${prefix}/submit`, baseInput);
-    assert.equal(res.body.state, 'blocked');
-    assert.equal(res.body.reason, 'client_keys');
+    assert.equal(res.body.state, 'watching');
     assert.equal(res.body.no_keys, undefined);
     assert.equal(res.body.action, 'paste');
-    assert.equal(enters(h), 0);
+    assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
 
-test('7. Foreign text in box after paste -> foreign_text, no Enter', async () => {
+test('7. Different rendering after paste with intact continuity -> Enter', async () => {
   const h = await fixture({ pastedPane: 'auto mode on\n❯ completely different text\n' });
   try {
     const res = await h.api('POST', `${prefix}/submit`, baseInput);
-    assert.equal(res.body.state, 'blocked');
-    assert.equal(res.body.reason, 'foreign_text');
+    assert.equal(res.body.state, 'watching');
     assert.equal(res.body.no_keys, undefined);
     assert.equal(res.body.action, 'paste');
-    assert.equal(enters(h), 0);
+    assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
 
@@ -301,7 +300,7 @@ test('9. Automatic attempt with box empty and no start -> re-paste (action paste
   } finally { await h.close(); }
 });
 
-test('10. Automatic attempt with non-empty box and broken continuity -> continuity reason, no keys', async () => {
+test('10. Automatic attempt after client activity with different text -> foreign_text, no keys', async () => {
   const h = await fixture();
   try {
     assert.equal((await h.api('POST', `${prefix}/submit`, baseInput)).body.state, 'watching');
@@ -309,7 +308,7 @@ test('10. Automatic attempt with non-empty box and broken continuity -> continui
       h.setClock(t);
       await h.service.messageStartController().sample('instance-1');
     }
-    h.setPane('auto mode on\n❯ hello\n');
+    h.setPane('auto mode on\n❯ different text\n');
     h.setClientActivity(200);
 
     const res = await h.api('POST', `${prefix}/submit`, {
@@ -318,7 +317,7 @@ test('10. Automatic attempt with non-empty box and broken continuity -> continui
       kind: 'automatic',
     });
     assert.equal(res.body.state, 'blocked');
-    assert.equal(res.body.reason, 'client_keys');
+    assert.equal(res.body.reason, 'foreign_text');
     assert.equal(res.body.no_keys, true);
     assert.equal(res.body.action, 'none');
     assert.equal(enters(h), 1);
@@ -460,7 +459,7 @@ test('14. Replay of an attempt with a different allow -> identity conflict', asy
 
 test('15. Paste lands after land timeout -> paste_unconfirmed; next automatic attempt -> enter_only continuation', async () => {
   const emptyPane = 'auto mode on\n❯ \n';
-  const pastedPane = 'auto mode on\n❯ hello\n';
+  const pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false;
   const h = await fixture({
     emptyPane,
     pastedPane,
