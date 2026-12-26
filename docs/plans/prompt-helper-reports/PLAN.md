@@ -11,7 +11,12 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-None.
+### Q3: Should Kimi agents get reports mid-turn in this round after all?
+- **Context:** D10 rested partly on Kimi not being installed here. That was wrong: Kimi 2.11.0 is
+  installed, and its `initialize` answer advertises `_meta.steering.supported`. Antigravity 1.6.4
+  advertises nothing of the kind.
+- **Options:** keep the nudge now and add Kimi in round 2; or add Kimi to this round.
+- **Recommendation:** round 2. The nudge works for Kimi meanwhile, and this Spec is reviewed.
 
 ## Watch List
 
@@ -178,7 +183,7 @@ tool, come on top.
 | Codex answers `turn/steer` with an error | Code `-32600` (invalid request) covers no active turn, wrong turn, a turn that cannot be steered and bad input, all decided before the input is taken (`turn_steer_inner` in Codex 0.178.0): emit `refused`. Today it stays `uncertain` and blocks all later input. Any other error, or no answer, stays `uncertain` |
 | Pi reports a failed steer, or answers after the turn ended | Today both throw and can end the runner (`connectors/pi/native.js`). A failed steer is `refused`; a late success settles the receipt without failing the runner. Interrupt and submit keep today's handling |
 | Reply lost; hub or machine restart | The reservation is saved before the call and the same submit id is reconciled from the journal. A new id only after proof of no effect |
-| The hub stopped before the call went out, or a refusal that is not journalled lost its reply | Today a live runner with no journal row answers `pending` for ever (`machine/lib/native/lead.js:113-154`). For an id with no row, the machine now adds `recorded: false` and the runner's current turn id to that answer. **Saved expected turn still open:** ordinary dispatch sends the same id, payload and expected turn again, through every admission check a first try has, never from receipt reconciliation (`sessions.js:2371,5690`). The journal returns the first receipt for a repeated id, so this cannot deliver twice. **No longer open:** clear the reservation, and ordinary delivery follows with a new id. A steer for an ended turn is always refused before it is written, so a late first try cannot also land. Retired and restarting sessions keep their existing rules. This covers the user's mid-turn messages too |
+| The hub stopped before the call went out, or a refusal that is not journalled lost its reply | Today a live runner with no journal row answers `pending` for ever (`machine/lib/native/lead.js:113-154`). For a mid-turn submit whose id has no row, the machine now adds `recorded: false` and the current turn id to that answer, both from one reply of the live runner (a missing row read from disk proves nothing and stays `pending`). **Saved expected turn still open:** ordinary dispatch sends the same id, payload and expected turn again, through every admission check a first try has, never from receipt reconciliation (`sessions.js:2371,5690`). The journal returns the first receipt for a repeated id, so this cannot deliver twice. **No longer open:** clear the reservation, and ordinary delivery follows with a new id. A steer for an ended turn is always refused before it is written, so a late first try cannot also land. Retired and restarting sessions keep their existing rules. This covers the user's mid-turn messages too |
 | Journal row exists, still uncertain | The report stays reserved, is never resent, and holds the queue until settled |
 | A quiet helper moves again or finishes while its notice is being sent | `quiet.reset` (`quiet.js:438`) must not remove an entry with an unresolved receipt. If the try had no effect, drop the notice then |
 | Mid-turn refusal of a recovery notice | `refusedReceipt` and `definitiveRefusal` (`helper-recovery.js:178-190`) treat native no-effect as final. For a mid-turn try it is not final: keep the notice and its custody |
@@ -286,7 +291,8 @@ the worker's report may now arrive this way before the verifier starts. Keep the
 It must fail on the unchanged code at step 2. The same file also checks, through the real machine
 handlers, that a nudge for a result card without an entry id reaches a lead's tool result, and that a
 report whose accepted reply was lost is written to the provider once. A reservation that was never sent
-is dispatched once with the same id, driven by the real `recorded: false` answer.
+is dispatched once with the same id, driven by the real `recorded: false` answer; if the turn ended
+first, the report arrives by one ordinary delivery with a new id and the next message follows it.
 
 ```bash
 node --test machine/test/native-runner.test.js
@@ -392,12 +398,21 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 
 ### Round 4 — 2026-12-26
 
-**Input:** `3c865d17fac4d6e4bbcbf0a1be28ddbf277cc867`. **State:** reserved.
+**Input:** `3c865d17fac4d6e4bbcbf0a1be28ddbf277cc867`. **Outcome:** clean.
 
 **Changed since Round 3:** `git diff a9b2fe3ef 3c865d17f -- docs/plans/prompt-helper-reports/`
 - Section 8: what happens to an id with no journal row, with the turn open or ended.
 - Section 4: skip quiet notices and announce the next report.
 - Validation: hub tests 4 and 6, and one real-handler check.
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | The no-row rule lost its limit to mid-turn submits | upheld | Limit restored, section 8 |
+| intent | minor | Rare path: row and turn read in two calls | upheld | The rule was new and one clause settles it: one runner reply |
+| mechanics | minor | Rare path: the same; a row read from disk proves nothing | upheld | As above |
+| mechanics | minor | Real `recorded: false` answer untested with the turn ended | upheld | Required proof file |
 
 ## Implementation Tasks
 
