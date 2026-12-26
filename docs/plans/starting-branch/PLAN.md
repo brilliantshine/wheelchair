@@ -347,6 +347,8 @@ They stay on disk. Agents never publish them, and no permission is saved: every 
   the answer, left out of the uncommitted work kept at `.../after`, protected from then on, and stays on disk where it was. A path the old side
   tracks and the new base ignores, with other contents written during the switch, is copied and named too; the old branch's version
   takes its place on disk. The answer tells the two apart. The rest of the kept work can be brought back and pushed.
+  A file the new base holds, also one merged in during the switch, leaves the checkout with it; other contents written over one that the
+  old base ignores are copied and named, so the next switch starts.
 - Archive never puts into git a protected file its commit would newly add. It copies the file outside git the same way,
   before anything is committed or removed; if a copy fails, that checkout is kept unchanged. The archived thread's page and
   a reopened thread's lead name the files and the folder. Nothing is put back by itself.
@@ -497,6 +499,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | The machine service is killed between two saved steps at the start of a switch, a file only the old base ignores is written before the switch is run again, and a folder commit and a push then publish it | Needs a crash at that moment and a new private file before the retry | verification-14 |
 | A thread's own `.gitignore` edit that was not merged is gone after a new round on the same base, so the file it covered is published by a folder commit and a push | Not caused by this build: the same happens on the comparison commit `1ce85a268` (run). On the Done card as something to start a thread about | verification-14 |
 | A file created after the thread moved to another base, which only the old base would have ignored, is an ordinary file: a folder commit and a push publish it. The same for a new file in a folder whose rule names its contents, like `out/*` with `!out/.gitkeep` | Accepted by Collin (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644). A thread that was always on that base does the same | user |
+| The user's own git excludes file covers a file that the old base tracks in a folder it ignores as a whole: private text written there during a switch is copied out by an abort, but also stays in the kept work, and a pick of it with `-X theirs` and a push publish it | Needs that setting and that option; a plain pick stops on a conflict. On the Done card | verification-15 |
+| A tracked file with a line break in its name, in a folder the old base ignores as a whole, lets a folder commit take a file whose name differs only there | Needs such a name; the push refuses it, so nothing is published | verification-15 |
 | Undoing a switch copies a whole folder that only the old base ignores file by file, when it was written during the switch: 4,000 files took 16 seconds, and beyond the hub's five minutes the lead has to run the abort again | Needs a build or package folder that one base ignores and the other does not, filled during the switch; the repeat rejoins the running abort and nothing is lost | R20 |
 | A protected file whose folder is renamed after the move is an ordinary file at its new path: a folder commit and a push publish it | Accepted by Collin (card 1e22a5f2-3ee6-ded3-7f3a-dd01a78b5644). A thread that was always on that base does the same | user |
 
@@ -668,6 +672,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R18 | Archive copies protected files outside git instead of committing them, and says where they are (remediation 12); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`archiveCommit`, `teardownWorktrees`), `machine/lib/archive-confirmed.js`, `viewer/app/archive-confirmed.js`, the reopened lead's context, `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-40 | REMEDIATION-12.md | done |
 | R19 | An undone switch keeps its protection, and a check that cannot read its input refuses (remediation 13); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`), `machine/lib/native/integration.js`, `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-41 | REMEDIATION-13.md | done |
 | R20 | An undone switch keeps private files out of the kept work, and an ignored folder is protected as a whole (remediation 14); tricky | `machine/lib/base-switch.js`, `machine/lib/thread-round.js` (its call), `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-42 | REMEDIATION-14.md | done |
+| R21 | An abort sends the new base's files back with it, and names no file on git's command line (remediation 15); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js` (texts), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | - | REMEDIATION-15.md | pending |
 
 ## Log
 
@@ -901,3 +906,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — Choice: R20, D: what only the new base ignores is still listed file by file after an abort.
 - 2026-12-26 — Choice: R20, protocol-rules.test.js: one asserted phrase follows the rewritten sentence in lead.md.
 - 2026-12-26 — Verification attempt 15 on fc847745b: the lead's half PASS, the Claude half FAIL (REMEDIATION-15.md). A, B and D are closed; R20 broke a second switch after an abort when a newer new base was merged. With the lead; no code changes before the answer.
+- 2026-12-26 — The lead: R21 fixes merged-base-file and too-many-files; own-excludes and newline-name go to Accepted Risks. Before attempt 16 the sub-lead runs random sequences of switch, merge, commit, abort, round and second switch.
