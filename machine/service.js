@@ -3137,7 +3137,7 @@ class MachineService {
       }
     }
     const engines = Object.fromEntries(Object.entries(mcp?.servers || {}).map(([name, entry]) => [name, (entry.type === undefined || entry.type === 'stdio') && Array.isArray(entry.args) ? require('./lib/win-engines').toolEngine(entry.args) : null]));
-    context.engines = engines;
+    context.launchExtras.engines = engines;
     if (wsl && tools && mcp && !session.repos && connectors.manifest(input.cli).wrapProjectTools) {
       context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount, engines,
         readyFile: path.join(this.stateDir, 'win-ready', name),

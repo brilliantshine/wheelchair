@@ -1,6 +1,6 @@
 'use strict';
 const connectors = require('../../connectors');
-const { findProject } = require('./win-godot');
+const { findProject, UserError } = require('./win-godot');
 const sandboxed = session => { const m = connectors.manifest(session.cli); return !!(m?.capabilities.sandbox && connectors.machine(m.cli).sandboxed(session)); };
 
 function promptLines({ health, wsl, loaded, mcp, copy, cli, codexMode, unityProject, role, root, version, unityExists, worktree }) {
@@ -12,8 +12,10 @@ function promptLines({ health, wsl, loaded, mcp, copy, cli, codexMode, unityProj
     const cmd = `node ${root}/viewer/app/wc.js win`;
     const restricted = sandboxed({ cli, codex_mode: codexMode });
     if (!wsl) {
-      const project = findProject(worktree) || worktree;
-      lines.push(`Call \`session_manage\` with op \`list\` and find the session whose \`project_path\` is \`${project}\` (ignore case, slash direction and a trailing slash). Pass its \`session_id\` on every Godot call; calls without it are refused. List again after any reopen.`);
+      let project;
+      try { project = findProject(worktree); } catch (error) { if (!(error instanceof UserError)) throw error; }
+      const projectPath = project ? `\`${project}\`` : `the folder in checkout \`${worktree}\` that holds \`project.godot\``;
+      lines.push(`Call \`session_manage\` with op \`list\` and find the session whose \`project_path\` is ${projectPath} (ignore case, slash direction and a trailing slash). Pass its \`session_id\` on every Godot call; calls without it are refused. List again after any reopen.`);
       lines.push("Wheelchair blocks `session_activate`, `client_manage`, Godot AI's own quit, calls without `session_id` and `godot://` resources other than `godot://sessions`. Ask the user to close Godot when it must close.");
       lines.push("If your checkout isn't listed, ask the user to open it in Godot.");
     } else if (role === 'researcher') lines.push("Godot can't be opened from this session; don't use its tools.");
