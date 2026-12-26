@@ -871,3 +871,30 @@ test('hand-opened Godot blocks preparation, merge and retirement even with a Uni
     assert.equal(fs.existsSync(ctx.copy.linux), true); assert.equal(calls.includes('unityquit'), false);
   }
 });
+
+test('a running Godot record survives tool removal and a new Unity marker', async () => {
+  const { bridge, session, fakeDir, calls, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session);
+  assert.equal((await bridge.editor(session, ctx, {})).state, 'starting');
+  const proc = godotProcess(ctx.copy.windows);
+  writeGodot([proc]); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [proc] }));
+  session.editor_tools = [];
+  fs.mkdirSync(path.join(session.worktree, 'ProjectSettings'));
+  fs.writeFileSync(path.join(session.worktree, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.0f1\n');
+  const exe = bridge.winEnv.toLinux('C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.0f1\\Editor\\Unity.exe');
+  fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, '');
+  const status = await bridge.editor(session, ctx, { status: true });
+  assert.equal(status.pid, 900); assert.equal(status.owned, true); assert.match(status.reason, /Godot/);
+  assert.equal((await bridge.editor(session, ctx, {})).reason, 'Godot is still open on this copy; close it first.');
+  assert.match((await bridge.editor(session, ctx, { close: true })).reason, /Quit requested/);
+  bridge.retireTimeoutMs = 0;
+  const kept = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.equal(kept.kept, true); assert.equal(kept.engine, 'godot'); assert.equal(fs.existsSync(ctx.copy.linux), true);
+  assert.equal(calls.filter(x => x === 'unityquit').length, 1);
+  writeGodot([]); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [] }));
+  const opened = await bridge.editor(session, ctx, {});
+  assert.equal(opened.state, 'starting'); assert.match(opened.reason, /Unity editor launched/);
+  assert.equal(bridge.apps.apps.find(a => a.running && a.kind === 'editor').engine, undefined);
+});
