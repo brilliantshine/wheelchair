@@ -39,6 +39,8 @@ async function report(hub, thread, session, reason, detail) {
     return session._stall;
   }
   session._stall = { id: randomUUID(), reason, detail, since: new Date(hub.now?.() ?? Date.now()).toISOString(), told_at: null, step: 0 };
+  const head = require('./delivery-checks.js').queueHeadKey(session.queue?.[0]);
+  if (head) session._stall.head = head;
   logStep(hub, thread, session, reason, 0, 'reported');
   if (session.role !== 'lead') {
     await tell(hub, thread, session);
@@ -69,6 +71,14 @@ function clear(thread, session, cause, hub = {}) {
   delete session._stall;
   logStep(hub, thread, session, stall.reason, stall.step, 'cleared', cause);
   return true;
+}
+
+// A message that left without being delivered clears only the stall it caused. One put in
+// front of the stuck message can leave while that message still waits.
+function headLeft(thread, session, entry, hub) {
+  const stuck = session._stall?.head;
+  if (stuck && stuck !== require('./delivery-checks.js').queueHeadKey(entry)) return false;
+  return clear(thread, session, 'queue', hub);
 }
 
 function inactive(observation, now, wait) {
@@ -282,4 +292,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, leadStall, stopStalled };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled };

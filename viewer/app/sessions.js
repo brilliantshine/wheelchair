@@ -2476,7 +2476,7 @@ async function filterDeliveryHead(hub, thread, target, midTurn = false) {
     if (!obsoleteGroup && !invalidConsultation && !staleFollow && !staleRefusal && !staleEmptyTurn && !deferredUnreservedFollowUpdate) break;
     if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
-    quiet.clear(thread, target, 'queue', hub);
+    quiet.headLeft(thread, target, head, hub);
   }
   if (dropped) await hub.save(thread);
 }
@@ -2929,7 +2929,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       const result = await require('./consultation.js').submit(hub, thread, target, next, payload);
       if (result === null) {
         target.queue.shift(); thread.queues[target.name] = target.queue;
-        quiet.clear(thread, target, 'queue', hub);
+        quiet.headLeft(thread, target, next, hub);
         await hub.save(thread);
         return deliver(hub, thread, target, { midTurn });
       }
@@ -3325,7 +3325,7 @@ async function takeBack(hub, thread, { id, at, ack }) {
       }
     }
     const [removed] = lead.queue.splice(index, 1);
-    if (index === 0) quiet.clear(thread, lead, 'queue', hub);
+    if (index === 0 || lead._stall?.head) quiet.headLeft(thread, lead, removed, hub);
     thread.queues ||= {};
     thread.queues[lead.name] = lead.queue;
     thread.taken_back = [...(thread.taken_back || []), { id: removed.id || null, at: removed.at, taken_back_at: new Date().toISOString() }].slice(-50);

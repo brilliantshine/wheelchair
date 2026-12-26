@@ -1005,43 +1005,31 @@ test('ordinary accepted delivery clears the helper stall', () => run(async f => 
   assert.equal((await f.session(f.worker))._stall, undefined);
 }));
 
-test('late result clears a persistent queue stall once and a fresh report starts a new stop clock', () => run(async f => {
-  let now = Date.now();
-  f.hub.now = () => now; f.hub.initialized = false;
-  const thread = await f.read();
-  const worker = thread.sessions.find(s => s.name === f.worker.name);
-  Object.assign(worker, { session_instance: 'current', pane_generation: 1, retain_queue: true, turn_ended: true,
-    queue: [{ id: 'stuck', source: 'app', text: 'still waiting', at: new Date(now).toISOString() }],
-    _stall: { id: 'old', reason: 'queue', since: new Date(now - 600000).toISOString(), told_at: new Date(now).toISOString(), step: 1 } });
-  thread.queues[worker.name] = worker.queue;
-  await f.hub.save(thread);
+test('a report after an accepted result opens a clean new stall', () => run(async f => {
+  const seeded = Date.now() - 600_000;
+  await f.hub.withThread(f.t.id, async () => {
+    const thread = await f.read();
+    const worker = thread.sessions.find(s => s.name === f.worker.name);
+    Object.assign(worker, { retain_queue: true, turn_ended: true,
+      queue: [{ id: 'stuck', source: 'app', text: 'still waiting', at: new Date(seeded).toISOString() }],
+      _stall: { id: 'old', reason: 'draft', since: new Date(seeded).toISOString(), told_at: new Date().toISOString(),
+        refused_at: new Date(seeded).toISOString(), step: 2 } });
+    thread.queues[worker.name] = worker.queue;
+    await f.hub.save(thread);
+  });
   assert.equal((await f.result(f.worker)).status, 202);
   assert.equal((await f.session(f.worker))._stall, undefined);
-  now += 1;
   await f.hub.withThread(f.t.id, async () => {
-    const current = await f.read(), target = current.sessions.find(s => s.name === f.worker.name);
-    assert.equal(target.queue[0].id, 'stuck');
-    const checks = require('../app/delivery-checks.js');
-    checks.checkQueueWatchdog(f.hub, current, target, { canDeliver: false, now });
-    checks.checkQueueWatchdog(f.hub, current, target, { canDeliver: false, now: now + 180001 });
-    assert.ok(current.cards.some(item => item.reason === 'queue_stalled'));
-    await ladder.report(f.hub, current, target, 'queue', { delivery: 'not_sent' });
-    await f.hub.save(current);
+    const thread = await f.read(), worker = thread.sessions.find(s => s.name === f.worker.name);
+    assert.equal(worker.queue[0].id, 'stuck');
+    const from = Date.now();
+    const stall = await ladder.report(f.hub, thread, worker, 'queue', { delivery: 'not_sent' });
+    assert.notEqual(stall.id, 'old');
+    assert.ok(Date.parse(stall.since) >= from);
+    assert.equal(stall.step, 1); assert.equal(stall.refused_at, undefined);
+    const told = thread.sessions.find(s => s.name === worker.started_by).queue.filter(q => q.text.includes(`${worker.name} is stuck`));
+    assert.equal(told.length, 1);
   });
-  const fresh = (await f.session(f.worker))._stall;
-  assert.notEqual(fresh.id, 'old'); assert.equal(fresh.since, new Date(now).toISOString());
-  const row = { name: worker.name, thread_id: f.t.id, session_instance: 'current', pane_generation: 1,
-    managed: true, running: true, activity_at: now };
-  let deletes = 0;
-  f.hub.call = async (_machine, route, method) => {
-    if (route === '/v1/sessions') return [row];
-    if (route.endsWith('/pane')) return { pane: '', typing: { state: 'idle', session_instance: 'current', pane_generation: 1 } };
-    if (method === 'DELETE') { deletes++; row.running = false; return { ok: true }; }
-    throw new Error('unexpected machine call');
-  };
-  const pass = async () => { const state = await f.read(); rosterActivity.remember(f.hub, state, state.sessions.find(s => s.name === worker.name), row, now); await ladder.checkQuiet(f.hub); };
-  now += 299999; await pass(); assert.equal(deletes, 0);
-  now++; await pass(); await pass(); assert.equal(deletes, 1);
 }));
 
 

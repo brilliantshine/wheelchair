@@ -480,17 +480,20 @@ test('idle backstop preserves queue and draft clocks through the stop deadline, 
   f.hub.now = () => now; f.hub.initialized = false;
   const activity = require('../app/native-activity.js');
   const quiet = require('../app/quiet.js');
+  const call = f.hub.call;
   for (const reason of ['queue', 'draft', 'progress']) {
+    f.hub.call = call; // the next helper starts on the real fixture machine
     const worker = await f.start(sub, 'worker', 'idle-worker-' + reason);
     await f.change(thread => {
       const target = thread.sessions.find(s => s.name === worker.name);
       Object.assign(target, { live: true, status: 'ready', session_instance: 'instance', pane_generation: 1,
-        retain_queue: true, turn_ended: false, turn_started_at: new Date(now - 60_000).toISOString(),
+        turn_ended: false, turn_started_at: new Date(now - 60_000).toISOString(),
         _stall: { id: 'open', reason, since, told_at: since, step: 1 } });
       delete target.turn_end_reason; delete target.idle_ended_at;
     });
     await applyVerdict(f, worker, 'idle', { pane_generation: 1 });
     const current = await f.read(), target = current.sessions.find(s => s.name === worker.name);
+    assert.equal(target.turn_end_reason, 'idle', reason);
     if (reason === 'progress') { assert.equal(target._stall, undefined); continue; }
     assert.equal(target._stall.id, 'open'); assert.equal(target._stall.since, since);
     const row = { name: worker.name, thread_id: f.t.id, session_instance: 'instance', pane_generation: 1,

@@ -743,25 +743,30 @@ test('priority insertion keeps the stall and its original clock', async t => {
   assert.equal(saved.sessions[0]._stall.since, since);
 });
 
-test('send-now prioritization keeps a lead stall; taking back the head clears it', async t => {
+test('only the message that stalled clears a lead stall when it is taken back', async t => {
   const hub = new Hub({ stateDir: await makeTemp('queue-prioritize-') });
   await hub.init(); t.after(() => hub.close());
   const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
   const at = new Date().toISOString(), since = new Date(Date.now() - 600000).toISOString();
   const lead = { name: `wc-${thread.id}-lead`, role: 'lead', live: true, ready: true, status: 'ready', turn_ended: false,
     queue: [{ id: 'first', text: 'first', source: 'user', at: '2020-01-01T00:00:00.000Z' }, { id: 'second', text: 'second', source: 'user', at }],
-    _stall: { id: 'open', reason: 'queue', since, step: 1 } };
+  };
   thread.sessions = [lead]; thread.active_lead = lead.name; thread.queues = { [lead.name]: lead.queue };
+  await require('../app/quiet.js').report(hub, thread, lead, 'queue');
+  const { id } = lead._stall;
+  lead._stall.since = since;
   await hub.save(thread);
   hub.closed = true;
   await sessions.requestSendNow(hub, thread.id, at, { background: true });
   let saved = await hub.thread(thread.id);
   assert.equal(saved.sessions[0].queue[0].id, 'second');
-  assert.equal(saved.sessions[0]._stall.id, 'open'); assert.equal(saved.sessions[0]._stall.since, since);
+  assert.equal(saved.sessions[0]._stall.id, id); assert.equal(saved.sessions[0]._stall.since, since);
   await sessions.takeBack(hub, saved, { id: 'second' });
   saved = await hub.thread(thread.id);
-  assert.equal(saved.sessions[0]._stall, undefined);
   assert.equal(saved.sessions[0].queue[0].id, 'first');
+  assert.equal(saved.sessions[0]._stall?.id, id); assert.equal(saved.sessions[0]._stall.since, since);
+  await sessions.takeBack(hub, saved, { id: 'first' });
+  assert.equal((await hub.thread(thread.id)).sessions[0]._stall, undefined);
 });
 
 test('dropping an obsolete queue head clears its stall', async t => {
