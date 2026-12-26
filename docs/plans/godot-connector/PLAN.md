@@ -292,6 +292,8 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | An agent deliberately passes another copy's `session_id` | Needs a wrong choice, not a forgotten step; Unity has the same limit | planning |
 | A session already running with a hand-added Godot AI entry when wheelchair is updated stays unguarded, and its copy has no Godot marker, until its next launch | Rare path: needs a hand-added entry from before this feature and an update mid-session; the next launch fixes it | review-round-1 |
 | The guard does not notice closed input while a hung Godot AI server has left megabytes of requests unread | Rare path: needs a hung server and a huge unread backlog together; stopping the session also signals the guard, which is handled | lead-check |
+| Pressing Reload, or saving the tools page, during the second a Godot location save is running can leave the old location on screen until the next reload | Rare path: two actions inside about a second; the saved location itself is right | lead-check |
+| Two Godot entries added to one project share one location box | Rare path: needs a second Godot entry made by hand; the location is one per PC anyway | lead-check |
 
 ## Check Once Built
 
@@ -435,7 +437,7 @@ Filled by Stage 3. One row per worker brief.
 | T3 | Browse entry and uv preparation | `builtin-tools.js`, `uvx-prep.js`, prep getter and routes in `service.js`, their tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-2 | `builtin-tools`, `unity-prep`, `project-tools-service`, viewer `app-project-tools` | done |
 | T4 | tricky: Open, reuse, close, restart, merge and cleanup gates for Godot | `win.js`, `win-apps.js`, `gateEngines`, cleanup reasons in `service.js` and `archive-confirmed.js`, fake `powershell.exe`, `win*.test.js` lifecycle suites | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-12 | `win`, `win-apps`, `win-service`, `service-confirmed-archive` | in_progress |
 | T5 | Launch wiring: guard insertion, `editor_tools`, multi-repo, Codex start limit, agent instructions | `prepareLaunch` in `service.js`, `win-tool-wrap.js`, `folder-tools.js`, `tool-launch.js`, `win-prompt.js`, `connectors/`, their tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-11 | `win-launch`, `win-tool-wrap`, `folder-tools*`, `connectors-char`, `project-mcp-codex`, `win-tool-service` | in_progress |
-| T6 | Godot location route and its line on the card | location route in `service.js`, `viewer/app/routes.js`, `viewer/pages/project-tools.js`, `app-project-tools` tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-10 | viewer `app-project-tools` node and browser, `win-service` | in_progress |
+| T6 | Godot location route and its line on the card | location route in `service.js`, `viewer/app/routes.js`, `viewer/pages/project-tools.js`, `app-project-tools` tests | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-10 | viewer `app-project-tools` node and browser, `win-service` | done |
 | T7 | Handoff tests across the merged parts | `win-service.test.js`, `win-tool-service.test.js`, `service-confirmed-archive.test.js` (new cases) | Standard | — | the three suites | pending |
 | T8 | Live Windows check scenarios and the Godot fixture (C1, C2, C4, C5) | `machine/test/windows-live*`, `fixtures/godot-min/` | Standard (gpt-6.1-terra) | wc-330997182fc0-worker-13 | `windows-live-scenarios.test.js`; live run by the sub-lead | in_progress |
 | T9 | Guides, routers, API notes and role wording | files in the Spec's Documents list | Standard | — | `win-launch`, viewer `protocol-rules` | pending |
@@ -490,3 +492,7 @@ Windows Godot 4.8 stable (self-contained copy), Godot AI 4.6.3 through Windows `
 - 2026-12-25 — Choice: T1, `win-godot.js`: only programs whose version info says Godot count, so an exported game with "godot" in its name is no candidate; the file name is used only when version info has no version.
 - 2026-12-25 — Choice: T1, `win-godot.js`: a process Windows will not let us read stops the scan only if its name could be a Godot editor's.
 - 2026-12-25 — Choice: T1, `win-engines.js`: one table gives both engines the same functions; the gate list is Unity first, then Godot, and a missing argument throws.
+- 2026-12-25 — T6 accepted (band: scout). The sub-lead fixed one keyboard fault after the merge: focus left the box when a path was refused.
+- 2026-12-25 — Choice: T6, `project-tools.js`: only one location request runs at a time; the box, its text and its error survive page redraws, and Reload clears them.
+- 2026-12-25 — Choice: T6, `project-tools.js`: wording not in the Spec: "Could not check where Godot is on this PC." with **Try again**, "Could not update the Godot location.", and a **Cancel** button.
+- 2026-12-25 — Choice: T6, `service.js`: the location counts as supported only when the Windows bridge itself is usable, the same test `win editor` uses.
