@@ -102,7 +102,7 @@ function create(deps) {
     a.state = value.state;
     if (value.reason !== undefined) a.reason = value.reason;
     else delete a.reason;
-    if (value.action === 'paste' && a.payload.kind === 'automatic') chain.automatic_used = true;
+    if ((value.action === 'paste' || value.pasted === true) && a.payload.kind === 'automatic') chain.automatic_used = true;
     const isNotReady = value.state === 'blocked' && value.reason === 'not_ready';
     const isHeldTakeover = value.state === 'blocked' && value.reason === 'held_takeover';
     if (value.state === 'blocked' && ['paste_pending', 'paste_unconfirmed', 'not_ready',

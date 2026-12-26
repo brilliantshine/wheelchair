@@ -40,13 +40,13 @@ test('prior proof outranks a duplicate negative after an automatic retry and res
   const next = await f.api.bind(f.thread, f.target, 'pane2');
   assert.equal(next.payload.kind, 'automatic'); assert.equal(f.counts.busy, 1);
   await f.api.settle(f.thread, f.target, f.envelope('unstarted', next.payload.attempt_id));
-  assert.deepEqual(f.counts.alerts, ['unstarted']);
+  assert.deepEqual(f.counts.alerts, []);
   const negative = f.verdict('unstarted', next.payload.attempt_id, 'neg');
   negative.verdicts = [f.verdict('started', 'id-1', 'proof')];
   await f.api.settle(f.thread, f.target, negative, { event: true });
   await f.api.settle(f.thread, f.target, negative, { event: true });
   assert.equal(c.result, 'started'); assert.equal(f.counts.sent, 1); assert.equal(f.counts.begun, 1);
-  assert.equal(f.counts.resolved, 1); assert.equal(f.target.retain_queue, undefined);
+  assert.equal(f.target.retain_queue, undefined);
   assert.equal(c.ack_pending, true);
 });
 
@@ -54,38 +54,32 @@ test('dispatch failure requires a positive absent status and fresh admission, in
   const f = fixture(); const c = await f.reserve(); f.setReply(new Error('lost'));
   await f.api.replay(f.thread, f.target); await f.api.replay(f.thread, f.target);
   assert.equal(f.counts.calls.length, 1); assert.equal(c.lookup_failed_at, 0);
-  f.advance(60_000); await f.api.failure(f.thread, f.target); assert.deepEqual(f.counts.alerts, ['unavailable']);
+  f.advance(60_000); await f.api.failure(f.thread, f.target); assert.deepEqual(f.counts.alerts, [{ reason: 'queue', detail: { delivery: 'not_sent' } }]);
   f.setReply(f.envelope('absent')); await f.api.lookup(f.thread, f.target);
-  assert.equal(c.lookup_failed_at, undefined); await f.api.replay(f.thread, f.target);
+  assert.equal(c.lookup_failed_at, undefined);
   assert.equal(f.counts.calls.length, 2);
-  assert.equal(await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' }), true);
   await f.api.bind(f.thread, f.target, 'pane'); f.target.independent_hold = true;
   await f.api.replay(f.thread, f.target); assert.equal(f.counts.calls.length, 2);
   f.target.independent_hold = false; f.setReply(f.envelope('watching')); await f.api.replay(f.thread, f.target);
   assert.equal(f.counts.calls[2].body.attempt_id, 'id-1'); assert.equal(f.counts.sent, 1);
 });
 
-test('dismissal is bound once, wrong identities and malformed verdicts do not mutate state', async () => {
-  const f = fixture(); const c = await f.reserve();
+test('wrong identities and malformed verdicts do not mutate state; unavailable awaits status', async () => {
+  const f = fixture(); await f.reserve();
   assert.equal(await f.api.settle(f.thread, f.target, { ...f.envelope('started'), session_instance: 'other' }), false);
   assert.equal(await f.api.settle(f.thread, f.target, { ...f.envelope('watching'), verdicts: [{ state: 'started' }] }, { status: true }), false);
   await f.api.settle(f.thread, f.target, f.envelope('unavailable'));
-  const card = { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' };
-  assert.equal(await f.api.consumeDismissal(f.thread, f.target, card), true);
-  assert.equal(await f.api.consumeDismissal(f.thread, f.target, card), false);
   assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
   await f.api.settle(f.thread, f.target, f.envelope('unstarted'), { status: true });
   const a = await f.api.bind(f.thread, f.target, 'pane');
-  assert.equal(a.payload.kind, 'user'); assert.equal((await f.api.bind(f.thread, f.target, 'pane')).payload.attempt_id, a.payload.attempt_id);
-  assert.equal(c.authorization.card_id, 'card-1'); assert.equal(f.counts.sent, 1);
+  assert.equal(a.payload.kind, 'automatic'); assert.equal(f.counts.sent, 1);
 });
 
 test('stopped absent chains alert without dispatch and ACK work survives an empty queue', async () => {
   const f = fixture(); const c = await f.reserve(); f.target.live = false;
   f.setReply(f.envelope('absent')); await f.api.lookup(f.thread, f.target, { scan: true });
-  assert.deepEqual(f.counts.alerts, ['stopped']); assert.equal(f.counts.calls[0].body.scan, 1);
-  await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
-  assert.equal(c.authorization, null); await f.api.replay(f.thread, f.target); assert.equal(f.counts.calls.length, 1);
+  assert.deepEqual(f.counts.alerts, []); assert.equal(f.counts.calls[0].body.scan, 1);
+  await f.api.replay(f.thread, f.target); assert.equal(f.counts.calls.length, 1);
   await f.api.settle(f.thread, f.target, f.verdict('started', 'id-1', 'proof'), { event: true });
   assert.equal(f.target.queue.length, 0);
   f.setReply({ version: 1, session_instance: 'instance', chain_id: 'id-1', acknowledged: true });
@@ -97,7 +91,7 @@ test('only an explicit pre-key initial refusal releases the reservation', async 
   const f = fixture(); const c = await f.reserve();
   await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'paste_uncertain' });
   assert.equal(c.settled, false); assert.equal(f.target.retain_queue, true);
-  assert.deepEqual(f.counts.alerts, ['blocked']);
+  assert.deepEqual(f.counts.alerts, []);
   const g = fixture(); const d = await g.reserve();
   await g.api.settle(g.thread, g.target, { ...g.envelope('blocked'), no_keys: true });
   assert.equal(d.result, 'no-effect'); assert.equal(g.target.queue[0], g.entry);
@@ -107,25 +101,12 @@ test('only an explicit pre-key initial refusal releases the reservation', async 
 });
 
 
-test('a dismissal is spent by a terminal retry and another unsafe result reopens the alert', async () => {
-  const f = fixture(); const c = await f.reserve();
+test('an unavailable lookup waits for a positive absent result before replay', async () => {
+  const f = fixture(); await f.reserve();
   await f.api.settle(f.thread, f.target, f.envelope('unavailable'));
-  await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
-  await f.api.settle(f.thread, f.target, f.envelope('absent'), { status: true });
-  await f.api.bind(f.thread, f.target, 'pane');
-  assert.equal((await f.api.prepareSubmit(f.thread, f.target)).attempt_id, 'id-1');
-  await f.api.settle(f.thread, f.target, f.envelope('blocked'));
-  assert.equal(c.authorization, null);
-  assert.deepEqual(f.counts.alerts, ['unavailable', 'blocked']);
   assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
-  await f.api.consumeDismissal(f.thread, f.target, { id: 'card-2', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
-  const next = await f.api.bind(f.thread, f.target, 'pane');
-  assert.equal(next.payload.kind, 'user');
-  assert.notEqual(next.payload.attempt_id, 'id-1');
-  assert.equal((await f.api.prepareSubmit(f.thread, f.target)).attempt_id, next.payload.attempt_id);
-  await f.api.settle(f.thread, f.target, f.envelope('unstarted', next.payload.attempt_id));
-  assert.equal(c.authorization, null);
-  assert.deepEqual(f.counts.alerts, ['unavailable', 'blocked', 'unstarted']);
+  await f.api.settle(f.thread, f.target, f.envelope('absent'), { status: true });
+  assert.equal((await f.api.prepareSubmit(f.thread, f.target)).attempt_id, 'id-1');
 });
 
 test('malformed optional evidence is rejected before applying proof', async () => {
@@ -153,44 +134,33 @@ test('a lost settlement acknowledgement is retried without owning the ordinary q
 });
 
 
-test('unavailable recovery reopens once, preserves authorization and resolves on late proof', async () => {
+test('unavailable recovery keeps looking up and late proof settles once', async () => {
   const f = fixture(); const c = await f.reserve();
   await f.api.settle(f.thread, f.target, f.envelope('unavailable'));
-  const card = { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' };
-  await f.api.consumeDismissal(f.thread, f.target, card);
   f.setReply(f.envelope('unavailable'));
   await f.api.lookup(f.thread, f.target, { scan: true });
   await f.api.lookup(f.thread, f.target, { scan: true });
-  assert.deepEqual(f.counts.alerts, ['unavailable', 'unavailable']);
-  assert.equal(c.alert.card_id, 'card-2'); assert.equal(f.counts.notices, 1);
-  assert.deepEqual(c.authorization, { card_id: 'card-1', attempt_id: null });
-  assert.equal(await f.api.consumeDismissal(f.thread, f.target, card), false);
+  assert.deepEqual(f.counts.alerts, []);
   assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
   assert.deepEqual(f.counts.calls.map(call => call.action), ['status', 'status']);
   await f.api.settle(f.thread, f.target, f.verdict('started', 'id-1', 'late'), { event: true });
-  assert.equal(c.result, 'started'); assert.equal(c.authorization, null);
-  assert.equal(f.counts.resolved, 1); assert.deepEqual(f.counts.resolvedCards, ['card-2']); assert.equal(f.target.retain_queue, undefined);
+  assert.equal(c.result, 'started'); assert.equal(f.counts.sent, 1); assert.equal(f.target.retain_queue, undefined);
 });
 
-test('lookup deadline reopens once and a valid retry resolves the replacement', async () => {
-  const f = fixture(); const c = await f.reserve();
+test('lookup deadline reports and a positive absent result permits admission', async () => {
+  const f = fixture(); await f.reserve();
   await f.api.settle(f.thread, f.target, f.envelope('unavailable'));
-  await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
   f.setReply(new Error('offline'));
   await f.api.lookup(f.thread, f.target); f.advance(59_999); await f.api.lookup(f.thread, f.target);
-  assert.deepEqual(f.counts.alerts, ['unavailable']);
-  f.advance(1); await f.api.lookup(f.thread, f.target); await f.api.lookup(f.thread, f.target);
-  assert.deepEqual(f.counts.alerts, ['unavailable', 'unavailable']);
-  assert.deepEqual(c.authorization, { card_id: 'card-1', attempt_id: null });
+  assert.deepEqual(f.counts.alerts, []);
+  f.advance(1); await f.api.lookup(f.thread, f.target);
+  assert.deepEqual(f.counts.alerts, [{ reason: 'queue', detail: { delivery: 'not_sent' } }]);
   assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
   f.setReply(f.envelope('absent')); await f.api.lookup(f.thread, f.target);
-  assert.equal((await f.api.bind(f.thread, f.target, 'pane')).payload.attempt_id, 'id-1');
   f.target.independent_hold = true;
   assert.equal(await f.api.prepareSubmit(f.thread, f.target), null);
-  assert.equal(c.alert.card_id, 'card-2');
   f.target.independent_hold = false;
   assert.equal((await f.api.prepareSubmit(f.thread, f.target)).attempt_id, 'id-1');
-  assert.equal(f.counts.resolved, 1); assert.deepEqual(f.counts.resolvedCards, ['card-2']); assert.equal(f.counts.notices, 1); assert.equal(c.alert, null);
 });
 
 test('chain remembers a paste when a later attempt says it pasted nothing', async () => {
@@ -232,4 +202,54 @@ test('legacy alert and exhausted counters cannot block an automatic retry', asyn
   const next = await f.api.bind(f.thread, f.target, 'pane');
   assert.equal(next.payload.kind, 'automatic');
   assert.deepEqual(next.payload.allow, { enter_only: true, paste: false });
+});
+
+test('machine and hub send an owned draft once despite unreadable evidence or a missing boundary', async () => {
+  const { createMessageStart } = require('../../machine/lib/message-start');
+  for (const missingBoundary of [false, true]) {
+    const f = fixture();
+    const chain = await f.api.reserve(f.thread, f.target, f.entry, { sessionInstance: 'instance', paneGeneration: 1 });
+    let data, machineClock = 0, pastes = 0, enters = 0, boundaries = 0;
+    const screen = { text: '', focused: true, readable: true, overlay: false, working: false };
+    const machine = createMessageStart({
+      now: () => machineClock, pollNow: () => machineClock, sleep: async ms => { machineClock += ms; },
+      settleMs: 0, pasteLandStableMs: 0, cadenceMs: 10000, boundaryTimeoutMs: 0,
+      load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+      boundary: async () => missingBoundary && ++boundaries === 1 ? null : { offset: 1 },
+      evidence: async (_, attempt) => attempt.id === chain.chain_id
+        ? { disposition: 'unavailable' } : { disposition: 'started', turn_id: 'one-turn' },
+      observe: async () => ({ ...screen, session_instance: 'instance', pane_generation: 1, eligible: true, empty: !screen.text }),
+      paste: async (_, __, text) => { pastes++; screen.text = text; screen.working = true; },
+      enter: async () => { enters++; screen.text = ''; },
+      canRecoverDraft: () => true,
+    });
+    const first = await f.api.prepareSubmit(f.thread, f.target);
+    const blocked = await machine.submit(first);
+    assert.equal(blocked.reason, 'paste_pending'); assert.equal(blocked.pasted, true);
+    await f.api.settle(f.thread, f.target, blocked);
+    screen.working = false;
+    const retry = await f.api.bind(f.thread, f.target, 1);
+    assert.deepEqual(retry.payload.allow, { enter_only: true, paste: false });
+    const sent = await machine.submit(await f.api.prepareSubmit(f.thread, f.target));
+    await f.api.settle(f.thread, f.target, sent);
+    assert.equal(sent.state, 'started'); assert.equal(chain.result, 'started');
+    assert.equal(pastes, 1); assert.equal(enters, 1); assert.equal(f.counts.sent, 1);
+    assert.deepEqual(f.counts.alerts, []);
+  }
+});
+
+test('retained draft attempts follow all three retry intervals with an injected clock', async () => {
+  const f = fixture(); await f.reserve();
+  await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'paste_pending', pasted: true });
+  const counts = [0, 0, 0];
+  for (let time = 0; time <= 7_860_000; time += 5000) {
+    const attempt = await f.api.bind(f.thread, f.target, 1);
+    if (attempt) {
+      counts[time < 60_000 ? 0 : time < 660_000 ? 1 : 2]++;
+      await f.api.prepareSubmit(f.thread, f.target);
+      await f.api.settle(f.thread, f.target, { ...f.envelope('blocked', attempt.payload.attempt_id), reason: 'paste_pending', pasted: false });
+    }
+    f.advance(5000);
+  }
+  assert.deepEqual(counts, [12, 20, 4]);
 });

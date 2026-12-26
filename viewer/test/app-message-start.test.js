@@ -137,7 +137,7 @@ test('a completed start after a draft mismatch closes the warning and advances t
   const [initial] = watchedSubmits(f);
   const held = await f.read();
   assert.deepEqual(held.sessions[0].queue.map(entry => entry.text), ['held request', 'next request']);
-  assert.equal(failedCards(held)[0].answered, false);
+  assert.equal(failedCards(held).length, 0);
 
   f.submit = body => f.result(body, 'watching');
   f.status = identity => f.result(identity, 'watching');
@@ -147,7 +147,7 @@ test('a completed start after a draft mismatch closes the warning and advances t
   await f.tick();
 
   const settled = await f.read();
-  assert.equal(failedCards(settled)[0].resolved_note, 'Start confirmed');
+  assert.equal(failedCards(settled).length, 0);
   assert.equal(settled.sent.filter(entry => entry.text === 'held request').length, 1);
   assert.deepEqual(watchedSubmits(f).map(body => body.text), ['held request', 'next request']);
 });
@@ -199,18 +199,18 @@ test('automatic retry respects independent holds and exact exit moves the failed
   assert.notEqual(retry.attempt_id, initial.attempt_id);
   f.status = identity => f.result(identity, 'blocked', { no_keys: true });
   await f.hub.event(f.proof(retry, 'blocked', 'negative-2', { no_keys: true }), 'hub');
+  f.advance(60_000);
   await f.tick();
   let saved = await f.read();
-  assert.equal(failedCards(saved).length, 1);
+  assert.equal(failedCards(saved).length, 0);
+  assert.equal(saved.sessions[0]._stall.reason, 'queue');
   assert.equal(saved.sessions[1].queue.length, 1);
   assert.equal(saved.sessions[1].queue[0].source, 'app');
-  const [warning] = failedCards(saved);
   const chain = saved.sessions[0]._message_start;
   assert.equal(chain.chain_id, initial.chain_id);
   assert.equal(chain.current, retry.attempt_id);
   assert.equal(chain.settled, false);
   assert.ok(chain.attempts[retry.attempt_id].dispatched_at);
-  assert.equal(warning.answered || false, false);
 
   const exit = { name: f.target.name, thread_id: f.thread.id, managed: true, running: false,
     session_instance: initial.session_instance, pane_generation: f.target.pane_generation };
@@ -219,7 +219,7 @@ test('automatic retry respects independent holds and exact exit moves the failed
   saved = await f.read();
   assert.equal(saved.sessions[0].live, true);
   assert.equal(saved.sessions[0]._helper_recovery, undefined);
-  assert.equal(failedCards(saved)[0].answered || false, false);
+  assert.equal(failedCards(saved).length, 0);
 
   f.roster[0] = exit;
   await f.hub.pollDead();
@@ -234,9 +234,7 @@ test('automatic retry respects independent holds and exact exit moves the failed
     instance: exit.session_instance, attempt: null, pane_generation: exit.pane_generation });
   assert.deepEqual(retired._helper_recovery.items.map(({ id, text, delivery }) => ({ id, text, delivery })),
     [{ id: chain.entry.id, text: 'original payload', delivery: 'uncertain' }]);
-  assert.equal(failedCards(saved).length, 1);
-  assert.equal(failedCards(saved)[0].id, warning.id);
-  assert.equal(failedCards(saved)[0].answered, true);
+  assert.equal(failedCards(saved).length, 0);
   assert.equal(saved.sessions[1].queue.length, 2);
   assert.equal(saved.sessions[1].queue.filter(entry => entry.source === 'helper_recovery_notice'
     && entry.about === f.target.name).length, 1);
@@ -253,17 +251,14 @@ test('lost reply and machine rollback keep the saved ID until a user-dismissed r
   f.advance(60001);
   await f.tick();
   const held = await f.read();
-  assert.equal(failedCards(held).length, 1);
+  assert.equal(failedCards(held).length, 0);
+  assert.equal(held.sessions[0]._stall.reason, 'queue');
   assert.equal(held.sessions[0].queue[0].submit_id, initial.attempt_id);
   assert.ok(held.sessions[0].retain_queue);
   assert.equal(f.calls.filter(item => item.route.endsWith('/submit') && !item.route.endsWith('/v1/submit')).length, 0);
-  await f.edit((thread, target) => {
-    const [card] = failedCards(thread);
-    require('../app/cards').resolveCard(card, 'user', 'Dismissed');
-    target.permission_open = true;
-  });
+  await f.edit((_thread, target) => { target.permission_open = true; });
   await f.tick();
-  assert.equal((await f.read()).sessions[0]._message_start.authorization.attempt_id, null);
+  assert.equal((await f.read()).sessions[0]._message_start.chain_id, initial.chain_id);
   f.status = identity => f.result(identity, 'absent');
   await f.tick();
   assert.equal(watchedSubmits(f).length, 1);
