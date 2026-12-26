@@ -1573,3 +1573,83 @@ test('Restart lead card closes if its stall is gone or a replacement becomes lea
     assert.equal((await f.read()).sessions[0]._stall, undefined);
   });
 });
+
+test('Restart lead 13: the project follow journal can report the card', async () => {
+  const f = await leadStallFixture({ reason: 'limit' });
+  const card = await f.tick(0);
+  assert.ok(card);
+  const source = await f.read();
+  const journal = source._project_follow_journal;
+  const fact = journal.facts.find(item => item.card_id === card.id);
+  assert.equal(fact?.label, 'Restart lead');
+  assert.equal(require('../app/project-follow.js').mayReportFact(fact, source), true);
+});
+
+test('Restart lead C5: Pi ignores Enter and its real failed submit leaves the message queued for the card', async () => {
+  const f = await leadStallFixture();
+  const { MachineService } = require('../../machine/service.js');
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const stateDir = await makeTemp('pi-ignored-enter-');
+  const machine = new MachineService({
+    stateDir, pasteSettleMs: 0, submitVerifyTimeoutMs: 0, submitMaxRetries: 0,
+    win: { procRoot: stateDir, etcRoot: stateDir, runRoot: stateDir },
+  });
+  let draft = '', buffer = '', enters = 0;
+  machine.tmux = (args, options) => {
+    if (args[0] === 'load-buffer') buffer = options.input;
+    if (args[0] === 'paste-buffer') draft = buffer;
+    if (args[0] === 'send-keys' && args.at(-1) === 'Enter') enters++;
+    const stdout = args[0] === 'display-message' ? `${f.lead.name}\t123\t@1\t%1\t0\n`
+      : args[0] === 'capture-pane' ? `────────────\n${draft}\n────────────\n` : '';
+    return { ok: true, stdout };
+  };
+  machine.persistSessions = async () => {};
+  await f.edit(thread => {
+    const lead = thread.sessions[0];
+    Object.assign(lead, { cli: 'pi', provider: 'openrouter', account: 'openrouter-fixture', transport: 'tmux' });
+    Object.assign(thread, { cli: 'pi', provider: 'openrouter' });
+    thread.sessions = [lead];
+    thread.queues = { [lead.name]: lead.queue };
+    machine.sessions[lead.name] = { ...lead, thread_id: thread.id };
+  });
+  const hub = f.hub();
+  hub.call = async (_host, route, method, body) => {
+    if (method === 'POST' && route === `/v1/sessions/${f.lead.name}/submit`) {
+      return machine.submit(f.lead.name, body.text, { submitId: body.submit_id });
+    }
+    if (method === 'GET' && route === '/v1/status') return {};
+    throw new Error(`Unexpected call ${method} ${route}`);
+  };
+  const tick = async elapsed => {
+    f.setTime(elapsed);
+    await managed.retryQueues(hub);
+    await ladder.checkQuiet(hub);
+  };
+  await tick(0);
+  const original = (await f.read()).sessions[0];
+  assert.equal(original.delivery_error?.text, 'session did not accept submitted message');
+  assert.equal(enters, 1);
+  assert.equal(original.queue[0].id, 'lead-message');
+  assert.equal(await f.card(), undefined);
+
+  await tick(3 * minute);
+  assert.equal((await f.read()).sessions[0]._stall?.detail.case, 'idle');
+  await tick(8 * minute - 1000);
+  assert.equal(await f.card(), undefined);
+  await tick(8 * minute);
+  assert.ok(await f.card());
+  assert.deepEqual((await f.read()).sessions[0].queue.map(entry => entry.id), ['lead-message']);
+});
+
+test('Restart lead can only be dismissed when the lead ended', async () => {
+  const ended = await leadStallFixture({ reason: 'ended', live: false });
+  const card = await ended.tick(0);
+  assert.deepEqual(await ended.hub().dismiss('stall', card.id), { ok: true });
+  assert.equal((await ended.read()).sessions[0]._stall, undefined);
+  assert.equal(await ended.tick(minute), undefined);
+
+  const failed = await leadStallFixture({ reason: 'turn_failed' });
+  const open = await failed.tick(0);
+  await assert.rejects(failed.hub().dismiss('stall', open.id), { status: 422, message: 'This closes itself when the lead moves again' });
+  assert.equal((await failed.card()).id, open.id);
+});
