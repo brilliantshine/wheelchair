@@ -136,6 +136,7 @@ async function run() {
     env,
     child,
     session,
+    serviceErrors = "",
     archived = false,
     interrupted = false;
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -316,7 +317,7 @@ async function run() {
     if (winDirWindows) {
       try {
         const remaining = ownProcesses();
-        safe = remaining.length === 0;
+        safe = remaining.length === 0 && !guardStarted;
         console.log(
           `remaining Godot processes for this run: ${remaining.length ? JSON.stringify(remaining) : "none"}`,
         );
@@ -505,7 +506,10 @@ async function run() {
       { stdio: ["ignore", "pipe", "pipe"] },
     );
     child.stdout.on("data", (b) => process.stdout.write(b));
-    child.stderr.on("data", (b) => process.stderr.write(b));
+    child.stderr.on("data", (b) => {
+      serviceErrors += b.toString();
+      process.stderr.write(b);
+    });
     await poll(
       async () => {
         try {
@@ -1284,43 +1288,45 @@ async function run() {
       await mcpClient.init();
       await listed(mcpClient);
       step("both sessions remain for second mcpClient");
-    await workerWin("editor", "--close");
-    await poll(
-      async () => (await workerWin("editor", "--status")).state === "absent",
-      60000,
-      "worker close",
-    );
-    step(`ports after worker closes: ${JSON.stringify(ports())}`);
-    await win("editor", "--close");
-    await poll(
-      async () => (await win("editor", "--status")).state === "absent",
-      60000,
-      "lead close",
-    );
-    const listening = ports();
-    step(`ports before archive: ${JSON.stringify(listening)}`);
-    const owner = listening.find((p) => p.LocalPort === 8642)?.OwningProcess;
-    check(owner, "port 8642 listening before copy removal", listening);
-    const result = await archive();
-    const afterArchive = ports();
-    step(`ports after archive: ${JSON.stringify(afterArchive)}`);
-    for (const [label, folder] of [
-      ["lead", leadCopy],
-      ["worker", workerCopy],
-    ]) {
-      step(
-        `${label} copy after archive: ${fs.existsSync(folder) ? "retained" : "removed"} (${folder})`,
+      await workerWin("editor", "--close");
+      await poll(
+        async () => (await workerWin("editor", "--status")).state === "absent",
+        60000,
+        "worker close",
       );
-      if (fs.existsSync(folder)) {
-        check(JSON.stringify(result.kept || []).includes(folder),
-          `${label} held copy is logged and left behind`, result);
+      step(`ports after worker closes: ${JSON.stringify(ports())}`);
+      await win("editor", "--close");
+      await poll(
+        async () => (await win("editor", "--status")).state === "absent",
+        60000,
+        "lead close",
+      );
+      const listening = ports();
+      step(`ports before archive: ${JSON.stringify(listening)}`);
+      const owner = listening.find((p) => p.LocalPort === 8642)?.OwningProcess;
+      check(owner, "port 8642 listening before copy removal", listening);
+      const result = await archive();
+      const afterArchive = ports();
+      step(`ports after archive: ${JSON.stringify(afterArchive)}`);
+      for (const [label, folder] of [
+        ["lead", leadCopy],
+        ["worker", workerCopy],
+      ]) {
+        step(
+          `${label} copy after archive: ${fs.existsSync(folder) ? "retained" : "removed"} (${folder})`,
+        );
       }
-    }
-    step(`archive result: ${JSON.stringify(result)}`);
-    check(afterArchive.some((p) => p.LocalPort === 8642 && p.OwningProcess === owner),
-      "same port 8642 owner listening through copy removal", { listening, afterArchive });
-    await mcpClient.close();
-    mcpClient = null;
+      step(`archive result: ${JSON.stringify(result)}`);
+      for (const [label, folder] of [["lead", leadCopy], ["worker", workerCopy]]) {
+        if (fs.existsSync(folder)) {
+          check(serviceErrors.split("\n").some((line) => line.includes(folder)),
+            `${label} held copy is logged and left behind`, serviceErrors);
+        }
+      }
+      check(afterArchive.some((p) => p.LocalPort === 8642 && p.OwningProcess === owner),
+        "same port 8642 owner listening through copy removal", { listening, afterArchive });
+      await mcpClient.close();
+      mcpClient = null;
     } finally {
       if (mcpClient) await mcpClient.close();
     }
