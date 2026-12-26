@@ -56,7 +56,6 @@ class ActivityTracker {
     evidence.screenVersion++;
   }
   wrote(session, { person, readPane, isCurrent }, now = Date.now()) {
-    this.input(session.name, now);
     const evidence = this.current(session)?.evidence;
     if (!evidence) return;
     if (person && evidence.activityAt !== null) evidence.activityAt = now;
@@ -109,9 +108,11 @@ class ActivityTracker {
     let file = session.source_transcript || s.path;
     if (!session.source_transcript && now - s.lookupAt >= 60000) {
       s.lookupAt = now;
-      try { file = await adapter?.findTranscript?.(session, session.account_dir) || null; } catch { file = null; }
+      // Transcript discovery can bind connector state. Sample on a copy so
+      // its caller can observe evidence without writing the session record.
+      try { file = await adapter?.findTranscript?.({ ...session }, session.account_dir) || null; } catch { file = null; }
       if (!valid()) return null;
-      s.path = file;
+      file = s.path = session.source_transcript || file;
     }
     let log = null;
     if (file) { try { const stat = await fs.stat(file); if (stat.isFile()) log = { file, dev: stat.dev, ino: stat.ino, size: stat.size, mtime: Math.floor(stat.mtimeMs) }; } catch {} }

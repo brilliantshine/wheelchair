@@ -1639,11 +1639,12 @@ class MachineService {
     const readPane = () => {
       try { return this.pane(name, false, 0, args[target + 1]); } catch { return null; }
     };
-    if (current && isCurrent() && !person) this.activity?.beforeWrite(current, readPane);
+    if (current && isCurrent() && !person) this.activity?.beforeWrite?.(current, readPane);
     const result = command('tmux', args, options);
     if (current && result.ok) {
-      if (isCurrent()) this.activity?.wrote(current, { person, readPane, isCurrent });
-      else this.activity?.input(name);
+      const now = Date.now();
+      this.activity?.input(name, now);
+      if (isCurrent()) this.activity?.wrote?.(current, { person, readPane, isCurrent }, now);
       if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && current.idle_backstop) current.idle_backstop.submitted_since = true;
     }
     return result;

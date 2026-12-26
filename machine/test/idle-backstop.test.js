@@ -780,3 +780,25 @@ test('monitor keeps terminal evidence fresh during a locked submission and compa
     assert.deepEqual(await spooled(e.root), []);
   });
 });
+
+test('terminal activity reads the Kimi transcript without binding the live session', async () => {
+  await withClock(async setClock => {
+    const e = await makeService();
+    const s = e.add({ cli: 'kimi', account_dir: e.root, created_at: new Date(0).toISOString() }, '│ >\ncontext: 0%');
+    const file = path.join(e.root, 'sessions', 'workspace', 'conversation', 'agents', 'main', 'wire.jsonl');
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const rows = [
+      { type: 'metadata', protocol_version: '1.5' },
+      { type: 'turn.prompt', origin: { kind: 'user' }, input: `[wc:role] Role: worker\nSession: ${s.name}` },
+    ];
+    await fs.writeFile(file, rows.map(row => JSON.stringify(row) + '\n').join(''));
+    setClock(1000);
+    await e.service.sampleActivity(s);
+    assert.equal(e.service.sessionList()[0].progress_at, 1000);
+    assert.equal(s.source_transcript, undefined);
+    assert.equal(s.kimi_session_id, undefined);
+    assert.equal(s.kimi_log_id, undefined);
+    assert.equal(await e.service.bindTranscript(s), file);
+    assert.equal(s.source_transcript, file);
+  });
+});
