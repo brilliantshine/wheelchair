@@ -64,6 +64,12 @@ module.exports = function native(config) {
       if (op === 'interrupt') return rpc('turn/interrupt', { threadId: thread, turnId: turn }, task);
       throw Error('unsupported command');
     },
+    isProviderEvent({ id, method, params }) {
+      // Methodless RPC replies acknowledge our requests. App Server also
+      // publishes our input as userMessage item/started and item/completed.
+      if (id != null && !method) return false;
+      return !(['item/started', 'item/completed'].includes(method) && params?.item?.type === 'userMessage');
+    },
     receive({ id, method, params, result, error }, send, emit, agentTool) {
       if (method) {
         if (id != null) {

@@ -606,6 +606,7 @@ test('Codex model picker: every selected row and the wrapped forms are a recogni
     assert.equal(obs.overlay, 'model_picker', file);
     assert.deepEqual(obs.composer, BLOCKED_COMPOSER, file);
     assert.equal(obs.prompt.recognized, true, file);
+    assert.deepEqual(codex.dismissOverlayKeys({}, pane), ['Escape'], file);
     assert.equal(obs.prompt.scope, 'model_picker', file);
     assert.equal(obs.prompt.action, 'cancel', file);
     assert.equal(obs.prompt.action_visible, true, file);
@@ -638,6 +639,7 @@ test('Codex model picker: partial pictures block input but never offer a key', (
     assert.equal(obs.focus, 'modal', pane);
     assert.equal(obs.overlay, 'model_picker', pane);
     assert.equal(obs.prompt.recognized, false, pane);
+    assert.equal(codex.dismissOverlayKeys({}, pane), null, pane);
     assert.equal(obs.prompt.action, null, pane);
     assert.equal(obs.prompt.action_visible, false, pane);
     assert.deepEqual(obs.prompt.action_keys, {}, pane);

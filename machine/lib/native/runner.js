@@ -64,7 +64,7 @@ function call(handle, command, timeout = 5000) {
 
 // No argv or environment copy of the runner key. The private descriptor lets a
 // replacement machine service reconnect without inheriting the original pipes.
-function launch(root, config) {
+function launch(root, config, forkRunner = fork) {
   const launch = identity(config);
   if (config.version !== version) throw Error('unsupported runner protocol');
   const factory = connectors.machine(config.cli).native;
@@ -99,7 +99,7 @@ function launch(root, config) {
     fs.rmdirSync(socketDir);
     throw error;
   }
-  const runner = fork(__filename, [], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], execArgv: [], env: {} });
+  const runner = forkRunner(__filename, [], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], execArgv: [], env: {} });
   runner.on('error', () => { /* no ownership proof: inspect reports unknown */ });
   runner.send({ handle, config }, () => { if (runner.connected) runner.disconnect(); });
   runner.unref();
@@ -126,6 +126,7 @@ async function groupGone(pid, wait, probe = process.kill) {
 }
 
 function serve({ handle, config }) {
+  let providerAt = Date.now();
   const journal = new Journal(handle.directory, handle.launch);
   // Race retirement in the process that actually starts the CLI. A machine
   // restart before this point must not allow a retired verifier to run.
@@ -290,8 +291,9 @@ function serve({ handle, config }) {
           if (input && fences.size) throw Error('succession fence');
           if (input && awaitingRole && (cmd.op !== 'submit' || !cmd.initialize)) throw Error('initialization required');
           value = runtime.command(cmd);
-          if (cmd.op === 'replay') {
+          if (cmd.op === 'replay' || cmd.op === 'inspect') {
             value.job = agentTool?.activity?.(runtime.turn) || null;
+            value.providerAt = providerAt;
           }
           if (cmd.op === 'inspect' && cmd.detail === true) {
             const waits = [];
@@ -417,6 +419,7 @@ function serve({ handle, config }) {
     child.on('error', fail);
     child.once('close', closed);
     resumeOutput = lines(child.stdout, frame => {
+      if (adapter.isProviderEvent(frame)) providerAt = Date.now();
       const result = adapter.receive(frame, send, observe, agentTool);
       if (result?.then) result.catch(fail);
     }, fail, () => journal.pending.length >= 3072, permitted.has('wheelchair_read_attachment') ? MAX_MEDIA : MAX);
