@@ -425,6 +425,22 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 **Outcome:** unclean
 
+### Round 2 — 2026-12-25
+
+**Input:** `ffb88aaa137256d4e35ac164ff19d91ee1e6e80a`. **State:** reserved.
+
+**Changed since Round 1** (`git diff 5b9c7717d5e3a2a335e12f10fb5b1b8dce4cbed6 ffb88aaa137256d4e35ac164ff19d91ee1e6e80a -- docs/plans/native-by-default/PLAN.md`):
+
+- Section 1: a row for agents hung mid-turn; terminal leads get the Enter rule.
+- Section 2: one `client_keys` rule, the `pasted` field, attempt reuse, terminal leads' buffered path, `releaseBusy`.
+- 3.1: wider `needsCheck` index, `recoverLead` outside the thread lock.
+- 3.2: `activity_at` for both kinds of agent; hung mid-turn rule (30 minutes; 2 hours for a lead).
+- 3.3: what the lead is told when a sub-lead ignores recovery notices.
+- 3.4, 3.5: when the restart count resets; no message stays on an ended lead.
+- 3.7: limits per quota pool, eligible accounts only, two more notices removed. 3.9: recovery count stays.
+- 3.11: how the idle-lead check is armed.
+- Sections 4, 5, 8, 9, 10: matching owners, fields, docs, test cases and task ownership. Check Once Built C1 and C2. Decisions D22 to D24.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
