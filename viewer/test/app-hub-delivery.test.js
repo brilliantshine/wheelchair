@@ -1637,7 +1637,7 @@ test('take-back HTTP refuses frozen, archived, ineligible and uncertain entries'
 });
 
 
-test('replayed machine needs retain one annotated card and quiet escalation is annotated', async () => {
+test('replayed machine needs keep one card and one notice, and stuck agents give none', async () => {
   await withContext(async context => {
     const made = await thread(context);
     const lead = made.sessions[0];
@@ -1648,7 +1648,7 @@ test('replayed machine needs retain one annotated card and quiet escalation is a
     await event(context, made.id, lead.name, 'prompt', payload);
     await event(context, made.id, lead.name, 'stuck', { note: 'startup' });
     const history = (await hub.thread(made.id))._assistant_notices;
-    assert.deepEqual(history.map(n => n.text), ['Ordinary need', 'Permission needed', 'Session stuck at startup']);
+    assert.deepEqual(history.map(n => n.text), ['Ordinary need', 'Permission needed']);
     await event(context, made.id, lead.name, 'prompt', payload);
     assert.deepEqual((await hub.thread(made.id))._assistant_notices, history);
     let stored = await hub.thread(made.id);
@@ -1658,7 +1658,7 @@ test('replayed machine needs retain one annotated card and quiet escalation is a
     await require('../app/quiet.js').checkQuiet(hub);
     stored = await hub.thread(made.id);
     assert.equal(stored.cards.find(c => c.title === 'An agent stopped without reporting').reason, 'quiet_agent');
-    assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Ordinary need', 'Permission needed', 'Session stuck at startup', 'Agent needs attention']);
+    assert.deepEqual(stored._assistant_notices.map(n => n.text), ['Ordinary need', 'Permission needed']);
   });
 });
 

@@ -150,17 +150,15 @@ test('no alternate and other providers retain the limit hold', async () => {
     const c = await fixture(provider, false), limit = future();
     await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: limit });
     let thread = await c.hub.thread(c.thread.id); assert.equal(thread.sessions[0].limited_until, limit);
-    assert.deepEqual(thread._assistant_notices.map(n => n.text), ['Lead paused at a usage limit']);
     await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-    assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 1);
     thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString(); await c.hub.save(thread); await sessions.releaseLimits(c.hub);
     assert.deepEqual(c.submits, ['Continue.']); assert.equal(c.calls.some(x => x.path.endsWith('/switch')), false);
     await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-    assert.deepEqual((await c.hub.thread(c.thread.id))._assistant_notices.map(n => n.text), ['Lead paused at a usage limit', 'Lead paused at a usage limit']);
+    assert.deepEqual((await c.hub.thread(c.thread.id))._assistant_notices, []);
   }
 });
 
-test('a delivery after an expired hold starts a new limit episode', async () => {
+test('a delivery after an expired hold and a new limit give no notice', async () => {
   const c = await fixture('gemini', false);
   await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
   let thread = await c.hub.thread(c.thread.id);
@@ -173,17 +171,7 @@ test('a delivery after an expired hold starts a new limit episode', async () => 
   assert.equal(thread.sent.at(-1).to, 'agent');
   assert.ok(Date.parse(thread.sent.at(-1).at) > Date.parse(thread.sessions[0].limited_until));
   await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-  assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 2);
-});
-
-test('extending an expired hold without delivery stays in the same episode', async () => {
-  const c = await fixture('gemini', false);
-  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-  const thread = await c.hub.thread(c.thread.id);
-  thread.sessions[0].limited_until = new Date(Date.now() - 1000).toISOString();
-  await c.hub.save(thread);
-  await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: future() });
-  assert.equal((await c.hub.thread(c.thread.id))._assistant_notices.length, 1);
+  assert.deepEqual((await c.hub.thread(c.thread.id))._assistant_notices, []);
 });
 
 // Claude limit-hit never reaches report delivery; its worker case covers the switch.
