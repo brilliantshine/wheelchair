@@ -1464,8 +1464,8 @@ async function dismiss(hub, id, cardId, options = {}) {
     if (card.reason === 'initialization_recovery' || card.init_submit_id) throw appError(422, 'Initialization recovery closes when the attempt settles');
     if (require('./card.js').blockingNeeds(thread, cardId)) throw appError(422, 'a session is waiting on this; it closes itself');
     const quiet = require('./quiet.js');
-    const lead = card.reason === 'lead_restart' ? quiet.restartCardLead(thread, card) : null;
-    if (card.reason === 'lead_restart' && lead?._stall.reason !== 'ended') {
+    const lead = card.reason === 'lead_restart' ? quiet.dismissibleRestartCardLead(thread, card) : null;
+    if (card.reason === 'lead_restart' && !lead) {
       throw appError(422, 'This closes itself when the lead moves again');
     }
     require('./cards.js').resolveCard(card, by, 'Dismissed');

@@ -245,7 +245,12 @@ function restartInProgress(hub, thread) {
 function restartCardLead(thread, card) {
   const lead = cardLead(thread);
   return !thread.archived && card?.system && openRestartCard(card)
-    && lead?.name === card.session && lead._stall?.card === card.id ? lead : null;
+    && lead && lead.name === card.session && lead._stall?.card === card.id ? lead : null;
+}
+
+function dismissibleRestartCardLead(thread, card) {
+  const lead = restartCardLead(thread, card);
+  return lead?._stall.reason === 'ended' ? lead : null;
 }
 
 // A press stands only while the same lead has the same open stall and this is the card's latest press.
@@ -596,4 +601,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, leadStartFailed, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead, pressedLead, closeForArchive, syncRestartCards };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, leadStartFailed, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead, dismissibleRestartCardLead, pressedLead, closeForArchive, syncRestartCards };

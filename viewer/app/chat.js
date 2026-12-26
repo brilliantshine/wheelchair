@@ -631,13 +631,19 @@ function assembleChatFromDeps(hub, deps, sample) {
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
   let expiresAt = null;
   const { currentCheckDone } = require('./follow-through-consent.js');
+  const quiet = require('./quiet.js');
+  const restarting = sample?.leadRestartInProgress ?? quiet.restartInProgress(hub, thread);
   const publicRestartCard = (card) => {
     if (card?.reason !== 'lead_restart') return card;
     const { attempt, ...publicCard } = card;
+    if (card.kind === 'needs' && card.system && !card.answered && !card.retracted_at && !card.replaced) {
+      publicCard.restarting = restarting;
+      if (!quiet.dismissibleRestartCardLead(thread, card)) publicCard.blocking = true;
+    }
     return publicCard;
   };
   const cards = thread.cards.map((card) => {
-    card = publicRestartCard(card);
+    if (card.reason === 'lead_restart') return publicRestartCard(card);
     if (card.kind === 'check') return { ...card, check_current: Boolean(currentCheckDone(thread, card)) };
     if (!card.replaced && card.kind === 'command' && card.state === 'starting') {
       const fresh = typeof card.starting_at === 'number' && now - card.starting_at < 10_000;
