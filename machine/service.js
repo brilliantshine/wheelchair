@@ -7414,18 +7414,15 @@ class MachineService {
     let result;
     // The member a base switch's journal keys its state by.
     const member = session.repos ? input.repo : 'primary';
-    let note = '', recordNamed;
+    let note = '';
     if (operation === 'commit') {
       result = await require('./lib/base-switch').stage(this, session.thread_id, { key: member, cwd }, input.paths, { command });
       note = result.note || '';
-      recordNamed = result.record;
     }
     if (operation === 'commit' && result.ok) {
       const merging = run('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).ok;
       result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);
     }
-    // Whatever git answered: the base switch decides by what the tip holds now.
-    recordNamed?.();
     const base = session.repos ? session.repos[input.repo]?.default_branch : session.default_branch;
     const failedBase = async (output) => {
       const common = await commandAsync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir']);
@@ -7437,9 +7434,13 @@ class MachineService {
       result = run('git', ['fetch', ...args]);
       if (!args.length && base && result.ok) result = await failedBase(result) || result;
     }
-    if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
-    if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
-    if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
+    // Bringing in a file ignored before the thread moved is refused before anything happens.
+    const bringing = ['merge', 'cherry-pick', 'revert'].includes(operation)
+      && await require('./lib/base-switch').bringRefusal(this, session.thread_id, member, cwd, operation, args, commandAsync);
+    if (bringing) result = { ok: false, status: 1, stdout: '', stderr: `${bringing}.\n` };
+    else if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
+    else if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
+    else if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
     if (operation === 'push' || operation === 'pr') {
       // A pull request can publish the branch too, so it gets the push's check, on HEAD.
       const refusal = await require('./lib/base-switch').pushRefusal(this, session.thread_id, member, cwd, operation === 'push' ? args : [], commandAsync);
@@ -8088,7 +8089,7 @@ class MachineService {
       const drained = await this.pushesDrained(input.thread_id);
       const reply = (result, remote_tip, extra = {}) => ({ export_id: input.export_id, drained: drained.clear, result, remote_tip, ...extra });
       // This publishes the thread's branch, so a base switch's last check applies. Handoff has one repository.
-      const ignored = await require('./lib/base-switch').publishRefusal(this, input.thread_id, 'primary', worktree, [input.sha], commandAsync);
+      const ignored = await require('./lib/base-switch').publishRefusal(this, input.thread_id, 'primary', worktree, [input.sha], commandAsync, { branch });
       const pushed = ignored ? { ok: false } : await guardedPush(['origin', `${input.sha}:refs/heads/${branch}`], worktree);
       // What the child said. Only a child that ran to its own non-zero exit rejected the push;
       // a timeout, a signal or a child that never started says nothing about the remote.
@@ -8118,7 +8119,7 @@ class MachineService {
       return reply('unknown', tip);
     }
     if (action === 'push') {
-      const ignored = await require('./lib/base-switch').publishRefusal(this, input.thread_id, 'primary', worktree, [input.sha], commandAsync);
+      const ignored = await require('./lib/base-switch').publishRefusal(this, input.thread_id, 'primary', worktree, [input.sha], commandAsync, { branch });
       if (ignored) throw new Error(ignored);
       const owned = this.writers.admit('push', input.thread_id, { paths: [worktree, repo] });
       try {

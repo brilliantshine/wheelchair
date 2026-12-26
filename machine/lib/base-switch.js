@@ -25,10 +25,10 @@ const excluded = name => `/${name.replace(/[\\*?[]/g, '\\$&').replace(/ +$/, spa
 const names = output => output.split('\0').filter(Boolean);
 // Whether `name` is on a saved list; an entry ending in `/` covers what is under it.
 const listed = (list, name) => list.some(entry => entry.endsWith('/') ? name.startsWith(entry) : name === entry);
-// Listed, and not committed by name since: what a commit of a folder and a publish keep out.
-const keptOut = (rec, name) => listed(inForce(rec), name) && !(rec.named || []).includes(name);
 // Ten names at most, then how many more.
 const shown = list => `${list.slice(0, 10).join(', ')}${list.length > 10 ? ` and ${list.length - 10} more` : ''}`;
+const were = count => count === 1 ? 'was' : 'were';
+const BEFORE = 'ignored before the thread moved to another base';
 // Room for the names of a large checkout or history.
 const MANY = 64 * 1024 * 1024;
 
@@ -88,12 +88,6 @@ async function keepingIgnored(run, worktree, list, file, args, options) {
 function saveRecord(service, id, key, rec, step) {
   rec.step = step;
   const journal = read(service, id);
-  // A switch being undone (`end`) takes back the names given during it. Otherwise the names on disk
-  // are read again: the commit command saves them while a step runs, and a later change of base keeps them.
-  const named = rec.end ? rec.named_before || []
-    : [...new Set([...(journal.members[key]?.named || []), ...(rec.named || [])])];
-  if (named.length) rec.named = named;
-  else delete rec.named;
   journal.members[key] = rec;
   write(service, id, journal);
 }
@@ -113,14 +107,15 @@ async function saveIgnored(run, service, id, key, rec, step, options) {
   return result;
 }
 
-// Takes out of the index the kept-out files staged under `paths` (anywhere, when there are none) that
+// Whether a merge or pick under way brings `name`: such a file is not from this disk.
+const arriving = (cwd, name, command) => ['MERGE_HEAD', 'CHERRY_PICK_HEAD'].some(ref => command('git', ['cat-file', '-e', `${ref}:${name}`], { cwd }).ok);
+
+// Takes out of the index the listed files staged under `paths` (anywhere, when there are none) that
 // `HEAD` does not hold. They stay on disk. Answers `{ok, held}` with their names, or git's failure.
 function unstageKept(rec, cwd, paths, command) {
   const staged = command('git', ['diff', '--cached', '--name-only', '-z', '--no-renames', '--diff-filter=A', 'HEAD', '--', ...paths], { cwd, maxBuffer: MANY });
   if (!staged.ok) return staged;
-  // A merge or pick under way brings files of its own, which are not from this disk.
-  const arriving = name => ['MERGE_HEAD', 'CHERRY_PICK_HEAD'].some(ref => command('git', ['cat-file', '-e', `${ref}:${name}`], { cwd }).ok);
-  const held = names(staged.stdout).filter(name => keptOut(rec, name) && !arriving(name));
+  const held = names(staged.stdout).filter(name => listed(inForce(rec), name) && !arriving(cwd, name, command));
   if (held.length) {
     const removed = command('git', ['--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...held], { cwd });
     if (!removed.ok) return removed;
@@ -134,45 +129,31 @@ function unstageKept(rec, cwd, paths, command) {
 function savingGit(service, id, key, cwd, { command }) {
   const git = args => command('git', ['-C', cwd, ...args]);
   const rec = THREAD.test(id) ? read(service, id).members[key] : null;
-  const list = inForce(rec).filter(entry => !(rec.named || []).includes(entry));
+  const list = inForce(rec);
   if (!list.length || path.resolve(rec.worktree) !== path.resolve(cwd)) return { ok: true, git };
   const unstaged = unstageKept(rec, cwd, [], command);
   if (!unstaged.ok) return unstaged;
   return { ok: true, git: args => keepingIgnored(command, cwd, list, scratchFile(service, id, 'exclude'), args) };
 }
 
-// Stages the paths a session of member `key` names in the checkout `cwd`, answering as `command`
-// does, with `note` naming what was left out. Only the checkout that moved holds the files ignored
-// before it did, so only a command there leaves any out or gives one its permission by naming it: the
-// caller runs `record`, when there is one, once its commit is done, and the name is remembered if the
-// tip then holds the file. A folder or pattern leaves out what a switch of that checkout keeps out,
-// also when staged already. `command` is the synchronous runner, so no other request comes between
-// this and the commit.
+// Stages the paths a session of member `key` names in the checkout `cwd`, any checkout of the thread,
+// answering as `command` does, with `note` naming what was left out. A listed file `HEAD` does not
+// hold is new to the commit: naming one refuses the whole commit before anything is staged, and a
+// folder or pattern leaves it out, also when staged already. `command` is the synchronous runner, so
+// no other request comes between this and the commit.
 async function stage(service, id, { key, cwd }, paths, { command }) {
-  const journal = THREAD.test(id) ? read(service, id) : null;
-  const rec = journal?.members[key];
+  const rec = THREAD.test(id) ? read(service, id).members[key] : null;
   const list = inForce(rec);
   const add = items => ['add', '--', ...items];
-  if (!list.length || path.resolve(rec.worktree) !== path.resolve(cwd)) return command('git', add(paths), { cwd });
+  if (!list.length) return command('git', add(paths), { cwd });
+  const tree = command('git', ['ls-tree', '-r', '-z', '--name-only', 'HEAD'], { cwd, maxBuffer: MANY });
+  if (!tree.ok) return tree;
+  const inHead = new Set(names(tree.stdout));
+  const isNew = name => listed(list, name) && !inHead.has(name) && !arriving(cwd, name, command);
   const files = paths.filter(name => isFile(cwd, String(name)));
-  const chosen = files.map(name => path.relative(cwd, path.resolve(cwd, String(name))).split(path.sep).join('/'))
-    .filter(name => listed(list, name));
-  // For this command they count as named already.
-  if (chosen.length) rec.named = [...new Set([...(rec.named || []), ...chosen])];
-  const record = () => {
-    const held = chosen.filter(name => command('git', ['cat-file', '-e', `HEAD:${name}`], { cwd }).ok);
-    if (!held.length) return;
-    const now = read(service, id);
-    now.members[key].named = [...new Set([...(now.members[key].named || []), ...held])];
-    write(service, id, now);
-  };
-  const staged = await stageListed(service, id, rec, cwd, paths, files, list, command);
-  return { ...staged, record };
-}
-
-// `stage` for the checkout that moved: `files` are the paths that name one.
-async function stageListed(service, id, rec, cwd, paths, files, list, command) {
-  const add = items => ['add', '--', ...items];
+  const chosen = [...new Set(files.map(name => path.relative(cwd, path.resolve(cwd, String(name))).split(path.sep).join('/')))].filter(isNew);
+  if (chosen.length) return { ok: false, status: 1, stdout: '',
+    stderr: `${shown(chosen)} ${were(chosen.length)} ${BEFORE}, so it is not committed from this thread. Use another path, or ask the user to publish it.\n` };
   const others = paths.filter(name => !files.includes(name));
   let skipped = [];
   if (others.length) {
@@ -180,7 +161,7 @@ async function stageListed(service, id, rec, cwd, paths, files, list, command) {
     if (!untracked.ok) return untracked;
     const unstaged = unstageKept(rec, cwd, others, command);
     if (!unstaged.ok) return unstaged;
-    skipped = [...new Set([...names(untracked.stdout).filter(name => keptOut(rec, name)), ...unstaged.held])];
+    skipped = [...new Set([...names(untracked.stdout).filter(isNew), ...unstaged.held])];
   }
   let result;
   if (files.length) {
@@ -188,38 +169,95 @@ async function stageListed(service, id, rec, cwd, paths, files, list, command) {
     if (!result.ok) return result;
   }
   if (others.length) {
-    const exclude = list.filter(entry => !(rec.named || []).includes(entry));
+    // Git refuses to add from a folder it was told to ignore, so where `HEAD` holds something under a
+    // listed folder only the new files in it are excluded, by name.
+    const held = [...inHead].filter(name => listed(list, name));
+    const whole = list.filter(entry => !held.some(name => listed([entry], name)));
+    const exclude = [...whole, ...skipped.filter(name => !listed(whole, name))];
     result = await keepingIgnored(command, cwd, exclude, scratchFile(service, id, 'exclude'), add(others), { cwd });
   }
   return { ...result, note: skipped.length
-    ? `Left out of the commit because they were ignored before the thread moved to another base: ${shown(skipped)}. Committing one by name will publish it: do that only for a file that is meant to be shared.\n` : '' };
+    ? `Left out of the commit because they were ${BEFORE}: ${shown(skipped)}. They stay on disk. If one is meant to be shared, ask the user to publish it.\n` : '' };
 }
 
-// Why publishing `commits` from `cwd` is refused for member `key`, or null. Every commit no branch of
-// origin holds is read, since a file added and later removed is published too. A rename adds its new
-// name; a merge adds only what none of its parents has.
-async function publishRefusal(service, id, key, cwd, commits, run) {
-  const rec = THREAD.test(id) ? read(service, id).members[key] : null;
-  if (!inForce(rec).length) return null;
-  const result = await run('git', ['-C', cwd, '-c', 'log.showRoot=true', 'log', '-z', '--format=%x01%h', '--name-only', '--no-renames',
-    '--diff-merges=combined', '--diff-filter=A', ...commits, '--not', '--remotes=origin', '--'], { maxBuffer: MANY });
-  if (!result.ok) return `couldn't check these commits for files ignored before the thread moved to another base (${result.stderr.trim().split('\n')[0] || 'git log failed'})`;
+// The listed files that commits add, each with the short hash of a commit that does: every commit of
+// `log`, or each of `commits` against its parent number `mainline`, where `filter` D is what reverting
+// it brings back. A rename adds its new name; a merge in a log adds only what none of its parents has.
+// Answers `{found}`, or `{failed}` with git's words.
+async function additions(run, cwd, rec, { log, commits = [], mainline, filter }) {
+  const git = args => run('git', ['-C', cwd, ...args], { maxBuffer: MANY });
+  let output = '';
+  if (log) {
+    const result = await git(['-c', 'log.showRoot=true', 'log', '-z', '--format=%x01%h', '--name-only', '--no-renames',
+      '--diff-merges=combined', '--diff-filter=A', ...log, '--']);
+    if (!result.ok) return { failed: result.stderr };
+    output = result.stdout;
+  }
+  for (const commit of commits) {
+    const parent = `${commit}^${mainline || 1}`;
+    const has = (await git(['rev-parse', '-q', '--verify', parent])).ok;
+    const result = await git(['diff-tree', '-r', '-z', '--name-only', '--no-renames', `--diff-filter=${filter}`,
+      ...(has ? [parent, commit] : ['--root', '--no-commit-id', commit])]);
+    if (!result.ok) return { failed: result.stderr };
+    output += `\x01${commit}\0${result.stdout}`;
+  }
   // Each name with the oldest commit that adds it. A commit's hash is followed by its names.
   const found = new Map();
   let commit, first;
-  for (const token of names(result.stdout)) {
+  for (const token of names(output)) {
     if (token.startsWith('\x01')) { commit = token.slice(1); first = true; continue; }
     const name = first ? token.replace(/^\n/, '') : token;
     first = false;
-    if (keptOut(rec, name)) found.set(name, commit);
+    if (listed(inForce(rec), name)) found.set(name, commit);
   }
+  return { found };
+}
+
+const unchecked = reason => `couldn't check these commits for files ${BEFORE} (${String(reason || '').trim().split('\n')[0] || 'git failed'})`;
+const added = found => `these commits add ${shown([...found].map(([name, sha]) => `${name} (commit ${sha})`))}, which ${were(found.size)} ${BEFORE}.`;
+// The names the tree of `commit` holds, as git's result with `held` added.
+async function treeOf(run, cwd, commit) {
+  const result = await run('git', ['-C', cwd, 'ls-tree', '-r', '-z', '--name-only', commit], { maxBuffer: MANY });
+  return { ...result, held: new Set(names(result.stdout || '')) };
+}
+
+// The thread's lead, whose checkouts are the thread's own: the live one, else the latest.
+function threadLead(service, id) {
+  const isLive = s => s.status === 'starting' || service.isAgentLive(s, service.liveTmux()) !== false;
+  return Object.values(service.sessions).filter(s => s.thread_id === id && s.role === 'lead' && s.worktree && !s.project_lead && !s.assistant)
+    .sort((a, b) => isLive(b) - isLive(a) || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+}
+
+// Why publishing `commits` from `cwd` is refused for member `key`, or null. Every commit no branch of
+// origin holds is read, since a file added and later removed is published too. A listed file is
+// accepted only when the thread's branch on GitHub already holds that path: `tip` when the caller has
+// just read it (null when the branch is not there), else `branch`, or the lead's, is read now.
+async function publishRefusal(service, id, key, cwd, commits, run, { branch, tip } = {}) {
+  const rec = THREAD.test(id) ? read(service, id).members[key] : null;
+  if (!inForce(rec).length) return null;
+  const { found, failed } = await additions(run, cwd, rec, { log: [...commits, '--not', '--remotes=origin'] });
+  if (!found) return unchecked(failed);
   if (!found.size) return null;
-  const files = shown([...found].map(([name, sha]) => `${name} (commit ${sha})`));
+  let at = tip;
+  if (at === undefined) {
+    const lead = branch ? null : threadLead(service, id);
+    const thread = branch || (lead?.repos ? lead.repos[key]?.branch : lead?.branch);
+    if (thread) {
+      try { at = (await service.fetchHandoffBranch(cwd, thread)).remote_tip; }
+      catch (error) { return unchecked(error.message); }
+    }
+  }
+  if (at) {
+    const tree = await treeOf(run, cwd, at);
+    if (!tree.ok) return unchecked(tree.stderr);
+    for (const name of [...found.keys()]) if (tree.held.has(name)) found.delete(name);
+    if (!found.size) return null;
+  }
   const member = key === 'primary' ? '' : ` --repo ${key}`;
   // Agents cannot rewrite history, so only a switch done again drops a commit.
-  const otherwise = DONE.includes(rec.step) ? 'stop and ask the user'
-    : `run \`wc.js session switch-base --abort${member}\`, then \`wc.js session switch-base ${rec.to}${member}\` to switch again`;
-  return `these commits add ${files}, which ${found.size === 1 ? 'was' : 'were'} ignored before the thread moved to another base. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise ${otherwise}`;
+  const otherwise = DONE.includes(rec.step) ? 'Stop and ask the user'
+    : `Run \`wc.js session switch-base --abort${member}\`, then \`wc.js session switch-base ${rec.to}${member}\` to switch again`;
+  return `${added(found)} ${otherwise}`;
 }
 
 // The refusal for publishing from `cwd`, by `git push` with `args` or by a pull request (no `args`):
@@ -236,6 +274,59 @@ async function pushRefusal(service, id, key, cwd, args, run) {
     else if (source && (await run('git', ['-C', cwd, 'rev-parse', '-q', '--verify', `${source}^{commit}`])).ok) commits.push(source);
   }
   return publishRefusal(service, id, key, cwd, commits, run);
+}
+
+// The revisions `git merge`, `cherry-pick` or `revert` with `args` names, and the parent `-m` picks.
+// Null when the arguments only go on with or give up what was begun.
+function revisionsIn(operation, args) {
+  const revisions = [];
+  let mainline;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (['--abort', '--continue', '--skip', '--quit'].includes(arg)) return null;
+    if (arg === '-') revisions.push('@{-1}');
+    else if (operation === 'merge') {
+      if (/^(-[nqve]*[mFsX]|--(message|file|strategy|strategy-option|into-name|cleanup))$/.test(arg)) i++;
+      else if (!arg.startsWith('-')) revisions.push(arg);
+    } else {
+      const parent = /^(?:-[enxrs]*m|--mainline(?:=|$))(\d*)$/.exec(arg);
+      if (parent) mainline = Number(parent[1] || args[++i]);
+      else if (/^(-[enxrs]*X|--(strategy|strategy-option|cleanup|empty))$/.test(arg)) i++;
+      else if (!arg.startsWith('-') || /^--(all|branches|tags|remotes|glob|not|exclude|max-count)\b/.test(arg)) revisions.push(arg);
+    }
+  }
+  return { revisions, mainline };
+}
+
+// Why `git merge`, `cherry-pick` or `revert` with `args` in `cwd` is refused for member `key` before it
+// runs, or null: it would bring in a listed file `HEAD` does not hold. A merge brings the commits
+// neither `HEAD` nor a branch of origin holds; a pick makes new commits, so each picked one counts.
+async function bringRefusal(service, id, key, cwd, operation, args, run) {
+  const rec = THREAD.test(id) ? read(service, id).members[key] : null;
+  if (!inForce(rec).length) return null;
+  const named = revisionsIn(operation, args);
+  if (!named) return null;
+  const git = argv => run('git', ['-C', cwd, ...argv], { maxBuffer: MANY });
+  let reading;
+  if (operation === 'merge') {
+    const heads = [];
+    for (const revision of named.revisions.length ? named.revisions : ['@{upstream}'])
+      if ((await git(['rev-parse', '-q', '--verify', `${revision}^{commit}`])).ok) heads.push(revision);
+    if (!heads.length) return null;
+    reading = { log: [...heads, '--not', 'HEAD', '--remotes=origin'] };
+  } else {
+    if (!named.revisions.length) return null;
+    const list = await git(['rev-list', '--no-walk=unsorted', '--abbrev-commit', ...named.revisions, '--']);
+    if (!list.ok) return unchecked(list.stderr);
+    reading = { commits: list.stdout.split('\n').filter(Boolean), mainline: named.mainline, filter: operation === 'revert' ? 'D' : 'A' };
+  }
+  const { found, failed } = await additions(run, cwd, rec, reading);
+  if (!found) return unchecked(failed);
+  if (!found.size) return null;
+  const tree = await treeOf(run, cwd, 'HEAD');
+  if (!tree.ok) return unchecked(tree.stderr);
+  for (const name of [...found.keys()]) if (tree.held.has(name)) found.delete(name);
+  return found.size ? `${added(found)} Have the work redone with the file at another path, or ask the user to publish it` : null;
 }
 
 // A round start and a switch start never run side by side: each looks for the other under this lock.
@@ -276,8 +367,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   const id = input.thread_id;
   const sessions = () => Object.values(service.sessions).filter(s => s.thread_id === id);
   const isLive = s => s.status === 'starting' || service.isAgentLive(s, service.liveTmux()) !== false;
-  const lead = sessions().filter(s => s.role === 'lead' && s.worktree && !s.project_lead && !s.assistant)
-    .sort((a, b) => isLive(b) - isLive(a) || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  const lead = threadLead(service, id);
   const key = lead?.repos ? input.alias : 'primary';
   const member = !lead ? null : lead.repos
     ? (Object.hasOwn(lead.repos, input.alias || '') ? lead.repos[input.alias] : null)
@@ -308,12 +398,16 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   // on disk through everything and goes into no commit and no ref, whichever base is checked out and
   // even if it is staged meanwhile. `continue` commits the conflicted files, edits and deletions of
   // tracked files and what else the lead staged. `abort` removes or overwrites nothing that it has not
-  // first saved at `after`. A file committed by name before the switch (`own`) is the thread's change.
-  const wasIgnored = name => listed(rec.ignored || [], name) && !(rec.own || []).includes(name);
+  // first saved at `after`. A listed file the branch held when the switch began is the thread's change.
+  async function ignoredAtStart() {
+    const before = new Set(rec.before ? await tracked(rec.before) : []);
+    return name => listed(rec.ignored || [], name) && !before.has(name);
+  }
   const tracked = async commit => names(await raw(['ls-tree', '-r', '-z', '--name-only', commit]));
   // Takes files ignored at the start out of an index, never off the disk. Answers their names.
   async function unstageIgnored(extra) {
     const onBase = new Set(await tracked(rec.base));
+    const wasIgnored = await ignoredAtStart();
     const staged = [...new Set(names(await raw(['ls-files', '-z'], extra)))].filter(name => wasIgnored(name) && !onBase.has(name));
     if (staged.length) await git(rec.worktree, ['--literal-pathspecs', 'rm', '--cached', '-q', '-f', '--', ...staged], extra);
     return staged;
@@ -340,8 +434,11 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     return false;
   };
   // A file ignored at the start and staged since is not part of the change.
-  const dirty = async () => names(await looking(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']))
-    .some(line => line[0] !== 'A' || !wasIgnored(line.slice(3)));
+  const dirty = async () => {
+    const wasIgnored = await ignoredAtStart();
+    return names(await looking(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']))
+      .some(line => line[0] !== 'A' || !wasIgnored(line.slice(3)));
+  };
   const identity = () => gitIdentityArgs(rec.worktree);
   const dates = () => ({ GIT_AUTHOR_DATE: rec.date, GIT_COMMITTER_DATE: rec.date });
   const backup = leaf => `refs/wheelchair/base-switch/${id}/${input.operation}/${leaf}`;
@@ -433,11 +530,9 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (found.remote && !(await tryGit(rec.worktree, ['merge-base', '--is-ancestor', found.remote, before])).ok)
       return refused('remote_ahead', "the thread's branch on GitHub has commits this checkout lacks; merge them in first");
     const common = await here('merge-base', before, found.old);
-    const onBranchNow = new Set(await tracked(before));
-    const own = (rec.named || []).filter(name => onBranchNow.has(name));
     const commits = (await here('log', '--reverse', '--no-merges', '--format=%H%x09%s', `${found.old}..${before}`)).split('\n').filter(Boolean)
       .map(line => ({ sha: line.slice(0, line.indexOf('\t')), subject: line.slice(line.indexOf('\t') + 1) }));
-    Object.assign(rec, { branch, before, remote_tip: found.remote, base: found.target, common, commits, own,
+    Object.assign(rec, { branch, before, remote_tip: found.remote, base: found.target, common, commits,
       message: [`Move this thread's changes onto ${input.to_base}`, '', ...commits.map(c => `- ${c.subject}`)].join('\n'),
       nothing: await tree(common) === await tree(before), date: `${Math.floor(Date.now() / 1000)} +0000`, files: [], sent: [] });
     return null;
@@ -597,7 +692,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (held) return held;
     if (await onBranch() !== rec.branch || await rev('HEAD') !== input.commit) return refused('not_tip', "that commit is not the tip of the thread's branch");
     if (await inProgress() || await dirty()) return refused('uncommitted', 'the checkout has uncommitted changes');
-    const ignored = await publishRefusal(service, id, key, rec.worktree, [input.commit], commandAsync);
+    const ignored = await publishRefusal(service, id, key, rec.worktree, [input.commit], commandAsync, { tip: first.sha });
     return ignored ? refused('ignored_file', ignored) : null;
   }
   // A journal already closed has nothing left to send.
@@ -693,8 +788,7 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     if (input.action === 'start') {
       if (rec) return resume();
       // `prepare` works with the previous list in force; what is ignored now is then added to it.
-      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), ignored: inForce(saved),
-        named_before: saved?.named || [], ...(saved?.named ? { named: saved.named } : {}) };
+      rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, kept: inForce(saved), ignored: inForce(saved) };
       const refusal = await prepare();
       if (refusal) return refusal;
       const listing = await saveIgnored(commandAsync, service, id, key, rec, 'backup', { env: env(), timeout: 120000 });
@@ -719,4 +813,4 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
   return { act };
 }
 
-module.exports = { run, pending, preparing, guardRound, stage, savingGit, saveIgnored, publishRefusal, pushRefusal };
+module.exports = { run, pending, preparing, guardRound, stage, savingGit, saveIgnored, publishRefusal, pushRefusal, bringRefusal };

@@ -581,7 +581,7 @@ test('--finish on a tip that adds a file ignored before the switch changes nothi
   const added = f.git('log', '-1', '--format=%h');
   const result = await f.finish();
   assert.equal(result.ok, false);
-  assert.equal(result.message, `The push did not happen: these commits add .env (commit ${added}), which was ignored before the thread moved to another base. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise run \`wc.js session switch-base --abort\`, then \`wc.js session switch-base main\` to switch again. The switch is still pending; fix that and run \`wc.js session switch-base --finish <commit>\` again.`);
+  assert.equal(result.message, `The push did not happen: these commits add .env (commit ${added}), which was ignored before the thread moved to another base. Run \`wc.js session switch-base --abort\`, then \`wc.js session switch-base main\` to switch again. The switch is still pending; fix that and run \`wc.js session switch-base --finish <commit>\` again.`);
   assert.equal(f.prBase(), 'dev');
   assert.doesNotMatch(f.gh(), /pr edit/);
   assert.equal(f.remote(), f.heads.main);

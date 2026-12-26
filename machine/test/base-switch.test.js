@@ -770,10 +770,10 @@ async function pushesWithout(f, finished = false) {
   onDisk(f);
 }
 const LEFT_OUT = 'Left out of the commit because they were ignored before the thread moved to another base: ';
-const NAMING = 'Committing one by name will publish it: do that only for a file that is meant to be shared.';
-const ABORT = 'run `wc.js session switch-base --abort`, then `wc.js session switch-base main` to switch again';
-const ASK = 'stop and ask the user';
-const refusalOf = (files, were, otherwise) => `these commits add ${files}, which ${were} ignored before the thread moved to another base. Committing a file by name will publish it, so do that only for a file that is meant to be shared (then push again, also if git answers that there is nothing to commit). Otherwise ${otherwise}`;
+const TAIL = 'They stay on disk. If one is meant to be shared, ask the user to publish it.';
+const ABORT = 'Run `wc.js session switch-base --abort`, then `wc.js session switch-base main` to switch again';
+const ASK = 'Stop and ask the user';
+const refusalOf = (files, were, otherwise) => `these commits add ${files}, which ${were} ignored before the thread moved to another base. ${otherwise}`;
 const short = f => run(f.worktree, 'log', '-1', '--format=%h');
 
 test('committing a folder or a pattern after a switch leaves out and names what was ignored before it', async () => {
@@ -783,7 +783,7 @@ test('committing a folder or a pattern after a switch leaves out and names what 
       if (finished) await f.call('clear');
       const result = await commitPaths(f, paths);
       assert.equal(result.ok, true, result.stderr);
-      assert.ok(result.stdout.includes(`${LEFT_OUT}${skipped}. ${NAMING}\n`), result.stdout);
+      assert.ok(result.stdout.includes(`${LEFT_OUT}${skipped}. ${TAIL}\n`), result.stdout);
       assert.equal(run(f.worktree, 'diff', '--name-only', 'HEAD^', 'HEAD'), 'conf/app.txt', paths[0]);
       await pushesWithout(f, finished);
     }
@@ -819,24 +819,6 @@ test('a listed file staged by hand is taken out of a folder commit, and named', 
   assert.ok(result.stdout.includes(`${LEFT_OUT}conf/local.log, conf/m10.log, `), result.stdout);
   assert.match(result.stdout, /conf\/m18\.log and 3 more\. /);
   assert.doesNotMatch((await commitPaths(f, ['.'])).stdout, /out\/x/);
-});
-
-test('naming a file that was ignored before the switch commits it, and it can be published', async () => {
-  const f = await movedWithIgnored();
-  assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
-  // Named in an earlier commit, it now goes with its folder.
-  write(f.worktree, { 'conf/local.log': 'more\n' });
-  assert.deepEqual(await committed(f, ['conf']), ['conf/app.txt', 'conf/local.log']);
-  // Beside a folder too, also when staged by hand.
-  run(f.worktree, 'add', '.env');
-  const beside = await commitPaths(f, ['.', '.env']);
-  assert.equal(beside.ok, true, beside.stderr);
-  assert.deepEqual(changed(f), ['.env']);
-  assert.ok(beside.stdout.includes(`${LEFT_OUT}out/x. `), beside.stdout);
-  assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
-  assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
-  assert.deepEqual(inHistory(f.bare), ['.env', 'conf/local.log']);
-  onDisk(f, { '.env': 'secret\n', 'out/x': 'built\n', 'conf/local.log': 'more\n' });
 });
 
 test('a listed file staged by hand during a conflict is left out by --continue', async () => {
@@ -882,22 +864,13 @@ async function refusesBoth(f, name) {
   assert.equal(f.remote(BRANCH), '');
 }
 
-test('check and push refuse commits that add a listed file, until it is committed by name', async () => {
-  for (const removed of [false, true]) {
-    const f = await movedWithIgnored();
-    rawCommit(f, 'conf/app.txt', 'conf/local.log');
-    await refusesBoth(f, 'conf/local.log');
-    if (removed) {
-      run(f.worktree, 'rm', '-q', '--cached', 'conf/local.log');
-      run(f.worktree, 'commit', '-q', '-m', 'take it out');
-      await refusesBoth(f, 'conf/local.log');
-    }
-    const named = await commitPaths(f, ['conf/local.log']);
-    assert.equal(named.ok, removed, 'a file already committed leaves nothing to commit');
-    if (!removed) assert.match(named.stdout, /nothing|no changes/);
-    assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
-    assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
-  }
+test('check and push refuse commits that add a listed file, also once it is removed again', async () => {
+  const f = await movedWithIgnored();
+  rawCommit(f, 'conf/app.txt', 'conf/local.log');
+  await refusesBoth(f, 'conf/local.log');
+  run(f.worktree, 'rm', '-q', '--cached', 'conf/local.log');
+  run(f.worktree, 'commit', '-q', '-m', 'take it out');
+  await refusesBoth(f, 'conf/local.log');
 });
 
 test('a rename to a listed name and a file a merge alone adds are refused, and so is git failing to tell', async () => {
@@ -1027,73 +1000,6 @@ test('after a finished switch, git push refuses such commits from every session 
   assert.equal(run(f.bare, 'for-each-ref', 'refs/heads/other', `refs/heads/${BRANCH}`), '');
   assert.deepEqual(inHistory(f.bare), []);
   await pushesByGit(f);
-  // Named by the worker, it stays refused; named in the checkout that moved, it goes through.
-  write(worktree, { 'conf/local.log': 'worker\n' });
-  const named = await f.m.git(worker, { operation: 'commit', paths: ['conf/local.log'], message: 'Edit' });
-  assert.equal(named.ok, true, named.stderr);
-  assert.equal(records(f).primary.named, undefined);
-  await refuses(['origin', 'side:other']);
-  // Checking the thread's branch out again took the file off its disk.
-  write(f.worktree, { 'conf/local.log': 'log\n' });
-  assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
-  await pushesByGit(f, ['origin', 'side:other']);
-});
-
-// A worker of the thread commits `name` by name in a checkout of its own, with contents of its own.
-async function workerCommits(f, name) {
-  const worktree = path.join(path.dirname(f.repo), 'worker'), branch = `wc-${ID}-w1`;
-  run(f.repo, 'worktree', 'add', '-q', '-b', branch, worktree, f.head());
-  write(worktree, { [name]: 'worker\n' });
-  const worker = { name: `wc-${ID}-worker`, role: 'worker', thread_id: ID, worktree };
-  const result = await f.m.git(worker, { operation: 'commit', paths: [name], message: 'Worker edit' });
-  assert.equal(result.ok, true, result.stderr);
-  assert.equal(run(worktree, 'show', `HEAD:${name}`), 'worker');
-  return branch;
-}
-
-for (const [state, when] of [['pending', 'while a switch is pending'], ['finished', 'after a finished switch'], ['round', 'after a round on another base']]) {
-  test(`a worker's commit of a listed file by name gives the thread's own file no permission, ${when}`, async () => {
-    const f = fixture(); ignoring(f);
-    commit(f.worktree, { 'conf/app.txt': 'app\n' }, 'add conf');
-    write(f.worktree, IGNORED);
-    if (state === 'round') await newRound(f, { bases: { primary: 'main' } });
-    else assert.equal((await f.call('start')).outcome, 'moved');
-    if (state === 'finished') await f.call('clear');
-    await workerCommits(f, '.env');
-    write(f.worktree, { 'conf/app.txt': 'edited\n' });
-    await leavesOutEnv(f, ['conf/app.txt']);
-    const branch = state === 'round' ? NEXT : BRANCH;
-    if (state === 'pending') {
-      assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
-      assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
-    } else await pushesByGit(f, ['origin', branch]);
-    assert.equal(f.remote(branch), f.head());
-    assert.deepEqual(inHistory(f.bare), []);
-    onDisk(f);
-  });
-}
-
-test("a worker's listed file merged into the thread's branch is refused until the thread's own checkout names it", async () => {
-  const f = await movedWithIgnored();
-  await f.call('clear');
-  run(f.worktree, 'commit', '-q', '-am', 'edit');
-  // Listed by its ignored folder, and not on the thread's disk.
-  const branch = await workerCommits(f, 'out/shared.txt');
-  assert.equal(fs.existsSync(path.join(f.worktree, 'out/shared.txt')), false);
-  const added = run(f.repo, 'log', '-1', '--format=%h', branch);
-  const merged = await f.m.git(f.lead, { operation: 'merge', args: ['--no-ff', '--no-edit', branch] });
-  assert.equal(merged.ok, true, merged.stderr);
-  const refused = await gitPush(f);
-  assert.equal(refused.ok, false);
-  assert.equal(refused.stderr, `${refusalOf(`out/shared.txt (commit ${added})`, 'was', ASK)}.\n`);
-  assert.equal(f.remote(BRANCH), '');
-  const named = await commitPaths(f, ['out/shared.txt']);
-  assert.equal(named.ok, false, 'the merge already committed it');
-  assert.match(named.stdout, /nothing|no changes/);
-  await pushesByGit(f);
-  assert.equal(f.remote(BRANCH), f.head());
-  assert.deepEqual(inHistory(f.bare), []);
-  onDisk(f);
 });
 
 test('both handoff pushes refuse such a commit and push nothing', async () => {
@@ -1109,7 +1015,7 @@ test('both handoff pushes refuse such a commit and push nothing', async () => {
   assert.equal(f.remote(BRANCH), '');
 });
 
-test('nothing is refused for what the new base gained, without a switch, after an abort or for a named file', async () => {
+test('nothing is refused for what the new base gained, without a switch or after an abort', async () => {
   // main gains a listed name, and is merged in with a folder commit.
   const gained = await movedWithIgnored();
   await gained.call('clear');
@@ -1118,7 +1024,8 @@ test('nothing is refused for what the new base gained, without a switch, after a
   fs.rmSync(path.join(gained.worktree, 'conf/local.log'));
   run(gained.worktree, 'fetch', '-q', 'origin');
   run(gained.worktree, 'merge', '-q', '--no-ff', '--no-commit', 'origin/main');
-  const merge = await commitPaths(gained, ['conf']);
+  // Also by name: the merge under way brings it.
+  const merge = await commitPaths(gained, ['conf', 'conf/local.log']);
   assert.equal(merge.ok, true, merge.stderr);
   assert.equal(tracked(gained, 'HEAD').includes('conf/local.log'), true);
   await pushesByGit(gained);
@@ -1134,15 +1041,6 @@ test('nothing is refused for what the new base gained, without a switch, after a
   assert.equal((await aborted.call('abort')).outcome, 'aborted');
   rawCommit(aborted, '.env');
   await pushesByGit(aborted);
-
-  // A file named after one switch stays named through the next and its abort.
-  const f = await finishedThen('rel');
-  assert.deepEqual(await committed(f, ['.env']), ['.env']);
-  assert.equal((await f.next('start')).outcome, 'moved');
-  assert.deepEqual(await f.next('check', { commit: f.head() }), { outcome: 'ready' });
-  assert.equal((await f.next('abort')).outcome, 'aborted');
-  await pushesByGit(f);
-  assert.deepEqual(inHistory(f.bare), ['.env']);
 });
 
 test('without a switch, and after an aborted one, a folder is committed as before', async () => {
@@ -1185,9 +1083,8 @@ test('a second switch is not refused for what was ignored before the first, and 
   onDisk(g);
 });
 
-test('a second switch that is aborted keeps the list of the first, and a file committed on purpose drops off', async () => {
+test('a second switch that is aborted keeps the list of the first', async () => {
   const f = await finishedThen('rel');
-  assert.deepEqual(await committed(f, ['.env']), ['.env']);
   const moved = await f.next('start');
   assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
   const answer = await f.next('abort');
@@ -1241,7 +1138,7 @@ test('a round start on a named base, or on a new project default, keeps what was
     assert.equal(f.lead.default_branch, 'main');
     write(f.worktree, { 'conf/new.txt': 'new\n' });
     const folder = await commitPaths(f, ['conf']);
-    assert.ok(folder.stdout.includes(`${LEFT_OUT}conf/local.log. ${NAMING}\n`), folder.stdout + folder.stderr);
+    assert.ok(folder.stdout.includes(`${LEFT_OUT}conf/local.log. ${TAIL}\n`), folder.stdout + folder.stderr);
     assert.deepEqual(changed(f), ['conf/new.txt']);
     write(f.worktree, { 'new.txt': 'new\n' });
     const all = await commitPaths(f, ['.']);
@@ -1282,24 +1179,24 @@ test('after a round that changed the base, a raw commit of a listed file is refu
   assert.equal(f.remote(NEXT), '');
   assert.deepEqual(inHistory(f.bare), []);
   onDisk(f);
-  // Already committed, so there is nothing to commit; the name is saved all the same.
-  assert.equal((await commitPaths(f, ['.env'])).ok, false);
+  // Without that commit, both go through.
+  run(f.worktree, 'reset', '-q', 'HEAD^');
   const made = await f.m.git(f.lead, { operation: 'pr', args: [] });
   assert.equal(made.ok, true, made.stderr);
   assert.match(fs.readFileSync(log, 'utf8'), /^pr create --base main/);
   await pushesByGit(f, ['origin', NEXT]);
-  assert.deepEqual(inHistory(f.bare), ['.env']);
+  assert.deepEqual(inHistory(f.bare), []);
 });
 
-test('a round after a switch and a switch after a round keep both lists and the names committed by name', async () => {
+test('a round after a switch and a switch after a round keep both lists, and only a branch that holds a published file commits it', async () => {
   const rules = '.env\nshared.cfg\n';
   const files = { '.env': 'secret\n', 'shared.cfg': 'shared\n' };
   const kept = { '.env': 'secret\n', 'other.key': 'key\n' };
-  const leftOut = async f => {
+  const leftOut = async (f, holds) => {
     write(f.worktree, { 'new.txt': 'new\n', 'shared.cfg': 'again\n' });
     const result = await commitPaths(f, ['.']);
-    assert.ok(result.stdout.includes(`${LEFT_OUT}.env, other.key. `), result.stdout + result.stderr);
-    assert.deepEqual(changed(f), ['new.txt', 'shared.cfg']);
+    assert.ok(result.stdout.includes(`${LEFT_OUT}.env, other.key${holds ? '' : ', shared.cfg'}. `), result.stdout + result.stderr);
+    assert.deepEqual(changed(f), holds ? ['new.txt', 'shared.cfg'] : ['new.txt']);
     assert.deepEqual(ignoredList(f), ['.env', 'other.key', 'shared.cfg']);
     onDisk(f, kept);
   };
@@ -1308,10 +1205,10 @@ test('a round after a switch and a switch after a round keep both lists and the 
   write(first.worktree, files);
   assert.equal((await first.call('start')).outcome, 'moved');
   await first.call('clear');
-  assert.deepEqual(await committed(first, ['shared.cfg']), ['shared.cfg']);
+  publish(first, { 'shared.cfg': 'shared\n' });
   write(first.worktree, { 'other.key': 'key\n' });
   await newRound(first, { bases: { primary: 'rel' } });
-  await leftOut(first);
+  await leftOut(first, false);
   await pushesByGit(first, ['origin', NEXT]);
   assert.deepEqual(run(first.bare, 'ls-tree', '-r', '--name-only', NEXT).split('\n').filter(name => Object.hasOwn(kept, name)), []);
 
@@ -1319,7 +1216,8 @@ test('a round after a switch and a switch after a round keep both lists and the 
   write(second.worktree, files);
   await newRound(second, { bases: { primary: 'main' } });
   write(second.worktree, { 'other.key': 'key\n', 'a.txt': 'one\nthread\nthree\n' });
-  assert.deepEqual(await committed(second, ['a.txt', 'shared.cfg']), ['a.txt', 'shared.cfg']);
+  assert.deepEqual(await committed(second, ['a.txt']), ['a.txt']);
+  publish(second, { 'shared.cfg': 'shared\n' }, NEXT);
   second.elsewhere('rel', { 'a.txt': 'one\nrel\nthree\n' }, 'rel edits two');
   const next = (action, extra = {}) => second.call(action, { operation: 'op2', from_base: 'main', to_base: 'rel', ...extra });
   const stopped = await next('start');
@@ -1327,157 +1225,8 @@ test('a round after a switch and a switch after a round keep both lists and the 
   write(second.worktree, { 'a.txt': 'one\nboth\nthree\n' });
   const moved = await next('continue');
   assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
-  assert.equal(tracked(second, moved.tip).includes('shared.cfg'), true, 'a file committed by name stays in the change');
-  await leftOut(second);
-});
-
-test('an abort leaves a file committed by name during the switch on disk', async () => {
-  const f = await movedWithIgnored();
-  assert.deepEqual(await committed(f, ['.env']), ['.env']);
-  const answer = await f.call('abort');
-  assert.equal(answer.outcome, 'aborted', JSON.stringify(answer));
-  assert.equal(tracked(f, 'HEAD').includes('.env'), false);
-  onDisk(f);
-});
-
-// A commit of the whole checkout that leaves `.env` out, on disk, and says so.
-async function leavesOutEnv(f, expected) {
-  const result = await commitPaths(f, ['.']);
-  assert.equal(result.ok, true, result.stderr);
-  assert.deepEqual(changed(f), expected);
-  const note = result.stdout.split(LEFT_OUT)[1] || '';
-  assert.match(note.split('. Committing')[0], /(^|, )\.env(,|$)/, result.stdout);
-  onDisk(f);
-}
-// A second switch, a commit of the checkout and the push: GitHub gets no listed file.
-async function switchAgainAndPublish(f, conflict) {
-  const next = (action, extra = {}) => f.call(action, { operation: 'op2', ...extra });
-  let moved = await next('start');
-  if (conflict) {
-    assert.equal(moved.outcome, 'conflicts', JSON.stringify(moved));
-    write(f.worktree, { 'a.txt': 'one\nboth\nthree\n' });
-    moved = await next('continue');
-  }
-  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
-  write(f.worktree, { 'conf/app.txt': 'again\n' });
-  await leavesOutEnv(f, ['conf/app.txt']);
-  assert.deepEqual(await next('push', { commit: f.head() }), { outcome: 'pushed' });
-  assert.deepEqual(inHistory(f.bare), []);
-}
-async function newRoundAndPublish(f) {
-  await newRound(f, { bases: { primary: 'main' } });
-  write(f.worktree, { 'conf/app.txt': 'again\n' });
-  await leavesOutEnv(f, ['conf/app.txt']);
-  await pushesByGit(f, ['origin', NEXT]);
-  assert.deepEqual(inHistory(f.bare), []);
-}
-const abortsSwitch = async f => {
-  const answer = await f.call('abort');
-  assert.equal(answer.outcome, 'aborted', JSON.stringify(answer));
-};
-// `.env` committed by name while a switch is under way.
-async function namedDuringSwitch(conflict) {
-  if (!conflict) {
-    const f = await movedWithIgnored();
-    assert.deepEqual(await committed(f, ['.env']), ['.env']);
-    return f;
-  }
-  const f = fixture(); ignoredConflict(f);
-  assert.equal((await f.call('start')).outcome, 'conflicts');
-  // Git refuses a partial commit during a cherry-pick, so this names nothing.
-  assert.equal((await commitPaths(f, ['.env'])).ok, false);
-  assert.equal(records(f).primary.named, undefined);
-  // Once the pick is finished by hand, the name takes.
-  run(f.worktree, 'rm', '-q', '--cached', '.env');
-  write(f.worktree, { 'a.txt': 'one\nboth\nthree\n' });
-  run(f.worktree, 'add', 'a.txt');
-  run(f.worktree, '-c', 'core.editor=true', 'cherry-pick', '--continue');
-  assert.deepEqual(await committed(f, ['.env']), ['.env']);
-  return f;
-}
-
-for (const conflict of [false, true]) {
-  const from = conflict ? 'a conflict stop' : 'a finished move';
-  test(`an abort from ${from} takes back a name given during the switch, also for the next switch`, async () => {
-    const f = await namedDuringSwitch(conflict);
-    await abortsSwitch(f);
-    await switchAgainAndPublish(f, conflict);
-  });
-
-  test(`an abort from ${from} takes back a name given during the switch, also for a new round`, async () => {
-    const f = await namedDuringSwitch(conflict);
-    await abortsSwitch(f);
-    await newRoundAndPublish(f);
-  });
-}
-
-test('a naming that commits nothing, for a file the tip does not hold, gives no permission', async () => {
-  const f = await movedWithIgnored();
-  const hook = path.join(f.repo, '.git', 'hooks', 'pre-commit');
-  fs.mkdirSync(path.dirname(hook), { recursive: true });
-  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  assert.equal((await commitPaths(f, ['.env'])).ok, false);
-  fs.rmSync(hook);
-  await leavesOutEnv(f, ['conf/app.txt']);
-  assert.deepEqual(await f.call('push', { commit: f.head() }), { outcome: 'pushed' });
-  assert.deepEqual(inHistory(f.bare), []);
-});
-
-test('an abort takes back the naming of a file a raw commit held', async () => {
-  const f = await movedWithIgnored();
-  rawCommit(f, 'conf/app.txt', '.env');
-  assert.equal((await commitPaths(f, ['.env'])).ok, false);
-  assert.deepEqual(await f.call('check', { commit: f.head() }), { outcome: 'ready' });
-  await abortsSwitch(f);
-  await switchAgainAndPublish(f, false);
-});
-
-// `.env` named after an earlier switch or round; `f.next` switches from main to `rel`.
-async function namedEarlier(earlier) {
-  if (earlier === 'switch') {
-    const f = await finishedThen('rel');
-    assert.deepEqual(await committed(f, ['.env']), ['.env']);
-    return f;
-  }
-  const f = fixture(); ignoring(f);
-  write(f.worktree, IGNORED);
-  await newRound(f, { bases: { primary: 'main' } });
-  assert.deepEqual(await committed(f, ['.env']), ['.env']);
-  run(f.other, 'fetch', '-q', 'origin');
-  run(f.other, 'push', '-q', 'origin', 'origin/main:refs/heads/rel');
-  f.next = (action, extra) => f.call(action, { operation: 'op2', from_base: 'main', to_base: 'rel', ...extra });
-  return f;
-}
-
-test('a file named in an earlier switch or round stays accepted after an abort and a further switch', async () => {
-  for (const earlier of ['switch', 'round']) {
-    const f = await namedEarlier(earlier);
-    assert.equal((await f.next('start')).outcome, 'moved', earlier);
-    assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
-    assert.equal((await f.next('abort')).outcome, 'aborted', earlier);
-    assert.deepEqual(records(f).primary.named, ['.env'], earlier);
-    const further = (action, extra = {}) => f.next(action, { operation: 'op3', ...extra });
-    assert.equal((await further('start')).outcome, 'moved', earlier);
-    write(f.worktree, { '.env': 'shared\n', 'conf/app.txt': 'again\n' });
-    assert.deepEqual(await committed(f, ['.']), ['.env', 'conf/app.txt'], earlier);
-    assert.deepEqual(await further('push', { commit: f.head() }), { outcome: 'pushed' });
-    assert.deepEqual(inHistory(f.bare), ['.env'], earlier);
-  }
-});
-
-test('an abort interrupted after each saved step ends with the names the switch began with', async () => {
-  for (const step of ['restoring', 'aborted']) {
-    const f = await namedEarlier('switch');
-    assert.equal((await f.next('start')).outcome, 'moved');
-    assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
-    const abort = deps => f.call('abort', { operation: 'op2', from_base: 'main', to_base: 'rel' }, deps);
-    await assert.rejects(abort(killAt(step)), /killed at/);
-    f.reboot();
-    // The abort is not done yet, so this name is one given during the switch too.
-    if (step === 'restoring') await commitPaths(f, ['out/x']);
-    assert.equal((await abort()).outcome, 'aborted', step);
-    assert.deepEqual(records(f).primary.named, ['.env'], step);
-  }
+  assert.equal(tracked(second, moved.tip).includes('shared.cfg'), true, 'a published file stays in the change');
+  await leftOut(second, true);
 });
 
 // A thread of two repositories; the lead's checkout of `a` is the fixture's.
@@ -1608,4 +1357,417 @@ test('a folder that only held ignored files is listed file by file, after a swit
     assert.deepEqual(inHistory(f.bare), []);
     onDisk(f, { ...IGNORED, ...odd });
   }
+});
+
+// A listed file the user published, with the command card's raw commit and push of just those files.
+function publish(f, files, branch = BRANCH) {
+  write(f.worktree, files);
+  rawCommit(f, ...Object.keys(files));
+  run(f.worktree, 'push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+}
+// The switch finished and the thread's change committed; the private files are still on disk.
+async function settled() {
+  const f = await movedWithIgnored();
+  await f.call('clear');
+  await committed(f, ['conf']);
+  return f;
+}
+// A worker's own checkout of the thread, cut from the thread's tip.
+function workerCheckout(f, leaf = 'w1') {
+  const worktree = path.join(path.dirname(f.repo), leaf), branch = `wc-${ID}-${leaf}`;
+  run(f.repo, 'worktree', 'add', '-q', '-b', branch, worktree, f.head());
+  const session = { name: `wc-${ID}-${leaf}`, role: 'worker', thread_id: ID, worktree };
+  return { worktree, branch, session, commit: paths => f.m.git(session, { operation: 'commit', paths, message: 'Worker edit' }) };
+}
+const threadCheckout = f => ({ worktree: f.worktree, commit: paths => commitPaths(f, paths) });
+// The commits on the remote that add or remove `text`.
+const remoteHolds = (f, text) => run(f.bare, 'log', '--all', '--format=%h', `-S${text}`);
+const stateOf = dir => [run(dir, 'rev-parse', 'HEAD'), run(dir, 'ls-files', '-s'), run(dir, 'status', '--porcelain', '--untracked-files=all'),
+  fs.existsSync(path.resolve(dir, run(dir, 'rev-parse', '--git-path', 'MERGE_HEAD'))), fs.existsSync(path.resolve(dir, run(dir, 'rev-parse', '--git-path', 'CHERRY_PICK_HEAD'))),
+  fs.existsSync(path.resolve(dir, run(dir, 'rev-parse', '--git-path', 'REVERT_HEAD')))];
+const shortOf = (dir, ref = 'HEAD') => run(dir, 'rev-parse', '--short', ref);
+const notByName = (files, were) => `${files} ${were} ignored before the thread moved to another base, so it is not committed from this thread. Use another path, or ask the user to publish it.\n`;
+const notBrought = (file, sha) => `these commits add ${file} (commit ${sha}), which was ignored before the thread moved to another base. Have the work redone with the file at another path, or ask the user to publish it`;
+const UNCHECKED = /^couldn't check these commits for files ignored before the thread moved to another base \(.+\)\.\n$/;
+const gitOp = (f, operation, args) => f.m.git(f.lead, { operation, args });
+async function goes(f, operation, args) {
+  const result = await gitOp(f, operation, args);
+  assert.equal(result.ok, true, `${operation} ${args.join(' ')}: ${result.stderr}`);
+}
+// Refused with exactly that, with the thread's checkout as it was.
+async function refusedWhole(f, operation, args, expected) {
+  const before = stateOf(f.worktree);
+  const result = await gitOp(f, operation, args);
+  assert.deepEqual([result.ok, result.stderr], [false, `${expected}.\n`], `${operation} ${args.join(' ')}`);
+  assert.deepEqual(stateOf(f.worktree), before);
+}
+
+test('naming a file ignored before the move that HEAD does not hold refuses the whole commit', async () => {
+  for (const where of ['thread', 'worker']) {
+    const f = await movedWithIgnored();
+    const at = where === 'thread' ? threadCheckout(f) : workerCheckout(f);
+    write(at.worktree, { '.env': 'secret\n', 'conf/local.log': 'log\n', 'conf/app.txt': 'edited\n' });
+    const before = stateOf(at.worktree);
+    for (const [paths, files, were] of [[['.env'], '.env', 'was'], [['conf', '.env'], '.env', 'was'], [['.env', 'conf/local.log'], '.env, conf/local.log', 'were']]) {
+      const result = await at.commit(paths);
+      assert.deepEqual([result.ok, result.stderr], [false, notByName(files, were)], `${where} ${paths.join(' ')}`);
+      assert.deepEqual(stateOf(at.worktree), before, `${where} ${paths.join(' ')}`);
+    }
+  }
+});
+
+test('a folder commit leaves out and names what was ignored before the move, in every checkout of the thread', async () => {
+  for (const where of ['thread', 'worker']) {
+    const f = await movedWithIgnored();
+    const at = where === 'thread' ? threadCheckout(f) : workerCheckout(f);
+    write(at.worktree, { ...IGNORED, 'conf/app.txt': 'edited\n' });
+    const result = await at.commit(['.']);
+    assert.equal(result.ok, true, result.stderr);
+    assert.ok(result.stdout.includes(`${LEFT_OUT}.env, conf/local.log, out/x. ${TAIL}\n`), `${where}: ${result.stdout}`);
+    assert.equal(run(at.worktree, 'diff', '--name-only', 'HEAD^', 'HEAD'), 'conf/app.txt', where);
+    for (const [name, content] of Object.entries(IGNORED)) assert.equal(fs.readFileSync(path.join(at.worktree, name), 'utf8'), content, name);
+  }
+});
+
+test('a listed file HEAD holds is edited and deleted like any other, by name and by folder, and pushed', async () => {
+  const f = await movedWithIgnored();
+  await f.call('clear');
+  publish(f, { '.env': 'shared env\n', 'out/x': 'shared x\n', 'conf/local.log': 'shared log\n' });
+  write(f.worktree, { '.env': 'shared env 2\n', 'out/x': 'shared x 2\n' });
+  assert.deepEqual(await committed(f, ['.env', 'out/x']), ['.env', 'out/x']);
+  write(f.worktree, { 'conf/local.log': 'shared log 2\n', 'out/x': 'shared x 3\n' });
+  assert.deepEqual(await committed(f, ['conf', 'out']), ['conf/app.txt', 'conf/local.log', 'out/x']);
+  write(f.worktree, { '.env': null, 'out/x': null });
+  assert.deepEqual(await committed(f, ['.env', 'out/x']), ['.env', 'out/x']);
+  write(f.worktree, { 'conf/local.log': null });
+  assert.deepEqual(await committed(f, ['conf']), ['conf/local.log']);
+  await pushesByGit(f);
+  assert.equal(f.remote(BRANCH), f.head());
+});
+
+test('a published file that was deleted gives a private file at its path no permission', async () => {
+  for (const later of ['the same switch', 'a second switch', 'a new round']) {
+    for (const deletionPushed of [true, false]) {
+      const label = `${later}, deletion ${deletionPushed ? 'pushed' : 'not pushed'}`;
+      const f = await movedWithIgnored();
+      await f.call('clear');
+      publish(f, { 'conf/local.log': 'shared\n' });
+      await committed(f, ['conf/app.txt']);
+      write(f.worktree, { 'conf/local.log': null });
+      assert.deepEqual(await committed(f, ['conf/local.log']), ['conf/local.log']);
+      if (deletionPushed) await pushesByGit(f);
+      let branch = BRANCH;
+      if (later === 'a second switch') {
+        branchesAfter(f);
+        const next = (action, extra = {}) => f.call(action, { operation: 'op2', from_base: 'main', to_base: 'rel', ...extra });
+        assert.equal((await next('start')).outcome, 'moved', label);
+        assert.equal((await next('clear')).outcome, 'cleared', label);
+      } else if (later === 'a new round') {
+        branchesAfter(f);
+        await newRound(f, { bases: { primary: 'rel' } });
+        branch = NEXT;
+      }
+      write(f.worktree, { 'conf/local.log': 'private\n', 'conf/app.txt': 'again\n' });
+      const folder = await commitPaths(f, ['conf']);
+      assert.equal(folder.ok, true, `${label}: ${folder.stderr}`);
+      assert.ok(folder.stdout.includes(`${LEFT_OUT}conf/local.log. ${TAIL}\n`), `${label}: ${folder.stdout}`);
+      assert.deepEqual(changed(f), ['conf/app.txt'], label);
+      const byName = await commitPaths(f, ['conf/local.log']);
+      assert.deepEqual([byName.ok, byName.stderr], [false, notByName('conf/local.log', 'was')], label);
+      if (later === 'a second switch') await goes(f, 'push', ['--force', 'origin', branch]);
+      else await pushesByGit(f, ['origin', branch]);
+      assert.equal(remoteHolds(f, 'private'), '', label);
+      onDisk(f, { 'conf/local.log': 'private\n' });
+    }
+  }
+});
+
+// The native worker merge of `w` into the thread's branch, with what the machine asks of a build.
+function nativeMerge(f, w) {
+  const build = { mode: 'comparison', run_id: 'build', approval_id: 'approved' };
+  const caller = { name: 'native-parent', role: 'sub-lead', thread_id: ID, worktree: f.worktree, branch: BRANCH, status: 'ready', session_instance: 'parent',
+    comparison_instance: 'fixture', comparison_launch: 'started', comparison_build: build, native_merge_branch: true };
+  const worker = { ...w.session, branch: w.branch, created_worktree: true, session_instance: 'child', started_by: caller.name, started_by_instance: 'parent',
+    comparison_launch: 'started', comparison_build: build, comparison_report: { task: 'task', acceptance_id: 'accepted' }, attempt_id: 'attempt', native_merge_branch: true };
+  const sha = run(w.worktree, 'rev-parse', 'HEAD');
+  const scope = { thread_id: ID, local_run_id: 'build', reporter: worker.name, attempt: 'attempt', started_by: caller.name, reporter_instance: 'child',
+    started_by_instance: 'parent', build, task: 'task', acceptance_id: 'accepted', revision: sha };
+  const { binding } = require('../lib/native/build');
+  const owner = { launch: caller.name, buildBinding: binding(caller) };
+  const service = { stateDir: f.stateDir, sessions: { [caller.name]: caller, [worker.name]: worker },
+    options: { nativePilotBuildMerges: true, nativePilotBuilds: true, nativePilotWorkerWrites: true }, archiveFenced: () => false,
+    nativeOwners: { owners: new Map([[caller.name, owner], [worker.name, { launch: worker.name }]]), matches: (o, s) => o?.launch === s.name,
+      inspect: async () => ({ process: 'running', buildBinding: owner.buildBinding }) },
+    comparison: { journal: { status: async () => ({ reports: [{ kind: 'worker', scope, result_id: 'result', delivery_id: 'result' }] }) } },
+    win: { withMergeCheck: (session, cwd, args, merge) => merge() } };
+  return require('../lib/native/integration').integrate(service, caller, { operation: 'merge-worker', name: worker.name, commit: sha }, commandAsync, gitIdentityArgs);
+}
+
+test('a worker merge that would bring in a listed file is refused before anything happens, also once the worker removed it', async () => {
+  for (const removed of [false, true]) {
+    const f = await settled();
+    // A native build merges only into a clean checkout.
+    for (const name of Object.keys(IGNORED)) write(f.worktree, { [name]: null });
+    const w = workerCheckout(f);
+    write(w.worktree, { 'out/shared.txt': 'private\n' });
+    run(w.worktree, 'add', '-f', 'out/shared.txt');
+    run(w.worktree, 'commit', '-q', '-m', 'raw');
+    const expected = notBrought('out/shared.txt', shortOf(w.worktree));
+    if (removed) {
+      run(w.worktree, 'rm', '-q', '--cached', 'out/shared.txt');
+      run(w.worktree, 'commit', '-q', '-m', 'take it out');
+    }
+    await refusedWhole(f, 'merge', ['--no-ff', '--no-edit', w.branch], expected);
+    const before = stateOf(f.worktree);
+    await assert.rejects(nativeMerge(f, w), { message: expected });
+    assert.deepEqual(stateOf(f.worktree), before);
+    assert.equal(remoteHolds(f, 'private'), '');
+    assert.equal(fs.readFileSync(path.join(w.worktree, 'out/shared.txt'), 'utf8'), 'private\n');
+  }
+});
+
+test("merging the thread's own base, which tracks a file under a listed folder, goes through and is pushed", async () => {
+  const f = await settled();
+  f.elsewhere('main', { 'out/base.txt': 'base\n' }, 'main tracks a file under out');
+  run(f.worktree, 'fetch', '-q', 'origin');
+  await goes(f, 'merge', ['--no-ff', '--no-edit', 'origin/main']);
+  assert.equal(tracked(f, 'HEAD').includes('out/base.txt'), true);
+  await pushesByGit(f);
+  assert.equal(f.remote(BRANCH), f.head());
+});
+
+test('a cherry-pick that would bring in a listed file is refused: one commit, a range, with -m, and from origin', async () => {
+  const f = await settled();
+  const w = workerCheckout(f);
+  run(w.worktree, 'checkout', '-q', '-b', 'side');
+  write(w.worktree, { 'out/side': 'private\n' });
+  run(w.worktree, 'add', '-f', 'out/side');
+  run(w.worktree, 'commit', '-q', '-m', 'raw');
+  const adding = run(w.worktree, 'rev-parse', 'HEAD'), sha = shortOf(w.worktree);
+  run(w.worktree, 'checkout', '-q', w.branch);
+  commit(w.worktree, { 'other.txt': 'other\n' }, 'other');
+  run(w.worktree, 'merge', '-q', '--no-ff', '--no-edit', 'side');
+  const merge = run(w.worktree, 'rev-parse', 'HEAD');
+  await refusedWhole(f, 'cherry-pick', [adding], notBrought('out/side', sha));
+  const range = await gitOp(f, 'cherry-pick', ['-m', '1', `${f.head()}..${w.branch}`]);
+  assert.equal(range.ok, false);
+  assert.ok(range.stderr.startsWith('these commits add out/side (commit '), range.stderr);
+  await refusedWhole(f, 'cherry-pick', ['-m', '1', merge], notBrought('out/side', shortOf(w.worktree)));
+  run(w.worktree, 'push', '-q', 'origin', 'side');
+  await refusedWhole(f, 'cherry-pick', ['-x', adding], notBrought('out/side', sha));
+  // Against its second parent the merge brings only what the other branch did.
+  await goes(f, 'cherry-pick', ['--mainline=2', merge]);
+  assert.equal(tracked(f, 'HEAD').includes('other.txt'), true);
+
+  const g = await settled();
+  publish(g, { 'conf/local.log': 'shared\n' });
+  const editor = workerCheckout(g);
+  commit(editor.worktree, { 'conf/local.log': 'shared 2\n' }, 'edit the published file');
+  await goes(g, 'cherry-pick', [editor.branch]);
+  assert.equal(fs.readFileSync(path.join(g.worktree, 'conf/local.log'), 'utf8'), 'shared 2\n');
+});
+
+test('a revert that would bring a listed file back is refused', async () => {
+  const f = await settled();
+  publish(f, { 'conf/local.log': 'shared\n' });
+  write(f.worktree, { 'conf/local.log': null });
+  await committed(f, ['conf/local.log']);
+  const expected = notBrought('conf/local.log', short(f));
+  await refusedWhole(f, 'revert', ['--no-edit', 'HEAD'], expected);
+  await refusedWhole(f, 'revert', ['--no-edit', 'HEAD~1..HEAD'], expected);
+});
+
+test('going on with or giving up a merge or pick is never refused', async () => {
+  const f = await settled();
+  run(f.repo, 'config', 'core.editor', 'true');
+  const w = workerCheckout(f);
+  write(w.worktree, { 'out/up': 'private\n' });
+  run(w.worktree, 'add', '-f', 'out/up');
+  run(w.worktree, 'commit', '-q', '-m', 'raw');
+  const other = workerCheckout(f, 'w2');
+  commit(other.worktree, { 'a.txt': 'one\nworker\nthree\n' }, 'worker edits two');
+  commit(f.worktree, { 'a.txt': 'one\nthread\nthree\n' }, 'thread edits two');
+  // With no commit named, a merge takes the upstream, which here holds a listed file.
+  run(f.worktree, 'branch', '-q', `--set-upstream-to=${w.branch}`);
+  await refusedWhole(f, 'merge', [], notBrought('out/up', shortOf(w.worktree)));
+  const resolve = () => { write(f.worktree, { 'a.txt': 'one\nboth\nthree\n' }); run(f.worktree, 'add', 'a.txt'); };
+  for (const operation of ['merge', 'cherry-pick']) {
+    const before = f.head();
+    assert.equal((await gitOp(f, operation, [other.branch])).ok, false, operation);
+    await goes(f, operation, ['--abort']);
+    assert.equal(f.head(), before);
+    assert.equal((await gitOp(f, operation, [other.branch])).ok, false, operation);
+    resolve();
+    await goes(f, operation, ['--continue']);
+    assert.notEqual(f.head(), before);
+    run(f.worktree, 'reset', '-q', '--hard', before);
+  }
+});
+
+function shimGh(f, t) {
+  const bin = path.join(path.dirname(f.repo), 'bin'), log = path.join(bin, 'gh.log');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${log}'\n`, { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before}`;
+  t.after(() => { process.env.PATH = before; });
+  return log;
+}
+
+test('every way of publishing refuses a raw commit of a listed file, while the switch is pending and after it', async t => {
+  const f = await movedWithIgnored();
+  const log = shimGh(f, t);
+  rawCommit(f, 'conf/app.txt', 'conf/local.log');
+  const file = `conf/local.log (commit ${short(f)})`;
+  const input = { action: 'push', thread_id: ID, project: f.repo, worktree: f.worktree, branch: BRANCH, sha: f.head() };
+  const handoffs = async expected => {
+    const reply = await f.m.handoffAction({ ...input, export_id: 'e1', pre_push_remote_tip: null }, f.repo);
+    assert.deepEqual([reply.result, reply.error], ['rejected', expected], JSON.stringify(reply));
+    await assert.rejects(f.m.handoffAction(input, f.repo), { message: expected });
+  };
+  // `check` and `push` are what `--finish` asks.
+  for (const action of ['check', 'push']) assert.equal((await f.call(action, { commit: f.head() })).reason, refusalOf(file, 'was', ABORT), action);
+  await handoffs(refusalOf(file, 'was', ABORT));
+  await f.call('clear');
+  const expected = refusalOf(file, 'was', ASK);
+  for (const [operation, args] of [['push', ['origin', BRANCH]], ['pr', []]]) {
+    const result = await gitOp(f, operation, args);
+    assert.deepEqual([result.ok, result.stderr], [false, `${expected}.\n`], operation);
+  }
+  await handoffs(expected);
+  assert.equal(fs.existsSync(log), false, 'gh was not called');
+  assert.equal(f.remote(BRANCH), '');
+  onDisk(f);
+});
+
+test('an edited or stale copy of the branch on GitHub gives no permission', async () => {
+  // Edited: a commit of the same files that is not the one being pushed.
+  const f = await settled();
+  write(f.worktree, { '.env': 'private\n' });
+  rawCommit(f, '.env');
+  const side = run(f.worktree, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD^', '-m', 'side');
+  run(f.worktree, 'update-ref', `refs/remotes/origin/${BRANCH}`, side);
+  await refusedWhole(f, 'push', ['origin', BRANCH], refusalOf(`.env (commit ${short(f)})`, 'was', ASK));
+  assert.equal(f.remote(BRANCH), '');
+
+  // Stale: GitHub's branch no longer has the file.
+  const g = await settled();
+  const without = g.head();
+  publish(g, { 'conf/local.log': 'shared\n' });
+  run(g.bare, 'update-ref', `refs/heads/${BRANCH}`, without);
+  run(g.worktree, 'rm', '-q', '--cached', 'conf/local.log');
+  run(g.worktree, 'commit', '-q', '-m', 'take it out');
+  write(g.worktree, { 'conf/local.log': 'private\n' });
+  rawCommit(g, 'conf/local.log');
+  await refusedWhole(g, 'push', ['origin', BRANCH], refusalOf(`conf/local.log (commit ${short(g)})`, 'was', ASK));
+  assert.equal(remoteHolds(g, 'private'), '');
+});
+
+test('GitHub is asked only when a listed file was found, and a push is refused when it cannot be read', async () => {
+  const f = await settled();
+  let asked = 0;
+  const read = f.m.fetchHandoffBranch.bind(f.m);
+  f.m.fetchHandoffBranch = (...args) => { asked++; return read(...args); };
+  await pushesByGit(f);
+  assert.equal(asked, 0);
+  rawCommit(f, '.env');
+  fs.renameSync(f.bare, `${f.bare}.away`);
+  const result = await gitPush(f);
+  assert.equal(result.ok, false);
+  assert.match(result.stderr, UNCHECKED);
+  assert.equal(asked, 1);
+});
+
+test('a worker edits a listed file its HEAD holds, and the merge and the push go through', async () => {
+  const f = await settled();
+  publish(f, { 'out/x': 'shared\n' });
+  const w = workerCheckout(f);
+  write(w.worktree, { 'out/x': 'shared 2\n' });
+  const byName = await w.commit(['out/x']);
+  assert.equal(byName.ok, true, byName.stderr);
+  write(w.worktree, { 'out/x': 'shared 3\n', 'out/new': 'private\n' });
+  const byFolder = await w.commit(['out']);
+  assert.equal(byFolder.ok, true, byFolder.stderr);
+  assert.ok(byFolder.stdout.includes(`${LEFT_OUT}out/new. ${TAIL}\n`), byFolder.stdout);
+  assert.equal(run(w.worktree, 'show', 'HEAD:out/x'), 'shared 3');
+  write(f.worktree, { 'out/x': 'shared\n' });
+  await goes(f, 'merge', ['--no-ff', '--no-edit', w.branch]);
+  await pushesByGit(f);
+  assert.equal(f.remote(BRANCH), f.head());
+  assert.equal(remoteHolds(f, 'private'), '');
+});
+
+// The thread after the user published `.env`; `f.next` switches from main to `rel`.
+async function publishedEnv() {
+  const f = await settled();
+  publish(f, { '.env': 'shared env\n' });
+  branchesAfter(f);
+  f.next = (action, extra) => f.call(action, { operation: 'op2', from_base: 'main', to_base: 'rel', ...extra });
+  return f;
+}
+
+test('a published file is edited, pushed and carried through a further switch', async () => {
+  const f = await publishedEnv();
+  write(f.worktree, { '.env': 'shared env 2\n' });
+  assert.deepEqual(await committed(f, ['.env']), ['.env']);
+  await pushesByGit(f);
+  const moved = await f.next('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  assert.equal(show(f, `${moved.tip}:.env`), 'shared env 2');
+  assert.deepEqual(await f.next('push', { commit: f.head() }), { outcome: 'pushed' });
+  assert.equal(f.remote(BRANCH), moved.tip);
+  onDisk(f, { '.env': 'shared env 2\n', 'out/x': 'built\n' });
+});
+
+test('a switch that stops on conflicts keeps a published file in the change, and --abort leaves it', async () => {
+  for (const end of ['continue', 'abort']) {
+    const f = await publishedEnv();
+    const before = commit(f.worktree, { 'a.txt': 'one\nthread\nthree\n' }, 'thread edits two');
+    f.elsewhere('rel', { 'a.txt': 'one\nrel\nthree\n' }, 'rel edits two');
+    assert.equal((await f.next('start')).outcome, 'conflicts', end);
+    if (end === 'continue') {
+      write(f.worktree, { 'a.txt': 'one\nboth\nthree\n' });
+      const moved = await f.next('continue');
+      assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+      assert.equal(show(f, `${moved.tip}:.env`), 'shared env');
+    } else {
+      const answer = await f.next('abort');
+      assert.deepEqual([answer.outcome, answer.new_work], ['aborted', false], JSON.stringify(answer));
+      assert.equal(f.head(), before);
+      assert.equal(show(f, `${BRANCH}:.env`), 'shared env');
+    }
+    onDisk(f, { '.env': 'shared env\n' });
+  }
+});
+
+test('a base that tracks an ignored file is refused by git, and a file tracked before the move stays in the change', async () => {
+  const f = fixture(); ignoring(f); const before = work(f);
+  f.elsewhere('main', { '.env': 'theirs\n' }, 'main tracks .env');
+  write(f.worktree, { '.env': 'secret\n' });
+  const answer = await f.call('start');
+  assert.deepEqual([answer.outcome, answer.code], ['refused', 'replay_failed'], JSON.stringify(answer));
+  assert.equal(f.head(), before);
+  onDisk(f, { '.env': 'secret\n' });
+
+  const g = fixture(); ignoring(g);
+  write(g.worktree, { 'keep.log': 'kept\n' });
+  rawCommit(g, 'keep.log');
+  const moved = await g.call('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
+  assert.equal(show(g, `${moved.tip}:keep.log`), 'kept');
+  assert.deepEqual(await g.call('push', { commit: g.head() }), { outcome: 'pushed' });
+});
+
+test('names saved in a journal by an earlier version give no permission', async () => {
+  const f = await settled();
+  const saved = JSON.parse(journal(f));
+  Object.assign(saved.members.primary, { named: ['.env'], named_before: ['.env'], own: ['.env'] });
+  fs.writeFileSync(path.join(f.stateDir, 'base-switches', `${ID}.json`), JSON.stringify(saved));
+  const byName = await commitPaths(f, ['.env']);
+  assert.deepEqual([byName.ok, byName.stderr], [false, notByName('.env', 'was')]);
+  write(f.worktree, { 'conf/app.txt': 'again\n' });
+  assert.ok((await commitPaths(f, ['.'])).stdout.includes(`${LEFT_OUT}.env, conf/local.log, out/x. ${TAIL}\n`));
+  assert.deepEqual(changed(f), ['conf/app.txt']);
+  rawCommit(f, '.env');
+  await refusedWhole(f, 'push', ['origin', BRANCH], refusalOf(`.env (commit ${short(f)})`, 'was', ASK));
 });
