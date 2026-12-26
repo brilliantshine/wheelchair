@@ -70,7 +70,7 @@ The strip above the message box shows how many helpers are working, whether any 
 
 An amber **may be stuck** count means the app has flagged a helper. Open the strip to see its state. Wheelchair reports a stuck helper privately to its supervisors and can stop it when it has evidence of inactivity so its supervisor can replace it.
 
-If a native Antigravity agent tries a blocked built-in tool (such as `run_command`), Antigravity ends that turn at once. Wheelchair automatically sends up to two short follow-up turns so the agent can carry on with its allowed Wheelchair tools; after a third refusal in a row (or immediately for a comparison verifier, a restarted lead's first setup turn, or a restricted project follow-update), Wheelchair reports the turn as failed naming the refused tool instead of letting the agent look idle.
+If a native Antigravity agent tries a blocked built-in tool (such as `run_command`), Antigravity ends that turn at once. Wheelchair automatically sends up to two short follow-up turns so the agent can carry on with its allowed Wheelchair tools; after a third refusal in a row (or immediately for a comparison verifier, a restarted lead's first setup turn, or a restricted project follow-update), Wheelchair treats the turn as failed instead of letting the agent look idle. A lead or helper whose turn failed is asked once to carry on; if that fails too, a helper is reported to its supervisors and a lead gets a **Restart lead** card.
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 

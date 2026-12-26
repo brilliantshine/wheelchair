@@ -148,7 +148,7 @@ first; if it changed, the card updates and nothing starts. When it holds, it com
 
 Something only the user can fix or decide, where a question card does not fit.
 
-The app posts Permission needed, sign-in and Restart lead cards. Restart lead closes itself when the lead moves again or a restart succeeds. The user can dismiss any system needs card except a Permission needed card while its live session is still held.
+The app posts Permission needed, sign-in and Restart lead cards. Restart lead closes itself when the lead moves again or a restart succeeds. The user can dismiss any system needs card except a Permission needed card while its live session is still held, and a Restart lead card whose lead has not ended.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|

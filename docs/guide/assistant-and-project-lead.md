@@ -180,6 +180,6 @@ Source: `viewer/app/project-lead.js:318-358`, `viewer/app/project-lead.js:297-30
 
 ### Where do I see a failed start, and how do I restart?
 
-If a lead cannot start or finish starting, its thread shows a **Restart lead** card. Press it to try again. The card shows the reason if that restart fails, and the queue stays available.
+If a lead cannot start or finish starting, its thread shows a **Restart lead** card. Press it to try again. The card shows the reason if that restart fails, and the queue stays available. After a failed automatic start, the panel for a stopped project lead also says **Could not start the lead** with the reason.
 
 Source: `viewer/app/quiet.js:260-294`, `viewer/app/quiet.js:317-329`, `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:613-622`, `viewer/app/hub.js:623-627`, `viewer/pages/thread.js:2657`, `viewer/pages/thread.js:2668`, `viewer/pages/assistant-popup.js:1252`, `viewer/pages/assistant-popup.js:1260`
