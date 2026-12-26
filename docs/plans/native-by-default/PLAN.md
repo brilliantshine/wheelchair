@@ -687,7 +687,8 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | T3a | tricky. Restart lead card, its press and times; retired lead cards (C5, C8, C9) | `quiet.js` lead step, `hub.js`, `threads.js` press, `succession.js`, `lead-recovery.js`, `lead-input.js` card, turn-failed parts of `sessions.js`, tests | standard | | Spec 9 restart line; case 7; C5, C8, C9 | pending |
 | T3b | tricky. Usage limits for native agents; project-follow check at sending (C3, C7) | limit parts of `sessions.js`, `usage.js`, `quota-pending.js`, `routes.js`, `project-follow-delivery.js`, tests | standard | | case 8, sending part of case 6; C3, C7 | pending |
 | T4 | Pages, notices, project follow, problem report, browser test | thread, Agents and popup pages, `delivery-status.js`, `assistant-notices.js`, `project-follow.js`, `problem-report.js`, `app-needs.spec.js` | standard | | Spec 9 last line; case 6; browser test | pending |
-| T5 | Protocol text, guide, routers, API docs, `Source:` remap | `protocol/app/*`, `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard | | protocol-rules test; remap script | pending |
+| T5a | Protocol text for stuck agents (Spec 3.3) | `protocol/app/*`, `protocol/AGENTS.md`, `viewer/test/protocol-rules.test.js` | standard | | protocol-rules test | pending |
+| T5 | Guide, routers, API docs, `Source:` remap | `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard | | remap script | pending |
 
 ## Log
 
@@ -712,3 +713,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 2026-12-26: T1a boundary widened to `machine/test/message-start-core.test.js` and `message-start-evidence.test.js`, only for assertions that contradict the ownership rule or the 60 s evidence window (Spec 2, items 1 and 7). No other task edits them. Each changed assertion is checked at task review.
 - 2026-12-26: T1c attempt 2 came back partial (2f289be98, not merged; I re-ran its three test files: 141 of 141 pass). Picker cancel and terminal `progress_at` are done; terminal `activity_at`, sampling during a submission, and native times are missing. Attempt 3 on Heavy restores that work and adds the rest.
 - 2026-12-26: Choice: T1c, own redraws: compare the screen just before our own key press, then take a new baseline once the redraw settles, so retries neither refresh `activity_at` nor hide real output. Choice: T1c, native time: kept in runner memory (the runner outlives the service); acknowledgements and echoes of our own message do not count; before the first provider frame it is the runner's start time.
+- 2026-12-26: Choice: T5 is split. The protocol text (T5a) runs now, beside T1a, T1c and T2a: the Spec gives its wording and no other task owns those files. The guide, routers and API docs stay last as T5.
