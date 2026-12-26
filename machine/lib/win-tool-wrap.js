@@ -3,7 +3,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { isWindowsProgram } = require('./project-programs');
 
-exports.guardCommand = (command, args) => [process.execPath, path.join(__dirname, 'godot-guard.js'), '--', command, ...args];
+const GUARD = exports.GUARD = path.join(__dirname, 'godot-guard.js');
+exports.guardCommand = (command, args) => [process.execPath, GUARD, '--', command, ...args];
 
 const PROXY = exports.PROXY = path.join(__dirname, 'win-tool-proxy.js');
 exports.wrapEntries = ({ servers, wsl, mount, readyFile, cacheFile, engines = {} }) => {
