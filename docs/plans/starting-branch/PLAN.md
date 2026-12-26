@@ -308,6 +308,18 @@ that stopped. It puts back the pull request's base if that changed, saves the pr
 uncommitted edits at `.../after`, restores the old branch and base, and names that ref when it holds
 anything new. Once GitHub has the moved branch, only finishing is possible.
 
+**Protected files.** Files that were ignored when a thread moved to another base, by a switch or by a new
+round, are protected for the rest of the thread; a folder a rule ignores as a whole protects everything in it.
+They stay on disk. Agents never publish them, and no permission is saved: every answer is read from git.
+- A commit of a folder leaves out, and names, a protected file that `HEAD` does not hold; naming one refuses
+  the commit. This holds in every checkout of the thread. A file `HEAD` holds is edited as usual.
+- `wc.js git merge`, `cherry-pick`, `revert` and the native worker merge refuse, before anything happens, when
+  they would newly bring one in. Merging the thread's own base works, also when it tracks such a path.
+- A push, `pr`, `--finish` and a handoff are refused when an unpublished commit adds one, unless the thread's
+  branch on GitHub, read at that moment, already holds that path.
+- When one is meant to be shared, only the lead asks: a `command` card with the exact commit and push of that
+  one file, which names it and says who will see it. A pending switch is finished first.
+
 **Restarts and Archive.** Repeating a command joins the running one or resumes it from the saved step and
 what git and GitHub show. The restart context names a pending switch. Archive settles it first. If
 `--finish` never began, it aborts without asking GitHub. Otherwise it reads GitHub: abort when the moved
@@ -432,9 +444,11 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | After a finished switch or a round on another base, the new base later tracks a file at the path of a file ignored before the switch: if the private contents are put over it, a folder commit and a push publish them, since the last check reads only added files | Collin's choice (card 3679fcf6-3d28-12c2-54ab-2b5e7d2ccdaf): needs a tracked file arriving at that exact path and the private contents put over it | user, verification-6 |
 | In that same state, a new round saves the private contents in its local commit and replaces the file on disk | Collin's choice (card 3679fcf6-3d28-12c2-54ab-2b5e7d2ccdaf): the same rare start; nothing is sent to GitHub and the contents stay in the saved commit | user, verification-6 |
 | A merge, cherry-pick or revert brings in the removal of an ignore rule: the file it hid becomes visible and a later folder commit can take it | Plain git does the same and this build did not add it | verification-6 |
-| The native document and edit commits do not record a file as committed by name, so a push of a file on the saved list made that way is refused | Needs the old base to have ignored that exact path; it only refuses | verification-6 |
-| A round to another base that is refused and rolled back keeps its new list in force: a file no longer ignored on purpose is then left out of a folder commit | Needs a refused round and then a removed ignore rule; nothing is lost or published and naming the file clears it | verification-8 |
+| The native document and edit commits do not refuse a protected file, so a push after one is refused | Needs the old base to have ignored that exact path; it only refuses | verification-6 |
+| A round to another base that is refused and rolled back keeps its new list in force: a file no longer ignored on purpose is then left out of a folder commit | Needs a refused round and then a removed ignore rule; nothing is lost or published, and Collin can publish the file with a command card | verification-8 |
 | Finishing a merge or cherry-pick commits a protected file that was staged by hand, and no note says so | Needs a conflict and a raw `git add -A`; the push is refused, so nothing is published | verification-9 |
+| A thread edits a file its base tracks under a listed folder, then switches to a base without that file and keeps the edit: the push is refused, also after switching again | Needs two switches and an edit to such a file; it only refuses, and `--abort` puts the work back; lead.md says to stay on the old base and ask the user | verification-9 |
+| A `refs/remotes/origin/*` ref edited by hand can hide an unpublished commit from the push check | Tampering; agents have no command that does it | verification-9 |
 | The old base's rule names a whole folder and the new base tracks files in it: committing that folder by its own path fails with git's "ignored" message | Needs that shape of rule and base; committing `.` or the file works, and nothing is lost or published | verification-7 |
 
 ## Check Once Built
@@ -597,6 +611,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R10 | A round start saves the list of ignored files as a switch does, the list names files instead of whole folders, and `wc.js git pr` runs the push check (remediation 6); tricky | `machine/lib/base-switch.js`, `machine/lib/thread-round.js`, `machine/service.js` (`gitOperation`), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-32 | REMEDIATION-6.md | done |
 | R11 | An abort takes back the names given during a switch, and a name counts only once the file is committed (remediation 7); tricky | `machine/lib/base-switch.js`, the commit part of `gitOperation` in `machine/service.js`, `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | worker-33 | REMEDIATION-7.md | done |
 | R12 | Only a commit made in the checkout that moved can save a name; every use of the saved names checked (remediation 8); tricky | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-34 | REMEDIATION-8.md | done |
+| R13 | A protected file is never published from a thread: no saved permission, and commits, merges and pushes refuse by what git holds (remediation 9); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()` and the handoff push checks), `machine/lib/native/integration.js` (its merge), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | - | REMEDIATION-9.md | pending |
 
 ## Log
 
@@ -747,3 +762,5 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R12, base-switch.js: the push refusal text is unchanged; lead.md says that a worker's commit does not count.
 - 2026-12-25 — Choice: R12, tests: the merged worker file is under the listed folder out/, so it is listed and not on the lead's disk.
 - 2026-12-25 — Attempt 9 on `d851f05c8`: the lead's half found no gaps; the Claude verifier FAILED it. A file committed by name keeps its permission after it is deleted from the branch, so a later private file at that path is published. The sub-lead reproduced it. Third attempt in a row with a leak through the saved names; with the lead for a decision on the design, no fix started. The second gap is accepted as a rare path.
+- 2026-12-25 — Collin picked the strictest design, "Only me" (source: user, card 28b6dedb-13bf-06f2-748b-ed826301dfc6): agents can never publish a protected file; the lead posts a command card that Collin runs. S7 has the rule. This replaces two earlier decisions: that names carry over between rounds (R11), and that only a commit in the checkout that moved can save a name (R12). No name is saved any more.
+- 2026-12-25 — Lead's decisions for R13: `git revert` refuses as merge and cherry-pick do; the commit rule holds in every checkout; the only exception is what the thread's branch on GitHub already holds; a file only the old base holds is refused and is in Accepted Risks.
