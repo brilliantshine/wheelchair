@@ -645,7 +645,9 @@ test('lead.md says what a publish refused after a switch or a round allows', () 
   for (const part of ['`--finish` or `wc.js git push`), `wc.js git pr` or a handoff is refused', 'by a switch or by a new round', 'committed only with that side\'s exact contents and mode', 'Never publish such a file yourself',
     'only the lead posts a `command` card', 'everyone who can see the repository will see it', 'While a switch is pending, finish it first',
     'run `--abort` and switch again while a switch is pending', 'after a finished switch or a round, stop and ask the user',
-    'abort, stay on the old base and ask the user', 'have the work redone with the file at another path']) assert.ok(section.includes(part), part);
+    'abort, stay on the old base and ask the user', 'have the work redone with the file at another path',
+    'holds that path with exactly the contents and mode that commit adds', 'abort the switch, push the edit and switch again',
+    'otherwise, or with no switch pending, ask the user']) assert.ok(section.includes(part), part);
   assert.doesNotMatch(section, /by name/);
 });
 

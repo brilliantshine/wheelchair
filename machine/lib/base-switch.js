@@ -242,7 +242,12 @@ async function stage(service, id, { key, cwd }, paths, { command }) {
   const tree = sidesFrom(commits, commits.map(commit => git(treeArgs(cwd, commit))));
   if (!tree.ok) return tree;
   const { sides } = tree;
-  const isNew = name => listed(list, name) && standing(sides, name) === 'new';
+  const listing = git(['ls-files', '-s', '-z']);
+  if (!listing.ok) return listing;
+  const index = indexEntries(listing.stdout);
+  // With nothing stopped, an edit is of a file both `HEAD` and the index hold. Where a removal is
+  // staged, as `merge --squash` and `cherry-pick -n` leave it, what is on disk is a new file.
+  const isNew = name => listed(list, name) && (standing(sides, name) === 'new' || (!stop && !index.all.has(name)));
   const newNamed = chosen => refuse(`${shown(chosen)} ${were(chosen.length)} ${BEFORE}, so it is not committed from this thread. Use another path, or ask the user to publish it.`);
   const inCheckout = name => path.relative(cwd, path.resolve(cwd, String(name))).split(path.sep).join('/');
   const files = paths.filter(name => isFile(cwd, String(name)));
@@ -255,15 +260,18 @@ async function stage(service, id, { key, cwd }, paths, { command }) {
     if (others.length) {
       const untracked = git(['ls-files', '-o', '--exclude-standard', '-z', '--', ...others]);
       if (!untracked.ok) return untracked;
-      const unstaged = unstageKept(rec, cwd, others, command);
+      const reach = git(['ls-files', '-z', '--with-tree=HEAD', '--', ...others]);
+      if (!reach.ok) return reach;
+      // A commit of paths reads a left-out file back when `HEAD` holds it, ignored by git or not, so
+      // the whole index is committed, and every new listed file staged by hand leaves it first.
+      const gone = names(reach.stdout).filter(name => sides[0].has(name) && isNew(name) && isFile(cwd, name));
+      whole = gone.length > 0;
+      const unstaged = unstageKept(rec, cwd, whole ? [] : others, command);
       if (!unstaged.ok) return unstaged;
-      skipped = [...new Set([...names(untracked.stdout).filter(isNew), ...unstaged.held])];
+      skipped = [...new Set([...names(untracked.stdout).filter(isNew), ...gone, ...unstaged.held])];
       held = [...sides[0].keys()];
     }
   } else {
-    const listing = git(['ls-files', '-s', '-z']);
-    if (!listing.ok) return listing;
-    const index = indexEntries(listing.stdout);
     // Every listed file the add could put in: named, or under a folder or pattern and in the index,
     // on a side, or untracked and not ignored.
     const under = [];
@@ -323,9 +331,9 @@ async function stage(service, id, { key, cwd }, paths, { command }) {
 // Answers `{found}`, or `{failed}` with git's words.
 async function additions(run, cwd, rec, { log, commits = [], mainline, filter }) {
   const git = args => run('git', ['-C', cwd, ...args], { maxBuffer: MANY });
-  // Each name with the oldest commit that adds it.
+  // Each name with the commits that add it, the oldest last.
   const found = new Map();
-  const note = (name, commit) => { if (listed(inForce(rec), name)) found.set(name, commit); };
+  const note = (name, commit) => { if (listed(inForce(rec), name)) found.set(name, [...(found.get(name) || []), commit]); };
   if (log) {
     // git lists a merge's file only when it differs from every parent, with a status per parent.
     const result = await git(['-c', 'log.showRoot=true', 'log', '-z', '--format=%x01%h', '--raw', '--no-renames',
@@ -352,11 +360,12 @@ async function additions(run, cwd, rec, { log, commits = [], mainline, filter })
 }
 
 const unchecked = reason => `couldn't check these commits for files ${BEFORE} (${String(reason || '').trim().split('\n')[0] || 'git failed'})`;
-const added = found => `these commits add ${shown([...found].map(([name, sha]) => `${name} (commit ${sha})`))}, which ${were(found.size)} ${BEFORE}.`;
-// The names the tree of `commit` holds, as git's result with `held` added.
-async function treeOf(run, cwd, commit) {
-  const result = await run('git', ['-C', cwd, 'ls-tree', '-r', '-z', '--name-only', commit], { maxBuffer: MANY });
-  return { ...result, held: new Set(names(result.stdout || '')) };
+const added = found => `these commits add ${shown([...found].map(([name, shas]) => `${name} (commit ${shas.at(-1)})`))}, which ${were(found.size)} ${BEFORE}.`;
+// What the tree of `commit` holds, or only `name` of it, as git's result with `entries` added.
+async function treeOf(run, cwd, commit, name) {
+  const only = name === undefined ? [] : ['--', name];
+  const result = await run('git', ['-C', cwd, '--literal-pathspecs', 'ls-tree', '-r', '-z', commit, ...only], { maxBuffer: MANY });
+  return { ...result, entries: treeEntries(result.stdout || '') };
 }
 
 // The thread's lead, whose checkouts are the thread's own: the live one, else the latest.
@@ -368,8 +377,9 @@ function threadLead(service, id) {
 
 // Why publishing `commits` from `cwd` is refused for member `key`, or null. Every commit no branch of
 // origin holds is read, since a file added and later removed is published too. A listed file is
-// accepted only when the thread's branch on GitHub already holds that path: `tip` when the caller has
-// just read it (null when the branch is not there), else `branch`, or the lead's, is read now.
+// accepted only when every commit that adds it holds the contents and mode the thread's branch on
+// GitHub has at that path: `tip` when the caller has just read that branch (null when it is not
+// there), else `branch`, or the lead's, is read now.
 async function publishRefusal(service, id, key, cwd, commits, run, { branch, tip } = {}) {
   const rec = THREAD.test(id) ? read(service, id).members[key] : null;
   if (!inForce(rec).length) return null;
@@ -385,15 +395,32 @@ async function publishRefusal(service, id, key, cwd, commits, run, { branch, tip
       catch (error) { return unchecked(error.message); }
     }
   }
+  // The files GitHub's branch holds with other contents or mode than a commit adds.
+  const other = [];
   if (at) {
     const tree = await treeOf(run, cwd, at);
     if (!tree.ok) return unchecked(tree.stderr);
-    for (const name of [...found.keys()]) if (tree.held.has(name)) found.delete(name);
+    for (const [name, commits] of found) {
+      const theirs = tree.entries.get(name);
+      if (theirs === undefined) continue;
+      const wrong = [];
+      for (const commit of commits) {
+        const own = await treeOf(run, cwd, commit, name);
+        if (!own.ok) return unchecked(own.stderr);
+        if (own.entries.get(name) !== theirs) wrong.push(commit);
+      }
+      if (!wrong.length) { found.delete(name); continue; }
+      found.set(name, wrong);
+      other.push(name);
+    }
     if (!found.size) return null;
   }
   const member = key === 'primary' ? '' : ` --repo ${key}`;
   // Agents cannot rewrite history, so only a switch done again drops a commit.
-  const otherwise = DONE.includes(rec.step) ? 'Stop and ask the user'
+  const finished = DONE.includes(rec.step);
+  const otherwise = other.length ? `GitHub's branch has another version of ${shown(other)}. ${finished ? 'Ask the user'
+    : 'If that is an edit of the shared file, abort the switch, push the edit and switch again; otherwise ask the user'}`
+    : finished ? 'Stop and ask the user'
     : `Run \`wc.js session switch-base --abort${member}\`, then \`wc.js session switch-base ${rec.to}${member}\` to switch again`;
   return `${added(found)} ${otherwise}`;
 }
@@ -404,8 +431,10 @@ async function pushRefusal(service, id, key, cwd, args, run) {
   if (!THREAD.test(id) || !inForce(read(service, id).members[key]).length) return null;
   const commits = ['HEAD'];
   for (const arg of args) {
-    if (['--all', '--branches', '--mirror'].includes(arg)) commits.push('--branches');
-    if (arg === '--tags' || arg === '--mirror') commits.push('--tags');
+    if (['--all', '--branches'].includes(arg)) commits.push('--branches');
+    if (arg === '--tags') commits.push('--tags');
+    // A mirror sends every ref, an abort's backup refs among them.
+    if (arg === '--mirror') commits.push('--all');
     if (arg.startsWith('-')) continue;
     const source = arg.replace(/^\+/, '').split(':')[0];
     if (source.includes('*')) commits.push(`--glob=${source}`);
@@ -474,7 +503,7 @@ async function bringRefusal(service, id, key, cwd, operation, args, run) {
   if (!found.size) return null;
   const tree = await treeOf(run, cwd, 'HEAD');
   if (!tree.ok) return unchecked(tree.stderr);
-  for (const name of [...found.keys()]) if (tree.held.has(name)) found.delete(name);
+  for (const name of [...found.keys()]) if (tree.entries.has(name)) found.delete(name);
   return found.size ? `${added(found)} Have the work redone with the file at another path, or ask the user to publish it` : null;
 }
 

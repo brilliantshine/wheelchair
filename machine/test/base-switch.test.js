@@ -2130,3 +2130,177 @@ test('a file both sides hold is edited while resolving, and again after the merg
   await pushesByGit(f);
   assert.equal(f.remote(BRANCH), f.head());
 });
+
+const another = (name, then = 'Ask the user') => `GitHub's branch has another version of ${name}. ${then}`;
+const REDO = 'If that is an edit of the shared file, abort the switch, push the edit and switch again; otherwise ask the user';
+const backupOf = leaf => `refs/wheelchair/base-switch/${ID}/op2/${leaf}`;
+
+test('an abort backup holding a private file is refused by push --mirror and by name', async () => {
+  const f = await publishedEnv();
+  write(f.worktree, { 'a.txt': threadLine });
+  await committed(f, ['a.txt']);
+  f.elsewhere('rel', { 'a.txt': 'one\nrel\nthree\n' }, 'rel edits two');
+  assert.equal((await f.next('start')).outcome, 'conflicts');
+  write(f.worktree, { '.env': PRIVATE });
+  run(f.worktree, 'add', '-f', '.env');
+  assert.equal((await f.next('abort')).outcome, 'aborted');
+  const after = backupOf('after');
+  assert.equal(run(f.repo, 'show', `${after}:.env`), 'private');
+  const expected = refusalOf(`.env (commit ${shortOf(f.worktree, after)})`, 'was', another('.env'));
+  await refusedWhole(f, 'push', ['--mirror', 'origin'], expected);
+  await refusedWhole(f, 'push', ['origin', `${after}:refs/heads/backup`], expected);
+  assert.equal(f.remote('backup'), '');
+  assert.equal(remoteHolds(f, 'private'), '');
+});
+
+test('push --mirror with no listed file in any unpublished commit goes through', async () => {
+  const f = await settled();
+  publish(f, { 'out/x': 'shared\n' }, 'shared');
+  await pushesByGit(f, ['--mirror', '--dry-run', 'origin']);
+});
+
+test("the WIP commit of Archive is refused for other contents at a path GitHub's branch holds", async () => {
+  const f = fixture(); ignoring(f);
+  write(f.worktree, { 'conf/local.log': 'log\n' });
+  await newRound(f, { bases: { primary: 'main' } });
+  publish(f, { 'conf/local.log': 'shared\n' }, NEXT);
+  write(f.worktree, { 'conf/local.log': null });
+  await committed(f, ['conf/local.log']);
+  write(f.worktree, { 'conf/local.log': PRIVATE });
+  const archived = await f.m.teardownWorktrees([{ ...f.lead, created_worktree: true }]);
+  assert.deepEqual(archived.removed, [f.worktree], JSON.stringify(archived));
+  run(f.repo, 'worktree', 'add', '-q', f.worktree, NEXT);
+  assert.equal(run(f.worktree, 'log', '-1', '--format=%s'), 'WIP: archived');
+  await refusedWhole(f, 'push', ['origin', NEXT], refusalOf(`conf/local.log (commit ${short(f)})`, 'was', another('conf/local.log')));
+  assert.equal(remoteHolds(f, 'private'), '');
+});
+
+test("a raw merge adding private contents at a path GitHub's branch holds is refused by every way of publishing", async t => {
+  const f = await publishedEnv();
+  const log = shimGh(f, t);
+  assert.equal((await f.next('start')).outcome, 'moved');
+  await workerBefore(f, '.env');
+  write(f.worktree, { '.env': PRIVATE });
+  run(f.worktree, 'add', '-f', 'a.txt', '.env');
+  run(f.worktree, 'commit', '-q', '-m', 'raw merge');
+  const remote = f.remote(BRANCH), file = `.env (commit ${short(f)})`;
+  for (const action of ['check', 'push']) {
+    const answer = await f.next(action, { commit: f.head() });
+    assert.equal(answer.reason, refusalOf(file, 'was', another('.env', REDO)), `${action}: ${JSON.stringify(answer)}`);
+  }
+  await f.next('clear');
+  const expected = refusalOf(file, 'was', another('.env'));
+  await refusedWhole(f, 'push', ['origin', BRANCH], expected);
+  await refusedWhole(f, 'pr', [], expected);
+  const input = { action: 'push', thread_id: ID, project: f.repo, worktree: f.worktree, branch: BRANCH, sha: f.head() };
+  await assert.rejects(f.m.handoffAction(input, f.repo), { message: expected });
+  assert.equal(f.remote(BRANCH), remote);
+  assert.equal(fs.existsSync(log), false, 'gh was not called');
+  stillPrivate(f, '.env');
+});
+
+test('a published file carried through a switch unchanged is pushed, and so are later edits of it', async () => {
+  const f = await publishedEnv();
+  assert.equal((await f.next('start')).outcome, 'moved');
+  assert.deepEqual(await f.next('check', { commit: f.head() }), { outcome: 'ready' });
+  write(f.worktree, { '.env': 'shared env 2\n' });
+  await committed(f, ['.env']);
+  assert.deepEqual(await f.next('push', { commit: f.head() }), { outcome: 'pushed' });
+  await f.next('clear');
+  write(f.worktree, { '.env': 'shared env 3\n' });
+  await committed(f, ['.env']);
+  await pushesByGit(f);
+  assert.equal(f.remote(BRANCH), f.head());
+});
+
+test('an unpushed edit of a published file stops the finish until it is pushed and the switch is done again', async () => {
+  const edits = {
+    contents: f => write(f.worktree, { '.env': 'shared env 2\n' }),
+    mode: f => fs.chmodSync(path.join(f.worktree, '.env'), 0o755),
+  };
+  for (const [label, edit] of Object.entries(edits)) {
+    const f = await publishedEnv();
+    const published = f.remote(BRANCH);
+    edit(f);
+    await committed(f, ['.env']);
+    assert.equal((await f.next('start')).outcome, 'moved', label);
+    const expected = refusalOf(`.env (commit ${short(f)})`, 'was', another('.env', REDO));
+    for (const action of ['check', 'push']) {
+      const answer = await f.next(action, { commit: f.head() });
+      assert.equal(answer.reason, expected, `${label} ${action}: ${JSON.stringify(answer)}`);
+    }
+    assert.equal(f.remote(BRANCH), published, label);
+    assert.equal((await f.next('abort')).outcome, 'aborted', label);
+    await pushesByGit(f);
+    const again = (action, extra) => f.next(action, { operation: 'op3', ...extra });
+    assert.equal((await again('start')).outcome, 'moved', label);
+    assert.deepEqual(await again('push', { commit: f.head() }), { outcome: 'pushed' }, label);
+    assert.equal(f.remote(BRANCH), f.head(), label);
+  }
+});
+
+test("a merge over an unpushed deletion of a published file is refused by the push, without the commit rule", async () => {
+  const f = await thread();
+  const name = await publishedThenDeleted(f);
+  write(f.worktree, { [name]: PRIVATE });
+  run(f.worktree, 'add', '-f', 'a.txt', name);
+  run(f.worktree, 'commit', '-q', '-m', 'raw merge');
+  await refusedWhole(f, 'push', ['origin', BRANCH], refusalOf(`${name} (commit ${short(f)})`, 'was', another(name)));
+  stillPrivate(f, name);
+});
+
+test('after a removal staged by merge --squash, cherry-pick -n or revert -n, a private file at that path is not committed', async () => {
+  const removals = {
+    squash: f => goes(f, 'merge', ['--squash', 'origin/main']),
+    'cherry-pick': f => goes(f, 'cherry-pick', ['-n', 'origin/main']),
+    revert: (f, adding) => goes(f, 'revert', ['-n', adding]),
+  };
+  for (const [how, remove] of Object.entries(removals)) {
+    for (const [folder, gitIgnores] of [['.', false], ['out', false], ['.', true]]) {
+      const label = `${how} ${folder}${gitIgnores ? ', ignored by git' : ''}`;
+      const f = await thread();
+      await takesIn(f, { 'out/base.txt': 'base\n' });
+      const adding = f.remote('main');
+      await pushesByGit(f);
+      f.elsewhere('main', { 'out/base.txt': null }, 'main drops it');
+      run(f.worktree, 'fetch', '-q', 'origin');
+      await remove(f, adding);
+      assert.equal(exists(f, ':out/base.txt'), false, label);
+      if (gitIgnores) fs.appendFileSync(path.join(f.repo, '.git', 'info', 'exclude'), 'out/\n');
+      write(f.worktree, { 'out/base.txt': PRIVATE });
+      // Git marks only `revert -n` as stopped, where the contents rule answers.
+      const before = stateOf(f.worktree);
+      const byName = await commitPaths(f, ['out/base.txt']);
+      assert.deepEqual([byName.ok, byName.stderr], [false, how === 'revert' ? `${neither('out/base.txt', 'a revert')}.\n` : notByName('out/base.txt', 'was')], label);
+      assert.deepEqual(stateOf(f.worktree), before, label);
+      const result = await commitPaths(f, [folder]);
+      assert.equal(result.ok, true, `${label}: ${result.stderr}`);
+      assert.match(result.stdout, /Left out of the commit[^\n]*out\/base\.txt/, label);
+      assert.equal(exists(f, 'HEAD:out/base.txt'), false, label);
+      await pushesByGit(f);
+      assert.equal(f.remote(BRANCH), f.head(), label);
+      stillPrivate(f, 'out/base.txt');
+    }
+  }
+});
+
+test('a listed file HEAD holds is edited and deleted after a commit a hook rejected', async () => {
+  const f = await thread();
+  publish(f, { '.env': 'shared env\n', 'conf/local.log': 'shared\n' });
+  const hook = path.join(f.repo, '.git', 'hooks', 'pre-commit');
+  const rejectedThen = async (files, paths) => {
+    write(f.worktree, files);
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    assert.equal((await commitPaths(f, paths)).ok, false, 'the hook rejects');
+    fs.rmSync(hook);
+    assert.deepEqual(await committed(f, paths), Object.keys(files).sort());
+  };
+  await rejectedThen({ '.env': 'shared env 2\n' }, ['.env']);
+  await rejectedThen({ 'conf/local.log': 'shared 2\n' }, ['conf']);
+  await rejectedThen({ 'conf/local.log': null }, ['conf']);
+  write(f.worktree, { '.env': null });
+  assert.deepEqual(await committed(f, ['.env']), ['.env']);
+  await pushesByGit(f);
+  assert.equal(f.remote(BRANCH), f.head());
+});
