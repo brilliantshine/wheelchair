@@ -617,6 +617,7 @@ async function stallFixture({ transport = 'tmux', reason = 'queue', reported = t
   };
   return {
     machine, worker, starter, lead, start, route, pass, edit, read, restart,
+    setTime: elapsed => { now = start + elapsed; },
     hub: () => hub,
     session: async () => findWorker(await read()),
     notices: async () => (await read()).sessions.find(s => s.name === starter.name).queue.map(q => q.text),
@@ -1075,6 +1076,30 @@ test('a report after an accepted result opens a clean new stall', () => run(asyn
   });
 }));
 
+
+test('accepted result is followed by a new watchdog stall and a fresh five-minute stop window', async () => {
+  const f = await stallFixture();
+  await f.edit((thread, worker) => {
+    worker.retain_queue = true;
+    worker._watchdog_stalled = { case: 'idle', head_id: 'waiting-message', since: f.start - 3 * minute };
+    for (const supervisor of thread.sessions.filter(s => s.name !== worker.name)) supervisor.retain_queue = true;
+  });
+  const old = (await f.session())._stall;
+  await f.hub().acceptCard({ thread_id: 'stall', session: f.worker.name, kind: 'result', task: 'T1', outcome: 'done', summary: 'done', delivery_id: 'result-one' });
+  assert.equal((await f.session())._stall, undefined);
+  f.setTime(minute);
+  await managed.retryQueues(f.hub());
+  const after = await f.read(), worker = after.sessions.find(s => s.name === f.worker.name);
+  assert.equal(worker.queue[0].id, 'waiting-message');
+  assert.notEqual(worker._stall.id, old.id);
+  assert.equal(worker._stall.since, new Date(f.start + minute).toISOString());
+  for (const name of [f.starter.name, f.lead.name]) {
+    assert.equal(after.sessions.find(s => s.name === name).queue.filter(q => q.text.includes(`${f.worker.name} is stuck`)).length, 2);
+  }
+  await f.pass(6 * minute - 1); assert.equal(f.deletes(), 0);
+  await f.pass(6 * minute); assert.equal(f.deletes(), 1);
+  await f.pass(7 * minute); assert.equal(f.deletes(), 1);
+});
 
 test('an open turn with an empty queue reports at thirty minutes and clears on progress', async () => {
   const f = await stallFixture({ reported: false });
