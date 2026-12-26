@@ -5,8 +5,9 @@
 p = 'machine/lib/base-switch.js'
 s = load(p)
 # `pull.twohead` is read by `cherry-pick` too: with `ours` the replay came out empty and the switch was answered "contained".
+# `-c pull.twohead=ort` does not override it; naming the strategy does.
 s = sub(s, "const picked = await tryGit(rec.worktree, [...identity(), 'cherry-pick', '--keep-redundant-commits', pick], dates());",
-        "const picked = await tryGit(rec.worktree, ['-c', 'pull.twohead=ort', ...identity(), 'cherry-pick', '--keep-redundant-commits', pick], dates());")
+        "const picked = await tryGit(rec.worktree, [...identity(), 'cherry-pick', '--strategy=recursive', '--keep-redundant-commits', pick], dates());")
 save(p, s)
 
 # ---------------------------------------------------------------- machine/test/base-switch.test.js
@@ -429,11 +430,14 @@ test('with files protected, every revision a merge or pick names must resolve, a
     run(f.worktree, 'reset', '-q', '--hard', before[0]);
   }
   // A commit that makes `:/text` mean another commit between the check and the merge changes nothing.
-  const brought = await baseSwitch.bringing(f.m, ID, 'primary', f.worktree, 'merge', ['--squash', ':/clean subject'], commandAsync);
-  assert.deepEqual(brought.args, ['--squash', clean]);
-  process.env.GIT_COMMITTER_DATE = '2099-01-01T00:00:00+0000';
-  try { run(f.worktree, 'commit', '-q', '--allow-empty', '-m', 'clean subject, on the thread'); } finally { delete process.env.GIT_COMMITTER_DATE; }
-  assert.notEqual(run(f.worktree, 'rev-parse', ':/clean subject'), clean);
+  const one = run(f.worktree, 'commit-tree', `${clean}^{tree}`, '-p', 'HEAD', '-m', 'zz-unique one');
+  run(f.worktree, 'branch', 'first', one);
+  const brought = await baseSwitch.bringing(f.m, ID, 'primary', f.worktree, 'merge', ['--squash', ':/zz-unique'], commandAsync);
+  assert.deepEqual(brought.args, ['--squash', one]);
+  const two = run(f.worktree, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'zz-unique two');
+  run(f.worktree, 'branch', 'second', two);
+  run(f.worktree, 'branch', '-D', 'first');
+  assert.equal(run(f.worktree, 'rev-parse', ':/zz-unique'), two);
   run(f.worktree, 'merge', '--squash', ...brought.args.slice(1));
   assert.equal(fs.existsSync(path.join(f.worktree, 'clean.txt')), true);
 });
