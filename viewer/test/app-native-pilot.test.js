@@ -645,6 +645,73 @@ test('native resumption carries the saved legacy plan rather than an agent-suppl
   assert.equal(body().resume_plan, undefined);
 });
 
+test('native usage failure records the account reset once for the current launch and turn', async () => {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const usage = require('../app/usage');
+  for (const provider of ['claude', 'codex']) {
+    for (const withReading of [false, true]) {
+      const hub = new Hub({ stateDir: await makeDir('native-limit-') });
+      await hub.state.init();
+      const now = Date.now();
+      const at = new Date(now).toISOString();
+      const reset = new Date(now + 7200000).toISOString();
+      const lead = { name: 'lead', role: 'lead', provider, cli: provider, account: `default-${provider}`,
+        transport: 'native', live: true, ready: true, turn_ended: false, queue: [],
+        session_instance: 'instance', pane_generation: 1,
+        active_completion_hold: { turn_id: 'turn', submit_id: 'submit' } };
+      const thread = { id: 'limit', machine: 'hub', project: '/project', active_lead: lead.name,
+        cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [lead] };
+      await hub.save(thread);
+      if (withReading) await usage.record(hub, { account: lead.account, at, five_hour: { used: 100, resets_at: reset }, week: null });
+      const event = { thread_id: thread.id, session: lead.name, type: 'turn-failed', delivery_id: 'event',
+        session_instance: lead.session_instance, pane_generation: 1, account: lead.account,
+        native_outcome: 'failed', native_limit: true, receipt_turn_id: 'turn', error: 'limit' };
+      await hub.withThread(thread.id, () => sessions.event(hub, { ...event, session_instance: 'old' }, at, { deliver: false }));
+      assert.equal((await hub.thread(thread.id)).sessions[0].limited_until, undefined);
+      await hub.withThread(thread.id, () => sessions.event(hub, event, at, { deliver: false }));
+      const saved = (await hub.thread(thread.id)).sessions[0];
+      assert.equal(saved.limited_until, withReading ? reset : new Date(now + 3600000).toISOString());
+      assert.equal(saved.limit_observed_at, at);
+      assert.equal((await usage.placementReadings(hub))[lead.account].limited_until, saved.limited_until);
+      await hub.withThread(thread.id, () => sessions.event(hub, event, at, { deliver: false }));
+      assert.equal((await hub.thread(thread.id)).sessions[0].native_limit.key, saved.native_limit.key);
+      hub.close();
+    }
+  }
+});
+
+test('limit pass finds an old native hold and resumes it once across hub restart', async () => {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const stateDir = await makeDir('native-old-limit-');
+  const now = Date.now();
+  const at = new Date(now - 3600001).toISOString();
+  const hub = new Hub({ stateDir, now: () => now });
+  await hub.state.init();
+  const target = { name: 'lead', role: 'lead', provider: 'claude', account: 'default-claude', transport: 'native',
+    live: true, ready: false, turn_ended: true, native_limit: { key: 'old', at },
+    queue: [{ id: 'waiting', text: 'waiting', source: 'user', at }] };
+  const auth = { name: 'auth', role: 'worker', provider: 'claude', account: 'default-claude', transport: 'native',
+    live: true, ready: false, native_limit: { key: 'auth', at, authentication: true }, queue: [] };
+  await hub.save({ id: 'old-limit', machine: 'hub', project: '/project', active_lead: target.name,
+    cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [target, auth] });
+  await sessions.releaseLimits(hub);
+  let saved = await hub.thread('old-limit');
+  assert.equal(saved.sessions[0].native_limit, undefined);
+  assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['Continue.', 'waiting']);
+  assert.equal(saved.sessions[1].native_limit.authentication, true);
+  hub.close();
+  const reopened = new Hub({ stateDir, now: () => now });
+  await reopened.state.init();
+  await sessions.releaseLimits(reopened);
+  saved = await reopened.thread('old-limit');
+  assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['Continue.', 'waiting']);
+  reopened.close();
+});
+
 test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions', async () => {
   const { makeDir } = require('./helpers/server');
   const { Hub } = require('../app/hub');

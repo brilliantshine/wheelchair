@@ -114,6 +114,58 @@ async function makeProjectLeadThread(hub, overrides = {}) {
   return hub.thread(base.id);
 }
 
+test('delivery drops retired saved facts and sends the next eligible update', async (t) => {
+  const cases = [
+    { name: 'usage limit without card', fact: { blocker_type: 'usage_limit' }, dropped: true },
+    { name: 'failed start without card', fact: { blocker_type: 'failed_start' }, dropped: true },
+    { name: 'retired source card', fact: { card_id: 'retired' }, dropped: true },
+    { name: 'journal lookup', fact: {}, journal: [{ fact_id: 'fact-1', blocker_type: 'usage_limit' }], dropped: true },
+    { name: 'compacted journal', fact: {}, journal: [], dropped: false },
+  ];
+  for (const item of cases) await t.test(item.name, async (st) => {
+    const { hub } = await setupHub(st);
+    const thread = await makeProjectLeadThread(hub);
+    const leadName = thread.sessions[0].name;
+    await hub.withThread('src-1', async () => {
+      const source = await hub.thread('src-1');
+      source.cards.push({ id: 'retired', kind: 'needs', reason: 'queue_stalled' });
+      source._project_follow_journal = { seq: 2, facts: item.journal || [], episodes: {} };
+      await saveFixture(hub, source);
+    });
+    const submissions = [];
+    hub.call = async (_machine, route, _method, body) => {
+      if (route === '/v1/status') return { follow_update_protocol: 1 };
+      if (route.endsWith('/submit')) {
+        submissions.push(body.text);
+        return { disposition: 'accepted', id: body.id, session_instance: 'inst-1', pane_generation: 7,
+          account: 'acct-1', follow_update: { state: 'consumed', turn_ended: true } };
+      }
+      return {};
+    };
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      const old = current._project_follow_pending['src-1:1:fact-1'];
+      delete old.card_id; delete old.card_kind;
+      Object.assign(old, item.fact, { label: 'retired update' });
+      current._project_follows['src-1'].observed_through_seq = 0;
+      current._project_follow_pending['src-1:1:fact-2'] = { ...old, key: 'src-1:1:fact-2', fact_id: 'fact-2',
+        seq: 2, label: 'good update', card_id: 'card-1', blocker_type: undefined };
+      const lead = current.sessions[0];
+      lead.queue.push({ id: 'follow', text: 'update', source: 'follow_update', private: true, at: new Date().toISOString() });
+      current.queues[lead.name] = lead.queue;
+      await saveFixture(hub, current);
+      await sessions.deliver(hub, current, lead);
+    });
+    assert.equal(submissions.length, 1);
+    assert.match(submissions[0], item.dropped ? /good update/ : /retired update/);
+    const saved = await hub.thread(thread.id);
+    if (item.dropped) {
+      assert.equal(saved._project_follow_pending['src-1:1:fact-1'], undefined);
+      assert.ok(saved._project_follows['src-1'].observed_through_seq >= 1);
+    }
+  });
+});
+
 test('write-driven follow delivery pauses once and wakes an idle lead when the machine becomes compatible', { timeout: 5000 }, async (t) => {
   const { hub } = await setupHub(t, { automaticFollowWrites: true });
   const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });
@@ -417,6 +469,7 @@ test('T1 seam: lock-held single-fact reserve/mark/settle, cleared label wording,
   let allowWriteCalled = 0;
 
   const mockFollow = {
+    mayReportFact: projectFollow.mayReportFact,
     authorizeFollowWrite(dest) { allowWriteCalled++; projectFollow.authorizeFollowWrite(dest); },
     async reserveNextPendingInPlace(_hub, dest, { attempt_id, session_name, now }) {
       mockCalls.push({ op: 'reserve', attempt_id, session_name });
