@@ -1,0 +1,35 @@
+@tool
+extends EditorPlugin
+
+const COMMAND = "res://.godot/wheelchair-live-command.json"
+
+func _process(_delta: float) -> void:
+	if not FileAccess.file_exists(COMMAND):
+		return
+	var input := FileAccess.get_file_as_string(COMMAND)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(COMMAND))
+	var command = JSON.parse_string(input)
+	if not command is Dictionary or not command.has("id"):
+		return
+	var op: String = command.get("op", "")
+	match op:
+		"dirty":
+			EditorInterface.open_scene_from_path("res://main.tscn")
+			var root := EditorInterface.get_edited_scene_root()
+			if root:
+				var node := Node.new()
+				node.name = "LiveUnsaved"
+				root.add_child(node)
+				node.owner = root
+				EditorInterface.mark_scene_as_unsaved()
+		"play":
+			EditorInterface.play_main_scene()
+		"stop":
+			EditorInterface.stop_playing_scene()
+		"ping":
+			pass
+		_:
+			return
+	var output := FileAccess.open("res://.godot/wheelchair-live-out-%s.json" % command.id, FileAccess.WRITE)
+	if output:
+		output.store_string(JSON.stringify({"id": command.id, "op": op}))
