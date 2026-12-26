@@ -555,6 +555,17 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 **Outcome:** unclean
 
+### Round 5 — 2026-12-25
+
+**Input:** `2a5778b0b4f8c9e7175a2036ac6164da6c57a064`. **State:** reserved.
+
+**Changed since Round 4** (`git diff dc6f628f1db1724efd26e7fd5e0aa78e25aeac97 2a5778b0b4f8c9e7175a2036ac6164da6c57a064 -- docs/plans/native-by-default/PLAN.md`):
+
+- Section 2: the watchdog clock for a Pi lead runs from the first failed delivery.
+- 3.5: the 10-minute limit respects a longer startup deadline; `_late_launch`; every detached process group is recorded and checked; `_unfinished` decides what moves to a new lead.
+- 3.7: updates already pending for a project lead are filtered.
+- Section 5: two fields. Section 9: cases 6, 12, 15. C4 and C5. Decisions D27 and D28.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
