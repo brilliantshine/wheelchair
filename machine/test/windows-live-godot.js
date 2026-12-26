@@ -325,13 +325,13 @@ async function run() {
       }
     }
     if (safe) {
-      const retainedCopy = [...copies].some((folder) => fs.existsSync(folder));
-      for (const folder of [
-        winDir,
-        (archived || !session) && !retainedCopy ? dir : null,
-      ]) {
+      for (const folder of [...copies, winDir, dir]) {
         if (!folder) continue;
         try {
+          if (copies.has(folder) && !ownCopyPath(folder)) {
+            console.error(`cleanup refused copy path: ${folder}`);
+            continue;
+          }
           fs.rmSync(folder, { recursive: true, force: true });
         } catch (e) {
           console.error(`cleanup remove ${folder}: ${e.message}`);
@@ -354,6 +354,11 @@ async function run() {
     return safe;
   }
   const copies = new Set();
+  function ownCopyPath(folder) {
+    return path.basename(path.dirname(folder)) === thread &&
+      path.basename(path.dirname(path.dirname(folder))) === "copies" &&
+      path.basename(path.dirname(path.dirname(path.dirname(folder)))) === "Wheelchair";
+  }
   let guardStarted = false;
   let source,
     godotWindows,
@@ -516,7 +521,7 @@ async function run() {
       "service startup",
     );
     session = await api("/v1/sessions", {
-      role: ["two-copies", "worker-merge", "guard"].includes(name)
+      role: ["two-copies", "worker-merge", "guard", "game-running"].includes(name)
         ? "sub-lead"
         : "lead",
       cli: "claude",
@@ -979,7 +984,19 @@ async function run() {
     await archive();
   }
   async function gameRunning() {
-    const first = await open();
+    const origin = path.join(dir, "origin.git");
+    command("git", ["clone", "--bare", repo, origin]);
+    command("git", ["-C", repo, "remote", "add", "origin", origin]);
+    const workerToken = crypto.randomUUID();
+    const worker = await api("/v1/sessions", {
+      role: "worker", cli: "claude", thread_id: thread, token: workerToken,
+      project_dir: repo, base: "HEAD", started_by: session.name,
+    });
+    fs.appendFileSync(sessions, `${worker.name}\n`);
+    check(worker.created_worktree && worker.worktree !== repo,
+      "separate worker checkout created", worker);
+    const workerWin = (...args) => client("win", args, workerToken);
+    const first = await open(workerWin);
     await drive("play");
     const playing = await poll(
       async () => {
@@ -994,7 +1011,7 @@ async function run() {
       "editor and one game running",
       playing,
     );
-    const blocked = await win("editor", "--close");
+    const blocked = await workerWin("editor", "--close");
     const reason =
       "The game is still running from this copy. Close it and retry.";
     check(
@@ -1006,8 +1023,8 @@ async function run() {
     const kept = await archive();
     check(
       kept.kept?.some(
-        (item) => item.worktree === repo && item.reason?.includes(reason),
-      ) && fs.existsSync(copy),
+        (item) => item.worktree === worker.worktree && item.reason?.includes(reason),
+      ) && fs.existsSync(copy) && fs.existsSync(worker.worktree),
       "archive keeps copy with game reason",
       kept,
     );
@@ -1027,8 +1044,8 @@ async function run() {
     );
     const finished = await archive();
     check(
-      !fs.existsSync(copy) && requests(first.pid) === 1,
-      "second archive closes editor and removes copy",
+      !fs.existsSync(copy) && !fs.existsSync(worker.worktree) && requests(first.pid) === 1,
+      "second archive closes editor and removes copy and checkout",
       finished,
     );
   }
@@ -1267,13 +1284,6 @@ async function run() {
       await mcpClient.init();
       await listed(mcpClient);
       step("both sessions remain for second mcpClient");
-      step(`ports before second client closes: ${JSON.stringify(ports())}`);
-      await mcpClient.close();
-      mcpClient = null;
-      step(`ports after second client closes: ${JSON.stringify(ports())}`);
-    } finally {
-      if (mcpClient) await mcpClient.close();
-    }
     await workerWin("editor", "--close");
     await poll(
       async () => (await workerWin("editor", "--status")).state === "absent",
@@ -1289,6 +1299,8 @@ async function run() {
     );
     const listening = ports();
     step(`ports before archive: ${JSON.stringify(listening)}`);
+    const owner = listening.find((p) => p.LocalPort === 8642)?.OwningProcess;
+    check(owner, "port 8642 listening before copy removal", listening);
     const result = await archive();
     const afterArchive = ports();
     step(`ports after archive: ${JSON.stringify(afterArchive)}`);
@@ -1299,33 +1311,35 @@ async function run() {
       step(
         `${label} copy after archive: ${fs.existsSync(folder) ? "retained" : "removed"} (${folder})`,
       );
+      if (fs.existsSync(folder)) {
+        check(JSON.stringify(result.kept || []).includes(folder),
+          `${label} held copy is logged and left behind`, result);
+      }
     }
     step(`archive result: ${JSON.stringify(result)}`);
+    check(afterArchive.some((p) => p.LocalPort === 8642 && p.OwningProcess === owner),
+      "same port 8642 owner listening through copy removal", { listening, afterArchive });
+    await mcpClient.close();
+    mcpClient = null;
+    } finally {
+      if (mcpClient) await mcpClient.close();
+    }
     step(
       "waiting up to four minutes for Godot AI ports 8642 and 9500 to be free",
     );
     await poll(() => ports().length === 0, 240000, "Godot AI ports free");
     guardStarted = false;
     step("Godot AI ports are free");
-    if (fs.existsSync(leadCopy) || fs.existsSync(workerCopy)) {
-      const retry = await archive();
-      step(`archive retry after server exit: ${JSON.stringify(retry)}`);
+    for (const folder of [leadCopy, workerCopy]) {
+      if (fs.existsSync(folder)) {
+        check(ownCopyPath(folder), "retained copy belongs to this run", folder);
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
     }
     check(
       !fs.existsSync(leadCopy) && !fs.existsSync(workerCopy),
       "both guard copies removed after server exit",
       { leadCopy, workerCopy },
-    );
-    check(
-      listening.some((before) =>
-        afterArchive.some(
-          (after) =>
-            before.LocalPort === after.LocalPort &&
-            before.OwningProcess === after.OwningProcess,
-        ),
-      ),
-      "same server was listening through archive",
-      { listening, afterArchive },
     );
   }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
@@ -1342,7 +1356,7 @@ async function run() {
       process.exitCode = 2;
       return;
     }
-    if (name === "guard") {
+    {
       const listening = ports();
       if (listening.length) {
         console.error(
