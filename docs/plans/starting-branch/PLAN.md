@@ -474,6 +474,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | The Windows copy keeps snapshots under `refs/wheelchair/conflicts`, `refs/wheelchair/<key>/base` and `refs/wheelchair/<key>/windows`, which can hold a protected file; merging one is refused, and one picked into the thread is an added file, which the push and a later switch refuse, and where `HEAD` holds that path the pick itself is refused since R17 | Needs a private file in the Windows copy and an agent that picks an internal ref. Run with refs of the same shape, not with the feature itself | lead-check, verification-12 |
 | Undoing a switch: a protected file neither base nor `HEAD` holds, staged with raw git and changed on disk since, keeps its version on disk, but the staged version is not saved | Needs `git add -f` of a protected file, which our rules forbid, then another edit and an abort | R16 |
 | Another thread picks a native edit or document commit of a protected path and publishes it | An agent wrote those contents itself; they are not a private file lying on disk. The way was run with Archive's commit, not with these two | lead-check |
+| An agent deliberately copies a private file's text into a message, description or another file, for example with `wc.js git pr --body-file <file>` | The agent has to choose that file's text itself, and `--body`, a commit message or a card would do the same; no check on files can tell | lead-check |
 
 ## Check Once Built
 
@@ -849,3 +850,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — Choice: R18, hub: a legacy-archived thread's page shows the items too; while an Archive is unfinished they are added only when its list already needs attention, so they never change its phase.
 - 2026-12-26 — Choice: R18, limits: over 20 checkouts the page shows 19 and a count; the lead's context names up to 2000 characters of file names per checkout, then a count.
 - 2026-12-26 — Choice: R18, tests: service.archiveFault is a test hook for the three stop points.
+- 2026-12-26 — The lead accepted deliberate copying of a private file's text as a risk (lead-check). Refusing `merge -F` and `--file` while files are protected is approved as part of R19, which waits for Collin's choice on attempt 13.
