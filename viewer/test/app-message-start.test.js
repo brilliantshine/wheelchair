@@ -472,22 +472,22 @@ async function joinedStall(t, { oldMachine = false } = {}) {
   const path = require('node:path');
   const { ActivityTracker } = require('../../machine/lib/activity');
   const oldNow = Date.now, oldPath = process.env.PATH, oldPane = process.env.WC_TEST_PANE,
-    oldBuffer = process.env.WC_TEST_BUFFER, oldKeys = process.env.WC_TEST_KEYS;
+    oldBuffer = process.env.WC_TEST_BUFFER, oldKeys = process.env.WC_TEST_KEYS, oldLive = process.env.WC_TEST_LIVE;
   let now = oldNow(); Date.now = () => now;
   t.after(() => {
     Date.now = oldNow; process.env.PATH = oldPath;
-    for (const [key, value] of [['WC_TEST_PANE', oldPane], ['WC_TEST_BUFFER', oldBuffer], ['WC_TEST_KEYS', oldKeys]]) {
+    for (const [key, value] of [['WC_TEST_PANE', oldPane], ['WC_TEST_BUFFER', oldBuffer], ['WC_TEST_KEYS', oldKeys], ['WC_TEST_LIVE', oldLive]]) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   });
   const f = await joinedTerminal(t, { ignoreEnter: true });
   const dir = await makeTemp('joined-stall-pane-');
-  const paneFile = path.join(dir, 'pane'), bufferFile = path.join(dir, 'buffer'), keysFile = path.join(dir, 'keys');
+  const paneFile = path.join(dir, 'pane'), bufferFile = path.join(dir, 'buffer'), keysFile = path.join(dir, 'keys'), liveFile = path.join(dir, 'live');
   const checkout = path.join(dir, 'checkout');
   fs.mkdirSync(checkout);
   require('node:child_process').execFileSync('git', ['init', '-q', '-b', 'worker-branch', checkout]);
   fs.writeFileSync(path.join(checkout, 'kept.txt'), 'checkout contents');
-  fs.writeFileSync(paneFile, '› Ask Codex to do anything\n'); fs.writeFileSync(keysFile, '');
+  fs.writeFileSync(paneFile, '› Ask Codex to do anything\n'); fs.writeFileSync(keysFile, ''); fs.writeFileSync(liveFile, 'live');
   fs.writeFileSync(path.join(dir, 'tmux'), `#!/bin/sh
 case "$1" in
   display-message)
@@ -495,17 +495,18 @@ case "$1" in
       *session_name*) printf '%s\\t1234\\t@1\\t%%1\\t0\\n' "${f.session.name}" ;;
       *) printf '0\\n' ;;
     esac ;;
+  kill-session) rm -f "$WC_TEST_LIVE" ;;
   load-buffer) cat > "$WC_TEST_BUFFER" ;;
   paste-buffer) printf '› %s\\n' "$(cat "$WC_TEST_BUFFER")" > "$WC_TEST_PANE" ;;
   send-keys) printf x >> "$WC_TEST_KEYS"; printf '› %s\\nredraw %s\\n' "$(cat "$WC_TEST_BUFFER")" "$(cat "$WC_TEST_KEYS")" > "$WC_TEST_PANE" ;;
 esac
 `, { mode: 0o755 });
   process.env.PATH = `${dir}${path.delimiter}${oldPath}`;
-  process.env.WC_TEST_PANE = paneFile; process.env.WC_TEST_BUFFER = bufferFile; process.env.WC_TEST_KEYS = keysFile;
+  process.env.WC_TEST_PANE = paneFile; process.env.WC_TEST_BUFFER = bufferFile; process.env.WC_TEST_KEYS = keysFile; process.env.WC_TEST_LIVE = liveFile;
   delete f.service.tmux;
-  let running = true, paneFails = false, deletes = 0;
+  let paneFails = false, deletes = 0;
   f.service.pane = () => { if (paneFails) throw new Error('scripted read failure'); return fs.readFileSync(paneFile, 'utf8'); };
-  f.service.liveTmux = () => new Set(running ? [f.session.name] : []);
+  f.service.liveTmux = () => new Set(fs.existsSync(liveFile) ? [f.session.name] : []);
   f.service.activity = new ActivityTracker({ sampleMs: 0, settleMs: 0, schedule: fn => fn() });
   const lead = { name: `wc-${f.thread.id}-lead`, role: 'lead', live: true, ready: false, status: 'ready', turn_ended: false, queue: [] };
   const starter = { name: `wc-${f.thread.id}-sub`, role: 'sub-lead', live: true, ready: false, status: 'ready', turn_ended: false, queue: [] };
@@ -522,7 +523,7 @@ esac
       return [...rows, ...[lead, starter, sender].map(s => ({ name: s.name, running: true }))];
     }
     if (route.endsWith('/pane')) return { pane: f.service.pane(), typing: f.service.typing.paneMetadata(f.session) };
-    if (method === 'DELETE' && route === `/v1/sessions/${f.session.name}`) { deletes++; running = false; return { ok: true }; }
+    if (method === 'DELETE' && route === `/v1/sessions/${f.session.name}`) { deletes++; return (await f.service.stop(f.session.name)) || { ok: true }; }
     return originalCall(machine, route, method, body);
   };
   await f.service.sampleActivity(f.session);
