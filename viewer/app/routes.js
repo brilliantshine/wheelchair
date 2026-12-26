@@ -1591,6 +1591,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
           || thread.archived || thread._archive_input_hold || lead.restart_hold || lead.recovery || lead.switching) {
         throw appError(409, 'This queue hold is no longer available');
       }
+      if (!lead.native_limit.authentication && !lead.native_limit.context) delete lead.limited_until;
       delete lead.native_limit;
       await hub.save(thread);
       return lead.name;

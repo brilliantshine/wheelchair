@@ -682,6 +682,36 @@ test('native usage failure records the account reset once for the current launch
   }
 });
 
+test('limit pass finds an old native hold and resumes it once across hub restart', async () => {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const stateDir = await makeDir('native-old-limit-');
+  const now = Date.now();
+  const at = new Date(now - 3600001).toISOString();
+  const hub = new Hub({ stateDir, now: () => now });
+  await hub.state.init();
+  const target = { name: 'lead', role: 'lead', provider: 'claude', account: 'default-claude', transport: 'native',
+    live: true, ready: false, turn_ended: true, native_limit: { key: 'old', at },
+    queue: [{ id: 'waiting', text: 'waiting', source: 'user', at }] };
+  const auth = { name: 'auth', role: 'worker', provider: 'claude', account: 'default-claude', transport: 'native',
+    live: true, ready: false, native_limit: { key: 'auth', at, authentication: true }, queue: [] };
+  await hub.save({ id: 'old-limit', machine: 'hub', project: '/project', active_lead: target.name,
+    cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [target, auth] });
+  await sessions.releaseLimits(hub);
+  let saved = await hub.thread('old-limit');
+  assert.equal(saved.sessions[0].native_limit, undefined);
+  assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['Continue.', 'waiting']);
+  assert.equal(saved.sessions[1].native_limit.authentication, true);
+  hub.close();
+  const reopened = new Hub({ stateDir, now: () => now });
+  await reopened.state.init();
+  await sessions.releaseLimits(reopened);
+  saved = await reopened.thread('old-limit');
+  assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['Continue.', 'waiting']);
+  reopened.close();
+});
+
 test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions', async () => {
   const { makeDir } = require('./helpers/server');
   const { Hub } = require('../app/hub');

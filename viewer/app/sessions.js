@@ -1760,11 +1760,17 @@ function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, r
 }
 
 async function settleExpiredLimit(hub, thread, target, { deliver: deliverNow = false } = {}) {
-  if (!target.live || target.recovery || !target.limited_until || !(Date.parse(target.limited_until) <= Date.now())) return false;
+  if (!target.live || target.recovery || !target.limited_until || !(Date.parse(target.limited_until) <= (hub.now?.() ?? Date.now()))) return false;
   if (require('./handoff.js').frozen(hub, thread)) return false;
   if (target.switching && target.limit_resume === false) return false;
+  const nativeUsage = target.transport === 'native' && target.native_limit?.key
+    && !target.native_limit.authentication && !target.native_limit.context;
   delete target.limited_until;
-  const resume = target.limit_resume !== false;
+  if (nativeUsage) {
+    delete target.native_limit;
+    if (target._stall?.reason === 'limit') quiet.clear(thread, target, 'turn', hub);
+  }
+  const resume = nativeUsage || target.limit_resume !== false;
   delete target.limit_resume;
   if (resume) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: true, deliver: deliverNow });
   else {
@@ -5452,7 +5458,19 @@ async function releaseLimits(hub) {
   for (const listed of await require('./thread-work.js').snapshotsFor(hub, 'limited_live')) await hub.withThread(listed.id, async () => {
     const thread = await hub.thread(listed.id);
     if (require('./handoff.js').frozen(hub, thread)) return;
-    for (const target of thread.sessions) if (target.live && !target.restart_hold && !succession.blocksDelivery(thread, target) && target.limited_until && Date.parse(target.limited_until) <= Date.now()) {
+    for (const target of thread.sessions) if (target.live && !target.restart_hold && !succession.blocksDelivery(thread, target)) {
+      const oldNativeUsage = target.transport === 'native' && target.native_limit?.key
+        && !target.native_limit.authentication && !target.native_limit.context && !target.limited_until;
+      if (oldNativeUsage) {
+        const reading = splitProvider(target.provider) && target.quota_pool !== PHYSICAL_PROVIDER
+          ? null : (await usage.readings(hub))[target.account];
+        const resolved = reading ? await leadRecovery.resolveOrdinaryLimit(hub, target.account, { ...reading, quota_bucket: 'ordinary' }) : {};
+        const at = target.native_limit.at;
+        target.limited_until = resolved.quotaBucket ? resolved.limitedUntil : new Date(Date.parse(at) + 3600000).toISOString();
+        target.limit_observed_at = at;
+        await hub.save(thread);
+      }
+      if (!target.limited_until || Date.parse(target.limited_until) > (hub.now?.() ?? Date.now())) continue;
       if (target.recovery) {
         delete target.limited_until;
         await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
