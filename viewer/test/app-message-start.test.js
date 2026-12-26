@@ -375,6 +375,11 @@ test('joined post-paste busy screen retains custody until one Enter starts the m
   let saved = await f.read();
   assert.equal(saved.sessions[0].queue.length, 1);
   assert.equal(saved.sessions[0]._message_start.pasted, true);
+  assert.equal(saved.sessions[0].retain_queue, true);
+  assert.equal(saved.sessions[0].queue[0].submit_id, saved.sessions[0]._message_start.chain_id);
+  const record = await f.service.messageStartRecord('original');
+  const attempt = Object.values(record.data.chains)[0].attempts[saved.sessions[0]._message_start.chain_id];
+  assert.equal(attempt.reason, 'paste_pending'); assert.equal(attempt.pasted, true);
   assert.equal(f.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
   assert.equal(f.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length, 0);
   f.setReady(); f.advance(5000); f.advanceMachine(5000);
@@ -560,7 +565,9 @@ test('joined ignored Enter remains inactive and the helper is stopped with priva
   for (let elapsed = 5000; elapsed <= 60_000; elapsed += 5000) {
     await f.tick(5000);
     assert.equal(f.row().activity_at, f.initialActivity);
-    assert.equal((await f.read()).cards.length, 0);
+    const thread = await f.read();
+    assert.equal(thread.cards.length, 0);
+    if (elapsed < 60_000) assert.equal(thread.sessions.find(s => s.name === f.target.name)._stall, undefined);
   }
   assert.equal(f.keys(), 12);
   let saved = await f.read();
@@ -620,6 +627,8 @@ for (const observation of ['agent redraw', 'failed pane read']) {
 test('joined old machine without activity keeps the helper and reminds both supervisors', async t => {
   const f = await joinedStall(t, { oldMachine: true });
   await f.tick();
+  const row = (await f.hub.call('hub', '/v1/sessions', 'GET')).find(item => item.name === f.target.name);
+  assert.equal(Object.hasOwn(row, 'activity_at'), false);
   for (let elapsed = 5000; elapsed <= 60_000; elapsed += 5000) await f.tick(5000);
   await f.tick(299_000); assert.equal(f.deletes(), 0);
   await f.tick(1000); assert.equal(f.deletes(), 0);
