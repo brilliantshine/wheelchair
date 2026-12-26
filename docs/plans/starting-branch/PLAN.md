@@ -582,6 +582,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R5 | One rule for files that are not plainly committed in a switch, tested as a table (remediation 3); tricky | as R4 | Standard, Claude | worker-27 | REMEDIATION-3.md | done |
 | R6 | The commit command leaves out files ignored before a switch (remediation 4) | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`, commit), `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | worker-28 | REMEDIATION-4.md | done |
 | R7 | A new thread starts from the default branch GitHub has now (remediation 5) | `machine/service.js` (starts), `machine/lib/branches.js`, `machine/lib/thread-round.js`, `viewer/app/sessions.js` (`adoptLeadReceipt`), their tests | Standard, Claude | worker-29 | REMEDIATION-5.md | done |
+| R8 | A folder commit leaves out ignored files staged by hand, and publishing refuses a commit that adds one (remediation 5); tricky | `machine/lib/base-switch.js`, `machine/service.js` (commit, push and handoff push), `machine/API.md`, `machine/test/base-switch.test.js`, `viewer/test/app-base-switch.test.js` | Standard, Claude | - | REMEDIATION-5.md | pending |
 
 ## Log
 
