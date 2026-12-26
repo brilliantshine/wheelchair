@@ -1051,7 +1051,7 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
   const { Hub } = require('../app/hub');
   const sessions = require('../app/sessions');
   const nativeControl = require('../app/native-control');
-  const succession = require('../app/succession');
+  const quiet = require('../app/quiet.js');
 
   async function makeHub(threadData, handlers = {}) {
     const hub = new Hub({ stateDir: await makeDir('app-agy-refusal-') });
@@ -1326,11 +1326,13 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     await hub.withThread('t5', async () => sessions.enqueue(hub, await hub.thread('t5'), lead.name, 'try again', 'user'));
     assert.ok(submits.some(s => s.text.includes('try again')));
 
-    // Delayed-initialization lead turn ending after refusal enters recovering with refusal cause on recovery card, no follow-up, no restart release
+    // A refusal during initialization keeps its cause and holds queued work without a follow-up.
     const initLead = agySession('wc-t6-lead', 'lead', {
       init_gate: { state: 'pending', submit_id: 'init-sub-1', turn_id: 'init-turn-1', restart_entry: { id: 'held-restart', text: '[wc:context restart]', source: 'context', restart_context: true } },
     });
-    const { hub: hub6, submits: submits6 } = await makeHub(baseThread('t6', [initLead]));
+    const { hub: hub6, submits: submits6 } = await makeHub({
+      ...baseThread('t6', [initLead]), sent: [{ source: 'user', text: 'Previous request' }],
+    });
     await hub6.withThread('t6', () => sessions.event(hub6, {
       thread_id: 't6', session: initLead.name, type: 'turn-failed', delivery_id: 'fail-init-1',
       session_instance: initLead.session_instance, pane_generation: 1, account: 'default-gemini',
@@ -1338,6 +1340,7 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
       error: 'Antigravity ended the turn after refusing run_command. This kind of turn is not retried automatically',
       native_refusal: { tool: 'run_command', declined: false, outcome: 'not_retried' },
     }));
+    await quiet.checkQuiet(hub6);
     const t6 = await hub6.thread('t6');
     const l6 = t6.sessions[0];
     assert.equal(l6.init_gate.state, 'recovering');
@@ -1345,13 +1348,12 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.equal(l6.queue.length, 0);
     assert.ok(l6.init_gate.restart_entry);
     assert.equal(submits6.length, 0);
-    assert.notEqual(l6._stall?.reason, 'turn_failed');
-    assert.equal(t6.cards.some(c => c.reason === 'lead_turn_failure'), false);
-    succession.syncRecoveryNotice(t6, l6);
-    const recCard = t6.cards.find(c => c.reason === 'initialization_recovery');
-    assert.ok(recCard);
-    assert.match(recCard.body, /after refusing run_command\. This kind of turn is not retried automatically/);
-    assert.match(recCard.body, /Queued work is held until the lead finishes starting/);
+    assert.equal(t6.cards.some(c => c.title === "The lead's turn failed"), false);
+    assert.equal(t6.cards.some(c => c.reason === 'initialization_recovery'), false);
+    assert.equal(l6._stall.reason, 'startup');
+    assert.match(l6._stall.detail.error, /after refusing run_command\. This kind of turn is not retried automatically/);
+    const restartCard = t6.cards.find(c => c.reason === 'lead_restart');
+    assert.equal(restartCard.session, l6.name);
   }
 
   // 6. Non-refusal native comparison verifier failure (e.g. missingReport on Codex) still directs starter to comparison recovery; Kimi recoverable refusal retries

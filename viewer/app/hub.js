@@ -624,6 +624,7 @@ class Hub {
         if (error?.restartNotNeeded) throw error;
         // A refusal because a lead is live (running or waiting for a slot) is not a failed start.
         const current = await this.thread(id);
+        if (await require('./quiet.js').leadStartFailed(this, current, error)) await this.save(current);
         if (!current.sessions.some((item) => item.role === 'lead' && item.live)) await projectLead.recordStart(this, id, error);
         throw error;
       } finally {

@@ -2164,6 +2164,9 @@ test('recovery: a start that waits for a slot keeps the published error, then a 
   assert.deepEqual(userTexts(waiting), ['queued']);
   assert.equal(waiting.queue.find((m) => m.source === 'user').recovery_attempted, true);
   assert.equal(leadsOf(record).filter((item) => (item.queue || []).length).length, 1);
+  await require('../app/quiet.js').checkQuiet(hub);
+  const cards = (await savedLead(c, id)).cards.filter(card => card.reason === 'lead_restart' && !card.answered);
+  assert.deepEqual(cards.map(card => card.session), [waiting.name]);
   // Neither the retry sweep nor the poll tries the same attempt again.
   await sessions.retryWaiting(hub); await settle(hub); await settle(hub);
   assert.equal(hub.startAttempts, before + 1);
@@ -3930,7 +3933,6 @@ test('Restart lead 4: automatic project lead recovery goes first and a failure e
   for (const fail of [false, true]) await t.test(fail ? 'failed recovery' : 'successful recovery', async t => {
     const { c, id, hub } = await fixture(t);
     const lead = await leadWithQueue(c, id, ['Recover this work']);
-    await edit(c, id, thread => { thread.active_lead = lead.name; });
     const quiet = require('../app/quiet.js');
     // Start the poll with the old lead live and a queued message. The real roster
     // confirmation reports its exit and schedules the existing recovery.
@@ -3943,6 +3945,14 @@ test('Restart lead 4: automatic project lead recovery goes first and a failure e
     assert.equal(saved.sessions.find(s => s.name === lead.name).live, false);
     const card = saved.cards.find(item => item.reason === 'lead_restart' && !item.answered);
     assert.equal(Boolean(card), fail);
-    if (!fail) assert.deepEqual(userTexts(leadsOf(saved).at(-1)), ['Recover this work']);
+    const latest = leadsOf(saved).at(-1);
+    if (fail) {
+      assert.notEqual(latest.name, lead.name);
+      assert.equal(latest.status, 'failed');
+      assert.equal(card.session, latest.name);
+      assert.equal(latest._stall.reason, 'startup');
+      assert.equal(latest._stall.detail.error, 'automatic launch refused');
+    }
+    assert.deepEqual(userTexts(latest), ['Recover this work']);
   });
 });

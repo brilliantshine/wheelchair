@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readdirSync, readFileSync } = require('node:fs');
+const path = require('node:path');
 const { sharedSetup, thread, machinePost, event, card } = require('./helpers/app.js');
 const { Hub } = require('../app/hub.js');
 const env = { WHEELCHAIR_QUIET_GRACE_MS: '50', WHEELCHAIR_QUIET_ESCALATE_MS: '400', WHEELCHAIR_QUEUE_RETRY_MS: '20' };
@@ -8,6 +10,27 @@ const longGrace = { WHEELCHAIR_QUIET_GRACE_MS: '250' };
 const sharedShort = sharedSetup({ env });
 const sharedLong = sharedSetup({ env: { ...env, ...longGrace } });
 const delay = ms => new Promise(r => setTimeout(r, ms));
+
+test('app card creation does not use a retired stall reason', () => {
+  const { RETIRED_CARD_REASONS } = require('../app/stall-reasons.js');
+  const retired = new Set(RETIRED_CARD_REASONS);
+  // T3c removes these two producers in parallel.
+  retired.delete('lead_turn_failure');
+  retired.delete('lead_empty_turn');
+  const directory = path.join(__dirname, '../app');
+  const creators = [];
+  for (const filename of readdirSync(directory).filter(name => name.endsWith('.js'))) {
+    const source = readFileSync(path.join(directory, filename), 'utf8');
+    const constants = new Map(Array.from(source.matchAll(/\bconst\s+(\w+)\s*=\s*(['"`])(\w+)\2/g),
+      ([, name, , value]) => [name, value]));
+    for (const [, , literal, identifier] of source.matchAll(/\breason\s*:\s*(?:(['"`])(\w+)\1|(\w+))/g)) {
+      const reason = literal ?? constants.get(identifier);
+      if (retired.has(reason)) creators.push(`${filename} (${reason})`);
+    }
+  }
+  assert.deepEqual(creators, []);
+});
+
 test('stall step log retains fifty metadata-only entries and logs each step', () => {
   const { logStep } = require('../app/quiet.js');
   const thread = { id: 'thread', _stall_log: [{ at: 'old', session: 'old', reason: 'old', step: 0, outcome: 'old' }] };

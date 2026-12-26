@@ -5247,7 +5247,7 @@ function needsQueueRetry(thread) {
   return thread.sessions.some((target) => {
     if (!target) return false;
     if (target._message_start || target._message_start_acks?.length) return true;
-    if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
+    if (target.init_gate?.state === 'pending' || succession.gatedRecoveryPending(thread, target)) return true;
     if (target.role === 'lead' && (
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
       || target.deferred_switch || (!target.live && leadInput.hasInheritedPermissionHold(thread, target))
@@ -5778,7 +5778,7 @@ async function reconcileStartup(hub) {
       await reconcileLeadThread(hub, thread);
       const lead = currentLiveLead(thread);
       if (lead?.init_gate?.state === 'pending') await deliverInitialization(hub, thread, lead);
-      if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
+      if (succession.gatedRecoveryPending(thread, lead)) await hub.save(thread);
     }).catch(() => {});
   }
 }
@@ -5951,7 +5951,7 @@ async function retryQueues(hub) {
             if (await retirementFenced(hub, thread)) return;
             if (await helperRecovery.reconcile(hub, thread)) await hub.save(thread);
             const lead = thread.sessions.find(target => target.name === thread.active_lead);
-            if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
+            if (succession.gatedRecoveryPending(thread, lead)) await hub.save(thread);
             for (const target of thread.sessions) {
               if (!target._helper_stop_pending && (target._message_start || target._message_start_acks?.length)
                   && (!helperRecovery.terminal(target) || target._message_start?.ack_pending || target._message_start_acks?.length)) await tickMessageStart(hub, thread, target);

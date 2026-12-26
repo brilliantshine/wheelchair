@@ -1034,14 +1034,20 @@ function finishGatedRequest(op, state, error) {
   if (error) Object.assign(op.request, { error, recovery: true });
 }
 
+function gatedRecoveryPending(thread, lead) {
+  const op = thread._gated_restart;
+  return lead?.init_gate?.state === 'recovering' && lead.name === thread.active_lead
+    && op?.name === lead.name && op.phase === 'initializing' && !op.cancel_for;
+}
+
 function syncRecoveryNotice(thread) {
   const lead = thread.sessions?.find(session => session.name === thread.active_lead);
   const gate = lead?.init_gate;
   if (!gate || !thread.cards) return;
-  const { addCard, resolveCard } = require('./cards.js');
+  const { resolveCard } = require('./cards.js');
   const closed = thread.archived || thread.handed_off;
   const op = thread._gated_restart;
-  if (gate.state === 'recovering' && op?.name === lead.name && op.phase === 'initializing' && !op.cancel_for) {
+  if (gatedRecoveryPending(thread, lead)) {
     op.phase = 'recovery';
     finishGatedRequest(op, 'failed', gate.failure);
   }
@@ -1054,16 +1060,6 @@ function syncRecoveryNotice(thread) {
       card.init_submit_id = gate.submit_id;
     }
   }
-  if (closed || gate.state !== 'recovering' || gate.notice_id) return;
-  const body = gate.failure_detail
-    ? `${gate.failure_detail}. Queued work is held until the lead finishes starting.`
-    : 'Queued work is held until the lead finishes starting.';
-  const card = addCard(thread, {
-    kind: 'needs', reason: 'initialization_recovery', title: 'The new lead could not finish starting',
-    body,
-    init_submit_id: gate.submit_id,
-  }, { system: true, session: lead.name });
-  gate.notice_id = card.id;
 }
 
 async function pressRecovery(hub, thread, card, { by } = {}) {
@@ -1774,7 +1770,7 @@ module.exports = {
   pending, blocksDelivery, ownedLimit, recordOwnedLimit, assessApproval, tryReserve, needsReconcile, gateClosed,
   recoverInitialization, applyInitializationEvent, confirmPromotedExit, recordPromotedExit, childrenContext,
   candidateEvent, reconcile, afterCandidateReady, promote, withRestartAdmission, cancelForArchive, refreshOwnedLimit,
-  gatedPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
+  gatedPending, gatedRecoveryPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
   checkGuard, checkGuardNow,
   gatedEvent, needsGatedReconcile, reconcileGated, finishArchiveCancellation,
 };

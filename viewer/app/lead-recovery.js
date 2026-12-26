@@ -2,16 +2,14 @@
 
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
-const { addCard } = require('./cards.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const projectLead = require('./project-lead.js');
 const usage = require('./usage.js');
 const balancer = require('./balancer.js');
 const leadInput = require('./lead-input.js');
+const quiet = require('./quiet.js');
 
 const FALLBACK_WAIT_MS = 3_600_000;
-const NEEDS_TITLE = 'Model recovery paused';
-const NEEDS_REASON = 'lead_recovery_failed';
 
 function isDowngradedModel(target, model) {
   const pattern = connectors.byProvider(target?.provider)?.leadRecoveryFallbackPattern;
@@ -151,26 +149,14 @@ function resolveNeedsCard(thread, target, by = 'app') {
   if (target.recovery) target.recovery.needs_card = null;
 }
 
-function upsertFailureCard(thread, target, errorText) {
-  const body = `Could not restore ${target.recovery?.model || target.model} (${errorText}). Messages remain paused while Wheelchair retries.`;
-  const existingId = target.recovery?.needs_card;
-  const existing = existingId ? (thread.cards || []).find((c) => c.id === existingId && !c.answered) : null;
-  if (existing) {
-    existing.body = body;
-    return existing.id;
-  }
-  const card = addCard(
-    thread,
-    { kind: 'needs', title: NEEDS_TITLE, reason: NEEDS_REASON, body },
-    { system: true, session: target.name },
-  );
-  if (target.recovery) target.recovery.needs_card = card.id;
-  return card.id;
+function clearFailure(thread, target, hub) {
+  resolveNeedsCard(thread, target);
+  if (target._stall?.reason === 'recovery_failed') quiet.clear(thread, target, 'recovery', hub);
 }
 
 function clearOnStop(thread, target) {
   if (!target) return;
-  resolveNeedsCard(thread, target, 'app');
+  clearFailure(thread, target);
   delete target.recovery;
   delete target.switching;
   delete target.active_submit_id;
@@ -188,7 +174,7 @@ function confirmDestinationFromEvidence(thread, target, evidence) {
     target.last_switch.model = evidence.model;
     if (evidence.effort !== undefined) target.last_switch.effort = evidence.effort;
   }
-  resolveNeedsCard(thread, target, 'app');
+  clearFailure(thread, target);
   delete target.recovery;
   delete target.limited_until;
   return true;
@@ -579,7 +565,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
     effort: restoredEffort,
   };
 
-  resolveNeedsCard(thread, target, 'app');
+  clearFailure(thread, target, hub);
   delete target.switching;
   delete target.managed_turn_guard;
   delete target.managed_turn_generation;
@@ -618,7 +604,7 @@ async function reconcileFailure(hub, thread, target, errorText) {
   target.limited_until = retryAt;
 
   if (target.live) {
-    upsertFailureCard(thread, target, errorText || 'switch failed');
+    await quiet.report(hub, thread, target, 'recovery_failed', { delivery: 'may_have_been_received', error: errorText });
   }
   return true;
 }
