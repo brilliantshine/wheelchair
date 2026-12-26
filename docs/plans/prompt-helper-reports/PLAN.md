@@ -20,6 +20,13 @@ the north star this plan serves. Goal and Constraints live there, not here.
 - **Recommendation:** the first. It reuses the existing receipts, so a report is not lost or
   sent twice. The fallback only tells the agent to end its turn, and never carries the report.
 
+### Overlap with fe85c7628f70 (Split up giant code files and add linting): both change message delivery in `viewer/app/sessions.js`
+- **Context:** Its plan is not approved. It would move the delivery code in `sessions.js`, possibly
+  split `lead-input.js` later, and may stop files over 1,000 lines from growing. Its lead will
+  take this work into account when ordering the split.
+- **Options:** keep this plan as it is; or put the new rule in its own small file.
+- **Recommendation:** its own small file, with only the calls to it added in `sessions.js`.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
