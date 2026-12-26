@@ -68,6 +68,14 @@ async function tell(hub, thread, session, reminder = false) {
   logStep(hub, thread, session, stall.reason, 1, reminder ? 'reminded' : 'told');
 }
 
+async function tellBusyQueue(hub, thread, session) {
+  const starter = thread.sessions.find(s => s.name === session.started_by && s.live);
+  const lead = currentLiveLead(thread);
+  const targets = [...new Map([starter, lead].filter(Boolean).map(s => [s.name, s])).values()];
+  const text = `[wc:from app] ${session.name} has been working for 30 minutes with no visible output while ${session.queue.length} message(s) wait. Wheelchair will not stop it for this. If you agree it is stuck, you can stop it.`;
+  for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false });
+}
+
 function clear(thread, session, cause, hub = {}) {
   const stall = session._stall;
   if (!stall || (cause === 'ended' && session.role === 'lead')) return false;
@@ -295,4 +303,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue };

@@ -25,85 +25,80 @@ function makeState(nowMs = 1_700_000_000_000) {
 
 const stalledCards = thread => thread.cards.filter(c => c.reason === 'queue_stalled');
 
-test('T12: watchdog idle case fires after 3 min with blocking condition and respects all exclusions', () => {
+test('watchdog clocks an idle head despite delivery permission and resets on a new head', async () => {
   const { hub, thread, target, nowMs } = makeState();
-  target.retain_queue = true; // blocked without an active _message_start chain
-
-  // Before 3 min: does not fire
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
+  for (const t of [nowMs, nowMs + 179_999]) {
+    await checks.checkQueueWatchdog(hub, thread, target, { canDeliver: true, now: t });
+    assert.equal(target._stall, undefined);
+  }
+  assert.equal(await checks.checkQueueWatchdog(hub, thread, target, { canDeliver: true, now: nowMs + 180_000 }), true);
+  assert.equal(target._stall.reason, 'queue'); assert.equal(target._stall.detail.case, 'idle');
+  assert.equal(await checks.checkQueueWatchdog(hub, thread, target, { canDeliver: true, now: nowMs + 180_001 }), false);
+  require('../app/quiet').headLeft(thread, target, target.queue[0], hub);
+  target.queue = [{ id: 'q2', text: 'next' }];
+  await checks.checkQueueWatchdog(hub, thread, target, { canDeliver: true, now: nowMs + 200_000 });
+  assert.equal(target._watchdog_stalled.since, nowMs + 200_000);
+  assert.equal(target._stall, undefined);
   assert.equal(stalledCards(thread).length, 0);
+});
 
-  // All legitimate holds exclude firing even past 3 min
-  const laterMs = nowMs + 200_000;
-  const exclusions = [
-    () => { target.limited_until = new Date(laterMs + 60_000).toISOString(); return () => { delete target.limited_until; }; },
-    () => { target.compacting = true; return () => { delete target.compacting; }; },
-    () => { target.switching = true; return () => { delete target.switching; }; },
-    () => { target.recovery = { id: 'r1' }; return () => { delete target.recovery; }; },
-    () => { thread.handed_off = { at: new Date(laterMs).toISOString() }; return () => { delete thread.handed_off; }; },
-    () => { thread._archive_input_hold = true; return () => { delete thread._archive_input_hold; }; },
-    () => { target.permission_open = true; return () => { delete target.permission_open; }; },
-    () => { target.prompt_hold = { card: 'p1', reason: 'draft' }; return () => { delete target.prompt_hold; }; },
-    () => { target._message_start = { chain_id: 'c1', settled: false }; return () => { delete target._message_start; }; },
-    () => {
-      const c = addCard(thread, { kind: 'needs', title: 'Stuck', reason: 'prompt_stuck', body: 'stuck' }, { system: true, session: target.name });
-      return () => { c.answered = true; };
-    },
-    () => {
-      // follow-update gate: ordinary message while follow_update turn is active on a project lead
-      thread.project_lead = true;
-      target.role = 'lead';
-      target._follow_update_turn = { state: 'active' };
-      return () => { delete thread.project_lead; target.role = 'worker'; delete target._follow_update_turn; };
-    },
+test('watchdog respects legitimate holds and ignores old prompt holds and cards', async () => {
+  const { hub, thread, target, nowMs } = makeState();
+  const holds = [
+    () => { target.limited_until = new Date(nowMs + 999999).toISOString(); return () => delete target.limited_until; },
+    ...['compacting', 'switching', 'recovery', 'restart_hold', 'permission_open', 'pending_submit_reconcile'].map(key => () => { target[key] = true; return () => delete target[key]; }),
+    () => { target.awaiting_turn_end_seq = 3; return () => delete target.awaiting_turn_end_seq; },
+    () => { target._message_start = { settled: false }; return () => delete target._message_start; },
+    () => { target._message_start = { alert: {} }; return () => delete target._message_start; },
+    () => { thread._archive_input_hold = true; return () => delete thread._archive_input_hold; },
+    () => { thread.handed_off = { at: new Date(nowMs).toISOString() }; return () => delete thread.handed_off; },
+    () => { target.succession_candidate = true; return () => delete target.succession_candidate; },
+    () => { thread.cards.push({ reason: 'message_start_failed', session: target.name }); return () => thread.cards.pop(); },
   ];
-  for (const applyHold of exclusions) {
-    const undo = applyHold();
-    checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: laterMs });
-    assert.equal(stalledCards(thread).length, 0);
+  for (const apply of holds) {
+    const undo = apply();
+    await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
+    await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 180_000 });
+    assert.equal(target._stall, undefined); assert.equal(target._watchdog_stalled, undefined);
     undo();
   }
-
-  // After exclusion clears, stall starts fresh at laterMs and fires 3 min later with blocking condition
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: laterMs });
-  assert.equal(stalledCards(thread).length, 0);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: laterMs + 180_000 }), true);
-  const cards = stalledCards(thread);
-  assert.equal(cards.length, 1);
-  assert.equal(cards[0].kind, 'needs');
-  assert.equal(cards[0].system, true);
-  assert.match(cards[0].body, /retain_queue/);
-  assert.equal(target.needs_open, undefined);
+  target.prompt_hold = { reason: 'draft' }; target.needs_open = true;
+  thread.cards.push({ reason: 'prompt_stuck', session: target.name }, { reason: 'sessions_ended', session: target.name });
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 180_000 });
+  assert.equal(target._stall.reason, 'queue');
 });
 
-test('the watchdog leaves ended or unconfirmed helper queues for roster recovery', () => {
+test('busy helper notifies supervisors every thirty minutes and activity resets the warning', async () => {
   const { hub, thread, target, nowMs } = makeState();
-  target.live = false;
-  for (const role of ['lead', 'worker']) {
-    target.role = role;
-    checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
-    assert.equal(checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 180_000 }), false);
-  }
+  const lead = { name: 'lead', role: 'lead', live: true, queue: [] };
+  const starter = { name: 'starter', role: 'sub-lead', live: true, queue: [] };
+  target.started_by = starter.name; target.turn_ended = false;
+  thread.sessions.push(lead, starter); thread.active_lead = lead.name; thread.queues = {};
+  for (const minutes of [0, 29, 30, 31, 59, 60]) await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + minutes * 60000 });
+  assert.equal(starter.queue.length, 2); assert.equal(lead.queue.length, 2);
+  assert.match(lead.queue[0].text, /will not stop/); assert.equal(target._stall, undefined);
+  target.context = { at: new Date(nowMs + 61 * 60000).toISOString() };
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 61 * 60000 });
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 90 * 60000 });
+  assert.equal(lead.queue.length, 2); assert.equal(target._stall, undefined);
   assert.equal(stalledCards(thread).length, 0);
-  assert.equal(target.queue.length, 1);
 });
 
-test('T14: watchdog busy case fires only after 30 min without transcript activity', () => {
+test('busy lead reports one stall after thirty minutes and running steps prevent warnings', async () => {
   const { hub, thread, target, nowMs } = makeState();
-  target.turn_ended = false;
-  target.turn_started_at = new Date(nowMs - 40 * 60 * 1000).toISOString();
-  target.queue[0].at = new Date(nowMs - 35 * 60 * 1000).toISOString();
-
-  // Recent step activity 10 min ago -> does NOT fire
-  target.steps = [{ id: 's1', started_at: new Date(nowMs - 10 * 60 * 1000).toISOString() }];
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-  assert.equal(stalledCards(thread).length, 0);
-
-  // Stale step activity 31 min ago -> fires
-  target.steps = [{ id: 's1', started_at: new Date(nowMs - 31 * 60 * 1000).toISOString(), ended_at: new Date(nowMs - 30 * 60 * 1000).toISOString() }];
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs }), true);
-  assert.equal(stalledCards(thread).length, 1);
-  assert.match(stalledCards(thread)[0].body, /30 minutes/);
+  target.role = 'lead'; target.turn_ended = false;
+  target.steps = [{ started_at: new Date(nowMs).toISOString() }];
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 31 * 60000 });
+  assert.equal(target._stall, undefined);
+  target.steps[0].ended_at = new Date(nowMs + 31 * 60000).toISOString();
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 31 * 60000 });
+  await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 61 * 60000 });
+  assert.equal(target._stall.detail.case, 'busy');
+  const id = target._stall.id;
+  assert.equal(await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 62 * 60000 }), false);
+  assert.equal(target._stall.id, id); assert.equal(stalledCards(thread).length, 0);
 });
 
 test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_open, at most one per target', async t => {
@@ -157,7 +152,8 @@ test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_ope
   await Promise.all([...hub.queueRetryRuns]);
 
   let saved = await hub.thread(thread.id);
-  assert.equal(stalledCards(saved).filter(c => !c.answered).length, 1);
+  assert.equal(saved.sessions[0]._stall.reason, 'queue');
+  assert.equal(stalledCards(saved).length, 0);
   assert.equal(saved.sessions[0].needs_open, undefined);
 
   // Clear retain_queue so head-1 is delivered through the real delivery path -> card auto-resolves
@@ -175,8 +171,7 @@ test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_ope
   saved = await hub.thread(thread.id);
   assert.equal(saved.sent.some(s => s.text === 'head-1'), true);
   assert.equal(saved.sessions[0]._stall, undefined);
-  assert.equal(stalledCards(saved)[0].answered, true);
-  assert.equal(stalledCards(saved)[0].resolved_note, 'Queue head resolved');
+  assert.equal(stalledCards(saved).length, 0);
 
   const priorChain = structuredClone(saved.sessions[0]._message_start);
   // A stall may open after the watched head left, while start proof is still pending.
@@ -207,140 +202,6 @@ test('T15: watchdog auto-resolves on head delivery/removal, never sets needs_ope
   });
   await hub.event({ ...verdict, delivery_id: 'late-old-proof' }, 'hub');
   assert.equal((await hub.thread(thread.id)).sessions[0]._stall?.id, 'replacement-stall');
-});
-
-test('A: busy watchdog ignores running step and step-less recent activity, fires when signal is 31 min old', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.turn_ended = false;
-  target.turn_started_at = new Date(nowMs - 40 * 60 * 1000).toISOString();
-
-  // Running step started 35 min ago with no ended_at -> no card
-  target.steps = [{ id: 's-running', started_at: new Date(nowMs - 35 * 60 * 1000).toISOString() }];
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-  assert.equal(stalledCards(thread).length, 0);
-
-  // Step-less long turn with recent context activity signal -> no card
-  target.steps = [];
-  target.context = { percent: 42, at: new Date(nowMs - 5 * 60 * 1000).toISOString() };
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-  assert.equal(stalledCards(thread).length, 0);
-
-  // Activity signal 31 min old -> card
-  target.context = { percent: 42, at: new Date(nowMs - 31 * 60 * 1000).toISOString() };
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs }), true);
-  assert.equal(stalledCards(thread).length, 1);
-});
-
-test('B: idle watchdog counts 3 min from when stall began, not from head.at', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.queue[0].at = new Date(nowMs - 10 * 60 * 1000).toISOString();
-  target.retain_queue = true;
-
-  // Busy with recent activity -> no card
-  target.turn_ended = false;
-  target.turn_started_at = new Date(nowMs - 5 * 60 * 1000).toISOString();
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-  assert.equal(stalledCards(thread).length, 0);
-
-  // Agent goes idle -> stall begins now, not 10 min ago at head.at
-  target.turn_ended = true;
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-  assert.equal(stalledCards(thread).length, 0);
-
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 179_999 });
-  assert.equal(stalledCards(thread).length, 0);
-
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 180_000 }), true);
-  assert.equal(stalledCards(thread).length, 1);
-});
-
-test('C: new legitimate holds (restart_hold, succession, pending_submit_reconcile, awaiting_turn_end_seq, live restart) exclude watchdog', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.retain_queue = true;
-
-  const newExclusions = [
-    () => { target.restart_hold = true; return () => { delete target.restart_hold; }; },
-    () => { target.succession_candidate = true; return () => { delete target.succession_candidate; }; },
-    () => { target.pending_submit_reconcile = true; return () => { delete target.pending_submit_reconcile; }; },
-    () => { target.awaiting_turn_end_seq = 3; return () => { delete target.awaiting_turn_end_seq; }; },
-    () => {
-      target.live = false;
-      thread._live_restart = { attempt_id: 'lr-1', state: 'pending' };
-      return () => { target.live = true; delete thread._live_restart; };
-    },
-  ];
-  for (const applyHold of newExclusions) {
-    const undo = applyHold();
-    checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-    checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 200_000 });
-    assert.equal(stalledCards(thread).length, 0);
-    undo();
-  }
-});
-
-test('A2: a busy target with a running step is not rewritten on any tick', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.turn_ended = false;
-  target.steps = [{ id: 's-running', started_at: new Date(nowMs - 35 * 60 * 1000).toISOString() }];
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs }), false);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 5000 }), false);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 10000 }), false);
-  assert.equal(stalledCards(thread).length, 0);
-});
-
-test('A3: a busy target with no transcript timestamps persists a baseline and fires after 30 min', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.turn_ended = false;
-  delete target.turn_started_at;
-  delete target.turn_ended_at;
-  delete target.created_at;
-  target.steps = [];
-  target.turns = [];
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs }), true);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 29 * 60 * 1000 }), false);
-  assert.equal(stalledCards(thread).length, 0);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 30 * 60 * 1000 }), true);
-  assert.equal(stalledCards(thread).length, 1);
-});
-
-test('a dismissed live-stall card remains history when the helper exits', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.retain_queue = true;
-  const check = minutes => checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + minutes * 60_000 });
-  check(0);
-  check(3);
-  assert.equal(stalledCards(thread).length, 1);
-  resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
-  target.live = false;
-  require('../app/helper-recovery').capture(thread, target, { kind: 'fixture' });
-  check(4);
-  check(7);
-  assert.equal(stalledCards(thread).length, 1);
-  assert.equal(target._helper_recovery.items.length, 1);
-});
-
-test('native output resolves a busy warning, while polling a silent job does not reset its timer', () => {
-  const now = Date.now();
-  const { hub, thread, target } = makeState(now);
-  const activity = require('../app/native-activity');
-  const started = now - 35 * 60000;
-  Object.assign(target, { transport: 'native', session_instance: 'instance', pane_generation: 1,
-    turn_started_at: new Date(started).toISOString(), turn_ended: false });
-  const remote = { ...target, running: true, thread_id: thread.id, native_activity: { kind: 'shell', started, updated: started } };
-  activity.remember(hub, thread, target, remote, now);
-  checks.checkQueueWatchdog(hub, thread, target, { now });
-  const notice = stalledCards(thread)[0];
-  assert.match(notice.body, /quiet command/);
-  const later = now + 20000;
-  activity.remember(hub, thread, target, remote, later);
-  checks.checkQueueWatchdog(hub, thread, target, { now: later });
-  assert.equal(notice.answered, false);
-  remote.native_activity.updated = later;
-  activity.remember(hub, thread, target, remote, later);
-  assert.ok(checks.checkQueueWatchdog(hub, thread, target, { now: later }));
-  assert.equal(notice.answered, true);
-  assert.equal(target.queue.length, 1);
-  assert.equal(target.turn_ended, false);
 });
 
 test('pending helper stop preserves a live queue until the exact roster reconciles it', async t => {
@@ -517,7 +378,7 @@ test('private notice reminder and terminal refusal transfer custody once without
   assert.equal(lead.queue.length, 1);
   assert.equal(target._helper_recovery.passed.length, 1);
   assert.deepEqual(recovery.recoveryStatus(thread, target), { pending: 2, state: 'owned' });
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 600000 }), false);
+  assert.equal(await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 600000 }), false);
 });
 
 test('acceptance survives an owner exit without settling the helper item', async () => {
@@ -599,133 +460,6 @@ test('departed owner notice reconciles the original exact receipt before advanci
     await hub.close();
   });
 });
-
-test('dismissed busy stall holds for same head (including cards.js queue entries without id) until head changes, case changes, or activity resumes and stalls again', () => {
-  const now = 1_700_000_000_000;
-  const { hub, thread, target } = makeState(now);
-  const activity = require('../app/native-activity');
-  const started = now - 35 * 60_000;
-  Object.assign(target, {
-    transport: 'native',
-    session_instance: 'inst-busy',
-    pane_generation: 1,
-    turn_started_at: new Date(started).toISOString(),
-    turn_ended: false,
-    // Session message pushed via cards.js: no `id` field, only `_helper_card_id` and `at`.
-    queue: [{ text: '[wc:from sub-lead-2] keep going', source: 'session', _helper_card_id: 'msg-card-1', at: new Date(started + 5_000).toISOString() }],
-  });
-
-  // Initial busy stall fires with a stable derived head_id.
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now }), true);
-  assert.equal(stalledCards(thread).length, 1);
-  assert.equal(stalledCards(thread)[0].head_id, 'card:msg-card-1');
-
-  // User dismisses the card: repeated checks (even 40 min later) must NOT re-post.
-  resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 5_000 }), false);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 40 * 60_000 }), false);
-  assert.equal(stalledCards(thread).length, 1);
-
-  // Activity resumes via native output at +41m, then stays quiet for another 30m -> posts a fresh card at +71m.
-  const resumedAt = now + 41 * 60_000;
-  const remote = { ...target, running: true, thread_id: thread.id, native_activity: { kind: 'shell', started, updated: resumedAt, bytes: 100 } };
-  activity.remember(hub, thread, target, remote, resumedAt);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: resumedAt }), false);
-  assert.equal(stalledCards(thread).length, 1);
-
-  const stalledAgainAt = resumedAt + 30 * 60_000;
-  activity.remember(hub, thread, target, remote, stalledAgainAt);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: stalledAgainAt }), true);
-  assert.equal(stalledCards(thread).length, 2);
-
-  // Dismiss the second card, then switch to a new queue head -> fires for the new head.
-  resolveCard(stalledCards(thread)[1], 'user', 'Dismissed');
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: stalledAgainAt + 10_000 }), false);
-  target.queue = [{ text: '[wc:from sub-lead-2] second message', source: 'session', _helper_card_id: 'msg-card-2', at: new Date(stalledAgainAt).toISOString() }];
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: stalledAgainAt + 15_000 }), true);
-  assert.equal(stalledCards(thread).length, 3);
-  assert.equal(stalledCards(thread)[2].head_id, 'card:msg-card-2');
-
-  // Dismiss the third card, then change stall case from busy -> idle (blocked) -> fires after 3 min.
-  resolveCard(stalledCards(thread)[2], 'user', 'Dismissed');
-  target.turn_ended = true;
-  target.retain_queue = true;
-  const idleStart = stalledAgainAt + 20_000;
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: idleStart });
-  assert.equal(stalledCards(thread).length, 3);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: idleStart + 180_000 }), true);
-  assert.equal(stalledCards(thread).length, 4);
-  assert.equal(stalledCards(thread)[3].stall_case, 'idle');
-});
-
-test('dismissed idle stall and timestamp-less busy stall hold until an intervening change clears and they stall again', () => {
-  const now = 1_700_000_000_000;
-  const { hub, thread, target } = makeState(now);
-  target.retain_queue = true;
-
-  // Idle stall fires at +3m.
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now });
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 180_000 }), true);
-  assert.equal(stalledCards(thread).length, 1);
-
-  // Dismissed idle stall holds across future ticks (even past another 3m) with no writes.
-  resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 200_000 }), false);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 600_000 }), false);
-  assert.equal(stalledCards(thread).length, 1);
-
-  // An intervening legitimate hold (e.g. compacting) clears the stall; once it lifts and stalls 3m again, a new card posts.
-  target.compacting = true;
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 610_000 });
-  delete target.compacting;
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 620_000 });
-  assert.equal(stalledCards(thread).length, 1);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 620_000 + 180_000 }), true);
-  assert.equal(stalledCards(thread).length, 2);
-
-  // Busy target with no transcript timestamps at all: dismissal holds instead of recreating baseline and re-firing.
-  const noTs = makeState(now);
-  noTs.target.turn_ended = false;
-  delete noTs.target.turn_started_at;
-  delete noTs.target.turn_ended_at;
-  delete noTs.target.created_at;
-  noTs.target.steps = [];
-  noTs.target.turns = [];
-  checks.checkQueueWatchdog(noTs.hub, noTs.thread, noTs.target, { canDeliver: false, now });
-  assert.equal(checks.checkQueueWatchdog(noTs.hub, noTs.thread, noTs.target, { canDeliver: false, now: now + 30 * 60_000 }), true);
-  assert.equal(stalledCards(noTs.thread).length, 1);
-  resolveCard(stalledCards(noTs.thread)[0], 'user', 'Dismissed');
-  assert.equal(checks.checkQueueWatchdog(noTs.hub, noTs.thread, noTs.target, { canDeliver: false, now: now + 31 * 60_000 }), false);
-  assert.equal(checks.checkQueueWatchdog(noTs.hub, noTs.thread, noTs.target, { canDeliver: false, now: now + 90 * 60_000 }), false);
-  assert.equal(stalledCards(noTs.thread).length, 1);
-});
-
-test('native activity keeps preventing false busy stalls on a worker running a follow-up turn after a blocked result', () => {
-  const now = Date.now();
-  const { hub, thread, target } = makeState(now);
-  const activity = require('../app/native-activity');
-  const blockedAt = now - 40 * 60_000;
-  const followTurnStart = now - 35 * 60_000;
-  Object.assign(target, {
-    transport: 'native',
-    session_instance: 'inst-post-blocked',
-    pane_generation: 1,
-    finished: true,
-    turn_started_at: new Date(followTurnStart).toISOString(),
-    turn_ended: false,
-  });
-  thread.cards.push({ kind: 'result', session: target.name, outcome: 'blocked', created_at: new Date(blockedAt).toISOString() });
-  const remote = {
-    ...target,
-    running: true,
-    thread_id: thread.id,
-    native_activity: { kind: 'shell', started: followTurnStart, updated: now - 5_000, bytes: 2048 },
-  };
-  activity.remember(hub, thread, target, remote, now);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now }), false);
-  assert.equal(stalledCards(thread).length, 0);
-});
-
 
 test('priority insertion keeps the stall and its original clock', async t => {
   const hub = new Hub({ stateDir: await makeTemp('queue-head-change-') });

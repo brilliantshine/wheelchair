@@ -411,6 +411,7 @@ function publicSession(session) {
   delete value._follow_update_detached;
   delete value._watchdog_stalled;
   delete value._watchdog_rearmed;
+  delete value._watchdog_busy_told_at;
   delete value._finished_at;
   delete value._working_after_finish;
   if (value.steps) value.steps = publicSteps(value.steps);
@@ -5153,12 +5154,6 @@ function needsQueueRetry(thread) {
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
   if ((thread.comparison_rounds || []).some(round => round.slots?.some(slot => slot.omission?.state === 'pending'))) return true;
   if (comparisonAttemptsToClose(thread).length) return true;
-  if ((thread.cards || []).some((c) => {
-    if (c.reason !== 'queue_stalled' || c.answered) return false;
-    const target = thread.sessions.find(s => s?.name === c.session);
-    const head = target?.queue?.[0];
-    return !target || !head || (c.head_id && require('./delivery-checks.js').queueHeadKey(head) !== c.head_id);
-  })) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
     if (target._message_start || target._message_start_acks?.length) return true;
@@ -5893,7 +5888,7 @@ async function retryQueues(hub) {
                 }
               }
               const blockReason = deliveryBlockReason(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)));
-              const watchdogChanged = require('./delivery-checks.js').checkQueueWatchdog(hub, thread, target, {
+              const watchdogChanged = await require('./delivery-checks.js').checkQueueWatchdog(hub, thread, target, {
                 canDeliver: !blockReason,
                 blockReason,
                 isCompacting,
