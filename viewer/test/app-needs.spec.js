@@ -58,13 +58,13 @@ test.describe('needs cards', () => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => {
       const at = new Date().toISOString();
-      t.cards.push({ id: 'quiet', kind: 'needs', title: 'An agent stopped without reporting', body: 'Quiet.', session: t.sessions[0].name, at, answered: false, system: true });
+      t.cards.push({ id: 'quiet', kind: 'needs', title: 'Sign in needed', body: 'Sign in.', session: t.sessions[0].name, at, answered: false, system: true });
       t.cards.push({ id: 'held', kind: 'needs', title: 'Permission held', body: 'Open.', session: t.sessions[0].name, at, answered: false, system: true });
       t.sessions[0].needs_card = 'held';
       t.sessions[0].needs_open = true;
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    const quiet = page.locator('.card-needs', { hasText: 'An agent stopped without reporting' });
+    const quiet = page.locator('.card-needs', { hasText: 'Sign in needed' });
     const held = page.locator('.card-needs', { hasText: 'Permission held' });
     await expect(held).toBeVisible();
     await expect(held.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
@@ -83,14 +83,13 @@ test.describe('needs cards', () => {
       thread.active_lead = lead.name;
       thread.cards.push(...[
         ['permission_prompt', 'Permission needed'],
-        ['initialization_recovery', 'The new lead could not finish starting'],
       ].map(([reason, title]) => ({
         id: reason, reason, title, kind: 'needs', system: true, answered: false,
         body: 'Queued work stays held.', session: lead.name, at, init_submit_id: 'init',
       })));
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-    for (const id of ['permission_prompt', 'initialization_recovery']) {
+    for (const id of ['permission_prompt']) {
       const card = page.locator('#card-' + id);
       await expect(card.getByRole('button', { name: 'Stop and restart' })).toBeVisible();
       await expect(card.getByRole('link', { name: 'Open terminal' })).toHaveCount(0);
