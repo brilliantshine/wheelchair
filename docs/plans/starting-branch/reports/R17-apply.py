@@ -205,7 +205,8 @@ async function bringRefusal(service, id, key, cwd, operation, args, run) {
     if (!histories.has(source)) histories.set(source, await additions(run, cwd, rec, { log: [source, '--not', '--remotes=origin'] }));
     const history = histories.get(source);
     if (!history.found) return unchecked(history.failed);
-    const adding = history.found.get(name) || (ours === undefined && adds ? [commit] : null);
+    // A file `HEAD` lacks is named by the commit that brings it, and failing that by the one that added it.
+    const adding = ours === undefined && adds ? [commit] : history.found.get(name);
     if (!adding) continue;
     refused.set(name, adding);
     held ||= ours !== undefined;
