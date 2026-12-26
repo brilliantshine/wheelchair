@@ -362,7 +362,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 ### Round 1 — 2026-12-26
 
-**Lanes:** intent, gpt; mechanics, gemini / gemini-4-neon; cross-family: yes.
+**Lanes:** intent, gpt; mechanics, claude / opus (replaced a gemini reviewer that could not read files); cross-family: yes.
 
 **Input:** `5b9c7717d5e3a2a335e12f10fb5b1b8dce4cbed6`. **State:** reserved.
 
@@ -370,6 +370,14 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | blocking | R1-1 An idle native helper with a submission that never starts gives no activity evidence (the roster emits `native_activity` only for an active job or tool), so it is never replaced. `machine/lib/native/owners.js:128-134`, `machine/lib/native/lead.js:113-141` | pending | |
+| intent | major | R1-2 A native lead that died after accepting a message but before its turn started leaves a pending receipt that blocks the new lead's queue forever. `viewer/app/sessions.js:1572,5497-5510` | pending | |
+| intent | major | R1-3 The Enter fix skips terminal leads, which use the separate buffered-input path. `viewer/app/sessions.js:2629-2631,2718-2742`, `machine/lib/lead-input.js:1079-1087` | pending | |
+| intent | major | R1-4 A helper that hangs mid-turn with an empty queue is never reported. `viewer/app/delivery-checks.js:100-103`, `viewer/app/quiet.js:15` | pending | |
+| intent | major | R1-5 When a sub-lead ignores recovery notices, nobody is told to replace it, so the worker's checkout sits idle. `viewer/app/helper-recovery.js:37-55,259-269` | pending | |
+| intent | minor | R1-6 "Lead couldn't start" and project-follow blocker updates still notify separately. `viewer/app/assistant-notices.js:99-114`, `viewer/app/project-follow.js:466-483` | pending | |
+| intent | minor | R1-7 Removing the passive recovery count goes beyond the request. `docs/guide/threads.md:144-146` | pending | |
+| intent | minor | R1-8 `docs/guide/README.md` index update missing from the docs task. `CONTRIBUTING.md:43` | pending | |
 
 ## Implementation Tasks
 
