@@ -898,3 +898,51 @@ test('a running Godot record survives tool removal and a new Unity marker', asyn
   assert.equal(opened.state, 'starting'); assert.match(opened.reason, /Unity editor launched/);
   assert.equal(bridge.apps.apps.find(a => a.running && a.kind === 'editor').engine, undefined);
 });
+
+test('Godot restart during quit wait or gone reply preserves ownership and retries once', async () => {
+  for (const mode of ['wait', 'gone']) {
+    const { bridge, session, fakeDir, writeGodot } = lifecycleFixture();
+    fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+    fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+    const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+    const old = godotProcess(ctx.copy.windows), replacement = godotProcess(ctx.copy.windows, { pid: 901, parent: 900, created: '133000000000000002', commandLine: `Godot.exe --path "${ctx.copy.windows}" -e res://main.tscn` });
+    const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+    set([old]); bridge.retireTimeoutMs = 0;
+    const ps = bridge.winEnv.ps.bind(bridge.winEnv); let requests = 0;
+    bridge.winEnv.ps = async (script, options) => {
+      if (script.startsWith('# wc:unityquit ')) {
+        requests++;
+        if (requests === 1 && mode === 'gone') set([replacement]);
+        const result = await ps(script, options);
+        if (requests === 1 && mode === 'wait') set([replacement]);
+        if (requests === 2) set([]);
+        return result;
+      }
+      return ps(script, options);
+    };
+    const first = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+    const app = bridge.apps.apps.find(a => a.kind === 'editor');
+    assert.equal(first.kept, true); assert.equal(fs.existsSync(ctx.copy.linux), true);
+    assert.equal(app.running, true); assert.equal(app.pid, 901); assert.equal(app.owned !== false, true); assert.equal(app.quitOutstanding, false);
+    assert.equal(requests, 1);
+    const second = await bridge.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) });
+    assert.equal(second.kept, false); assert.equal(requests, 2); assert.equal(app.running, false);
+  }
+});
+
+test('an unrelated editor found after a quit stays open and keeps the copy', async () => {
+  const { bridge, session, fakeDir, writeGodot } = lifecycleFixture();
+  fs.writeFileSync(path.join(session.worktree, 'project.godot'), 'config/features=PackedStringArray("4.8")');
+  fs.writeFileSync(path.join(session.worktree, '.gitignore'), '.godot/\n');
+  const ctx = await bridge.context(session); await bridge.editor(session, ctx, {});
+  const old = godotProcess(ctx.copy.windows), unrelated = godotProcess(ctx.copy.windows, { pid: 902, parent: 1, created: '133000000000000003' });
+  const set = rows => { writeGodot(rows); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows })); };
+  set([old]); bridge.retireTimeoutMs = 0; let requests = 0;
+  const ps = bridge.winEnv.ps.bind(bridge.winEnv);
+  bridge.winEnv.ps = async (script, options) => { const result = await ps(script, options); if (script.startsWith('# wc:unityquit ')) { requests++; set([unrelated]); } return result; };
+  const retired = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.equal(retired.kept, true); assert.match(retired.reason, /Godot is still open/);
+  assert.equal(bridge.apps.apps[0].running, false); assert.equal(requests, 1); assert.equal(fs.existsSync(ctx.copy.linux), true);
+  const retry = await bridge.retire(session, { kind: 'other', destroy: async () => { throw new Error('must keep checkout'); } });
+  assert.match(retry.reason, /external Godot editor/); assert.equal(requests, 1);
+});
