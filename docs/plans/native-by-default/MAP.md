@@ -1,11 +1,87 @@
 # Native by default: current behavior
 
-Checked against `a397c5521ece2d55a3e8c74739eb3332aba0e9f3`; tracing in progress.
+Checked against `a397c5521ece2d55a3e8c74739eb3332aba0e9f3` (lead-fetched origin/main). Source references are to this worktree. The map describes existing behavior, not a design.
 
+```text
+hub project catalog -> machine startup enrollment -> launch selection -> native runner or tmux
+                                            -> retained queue -> delivery evidence -> alert or release
 ```
-project enrollment -> transport selection -> session launch -> message delivery
-```
+
+## Enrollment and capability gates
+
+Installed machine startup reads `machine.json` once into options (`machine/service.js:1186`); the installer creates that file only if absent (`install.sh:219`). No `native_runtime` means no installed-service enrollment; a project must match an exact configured absolute path (`machine/lib/native/selection.js:11`, `machine/lib/native/selection.js:299`). The JSON policy sets required native automatically; it cannot be combined with native startup flags (`machine/lib/native/selection.js:302`). Unlike bare pilot flags, enrolled unsupported launches then fail with 409 instead of falling back (`machine/lib/native/selection.js:231`, `machine/service.js:2592`).
+
+| Option | Gate, prerequisites and absence |
+|---|---|
+| `projects`, `protocol` | Protocol 1 and an absolute, distinct project list; enrollment is per project, not a group grant. Invalid or empty lists fail startup (`machine/lib/native/selection.js:302`, `machine/lib/native/selection.js:351`). |
+| `children` | Native children need a native parent on the same thread; without it they fall back unless native is required, then 409 (`machine/lib/native/selection.js:135`, `machine/lib/native/selection.js:263`). |
+| `planning` | Native planning sub-lead and pinned snapshot readers; requires children and unrestricted lead tools. Without it these profiles are not selected (`machine/lib/native/selection.js:143`, `machine/lib/native/selection.js:193`, `machine/lib/native/selection.js:381`). |
+| `documents` | A fixed slug or `@thread` allows scoped committed plan documents; requires children and unrestricted lead tools. No document tool without it; resumed legacy plans require validated saved slug, stopped lead, branch, checkout, IDEA and PLAN (`machine/API.md:508`, `machine/API.md:509`). |
+| `special` | Allows the machine-wide assistant and project leads, plus project-lead researcher children; requires selected provider, unrestricted profile and project match except assistant (`machine/lib/native/selection.js:199`, `machine/API.md:513`). |
+| `builds` | Approved build coordinators and comparison roles; requires children and unrestricted tools. Missing means no guarded native build (`machine/lib/native/selection.js:173`, `machine/lib/native/selection.js:381`). |
+| `worker_writes` | Requires children and unrestricted tools; isolated writable Codex workers and, with Linux sandbox, scoped edits for selected stream/ACP providers (`machine/lib/native/selection.js:184`, `machine/lib/native/selection.js:224`, `machine/API.md:507`). Without it worker write profiles cannot start. |
+| `build_merges` | Requires builds and worker writes; provides approved comparison merge operations, not general Git authority (`machine/lib/native/selection.js:383`, `machine/API.md:510`). |
+| `sandbox` | Absolute Linux `bwrap`, builds and explicit provider list; for selected stream/ACP comparison workers/verifiers. User namespaces, trusted executable and system tools must work; startup probes it. No sandbox means those isolated checks cannot run (`machine/lib/native/check.js:15`, `machine/lib/native/selection.js:74`, `machine/API.md:506`). |
+| `coordinator_shell_projects` | Separate list of enrolled absolute project paths; builds and other runtime checks required. Defaults empty, so no coordinator shell (`machine/lib/native/selection.js:314`, `machine/lib/native/shell.js:10`). |
+| `members` | Ordered alias/path group requires planning and exact agreement with parent and primary; listing projects independently does not grant a group (`machine/lib/native/selection.js:150`, `machine/lib/native/selection.js:342`, `machine/lib/native/selection.js:379`). |
+| `additional_clis` | Explicit native-capable provider names; Codex is the direct pilot lead, other providers need selection for ordinary profiles (`machine/lib/native/selection.js:138`, `machine/lib/native/selection.js:318`, `connectors/codex/native.js:192`). |
+| `nativeRequired` | Bare startup flag pins enrolled projects, native descendants and eligible assistant; persisted required descendants and replacements stay pinned after configuration changes. Does not enable any missing capability (`machine/lib/native/selection.js:229`). |
+
+`nativeHistoryProvider`, `nativeMessagingProvider` and `nativeReadOnlyTools` are separate startup profiles; read-only takes precedence, limits role/tool admission and conflicts with planning, documents, builds and worker writes (`machine/lib/native/selection.js:214`, `machine/lib/native/selection.js:365`, `machine/lib/native/selection.js:381`). Discovery advertises protocol and restartable owners, not universal role support (`machine/lib/native/selection.js:272`, `machine/lib/native/selection.js:296`).
+
+## Trust boundary and role/provider/platform differences
+
+The coordinator shell is not a sandbox grant: it starts Bash as the local user in the thread worktree, with access outside it and to Git credentials (`machine/API.md:503`, `machine/lib/native/shell.js:71`). The project must be explicitly granted on the machine; a provider choice or enrollment alone is insufficient. It requires Bypass, a matching single-repo thread branch and checkout, native builds, a live verified owner, and for sandbox-capable providers an unrestricted session; the eligible sub-lead must have an approved bound comparison build (`machine/lib/native/shell.js:10`, `machine/lib/native/shell.js:28`). Removing the grant and restarting blocks new commands; active jobs require turn cancellation (`machine/API.md:503`). Without it, the native lead has its scoped tools and whatever its provider's own profile permits, but does not get this full-access shell.
+
+| Role | Native admission and practical limit |
+|---|---|
+| Lead | Eligible enrolled ordinary lead; scoped planning, document and build tools depend on separate flags. No terminal and no automatic full-access shell (`machine/lib/native/selection.js:214`, `machine/lib/native/shell.js:10`). |
+| Sub-lead | Child gate; planning and guarded builds require their respective flags and exact parent binding; stream/ACP coordination has further comparison requirements (`machine/lib/native/selection.js:85`, `machine/lib/native/selection.js:173`). |
+| Worker | Child gate; writes need isolated checkout and write grant; guarded worker needs approved comparison task and acceptance (`machine/lib/native/selection.js:184`, `machine/lib/native/selection.js:224`). |
+| Reviewer / researcher | Report-only child profiles; selected non-Codex readers require planning and exact parent workspace; special research has no repository snapshot (`machine/lib/native/selection.js:143`, `machine/API.md:512`). |
+| Verifier | Report-only; guarded verifier needs pinned comparison revision; selected non-Codex checks require Linux sandbox (`machine/lib/native/selection.js:74`, `machine/lib/native/selection.js:179`). |
+| Mapper / designer | Children; scoped document writes and committed snapshot inspection require document and planning gates (`machine/API.md:509`, `machine/API.md:512`). |
+| Assistant / project lead / project-lead helper | Special gate; assistant is machine-wide, project lead bound to project, helper only researcher child (`machine/lib/native/selection.js:199`). |
+
+| Provider | Existing native distinction |
+|---|---|
+| Codex | Direct pilot lead; supports writable isolated worker profile and its own sandbox modes (`connectors/codex/native.js:16`, `connectors/codex/native.js:192`). |
+| Claude | Additional explicit provider, stream adapter; ordinary profile does not inherit Codex writable access (`connectors/claude/native.js:10`, `machine/API.md:67`). |
+| Antigravity / Kimi | Explicit ACP providers; provider-specific model/session identity (`connectors/agy/native.js:4`, `connectors/kimi/machine.js:483`). |
+| Pi / OpenRouter | Explicit Pi RPC provider and model; response verifies selected provider/model (`connectors/pi/native.js:6`, `connectors/pi/native.js:28`). |
+
+| Platform | Consequence |
+|---|---|
+| Linux | Bubblewrap comparison checks need a functioning trusted bwrap and unprivileged namespaces (`machine/API.md:506`). |
+| macOS | Native runtime is separate from Linux-only Bubblewrap; those bwrap-dependent profiles cannot be enabled there (`machine/lib/native/check.js:15`). Installer uses launchd (`install.sh:408`). |
+| Windows through WSL | Linux sandbox availability still depends on WSL's kernel and namespaces; the Windows bridge has separate native-owner exclusion for shared workspaces (`machine/lib/native/check.js:15`, `machine/lib/win.js:363`). |
+
+Native sessions cannot use the terminal endpoint (`machine/service.js:1621`) or in-place account switching (`machine/service.js:2755`); account login continues to use tmux (`machine/service.js:8341`, `machine/API.md:519`). Screen and Windows implementations track live native owners, but role instructions still prescribe shell CLI screen/win operations (`machine/lib/screen.js:129`, `machine/lib/win.js:363`, `protocol/app/worker.md:73`, `protocol/app/verifier.md:166`). The scoped native profile must be checked before assuming those commands or folder tools are available. Native comparison admission explicitly checks comparison mode for workers and verifiers; do not assume non-comparison builds have equivalent native coverage (`machine/lib/native/selection.js:179`).
+
+## Project catalog, install and transition
+
+The hub's `projects.json` records listed repo paths and serializes additions (`viewer/app/state.js:186`, `viewer/app/state.js:904`). Hub settings additionally maintain saved directories, disconnected machine/path pairs, and named multi-repo groups (`viewer/app/settings.js:624`, `viewer/app/routes.js:487`). Project removal archives active threads or returns 409 when this cannot be done, then records disconnection; it is not deletion of the checkout (`viewer/app/routes.js:445`, `viewer/app/routes.js:485`). The hub can derive machine-specific known paths from saved directories and existing threads, excluding disconnected paths (`viewer/app/routes.js:521`). This is hub state, not the machine's startup `native_runtime.projects` list; a remote machine therefore needs an explicit distribution/discovery mechanism if it is to learn the hub's catalog. Selection reads startup options, not a live catalog (`machine/service.js:1186`).
+
+Bootstrap calls the canonical installer (`install/bootstrap.sh:373`); installation preserves an existing machine config and creates a new one without enabling native (`install.sh:219`). Linux service install restarts viewer and machine (`install.sh:477`); macOS uses launchctl (`install.sh:408`). Update has a specific failed-restart error (`viewer/app/auto-update.js:64`); native restart checks machine protocol compatibility and returns 409 for unsupported or unadvertised restart sources (`viewer/app/live-restart.js:299`, `viewer/app/live-restart.js:1267`).
+
+Existing sessions retain their transport when config changes (`machine/API.md:519`). A live terminal lead's children do not satisfy the native-parent gate; in a newly required project unsupported starts fail 409, rather than necessarily preserving the old family's tmux behavior (`machine/lib/native/selection.js:135`, `machine/lib/native/selection.js:231`, `machine/service.js:2597`). A stopped single-repo lead can restart native only when all prior leads are stopped and checkout, branch, thread and project validate (`machine/lib/native/selection.js:103`). A changed native project is refused 409 (`machine/lib/native/selection.js:32`, `machine/lib/native/selection.js:250`); grouped native restarts require the exact saved workspace identity (`machine/lib/native/selection.js:51`, `machine/lib/native/selection.js:60`). Native succession pins protocol and checks source identity (`viewer/app/succession.js:178`, `viewer/app/succession.js:197`); a missing restart checkout or identity mismatch returns 409 (`machine/service.js:1891`, `machine/service.js:2368`). `resume_plan` recovers only the validated legacy plan assignment, not arbitrary plans (`machine/API.md:508`). Queues and receipts need reconciliation before retirement; inventory counts live/unknown owners, pending roles, uncertain deliveries, unresolved tools, context and unrelayed completions, and an empty terminal list alone is insufficient (`machine/native-inventory.js:194`, `machine/native-inventory.js:251`, `machine/API.md:521`).
+
+## Message start and missed messages
+
+A terminal delivery chain reserves a stable identity and retains the queue before dispatch (`viewer/app/message-start.js:27`). The machine saves verdicts before spooling them, and replays a durable verdict after a spool failure (`machine/lib/message-start.js:26`). Own-paste first requires a readable, focused, empty composer and checks paste stability and continuity against session, pane and user activity (`machine/lib/own-paste.js:20`, `machine/lib/own-paste.js:50`, `machine/lib/own-paste.js:91`). The watcher uses a 60-second window, at most three automatic attempts, two Enter-only retries and a five-second interval; provider-held queues alert after ten minutes (`viewer/app/message-start.js:6`, `viewer/app/message-start.js:83`, `viewer/app/message-start.js:165`).
+
+On unconfirmed start after retries or other unsafe outcomes the hub opens the system needs card “An agent may have missed a message”, naming the target and telling the user the message is retained and how to inspect/dismiss it (`viewer/app/sessions.js:2547`). It queues a private app notice to the original sender only if that exact sender instance is live, telling it to leave the message with Wheelchair and avoid resending (`viewer/app/sessions.js:2566`). This is not an explicit lead notification unless the lead is that sender. A confirmed start or unverified terminal verdict settles the chain and resolves the card; dismissal authorizes one safe retry, not blind duplicate delivery (`viewer/app/message-start.js:93`, `viewer/app/message-start.js:205`). The begin-turn logic explicitly avoids marking a target busy when a turn-end arrived after dispatch (`viewer/app/sessions.js:2532`); applying terminal evidence resolves an existing alert (`viewer/app/message-start.js:93`). The supplied report records the alert 442 ms before the target turn-end and later user intervention; that timing alone does not prove whether the late end confirmed the specific delivery.
+
+The independent queue watchdog uses three minutes idle or 30 minutes busy without activity, but suppresses itself for an open message-start alert or unsettled chain, among other legitimate holds (`viewer/app/delivery-checks.js:8`, `viewer/app/delivery-checks.js:41`, `viewer/app/delivery-checks.js:129`, `viewer/app/delivery-checks.js:181`). Thus an open alert does not itself mature into this later escalation. Native delivery uses runner receipts and preserves uncertain outcomes rather than equating missing proof with a failed start (`machine/lib/native/lead.js:100`, `machine/lib/native/lead.js:150`); native activity also informs the queue watchdog (`viewer/app/delivery-checks.js:87`, `viewer/app/delivery-checks.js:183`).
+
+## Prompt/tool mismatch and tests
+
+Native document profiles receive no session token (`machine/API.md:509`), but mapper instructions still require `wc.js git fetch` and commit (`protocol/app/mapper.md:38`, `protocol/app/mapper.md:75`). The same general mismatch affects native lead, sub-lead, worker, designer and project lead instructions that prescribe `wc.js` or `card.js`; verifier instructions also prescribe screen and Windows CLI tools (`protocol/app/lead.md:194`, `protocol/app/sub-lead.md:163`, `protocol/app/worker.md:68`, `protocol/app/designer.md:29`, `protocol/app/project-lead.md:17`, `protocol/app/verifier.md:166`). Scoped tools may cover some operations, but the copied role instructions do not themselves substitute them.
+
+Native selection and provider fixtures include `machine/test/native-runner.test.js`, `machine/test/native-providers.test.js`, `machine/test/comparison-service.test.js`; hub native, restart, succession and delivery coverage includes `viewer/test/app-native-pilot.test.js`, `viewer/test/app-native-special.test.js`, `viewer/test/app-live-restart.test.js`, `viewer/test/app-lead-succession.test.js`, `viewer/test/app-queue-watchdog.test.js`. The pilot fixture explicitly tests both native and legacy children (`viewer/test/app-native-pilot.test.js:21`); many ordinary fixtures instantiate the service without native options and depend on terminal defaults. Installer and platform fixtures are `install/test/run.sh`, `install/test/bootstrap-test.sh`, `machine/test/win.test.js`, and `test-support/macos/check.sh`. These are coverage pointers, not a claim that every required transition permutation is tested.
+
+Existing maps for message delivery, lead receipt, project catalog, auto-update, install, multi-repo, account switching and Windows bridge were compared with `git diff --stat <map commit> a397c5521 -- <covered paths>`; all had changes. Their old claims are not treated as current without the source checks above.
 
 ## Not checked
 
-The requested source trace is in progress.
+Full per-consumer audit of native option references; exact new-project machine flow and remote catalog distribution; all mixed-version update paths; full handoff/import and non-comparison-build behavior; native receipt timeout/escalation details; exact later turn-end correlation in the cited incident; and exhaustive test/default-tmux fixture inventory. These remain necessary before treating the map as complete.
