@@ -1,7 +1,7 @@
 ---
 slug: starting-branch
 date: 2026-12-25
-implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R9); sub-lead integration on Claude
+implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R10); sub-lead integration on Claude
 verified-by:
   - round: 1
     lane: claude opus (FAIL)
@@ -33,6 +33,12 @@ verified-by:
   - round: 5
     lane: gpt-6.2-sol (FAIL; the complete check)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 6
+    lane: claude opus (FAIL; an extra check without browser specs, screens, diff or repo law)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 6
+    lane: gpt-6.2-sol (FAIL; the complete check)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -57,11 +63,11 @@ verified-by:
 | S5 503 when a base is set and the machine's status cannot be read | this run | `viewer/app/sessions.js` (`startSession`) | `viewer/test/app-new-thread.test.js:383` |
 | S5 rounds refuse a missing base or an out-of-date machine before moving | this run | `machine/lib/thread-round.js:118-134`, `viewer/app/round-start.js:90` | `viewer/test/app-round-start.test.js:1534` |
 | S5 running threads: `git fetch` and `git pr` report a missing base | this run | `machine/service.js:7435` | `machine/test/multi-repo-workspace.test.js:444`, `machine/test/char-service-branches.test.js` |
-| S6 `--base` on pull requests; another base refused | this run | `machine/service.js:309-322`, `:7445` | `machine/test/multi-repo-workspace.test.js:444`, `machine/test/char-service-branches.test.js` |
+| S6 `--base` on pull requests; another base refused | this run | `machine/service.js:309-322`, `:7445-7448` | `machine/test/multi-repo-workspace.test.js:444`, `machine/test/char-service-branches.test.js` |
 | S6 session list and restart context | this run | `viewer/app/threads.js:551` | `viewer/test/wc-cli.test.js:225`, `:236` |
 | S6 agent rules | this run | `protocol/app/lead.md:12`, `:114-129`; `sub-lead.md`, `verifier.md`, `mapper.md`, `reviewer.md`, `repo-law.md`, `cards-lead.md` | `viewer/test/protocol-rules.test.js` |
-| S7 command, refusals, pending mark, base and pull request (hub half) | this run | `viewer/app/base-switch.js:32`, `:129-155`, `:182`, `:224`, `:277`, `:361`, `:417`, `:438`, `:446`; callers in `round-start.js`, `auto-merge.js`, `sessions.js`, `cards.js`, `handoff.js`, `hub.js`, `archive-confirmed.js`, `wc.js` | `viewer/test/app-base-switch.test.js` (28 tests: real hub, machine and temporary repositories) |
-| S7 Git half | this run | `machine/lib/base-switch.js:363`, `:407`, `:457`, `:515`, `:614`; files ignored before a switch `:24-27`, `:62-193`; pending push and pull request refusal `machine/service.js:7374`; last check before a push `machine/service.js:7441`, `:8086`, `:8116` | `machine/test/base-switch.test.js` |
+| S7 command, refusals, pending mark, base and pull request (hub half) | this run | `viewer/app/base-switch.js:32`, `:129-155`, `:182`, `:224`, `:277`, `:361`, `:417`, `:438`, `:446`; callers in `round-start.js`, `auto-merge.js`, `sessions.js`, `cards.js`, `handoff.js`, `hub.js`, `archive-confirmed.js`, `wc.js` | `viewer/test/app-base-switch.test.js` (29 tests: real hub, machine and temporary repositories) |
+| S7 Git half | this run | `machine/lib/base-switch.js:387`, `:431`, `:481`, `:539`, `:638`; files ignored before a change of base `:25-29`, `:65-222`; pending push and pull request refusal `machine/service.js:7374`; last check before a push or a pull request `machine/service.js:7442`, `:8088`, `:8118` | `machine/test/base-switch.test.js` |
 | S8 what a switch means for the work | this run | `protocol/app/lead.md:114-129` | `viewer/test/protocol-rules.test.js`; read by the sub-lead |
 | S9 New thread, Projects settings, header, saved idea form, failed-start card; drawn arrows | this run | `viewer/pages/branch-picker.{js,css}`, `viewer/pages/new.js:383-422`, `viewer/pages/projects.js:894`, `viewer/pages/thread.js:1772`, `:2540`, icons `viewer/pages/branch-picker.js:23` | `viewer/test/app-new-thread.spec.js`, `app-repo-law.spec.js`, `app-edit-stub.spec.js`, `app-thread-header-menu.spec.js`; the 11 mockups compared with real screenshots |
 | Owners: API docs, routers, guide | this run | `viewer/app/API.md`, `machine/API.md`, `viewer/AGENTS.md`, `machine/AGENTS.md`, `docs/guide/` | every guide `Source:` line checked to exist; moved ones remapped from the merge-base |
@@ -174,7 +180,7 @@ app-planning-remote-single and app-base-switch (viewer): 46 passed
 [cache] test-support: 2 passed, 0 failed, 8 cached
 ```
 
-### How attempts 3 to 6 are split
+### How attempts 3 to 7 are split
 
 The GPT verifier checks everything: the whole Spec, every Validation command, Check Once Built, the 11 screens,
 the diff and repo law. The Claude verifier is an extra check of the hub, the machine service, switching and C1
@@ -239,9 +245,9 @@ session failed without a verdict and was replaced in its slot.
 
 | Gap | Fixed at | Test |
 |-----|----------|------|
-| staged-folder, and the rare path of a folder commit during conflicts (R8) | `machine/lib/base-switch.js:116` (`stage`), `:156` (`publishRefusal`), `:181` (`pushRefusal`); called at `machine/service.js:7419`, `:7441`, `:8086`, `:8116` | `machine/test/base-switch.test.js` "a listed file staged by hand is taken out", "a folder commit while stopped on conflicts", "check and push refuse commits", "after a finished switch, git push refuses", "both handoff pushes refuse", "nothing is refused for"; `viewer/test/app-base-switch.test.js` "--finish on a tip that adds" |
-| The refusal steered to publishing a private file (lead, R9) | `machine/lib/base-switch.js:156`; `protocol/app/lead.md:118` | `machine/test/base-switch.test.js` "a publish refused while the switch is pending", "the refusal names each file"; `viewer/test/protocol-rules.test.js` |
-| round-saves-ignored, found by R8's worker (R9) | `machine/lib/base-switch.js:102` (`savingGit`), `machine/lib/thread-round.js:164-184` | `machine/test/base-switch.test.js` "a new round after a finished switch", "a new round with nothing unsaved" |
+| staged-folder, and the rare path of a folder commit during conflicts (R8) | `machine/lib/base-switch.js:145` (`stage`), `:185` (`publishRefusal`), `:211` (`pushRefusal`); called at `machine/service.js:7419`, `:7442`, `:8088`, `:8118` | `machine/test/base-switch.test.js` "a listed file staged by hand is taken out", "a folder commit while stopped on conflicts", "check and push refuse commits", "after a finished switch, git push refuses", "both handoff pushes refuse", "nothing is refused for"; `viewer/test/app-base-switch.test.js` "--finish on a tip that adds" |
+| The refusal steered to publishing a private file (lead, R9) | `machine/lib/base-switch.js:185`; `protocol/app/lead.md:116` | `machine/test/base-switch.test.js` "a publish refused while the switch is pending", "the refusal names each file"; `viewer/test/protocol-rules.test.js` |
+| round-saves-ignored, found by R8's worker (R9) | `machine/lib/base-switch.js:131` (`savingGit`), `machine/lib/thread-round.js:167-186` | `machine/test/base-switch.test.js` "a new round after a finished switch", "a new round with nothing unsaved" |
 | stale-default (R7) | `machine/service.js:1970` (`startDefault`), `machine/lib/thread-round.js:138`, `viewer/app/sessions.js:499` | `machine/test/char-service-branches.test.js:380-412`, `machine/test/multi-repo-workspace.test.js:481`, `:492`, `machine/test/thread-round.test.js` "a round with no named base", `viewer/test/app-new-thread.test.js:644` |
 
 A file that was ignored before a switch had been published by three routes, so its rule now has a last check that
@@ -258,3 +264,50 @@ After the fixes, whole suites:
 
 The failure is `machine/test/screen.test.js`, which this build does not change; run by itself right after, all 47 of its
 tests passed.
+
+### Remediation 6
+
+Attempt 6 checked `5ac6114a1`: FAIL from both verifiers. `REMEDIATION-6.md` has the gaps. Collin chose "Fix the likely
+one" (card 3679fcf6-3d28-12c2-54ab-2b5e7d2ccdaf): the first two rows are fixed, and the two cases of a base that later
+tracks the path are accepted. The pull request check was added on the lead's decision.
+
+| Gap | Fixed at | Test |
+|-----|----------|------|
+| round-base-publishes-ignored (R10) | `machine/lib/base-switch.js:102` (`saveIgnored`), called by a switch and at `machine/lib/thread-round.js:216` | `machine/test/base-switch.test.js` "a round start on a named base, or on a new project default", "after a round that changed the base", "a round after a switch and a switch after a round", "only the repository that changes base", "a round refused by a later repository", "after archive", "a round stopped after the list was saved", "a round on the same base", "after a round, no switch is pending"; `viewer/test/app-base-switch.test.js` "a round started on another base" |
+| whole-folder-entry (R10) | `machine/lib/base-switch.js:102` | `machine/test/base-switch.test.js` "a folder that only held ignored files" |
+| `wc.js git pr` had no such check (R10) | `machine/service.js:7440-7449` | "after a round that changed the base" |
+
+The worker's version let an abort take a file off disk once it was committed by name during the switch. The sub-lead
+narrowed it before accepting: only a file the thread's branch already held when the switch began is its own change
+(`own`, `machine/lib/base-switch.js`). Test: "an abort leaves a file committed by name during the switch on disk".
+
+After the fixes, whole suites:
+
+```
+[cache] machine: 88 passed, 0 failed, 51 cached
+[cache] viewer-node: 150 passed, 1 failed, 63 cached
+[cache] test-support: 3 passed, 0 failed, 7 cached
+```
+
+The viewer failure was `viewer/test/protocol-rules.test.js`, which still expected the old sentence of `lead.md`. It was updated to
+the new one and passes; nothing else changed after these runs but documents.
+
+#### Every place that moves a checkout, commits or publishes
+
+The list is the files ignored before the thread changed base. The sub-lead read these places in the code.
+
+| Place | At | The list |
+|-------|----|----------|
+| Switch | `machine/lib/base-switch.js:387-428`, `:335`, `:481`, `:539`, `:570-590` | saved before the move; applied to the snapshot, abort, continue and push |
+| Round start on another base, named or the default | `machine/lib/thread-round.js:145`, `:216`, checkout `:221` | saved before the move, added to an earlier one |
+| Round rollback | `machine/lib/thread-round.js:112` | not needed: back on the old base |
+| Start or continue on a published branch; handoff `fast-forward`, `set-branch`, `claim-commit` | `machine/service.js:1849`, `:1855`; `:7997-8006`, `:8008`, `:7961` | not needed: the thread's own branch, a branch name, or its parent's files |
+| New worktrees | `machine/service.js:1774-1943` | not needed: fresh checkouts |
+| `wc.js git commit` with a folder or pattern | `machine/service.js:7419` | applied |
+| Round save | `machine/lib/thread-round.js:167-186` | applied |
+| Archive's WIP commit | `machine/service.js:6007`, `:6044`, `:6053` | not applied; it pushes nothing and a push of it is refused (Accepted Risks) |
+| `wc.js git merge`, `cherry-pick`, `revert`, native worker merge | `machine/service.js:7437-7439`, `machine/lib/native/integration.js:87` | not applied: they bring committed content; a removed ignore rule is in Accepted Risks |
+| Native document and edit commits | `machine/lib/native/documents.js:305-306`, `machine/lib/native/edit.js:108-109` | one named file each; not recorded as named (Accepted Risks) |
+| Windows copy | `machine/lib/win-sync.js:153-163`, `:333-340` | not applied: private refs, pushed only to the copy on the same machine |
+| `wc.js git push`, `wc.js git pr`, both handoff pushes, `--finish` | `machine/service.js:7440-7449`, `:8088`, `:8118`; `machine/lib/base-switch.js:570-590` | checked against every unpublished commit |
+| Try, the project lead's clone, project tools | `machine/lib/try.js`, `machine/lib/project-lead.js`, `machine/lib/project-tools.js` | not the thread's checkout |
