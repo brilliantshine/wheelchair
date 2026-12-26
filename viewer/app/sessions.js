@@ -18,6 +18,7 @@ const planning = require('./planning.js');
 const comparisonWorkflow = require('./comparison-workflow.js');
 const comparisonFallback = require('./comparison-fallback.js');
 const { isPlanningNotice } = require('./planning-contract.js');
+const { placementRequest } = require('./launch-admission.js');
 const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
@@ -854,15 +855,9 @@ async function checkWorkerTier(hub, role, tier) {
 
 function choosePlacement(hub, thread, role, input) {
   const constraints = thread.project_lead && role === 'researcher'
-    ? { ...input, providerFilter: helperEligible }
+    ? { ...input, providerFilter: provider => helperEligible(provider) && (!input.providerFilter || input.providerFilter(provider)) }
     : input;
   return balancer.choose(hub, thread, role, input.tier, constraints);
-}
-
-function placementRequest(input) {
-  return Object.fromEntries(['role', 'provider', 'not_provider', 'quota_pool', 'cli', 'tier', 'effort',
-    'verification_round', 'verification_slot', 'purpose', 'post_verify', 'requireModelAvailable']
-    .filter(key => input[key] !== undefined).map(key => [key, input[key]]));
 }
 
 async function replacementPlacement(hub, thread, target) {
@@ -888,9 +883,17 @@ async function replacementPlacement(hub, thread, target) {
       Object.assign(previous, { live: false, status: 'stopped' });
     }
     await checkWorkerTier(hub, target.role, request.tier);
-    const selection = await usage.withPlacementSnapshot(hub, () => choosePlacement(hub, replacement, target.role, request));
-    if (!selection.account || selection.provider === request.not_provider
-        || (!target._placement && selection.provider !== target.provider)) return null;
+    const requiredProvider = request.provider ?? (target._placement ? null : target.provider);
+    const constraints = {
+      ...request,
+      freshInventory: true,
+      providerFilter: provider => (!requiredProvider || provider === requiredProvider) && provider !== request.not_provider,
+      ...(splitProvider(target.provider)
+        ? { excludeQuotaPool: target.quota_pool }
+        : { excludeAccounts: [target.account] }),
+    };
+    const selection = await usage.withPlacementSnapshot(hub, () => choosePlacement(hub, replacement, target.role, constraints));
+    if (!selection.account || selection.account.id === target.account) return null;
     const settings = await settingsStore.load(hub);
     checkEffort(settings, target.role, cliOf(selection.provider), request.effort);
     return selection;
@@ -907,7 +910,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
     if (input.not_provider !== undefined) throw appError(400, `quota_pool "${input.quota_pool}" conflicts with not_provider "${input.not_provider}"`);
     await agyPlacement.resolveSelection(hub, { quota_pool: input.quota_pool, provider: input.provider, cli: input.cli });
   }
-  if (input._waiting) input._waiting._placement ??= placementRequest({ ...input, role });
+  if (input._waiting) input._waiting._placement ??= placementRequest({ ...(input._waiting.pending_start || input), role });
   if (role === 'lead' && input._waiting?.sign_in_request?.active) {
     const local = await require('./signin-requests.js').reconcileLocal(hub, thread, input._waiting, input.tier);
     if (local.changed && saveOnError) await hub.save(thread);

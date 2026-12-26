@@ -776,13 +776,18 @@ async function usageHoldFixture(t, { role = 'lead', room = false, evidence = tru
     hub.machines = async () => ({ hub: { name: 'hub' } });
     hub.call = async (_machine, route, method, body) => {
       machine.calls.push([method, route, body]);
+      if (route === '/v1/status' && machine.inventoryUnavailable) throw Error('inventory unavailable');
       if (route === '/v1/status') return { version: hub.codeVersion, codex: { installed: true }, claude: { installed: true },
         accounts: [
           { id: account, cli: 'codex', logged_in: true },
           { id: 'gpt-other', cli: 'codex', logged_in: machine.room },
           { id: 'default-claude', cli: 'claude', logged_in: true },
         ] };
+      if (route === '/v1/preflight') return { ok: true };
       if (route === '/v1/sessions' && method === 'GET') return [{ ...row }, { name: starter.name, running: true }];
+      if (route === '/v1/sessions' && method === 'POST') {
+        return { name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready' };
+      }
       if (route === '/v1/sessions/' + target.name && method === 'DELETE') {
         row.running = false;
         return { ok: true };
@@ -875,10 +880,6 @@ test('a lead reports a native limit once when another pinned account has room, i
     assert.equal((await f.read())._stall_log.filter(e => e.outcome === 'reported').length, 1);
     assert.equal((await f.current()).live, true);
     assert.ok(!f.machine.calls.some(([method, route]) => method === 'DELETE' || route === '/v1/sessions' && method === 'POST'));
-    f.hub().call = async (_machine, route) => {
-      if (route === '/v1/preflight') return { ok: true };
-      throw Error(`Unexpected restart placement request ${route}`);
-    };
     const restart = await preparePlacement(f.hub(), await f.read(), 'lead', { role: 'lead', cli: 'codex' });
     assert.equal(restart.selection.account.id, 'gpt-other');
   });
@@ -917,10 +918,15 @@ test('native helper limit uses the immediate stop ladder and keeps checkout and 
 
 test('native limit waits for a verifier avoidance constraint or an unanswerable placement', async t => {
   for (const [name, options] of [
+    ['unavailable inventory', { role: 'worker', room: true }],
     ['avoided provider', { role: 'verifier', request: { not_provider: 'claude' } }],
     ['unanswerable tier', { role: 'worker', room: true, request: { tier: 'invalid' } }],
   ]) await t.test(name, async t => {
     const f = await usageHoldFixture(t, options);
+    if (name === 'unavailable inventory') {
+      await require('../app/usage').machineAccounts(f.hub());
+      f.machine.inventoryUnavailable = true;
+    }
     await f.hit();
     await f.observe();
     await f.pass();
@@ -928,6 +934,35 @@ test('native limit waits for a verifier avoidance constraint or an unanswerable 
     assert.equal((await f.current())._stall, undefined);
     assert.deepEqual((await f.read()).sessions[0].queue, []);
     assert.ok(!f.machine.calls.some(([method]) => method === 'DELETE'));
+    if (name === 'unavailable inventory') {
+      f.machine.inventoryUnavailable = false;
+      await f.pass();
+      assert.equal((await f.current()).live, false);
+    }
+  });
+});
+
+test('native helper placement can move an unpinned request to another provider and preserves an explicit pin', async t => {
+  const { startSession } = require('../app/sessions');
+  for (const pinned of [false, true]) await t.test(pinned ? 'explicit provider' : 'any provider', async t => {
+    const f = await usageHoldFixture(t, { role: 'worker', request: pinned ? { provider: 'gpt' } : {} });
+    await f.hit();
+    await f.observe();
+    await f.pass();
+    const original = await f.current();
+    if (pinned) {
+      assert.equal(original.live, true);
+      assert.equal(original._stall, undefined);
+      assert.equal((await f.read()).sessions[0].queue.length, 0);
+      assert.ok(!f.machine.calls.some(([method]) => method === 'DELETE'));
+    } else {
+      assert.equal(original.live, false);
+      const replacement = await startSession(f.hub(), await f.read(), {
+        ...original._placement, started_by: f.starter.name, worktree: original.worktree, branch: original.branch,
+      });
+      assert.equal(replacement.account, 'default-claude');
+      assert.ok(f.machine.calls.some(([method]) => method === 'DELETE'));
+    }
   });
 });
 

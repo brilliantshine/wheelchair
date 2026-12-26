@@ -501,15 +501,6 @@ test('native third-party limit fences its pool through an inventory failure and 
     at: at(), pools: { gemini: available, 'third-party': available } });
   const placement = pool => choose(hub, thread, 'worker', 'light', { quota_pool: pool });
   assert.equal((await placement(quota_pool)).account.id, account);
-  const preview = await replacementPlacement(hub, thread, target);
-  assert.equal(preview?.quota_pool, quota_pool);
-  assert.equal(preview.account.id, account);
-  assert.deepEqual(starts, []);
-  const started = await startSession(hub, await hub.thread(id), target._placement);
-  assert.equal(started.account, preview.account.id);
-  assert.equal(started.quota_pool, preview.quota_pool);
-  assert.equal(starts.length, 1);
-
   failInventory = true;
   const event = completion({ thread: id, cli: 'agy', account,
     launch: { name: target.name, instance: target.session_instance, generation: 1 } },
@@ -523,6 +514,15 @@ test('native third-party limit fences its pool through an inventory failure and 
   assert.equal(held.pending_quota[0].quota_pool, quota_pool);
   assert.match((await placement(quota_pool)).wait.reason, /attribution is pending/);
   assert.equal((await placement('gemini')).quota_pool, 'gemini');
+  assert.equal(await replacementPlacement(hub, held, held.sessions[0]), null);
+  assert.deepEqual(starts, []);
+  const waiting = await startSession(hub, await hub.thread(id), target._placement);
+  assert.equal(waiting.status, 'waiting');
+  assert.deepEqual(starts, []);
+  const started = await startSession(hub, await hub.thread(id), { role: 'worker', tier: 'light', quota_pool: 'gemini' });
+  assert.equal(started.account, account);
+  assert.equal(started.quota_pool, 'gemini');
+  assert.equal(starts.length, 1);
 
   now += 2000;
   await drain(hub, id);
