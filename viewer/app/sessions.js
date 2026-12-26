@@ -1910,6 +1910,11 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   const now = new Date().toISOString();
   const safeTypingRefusal = (!next._lead_input && !next.submit_id) || next._lead_input?.typing_refusal === true;
   const isEnterOnlyRetry = next._lead_input?.state === 'buffered';
+  if (isEnterOnlyRetry) {
+    const time = hub.now?.() ?? Date.now();
+    if (!require('./message-start.js').enterRetryDue(next._lead_input.enter_retry_started_at, next._lead_input.last_enter_only_at, time)) return false;
+    next._lead_input.last_enter_only_at = time;
+  }
   const sendOrdinaryBufferedRetry = Boolean(isEnterOnlyRetry && !sendNowMode && target.turn_ended);
   const submitIntent = isEnterOnlyRetry
     ? (sendOrdinaryBufferedRetry ? 'ordinary' : (next._lead_input.initial_intent || next._lead_input.intent || 'ordinary'))
@@ -2155,8 +2160,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
 
   if (disp === 'buffered') {
     next._lead_input.state = 'buffered';
-    target.delivery_error = { text: res.reason || 'draft buffered; Enter pending', at: new Date().toISOString() };
-    leadInput.surfaceBufferedReason(thread, target, res.reason);
+    await leadInput.surfaceBufferedReason(hub, thread, target, next, res.reason);
     await hub.save(thread);
     return false;
   }

@@ -692,7 +692,6 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   }
 
   delete target.delivery_error;
-  clearBufferedTakeoverCard(thread, target);
 
   if (!alreadySent) {
     const followThrough = require('./follow-through.js');
@@ -1065,15 +1064,14 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     if (disp === 'unsent') {
       if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
       clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
-      clearBufferedTakeoverCard(thread, target);
-      changed = true;
+          changed = true;
       continue;
     }
 
     if (disp === 'buffered') {
       if (rec) rec.state = 'buffered';
       else entry._lead_input = { id: entry.submit_id, state: 'buffered', text: entry.text };
-      surfaceBufferedReason(thread, target, lookup.reason);
+      await surfaceBufferedReason(hub, thread, target, entry, lookup.reason);
       changed = true;
       // Buffered draft remains owned by this entry; deliver() will retry Enter-only when ready.
       unresolved = true;
@@ -1656,39 +1654,15 @@ async function evaluateDeferredSwitch(hub, thread, target, helpers = {}) {
   return true;
 }
 
-function surfaceBufferedReason(thread, target, reason) {
-  if (!thread || !target) return false;
-  if (reason !== 'takeover_ended') return false;
-  const text = 'held because the terminal was taken over';
-  target.delivery_error = { text, code: 'takeover_ended', at: new Date().toISOString() };
-  const cards = Array.isArray(thread.cards) ? thread.cards : [];
-  const open = cards.find((c) => c.kind === 'needs' && !c.answered && c.session === target.name && c.reason === 'takeover_ended');
-  if (!open) {
-    require('./cards.js').addCard(
-      thread,
-      {
-        kind: 'needs',
-        title: 'Lead message held',
-        reason: 'takeover_ended',
-        body: `${target.name} has a message waiting, ${text}. Open it from the Agents tab to inspect or send it.`,
-      },
-      { system: true, session: target.name },
-    );
-  }
-  return true;
-}
-
-function clearBufferedTakeoverCard(thread, target) {
-  if (!thread || !target || !Array.isArray(thread.cards)) return false;
-  let cleared = false;
-  const { resolveCard } = require('./cards.js');
-  for (const card of thread.cards) {
-    if (card.kind === 'needs' && !card.answered && card.session === target.name && card.reason === 'takeover_ended') {
-      resolveCard(card, 'app', 'Cleared');
-      cleared = true;
-    }
-  }
-  return cleared;
+async function surfaceBufferedReason(hub, thread, target, entry, reason) {
+  if (!thread || !target || !entry?._lead_input || !target.live) return;
+  const now = hub.now?.() ?? Date.now();
+  const receipt = entry._lead_input;
+  receipt.enter_retry_started_at ??= now;
+  delete target.delivery_error;
+  if (now - receipt.enter_retry_started_at < 60_000) return;
+  const draft = ['foreign_text', 'draft_not_empty', 'draft_mismatch'].includes(reason);
+  await require('./quiet.js').report(hub, thread, target, draft ? 'draft' : 'queue', { delivery: 'not_sent' });
 }
 
 // A fresh idle replacement has a conversation and enrollment before it
@@ -1765,5 +1739,4 @@ module.exports = {
   recordDeferredSwitch,
   evaluateDeferredSwitch,
   surfaceBufferedReason,
-  clearBufferedTakeoverCard,
 };
