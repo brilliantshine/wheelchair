@@ -130,7 +130,7 @@ If a helper stays stuck, Wheelchair tells the agent that started it and the lead
 
 A helper working without progress for 30 minutes is also reported. The lead and its supervisor can decide what to do when a step is still running. After an update, Wheelchair closes old stuck-agent cards once and continues handling any remaining hold.
 
-Source: `machine/service.js:3736-3741`, `viewer/app/quiet.js:46-90`, `viewer/app/quiet.js:131-150`, `viewer/app/quiet.js:152-198`, `viewer/app/quiet.js:464-480`, `viewer/app/quiet.js:546-575`
+Source: `machine/service.js:3736-3741`, `viewer/app/quiet.js:46-90`, `viewer/app/quiet.js:131-150`, `viewer/app/quiet.js:152-198`, `viewer/app/quiet.js:464-480`, `viewer/app/quiet.js:546-574`
 
 ### What happens to messages when a helper stops?
 

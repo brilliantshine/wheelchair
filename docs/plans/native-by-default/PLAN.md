@@ -702,7 +702,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | T4b | tricky. The page learns when a restart runs and when Dismiss is allowed; browser test through a successful restart | `chat.js`, `chat-cache.js`, `dismiss` in `threads.js`, one export in `quiet.js`, test machine, tests | heavy, effort xhigh (gpt-6.2-sol) | wc-a720a0dfee42-worker-32 | C9, browser test | done |
 | T5a | Protocol text for stuck agents (Spec 3.3) | `protocol/app/*`, `protocol/AGENTS.md`, `viewer/test/protocol-rules.test.js` | standard (gpt-6.1-terra) | wc-a720a0dfee42-worker-8 | protocol-rules test | done |
 | T5 | Guide, routers, API docs, `Source:` remap | `docs/guide/*`, `README.md`, routers, `viewer/app/API.md`, `machine/API.md` | standard, effort xhigh (gpt-6.1-terra) | wc-a720a0dfee42-worker-29 | remap script | done |
-| R1 | A redraw must not close the report of a stuck lead (REMEDIATION-1) | one clear condition in `viewer/app/quiet.js`, `app-quiet.test.js`, `app-queue-watchdog.test.js` | standard (gpt-6.1-terra) | wc-a720a0dfee42-worker-33 | 2-hour rule through the queue check | in_progress |
+| R1 | A redraw must not close the report of a stuck lead (REMEDIATION-1) | one clear condition in `viewer/app/quiet.js`, `app-quiet.test.js`, `app-queue-watchdog.test.js` | standard (gpt-6.1-terra) | wc-a720a0dfee42-worker-33 | 2-hour rule through the queue check | done |
 
 ## Log
 
@@ -827,3 +827,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 2026-12-26 — Guide checks after T4b: guide text matches the merged pages; Source references remapped by script, with the `quiet.js` ones set by function; no text about removed cards is left; `API.md` names `restarting` and `blocking` on the chat route.
 - 2026-12-26 — Merged main (525ddc318) before verification; only guide `Source:` lines conflicted. All picked suites pass on the merged tree. COMPLETION.md written; verification attempt 1 starts.
 - 2026-12-26 — Verification attempt 1 (gemini-4-neon) on 9138001fa: FAIL, one gap: a screen redraw closed the report of a lead stuck mid-turn with a message waiting, so its card never came. Must-fix, task R1. No rare paths. Two other failures it saw come from its sandbox and pass here.
+- 2026-12-26 — R1 accepted (band: scout, read by me because no scout can run here): the extra clear condition is gone; a stuck lead's report closes on real progress only. Both new tests fail on the old code. 369 of 369 in five files after the merge, and the picked tests pass. Choice: R1, `app-quiet.test.js`: the clock moves in one-minute steps. Verification attempt 2 starts.

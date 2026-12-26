@@ -2,7 +2,10 @@
 slug: native-by-default
 date: 2026-12-26
 implemented-by: standard gpt-6.1-terra and heavy gpt-6.2-sol workers; merge fixes, small finishing edits and docs by the sub-lead (Claude Opus 5.6)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon (FAIL, one gap)
+    checks: gpt-6.1-terra and gpt-6.2-sol workers
 ---
 
 # Completion Report — Agents never sit stuck waiting for the user
@@ -101,3 +104,12 @@ These include every file in Spec 9's command list. The Restart lead card was als
 - `lead-delivery-integration.test.js` can fail under heavy load. Test 9 fails with the same error on 619a36312, and neither the test nor the delivery code it covers was changed by this build.
 
 ## Remediation rounds
+
+### Remediation 1
+
+Attempt 1 checked `9138001fa` and found one gap (`REMEDIATION-1.md`): a screen redraw closed the report of a lead stuck mid-turn with a message waiting, so its card never came.
+
+- Cause: `checkQuiet` had a second clear condition on `activity_at`, added in 241e203a0 with no Spec line behind it.
+- Fix (R1, 839656317): the condition is removed. `viewer/app/quiet.js:564-565` clears a mid-turn stall on newer `progress_at` only; `leadCardDue` at `:204` still delays the card on activity.
+- Tests, both through the real queue check and quiet pass, both failing on the old code: `app-quiet.test.js`: busy queue redraws preserve a lead stall until progress resumes; busy queue card arrives five minutes after redraws stop.
+- After the merge: `app-quiet`, `app-queue-watchdog`, `app-idle-backstop`, `app-live-restart` and `app-native-pilot` 369 passed, 0 failed. Picker from `9138001fa`: viewer-node 18 files and machine 1 file, 0 failed.
