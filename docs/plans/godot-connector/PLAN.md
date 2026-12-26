@@ -1,6 +1,6 @@
 ---
 slug: godot-connector
-status: ready-for-review
+status: approved
 created: 2026-12-25
 ---
 
@@ -66,6 +66,25 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 ## Spec
 
 "GAI" is the Godot AI source (hi-godot/godot-ai, checked at 4.6.4 main; the release used is 4.6.3). Facts marked † are general Godot or Codex knowledge: the worker who relies on one confirms it first, against live Godot or the CLI's own config reference, and reports a mismatch to the lead.
+
+In short: with the tool added, an agent asks Wheelchair to open Godot on its own copy, finds that copy in Godot AI's list and names it on every call. Wheelchair refuses calls that name no copy or would quit without saving. When the work is merged or cleaned up, Godot is asked to close normally, and the copy is kept if it stays open.
+
+```mermaid
+flowchart TD
+  A[Agent starts in a game with the Godot tool added] --> B{Is Godot open on its own copy?}
+  B -- no --> C[Wheelchair finds the matching Godot and opens the copy]
+  B -- yes --> D[Use the open one]
+  C --> E[Agent finds its copy in Godot AI's list]
+  D --> E
+  E --> F{Does the call name a copy, and is it safe?}
+  F -- no --> G[Refused, with what to do instead]
+  G --> E
+  F -- yes --> H[Godot does it: edit, run, screenshot, errors]
+  H --> I[Work is merged or cleaned up]
+  I --> J{Does Godot close normally?}
+  J -- yes --> K[Sync and finish]
+  J -- no, unsaved work or opened by the user --> L[Keep the copy and say why]
+```
 
 ### 1. Engine rules (`machine/lib/win-engines.js`, new)
 - `toolEngine(args)`: `unity` if args include `mcp-for-unity`; `godot` if they include both `godot-ai` and `attach`; else null. It replaces the literals at `win-tool-wrap.js:11`, `folder-tools.js:79`, `service.js:3106` and `win-prompt.js:8`.
