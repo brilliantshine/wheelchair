@@ -3728,6 +3728,14 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     await hub.save(thread);
     return { ok: true, deferred: true };
   }
+  const nativeUsageLimit = type === 'turn-failed' && target.transport === 'native'
+    && payload.native_outcome === 'failed' && payload.native_limit === true
+    && !payload.native_auth_failed && !payload.native_context_failed;
+  if (nativeUsageLimit && (!target.live || endedRestartIdentity || !payload.receipt_turn_id
+      || !(matchesHoldTurn || (receiptResult && skipFollowBoundary))
+      || (target.active_completion_hold?.turn_id && target.active_completion_hold.turn_id !== payload.receipt_turn_id))) {
+    return { ok: true, ignored: 'stale native usage turn' };
+  }
   const alreadyAppliedSeq = needsRestartEndEvidence(target) && Number.isInteger(payload.turn_end_seq) && Array.isArray(target.applied_turn_end_seqs) && target.applied_turn_end_seqs.includes(payload.turn_end_seq);
   if ((type === 'ready' || type === 'switch-failed') && ((target.switching && payload.switch_id !== target.switching.id) || (!target.switching && type === 'switch-failed'))) return { ok: true };
   const restartContextReplay = isTurnHook && !matchesTrackedTurn && Number.isInteger(payload.turn_end_seq) && (
@@ -3874,22 +3882,18 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const downgradeHandled = (!recovered || structured) && (!structured || !effectiveStaleTurnEnd) && !target.restart_hold && !endedRestartIdentity && !succession.blocksDelivery(thread, target)
     && await leadRecovery.handleDowngradeEvent(hub, thread, target, structured ? { ...payload, recovered } : payload, receivedAt);
-  const nativeUsageLimit = type === 'turn-failed' && target.transport === 'native'
-    && payload.native_outcome === 'failed' && payload.native_limit === true
-    && !payload.native_auth_failed && !payload.native_context_failed
-    && !staleOrMismatchedLimit && !effectiveStaleTurnEnd && !lateIdleEnd
-    && payload.receipt_turn_id && (matchesHoldTurn || (receiptResult && skipFollowBoundary));
   let limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   if (nativeUsageLimit) {
+    if (staleOrMismatchedLimit || effectiveStaleTurnEnd || lateIdleEnd) return { ok: true, ignored: 'stale native usage limit' };
+    const observedAt = observedAtForLimit || receivedAt;
     const reading = accountReading ? ((await loadReadings())[target.account] || payload.reading) : null;
-    const resolved = accountReading
-      ? await leadRecovery.resolveOrdinaryLimit(hub, target.account, reading && { ...reading, quota_bucket: 'ordinary' })
-      : {};
-    limit = resolved.quotaBucket ? resolved.limitedUntil : new Date(Date.parse(receivedAt) + 3600000).toISOString();
-    target.native_limit = { key: crypto.randomUUID(), at: receivedAt };
+    const { limitedUntil } = await leadRecovery.resolveOrdinaryLimit(hub, accountReading ? target.account : null,
+      reading && { ...reading, quota_bucket: 'ordinary' });
+    limit = limitedUntil;
+    target.native_limit = { key: crypto.randomUUID(), at: observedAt };
     target.limited_until = limit;
-    target.limit_observed_at = receivedAt;
-    if (!splitTarget) await usage.recordRecoveryLimit(hub, { account: target.account, at: receivedAt, limited_until: limit });
+    target.limit_observed_at = observedAt;
+    if (!splitTarget) await usage.recordRecoveryLimit(hub, { account: target.account, at: observedAt, limited_until: limit });
   }
   const limitEnded = nativeUsageLimit || (structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit));
   if (splitTarget && limitEnded && !staleOrMismatchedLimit && !effectiveStaleTurnEnd) {
@@ -3958,7 +3962,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-  } else if (limitEnded && limit && Date.parse(limit) <= Date.now()) {
+  } else if (!nativeUsageLimit && limitEnded && limit && Date.parse(limit) <= Date.now()) {
     let hasNewerHold = Boolean(target.limited_until && Date.parse(target.limited_until) > Date.now());
     if (!hasNewerHold && target.account) {
       const readings = await loadReadings();
@@ -3986,15 +3990,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   if (type === 'turn-failed') {
     if (!effectiveStaleTurnEnd) {
-      endTurn(target, new Date().toISOString());
+      const endedAt = nativeUsageLimit ? new Date(hub.now?.() ?? Date.now()).toISOString() : new Date().toISOString();
+      endTurn(target, endedAt);
       target.turn_ended = true;
-      target.turn_ended_at = new Date().toISOString();
+      target.turn_ended_at = endedAt;
       dropUnpinnedRefusalFollowUps(thread, target);
       delete target._native_empty_turn_streak;
     }
     if (nativeUsageLimit) {
       // The failed turn is held until its reset or a replacement has room.
-    } else if (target.role === 'lead' && (payload.native_limit || payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
+    } else if (target.role === 'lead' && (payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
       // A failed turn consumed its submission. Preserve subsequent input and
       // wait for the owner. No inferred reset time, account switch or resubmit.
       if (!effectiveStaleTurnEnd && !stalePaneEvent && payload.receipt_turn_id
@@ -4012,11 +4017,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         const failText = isPinnedComparisonVerifierFailure
           ? `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}. This comparison verifier is pinned to its launch turn and cannot recover on a later turn; reconcile and replace round ${target.comparison_report.round_id} slot ${target.comparison_report.slot} attempt ${target.attempt_id} using the comparison recovery procedure.`
           : `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`;
-        const direct = isPinnedComparisonVerifierFailure || payload.native_limit || payload.native_auth_failed || payload.native_context_failed || planning.is(target);
+        const direct = isPinnedComparisonVerifierFailure || payload.native_auth_failed || payload.native_context_failed || planning.is(target);
         if (direct) {
           const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false });
           deliveryTargets.add(starter.name);
-          if (!payload.native_limit) await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
+          await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
         } else if (target._carry_on_at) {
           await quiet.report(hub, thread, target, 'turn_failed', { delivery: 'may_have_been_received', error: payload.error });
         } else {
@@ -4280,8 +4285,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
   const appliedTurnEnd = !lateIdleEnd && !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || (type === 'limit-hit' && legacyCompletion) || appliedLimit);
-  // A native limit without a reset time is evidence for replacement placement
-  // only. Never manufacture an expiry or replay the failed submission.
+  // A native usage failure holds later input until reset and records which account
+  // the comparison build exhausted. The failed submission has already been consumed.
   if (appliedTurnEnd && !stalePaneEvent && payload.native_outcome && target.role === 'sub-lead' && target.comparison_build) {
     if (payload.native_outcome === 'failed' && payload.native_limit === true) target._native_build_limit = target.account;
     else if (payload.native_outcome === 'completed') delete target._native_build_limit;
@@ -4327,9 +4332,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const wasInitializing = succession.gateClosed(target);
   succession.applyInitializationEvent(thread, target, payload, {
     appliedTurnEnd, receiptSubmitId,
-    held: !staleOrMismatchedLimit && (Date.parse(limit) > Date.now() || type === 'limit-hit' || (appliedTurnEnd && appliedLimit)),
+    held: !staleOrMismatchedLimit && (Date.parse(limit) > (nativeUsageLimit ? (hub.now?.() ?? Date.now()) : Date.now()) || type === 'limit-hit' || (appliedTurnEnd && appliedLimit)),
   });
-  const followEndReason = type === 'turn-failed' ? 'failed'
+  const followEndReason = nativeUsageLimit ? 'limit' : type === 'turn-failed' ? 'failed'
     : type === 'limit-hit' || downgradeHandled || target.recovery || (limit && !staleOrMismatchedLimit) ? 'limit'
       : payload.interrupted ? 'stopped' : null;
   if (appliedTurnEnd && eventSubmitId) {

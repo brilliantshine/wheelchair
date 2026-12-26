@@ -652,40 +652,61 @@ test('native resumption carries the saved legacy plan rather than an agent-suppl
   assert.equal(body().resume_plan, undefined);
 });
 
-test('native usage failure records the account reset once for the current launch and turn', async () => {
+function nativeCompletion(thread, target, { turn = 'turn', seq = 1, at, limited = true } = {}) {
+  return require('../../machine/lib/native/lead').completion({
+    thread: thread.id, cli: target.cli, account: target.account,
+    launch: { name: target.name, instance: target.session_instance, generation: target.pane_generation },
+  }, { turn, seq, at, limited, status: limited ? 'failed' : 'completed' });
+}
+
+test('native usage failure records the account reset once for the current launch and turn', async (t) => {
   const { makeDir } = require('./helpers/server');
   const { Hub } = require('../app/hub');
-  const sessions = require('../app/sessions');
+  const { adoptNativeLaunch } = require('../app/lead-input');
   const usage = require('../app/usage');
-  for (const provider of ['claude', 'codex']) {
-    for (const withReading of [false, true]) {
-      const hub = new Hub({ stateDir: await makeDir('native-limit-') });
+  for (const [role, provider, withReading] of [
+    ['lead', 'claude', false], ['lead', 'codex', true], ['worker', 'codex', false],
+    ['reviewer', 'claude', true], ['verifier', 'codex', false],
+  ]) {
+    await t.test(role + '/' + provider, async () => {
+      const now = Date.parse('2025-05-20T12:00:00Z');
+      const hub = new Hub({ stateDir: await makeDir('native-limit-'), now: () => now });
+      t.after(() => hub.close());
       await hub.state.init();
-      const now = Date.now();
-      const at = new Date(now).toISOString();
+      const at = new Date(now - 7200000).toISOString();
       const reset = new Date(now + 7200000).toISOString();
-      const lead = { name: 'lead', role: 'lead', provider, cli: provider, account: `default-${provider}`,
+      const agent = { name: 'agent', role, provider, cli: provider, account: `default-${provider}`,
         transport: 'native', live: true, ready: true, turn_ended: false, queue: [],
-        session_instance: 'instance', pane_generation: 1,
-        active_completion_hold: { turn_id: 'turn', submit_id: 'submit' } };
-      const thread = { id: 'limit', machine: 'hub', project: '/project', active_lead: lead.name,
-        cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [lead] };
+        started_by: role === 'lead' ? null : 'starter', session_instance: 'instance', pane_generation: 1 };
+      adoptNativeLaunch(agent, { ...agent, native_runtime: { version: 1 },
+        native_initial: { submit_id: 'role-instance', turn_id: 'turn' } });
+      const starter = { name: 'starter', role: 'lead', live: true, ready: false, queue: [] };
+      const thread = { id: 'limit', machine: 'hub', project: '/project',
+        active_lead: role === 'lead' ? agent.name : starter.name,
+        cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [agent, starter] };
       await hub.save(thread);
-      if (withReading) await usage.record(hub, { account: lead.account, at, five_hour: { used: 100, resets_at: reset }, week: null });
-      const event = { thread_id: thread.id, session: lead.name, type: 'turn-failed', delivery_id: 'event',
-        session_instance: lead.session_instance, pane_generation: 1, account: lead.account,
-        native_outcome: 'failed', native_limit: true, receipt_turn_id: 'turn', error: 'limit' };
-      await hub.withThread(thread.id, () => sessions.event(hub, { ...event, session_instance: 'old' }, at, { deliver: false }));
-      assert.equal((await hub.thread(thread.id)).sessions[0].limited_until, undefined);
-      await hub.withThread(thread.id, () => sessions.event(hub, event, at, { deliver: false }));
-      const saved = (await hub.thread(thread.id)).sessions[0];
+      if (withReading) await usage.record(hub, { account: agent.account, at, five_hour: { used: 100, resets_at: reset }, week: null });
+      const event = nativeCompletion(thread, agent, { at, seq: 3 });
+      assert.equal((await hub.event({ ...event, session_instance: 'old' })).ignored, 'stale native launch');
+      const stale = nativeCompletion(thread, agent, { turn: 'prior-turn', seq: 2, at });
+      assert.equal((await hub.event(stale)).ignored, 'stale native usage turn');
+      let saved = (await hub.thread(thread.id)).sessions[0];
+      assert.equal(saved.limited_until, undefined);
+      assert.equal(saved.turn_ended, false);
+      assert.equal(saved.active_completion_hold.turn_id, 'turn');
+      assert.equal((await usage.placementReadings(hub))[agent.account]?.limited_until, undefined);
+
+      assert.deepEqual(await hub.event(event), { ok: true });
+      saved = (await hub.thread(thread.id)).sessions[0];
       assert.equal(saved.limited_until, withReading ? reset : new Date(now + 3600000).toISOString());
       assert.equal(saved.limit_observed_at, at);
-      assert.equal((await usage.placementReadings(hub))[lead.account].limited_until, saved.limited_until);
-      await hub.withThread(thread.id, () => sessions.event(hub, event, at, { deliver: false }));
+      assert.equal(saved.turn_ended_at, new Date(now).toISOString());
+      assert.equal(saved.active_completion_hold, undefined);
+      assert.equal((await usage.placementReadings(hub))[agent.account].limited_until, saved.limited_until);
+      assert.deepEqual((await hub.thread(thread.id)).sessions[1].queue, []);
+      await hub.event(event);
       assert.equal((await hub.thread(thread.id)).sessions[0].native_limit.key, saved.native_limit.key);
-      hub.close();
-    }
+    });
   }
 });
 
