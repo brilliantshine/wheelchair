@@ -22,7 +22,14 @@ has deleted the file, what is on disk there may be another file. Nothing compare
 
 Collin chose to fix it (card dccaeca7-20cb-4013-ac1f-627a4df8129f), task R14.
 
-## With the lead
+## The push check
 
-Two other places also trust a path, and closing them needs a different rule: the push check accepts a path the thread's branch on GitHub
-holds, whatever the contents (reached through Archive's commit, or an abort's backup ref pushed by name), and `git push --mirror` sends refs the check does not read.
+Other places also trusted a path. The lead approved closing them, and Collin chose the content rule for the push check (card
+1f815ca9-3c37-29af-0b69-4b299d23fda5), task R15:
+
+- The push check accepted a path the thread's branch on GitHub holds, whatever the contents (reached through Archive's commit, or an
+  abort's backup ref pushed by name). Now the contents and mode must be exactly GitHub's. A shared file edited but not pushed before a
+  switch therefore stops `--finish`; the message says to abort, push the edit and switch again.
+- `git push --mirror` sent refs the check did not read. Now it reads every ref.
+- After `merge --squash` or `cherry-pick -n` git records nothing as stopped, so a private file at a path they delete counted as an edit.
+  Now a protected file counts as an edit only when both `HEAD` and the index hold it. Found by the sub-lead.
