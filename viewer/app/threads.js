@@ -1177,6 +1177,24 @@ async function press(hub, id, cardId, input, by) {
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
   if (input.action === 'stop-and-restart') {
     if (by === 'assistant' && attribution !== 'project-lead') throw appError(403, 'Restart needs you');
+    if (card.reason === 'lead_restart') {
+      const quiet = require('./quiet.js');
+      const lead = quiet.restartCardLead(thread, card);
+      if (quiet.restartInProgress(hub, thread)) return { ok: true, state: 'running' };
+      if (!lead) return { ok: true, state: card.answered ? 'closed' : 'open' };
+      const at = new Date(hub.now()).toISOString();
+      const attemptId = crypto.randomUUID();
+      card.attempt = { id: attemptId, at };
+      const calls = hub._leadRestartCalls ||= new Set();
+      calls.add(id);
+      try {
+        await hub.save(thread);
+      } catch (error) {
+        calls.delete(id);
+        throw error;
+      }
+      return { ok: true, state: 'running', _postLeadRestart: { cardId, attemptId, stallId: lead._stall.id, by: attribution || by } };
+    }
     return require('./succession.js').pressRecovery(hub, thread, card, attribution ? { by: attribution } : undefined);
   }
   if (card.kind === 'post_verify') {

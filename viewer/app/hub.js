@@ -663,7 +663,42 @@ class Hub {
         await sessions.cancelPostVerifySessions(this, id, skip.cardId).catch(() => {});
       });
     }
+    const restart = result._postLeadRestart;
+    if (restart) {
+      delete result._postLeadRestart;
+      setImmediate(() => this.runLeadRestartPress(id, restart));
+    }
     return result;
+  }
+  async runLeadRestartPress(id, { cardId, attemptId, stallId, by }) {
+    const succession = require('./succession.js');
+    const quiet = require('./quiet.js');
+    const stalledLead = thread => {
+      const card = thread.cards.find(item => item.id === cardId);
+      const lead = quiet.restartCardLead(thread, card);
+      return card?.attempt?.id === attemptId && lead?._stall.id === stallId ? lead : null;
+    };
+    try {
+      const lead = await this.withThread(id, async () => stalledLead(await this.thread(id)));
+      if (!lead) return;
+      if (lead.live && succession.gateClosed(lead)) {
+        await succession.withRestartAdmission(this, id, async () => {
+          const thread = await this.thread(id);
+          const current = stalledLead(thread);
+          if (current?.live && succession.gateClosed(current)) {
+            await succession.requestGatedRestart(this, thread, current, { recovery: true, by, attemptId });
+          }
+        }, () => false);
+      } else if (lead.live) {
+        await this.liveRestartLead(id, { expected_lead: lead.name, attempt_id: attemptId });
+      } else {
+        await this.restartLead(id, by);
+      }
+    } catch (error) {
+      console.error('Restart lead:', error.message);
+    } finally {
+      this._leadRestartCalls.delete(id);
+    }
   }
   async expireCommands(now = Date.now()) {
     const settings = require('./settings.js');

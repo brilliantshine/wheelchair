@@ -224,8 +224,16 @@ function leadRecoveryPending(hub, thread, session) {
 
 function restartInProgress(hub, thread) {
   const lead = activeLead(thread);
-  return Boolean(require('./live-restart.js').isPending(thread) || require('./succession.js').gatedPending(thread)
-    || (lead?.live && ['starting', 'waiting'].includes(lead.status)));
+  return Boolean(hub._leadRestartCalls?.has(thread.id) || require('./live-restart.js').isPending(thread)
+    || require('./succession.js').gatedPending(thread)
+    || (lead?.live && (lead.status === 'waiting'
+      || (lead.status === 'starting' && !lead._stall && thread.sessions.some(s => s !== lead && s.role === 'lead')))));
+}
+
+function restartCardLead(thread, card) {
+  const lead = activeLead(thread);
+  return !thread.archived && card?.system && openRestartCard(card)
+    && lead?.name === card.session && lead._stall?.card === card.id ? lead : null;
 }
 
 function leadCardHeld(hub, thread, session, now) {
@@ -452,4 +460,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead };
