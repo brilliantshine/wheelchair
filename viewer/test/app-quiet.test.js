@@ -566,6 +566,10 @@ async function stallFixture({ transport = 'tmux', reason = 'queue', reported = t
         if (machine.paneFails) throw new Error('pane unavailable');
         return machine.pane;
       }
+      if (method === 'DELETE' && path.startsWith(route + '?')) {
+        if (!machine.pending) machine.row.running = false;
+        return machine.pending ? { pending: true } : { ok: true, state: 'retired' };
+      }
       if (method === 'DELETE' && path === route) {
         if (machine.refusal) throw Object.assign(new Error('stop refused'), { status: 409 });
         if (!machine.pending) machine.row.running = false;
@@ -592,12 +596,14 @@ async function stallFixture({ transport = 'tmux', reason = 'queue', reported = t
   };
   return {
     machine, worker, starter, lead, start, route, pass, edit, read, restart,
+    hub: () => hub,
     session: async () => findWorker(await read()),
     notices: async () => (await read()).sessions.find(s => s.name === starter.name).queue.map(q => q.text),
     deletes: () => machine.calls.filter(call => call === 'DELETE ' + route).length,
     saves: () => saves,
     recover: (caller = starter) => hub.sessionRequest({ action: 'recovery-read', calling_session: caller.name, name: worker.name }, async () => 'hub'),
     sweep: () => managed.pollDead(hub),
+    sweepPass: async () => { await managed.pollDead(hub); now = Date.now(); await ladder.checkQuiet(hub); },
     stopNow: () => hub.withThread(id, async () => {
       const t = await read();
       const s = findWorker(t);
@@ -875,3 +881,259 @@ test('stall wait override still needs fresh evidence and an idle lease', async (
   assert.equal(await f.stopNow(), 'stopped');
   assert.equal(f.deletes(), 1);
 });
+
+test('machine turn ends clear current or unstamped launches, never explicit mismatches', () => run(async f => {
+  const seed = async () => {
+    const thread = await f.read();
+    const worker = thread.sessions.find(s => s.name === f.worker.name);
+    Object.assign(worker, { session_instance: 'current-instance', pane_generation: 1, turn_ended: false,
+      _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } });
+    await f.hub.save(thread);
+  };
+  for (const [extra, clears] of [
+    [{ session_instance: 'current-instance', pane_generation: 1 }, true],
+    [{ pane_generation: 1 }, true], [{}, true],
+    [{ session_instance: 'old-instance', pane_generation: 1 }, false],
+    [{ session_instance: 'current-instance', pane_generation: 2 }, false],
+  ]) {
+    await seed();
+    assert.equal((await f.end(f.worker, extra)).status, 202);
+    assert.equal((await f.session(f.worker))._stall?.id, clears ? undefined : 'open', JSON.stringify(extra));
+  }
+}));
+
+test('managed completion event without instance clears a queue stall', () => run(async f => {
+  const thread = await f.read();
+  Object.assign(thread.sessions.find(s => s.name === f.worker.name), { session_instance: 'current-instance', pane_generation: 1, turn_ended: false,
+    _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } });
+  await f.hub.save(thread);
+  const completion = { type: 'turn-ended', session: f.worker.name, thread_id: f.t.id,
+    generation: 1, delivery_id: require('node:crypto').randomUUID(), turn_end_seq: 1, pane_generation: 1 };
+  assert.equal((await machinePost(f.c, '/machine/events', completion)).status, 202);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+}));
+
+test('failed, interrupted and limit-ended machine turns keep a stall', () => run(async f => {
+  for (const [type, extra] of [['turn-failed', { error: 'failed' }], ['turn-ended', { interrupted: true }],
+    ['turn-ended', { reading: { account: f.worker.account, limited_until: new Date(Date.now() + 3600000).toISOString() } }]]) {
+    const thread = await f.read();
+    Object.assign(thread.sessions.find(s => s.name === f.worker.name), { session_instance: 'current-instance', pane_generation: 1, turn_ended: false,
+      _stall: { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 } });
+    await f.hub.save(thread);
+    assert.equal((await event(f.c, f.t.id, f.worker.name, type, { session_instance: 'current-instance', pane_generation: 1, ...extra })).status, 202);
+    assert.equal((await f.session(f.worker))._stall?.id, 'open', type + JSON.stringify(extra));
+  }
+}));
+
+
+
+
+test('a real result card clears the posting helper stall', () => run(async f => {
+  const thread = await f.read();
+  thread.sessions.find(s => s.name === f.worker.name)._stall = { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 };
+  await f.hub.save(thread);
+  assert.equal((await f.result(f.worker)).status, 202);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+  const before = (await f.session(f.sub)).queue.length;
+  f.hub.initialized = false; f.hub.call = () => assert.fail('cleared helper must not be stopped');
+  await ladder.checkQuiet(f.hub);
+  assert.equal((await f.session(f.sub)).queue.length, before);
+}));
+
+test('a planning result accepted through the card route clears the stall', () => run(async f => {
+  const thread = await f.read();
+  const worker = thread.sessions.find(s => s.name === f.worker.name);
+  worker.role = 'sub-lead'; worker.purpose = 'planning'; worker.planning = { launch: 'launched' };
+  worker._stall = { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 };
+  await f.hub.save(thread);
+  const result = await card(f.c, f.t.id, f.worker.name, { kind: 'result', task: 'planning', outcome: 'done', summary: 'ready', report: 'draft' });
+  assert.equal(result.status, 202);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+  const before = (await f.session(f.sub)).queue.length;
+  f.hub.initialized = false; f.hub.call = () => assert.fail('cleared helper must not be stopped');
+  await ladder.checkQuiet(f.hub);
+  assert.equal((await f.session(f.sub)).queue.length, before);
+  let retirements = 0;
+  f.hub.call = async () => { retirements++; return { ok: true, state: 'retired' }; };
+  await f.hub.withThread(f.t.id, async () => {
+    const current = await f.read();
+    await require('../app/planning.js').stop(f.hub, current, current.sessions.find(s => s.name === f.worker.name));
+  });
+  assert.equal(retirements, 1);
+  assert.ok(!(await f.session(f.sub)).queue.some(q => q.planning?.kind === 'failure'));
+}));
+
+test('a stalled planning helper retires its exact attempt and tells its starter', async () => {
+  const f = await stallFixture();
+  await f.edit((_t, s) => { s.purpose = 'planning'; s.attempt_id = 'planning-attempt'; s.planning = { launch: 'launched' }; });
+  await f.pass(5 * minute);
+  const worker = await f.session();
+  assert.equal(worker.live, false);
+  assert.equal(worker.planning.closed.as, 'cancelled');
+  const calls = f.machine.calls.filter(call => call.startsWith('DELETE ' + f.route + '?'));
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /attempt_id=planning-attempt/);
+  assert.match((await f.notices()).join(' '), /ended without a result/);
+  await f.pass(6 * minute);
+  assert.equal(f.machine.calls.filter(call => call.startsWith('DELETE ' + f.route + '?')).length, 1);
+});
+
+test('planning retirement waits for confirmation before telling its starter once', async () => {
+  const f = await stallFixture();
+  await f.edit((_t, s) => { s.purpose = 'planning'; s.attempt_id = 'planning-attempt'; s.planning = { launch: 'launched' }; });
+  f.machine.pending = true;
+  await f.pass(5 * minute);
+  assert.equal((await f.session()).live, true);
+  assert.equal((await f.notices()).filter(text => text.includes('ended without a result')).length, 0);
+  f.machine.pending = false;
+  const planning = require('../app/planning.js');
+  planning.reconcile(f.hub(), await f.read());
+  await until(async () => !(await f.session()).live);
+  assert.equal((await f.notices()).filter(text => text.includes('ended without a result')).length, 1);
+  planning.reconcile(f.hub(), await f.read());
+  assert.equal((await f.notices()).filter(text => text.includes('ended without a result')).length, 1);
+});
+
+test('ordinary accepted delivery clears the helper stall', () => run(async f => {
+  await f.end(f.worker);
+  const thread = await f.read();
+  const worker = thread.sessions.find(s => s.name === f.worker.name);
+  worker._stall = { id: 'open', reason: 'queue', since: new Date(Date.now() - 600000).toISOString(), step: 1 };
+  await f.hub.save(thread);
+  assert.equal((await card(f.c, f.t.id, f.sub.name, { kind: 'message', to: f.worker.name, text: 'next work' })).status, 202);
+  await until(async () => (await f.read()).sent.some(item => item.to === f.worker.name && item.text.includes('next work')));
+  assert.equal((await f.session(f.worker))._stall, undefined);
+}));
+
+test('late result clears a persistent queue stall once and a fresh report starts a new stop clock', () => run(async f => {
+  let now = Date.now();
+  f.hub.now = () => now; f.hub.initialized = false;
+  const thread = await f.read();
+  const worker = thread.sessions.find(s => s.name === f.worker.name);
+  Object.assign(worker, { session_instance: 'current', pane_generation: 1, retain_queue: true, turn_ended: true,
+    queue: [{ id: 'stuck', source: 'app', text: 'still waiting', at: new Date(now).toISOString() }],
+    _stall: { id: 'old', reason: 'queue', since: new Date(now - 600000).toISOString(), told_at: new Date(now).toISOString(), step: 1 } });
+  thread.queues[worker.name] = worker.queue;
+  await f.hub.save(thread);
+  assert.equal((await f.result(f.worker)).status, 202);
+  assert.equal((await f.session(f.worker))._stall, undefined);
+  now += 1;
+  await f.hub.withThread(f.t.id, async () => {
+    const current = await f.read(), target = current.sessions.find(s => s.name === f.worker.name);
+    assert.equal(target.queue[0].id, 'stuck');
+    const checks = require('../app/delivery-checks.js');
+    checks.checkQueueWatchdog(f.hub, current, target, { canDeliver: false, now });
+    checks.checkQueueWatchdog(f.hub, current, target, { canDeliver: false, now: now + 180001 });
+    assert.ok(current.cards.some(item => item.reason === 'queue_stalled'));
+    await ladder.report(f.hub, current, target, 'queue', { delivery: 'not_sent' });
+    await f.hub.save(current);
+  });
+  const fresh = (await f.session(f.worker))._stall;
+  assert.notEqual(fresh.id, 'old'); assert.equal(fresh.since, new Date(now).toISOString());
+  const row = { name: worker.name, thread_id: f.t.id, session_instance: 'current', pane_generation: 1,
+    managed: true, running: true, activity_at: now };
+  let deletes = 0;
+  f.hub.call = async (_machine, route, method) => {
+    if (route === '/v1/sessions') return [row];
+    if (route.endsWith('/pane')) return { pane: '', typing: { state: 'idle', session_instance: 'current', pane_generation: 1 } };
+    if (method === 'DELETE') { deletes++; row.running = false; return { ok: true }; }
+    throw new Error('unexpected machine call');
+  };
+  const pass = async () => { const state = await f.read(); rosterActivity.remember(f.hub, state, state.sessions.find(s => s.name === worker.name), row, now); await ladder.checkQuiet(f.hub); };
+  now += 299999; await pass(); assert.equal(deletes, 0);
+  now++; await pass(); await pass(); assert.equal(deletes, 1);
+}));
+
+
+test('an open turn with an empty queue reports at thirty minutes and clears on progress', async () => {
+  const f = await stallFixture({ reported: false });
+  await f.edit((t, s) => { s.queue = []; t.queues[s.name] = s.queue; s.turn_ended = false; s.turn_started_at = new Date(f.start).toISOString(); });
+  f.machine.row.progress_at = f.start;
+  await f.pass(30 * minute - 1);
+  assert.equal((await f.session())._stall, undefined);
+  await f.pass(30 * minute);
+  assert.equal((await f.session())._stall?.reason, 'progress');
+  assert.equal((await f.notices()).length, 1);
+  f.machine.row.progress_at = f.start + 31 * minute;
+  await f.pass(31 * minute);
+  assert.equal((await f.session())._stall, undefined);
+  assert.equal(f.deletes(), 0);
+  assert.equal((await f.notices()).length, 1);
+});
+
+test('unknown progress and legitimate waits do not report a hung turn', async () => {
+  for (const hold of ['unknown', 'permission', 'child', 'user', 'limit', 'compaction', 'switch']) {
+    const f = await stallFixture({ reported: false });
+    await f.edit((t, s) => {
+      s.queue = []; t.queues[s.name] = s.queue; s.turn_ended = false; s.turn_started_at = new Date(f.start).toISOString();
+      if (hold === 'permission') s.permission_open = true;
+      if (hold === 'child') t.sessions.push({ name: 'child', started_by: s.name, live: true, owes_reply: true });
+      if (hold === 'user') { t.cards.push({ id: 'ask', kind: 'message', session: s.name, asks: true }, { kind: 'question', passes_on: 'ask' }); }
+      if (hold === 'limit') s.native_limit = { at: 'now' };
+      if (hold === 'compaction') { s.compacting = true; s.compacting_since = new Date().toISOString(); }
+      if (hold === 'switch') s.switching = { id: 'switch' };
+    });
+    if (hold !== 'unknown') f.machine.row.progress_at = f.start;
+    await f.pass(30 * minute);
+    assert.equal((await f.session())._stall, undefined, hold);
+    assert.equal((await f.notices()).length, 0, hold);
+  }
+});
+
+
+
+
+
+test('the roster sweep clears a progress stall only for the matching launch', async () => {
+  const f = await stallFixture({ reason: 'progress' });
+  const now = Date.now();
+  await f.edit((_t, s) => { s._stall.since = new Date(now - 600_000).toISOString(); s._stall.told_at = new Date(now - 600_000).toISOString(); });
+  f.machine.row.activity_at = now;
+  f.machine.row.progress_at = now - minute;
+  f.machine.row.session_instance = 'other-launch';
+  await f.sweepPass();
+  assert.equal((await f.session())._stall?.reason, 'progress');
+  f.machine.row.session_instance = 'worker-instance';
+  await f.sweepPass();
+  assert.equal((await f.session())._stall, undefined);
+  assert.equal(f.deletes(), 0);
+  assert.equal((await f.notices()).length, 1);
+});
+
+test('confirmed helper exit in the roster sweep clears its stall', async () => {
+  const f = await stallFixture();
+  f.machine.row.session_instance = 'other-launch';
+  f.machine.row.running = false;
+  await f.sweep();
+  assert.equal((await f.session())._stall?.reason, 'queue');
+  f.machine.row.session_instance = 'worker-instance';
+  await f.sweep();
+  assert.equal((await f.session())._stall, undefined);
+  assert.equal((await f.session()).live, false);
+  assert.equal(f.deletes(), 0);
+  assert.equal((await f.notices()).filter(text => text.includes('is stuck')).length, 1);
+});
+
+test('a reviewer report through the machine event clears the reporter stall', () => run(async f => {
+  const reviewer = await f.start(f.lead, 'reviewer', 'report-stall');
+  const thread = await f.read();
+  const target = thread.sessions.find(s => s.name === reviewer.name);
+  target.turn_ended = false; target.session_instance = 'report-instance'; target.pane_generation = 1;
+  target._stall = { id: 'open', reason: 'progress', since: new Date(Date.now() - 600_000).toISOString(), step: 1 };
+  await f.hub.save(thread);
+  await f.end(reviewer, { session_instance: 'report-instance', pane_generation: 1, 'last-assistant-message': 'A completed report' });
+  const saved = await f.read();
+  assert.equal(saved.sessions.find(s => s.name === reviewer.name)._stall, undefined);
+  assert.ok(saved.cards.some(c => c.kind === 'result' && c.session === reviewer.name));
+}));
+
+test('a stale reviewer report does not clear the current launch stall', () => run(async f => {
+  const reviewer = await f.start(f.lead, 'reviewer', 'stale-report');
+  const thread = await f.read();
+  const target = thread.sessions.find(s => s.name === reviewer.name);
+  Object.assign(target, { session_instance: 'current', pane_generation: 1, turn_ended: false,
+    _stall: { id: 'open', reason: 'progress', since: new Date(Date.now() - 600_000).toISOString(), step: 1 } });
+  await f.hub.save(thread);
+  await f.end(reviewer, { session_instance: 'older', pane_generation: 1, 'last-assistant-message': 'A late report' });
+  assert.equal((await f.session(reviewer))._stall?.id, 'open');
+}));

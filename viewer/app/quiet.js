@@ -81,7 +81,7 @@ function inactive(observation, now, wait) {
 function mayStop(hub, thread, session, stall, now, wait) {
   const since = Date.parse(stall?.since);
   return Boolean(stall && session._stall === stall && session.live && recovery.helper(session)
-    && !recovery.terminal(session) && !session.planning && session.status !== 'waiting'
+    && !recovery.terminal(session) && session.status !== 'waiting'
     && Number.isFinite(since) && since <= now && (!wait || since + stopWaitMs <= now)
     && stall.step < 2 && !session._helper_stop_pending
     && !(Date.parse(stall.refused_at) + refusedRetryMs > now)
@@ -226,6 +226,20 @@ async function checkQuiet(hub) {
         changed = await require('./helper-recovery.js').reconcile(hub, thread);
       }
       for (const s of thread.sessions) {
+        const now = hub.now?.() ?? Date.now();
+        const observation = activity.evidence(hub, thread, s, now);
+        const started = Date.parse(s.turn_started_at);
+        const progress = observation?.progress_at;
+        const permission = s.permission_open || (thread.cards || []).some(card => card.session === s.name
+          && card.reason === 'permission_prompt' && !card.answered && !card.retracted_at);
+        if (!s._stall && s.live && s.turn_ended === false && !s.switching && !isCompacting(s)
+            && !s.native_limit && !(Date.parse(s.limited_until) > now) && !permission
+            && s.status !== 'waiting' && !waiting(thread, s) && !waitingOnUser(thread, s, 0, now)
+            && Number.isFinite(started) && Number.isSafeInteger(progress) && progress > 0 && progress <= now
+            && Math.max(started, progress) + reminderMs <= now) {
+          await report(hub, thread, s, 'progress');
+          changed = true;
+        }
         if (s._stall && !s.live && s.role !== 'lead') { clear(thread, s, 'ended', hub); changed = true; }
         if (s._stall && s.live) {
           const evidence = activity.evidence(hub, thread, s, hub.now?.() ?? Date.now());
