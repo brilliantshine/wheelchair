@@ -650,6 +650,40 @@
       return { el, paint: ln.paint };
     }
 
+    function locationLine(card) {
+      const host = h('div', { style: 'min-width:0;overflow-wrap:anywhere' });
+      const captured = tag();
+      const alive = () => !destroyed && fresh(captured) && card.isConnected;
+      const request = async (action, location) => post('/project-tools/godot-location', { machine: captured.machine, path: captured.path, action, ...(location !== undefined ? { location } : {}) });
+      function show(data) {
+        if (!alive() || !data?.supported) return;
+        const found = data.found;
+        const saved = found && data.saved && found.path.toLowerCase() === data.saved.path.toLowerCase();
+        const text = found ? `Godot on this PC: ${found.version}, ${found.path} (${saved ? 'saved' : 'found automatically'})` : (data.message || 'Godot was not found on this PC.');
+        const line = h('p', { role: 'status', text });
+        const change = button('Change', edit, { 'aria-label': 'Change Godot location' });
+        host.replaceChildren(line, change);
+        function edit() {
+          const input = h('input', { type: 'text', value: data.saved?.path || '', 'aria-label': 'Godot executable location', style: 'max-width:100%;box-sizing:border-box' });
+          const error = h('p', { class: 'inline-err', role: 'alert' });
+          const save = button('Save', () => update('save', input.value));
+          const automatic = button('Use automatic', () => update('clear'));
+          host.replaceChildren(line, input, h('div', { class: 'actions' }, save, automatic), error);
+          input.focus();
+          async function update(action, value) {
+            save.disabled = automatic.disabled = true;
+            const result = await request(action, value);
+            if (!alive()) return;
+            save.disabled = automatic.disabled = false;
+            if (result.status === 200) show(result.body);
+            else error.textContent = result.body?.error || 'Could not update the Godot location.';
+          }
+        }
+      }
+      request('read').then(result => { if (result.status === 200) show(result.body); });
+      return host;
+    }
+
     function toolCard(name) {
       const r = state.read;
       const raw = state.tools[name];
@@ -683,6 +717,7 @@
       card.append(h('div', { class: 'pt-tool-head' }, h('h3', { text: builtin ? builtin.name : showText(name) }), builtin && name !== builtin.default_server_name && h('span', { class: 'pt-chip mono', text: name }), h('span', { class: 'pt-chip source', text: builtin ? 'Wheelchair' : 'This project' }), h('span', { class: 'pt-chip', text: chip }), prepStatus === 'Ready' && h('span', { class: 'pt-chip pt-folder-good', role: 'status', text: prepStatus }), actions), confirmHost);
       if (prepStatus && prepStatus !== 'Ready') card.append(h('p', { role: 'status', text: prepStatus }));
       if (builtin?.setup) card.append(setupLine(builtin));
+      if (builtin?.machine_location) card.append(locationLine(card));
       if (editable) {
         for (const [k, x] of p.extras) card.append(h('p', { class: 'hint' }, h('span', { class: 'mono', text: k + ': ' + JSON.stringify(x) }), ' (edit in the file)'));
         card.append(h('p', { class: 'pt-runs mono', text: p.kind === 'command' ? [showText(p.command), ...p.args.map((x) => showText(x))].join(' ') : showText(p.url) }));

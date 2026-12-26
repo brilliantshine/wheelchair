@@ -174,3 +174,15 @@ test('Godot built-in route prepares the pinned entry outside WSL', async (t) => 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { entry: { command: 'uvx', args: ['--from', 'godot-ai==4.6.3', 'godot-ai', 'attach', '--disable-telemetry'] }, command: 'uvx' });
 });
+
+test('Godot location route validates and reports unsupported outside WSL', async (t) => {
+  const http = require('node:http');
+  const service = new MachineService({ win: noWsl, stateDir: await makeTemp('godot-location-') });
+  service.authorize = async () => {};
+  const server = http.createServer((req, res) => service.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const post = async body => { const r = await fetch(`http://127.0.0.1:${server.address().port}/v1/project-tools/godot-location`, { method: 'POST', body: JSON.stringify(body) }); return [r.status, await r.json()]; };
+  assert.deepEqual(await post({ path: '/p', action: 'read' }), [200, { supported: false, project_version: null, saved: null, found: null }]);
+  assert.equal((await post({ path: '/p', action: 'wrong' }))[0], 400);
+});
