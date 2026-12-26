@@ -72,7 +72,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Agents and models
 
-- [How do I use a new model?](agents-and-models.md#how-do-i-use-a-new-model) Covers program updates and provider model choices.
+- [How do I use a new model?](agents-and-models.md#how-do-i-use-a-new-model) Covers program updates, including Codex from its own installer, and provider model choices.
 
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes assistant and project lead popups and delivery-settlement waits.
@@ -208,7 +208,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Settings and appearance
 
-- [How do agent program updates work?](settings.md#how-do-agent-program-updates-work) Covers the switch and update statuses.
+- [How do agent program updates work?](settings.md#how-do-agent-program-updates-work) Covers the switch, which installs it updates, including Codex from its own installer, and update statuses.
 - [What do the Voice settings do?](settings.md#what-do-the-voice-settings-do)
 
 - [How long does a Run a command card wait before expiring?](settings.md#how-long-does-a-run-a-command-card-wait-before-expiring)
