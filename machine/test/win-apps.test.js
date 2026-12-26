@@ -307,3 +307,24 @@ test('Godot gone and exit waits keep one return shape when a replacement is adop
     assert.equal(app.running, false);
   } finally { engines.godot.discover = oldDiscover; engines.godot.requestQuit = oldQuit; unity.identityAlive = oldAlive; }
 });
+
+test('a game interrupt allows a later retry while a save prompt remains outstanding', async () => {
+  const { tracker } = setup(); const { engines } = require('../lib/win-engines');
+  const oldDiscover = engines.godot.discover, oldQuit = engines.godot.requestQuit;
+  const app = { id: require('node:crypto').randomUUID(), kind: 'editor', engine: 'godot', session: session.name, copyKey: 'copy', projectPath: 'C:\\copy', program: 'Godot.exe', pid: 10, created: '100', running: true, events: [] };
+  tracker.apps.push(app); let game = false, requests = 0;
+  engines.godot.discover = async () => ({ editor: null, games: game ? [{}] : [], batch: [], ambiguous: false });
+  engines.godot.requestQuit = async () => { requests++; return 'requested'; };
+  const state = { state: 'open' };
+  try {
+    assert.equal(await tracker.quitEditor(app, 'first', { state }), 'requested');
+    assert.equal(await tracker.quitEditor(app, 'sweep', { state }), 'outstanding');
+    assert.equal(requests, 1);
+    game = true; tracker.gameInterruptedQuit(app);
+    assert.equal(await tracker.quitEditor(app, 'game', { state }), 'game-running'); assert.equal(requests, 1);
+    game = false;
+    assert.equal(await tracker.quitEditor(app, 'retry', { state }), 'requested'); assert.equal(requests, 2);
+    assert.equal(await tracker.quitEditor(app, 'sweep', { state }), 'outstanding'); assert.equal(requests, 2);
+    assert.equal(await tracker.quitEditor(app, 'explicit retry', { state, explicit: true }), 'requested'); assert.equal(requests, 3);
+  } finally { engines.godot.discover = oldDiscover; engines.godot.requestQuit = oldQuit; }
+});

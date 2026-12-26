@@ -638,12 +638,13 @@ test('Godot gate checks fresh evidence after exit and retains its engine on refu
   const app = { kind: 'editor', engine: 'godot', copyKey: ctx.key, running: true, pid: 1 };
   const editor = { pid: 1, state: 'open' };
   const empty = () => ({ editor: null, games: [], batch: [], ambiguous: false });
-  let scan, quit, waited, requests;
+  let scan, quit, waited, requests, gameInterrupted;
   bridge.apps = {
     apps: [app],
     reconcileEditor: async () => ({ state: 'open' }),
     quitEditor: async () => { requests++; return quit; },
     waitForExit: async () => { app.running = false; return waited; },
+    gameInterruptedQuit: () => { gameInterrupted++; },
   };
   engines.godot.discover = async () => scan.shift();
   try {
@@ -653,10 +654,11 @@ test('Godot gate checks fresh evidence after exit and retains its engine on refu
       assert.equal(blocked.engine, 'godot'); assert.match(blocked.reason, new RegExp(reason)); assert.equal(requests, 1);
     }
     for (const [field, value, reason] of [['games', [{}], 'game is still running'], ['batch', [{}], 'Godot command'], ['editor', { pid: 2 }, 'Godot is still open'], ['ambiguous', true, 'Multiple Godot']]) {
-      app.running = true; requests = 0; quit = 'requested'; waited = true;
+      app.running = true; requests = 0; gameInterrupted = 0; quit = 'requested'; waited = true;
       scan = [{ ...empty(), editor }, { ...empty(), [field]: value }];
       const blocked = await bridge.quitGate(ctx);
       assert.equal(blocked.engine, 'godot'); assert.match(blocked.reason, new RegExp(reason)); assert.equal(requests, 1);
+      assert.equal(gameInterrupted, field === 'games' ? 1 : 0);
     }
     app.running = true; quit = 'gone'; requests = 0;
     scan = [{ ...empty(), editor }, { ...empty(), editor: { pid: 2 } }];
