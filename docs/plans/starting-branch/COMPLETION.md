@@ -1,7 +1,7 @@
 ---
 slug: starting-branch
 date: 2026-12-25
-implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R6); sub-lead integration on Claude
+implemented-by: standard (gpt-6.1-terra: T1, T2, T8 and first drafts of T6, T11, T12; Claude sonnet: T3 to T7, T9 to T15, R1 to R9); sub-lead integration on Claude
 verified-by:
   - round: 1
     lane: claude opus (FAIL)
@@ -27,6 +27,12 @@ verified-by:
   - round: 4
     lane: gpt-6.2-sol (FAIL; the complete check)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 5
+    lane: claude opus (FAIL; an extra check without browser specs, screens, diff or repo law)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 5
+    lane: gpt-6.2-sol (FAIL; the complete check)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -38,7 +44,7 @@ verified-by:
 | S1 the hub record owns the base; `base_branch` beside `default_branch` | this run | `viewer/app/threads.js:210` (`resolveThreadBases`), `:232` (`saveBaseChoice`), `viewer/app/sessions.js:492` (`adoptLeadReceipt`) | `viewer/test/app-new-thread.test.js:328`, `:366` |
 | S1 one resolver: pick, else setting, else none; the fallback table | this run | `viewer/app/threads.js:97` (`baseDefaults`), `:210` | `viewer/test/app-new-thread.test.js:346`, `:396`, `:524` |
 | S1 fixed at the first start; later starts send the recorded base; `repository_default` | this run | `viewer/app/sessions.js:492-516`, `machine/service.js:303` (`sentBase`), `machine/lib/multi-repo.js:39` | `viewer/test/app-new-thread.test.js:366`, `machine/test/char-service-branches.test.js:354`, `machine/test/multi-repo-workspace.test.js:410` |
-| S1 checkouts cut from the freshly fetched base, reported on every return path | this run | `machine/service.js:1774`, `:1885`, `:1957` | `machine/test/char-service-branches.test.js:333`, `:354`, `machine/test/multi-repo-workspace.test.js:410` |
+| S1 checkouts cut from the freshly fetched base, reported on every return path | this run | `machine/service.js:1774`, `:1885`, `:1970` (`startDefault`, the present default) | `machine/test/char-service-branches.test.js:333`, `:354`, `:380`, `machine/test/multi-repo-workspace.test.js:410`, `:481`, `:492` |
 | S1 finished rounds keep their base; copied bases ignored in follow-ups | this run | `viewer/app/rounds.js:68-76`, `viewer/app/threads.js:210-230` | `viewer/test/app-round-start.test.js:1748`, `viewer/test/app-new-thread.test.js:510`, `:524` |
 | S1 new rounds start from the thread's base or another one (`--base`, `wheelchair_round`, saved scope) | this run | `machine/lib/thread-round.js:118-140`, `viewer/app/round-start.js:110-126`, `viewer/app/follow-through-consent.js:88` | `viewer/test/app-round-start.test.js:1523`, `:1553`, `:1606`, `:1665`, `:1697`, `:1715`, `:1736` |
 | S1 assistant and project lead `--base` | this run | `viewer/app/assistant-actions.js:117`, `viewer/app/threads.js:1871` (`parseBases`) | `viewer/test/assistant.test.js:1372`, `:1392`, `:1417`, `viewer/test/app-project-lead-parity.test.js:1989` |
@@ -47,15 +53,15 @@ verified-by:
 | S2 project setting | this run | `viewer/app/settings.js:84`, `:447`, `viewer/app/routes.js:676`, `viewer/pages/projects.js:894-949` | `viewer/test/app-settings.test.js`, `viewer/test/app-repo-law.spec.js` |
 | S3 listing branches | this run | `machine/lib/branches.js:19`, `viewer/app/routes.js:241`, `viewer/pages/branch-picker.js:169`, `:315` | `machine/test/projects-setup.test.js:563`, `:633`, `viewer/test/app-settings.test.js:1256`, `viewer/test/app-new-thread.spec.js` |
 | S4 creating a branch | this run | `machine/lib/branches.js:45`, `viewer/pages/branch-picker.js:250-310` | `machine/test/projects-setup.test.js:589`, `viewer/test/app-new-thread.spec.js` |
-| S5 a start on a missing or unreachable branch; retry with another; message kept | this run | `machine/lib/branches.js:27-43`, `machine/service.js:1953-1959`, `viewer/app/threads.js:148-207`, `viewer/app/routes.js:1822`, `viewer/pages/thread.js:2540-2580` | `machine/test/char-service-branches.test.js:343`, `machine/test/multi-repo-workspace.test.js:428`, `viewer/test/app-new-thread.test.js:435`, `:533`, `:616`, `viewer/test/app-new-stub.test.js:434`, `viewer/test/app-thread-header-menu.spec.js` |
+| S5 a start on a missing or unreachable branch; retry with another; message kept | this run | `machine/lib/branches.js:27-43`, `machine/service.js:1952-1960`, `viewer/app/threads.js:148-207`, `viewer/app/routes.js:1822`, `viewer/pages/thread.js:2540-2580` | `machine/test/char-service-branches.test.js:343`, `machine/test/multi-repo-workspace.test.js:428`, `viewer/test/app-new-thread.test.js:435`, `:533`, `:616`, `viewer/test/app-new-stub.test.js:434`, `viewer/test/app-thread-header-menu.spec.js` |
 | S5 503 when a base is set and the machine's status cannot be read | this run | `viewer/app/sessions.js` (`startSession`) | `viewer/test/app-new-thread.test.js:383` |
 | S5 rounds refuse a missing base or an out-of-date machine before moving | this run | `machine/lib/thread-round.js:118-134`, `viewer/app/round-start.js:90` | `viewer/test/app-round-start.test.js:1534` |
-| S5 running threads: `git fetch` and `git pr` report a missing base | this run | `machine/service.js:7428` | `machine/test/multi-repo-workspace.test.js:444`, `machine/test/char-service-branches.test.js` |
-| S6 `--base` on pull requests; another base refused | this run | `machine/service.js:309-322`, `:7428` | `machine/test/multi-repo-workspace.test.js:444`, `machine/test/char-service-branches.test.js` |
+| S5 running threads: `git fetch` and `git pr` report a missing base | this run | `machine/service.js:7435` | `machine/test/multi-repo-workspace.test.js:444`, `machine/test/char-service-branches.test.js` |
+| S6 `--base` on pull requests; another base refused | this run | `machine/service.js:309-322`, `:7445` | `machine/test/multi-repo-workspace.test.js:444`, `machine/test/char-service-branches.test.js` |
 | S6 session list and restart context | this run | `viewer/app/threads.js:551` | `viewer/test/wc-cli.test.js:225`, `:236` |
 | S6 agent rules | this run | `protocol/app/lead.md:12`, `:114-129`; `sub-lead.md`, `verifier.md`, `mapper.md`, `reviewer.md`, `repo-law.md`, `cards-lead.md` | `viewer/test/protocol-rules.test.js` |
-| S7 command, refusals, pending mark, base and pull request (hub half) | this run | `viewer/app/base-switch.js:32`, `:129-155`, `:182`, `:224`, `:277`, `:361`, `:417`, `:438`, `:446`; callers in `round-start.js`, `auto-merge.js`, `sessions.js`, `cards.js`, `handoff.js`, `hub.js`, `archive-confirmed.js`, `wc.js` | `viewer/test/app-base-switch.test.js` (27 tests: real hub, machine and temporary repositories) |
-| S7 Git half | this run | `machine/lib/base-switch.js:254`, `:298`, `:348`, `:406`, `:504`; files not plainly committed `:50-86`, `:158-171`; pending push and pull request refusal `machine/service.js:7367` | `machine/test/base-switch.test.js` |
+| S7 command, refusals, pending mark, base and pull request (hub half) | this run | `viewer/app/base-switch.js:32`, `:129-155`, `:182`, `:224`, `:277`, `:361`, `:417`, `:438`, `:446`; callers in `round-start.js`, `auto-merge.js`, `sessions.js`, `cards.js`, `handoff.js`, `hub.js`, `archive-confirmed.js`, `wc.js` | `viewer/test/app-base-switch.test.js` (28 tests: real hub, machine and temporary repositories) |
+| S7 Git half | this run | `machine/lib/base-switch.js:363`, `:407`, `:457`, `:515`, `:614`; files ignored before a switch `:24-27`, `:62-193`; pending push and pull request refusal `machine/service.js:7374`; last check before a push `machine/service.js:7441`, `:8086`, `:8116` | `machine/test/base-switch.test.js` |
 | S8 what a switch means for the work | this run | `protocol/app/lead.md:114-129` | `viewer/test/protocol-rules.test.js`; read by the sub-lead |
 | S9 New thread, Projects settings, header, saved idea form, failed-start card; drawn arrows | this run | `viewer/pages/branch-picker.{js,css}`, `viewer/pages/new.js:383-422`, `viewer/pages/projects.js:894`, `viewer/pages/thread.js:1772`, `:2540`, icons `viewer/pages/branch-picker.js:23` | `viewer/test/app-new-thread.spec.js`, `app-repo-law.spec.js`, `app-edit-stub.spec.js`, `app-thread-header-menu.spec.js`; the 11 mockups compared with real screenshots |
 | Owners: API docs, routers, guide | this run | `viewer/app/API.md`, `machine/API.md`, `viewer/AGENTS.md`, `machine/AGENTS.md`, `docs/guide/` | every guide `Source:` line checked to exist; moved ones remapped from the merge-base |
@@ -168,7 +174,7 @@ app-planning-remote-single and app-base-switch (viewer): 46 passed
 [cache] test-support: 2 passed, 0 failed, 8 cached
 ```
 
-### How attempts 3 to 5 are split
+### How attempts 3 to 6 are split
 
 The GPT verifier checks everything: the whole Spec, every Validation command, Check Once Built, the 11 screens,
 the diff and repo law. The Claude verifier is an extra check of the hub, the machine service, switching and C1
@@ -210,7 +216,7 @@ one. `REMEDIATION-4.md` has the gap and the one judged not a gap.
 
 | Gap | Fixed at | Test |
 |-----|----------|------|
-| commit-sweeps-ignored | `machine/lib/base-switch.js` (`stage`, `inForce`), called by the commit handler `machine/service.js:7408` | `machine/test/base-switch.test.js` "committing a folder or a pattern after a switch", "a finished switch still keeps", "naming a file that was ignored", "a second switch is not refused", "a second switch that is aborted" |
+| commit-sweeps-ignored | `machine/lib/base-switch.js` (`stage`, `inForce`), called by the commit handler `machine/service.js:7419` | `machine/test/base-switch.test.js` "committing a folder or a pattern after a switch", "a finished switch still keeps", "naming a file that was ignored", "a second switch is not refused", "a second switch that is aborted" |
 
 After the fix (R6, commit `556241523`):
 
@@ -225,3 +231,30 @@ failed while other threads' full runs loaded the machine (load 24 to 34). Run on
 `pi-turns` (13) passed at once; `screen` (47) and `service` (172) failed once more under load and passed on the next
 run, when it had fallen to about 8. The full run after the verifiers pass repeats every suite.
 `viewer/test/app-base-switch.test.js` run by itself: 27 passed.
+
+### Remediation 5
+
+Attempt 5 checked `aa1edd309`: FAIL from both verifiers. `REMEDIATION-5.md` has the gaps. The first GPT verifier's
+session failed without a verdict and was replaced in its slot.
+
+| Gap | Fixed at | Test |
+|-----|----------|------|
+| staged-folder, and the rare path of a folder commit during conflicts (R8) | `machine/lib/base-switch.js:116` (`stage`), `:156` (`publishRefusal`), `:181` (`pushRefusal`); called at `machine/service.js:7419`, `:7441`, `:8086`, `:8116` | `machine/test/base-switch.test.js` "a listed file staged by hand is taken out", "a folder commit while stopped on conflicts", "check and push refuse commits", "after a finished switch, git push refuses", "both handoff pushes refuse", "nothing is refused for"; `viewer/test/app-base-switch.test.js` "--finish on a tip that adds" |
+| The refusal steered to publishing a private file (lead, R9) | `machine/lib/base-switch.js:156`; `protocol/app/lead.md:118` | `machine/test/base-switch.test.js` "a publish refused while the switch is pending", "the refusal names each file"; `viewer/test/protocol-rules.test.js` |
+| round-saves-ignored, found by R8's worker (R9) | `machine/lib/base-switch.js:102` (`savingGit`), `machine/lib/thread-round.js:164-184` | `machine/test/base-switch.test.js` "a new round after a finished switch", "a new round with nothing unsaved" |
+| stale-default (R7) | `machine/service.js:1970` (`startDefault`), `machine/lib/thread-round.js:138`, `viewer/app/sessions.js:499` | `machine/test/char-service-branches.test.js:380-412`, `machine/test/multi-repo-workspace.test.js:481`, `:492`, `machine/test/thread-round.test.js` "a round with no named base", `viewer/test/app-new-thread.test.js:644` |
+
+A file that was ignored before a switch had been published by three routes, so its rule now has a last check that
+reads the commits themselves, however they were made, before `--finish`, `wc.js git push` and the two handoff pushes.
+A file committed by its own name passes it: that is a deliberate choice.
+
+After the fixes, whole suites:
+
+```
+[cache] machine: 82 passed, 1 failed, 56 cached
+[cache] viewer-node: 137 passed, 0 failed, 77 cached
+[cache] test-support: 3 passed, 0 failed, 7 cached
+```
+
+The failure is `machine/test/screen.test.js`, which this build does not change; run by itself right after, all 47 of its
+tests passed.
