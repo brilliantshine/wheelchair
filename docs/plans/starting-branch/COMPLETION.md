@@ -78,6 +78,27 @@ verified-by:
   - round: 12
     lane: the lead (no gaps; the diff since round 11, machine tests and six viewer files; less independent)
     checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 13
+    lane: claude opus (FAIL; everything its sandbox can do)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 14
+    lane: claude opus (FAIL; everything its sandbox can do)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 14
+    lane: the lead (no gaps; less independent)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 15
+    lane: claude opus (FAIL; limited to R20)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 15
+    lane: the lead (no gaps; limited to R20; less independent)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 16
+    lane: claude opus (PASS; limited to R21)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 16
+    lane: the lead (PASS; limited to R21; less independent)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -901,3 +922,25 @@ Suites on `75d40c1ea`, run with nothing beside them (later commits before attemp
 
 Limited to the changed code, both gaps, and A, B and D, as agreed with the lead: one Claude verifier, and the lead on the same commit. The lead's
 half is less independent. The full run follows a pass.
+
+### Attempt 16
+
+Checked commit: `dca9cf5ed3032ebbda0d5429346b2e89942a3034`, limited to the changed code, the two gaps, and A, B and D. Result: **PASS**, both halves.
+
+The first Claude verifier stopped at its account's usage limit without a report; nothing of it counts. A second one, with the same brief and
+commit, passed:
+
+- The steps of `REMEDIATION-15.md`: both gaps closed. A, B and D stay closed.
+- base-switch 199, thread-round and service-confirmed-archive 62, service 172, protocol-rules 98, app-base-switch 34: all pass. Its sandbox has a
+  small `/tmp`: on the first run three of twelve parts of base-switch failed for lack of space, and passed when run again with fewer at once.
+- 67 random sequences of its own with 129 aborts: no lost file, no private text in the kept work or on the remote.
+- Five parts broken once each: a matching test failed.
+- Archive only through its test files.
+
+#### Attempt 16, the lead's half
+
+PASS, no gaps. It read the whole change of `machine/lib/base-switch.js`; of the tests it read the names. Machine, eleven files: 697 pass. Viewer Node (base
+switch, round start, handoff, protocol rules, follow-through, archive): 477 pass. No browser specs or Firefox.
+
+The lead asked for no full run on this commit: main is 507 commits ahead and conflicts, so main is merged first, that commit is verified, and the
+full run follows on it.
