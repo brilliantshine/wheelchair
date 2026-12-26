@@ -8,11 +8,23 @@ const recovery = require('./helper-recovery.js');
 
 const stopWaitMs = 5 * 60_000;
 const refusedRetryMs = 60_000;
+const reminderMs = 30 * 60_000;
+const reasons = {
+  queue: 'a queued message has not started',
+  draft: 'text is in its input',
+  progress: 'it has made no progress',
+  prompt: 'its screen is blocked',
+  startup: 'it did not finish starting',
+  turn_failed: 'its turn failed',
+  quiet: 'it stopped without reporting back',
+  limit: 'its account hit its usage limit',
+};
 const quietNativeKinds = new Set(['turn', 'response']);
 
 // The log is deliberately limited to structured metadata; detail can contain message text.
-function logStep(hub, thread, session, reason, step, outcome) {
+function logStep(hub, thread, session, reason, step, outcome, cause) {
   const entry = { at: new Date(hub.now?.() ?? Date.now()).toISOString(), session: session.name, reason, step, outcome };
+  if (cause !== undefined) entry.cause = cause;
   thread._stall_log = [...(thread._stall_log || []), entry].slice(-50);
   console.info('stall', JSON.stringify({ thread: thread.id, ...entry }));
 }
@@ -20,8 +32,10 @@ function logStep(hub, thread, session, reason, step, outcome) {
 // Callers hold the thread lock and save the authoritative thread after reporting.
 async function report(hub, thread, session, reason, detail) {
   if (session._stall) {
-    session._stall.reason = reason;
-    session._stall.detail = detail;
+    if (reason !== 'progress' || session._stall.reason === 'progress') {
+      session._stall.reason = reason;
+      session._stall.detail = detail;
+    }
     return session._stall;
   }
   session._stall = { id: randomUUID(), reason, detail, since: new Date(hub.now?.() ?? Date.now()).toISOString(), told_at: null, step: 0 };
@@ -32,24 +46,28 @@ async function report(hub, thread, session, reason, detail) {
   return session._stall;
 }
 
-async function tell(hub, thread, session) {
+async function tell(hub, thread, session, reminder = false) {
   const stall = session._stall;
   const starter = thread.sessions.find(s => s.name === session.started_by && s.live);
   const lead = currentLiveLead(thread);
   const targets = [...new Map([starter, lead].filter(Boolean).map(s => [s.name, s])).values()];
-  const reasons = { queue: 'a queued message has not started', draft: 'text is in its input', progress: 'it has made no progress', prompt: 'its screen is blocked' };
   const plain = reasons[stall.reason] || 'it has stopped responding';
   const delivery = stall.detail?.delivery === 'not_sent' ? 'Its message was not sent' : 'Its message may have been received';
-  const text = `[wc:from app] ${session.name} is stuck: ${plain}. ${delivery}. Wheelchair will stop it in 5 minutes unless it moves. To act sooner, stop it now. Do not resend its message.`;
+  const instruction = reminder
+    ? 'Wheelchair cannot tell whether it is working, so it will not stop it. If you agree it is stuck, stop it now.'
+    : 'Wheelchair will stop it in 5 minutes unless it moves. To act sooner, stop it now.';
+  const text = `[wc:from app] ${session.name} is ${reminder ? 'still ' : ''}stuck: ${plain}. ${delivery}. ${instruction} Do not resend its message.`;
   for (const target of targets) await require('./sessions.js').enqueue(hub, thread, target.name, text, 'app', false, { save: false, deliver: false });
   stall.told_at = new Date(hub.now?.() ?? Date.now()).toISOString();
   stall.step = 1;
-  logStep(hub, thread, session, stall.reason, 1, 'told');
+  logStep(hub, thread, session, stall.reason, 1, reminder ? 'reminded' : 'told');
 }
 
-function clear(thread, session, cause) {
-  if (!session._stall || (cause === 'ended' && session.role === 'lead')) return false;
+function clear(thread, session, cause, hub = {}) {
+  const stall = session._stall;
+  if (!stall || (cause === 'ended' && session.role === 'lead')) return false;
   delete session._stall;
+  logStep(hub, thread, session, stall.reason, stall.step, 'cleared', cause);
   return true;
 }
 
@@ -208,21 +226,25 @@ async function checkQuiet(hub) {
         changed = await require('./helper-recovery.js').reconcile(hub, thread);
       }
       for (const s of thread.sessions) {
-        if (s._stall && !s.live && s.role !== 'lead') { clear(thread, s, 'ended'); changed = true; }
+        if (s._stall && !s.live && s.role !== 'lead') { clear(thread, s, 'ended', hub); changed = true; }
         if (s._stall && s.live) {
-          const evidence = require('./native-activity.js').evidence(hub, thread, s, hub.now?.() ?? Date.now());
-          if (s._stall.reason === 'progress' && evidence?.progress_at > Date.parse(s._stall.since)) { clear(thread, s, 'progress'); changed = true; }
+          const evidence = activity.evidence(hub, thread, s, hub.now?.() ?? Date.now());
+          if (!s._helper_stop_pending && s._stall.step < 2
+              && s._stall.reason === 'progress' && evidence?.progress_at > Date.parse(s._stall.since)) {
+            clear(thread, s, 'progress', hub);
+            changed = true;
+          }
           else if (s.role !== 'lead') {
             const outcome = await stopStalled(hub, thread, s);
             if (outcome) changed = true;
-            if (s.live && s._stall.step < 2 && !evidence?.activity_at
-                && Date.parse(s._stall.told_at) + 1800000 <= (hub.now?.() ?? Date.now())) {
-              await tell(hub, thread, s);
+            if (s.live && s._stall.step < 2 && !s._helper_stop_pending
+                && Date.parse(s._stall.told_at) + reminderMs <= (hub.now?.() ?? Date.now())) {
+              await tell(hub, thread, s, true);
               changed = true;
             }
           }
         }
-        if (!s.live && s._stall?.step === 2) { clear(thread, s, 'ended'); changed = true; }
+        if (!s.live && s._stall?.step === 2) { clear(thread, s, 'ended', hub); changed = true; }
         if (s.switching || isCompacting(s)) continue;
         if (s.role === 'lead' && s._stall) await module.exports.leadStall(hub, thread, s);
         const stage = s.quiet_stage || 0;
