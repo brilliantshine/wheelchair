@@ -58,6 +58,7 @@ None.
 | D25 | One operation, `releaseStoppedLead`, settles everything a stopped lead leaves behind on every restart route | Four routes each moved queues their own way, and each could leave a block | review-round-2 |
 | D26 | A stop a reachable machine cannot confirm counts as a failed try after 10 minutes, and the machine learns to prove a killed runner is gone | Otherwise the wait is endless and silent | review-round-2 |
 | D27 | Keep reviewing after round 3 (card bf500247-a1da-7801-e34e-ca14f9ad0641) | Collin pressed Keep going; the check-in count starts again, the eight-round limit does not | user |
+| D28 | A lead's accepted messages are kept privately until a turn finishes them normally, and that copy is what a new lead receives | Working out afterwards what a dead lead had finished needed a rule per ending and still missed cases | review-round-4 |
 
 ## Spec
 
@@ -128,7 +129,7 @@ Hub (`message-start.js`):
 - `unavailable`: ask again each tick.
 - `paste_pending` arriving after `watching` calls `releaseBusy`, so the agent is not shown or treated as working.
 - Buffered lead messages follow the same timing.
-- Pi/OpenRouter leads keep today's send path, which already checks for a pending Enter (`submitCheck`). A message it cannot send stays queued, so the ladder restarts that lead. Nothing else changes for them.
+- Pi/OpenRouter leads keep today's send path, which already checks for a pending Enter (`submitCheck`). A message it cannot send stays queued, so the ladder restarts that lead. For this the watchdog's clock starts at the first failed delivery of a queue head and runs until that message starts or leaves the queue; being allowed to retry no longer resets it (`delivery-checks.js` ~129).
 - **Re-paste stays limited to one**, and only with an empty box and a complete scan showing no start. That is the duplicate-send guard.
 - `alert` becomes `report`, called at 60 s, or at once for `pane_changed`, `session_changed`, `stopped`, `retired`. Dismissal code goes.
 
@@ -216,13 +217,12 @@ Notice text: `[wc:from app] <name> is stuck: <plain reason>. <Its message was no
 The two existing restart routes call it too, so the choice lives in one place.
 
 - **Two tries per episode**, the second at least 2 minutes after the first fails. Reaching "ready", or answering its own restart context, does not reset the count, because a lead can do both and stall again on the same message. The episode ends only when a lead completes a non-empty turn on anything else, or has sat idle with an empty queue for 30 minutes after its restart reply.
-- "Already restarting", "delivery settling", "switch in progress", an unreachable machine and waiting for an account are waits, not tries. Any restart still pending after 10 minutes on a reachable machine, and not waiting for an account, is a failed try, whatever step it is on (settling, stop, launch), on the live and the gated route alike. It is settled as failed so the next try or a press can start; a replacement that turns up late is retired through the existing `retiring` step. The queue stays saved.
+- "Already restarting", "delivery settling", "switch in progress", an unreachable machine and waiting for an account are waits, not tries. Any restart still pending after 10 minutes (or its route's own startup deadline, if later) on a reachable machine, and not waiting for an account, is a failed try, whatever step it is on (settling, stop, launch), on the live and the gated route alike. It is settled as failed so the next try or a press can start. The name and attempt id of a replacement that may still turn up are saved apart from the failed try (`_late_launch`). The next try first sends the machine's existing `retire` action for it, which bars that launch for good, and starts its own replacement only once the machine confirms it is gone. That wait has the same 10-minute limit. The queue stays saved.
 - A live lead passes the check in answer 2 first, or its 2-hour exception. A lead making progress is never restarted automatically.
-- **A runner that was killed outright** cannot write `stopped`, so today its stop is never confirmed. `owners.js` gains the missing proof, tried whenever a runner cannot be reached, so a dead agent is noticed without waiting for a stop. The runner is gone when no process with its pid and recorded start time exists. Every process group it started (`launched`, and `manual` for a terminal takeover) must also be gone, by the existing `groupGone` check; a surviving group is ended first, after its start time is matched. Only then does the machine write the `stopped` record for that launch, which also bars it from starting again. If any of this cannot be shown, the stop stays unconfirmed. `launched` and `manual` record start times from this version on; for older launches the pids and groups must simply be absent.
-- **No message is left on the old lead.** Today an unsettled receipt or an unfinished turn's completion hold on an ended lead blocks the new lead's whole queue (`hasUnresolvedOtherLead`), sometimes forever. One new operation in `viewer/app/lead-input.js`, `releaseStoppedLead`, runs on every restart route after the machine confirms the stop and before anything reads or moves the queue. It asks for each receipt one last time, then in one save:
-  - unsent: moves over as is;
-  - turn finished: settled;
-  - anything else, including a turn that began and never finished: moves over in its original place and chat bubble (rebuilt from `thread.sent` when it already left the queue) with a new submit id and a hidden trailer, `[wc:maybe-received] The previous lead may already have acted on this. Check what was done first. If nothing was, carry it out now; if part was, finish it.` The bubble strips the trailer like `[wc:style]`;
+- **A runner that was killed outright** cannot write `stopped`, so today its stop is never confirmed. `owners.js` gains the missing proof, tried whenever a runner cannot be reached, so a dead agent is noticed without waiting for a stop. The runner is gone when no process with its pid and recorded start time exists. Every detached process group it started must also be gone: the CLI (`launched`), a terminal takeover (`manual`) and each `wheelchair_shell` job, whose pid the journal now records too. This uses the existing `groupGone` check; a surviving group is ended first, after its start time is matched. Only then does the machine write the `stopped` record for that launch, which also bars it from starting again. If any of this cannot be shown, the stop stays unconfirmed. All three record start times from this version on; for older launches the pids and groups must simply be absent.
+- **No message is left on the old lead.** Today an unsettled receipt or an unfinished turn's completion hold on an ended lead blocks the new lead's whole queue (`hasUnresolvedOtherLead`), sometimes forever. One new operation in `viewer/app/lead-input.js`, `releaseStoppedLead`, runs on every restart route after the machine confirms the stop and before anything reads or moves the queue. It relies on one new private field, `session._unfinished`: the original queue entry of every message the lead accepted, kept until a turn that includes it completes normally or Collin interrupts it. Restart context notes are not kept; each restart writes its own. A turn that failed, hit a limit or was cut off by the stop keeps it. The operation asks for each open receipt one last time, then in one save:
+  - unsent messages move over as is;
+  - queued messages that may have arrived, and everything in `_unfinished`, move over in their original order, visibility and chat bubble, with a new submit id and a hidden trailer: `[wc:maybe-received] The previous lead may already have acted on this. Check what was done first. If nothing was, carry it out now; if part was, finish it.` The bubble strips the trailer like `[wc:style]`;
   - project-follow updates keep their own existing operation (`project-follow-delivery.js` `settleStoppedLead`);
   - clears the old lead's completion holds. Holds for an open permission prompt keep their existing route.
   Running it again changes nothing. A moved message is not also listed in the restart context's `unacknowledged_messages`. The special cases that split and restore old queues (`migrateWithUnresolvedPreserved`, the preview in `restartLead`, `migrateSettledEndedLeadQueues`) then find nothing unsettled and are removed where no other caller needs them.
@@ -241,7 +241,7 @@ The two existing restart routes call it too, so the choice lives in one place.
 Native reports `native_limit` without a reset time (`machine/lib/native/lead.js`, `completion`). On that event the hub records the limit in `usage.js`, using its reading's reset or 1 hour if unknown (the fallback `lead-recovery.js` uses), and sets `limited_until`. Antigravity has two quotas on one account, so there it goes through the existing `quota-pending` / `recordPoolEvent` path (`sessions.js` ~3880), which retries when the sign-in inventory is unavailable; other providers use `recordRecoveryLimit`. A limit on one pool never blocks the other.
 - **Another account has room**, meaning one the normal placement code would give this replacement (its provider rules, quota pool and comparison arm included), not just any account. Lead: `recoverLead`, not counted as a try. Helper: reported, and stopped without the 5-minute wait because its turn has already failed.
 - **None has room.** Wait silently. `settleExpiredLimit` also clears `native_limit` and queues the same "Continue." tmux gets.
-- Remove the "Lead paused at a usage limit" notice, and with it "Lead couldn't start" and "Couldn't confirm the lead started" (`assistant-notices.js` ~99-114). The project lead's blocker updates (`project-follow.js` ~466-483) skip the same three cases, in ongoing updates, in the first report when a follow starts, and for facts saved before the update, whose place in the follow still advances. Both still report the Restart lead card.
+- Remove the "Lead paused at a usage limit" notice, and with it "Lead couldn't start" and "Couldn't confirm the lead started" (`assistant-notices.js` ~99-114). The project lead's blocker updates (`project-follow.js` ~466-483) skip the same three cases, in ongoing updates, in the first report when a follow starts, for facts saved before the update, whose place in the follow still advances, and for updates already waiting in a project lead's pending list. Both still report the Restart lead card.
 
 **Alternative:** in-place account switching for native. Better continuity, but a separate project.
 
@@ -305,6 +305,8 @@ session's state. Neither notifies, badges, or counts under "Needs you".
 |---|---|
 | `session._stall` `{id, reason, detail, since, told_at, step}` | Cleared, or session ended |
 | `thread._lead_recovery` `{tries, last_at, attempt, card, restart_reply_at}` | The episode ends (answer 5) |
+| `thread._late_launch` `{name, attempt}` | The machine confirms it is retired |
+| `session._unfinished` (lead only) | The turn completes normally or Collin interrupts it; or moved to the new lead |
 | `thread._stall_log` | Last 50 entries |
 | `session._idle_check_at`, `_idle_nudged` (lead only) | A new turn starts; the lead completes a turn started by anything else |
 
@@ -346,7 +348,7 @@ Must-have cases. Where a case crosses machine and hub (1, 2, 5), one test feeds 
 3. Typing during the hold: no key until the lease ends.
 4. Box empty, evidence unreadable: never re-pasted.
 5. Helper stalled 5 min: stopped once, message in recovery, checkout kept. With activity, or with no activity evidence: not stopped. Run it for a terminal helper, whose Enter retries must not count as activity, and for an idle native helper with an accepted message that never started. The `activity_at` row comes from the real roster. One redraw after the report only delays the stop by 5 minutes; a failed screen read restarts the window.
-6. Every retired reason, `takeover_ended` included: no card, no assistant notice, nothing in a newly started project follow or from facts saved earlier.
+6. Every retired reason, `takeover_ended` included: no card, no assistant notice, nothing in a newly started project follow or from facts and pending updates saved earlier.
 7. Lead: two failed restarts give one card; "ready" and the restart reply do not reset the count when the same message stalls again or the new lead hangs mid-turn; a press works for tmux and native.
 8. Native limit resumes at reset and moves when another eligible account has room; an Antigravity limit on one pool leaves the other usable, also when the inventory fails once first.
 9. An old thread with open stall cards is cleaned up on the first pass, found through the real `needsCheck` index.
@@ -358,15 +360,16 @@ Must-have cases. Where a case crosses machine and hub (1, 2, 5), one test feeds 
     after that is never submitted.
 12. On each restart route (live, gated, ended, imported), with a real machine receipt and a later
     queued message: a lead that dies before the accepted message's turn began, and one that dies
-    during the turn. In both the first message arrives once, marked, in order, also for an assistant; the later one is not
+    during the turn. In both the first message arrives once, marked, in order. Also for an assistant moved by a usage
+    limit, and for a private comparison result, which stays private; the later one is not
     blocked; replaying the operation changes nothing.
 13. A helper hung mid-turn with an empty queue is reported after 30 minutes without progress;
     one with a running step is not stopped, for a terminal and a native helper. A lead is
     restarted after 2 hours, spinner or not.
 14. A sub-lead ignores both recovery notices: the lead is told what to do, and a new sub-lead
     can start the worker's replacement on its checkout.
-15. A native runner killed with SIGKILL: its stop is confirmed and the lead restarts without waiting for a report; not while a process
-    group it started still runs. When the
+15. A native runner killed with SIGKILL: its stop is confirmed and the lead restarts without waiting for a report; not while its
+    running shell job is still alive. When the
     machine cannot confirm it, the try fails after 10 minutes and the card can still appear.
 
 Existing tests that change on purpose: own-paste 7 and 8; recovery T4, T8, T9, T10, E and F; quiet 3, 4, 10, 12, 16, 17 and the dismissed-card tests; watchdog card tests.
@@ -408,8 +411,8 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 | C1 | A real terminal helper that ignores Enter: Wheelchair's repeated key presses and the redraws they cause do not count as activity, and it is stopped 5 minutes after the report | 1 |
 | C2 | `recoverLead` starts only after `checkQuiet` has released the thread lock, for ordinary threads and package members, with no deadlock | 1 |
 | C3 | A native Antigravity limit through real hub intake, with one inventory failure: the affected pool stays held, the other stays usable, and attribution succeeds when inventory returns | 3 |
-| C4 | A restart that a reachable machine never confirms, on the live and the gated route: after 10 minutes the next try or a press can start, and the queue is still saved | 3 |
-| C5 | A Pi/OpenRouter lead whose Enter is ignored: the message stays queued and the lead is restarted by the ladder | 3 |
+| C4 | A restart that a reachable machine never confirms, on the live and the gated route: after 10 minutes the next try or a press can start, and the queue is still saved. A replacement that turns up while the next try is being admitted never runs beside it | 3 |
+| C5 | A Pi/OpenRouter lead whose Enter is ignored: through the real failed submit and hub tick, the message stays queued and the lead is restarted by the ladder | 3 |
 
 ## Review Rounds
 
@@ -526,7 +529,7 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 ### Round 4 — 2026-12-25
 
-**Input:** `dc6f628f1db1724efd26e7fd5e0aa78e25aeac97`. **State:** reserved.
+**Input:** `dc6f628f1db1724efd26e7fd5e0aa78e25aeac97`. **State:** triaged.
 
 **Changed since Round 3** (`git diff ffdbe95e6dcf9ecf1d2058dd837ab42c0c26ea94 dc6f628f1db1724efd26e7fd5e0aa78e25aeac97 -- docs/plans/native-by-default/PLAN.md`):
 
@@ -540,10 +543,17 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | major | R4-1 "Turn finished: settled" also covers failed, limited and cut-off turns, so an assistant or project lead can lose the message. `machine/lib/native/lead.js` `receipt()`, `viewer/app/threads.js` `restartContextState` | pending | |
-| intent | major | R4-2 The killed-runner proof misses detached `wheelchair_shell` jobs, whose pids are never recorded. `machine/lib/native/shell.js` `create()` | pending | |
-| intent | minor | R4-3 A late replacement cannot be retired through `retiring` once its try has failed. `viewer/app/live-restart.js` `runRetireStep`, `viewer/app/succession.js` `gatedPending` | pending | |
-| intent | minor | R4-4 Rare path: a very large handoff may start for up to 15 minutes, past the 10-minute limit. `viewer/app/succession.js` `initializationDeadline` | pending | |
+| intent | major | R4-1 "Turn finished: settled" also covers failed, limited and cut-off turns, so an assistant or project lead can lose the message. `machine/lib/native/lead.js` `receipt()`, `viewer/app/threads.js` `restartContextState` | upheld | `_unfinished` is kept until a turn completes normally (3.5), case 12 |
+| intent | major | R4-2 The killed-runner proof misses detached `wheelchair_shell` jobs, whose pids are never recorded. `machine/lib/native/shell.js` `create()` | upheld | Every detached group recorded and checked (3.5), case 15 |
+| intent | minor | R4-3 A late replacement cannot be retired through `retiring` once its try has failed. `viewer/app/live-restart.js` `runRetireStep`, `viewer/app/succession.js` `gatedPending` | upheld | `_late_launch`, retired before the next launch (3.5), C4 |
+| intent | minor | R4-4 Rare path: a very large handoff may start for up to 15 minutes, past the 10-minute limit. `viewer/app/succession.js` `initializationDeadline` | upheld | The route's own deadline applies if later (3.5) |
+| mechanics | major | R4-5 The watchdog treats permission to retry as progress, so a Pi lead's stuck message never ages. `viewer/app/delivery-checks.js:129` | upheld | Clock runs from the first failed delivery (section 2), C5 |
+| mechanics | major | R4-6 Same as R4-3; the next try must also wait for the late launch to be gone | upheld | With R4-3 |
+| mechanics | major | R4-7 Same as R4-2 | upheld | With R4-2 |
+| mechanics | major | R4-8 `thread.sent` leaves out private comparison results, so one could not be rebuilt. `viewer/app/lead-input.js:654` | upheld | The original entry is kept in `_unfinished` (3.5), case 12 |
+| mechanics | minor | R4-9 Retired blockers already copied to a project lead's pending list are still sent. `viewer/app/project-follow.js:1316-1362` | upheld | Same filter (3.7), case 6 |
+
+**Outcome:** unclean
 
 ## Implementation Tasks
 
