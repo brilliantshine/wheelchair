@@ -463,3 +463,114 @@ test('joined typing lease keeps a changed draft untouched and reports draft', as
   assert.equal(saved.sessions[0]._stall?.reason, 'draft');
   assert.equal(saved.sessions[0].queue.length, 1);
 });
+
+// Uses the machine's tmux wrapper and activity sampler with a fake executable.
+async function joinedStall(t, { oldMachine = false } = {}) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { ActivityTracker } = require('../../machine/lib/activity');
+  const oldNow = Date.now, oldPath = process.env.PATH, oldPane = process.env.WC_TEST_PANE,
+    oldBuffer = process.env.WC_TEST_BUFFER, oldKeys = process.env.WC_TEST_KEYS;
+  let now = oldNow(); Date.now = () => now;
+  t.after(() => {
+    Date.now = oldNow; process.env.PATH = oldPath;
+    for (const [key, value] of [['WC_TEST_PANE', oldPane], ['WC_TEST_BUFFER', oldBuffer], ['WC_TEST_KEYS', oldKeys]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const f = await joinedTerminal(t, { ignoreEnter: true });
+  const dir = await makeTemp('joined-stall-pane-');
+  const paneFile = path.join(dir, 'pane'), bufferFile = path.join(dir, 'buffer'), keysFile = path.join(dir, 'keys');
+  fs.writeFileSync(paneFile, '› Ask Codex to do anything\n'); fs.writeFileSync(keysFile, '');
+  fs.writeFileSync(path.join(dir, 'tmux'), `#!/bin/sh
+case "$1" in
+  display-message)
+    case "$*" in
+      *session_name*) printf '%s\\t1234\\t@1\\t%%1\\t0\\n' "${f.session.name}" ;;
+      *) printf '0\\n' ;;
+    esac ;;
+  load-buffer) cat > "$WC_TEST_BUFFER" ;;
+  paste-buffer) printf '› %s\\n' "$(cat "$WC_TEST_BUFFER")" > "$WC_TEST_PANE" ;;
+  send-keys) printf x >> "$WC_TEST_KEYS"; printf '› %s\\nredraw %s\\n' "$(cat "$WC_TEST_BUFFER")" "$(cat "$WC_TEST_KEYS")" > "$WC_TEST_PANE" ;;
+esac
+`, { mode: 0o755 });
+  process.env.PATH = `${dir}${path.delimiter}${oldPath}`;
+  process.env.WC_TEST_PANE = paneFile; process.env.WC_TEST_BUFFER = bufferFile; process.env.WC_TEST_KEYS = keysFile;
+  delete f.service.tmux;
+  let running = true, paneFails = false, deletes = 0;
+  f.service.pane = () => { if (paneFails) throw new Error('scripted read failure'); return fs.readFileSync(paneFile, 'utf8'); };
+  f.service.liveTmux = () => new Set(running ? [f.session.name] : []);
+  f.service.activity = new ActivityTracker({ sampleMs: 0, settleMs: 0, schedule: fn => fn() });
+  const lead = { name: `wc-${f.thread.id}-lead`, role: 'lead', live: true, ready: false, status: 'ready', turn_ended: false, queue: [] };
+  const starter = { name: `wc-${f.thread.id}-sub`, role: 'sub-lead', live: true, ready: false, status: 'ready', turn_ended: false, queue: [] };
+  const sender = { name: `wc-${f.thread.id}-sender`, role: 'worker', live: true, ready: false, status: 'ready', turn_ended: false, queue: [] };
+  f.target.started_by = starter.name; f.target.worktree = '/tmp/checkouts/worker'; f.target.branch = 'worker-branch';
+  f.thread.sessions = [lead, starter, sender, f.target]; f.thread.active_lead = lead.name;
+  f.thread.queues = Object.fromEntries(f.thread.sessions.map(s => [s.name, s.queue]));
+  const originalCall = f.hub.call;
+  f.hub.call = async (machine, route, method, body) => {
+    if (route === '/v1/sessions') {
+      const rows = f.service.sessionList();
+      if (oldMachine) for (const row of rows) { delete row.activity_at; delete row.progress_at; }
+      return [...rows, ...[lead, starter, sender].map(s => ({ name: s.name, running: true }))];
+    }
+    if (route.endsWith('/pane')) return { pane: f.service.pane(), typing: f.service.typing.paneMetadata(f.session) };
+    if (method === 'DELETE' && route === `/v1/sessions/${f.session.name}`) { deletes++; running = false; return { ok: true }; }
+    return originalCall(machine, route, method, body);
+  };
+  await f.service.sampleActivity(f.session);
+  const initialActivity = f.service.sessionList().find(row => row.name === f.session.name).activity_at;
+  await sessions.enqueue(f.hub, f.thread, f.target.name, 'private payload', 'session', false, { deliver: false,
+    onEnqueued: entry => { entry._message_sender = { name: sender.name, session_instance: 'sender-instance' }; } });
+  const tick = async (ms = 0) => {
+    now += ms; f.advance(ms); f.advanceMachine(ms);
+    await f.service.sampleActivity(f.session);
+    await f.hub.pollDead();
+    await f.hub.retryQueues(); await Promise.all([...f.hub.queueRetryRuns]);
+    await f.drain();
+    await require('../app/quiet').checkQuiet(f.hub);
+  };
+  return { ...f, tick, initialActivity, lead, starter, sender, deletes: () => deletes,
+    keys: () => fs.readFileSync(keysFile, 'utf8').length,
+    row: () => f.service.sessionList().find(row => row.name === f.session.name),
+    redraw: () => fs.appendFileSync(paneFile, 'agent output\n'),
+    failPane: value => { paneFails = value; } };
+}
+
+test('joined ignored Enter remains inactive and the helper is stopped with private recovery', async t => {
+  const f = await joinedStall(t);
+  await f.tick();
+  assert.equal(f.keys(), 1);
+  for (let elapsed = 5000; elapsed <= 60_000; elapsed += 5000) {
+    await f.tick(5000);
+    assert.equal(f.row().activity_at, f.initialActivity);
+    assert.equal((await f.read()).cards.length, 0);
+  }
+  assert.equal(f.keys(), 12);
+  let saved = await f.read();
+  const session = name => saved.sessions.find(s => s.name === name);
+  assert.equal(session(f.target.name)._stall?.reason, 'queue');
+  assert.equal(session(f.starter.name).queue.length, 1);
+  assert.equal(session(f.lead.name).queue.length, 1);
+  assert.equal(session(f.sender.name).queue.length, 0);
+  assert.equal(saved.cards.length, 0);
+  for (let elapsed = 5000; elapsed <= 295_000; elapsed += 5000) {
+    await f.tick(5000); assert.equal(f.row().activity_at, f.initialActivity);
+    assert.equal((await f.read()).cards.length, 0);
+  }
+  await f.tick(4000); assert.equal(f.deletes(), 0);
+  await f.tick(1001); assert.equal(f.deletes(), 1);
+  saved = await f.read();
+  assert.equal(session(f.target.name).live, false);
+  assert.equal(session(f.target.name).worktree, '/tmp/checkouts/worker');
+  assert.equal(session(f.target.name).branch, 'worker-branch');
+  assert.equal(saved.cards.length, 0);
+  assert.equal(session(f.lead.name).queue.length, 1);
+  assert.equal(session(f.starter.name).queue.length, 2);
+  const recovery = await f.hub.sessionRequest({ action: 'recovery-read', calling_session: f.starter.name, name: f.target.name }, async () => 'hub');
+  assert.equal(recovery.items.length, 1);
+  assert.equal(recovery.items[0].text, 'private payload');
+  assert.ok(['uncertain', 'undelivered'].includes(recovery.items[0].delivery));
+  assert.equal(session(f.sender.name).queue.length, 0);
+  await f.tick(5000); assert.equal(f.deletes(), 1);
+});
