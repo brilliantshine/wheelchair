@@ -588,6 +588,15 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - Sections 1, 3.1, 3.2, 3.4, 3.5, 3.7, 3.8, 3.10, 4, 5, 7, 9, 10 follow from that. IDEA.md: the lead bullet, the usage-limit bullet and Not doing.
 - 3.7: the project-lead filter at sending belongs to T3.
 
+**Lanes:** intent, claude / opus; mechanics, gpt; cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | R7-1 The Restart lead card stays up on a lead that has recovered and is working, and pressing it stops that work. 3.4 "Closes" against 3.1 `clear` | pending | |
+| intent | minor | R7-2 A lead that ended in a finished thread gives a card that cannot be dismissed. `viewer/app/sessions.js` `notifyEnded` | pending | |
+| intent | minor | R7-3 IDEA.md says every account move takes a press; terminal leads still switch by themselves | pending | |
+| intent | minor | R7-4 A double press on the card for an ended lead. `viewer/app/threads.js` `restartLead` | pending | |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
