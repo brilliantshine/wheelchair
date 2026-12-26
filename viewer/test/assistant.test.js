@@ -766,7 +766,7 @@ test('waiting categories, failures, replayed needs and pause episodes are record
   await edit(t => { delete t.sessions[0].limited_until; });
   await edit(t => { t.sessions[0].limited_until = '2026-01-04'; });
   assert.deepEqual((await state.thread('episodes'))._assistant_notices.map(n => n.text), [
-    'Lead is waiting to start', 'Provider is left out in Settings', 'Check provider settings in Models', "Couldn't confirm the lead started", 'Session stuck at startup and 1 more', 'Lead paused at a usage limit', 'Lead paused at a usage limit',
+    'Lead is waiting to start', 'Provider is left out in Settings', 'Check provider settings in Models', "Couldn't confirm the lead started", 'Choose',
   ]);
 });
 
@@ -1367,4 +1367,35 @@ test('assistant notice index streaming startup seed preserves concurrent writes/
   noticeIndex.invalidate();
   assert.equal(noticeIndex.finishSeed(token), false);
   assert.equal(noticeIndex.isReady(), false);
+});
+
+
+test('retired cards are silent and Restart lead remains a notice', () => {
+  const { derive } = require('../app/assistant-notices.js');
+  const { RETIRED_CARD_REASONS } = require('../app/stall-reasons.js');
+  for (const reason of RETIRED_CARD_REASONS) {
+    const before = { id: 'source', cards: [], sessions: [] };
+    const after = { ...before, cards: [{ id: reason, kind: 'needs', reason, title: 'Old alert' }] };
+    derive(before, after, true, Date.now());
+    assert.deepEqual(after._assistant_notices, [], reason);
+  }
+  const before = { id: 'source', cards: [], sessions: [] };
+  const after = { ...before, cards: [{ id: 'restart', kind: 'needs', reason: 'lead_restart', title: 'Restart lead' }] };
+  derive(before, after, true, Date.now());
+  assert.deepEqual(after._assistant_notices.map(n => n.text), ['Restart lead']);
+});
+
+test('only an unqueued first lead start failure retains its notice', () => {
+  const { derive } = require('../app/assistant-notices.js');
+  for (const unanswered of [false, true]) {
+    const prior = { name: 'lead', role: 'lead', status: 'starting', live: true };
+    const failed = { ...prior, status: 'failed', live: false, ...(unanswered ? { unanswered_start: {} } : {}) };
+    for (const earlier of [false, true]) {
+      const sessions = earlier ? [{ name: 'earlier', role: 'lead', status: 'ended' }, prior] : [prior];
+      const before = { id: 'source', cards: [], sessions };
+      const after = { ...before, sessions: [...sessions.slice(0, -1), failed] };
+      derive(before, after, true, Date.now());
+      assert.deepEqual(after._assistant_notices.map(n => n.text), earlier ? [] : [unanswered ? "Couldn't confirm the lead started" : "Lead couldn't start"]);
+    }
+  }
 });

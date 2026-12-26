@@ -3,11 +3,9 @@
 const { createHash, randomBytes } = require('node:crypto');
 const { collectNeeds, doneBoundary, resolveThreadStatus } = require('./status.js');
 const completion = require('./completion-merges.js');
+const { RETIRED_CARD_REASONS } = require('./stall-reasons.js');
 
-const reasons = {
-  startup_stuck: 'Session stuck at startup', permission_prompt: 'Permission needed',
-  lead_turn_failure: 'Lead turn failed', sessions_ended: 'Sessions ended', quiet_agent: 'Agent needs attention',
-};
+const reasons = { permission_prompt: 'Permission needed', lead_restart: 'Restart lead' };
 function waitCategory(reason) {
   if (/left out in Settings/i.test(reason || '')) return 'provider';
   if (/Settings → Models/i.test(reason || '')) return 'models';
@@ -78,6 +76,7 @@ function derive(before, after, enabled, now) {
     for (const need of newNeeds) {
       if (episode[`need:${need.card_id}`]) continue;
       const card = (after.cards || []).find(c => c.id === need.card_id);
+      if (RETIRED_CARD_REASONS.has(card?.reason)) continue;
       if (card?.blocker_type === 'sign_in') {
         if (enabled) episode[`need:${need.card_id}`] = true;
         if (card.waiting_session) signInWaitSessions.add(card.waiting_session);
@@ -106,12 +105,13 @@ function derive(before, after, enabled, now) {
           if (!(category === 'other' && signInWaitSessions.has(session.name))) add(`wait:${session.name}:${category}`, waitText(category));
         } else if (category !== 'other' && category !== waitCategory(prior.waiting_reason)) add(`wait:${session.name}:${category}`, waitText(category));
       }
-      if (session.status === 'failed' && !session.live && (prior?.status !== 'failed' || prior?.live)) add(`failed:${session.name}`, session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start");
-      const paused = session.live && !!session.limited_until && Date.parse(session.limited_until) > now;
-      const deadline = Date.parse(prior?.limited_until);
-      const resumed = deadline <= now && (old.sent || []).some(message => message.to === session.name && Date.parse(message.at) >= deadline);
-      const wasPaused = !!prior?.limited_until && !resumed;
-      if (paused && !wasPaused) { episode[session.name] = (episode[session.name] || 0) + 1; add(`pause:${session.name}:${episode[session.name]}`, 'Lead paused at a usage limit'); }
+      // Creation starts the first lead before it enqueues the first user message.
+      const leads = (after.sessions || []).filter(s => s.role === 'lead');
+      const userQueued = Object.values(after.queues || {}).some(queue => Array.isArray(queue) && queue.some(m => m.source === 'user'))
+        || (after.sessions || []).some(s => (s.queue || []).some(m => m.source === 'user'))
+        || (after.sent || []).some(m => m.source === 'user');
+      const firstStart = leads[0] === session && leads.length === 1 && !userQueued && !after.stub && !after.imported;
+      if (firstStart && session.status === 'failed' && !session.live && (prior?.status !== 'failed' || prior?.live)) add(`failed:${session.name}`, session.unanswered_start ? "Couldn't confirm the lead started" : "Lead couldn't start");
     }
   }
   after._assistant_notices = entries;
