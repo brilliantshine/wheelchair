@@ -5,42 +5,43 @@ mode: thorough
 created: 2026-12-25
 ---
 
-# Agents without terminals, everywhere
+# Stuck agents get going again without Collin
+
+(The folder keeps its first name, from when this plan was about removing terminals.)
 
 ## What we're building
 
-Wheelchair starts every agent without a terminal, for every project on every install.
-Existing installs and projects move over on their own, with no config file to edit. When an
-agent never starts on a message it was sent, the thread's lead is prompted to deal with it.
+When an agent stops moving, Wheelchair gets the work going again by itself: it retries,
+replaces the agent, or has the thread's lead do it. Collin sees a card only when there is
+something he can do, and the card's button does it.
 
 ## Why — the problem
 
-Terminals were only removed for projects listed by hand in a machine's config file. Every
-other project, and every new install, still gets terminal agents without being told.
-Collin believed terminals were gone. On another install, all 32 agents in one thread ran
-in terminals; one message never started its agent, and the thread sat silent for about 45
-minutes until Collin asked what was going on.
+A card says an agent missed its message. Collin opens the terminal, the agent is just
+sitting there, and nothing he can press helps. In the thread that prompted this, work
+stood still for about 45 minutes until he asked what was going on; the lead then replaced
+the agent in seconds. Agents without terminals stall too, for example after a usage limit.
 
 ## What good looks like
 
-- On a new install, adding a project and starting a thread gives agents with no terminal.
-- After updating an existing install, new threads in every project do the same, with no
-  file to edit.
-- Agents that were already running in terminals during the update can finish or move over
-  without losing work or messages.
-- When an agent does not start on a message, its thread's lead acts on it without Collin
-  having to notice first.
-- If something on a computer prevents terminal-free agents, the app says what and how to
-  fix it.
+- An agent that never starts on a message is recovered or replaced within minutes, with
+  the message intact and nobody pressing anything.
+- An agent that stops without reporting, or sits idle with messages waiting, is handled
+  the same way.
+- After a usage limit, work continues on another account or when the limit resets.
+- Any card about a stuck agent has a button that gets the work moving, so opening a
+  terminal is never the only way forward.
+- It works the same for agents with and without terminals.
 
 ## Not doing
 
-- Removing the terminals used to sign in to AI accounts.
-- Giving agents more access than terminal agents have today. By default those already edit
-  code, run tests and use Git as the user without asking, and terminal-free agents keep
-  that same access in every project.
+- Removing terminals, or switching every project to agents without them. The design for
+  that is saved for later.
+- Promising that nothing ever stops: AI providers go down and accounts run out. Those
+  stops are noticed and explained.
 
 ## Constraints
 
 - Wheelchair runs on Linux, Macs and Windows through WSL.
-- Updating must not strand running agents or leave a project unable to start any.
+- Recovery never loses work, sends the same message to be acted on twice, or stops an
+  agent that is quietly working.
