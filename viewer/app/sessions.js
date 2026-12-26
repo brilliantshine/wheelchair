@@ -2103,6 +2103,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, res.turn_end_seq);
   }
   if (disp === 'accepted') {
+    if (target.role === 'lead') quiet.idleStart(target, next);
     if (res.transcript_record) {
       leadInput.recordTranscriptCoordinate(thread, next.submit_id, res.transcript_record);
     }
@@ -3131,6 +3132,7 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
     target.active_submit_id = receipt.id;
   }
   applyFirstDeliveryEffects(thread, target, next, alreadyHandled || terminalReceipt, deliveredStyleVersion);
+  if (!midTurn && target.role === 'lead') quiet.idleStart(target, next);
   const hasStartBaseline = Number.isInteger(submitResult?.turn_start_seq);
   if (next.restart_context && hasStartBaseline) {
     target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, submitResult.turn_start_seq);
@@ -4136,6 +4138,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       if (reportTarget?.name) deliveryTargets.add(reportTarget.name);
     }
     if (!effectiveStaleTurnEnd && !lateIdleEnd && !payload.interrupted && !recoverableRefusal) quiet.arm(hub, target);
+    if (!effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted
+        && !recoverableRefusal && !limitEnded && !payload.native_limit && payload.native_outcome !== 'failed'
+        && !launchDiffers(target, payload)) quiet.idleEnd(hub, target);
     if (recoverableRefusal) {
       delete target.quiet_check_at;
       delete target.follow_check_at;

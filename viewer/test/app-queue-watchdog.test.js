@@ -450,8 +450,59 @@ test('private notice reminder and terminal refusal transfer custody once without
   assert.equal(starter.queue.length, 0);
   assert.equal(lead.queue.length, 1);
   assert.equal(target._helper_recovery.passed.length, 1);
+  assert.match(lead.queue[0].text, /sub did not replace worker-1\. Message it once\. If it does not act, stop it and start a new sub-lead, which replaces worker-1 from the plan's task table with --replaces\./);
   assert.deepEqual(recovery.recoveryStatus(thread, target), { pending: 2, state: 'owned' });
   assert.equal(await checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 600000 }), false);
+});
+
+test('lead ignoring both recovery notices is reported and reading clears its recovery stall', async () => {
+  const recovery = require('../app/helper-recovery');
+  const { hub, thread, target, nowMs } = makeState();
+  hub.save = async () => {};
+  thread.queues = {};
+  const lead = { name: 'lead', role: 'lead', live: true, ready: true, queue: [] };
+  thread.active_lead = lead.name;
+  thread.sessions.push(lead);
+  target.live = false;
+  target.started_by = lead.name;
+  recovery.capture(thread, target, { kind: 'fixture' });
+  await recovery.reconcile(hub, thread);
+  const ended = new Date(nowMs - 10).toISOString();
+  recovery.accepted(thread, lead, lead.queue.shift(), ended);
+  Object.assign(lead, { turn_ended: true, turn_ended_at: ended });
+  await recovery.reconcile(hub, thread);
+  assert.match(lead.queue[0].text, /Reminder/);
+  recovery.accepted(thread, lead, lead.queue.shift(), ended);
+  await recovery.reconcile(hub, thread);
+  assert.equal(lead._stall.reason, 'recovery');
+  await recovery.reconcile(hub, thread);
+  assert.equal(lead.queue.length, 0);
+  const saved = await recovery.request(hub, thread, lead, { action: 'recovery-read', name: target.name });
+  assert.equal(saved.items.length, 1);
+  assert.equal(lead._stall, undefined);
+});
+
+test('two ignored sub-lead recovery notices transfer the replacement instruction to the lead', async () => {
+  const recovery = require('../app/helper-recovery');
+  const { hub, thread, target, nowMs } = makeState();
+  thread.queues = {};
+  const lead = { name: 'lead', role: 'lead', live: true, queue: [] };
+  const sub = { name: 'sub', role: 'sub-lead', live: true, started_by: lead.name, queue: [] };
+  thread.active_lead = lead.name;
+  thread.sessions.push(sub, lead);
+  target.live = false; target.started_by = sub.name;
+  recovery.capture(thread, target, { kind: 'fixture' });
+  await recovery.reconcile(hub, thread);
+  const ended = new Date(nowMs - 10).toISOString();
+  recovery.accepted(thread, sub, sub.queue.shift(), ended);
+  Object.assign(sub, { turn_ended: true, turn_ended_at: ended });
+  await recovery.reconcile(hub, thread);
+  assert.match(sub.queue[0].text, /Reminder/);
+  recovery.accepted(thread, sub, sub.queue.shift(), ended);
+  await recovery.reconcile(hub, thread);
+  await recovery.reconcile(hub, thread);
+  assert.equal(lead.queue.length, 1);
+  assert.match(lead.queue[0].text, /sub did not replace worker-1\. Message it once\. If it does not act, stop it and start a new sub-lead, which replaces worker-1 from the plan's task table with --replaces\./);
 });
 
 test('acceptance survives an owner exit without settling the helper item', async () => {
