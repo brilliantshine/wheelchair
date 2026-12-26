@@ -378,7 +378,7 @@ async function isRemovingProject(hub, machine, project) {
   return Boolean(hub?.removingProjects?.has(key));
 }
 
-function failUnlaunchedReplacement(thread, op, errorMessage) {
+async function failUnlaunchedReplacement(hub, thread, op, error) {
   const now = new Date().toISOString();
   if (op.replacement_name) {
     const replacement = (thread.sessions || []).find((s) => s.name === op.replacement_name);
@@ -386,7 +386,7 @@ function failUnlaunchedReplacement(thread, op, errorMessage) {
       replacement.live = false;
       replacement.status = 'failed';
       replacement.ended_at ||= now;
-      replacement.error = errorMessage;
+      replacement.error = error.message;
       delete replacement.restart_hold;
       delete replacement.pending_start;
       require('./sessions.js').clearWait(replacement);
@@ -395,10 +395,11 @@ function failUnlaunchedReplacement(thread, op, errorMessage) {
   const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
   settleAttempt(thread, op, {
     state: 'failed',
-    error: errorMessage,
+    error: error.message,
     ...(op.replacement_name ? { replacement: op.replacement_name } : {}),
     recovery: !hasLiveLead,
   });
+  await require('./quiet.js').leadStartFailed(hub, thread, error);
 }
 
 async function sweepAndReserveReplacement(hub, thread, op) {
@@ -591,9 +592,10 @@ async function runRetireStep(hub, id, attemptId) {
   if (!needed(thread)) return;
   if (!replacementName) return;
   try {
-    await archive.dispatchRestartCleanup(hub, thread, { action: 'retire', target: replacementName, attempt: attemptId }, {
-      needed,
-      apply: () => hub.updateThread(id, fresh => {
+    const receipt = await archive.dispatchRestartCleanup(hub, thread, { action: 'retire', target: replacementName, attempt: attemptId }, { needed });
+    if (receipt.state !== 'retired') return;
+    await hub.withCoordinatedThread(id, () => archive.whileOpen(hub, id, () =>
+      hub.updateThread(id, async fresh => {
         if (!needed(fresh)) return;
         const op = fresh._live_restart;
         closeSessionHolds(fresh, replacementName);
@@ -606,12 +608,13 @@ async function runRetireStep(hub, id, attemptId) {
           delete replacement.restart_hold;
           sessions.refreshProjectTools(fresh);
         }
+        const error = op.error || 'replacement was retired';
         settleAttempt(fresh, op, {
-          state: 'failed', error: op.error || 'replacement was retired', replacement: replacementName,
+          state: 'failed', error, replacement: replacementName,
           recovery: !fresh.sessions.some(s => s.role === 'lead' && s.live),
         });
-      }),
-    });
+        await require('./quiet.js').leadStartFailed(hub, fresh, { message: error });
+      })));
   } catch { /* Keep the exact retirement intent for the next reconciliation. */ }
 }
 
@@ -1484,7 +1487,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     }
     const permanentError = await checkPermanentEligibility(hub, thread, op);
     if (permanentError) {
-      failUnlaunchedReplacement(thread, op, permanentError);
+      await failUnlaunchedReplacement(hub, thread, op, { message: permanentError });
       await hub.save(thread);
       launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
       return;
@@ -1498,7 +1501,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     try {
       await projectAdmission(hub, thread);
     } catch (error) {
-      failUnlaunchedReplacement(thread, op, error.message);
+      await failUnlaunchedReplacement(hub, thread, op, error);
       await hub.save(thread);
       launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
       return;
@@ -1531,7 +1534,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         } };
       }
     } catch (error) {
-      failUnlaunchedReplacement(thread, op, error.message);
+      await failUnlaunchedReplacement(hub, thread, op, error);
       await hub.save(thread);
       launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
       return;
@@ -1571,7 +1574,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     try {
       await checkMachineCompatibility(hub, thread.machine, op.native_protocol);
     } catch (error) {
-      failUnlaunchedReplacement(thread, op, error.message);
+      await failUnlaunchedReplacement(hub, thread, op, error);
       await hub.save(thread);
       launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
       return;
@@ -1764,7 +1767,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       const fresh = await hub.thread(id);
       const freshOp = fresh._live_restart;
       if (freshOp?.attempt_id === attemptId && freshOp.state === 'pending' && !freshOp.launch_dispatched) {
-        failUnlaunchedReplacement(fresh, freshOp, dispatch.error);
+        await failUnlaunchedReplacement(hub, fresh, freshOp, { message: dispatch.error });
         await hub.save(fresh);
       }
       launchStep = { done: true, outcome: latestOutcome(fresh) };
@@ -1821,7 +1824,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         needsRetire = true;
         return;
       }
-      failUnlaunchedReplacement(thread, op, launchError.message);
+      await failUnlaunchedReplacement(hub, thread, op, launchError);
       await hub.save(thread);
       outcome = publicOutcome(thread._live_restart);
     });

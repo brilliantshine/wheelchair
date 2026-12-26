@@ -64,6 +64,14 @@ async function report(hub, thread, session, reason, detail) {
   return session._stall;
 }
 
+async function leadStartFailed(hub, thread, error) {
+  if (error.restartNotNeeded || thread.archived || thread.sessions.some(s => s.role === 'lead' && s.live)) return false;
+  const lead = cardLead(thread);
+  if (!lead || require('./assistant-notices.js').firstStart(thread, lead)) return false;
+  await report(hub, thread, lead, 'startup', { delivery: 'not_sent', error: error.message });
+  return true;
+}
+
 async function tell(hub, thread, session, reminder = false) {
   const stall = session._stall;
   const starter = thread.sessions.find(s => s.name === session.started_by && s.live);
@@ -570,4 +578,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead, pressedLead, closeForArchive, syncRestartCards };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, idleStart, idleEnd, reset, revive, passedToUser, alert, checkQuiet, needsCheck, logStep, report, leadStartFailed, clear, headLeft, leadStall, stopStalled, tellBusyQueue, restartInProgress, restartCardLead, pressedLead, closeForArchive, syncRestartCards };
