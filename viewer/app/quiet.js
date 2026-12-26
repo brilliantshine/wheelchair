@@ -247,7 +247,9 @@ function pressedLead(thread, { cardId, attemptId, stallId }) {
 }
 
 function closeForArchive(card) {
-  if (openRestartCard(card)) require('./cards.js').resolveCard(card, 'user', 'Archived');
+  if (!openRestartCard(card)) return;
+  delete card.attempt;
+  require('./cards.js').resolveCard(card, 'app', 'Thread archived');
 }
 
 function syncRestartCards(hub, thread, failure) {

@@ -3914,6 +3914,7 @@ test('Restart lead C8: a message that starts while the press waits for admission
   assert.equal(stopsAndStarts(f), 0);
   const card = await f.card();
   assert.equal(card.resolved_by, 'app');
+  assert.equal(card.attempt, undefined);
   assert.doesNotMatch(card.body, /did not work/);
 });
 
@@ -3978,7 +3979,9 @@ test('Archive closes the Restart lead card and a press waiting for admission sta
         assert.ok([200, 202].includes(reply.status), JSON.stringify(reply.body));
         const card = await f.card();
         assert.equal(card.answered, true);
-        assert.equal(card.resolved_note, 'Archived');
+        assert.equal(card.resolved_by, 'app');
+        assert.equal(card.resolved_note, 'Thread archived');
+        assert.equal(card.attempt, undefined);
         before = stopsAndStarts(f);
       });
       await f.press();
@@ -3990,7 +3993,10 @@ test('Archive closes the Restart lead card and a press waiting for admission sta
       const restored = await f.read();
       restored.archived = false;
       quiet.syncRestartCards(f.hub, restored);
-      assert.equal(restored.cards.find(card => card.id === f.cardId).resolved_note, 'Archived');
+      assert.equal(restored.cards.find(card => card.id === f.cardId).resolved_note, 'Thread archived');
+      const reopened = new Hub({ stateDir: f.stateDir, now: f.hub.now });
+      await reopened.state.init();
+      assert.equal((await reopened.thread(f.thread.id)).cards.find(card => card.id === f.cardId).answered, true);
     });
   }
 });

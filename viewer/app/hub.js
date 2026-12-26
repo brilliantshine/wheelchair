@@ -676,11 +676,11 @@ class Hub {
     const quiet = require('./quiet.js');
     const stalledLead = thread => quiet.pressedLead(thread, { cardId, attemptId, stallId });
     const guard = thread => Boolean(stalledLead(thread));
-    let failure;
+    let failure, notNeeded = false;
     try {
       if (this.closed) return;
       const lead = await this.withThread(id, async () => stalledLead(await this.thread(id)));
-      if (!lead) return;
+      if (!lead) { notNeeded = true; return; }
       if (lead.live && succession.gateClosed(lead)) {
         await succession.withRestartAdmission(this, id, async () => {
           const thread = await this.thread(id);
@@ -695,13 +695,17 @@ class Hub {
         await this.restartLead(id, by, { guard });
       }
     } catch (error) {
-      if (!error?.restartNotNeeded) failure = { id: attemptId, message: error?.message || String(error) };
+      if (error?.restartNotNeeded) notNeeded = true;
+      else failure = { id: attemptId, message: error?.message || String(error) };
     } finally {
       try {
         await this.withThread(id, async () => {
           this._leadRestartCalls.delete(id);
           const thread = await this.thread(id);
-          if (quiet.syncRestartCards(this, thread, failure)) await this.save(thread);
+          const card = thread.cards.find(item => item.id === cardId);
+          const dropAttempt = notNeeded && card?.attempt?.id === attemptId;
+          if (dropAttempt) delete card.attempt;
+          if (quiet.syncRestartCards(this, thread, failure) || dropAttempt) await this.save(thread);
         });
       } catch (error) {
         console.error('Saving the Restart lead outcome:', error.message);
