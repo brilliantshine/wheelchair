@@ -698,6 +698,34 @@ function dropRetiredFact(follow, thread, fact) {
   follow.authorizeFollowWrite(thread);
 }
 
+async function maySendPrepared(hub, thread, target, entry) {
+  const receipt = entry._lead_input;
+  const facts = Array.isArray(entry.follow_update_facts) ? entry.follow_update_facts : [];
+  const pending = facts.map(fact => thread._project_follow_pending?.[factKey(fact)]).filter(Boolean);
+  const attempts = receipt?.attempts || {};
+  // A saved reservation can outlive a dispatch whose reply never reached this hub.
+  if (entry.schedule_run_id || receipt?.schedule_run_id || !facts.length
+      || receipt?.state !== 'no_effect' || receipt.typing_refusal !== true
+      || receipt.pasted === true || Object.values(attempts).some(attempt => attempt?.pasted === true)
+      || pending.some(item => item.status === 'uncertain')) return true;
+
+  const follow = getFollowModule(hub);
+  const reportable = await Promise.all(facts.map(async fact => {
+    const source = await hub.threadSnapshot(fact.source_thread_id).catch(() => null);
+    return !source || reportableSavedFact(follow, fact, source);
+  }));
+  if (reportable.some(Boolean)) return true;
+
+  for (const fact of facts) dropRetiredFact(follow, thread, fact);
+  if (thread._follow_update_publications) delete thread._follow_update_publications[entry.submit_id];
+  if (thread._follow_update_delivery?.detached_facts) {
+    const keys = new Set(facts.map(factKey));
+    thread._follow_update_delivery.detached_facts = thread._follow_update_delivery.detached_facts.filter(key => !keys.has(key));
+  }
+  removeEntryFromSession(thread, target, entry);
+  return false;
+}
+
 /**
  * Lock-held single-fact reservation for a follow_update queue item.
  * Must be called under the destination thread lock right before persisting the queue reservation.
@@ -706,33 +734,7 @@ async function reserveForDelivery(hub, thread, target, next) {
   if (!next || next.source !== SOURCE) return { ok: false, reason: 'not_follow_update' };
   const follow = getFollowModule(hub);
   if (next.submit_id && next._lead_input?.text) {
-    const facts = Array.isArray(next.follow_update_facts) ? next.follow_update_facts : [];
-    const pending = facts.map(fact => thread._project_follow_pending?.[factKey(fact)]).filter(Boolean);
-    const attempts = next._lead_input.attempts || {};
-    // A saved reservation can outlive a dispatch whose reply never reached this hub.
-    const mayHaveReached = !(next._lead_input.state === 'no_effect' && next._lead_input.typing_refusal === true)
-      || next._lead_input.pasted === true || Object.values(attempts).some(attempt => attempt?.pasted === true)
-      || pending.some(item => item.status === 'uncertain');
-    if (!next.schedule_run_id && !next._lead_input.schedule_run_id && facts.length && !mayHaveReached) {
-      const reportable = await Promise.all(facts.map(async fact => {
-        const source = await hub.threadSnapshot(fact.source_thread_id);
-        if (!source) throw new Error('followed thread unavailable');
-        return reportableSavedFact(follow, fact, source);
-      }));
-      if (reportable.every(value => !value)) {
-        for (const fact of facts) dropRetiredFact(follow, thread, fact);
-        if (thread._follow_update_publications) delete thread._follow_update_publications[next.submit_id];
-        if (thread._follow_update_delivery?.detached_facts) {
-          const keys = new Set(facts.map(factKey));
-          thread._follow_update_delivery.detached_facts = thread._follow_update_delivery.detached_facts.filter(key => !keys.has(key));
-        }
-        removeEntryFromSession(thread, target, next);
-        if (pendingFacts(thread, hub?.now?.() ?? Date.now()).length && !target.queue.some(isFollowUpdateEntry)) {
-          target.queue.push({ id: crypto.randomUUID(), text: 'Followed thread updates', source: SOURCE, private: true, at: new Date(hub?.now?.() ?? Date.now()).toISOString() });
-        }
-        return { ok: false, reason: 'retired_fact' };
-      }
-    }
+    if (!await maySendPrepared(hub, thread, target, next)) return { ok: false, reason: 'retired_fact' };
     recordTrustedPublication(thread, next.submit_id, next._lead_input.text);
     return {
       ok: true,
@@ -1483,6 +1485,7 @@ module.exports = {
   checkMachineProtocol,
   prepareSubmissionText,
   normalizeEvidence,
+  maySendPrepared,
   reserveForDelivery,
   applyEnrolledResponse,
   applyLegacyResponse,
