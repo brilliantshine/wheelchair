@@ -255,6 +255,12 @@ To find the same documents on the thread, look under **Project documents** in **
 
 Source: `viewer/pages/thread.js:2228`, `viewer/pages/thread.js:2264-2310`, `viewer/pages/thread.js:1131`, `viewer/pages/thread.js:1788-1789`, `viewer/pages/thread.js:2367`, `viewer/pages/thread.html:145-157`, `viewer/pages/md.js:33-43`, `viewer/pages/doc.js:62-71`, `viewer/pages/doc.js:86-95`, `viewer/pages/doc.js:103-107`
 
+### How do diagrams show in documents?
+
+Diagrams written in Mermaid, a text format for flowcharts, are drawn as pictures in plan documents and in Markdown files opened from **Files**. They follow your theme, and a wide one scrolls sideways. If a diagram cannot be drawn, its source text stays in place. Chat messages show the source text.
+
+Source: `viewer/pages/markdown.js:378-480`
+
 ### What if the lead stops or I am finished with a thread?
 
 When the lead is no longer live and the thread is eligible, **Restart lead** on the thread starts a replacement that picks up from the plan files and thread context (this stopped-lead panel stays hidden while a live restart from **Agents** is in progress). If an earlier queued delivery or its turn completion is still unsettled on the previous lead, the replacement waits to send later queued messages until the original machine settles that delivery and any usage holds; a message confirmed unsent returns to the queue in its original order.
