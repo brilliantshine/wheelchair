@@ -582,8 +582,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R5 | One rule for files that are not plainly committed in a switch, tested as a table (remediation 3); tricky | as R4 | Standard, Claude | worker-27 | REMEDIATION-3.md | done |
 | R6 | The commit command leaves out files ignored before a switch (remediation 4) | `machine/lib/base-switch.js`, `machine/service.js` (`gitOperation`, commit), `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | worker-28 | REMEDIATION-4.md | done |
 | R7 | A new thread starts from the default branch GitHub has now (remediation 5) | `machine/service.js` (starts), `machine/lib/branches.js`, `machine/lib/thread-round.js`, `viewer/app/sessions.js` (`adoptLeadReceipt`), their tests | Standard, Claude | worker-29 | REMEDIATION-5.md | done |
-| R8 | A folder commit leaves out ignored files staged by hand, and publishing refuses a commit that adds one (remediation 5); tricky | `machine/lib/base-switch.js`, `machine/service.js` (commit, push and handoff push), `machine/API.md`, `machine/test/base-switch.test.js`, `viewer/test/app-base-switch.test.js` | Standard, Claude | worker-30 | REMEDIATION-5.md | in_progress |
-| R9 | What a refused push says and what the lead does then (remediation 5), after R8 | the refusal in `machine/lib/base-switch.js`, its handoff answer, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | - | REMEDIATION-5.md | pending |
+| R8 | A folder commit leaves out ignored files staged by hand, and publishing refuses a commit that adds one (remediation 5); tricky | `machine/lib/base-switch.js`, `machine/service.js` (commit, push and handoff push), `machine/API.md`, `machine/test/base-switch.test.js`, `viewer/test/app-base-switch.test.js` | Standard, Claude | worker-30 | REMEDIATION-5.md | done |
+| R9 | What a refused push says and what the lead does then, and a new round leaves ignored files alone (remediation 5) | `machine/lib/base-switch.js`, `machine/lib/thread-round.js` (saving work), the check's callers in `machine/service.js`, `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | - | REMEDIATION-5.md | in_progress |
 
 ## Log
 
@@ -698,3 +698,12 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R7, machine/service.js: a multi-repo member being created no longer reads the clone's default before the fetch.
 - 2026-12-25 — Collin picked "Fix it" for the staged folder (card 21708ef2-9253-53ca-c8bb-533e84b5806f). R8 started: worker-30, Standard, Claude. The lead asked for a last check before a push; the two handoff pushes get it too, since they publish the same branch.
 - 2026-12-25 — Lead's decision for R9: a refused push names the file and the commit; says that naming the file publishes it and is only for a file meant to be shared; otherwise, during a switch, abort and switch again, and after a finished switch stop and ask the user. The rule goes in lead.md, a refused handoff shows the same message, and there is no new command for taking a file out of history.
+- 2026-12-25 — R8 accepted (band: self, read as scripts): 338 machine and 104 viewer tests pass here.
+- 2026-12-25 — Choice: R8, `stage`: a file that a merge or cherry-pick under way brings is not unstaged.
+- 2026-12-25 — Choice: R8, `stage`: a worker's commit of a listed file by name is remembered for the member; only the switched checkout filters folders.
+- 2026-12-25 — Choice: R8, `stage`: a name is remembered only when it is a file on disk.
+- 2026-12-25 — Choice: R8, `pushRefusal`: `--all`, `--branches`, `--mirror`, `--tags` and `*` refspecs are read too.
+- 2026-12-25 — Choice: R8, handoff pushes: they use the single repository's journal entry, since handoff refuses multi-repository threads.
+- 2026-12-25 — Choice: R8, refusal text: says git may answer that there is nothing to commit (replaced by R9).
+- 2026-12-25 — Choice: R8, tests: the older finished-switch folder test is folded into the folder test.
+- 2026-12-25 — R8's worker found that a new round after a switch saves ignored files into a commit on the old branch (from reading, not run); added to R9.
