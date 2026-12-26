@@ -245,7 +245,7 @@ function restartInProgress(hub, thread) {
 function restartCardLead(thread, card) {
   const lead = cardLead(thread);
   return !thread.archived && card?.system && openRestartCard(card)
-    && lead?.name === card.session && lead._stall?.card === card.id ? lead : null;
+    && lead && lead.name === card.session && lead._stall?.card === card.id ? lead : null;
 }
 
 function dismissibleRestartCardLead(thread, card) {
