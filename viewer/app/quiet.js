@@ -421,11 +421,29 @@ async function alert(hub, thread, s) {
   await report(hub, thread, s, 'quiet', { delivery: 'may_have_been_received' });
   s.quiet_stage = 3; delete s.quiet_check_at;
 }
+// Reconcile saved cards before helper recovery can resolve them with a different note.
+async function retireOldCards(hub, thread) {
+  let changed = false;
+  for (const card of thread.cards || []) {
+    if (card.answered || card.retracted_at || card.replaced || !retiredReasons.has(card.reason)) continue;
+    require('./cards.js').resolveCard(card, 'app', 'Handled by Wheelchair');
+    changed = true;
+    const session = thread.sessions.find(s => s.name === card.session);
+    if (!session) continue;
+    let reason;
+    if (session.live && session.prompt_hold) reason = session.prompt_hold.reason === 'draft' ? 'draft' : 'prompt';
+    else if (session.live && session.needs_open) reason = 'startup';
+    else if (!session.live && session.role === 'lead' && !session.restart_hold
+        && (session.queue?.length || thread.queues?.[session.name]?.length)) reason = 'ended';
+    if (reason) await report(hub, thread, session, reason, { delivery: reason === 'ended' ? 'may_have_been_received' : 'not_sent' });
+  }
+  return changed;
+}
 function needsCheck(thread) {
   if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
   if (require('./helper-recovery.js').needsWork(thread)) return true;
   if ((thread.cards || []).some(c => openRestartCard(c)
-      || (c.kind === 'needs' && !c.answered && !c.retracted_at && retiredReasons.has(c.reason)))) return true;
+      || (!c.answered && !c.retracted_at && !c.replaced && retiredReasons.has(c.reason)))) return true;
   const leads = thread.sessions.filter(s => s?.role === 'lead');
   if (leads.length && !leads.some(s => s.live) && leads.some(s => s.live === false)) return true;
   return thread.sessions.some((s) => {
@@ -457,7 +475,8 @@ async function checkQuiet(hub) {
       }
       if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
-      let changed = syncRestartCards(hub, thread); const targets = new Set();
+      let changed = await retireOldCards(hub, thread);
+      changed = syncRestartCards(hub, thread) || changed; const targets = new Set();
       if (!require('./handoff.js').frozen(hub, thread) && !thread._archive_input_hold) {
         changed = await require('./helper-recovery.js').reconcile(hub, thread) || changed;
       }
