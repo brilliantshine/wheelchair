@@ -437,3 +437,24 @@ test('retry timing survives rebuilding the hub from disk', async t => {
   assert.equal(watchedSubmits(f).length, 4);
   assert.deepEqual(watchedSubmits(f)[3].allow, { enter_only: true, paste: false });
 });
+
+test('a dismissed old card and exhausted saved counters do not stop a recovered chain', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'paste_pending', pasted: true });
+  f.status = id => f.result(id, 'blocked', { reason: 'paste_pending', pasted: true });
+  await f.enqueue('msg'); await f.tick();
+  await f.edit((thread, target) => {
+    const chain = target._message_start;
+    Object.assign(chain, { alert: { card_id: 'old-card' }, authorization: null, consumed_cards: ['old-card'],
+      automatic_attempts: 99, enter_only_count: 99 });
+    thread.cards.push({ id: 'old-card', kind: 'needs', reason: 'message_start_failed', session: target.name,
+      answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
+  });
+  await f.rebuild();
+  f.submit = body => f.result(body, 'started', { action: 'enter_only', pasted: false });
+  await f.tick();
+  const saved = await f.read();
+  assert.equal(watchedSubmits(f)[1].kind, 'automatic');
+  assert.deepEqual(watchedSubmits(f)[1].allow, { enter_only: true, paste: false });
+  assert.equal(saved.sent.filter(entry => entry.text === 'msg').length, 1);
+});
