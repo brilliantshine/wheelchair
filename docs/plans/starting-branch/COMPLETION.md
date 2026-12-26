@@ -672,7 +672,7 @@ Tasks R17 and R18; `REMEDIATION-12.md` has the gaps, the runs and the table of w
 
 The sub-lead's own runs, with local bare remotes: the 210 of the table in `REMEDIATION-12.md`, none leaking after R17; 85 further ones after R17, whose
 only leaks were accepted ones; and after R18 the archived `.env` from start to finish, in seven forms (another thread on `main` or `dev`, by
-pick, merge and squash merge, and the same thread reopened), none leaking. The 210 were not repeated on the R18 code.
+pick, merge and squash merge, and the same thread reopened), none leaking.
 
 The browser test R18 brought first failed: it looked for the notice in the chat, and the page shows it in the thread header. The test
 was corrected, `viewer/pages` was not changed, and the file passes in Chromium (2 of 2).
@@ -693,3 +693,35 @@ Suites, R17 on `d01b76f9f` and then R18 on `262f235f5` (the later commits change
 
 The same two halves: one Claude verifier with the table of `REMEDIATION-12.md` and the R18 routes, and the lead on the same commit.
 The lead's half is less independent.
+
+### Attempt 13
+
+Checked commit: `e047562c68fa42dcf93e7710de5901bf8a33410d`. Result: **FAIL**, on the Claude half. The lead's half is less independent.
+`REMEDIATION-13.md` has the steps. All five leaks were reproduced by the sub-lead.
+
+| Gap | At | State |
+|---|---|---|
+| signed-log | `machine/lib/base-switch.js:501` (`additions`) | not fixed |
+| abort-drops-list, abort-new-ignored | `machine/lib/base-switch.js:69` (`inForce`), `:1046` (`restore`) | not fixed |
+| merge-option-words, merge-unresolved | `machine/lib/base-switch.js:639` (`revisionsIn`), `:684`, `:701-703` (`bringRefusal`) | not fixed |
+
+So on that commit two rows above claim too much: merges are not always refused before a listed file comes in, and an undone switch can leave
+a private file in its `after` commit.
+
+The verifier's base-switch tests passed (152), and its other tests passed except three `native-runner` sandbox tests that cannot run in its
+environment. It read the Windows path in the code and did not run it, and did not run the archived-thread routes of R18 itself.
+
+#### Attempt 13, the lead's half
+
+> PASS, no must-fix gaps, on e047562c68fa42dcf93e7710de5901bf8a33410d (my own clone).
+> - Read the whole diff since 178a2c7be of machine/lib, machine/service.js and viewer/app, plus the added text in lead.md and the guide. For the new tests I read the names and the browser spec, not each body. I did not re-read API.md.
+> - Machine, eleven files (the usual nine, service.test.js, service-confirmed-archive.test.js): 650 passed, 0 failed, 0 skipped.
+> - Viewer Node, the usual five plus app-archive-confirmed, app-archive-confirmed-gaps, app-kimi-archive and app-uploads-archive: 421 passed, 0 failed, 0 skipped.
+> - viewer/pages unchanged since edf42ba4b. I ran no browser specs on this commit, no Firefox, and no attack cases beyond the suite.
+
+#### The 210 runs again, on the final code
+
+Run by the sub-lead on `e047562c68fa42dcf93e7710de5901bf8a33410d`, with temporary repositories and local bare remotes: six sources, seventeen
+ways back onto a branch that holds the path and one that does not, and the direct pushes. 210 of 210 finished, no private file on the remote.
+Archive no longer makes a commit with the private file, so its 70 were run a second time with that commit made by hand, as an earlier Archive
+did: no leak either. Two lines of the scratch script were adapted for that; the script is not in the branch.
