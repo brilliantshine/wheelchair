@@ -16,6 +16,15 @@ function threadDetails(thread, planStatus, deliveries = new Map()) {
   for (const session of Array.isArray(thread.sessions) ? thread.sessions : []) {
     lines.push('Session', `name: ${text(session.name)}`, `role: ${word(session.role, ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'])}`, `provider: ${word(session.provider, Object.keys(PROVIDERS))}`, `model: ${text(session.model)}`, `effort: ${word(session.effort, ['low', 'medium', 'high', 'xhigh', 'max'])}`, `transport: ${word(session.transport === undefined ? 'tmux' : session.transport, ['native', 'tmux'])}`, `status: ${word(session.status, ['pending', 'starting', 'ready', 'waiting', 'running', 'stopped', 'failed', 'ended'])}`, `live: ${bool(session.live)}`, `ready: ${bool(session.ready)}`, `turn_ended: ${bool(session.turn_ended)}`, `created: ${date(session.created_at)}`, `ended: ${date(session.ended_at)}`, `queue length: ${Array.isArray(session.queue) ? session.queue.length : Array.isArray(thread.queues?.[session.name]) ? thread.queues[session.name].length : 0}`, `delivery state: ${word(deliveries.get(session.name) ?? 'none', ['none', 'starting', 'working', 'delayed', 'typing_paused', 'typing_draft'])}`);
   }
+  const sessionNames = (Array.isArray(thread.sessions) ? thread.sessions : []).map(session => session.name).filter(name => typeof name === 'string');
+  for (const entry of (Array.isArray(thread._stall_log) ? thread._stall_log : []).slice(-50)) {
+    if (!entry || typeof entry !== 'object') continue;
+    lines.push('Stall', `time: ${date(entry.at)}`, `session: ${text(word(entry.session, sessionNames))}`,
+      `reason: ${word(entry.reason, ['queue', 'draft', 'progress', 'prompt', 'startup', 'turn_failed', 'quiet', 'limit'])}`,
+      `step: ${word(entry.step, [0, 1, 2])}`,
+      `outcome: ${word(entry.outcome, ['reported', 'told', 'reminded', 'cleared', 'pending', 'stopped', 'refused'])}`);
+    if (entry.cause !== undefined) lines.push(`cause: ${word(entry.cause, ['ended', 'progress'])}`);
+  }
   for (const card of (Array.isArray(thread.cards) ? thread.cards : []).slice(-40)) {
     lines.push('Card', `kind: ${word(card.kind, [...Object.keys(cardFields), ...legacyKinds])}`, `time: ${date(card.created_at || card.at)}`, `answered: ${bool(Boolean(card.answered))}`);
   }
