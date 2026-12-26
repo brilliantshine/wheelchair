@@ -489,6 +489,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | A pre-commit hook that runs `git add -A` puts protected files into a local commit; another thread that picks that commit publishes them | Needs such a hook and a pick from another thread; the thread's own push is refused | verification-14 |
 | The checkout is made again at another path with raw git, a private file is put back by hand and a round starts: its saved commit holds the file, and another thread that picks it publishes it | Needs raw git and a pick from another thread | verification-14 |
 | An ignored file whose name is not valid UTF-8 leaves a moved switch that can be neither finished nor undone | Needs such a name; nothing is published | verification-14 |
+| The machine service is killed between two saved steps at the start of a switch, a file only the old base ignores is written before the switch is run again, and a folder commit and a push then publish it | Needs a crash at that moment and a new private file before the retry | verification-14 |
+| A thread's own `.gitignore` edit that was not merged is gone after a new round on the same base, so the file it covered is published by a folder commit and a push | Not caused by this build: the same happens on the comparison commit `1ce85a268` (run). On the Done card as something to start a thread about | verification-14 |
 
 ## Check Once Built
 
@@ -878,3 +880,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-26 — Choice: R19, additions: a parent number a commit does not have is a failure, not an empty answer.
 - 2026-12-26 — Choice: R19, pull.twohead: left alone; with the value ours a switch answers that nothing was left to move and goes back, and nothing is lost or sent.
 - 2026-12-26 — Verification attempt 14 on 1f6457412: the lead's half PASS, the Claude half FAIL (REMEDIATION-14.md). Three unusual leak routes and one rare path are in Accepted Risks by Collin's rule; five routes with only normal steps and two unsure ones are with the lead. No code changes before the answer.
+- 2026-12-26 — The lead: E and N from verification attempt 14 go to Accepted Risks; A, B, D, S and K are with Collin. N was run on the comparison commit and leaks there too.
