@@ -709,17 +709,27 @@ async function reserveForDelivery(hub, thread, target, next) {
     const facts = Array.isArray(next.follow_update_facts) ? next.follow_update_facts : [];
     const pending = facts.map(fact => thread._project_follow_pending?.[factKey(fact)]).filter(Boolean);
     const attempts = next._lead_input.attempts || {};
-    const mayHaveReached = !['reserved', 'no_effect', 'unsent'].includes(next._lead_input.state)
+    // A saved reservation can outlive a dispatch whose reply never reached this hub.
+    const mayHaveReached = !(next._lead_input.state === 'no_effect' && next._lead_input.typing_refusal === true)
       || next._lead_input.pasted === true || Object.values(attempts).some(attempt => attempt?.pasted === true)
       || pending.some(item => item.status === 'uncertain');
     if (!next.schedule_run_id && !next._lead_input.schedule_run_id && facts.length && !mayHaveReached) {
       const reportable = await Promise.all(facts.map(async fact => {
         const source = await hub.threadSnapshot(fact.source_thread_id);
+        if (!source) throw new Error('followed thread unavailable');
         return reportableSavedFact(follow, fact, source);
       }));
       if (reportable.every(value => !value)) {
         for (const fact of facts) dropRetiredFact(follow, thread, fact);
+        if (thread._follow_update_publications) delete thread._follow_update_publications[next.submit_id];
+        if (thread._follow_update_delivery?.detached_facts) {
+          const keys = new Set(facts.map(factKey));
+          thread._follow_update_delivery.detached_facts = thread._follow_update_delivery.detached_facts.filter(key => !keys.has(key));
+        }
         removeEntryFromSession(thread, target, next);
+        if (pendingFacts(thread, hub?.now?.() ?? Date.now()).length && !target.queue.some(isFollowUpdateEntry)) {
+          target.queue.push({ id: crypto.randomUUID(), text: 'Followed thread updates', source: SOURCE, private: true, at: new Date(hub?.now?.() ?? Date.now()).toISOString() });
+        }
         return { ok: false, reason: 'retired_fact' };
       }
     }
