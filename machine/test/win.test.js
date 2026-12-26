@@ -792,3 +792,55 @@ test('saved custom Godot executable redirects root -e and reports multiple proje
   }
   await assert.rejects(start(), { status: 400, message: 'Several Godot projects found: one/project.godot, two/project.godot. Wheelchair needs one, or one at the top of the repository.' });
 });
+
+// Exercise the real bridge and tracker over the executable Windows fixture.
+function lifecycleFixture({ tool = true, worker = true } = {}) {
+  const f = realFixture(worker ? 'worker' : 'lead');
+  const { AppTracker } = require('../lib/win-apps');
+  const fakeDir = path.join(f.root, 'fake'); fs.mkdirSync(fakeDir);
+  const mount = path.join(f.root, 'mnt');
+  const winEnv = createWinEnv({ mount, env: { ...process.env, WC_FAKE_MOUNT: mount, WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe', WC_FAKE_APP_DIR: fakeDir } });
+  f.bridge.winEnv = winEnv;
+  f.bridge.apps = new AppTracker({ winEnv, stateDir: path.join(mount, 'c/state') });
+  const calls = [], ps = winEnv.ps.bind(winEnv);
+  winEnv.ps = async (script, options) => { calls.push(script.match(/^# wc:([a-z]+)/)?.[1]); return ps(script, options); };
+  const writeGodot = (processes = [], fields = {}) => fs.writeFileSync(path.join(fakeDir, 'godot.json'), JSON.stringify({ processes, candidates: [{ path: 'C:\\Godot.exe', productName: 'Godot Engine', productVersion: '4.8.stable.official', fileVersion: '4.8', build: 0 }], ...fields }));
+  writeGodot(); fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [] }));
+  if (tool) f.session.editor_tools = ['godot'];
+  if (worker) f.session.created_worktree = true;
+  return { ...f, fakeDir, calls, writeGodot };
+}
+
+test('unused engines add no Godot discovery to bridge operations or merge gates', async () => {
+  const { bridge, session, root, calls } = lifecycleFixture({ tool: false });
+  const trace = path.join(root, 'git-trace'); const prior = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = trace;
+  try {
+    assert.equal((await bridge.handle(session, { op: 'editor', args: [] })).state, 'blocked');
+    assert.equal((await bridge.handle(session, { op: 'editor', args: ['--status'] })).state, 'blocked');
+    await bridge.handle(session, { op: 'sync', args: [] });
+    await bridge.handle(session, { op: 'status', args: [] });
+    await bridge.handle(session, { op: 'windows', args: [] });
+    await assert.rejects(bridge.handle(session, { op: 'shot', args: ['1'] }), /unknown window/);
+    const job = await bridge.handle(session, { op: 'start', args: ['--', 'Godot.exe'] });
+    await bridge.handle(session, { op: 'stop', args: [job.id] });
+    const ctx = await bridge.context(session);
+    assert.equal((await bridge.prepareMerge(session, ctx)).state, 'ready');
+    assert.equal(await bridge.withMergeCheck(session, session.worktree, ['HEAD'], async () => 'merged'), 'merged');
+    assert.equal((await bridge.retire(session, { kind: 'other', destroy: async () => ({ gone: true }) })).kept, false);
+    assert.equal(calls.some(x => x === 'godotscan' || x === 'godotfind'), false, calls.join(','));
+    assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /git ls-files/);
+  } finally { if (prior === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = prior; }
+});
+
+test('synced but unopened Unity copy does not scan during merge gates', async () => {
+  const { bridge, session, calls } = lifecycleFixture({ tool: false });
+  fs.mkdirSync(path.join(session.worktree, 'ProjectSettings'));
+  fs.writeFileSync(path.join(session.worktree, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.0f1\n');
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const ctx = await bridge.context(session); calls.length = 0;
+  assert.equal((await bridge.prepareMerge(session, ctx)).state, 'ready');
+  assert.equal(await bridge.withMergeCheck(session, session.worktree, ['HEAD'], async () => 'merged'), 'merged');
+  assert.equal(calls.includes('unityscan'), false);
+  assert.equal(calls.includes('godotscan'), false);
+});
