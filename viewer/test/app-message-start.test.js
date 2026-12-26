@@ -345,6 +345,7 @@ async function joinedTerminal(t, { ignoreEnter = false } = {}) {
     calls.push({ args, input: opts?.input });
     if (args[0] === 'load-buffer') draft = opts.input;
     if (args[0] === 'paste-buffer') pane = `› ${draft}\n${busy ? '• Working (2s • esc to interrupt)\n' : ''}`;
+    if (args[0] === 'send-keys' && args.includes('-l')) { draft += args[args.indexOf('--') + 1]; pane = `› ${draft}\n`; }
     if (args[0] === 'send-keys' && args.includes('Enter')) {
       if (ignoreEnter) return { ok: true, status: 0, stdout: '', stderr: '' };
       pane = '› Ask Codex to do anything\n';
@@ -361,7 +362,8 @@ async function joinedTerminal(t, { ignoreEnter = false } = {}) {
     if (input?.version) input.version = Number(input.version);
     return service.messageStartRoute(s.name, match[1], input);
   };
-  return { ...f, service, calls, events, setReady() { busy = false; pane = `› ${draft}\n`; },
+  return { ...f, service, session: s, calls, events, setReady() { busy = false; pane = `› ${draft}\n`; },
+    allowEnter() { ignoreEnter = false; }, pane: () => pane,
     advanceMachine(ms) { now += ms; },
     async drain() { while (events.length) await f.hub.event(events.shift(), 'hub'); },
     now: () => now };
@@ -417,4 +419,47 @@ test('joined Enter retry schedule survives a hub reload after five minutes', asy
   const reloaded = await run(true);
   assert.ok(uninterrupted > 20);
   assert.equal(reloaded, uninterrupted);
+});
+
+test('joined real typing lease holds Enter until released', async t => {
+  const f = await joinedTerminal(t, { ignoreEnter: true });
+  await f.enqueue('held payload'); await f.tick(); await f.drain();
+  const keys = () => f.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length;
+  assert.equal(keys(), 1);
+  const identity = { session_instance: 'original', pane_generation: 1, view: 'view', generation: 'generation' };
+  const meta = f.service.typing.metadata(f.session, identity.view, identity.generation);
+  const acquired = await f.service.typing.execute(f.session.name, { ...identity, op: 'acquire', epoch: meta.epoch, revision: meta.revision });
+  f.allowEnter(); f.advance(5000); f.advanceMachine(5000);
+  await f.tick(); await f.drain();
+  assert.equal(keys(), 1);
+  assert.match(f.pane(), /held payload/);
+  await f.service.typing.execute(f.session.name, { ...identity, op: 'release', epoch: meta.epoch, revision: acquired.typing.revision });
+  f.advance(5000); f.advanceMachine(5000);
+  await f.tick(); await f.drain();
+  assert.equal(keys(), 2);
+  const saved = await f.read();
+  assert.equal(saved.sessions[0].queue.length, 0);
+  assert.equal(saved.sent.filter(entry => entry.text === 'held payload').length, 1);
+});
+
+test('joined typing lease keeps a changed draft untouched and reports draft', async t => {
+  const f = await joinedTerminal(t, { ignoreEnter: true });
+  await f.enqueue('held payload'); await f.tick(); await f.drain();
+  const keys = () => f.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length;
+  const identity = { session_instance: 'original', pane_generation: 1, view: 'view', generation: 'generation' };
+  const meta = f.service.typing.metadata(f.session, identity.view, identity.generation);
+  const acquired = await f.service.typing.execute(f.session.name, { ...identity, op: 'acquire', epoch: meta.epoch, revision: meta.revision });
+  await f.service.typing.execute(f.session.name, { ...identity, op: 'batch', epoch: meta.epoch, revision: acquired.typing.revision,
+    seq: 1, entries: [{ text: ' changed by person' }] });
+  await f.service.typing.execute(f.session.name, { ...identity, op: 'release', epoch: meta.epoch, revision: acquired.typing.revision });
+  const draft = f.pane();
+  f.allowEnter();
+  for (let elapsed = 5000; elapsed <= 65_000; elapsed += 5000) {
+    f.advance(5000); f.advanceMachine(5000); await f.tick(); await f.drain();
+  }
+  assert.equal(keys(), 1);
+  assert.equal(f.pane(), draft);
+  const saved = await f.read();
+  assert.equal(saved.sessions[0]._stall?.reason, 'draft');
+  assert.equal(saved.sessions[0].queue.length, 1);
 });
