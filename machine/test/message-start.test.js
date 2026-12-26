@@ -7,7 +7,7 @@ const http = require('node:http');
 const { MachineService } = require('../service');
 const { makeTemp } = require('../../test-support/run-dir');
 
-async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false } = {}) {
+async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false, serviceOptions = {} } = {}) {
   const root = await makeTemp('message-start-route-');
   const state = path.join(root, 'state'), secret = path.join(root, 'secret');
   await fs.mkdir(state, { recursive: true });
@@ -16,7 +16,7 @@ async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pas
   const transcript = path.join(root, 'transcript.jsonl');
   await fs.writeFile(transcript, JSON.stringify({ type: 'prior' }) + '\n');
   let clock = 0;
-  const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, pasteSettleMs: 0, messageStartNow: () => clock, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, pasteSettleMs: 0, messageStartNow: () => clock, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname }, ...serviceOptions });
   const session = { name: 'wc-t-worker', role: 'worker', cli, account: `default-${cli}`, thread_id: 't', token: 'token', status: 'ready', pane_generation: 1, session_instance: 'instance-1', worktree: root, source_transcript: transcript, cli_session_id: 'session', created_at: new Date().toISOString() };
   if (cli === 'codex') session.codex_thread_id = 'session';
   let pane = emptyPane;
@@ -99,7 +99,7 @@ test('Codex reconciles a completed turn from saved draft mismatches without send
 test('Codex retries a retained matching draft above the status line without pasting again', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example\n';
   const pastedPane = `› hello\n\n${footer}`;
-  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}`, pastedPane, ignoreEnter: true });
+  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}`, pastedPane, ignoreEnter: true, serviceOptions: { messageStartEnterClearTimeoutMs: 0 } });
   try {
     const initial = await h.api('POST', `${prefix}/submit`, input);
     assert.equal(initial.body.reason, 'paste_pending');
@@ -660,6 +660,7 @@ function controlledWatcher({ boundary, evidence, afterPaste, afterEnter, ...opti
     screen, request, controller, status: () => controller.status(request),
     retry: (attempt_id = 'retry') => controller.submit({ ...request, attempt_id, kind: 'automatic',
       allow: { enter_only: true, paste: true } }),
+    get time() { return clock; },
     get pastes() { return pastes; },
     get enters() { return enters; },
     sample: async (ms = 0) => { clock += ms; await controller.sample('s'); },
@@ -834,6 +835,30 @@ test('A typing lease acquired after client activity holds Enter until release', 
   assert.equal(pastes, 1);
 });
 
+test('After Enter a delayed redraw clears at 450 ms without a second Enter', async () => {
+  const { createMessageStart } = require('../lib/message-start');
+  let data, draft = '', clock = 0, enteredAt = null, enters = 0;
+  const controller = createMessageStart({
+    now: () => clock, pollNow: () => clock, sleep: async ms => { clock += ms; },
+    settleMs: 0, pasteLandStableMs: 0, pasteLandPollMs: 0,
+    load: async () => data, save: async (_, d) => { data = d; }, spool: async () => {},
+    boundary: async () => ({}), evidence: async () => ({ disposition: 'no_match' }),
+    observe: async () => {
+      if (enteredAt !== null && clock - enteredAt >= 450) draft = '';
+      return { session_instance: 's', pane_generation: 1, eligible: true, readable: true,
+        focused: true, empty: !draft, text: draft };
+    },
+    paste: async (_, __, text) => { draft = text; },
+    enter: async () => { enters++; enteredAt = clock; },
+  });
+  const request = { ...input, session_instance: 's' };
+  const result = await controller.submit(request);
+  assert.equal(result.state, 'watching');
+  assert.equal(clock - enteredAt, 450);
+  assert.equal(draft, '');
+  assert.equal(enters, 1);
+});
+
 test('ignored Enter is pending immediately, while a working agent suppresses it', async () => {
   const { createMessageStart } = require('../lib/message-start');
   let data, draft = '', working = false, calls = 0;
@@ -852,6 +877,18 @@ test('ignored Enter is pending immediately, while a working agent suppresses it'
   await controller.sample('s');
   assert.equal((await controller.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).reason, 'paste_pending');
   assert.equal(calls, 1);
+
+  const h = controlledWatcher({ afterEnter: screen => { screen.text = 'hello'; }, pasteLandPollMs: 0, enterClearTimeoutMs: 300 });
+  const pending = await h.controller.submit(h.request);
+  assert.equal(pending.reason, 'paste_pending');
+  assert.equal(h.time, 300);
+  assert.equal(h.enters, 1);
+  assert.equal(h.pastes, 1);
+
+  const defaultLimit = controlledWatcher({ afterEnter: screen => { screen.text = 'hello'; }, pasteLandPollMs: 0 });
+  assert.equal((await defaultLimit.controller.submit(defaultLimit.request)).reason, 'paste_pending');
+  assert.equal(defaultLimit.time, 1000);
+  assert.equal(defaultLimit.enters, 1);
 });
 
 test('boundary retries use a transiently available boundary', async () => {

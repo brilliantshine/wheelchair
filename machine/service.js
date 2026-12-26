@@ -4251,6 +4251,7 @@ class MachineService {
     };
     this.messageStart = createMessageStart({
       now: this.options.messageStartNow || messageStartNow, cadenceMs: this.options.messageStartSampleMs ?? 10000,
+      enterClearTimeoutMs: this.options.messageStartEnterClearTimeoutMs,
       settleMs: this.handoffSettleMs,
       settlePollMs: this.pastePollMs,
       pasteLandTimeoutMs: this.pasteLandTimeoutMs,

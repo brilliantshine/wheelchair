@@ -462,13 +462,22 @@ function createMessageStart(deps) {
       }
       return refuse('unavailable', 'enter_uncertain');
     }
-    await (deps.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms))))(deps.enterClearMs ?? 150);
-    const proofAfterEnter = await scan(session, data, chain);
+    const clock = deps.pollNow || Date.now;
+    const sleep = deps.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    const startedAt = clock();
+    const timeout = deps.enterClearTimeoutMs ?? 1000;
+    const interval = deps.enterClearMs ?? 150;
+    let after, retained = false, proofAfterEnter;
+    do {
+      await sleep(Math.min(interval, Math.max(0, timeout - (clock() - startedAt))));
+      proofAfterEnter = await scan(session, data, chain);
+      if (proofAfterEnter.started) break;
+      after = await observeNormalized(session, pane);
+      retained = await retainedDraft(session, after, text, activeRecord);
+      if (after.norm?.working || composerEmpty(after.norm)) break;
+    } while (clock() - startedAt < timeout);
     if (!proofAfterEnter.started) {
-      const after = await observeNormalized(session, pane);
-      if (await retainedDraft(session, after, text, activeRecord)) {
-        return refuse('blocked', 'paste_pending');
-      }
+      if (retained) return refuse('blocked', 'paste_pending');
       if (!a.boundary && composerEmpty(after.norm)) {
         return refuse('unverified', 'boundary_unavailable');
       }
