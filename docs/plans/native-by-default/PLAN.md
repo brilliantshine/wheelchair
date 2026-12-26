@@ -566,6 +566,14 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 3.7: updates already pending for a project lead are filtered.
 - Section 5: two fields. Section 9: cases 6, 12, 15. C4 and C5. Decisions D27 and D28.
 
+**Lanes:** intent, claude / opus; mechanics, gpt; cross-family: yes.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | R5-1 `_unfinished` never clears after a failed or limited turn whose work a later "Continue." finished, so an old message could be acted on again. 3.5 | pending | |
+| intent | major | R5-2 An empty turn counts as completed, so its message is dropped before the restart it causes. `machine/lib/native/lead.js` `completion()` | pending | |
+| intent | minor | R5-3 Rare path: a late replacement is retired only by the next try, which may be Collin's press | pending | |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
