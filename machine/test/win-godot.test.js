@@ -163,3 +163,7 @@ test('gates require all inputs and honor only live records for this copy', () =>
  assert.deepEqual(engines.gateEngines({...base,apps:[record]}),['godot']);
  assert.deepEqual(engines.gateEngines(base,{marker:true}),[]);
 });
+test('a project that cannot be determined gives a user error', () => {
+  const root = makeTempSync('godot-nogit-');
+  assert.throws(() => godot.findProject(root), e => e instanceof godot.UserError && /^Git could not list this checkout's files: [^\n]+$/.test(e.message));
+});
