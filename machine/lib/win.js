@@ -265,6 +265,9 @@ class WinBridge {
             return result('blocked', 'A previous launch is unresolved; wait for it to finish and check again.', state.discovered ? { pid: state.discovered.pid } : {});
           }
         }
+        if (state?.scan?.ambiguous) return result('blocked', `Multiple ${label} editors match this copy; close the extras and retry.`, extra);
+        if (state?.scan?.batch.length) return result('blocked', `A ${label} batch job is using this copy; wait for it to exit and retry.`, extra);
+        if (opening && state?.scan && engines[engine].blocksOnGames && found.games.length) return result('blocked', 'The game is still running from this copy. Close it and retry.');
         if (opening && app && engine !== selected) return result('blocked', `${label} is still open on this copy; close it first.`, extra);
         if (opening && !app && engine !== selected) {
           if (found.editor || found.ambiguous) return result('blocked', `${label} is still open on this copy; close it first.`, extra);
@@ -288,10 +291,10 @@ class WinBridge {
           }
         }
         if (engine === 'godot' && found.editor && projectWindows && !unity.samePath(found.editor.project_windows, projectWindows) && !args.close) return result('blocked', `Godot is open on ${found.editor.project_windows}, but this copy's game is at ${projectWindows}. Close it first.`, extra);
-        if (engine === 'godot' && args.close && found.games.length) return result('blocked', 'The game is still running from this copy. Close it and retry.', extra);
+        if (engines[engine].blocksOnGames && args.close && found.games.length) return result('blocked', 'The game is still running from this copy. Close it and retry.', extra);
         if (found.editor && !app) {
           this.register(ctx, session);
-          app = { id: crypto.randomUUID(), kind: 'editor', copyKey: ctx.key, session: session.name, projectPath: ctx.copy.windows, program: engine === 'godot' ? found.editor.name : 'Unity.exe', ...(engine === 'godot' ? { engine } : {}), pid: found.editor.pid, created: found.editor.created, running: true, owned: false, events: [] };
+          app = { id: crypto.randomUUID(), kind: 'editor', copyKey: ctx.key, session: session.name, projectPath: ctx.copy.windows, program: engines[engine].recordProgram(found.editor), ...engines[engine].recordFields(), pid: found.editor.pid, created: found.editor.created, running: true, owned: false, events: [] };
           this.apps.apps.push(app);
           if (!args.status && !args.close) this.apps.editorEvent(app, 'reuse', 'external editor found');
           state = { state: found.editor.state };
@@ -309,16 +312,16 @@ class WinBridge {
           if (!args.status && !args.close && owned) await this.apps.reuseEditor(app, 'editor requested', state);
           const launched = (app.events?.find(e => e.type === 'launch-intent') || app.events?.find(e => e.type === 'reuse'))?.at;
           const elapsed = launched ? Math.floor((Date.now() - Date.parse(launched)) / 1000) : 0;
-          return result(state.state, projectError || (elapsed >= 600 && state.state === 'starting' ? `Editor still starting after ${elapsed} seconds; ask for help and do not relaunch.` : `Matching ${label} editor found.`), { owned, pid: app.pid, ...extra, ...(engine === 'godot' ? { program: app.program, unsaved: !!found.editor?.unsaved } : {}) });
+          return result(state.state, projectError || (elapsed >= 600 && state.state === 'starting' ? `Editor still starting after ${elapsed} seconds; ask for help and do not relaunch.` : `Matching ${label} editor found.`), { owned, pid: app.pid, ...extra, ...engines[engine].resultFields(app.program, found.editor?.unsaved) });
         }
         if (args.status || args.close) return result(projectError ? 'blocked' : 'absent', projectError || 'No editor is open for this copy.', extra);
         const prepared = launchOptions || await engines[engine].prepareOpen(this.engineContext(ctx));
         const program = prepared.program;
         this.markEditor(ctx, engine);
-        app = await this.apps.launchEditor(session, { copyKey: ctx.key, projectPath: ctx.copy.windows, cwd: ctx.copy.windows, ...prepared, ...(engine === 'godot' ? { engine } : {}) });
+        app = await this.apps.launchEditor(session, { copyKey: ctx.key, projectPath: ctx.copy.windows, cwd: ctx.copy.windows, ...prepared, ...engines[engine].recordFields() });
         this.markEditor(ctx, engine);
         this.clearMergeReady(ctx);
-        return result('starting', `${label} editor launched.`, { owned: true, pid: app.pid, ...extra, ...(engine === 'godot' ? { program, unsaved: false, ...(prepared.note ? { note: prepared.note } : {}) } : {}) });
+        return result('starting', `${label} editor launched.`, { owned: true, pid: app.pid, ...extra, ...engines[engine].resultFields(program, false, prepared.note) });
       } catch (err) {
         return result('blocked', err instanceof godot.UserError ? err.message : `${err.message}; resolve the issue and retry.`);
       }

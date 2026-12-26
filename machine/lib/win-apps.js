@@ -436,7 +436,7 @@ $identity
     if (app.owned === false) return 'blocked: opened outside Wheelchair; close it by hand';
     if (state.state === 'gone') return 'gone';
     if (state.state === 'intent') throw error('unresolved editor launch intent');
-    if (engineOf(app) === 'godot' && (await this.scanEditor(app)).games.length) return 'game-running';
+    if (engines[engineOf(app)].blocksOnGames && (await this.scanEditor(app)).games.length) return 'game-running';
     if (app.quitOutstanding && !explicit) return 'outstanding';
     app.quitOutstanding = true;
     this.editorEvent(app, 'quit-request', reason || 'normal quit requested');
