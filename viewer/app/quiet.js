@@ -562,8 +562,7 @@ async function checkQuiet(hub) {
             changed = true;
           }
           else if (clearable && midTurnStall(s._stall)
-              && (evidence?.progress_at > Date.parse(s._stall.since)
-                || (s._stall.reason === 'queue' && observedActivity(evidence, now) > Date.parse(s._stall.since)))) {
+              && evidence?.progress_at > Date.parse(s._stall.since)) {
             clear(thread, s, 'progress', hub);
             changed = true;
           }
