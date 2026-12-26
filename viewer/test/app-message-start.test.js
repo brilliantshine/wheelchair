@@ -574,3 +574,49 @@ test('joined ignored Enter remains inactive and the helper is stopped with priva
   assert.equal(session(f.sender.name).queue.length, 0);
   await f.tick(5000); assert.equal(f.deletes(), 1);
 });
+
+for (const observation of ['agent redraw', 'failed pane read']) {
+  test(`joined ${observation} restarts the helper stop window`, async t => {
+    const f = await joinedStall(t);
+    await f.tick();
+    for (let elapsed = 5000; elapsed <= 180_000; elapsed += 5000) await f.tick(5000);
+    const before = f.row().activity_at;
+    assert.equal(before, f.initialActivity);
+    assert.equal((await f.read()).sessions.find(s => s.name === f.target.name)._stall?.reason, 'queue');
+    if (observation === 'agent redraw') {
+      f.redraw(); await f.tick();
+    } else {
+      f.failPane(true); await f.tick();
+      assert.equal(f.row().activity_at, undefined);
+      f.failPane(false); await f.tick();
+    }
+    const moved = f.row().activity_at;
+    assert.equal(moved, f.initialActivity + 180_000);
+    assert.equal(f.deletes(), 0);
+    for (let elapsed = 5000; elapsed <= 295_000; elapsed += 5000) await f.tick(5000);
+    await f.tick(4000); assert.equal(f.deletes(), 0);
+    await f.tick(1001); assert.equal(f.deletes(), 1);
+    await f.tick(5000); assert.equal(f.deletes(), 1);
+  });
+}
+
+test('joined old machine without activity keeps the helper and reminds both supervisors', async t => {
+  const f = await joinedStall(t, { oldMachine: true });
+  await f.tick();
+  for (let elapsed = 5000; elapsed <= 60_000; elapsed += 5000) await f.tick(5000);
+  for (let elapsed = 30_000; elapsed <= 2 * 60 * 60 * 1000; elapsed += 30_000) {
+    await f.tick(30_000);
+    if (elapsed % 1_800_000 === 0) {
+      const saved = await f.read();
+      const count = 1 + elapsed / 1_800_000;
+      for (const name of [f.starter.name, f.lead.name]) {
+        const notices = saved.sessions.find(s => s.name === name).queue.filter(entry => entry.text.includes(`${f.target.name} is `) && entry.text.includes('stuck:'));
+        assert.equal(notices.length, count);
+      }
+      assert.equal(saved.sessions.find(s => s.name === f.sender.name).queue.length, 0);
+      assert.equal(saved.cards.length, 0);
+    }
+    assert.equal(f.deletes(), 0);
+  }
+  assert.equal((await f.read()).sessions.find(s => s.name === f.target.name).live, true);
+});
