@@ -340,8 +340,18 @@ async function run() {
           console.error(`cleanup remove ${folder}: ${e.message}`);
         }
       }
+      const parents = new Set([...copies].filter(ownCopyPath).map(path.dirname));
+      for (const parent of parents) {
+        try {
+          fs.rmdirSync(parent);
+        } catch (e) {
+          if (e.code !== "ENOENT")
+            console.error(`cleanup remove ${parent}: ${e.message}`);
+        }
+      }
     }
-    const retained = [winDir, dir, ...copies].filter(
+    const parents = [...copies].filter(ownCopyPath).map(path.dirname);
+    const retained = [winDir, dir, ...copies, ...parents].filter(
       (folder) => folder && fs.existsSync(folder),
     );
     if (retained.length || guardStarted) {
