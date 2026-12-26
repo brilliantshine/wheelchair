@@ -17,6 +17,14 @@ Attempt 11 checked `9b7788e54` in two halves. The lead's half found no gaps. The
 
 The sub-lead reproduced both leaks on the same commit with local bare remotes, `--tag` for `--tags` as well.
 
+Found by the sub-lead while the lead's questions were answered, reproduced the same way:
+
+- **backup-merge** — the same abort, then `wc.js git merge <backup ref>`, a commit of `.` and an ordinary push. The merge accepts the
+  private contents as that side's exact version, and the push sees a change, not an added file.
+- **archive-switch** — no backup and no raw git. The thread deletes a protected file both bases track, and a private file is written there.
+  Archive's `WIP: archived` commit takes it. After a reopen an ordinary push refuses it, but a switch squashes the thread's commits onto the
+  new base, where the file is a change, and `--finish` publishes it. Any local commit "the push refuses" gets out this way.
+
 ## With the lead
 
 Leaks go to Collin before a fix.
