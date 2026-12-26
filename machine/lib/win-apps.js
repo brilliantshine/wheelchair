@@ -443,7 +443,7 @@ $identity
     const result = await engines[engineOf(app)].requestQuit({ winEnv: this.winEnv }, app.pid, app.created);
     app.quitOutstanding = result === 'requested';
     this.editorEvent(app, 'quit-outcome', result);
-    if (result === 'gone') { const scan = await this.editorGone(app, 'identity no longer present'); if (scan) return { result, scan }; }
+    if (result === 'gone') await this.editorGone(app, 'identity no longer present');
     return result;
   }
   async waitForExit(app, { interval = 250, timeout = 30000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now } = {}) {
@@ -453,8 +453,8 @@ $identity
       let failure;
       try {
         if (!await unity.identityAlive(this.winEnv, app.pid, app.created)) {
-          const scan = await this.editorGone(app, 'identity no longer present');
-          return scan ? { exited: !app.running, scan } : true;
+          await this.editorGone(app, 'identity no longer present');
+          return !app.running;
         }
       } catch (e) { failure = e; }
       if (now() >= deadline) { if (failure) throw failure; return false; }
@@ -536,7 +536,7 @@ $identity
     for (const app of selected.filter(a => a.running && a.kind === 'editor')) {
       if (!id) { editorResults.push({ id: app.id, result: 'still open; use win stop <editor id> or win editor --close to close it' }); }
       else if (controlEditor) {
-        { try { const result = editorState?.state === 'blocked' ? `blocked: ${editorState.reason}` : await this.quitEditor(app, 'explicit stop', { explicit: true, state: editorState }); editorResults.push({ id: app.id, result: quitBlockedReason(result) ? `blocked: ${quitBlockedReason(result)}` : result }); } catch (e) { editorResults.push({ id: app.id, result: `blocked: ${e.message}; resolve the issue and retry` }); } }
+        { try { const result = editorState?.state === 'blocked' ? `blocked: ${editorState.reason}` : await this.quitEditor(app, 'explicit stop', { explicit: true, state: editorState }); editorResults.push({ id: app.id, result: quitBlockedReason(result, engineOf(app)) ? `blocked: ${quitBlockedReason(result, engineOf(app))}` : result }); } catch (e) { editorResults.push({ id: app.id, result: `blocked: ${e.message}; resolve the issue and retry` }); } }
       }
     }
     await Promise.all(running.map(a => this.terminate(a)));

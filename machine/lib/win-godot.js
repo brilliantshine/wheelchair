@@ -50,7 +50,7 @@ function classify(program, args, base, known = false) {
   const batch = lower.some(a => ['--headless', '--import', '--build-solutions', '--script', '-s'].includes(a) || a.startsWith('--export-'));
   return { folder: path.win32.normalize(folder), kind: batch ? 'batch' : lower.includes('--editor') || lower.includes('-e') || !!file ? 'editor' : 'game' };
 }
-function interactiveEditor(program, args, copyRoot, names = []) { const editor = program.replace(/_console(?=\.exe$)/i, ''); const result = classify(editor, args, copyRoot, names.some(n => nameKey(n) === nameKey(editor))); return result?.kind === 'editor' ? result.folder : null; }
+function interactiveEditor(program, args, copyRoot, names = []) { const editor = program.replace(/_console(?=\.exe$)/i, ''); const hasPath = args.some(a => a.toLowerCase() === '--path' || /(?:^|[\\/])project\.godot$/i.test(a)); const effective = !hasPath && args.some(a => ['--editor', '-e'].includes(a.toLowerCase())) ? [...args, '--path', copyRoot] : args; const result = classify(editor, effective, copyRoot, names.some(n => nameKey(n) === nameKey(editor))); return result?.kind === 'editor' ? result.folder : null; }
 function inside(folder, root) { const p = normalizePath(folder), r = normalizePath(root); return p === r || p.startsWith(r + '\\'); }
 async function call(winEnv, op, args, body) {
   const data = Buffer.from(JSON.stringify(args)).toString('base64');

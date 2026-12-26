@@ -6,14 +6,16 @@ const unity = require('./win-unity');
 const godot = require('./win-godot');
 const engines = {
   unity: {
-    label: 'Unity',
+    label: 'Unity', blocksOnGames: false, rescanAfterQuit: false,
+    batchReason: 'A Unity batch job is using this copy.', batchAction: 'Wait for the batch job to finish and retry.',
     discover: async ctx => ({ ...await unity.discover(ctx.winEnv, ctx.copy.windows), games: [] }),
     prepareOpen: async ctx => ({ program: unity.resolveEditor(ctx.winEnv, unity.readVersion(ctx.worktree)), argv: ['-projectPath', ctx.copy.windows], env: [], projectPath: ctx.copy.windows }),
     identityAlive: (ctx, pid, created) => unity.identityAlive(ctx.winEnv, pid, created),
     requestQuit: (ctx, pid, created) => unity.requestQuit(ctx.winEnv, pid, created),
   },
   godot: {
-    label: 'Godot',
+    label: 'Godot', blocksOnGames: true, rescanAfterQuit: true,
+    batchReason: 'A Godot command is still using this copy.', batchAction: 'Wait for it to finish and retry.',
     discover: ctx => godot.discover(ctx.winEnv, ctx.copy.windows, ctx.names, ctx.stateDir),
     prepareOpen: async ctx => {
       const facts = godot.checkProject(ctx.worktree);

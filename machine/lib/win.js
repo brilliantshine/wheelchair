@@ -239,13 +239,18 @@ class WinBridge {
         if (this.retiring.has(ctx.key) && !args.status && !args.close) return result('blocked', 'This Windows copy is being retired; retry after cleanup.');
         this.check(session);
         let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
-        const selected = engineFor(ctx.worktree, session);
-        const engine = app ? engineOf(app) : selected;
+        const opening = !args.status && !args.close;
+        const gates = this.gateList(ctx, true);
+        const selected = opening ? engineFor(ctx.worktree, session) : app ? null : gates[0] || (args.close ? null : engineFor(ctx.worktree, session));
+        let engine = app ? engineOf(app) : selected;
         if (!engine) return result('blocked', 'This checkout is not a Unity project.');
-        const label = engines[engine].label;
-        const project = engine === 'godot' ? godot.findProject(ctx.worktree) : null;
+        let label = engines[engine].label;
+        let project = null, projectError = null;
+        if (engine === 'godot' && !args.close) {
+          try { project = godot.findProject(ctx.worktree); } catch (err) { if (!args.status || !(err instanceof godot.UserError)) throw err; projectError = err.message; }
+        }
         const projectWindows = project ? path.win32.join(ctx.copy.windows, ...path.relative(ctx.worktree, project).split(path.sep).filter(Boolean)) : null;
-        const extra = engine === 'godot' ? { project_windows: projectWindows } : {};
+        let extra = engine === 'godot' ? { project_windows: projectWindows } : {};
         if (!args.status && !args.close) {
           await this.create(ctx, session);
           await this.syncLocked(ctx);
@@ -264,6 +269,23 @@ class WinBridge {
             return result('blocked', 'A previous launch is unresolved; wait for it to finish and check again.', state.discovered ? { pid: state.discovered.pid } : {});
           }
         }
+        if (opening && app && engine !== selected) return result('blocked', `${label} is still open on this copy; close it first.`, extra);
+        if (opening && !app && engine !== selected) {
+          if (found.editor || found.ambiguous) return result('blocked', `${label} is still open on this copy; close it first.`, extra);
+          engine = selected;
+          if (!engine) return result('blocked', 'This checkout is not a Unity project.');
+          label = engines[engine].label;
+          extra = {};
+          found = await engines[engine].discover(this.engineContext(ctx));
+          if (found.ambiguous) return result('blocked', `Multiple ${label} editors match this copy; close the extras and retry.`);
+          if (found.batch.length) return result('blocked', `A ${label} batch job is using this copy; wait for it to exit and retry.`);
+        }
+        if (opening) {
+          for (const other of this.gateList(ctx, true).filter(name => name !== engine)) {
+            const otherScan = await engines[other].discover(this.engineContext(ctx));
+            if (otherScan.editor || otherScan.ambiguous) return result('blocked', `${engines[other].label} is still open on this copy; close it first.`, extra);
+          }
+        }
         if (engine === 'godot' && found.editor && projectWindows && !unity.samePath(found.editor.project_windows, projectWindows) && !args.close) return result('blocked', `Godot is open on ${found.editor.project_windows}, but this copy's game is at ${projectWindows}. Close it first.`, extra);
         if (engine === 'godot' && args.close && found.games.length) return result('blocked', 'The game is still running from this copy. Close it and retry.', extra);
         if (found.editor && !app) {
@@ -277,25 +299,18 @@ class WinBridge {
           this.markEditor(ctx, engine);
           const owned = app.owned !== false;
           if (args.close) {
-            const outcome = await this.apps.quitEditor(app, 'explicit editor close', { explicit: true, state });
-            const quit = typeof outcome === 'string' ? outcome : outcome.result;
-            if (outcome.scan?.games.length) return result('blocked', 'The game is still running from this copy. Close it and retry.', extra);
-            if (outcome.scan?.editor) return result('blocked', `${label} is still open on this copy; close it first.`, extra);
-            if (engine === 'godot' && quit === 'requested' && (await engines[engine].discover(this.engineContext(ctx))).games.length) return result('blocked', 'The game is still running from this copy. Close it and retry.', extra);
-            if (quit === 'gone') return result('absent', 'The editor has exited.', { owned });
+            const quit = await this.apps.quitEditor(app, 'explicit editor close', { explicit: true, state });
+            if (engines[engine].blocksOnGames && quit === 'requested' && (await engines[engine].discover(this.engineContext(ctx))).games.length) return result('blocked', 'The game is still running from this copy. Close it and retry.', extra);
+            if (quit === 'gone') return app.running ? result('blocked', `${label} is still open on this copy; close it first.`, { owned, pid: app.pid, ...extra }) : result('absent', 'The editor has exited.', { owned, ...extra });
             if (quit !== 'requested') return result('blocked', quitBlockedReason(quit, engine) || `${label} quit returned ${quit}; resolve the issue and retry.`, { owned, pid: app.pid });
             return result(state.state, 'Quit requested; finish any save prompt and wait for the editor to exit.', { owned, pid: app.pid });
           }
           if (!args.status && !args.close && owned) await this.apps.reuseEditor(app, 'editor requested', state);
           const launched = (app.events?.find(e => e.type === 'launch-intent') || app.events?.find(e => e.type === 'reuse'))?.at;
           const elapsed = launched ? Math.floor((Date.now() - Date.parse(launched)) / 1000) : 0;
-          return result(state.state, elapsed >= 600 && state.state === 'starting' ? `Editor still starting after ${elapsed} seconds; ask for help and do not relaunch.` : `Matching ${label} editor found.`, { owned, pid: app.pid, ...extra, ...(engine === 'godot' ? { program: app.program, unsaved: !!found.editor?.unsaved } : {}) });
+          return result(state.state, projectError || (elapsed >= 600 && state.state === 'starting' ? `Editor still starting after ${elapsed} seconds; ask for help and do not relaunch.` : `Matching ${label} editor found.`), { owned, pid: app.pid, ...extra, ...(engine === 'godot' ? { program: app.program, unsaved: !!found.editor?.unsaved } : {}) });
         }
-        if (args.status || args.close) return result('absent', 'No editor is open for this copy.', extra);
-        for (const other of this.gateList(ctx, true).filter(name => name !== engine)) {
-          const otherScan = await engines[other].discover(this.engineContext(ctx));
-          if (otherScan.editor || otherScan.ambiguous) return result('blocked', `${engines[other].label} is still open on this copy; close it first.`, extra);
-        }
+        if (args.status || args.close) return result(projectError ? 'blocked' : 'absent', projectError || 'No editor is open for this copy.', extra);
         const prepared = launchOptions || await engines[engine].prepareOpen(this.engineContext(ctx));
         const program = prepared.program;
         this.markEditor(ctx, engine);
@@ -304,7 +319,7 @@ class WinBridge {
         this.clearMergeReady(ctx);
         return result('starting', `${label} editor launched.`, { owned: true, pid: app.pid, ...extra, ...(engine === 'godot' ? { program, unsaved: false, ...(prepared.note ? { note: prepared.note } : {}) } : {}) });
       } catch (err) {
-        return result('blocked', `${err.message}; resolve the issue and retry.`);
+        return result('blocked', err instanceof godot.UserError ? err.message : `${err.message}; resolve the issue and retry.`);
       }
     });
   }
@@ -441,49 +456,44 @@ class WinBridge {
     const blocked = (reason, action) => ({ reason, action });
     if (this.nativeSharing(ctx)) return blocked('Native ownership is unresolved.', 'Wait for the native owner to stop or resolve its ownership.');
     for (const engine of this.gateList(ctx, !prepare && !observeOnly)) {
-    const label = engines[engine].label;
-    const fail = (reason, action) => ({ ...blocked(reason, action), engine });
-    try {
-      let found = await engines[engine].discover(this.engineContext(ctx));
-      if (found.ambiguous) return fail(`Multiple ${label} editors match this copy.`, 'Close the editors by hand and retry.');
-      if (engine === 'godot' && found.games.length) return fail('The game is still running from this copy.', 'Close it and retry.');
-      if (engine === 'godot' && found.batch.length) return fail('A Godot command is still using this copy.', 'Wait for it to finish and retry.');
-      if (found.batch.length) return blocked('A Unity batch job is using this copy.', 'Wait for the batch job to finish and retry.');
-      let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running && engineOf(a) === engine);
-      const editorState = app && await this.apps.reconcileEditor(app, found);
-      found = editorState?.scan || found;
-      if (engine === 'godot' && found.games.length) return fail('The game is still running from this copy.', 'Close it and retry.');
-      if (engine === 'godot' && found.batch.length) return fail('A Godot command is still using this copy.', 'Wait for it to finish and retry.');
-      if (editorState?.state === 'gone') app = null;
-      if (editorState?.state === 'intent') return fail(`A ${label} launch is unresolved.`, 'Check Windows and retry.');
-      if (found.editor && !app && restricted) return { ...fail(`An external ${label} editor is using this copy.`, 'Ask your starter to arrange its closure and retry preparation.'), needsOwner: true };
-      if (found.editor && !app) return fail(`An external ${label} editor is using this copy.`, quitBlockedReason('blocked: opened outside Wheelchair; close it by hand'));
-      if (app) {
-        if (restricted) return { ...fail(`${label} is open.`, 'Ask your starter to close the editor and retry preparation.'), needsOwner: true };
-        if (observeOnly) return fail(`${label} is open.`, '');
-        const outcome = await this.apps.quitEditor(app, prepare ? 'worker merge preparation' : 'copy retirement', { state: editorState, explicit: prepare });
-        const quit = typeof outcome === 'string' ? outcome : outcome.result;
-        if (outcome.scan?.games.length) return fail('The game is still running from this copy.', 'Close it and retry.');
-        if (outcome.scan?.batch.length) return fail('A Godot command is still using this copy.', 'Wait for it to finish and retry.');
-        if (outcome.scan?.editor) return fail(`${label} is still open.`, `Finish or cancel the save prompt and close ${label} by hand.`);
-        if (quit === 'requested' && engine === 'godot') {
-          found = await engines[engine].discover(this.engineContext(ctx));
-          if (found.games.length) return fail('The game is still running from this copy.', 'Close it and retry.');
-          if (found.batch.length) return fail('A Godot command is still using this copy.', 'Wait for it to finish and retry.');
+      const spec = engines[engine];
+      const label = spec.label;
+      const fail = (reason, action) => ({ ...blocked(reason, action), engine });
+      const hazards = (found, editor = false) => {
+        if (found.ambiguous) return fail(`Multiple ${label} editors match this copy.`, 'Close the editors by hand and retry.');
+        if (spec.blocksOnGames && found.games.length) return fail('The game is still running from this copy.', 'Close it and retry.');
+        if (found.batch.length) return fail(spec.batchReason, spec.batchAction);
+        if (editor && found.editor) return fail(`${label} is still open.`, `Finish or cancel the save prompt and close ${label} by hand.`);
+        return null;
+      };
+      try {
+        let found = await spec.discover(this.engineContext(ctx));
+        let hazard = hazards(found);
+        if (hazard) return hazard;
+        let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running && engineOf(a) === engine);
+        const editorState = app && await this.apps.reconcileEditor(app, found);
+        found = editorState?.scan || found;
+        hazard = hazards(found);
+        if (hazard) return hazard;
+        if (editorState?.state === 'gone') app = null;
+        if (editorState?.state === 'intent') return fail(`A ${label} launch is unresolved.`, 'Check Windows and retry.');
+        if (found.editor && !app && restricted) return { ...fail(`An external ${label} editor is using this copy.`, 'Ask your starter to arrange its closure and retry preparation.'), needsOwner: true };
+        if (found.editor && !app) return fail(`An external ${label} editor is using this copy.`, quitBlockedReason('blocked: opened outside Wheelchair; close it by hand'));
+        if (app) {
+          if (restricted) return { ...fail(`${label} is open.`, 'Ask your starter to close the editor and retry preparation.'), needsOwner: true };
+          if (observeOnly) return fail(`${label} is open.`, '');
+          const quit = await this.apps.quitEditor(app, prepare ? 'worker merge preparation' : 'copy retirement', { state: editorState, explicit: prepare });
+          if (quit === 'requested' || quit === 'outstanding') {
+            const exited = await this.apps.waitForExit(app, { timeout: quit === 'requested' ? this.retireTimeoutMs : 0 });
+            if (!exited && !spec.rescanAfterQuit) return fail(`${label} is still open.`, `Finish or cancel the save prompt and close ${label} by hand.`);
+          } else if (quit !== 'gone') return fail(quitBlockedReason(quit, engine) || `${label} quit returned ${quit}. Check Windows and retry.`, '');
         }
-        if (quit === 'requested') {
-          const wait = await this.apps.waitForExit(app, { timeout: this.retireTimeoutMs });
-          if (wait.scan?.games.length) return fail('The game is still running from this copy.', 'Close it and retry.');
-          if (wait.scan?.batch.length) return fail('A Godot command is still using this copy.', 'Wait for it to finish and retry.');
-          if (!wait || (wait.scan && (!wait.exited || wait.scan.editor))) return fail(`${label} is still open.`, `Finish or cancel the save prompt and close ${label} by hand.`);
-        } else if (quit === 'outstanding') {
-          const wait = await this.apps.waitForExit(app, { timeout: 0 });
-          if (wait.scan?.games.length) return fail('The game is still running from this copy.', 'Close it and retry.');
-          if (wait.scan?.batch.length) return fail('A Godot command is still using this copy.', 'Wait for it to finish and retry.');
-          if (!wait || (wait.scan && (!wait.exited || wait.scan.editor))) return fail(`${label} is still open.`, `Finish or cancel the save prompt and close ${label} by hand.`);
-        } else if (quit !== 'gone') return blocked(quitBlockedReason(quit, engine) || `${label} quit returned ${quit}. Check Windows and retry.`, '');
-      }
-    } catch (err) { return fail(`Could not confirm ${label} has exited: ${err.message}.`, 'Check Windows and retry.'); }
+        if (spec.rescanAfterQuit) {
+          hazard = hazards(await spec.discover(this.engineContext(ctx)), true);
+          if (hazard) return hazard;
+          if (app?.running) return fail(`${label} is still open.`, `Finish or cancel the save prompt and close ${label} by hand.`);
+        }
+      } catch (err) { return fail(`Could not confirm ${label} has exited: ${err.message}.`, 'Check Windows and retry.'); }
     }
     return null;
   }
@@ -590,16 +600,18 @@ class WinBridge {
           return { kept: true, reason: message, engine };
         };
         const state = readState(this.stateDir, ctx.key);
-        const unityCopy = this.gateList(ctx, true).length > 0;
+        const gateList = this.gateList(ctx, true);
+        const unityCopy = gateList.length > 0;
+        const syncEngine = gateList.length === 1 ? gateList[0] : undefined;
         if (unityCopy) {
           const blocked = await this.quitGate(ctx);
           if (blocked) return keep(blocked.reason, blocked.action, blocked.engine);
         }
         if (kind === 'other' || (kind === 'merge' && unityCopy)) {
           if (this.needsFinal(ctx)) {
-            try { await this.syncLocked(ctx); } catch (err) { return keep(`Final Windows sync failed: ${err.message}.`, 'Resolve the sync failure and retry.'); }
+            try { await this.syncLocked(ctx); } catch (err) { return keep(`Final Windows sync failed: ${err.message}.`, 'Resolve the sync failure and retry.', syncEngine); }
           }
-          if (unityCopy && readState(this.stateDir, ctx.key).last_failed) return keep('The last Windows sync failed.', 'Resolve the sync failure and retry.');
+          if (unityCopy && readState(this.stateDir, ctx.key).last_failed) return keep('The last Windows sync failed.', 'Resolve the sync failure and retry.', syncEngine);
         }
         const value = await destroy();
         if (value && value.gone === false) {
@@ -844,11 +856,17 @@ class WinBridge {
       if (interactiveUnity && op === 'run') throw error(400, 'Use win editor for an interactive Unity editor.');
       if (interactiveUnity) { const argv = [...args.argv]; argv[argv.findIndex(a => a.toLowerCase() === '-projectpath') + 1] = ctx.copy.windows; return await this.editor(session, ctx, {}, { program: args.program, argv, env: args.env }); }
       if (['run', 'start'].includes(op) && session.editor_tools?.includes('godot')) {
-        const folder = godot.interactiveEditor(args.program, args.argv, ctx.copy.windows);
-        if (folder && (unity.samePath(folder, ctx.copy.windows) || unity.normalizePath(folder).startsWith(unity.normalizePath(ctx.copy.windows) + '\\'))) {
+        const saved = godot.readSaved(this.stateDir, true);
+        const names = [...this.engineContext(ctx).names, ...(saved ? [saved.path] : [])];
+        const folder = godot.interactiveEditor(args.program, args.argv, ctx.copy.windows, names);
+        let selected = null;
+        if (folder) {
+          try { selected = engineFor(ctx.worktree, session); } catch (err) { if (err instanceof godot.UserError) throw error(400, err.message); throw err; }
+        }
+        if (selected === 'godot' && (unity.samePath(folder, ctx.copy.windows) || unity.normalizePath(folder).startsWith(unity.normalizePath(ctx.copy.windows) + '\\'))) {
           const project = godot.findProject(ctx.worktree);
           const wanted = project && path.win32.join(ctx.copy.windows, ...path.relative(ctx.worktree, project).split(path.sep).filter(Boolean));
-          if (wanted && !unity.samePath(folder, wanted)) throw error(400, `Godot is open on ${folder}, but this copy's game is at ${wanted}. Close it first.`);
+          if (wanted && !unity.samePath(folder, wanted)) throw error(400, `This copy's game is at ${wanted}; Godot cannot be started on ${folder}.`);
           if (wanted && op === 'run') throw error(400, 'Use win editor for an interactive Godot editor.');
           if (wanted) return await this.editor(session, ctx, {});
         }
@@ -874,7 +892,7 @@ class WinBridge {
         return { ...result, sync: await this.withCopyLock(ctx.key, () => this.syncLocked(ctx)) };
       }
       let editorState;
-      if (['status', 'windows', 'shot', 'stop'].includes(op) && (this.gateList(ctx, true).length || engineFor(ctx.worktree, session))) editorState = await this.editor(session, ctx, { status: true });
+      if (['status', 'windows', 'shot', 'stop'].includes(op) && (this.gateList(ctx, true).includes('godot') || (this.apps.apps || []).some(a => a.running && a.kind === 'editor' && a.copyKey === ctx.key) || fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt')))) editorState = await this.editor(session, ctx, { status: true });
       if (op === 'status') return await this.withCopyLock(ctx.key, async () => {
         const { exited, ...result } = await this.apps.status(session, args.id, ctx.key);
         if (exited.length && this.exists(ctx)) {
