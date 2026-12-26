@@ -54,13 +54,13 @@ Source: `protocol/app/sub-lead.md:499-534`
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step on the checked version. If the pull request has merged, choose whether to keep going here in a new round or open a new thread. Quick and skip verification normally omit the check.
 
-Source: `protocol/app/lead.md:92-94`, `protocol/app/lead.md:1169-1174`, `protocol/app/lead.md:1188-1194`, `protocol/app/cards-lead.md:267-270`, `protocol/app/cards-lead.md:273-281`, `viewer/pages/thread.js:5805-5812`
+Source: `protocol/app/lead.md:92-94`, `protocol/app/lead.md:1169-1174`, `protocol/app/lead.md:1188-1194`, `protocol/app/cards-lead.md:267-270`, `protocol/app/cards-lead.md:273-281`, `viewer/pages/thread.js:5810-5817`
 
 ### How do I skip post-verification?
 
 Click **Skip** on the running Post-verification card to stop the agent trying the steps. The lead can post Done without waiting for the check. In a package, a check for reopened work keeps that part open after Resolve or Skip until the replacement Done is accepted. If you drop the reopened work, the member lead can withdraw the newer unbound check. The card keeps its **Finished** or **Skipped** label and shows the withdrawal reason. Skipping omits the check card used for auto-merge, leaving the pull request for you to merge.
 
-Source: `viewer/pages/thread.js:5805-5818`, `protocol/app/lead.md:1178-1186`, `viewer/app/package-completion.js:57-78`, `viewer/app/card.js:477-496`, `viewer/app/auto-merge.js:30-34`
+Source: `viewer/pages/thread.js:5810-5823`, `protocol/app/lead.md:1178-1186`, `viewer/app/package-completion.js:57-78`, `viewer/app/card.js:477-496`, `viewer/app/auto-merge.js:30-34`
 
 ### How do I audit a project's test suite or set up test caching?
 

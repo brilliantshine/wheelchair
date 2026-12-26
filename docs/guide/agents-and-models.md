@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:639-675`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1205-1219`, `viewer/pages/assistant-popup.js:1267-1297`, `viewer/app/routes.js:1893-1897`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:321`
+Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:639-675`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1210-1224`, `viewer/pages/assistant-popup.js:1275-1305`, `viewer/app/routes.js:1893-1897`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:824-838`, `viewer/app/live-restart.js:922-939`, `viewer/app/API.md:53`, `viewer/app/API.md:321`
 
 ### Which AI providers can I use?
 
@@ -42,7 +42,7 @@ For a native agent at a usage limit, Wheelchair waits silently and resumes at th
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/sessions.js:1834-1879`, `viewer/app/quiet.js:27-33`, `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1623-1646`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:126-137`, `viewer/app/lead-recovery.js:252-359`, `viewer/app/lead-recovery.js:631-812`
+Source: `viewer/app/sessions.js:1834-1879`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1623-1646`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:127-138`, `viewer/app/lead-recovery.js:241-348`, `viewer/app/lead-recovery.js:620-801`
 
 ### What happens when a lead account nears its limit?
 
