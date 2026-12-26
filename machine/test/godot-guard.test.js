@@ -1,0 +1,53 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const { messages, refusal } = require('../lib/godot-guard');
+const guard = path.resolve(__dirname, '../lib/godot-guard.js');
+const call = (name, args, id = 1) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+const server = `process.stdin.on('data', b => process.stdout.write(b)); process.stderr.write(JSON.stringify({token:process.env.WHEELCHAIR_SESSION_TOKEN,other:process.env.GUARD_TEST})+'\\n');`;
+function start(program = process.execPath, args = ['-e', server]) {
+  const p = spawn(process.execPath, [guard, '--', program, ...args], { env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: 'secret', GUARD_TEST: 'kept' } });
+  const out = [], err = [];
+  p.stdout.on('data', b => out.push(b)); p.stderr.on('data', b => err.push(b));
+  const done = new Promise(resolve => p.on('close', (code, signal) => resolve({ code, signal, out: Buffer.concat(out), err: Buffer.concat(err).toString() })));
+  return { p, done };
+}
+test('refusal rules and platform messages', () => {
+  const w = messages(true), n = messages(false), id = { session_id: 'mine' };
+  assert.match(w.close, /node .*\/viewer\/app\/wc\.js win editor --close/);
+  assert.match(w.session, /project_path.*project_windows/);
+  assert.equal(n.close, 'Ask the user to close Godot.');
+  assert.doesNotMatch(n.session, /wc\.js/);
+  for (const msg of [call('session_activate', id), call('client_manage', id), call('editor_manage', { ...id, op: 'quit' }), call('batch_execute', { ...id, commands: [{ command: 'quit_editor' }] }), call('batch_execute', { ...id, commands: '[{"command":"quit_editor"}]' }), call('batch_execute', { ...id, commands: {} }), call('custom_foo', id), call('unknown', {}), call('editor_manage', {}), call('batch_execute', { commands: [] })]) assert.ok(refusal(msg, w), JSON.stringify(msg));
+  for (const msg of [call('session_manage', {}), call('custom_manage', id), call('unknown', id), call('batch_execute', { ...id, commands: [] }), call('batch_execute', { ...id, commands: '[]' }), { method: 'resources/read', params: { uri: 'godot://sessions' } }, { method: 'other' }]) assert.equal(refusal(msg, w), null);
+  assert.ok(refusal({ method: 'resources/read', params: { uri: 'godot://other' } }, w).error);
+});
+test('filters lines, preserves bytes and ids, and passes child environment', async () => {
+  const { p, done } = start();
+  const valid = Buffer.from(JSON.stringify(call('unknown', { session_id: 'é' }, 'ok')) + '\r\n');
+  const messagesIn = [call('client_manage', {}, 0), call('custom_foo', { session_id: 'x' }, null), { method: 'tools/call', params: { name: 'session_activate' } }, { id: 'resource', method: 'resources/read', params: { uri: 'godot://scene' } }, [{ id: 2, method: 'ping' }, { method: 'ping' }, { id: null, method: 'ping' }]];
+  p.stdin.write(messagesIn.map(x => JSON.stringify(x)).join('\n') + '\nnot json\n');
+  const split = valid.indexOf(Buffer.from('é')) + 1;
+  p.stdin.write(valid.subarray(0, split)); p.stdin.write(valid.subarray(split));
+  p.stdin.end();
+  const r = await done;
+  assert.equal(r.code, 0); assert.match(r.err, /unparseable/); assert.match(r.err, /"other":"kept"/); assert.doesNotMatch(r.err, /secret|token/);
+  assert.ok(r.out.includes(valid));
+  const lines = r.out.toString().trim().split('\n').map(JSON.parse);
+  assert.deepEqual(lines.map(x => x.id), [0, null, 'resource', 2, null, 'ok']);
+  assert.equal(lines[0].result.isError, true); assert.equal(lines[1].result.isError, true); assert.ok(lines[2].error); assert.ok(lines[3].error);
+});
+test('child exit, start failure, closed input and signal', async () => {
+  let run = start(process.execPath, ['-e', 'process.exit(23)']); let r = await run.done; assert.equal(r.code, 23);
+  run = start('/no/such/godot-program', []); r = await run.done; assert.notEqual(r.code, 0); assert.match(r.err, /Cannot start/);
+  run = start(); run.p.stdin.end(); r = await run.done; assert.equal(r.code, 0);
+  run = start(); await new Promise(resolve => run.p.stderr.once('data', resolve)); run.p.kill('SIGTERM'); r = await run.done; assert.equal(r.code, 0);
+});
+test('large overlapping calls and replies remain complete', async () => {
+  const { p, done } = start();
+  const calls = [1, 2].map(id => JSON.stringify(call('unknown', { session_id: 'mine', payload: 'x'.repeat(100000) }, id)) + '\n');
+  p.stdin.write(calls[0]); p.stdin.write(calls[1]); p.stdin.end();
+  const r = await done; assert.equal(r.code, 0); assert.equal(r.out.toString(), calls.join(''));
+});
