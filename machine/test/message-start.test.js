@@ -7,7 +7,7 @@ const http = require('node:http');
 const { MachineService } = require('../service');
 const { makeTemp } = require('../../test-support/run-dir');
 
-async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false } = {}) {
+async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n', ignoreEnter = false, serviceOptions = {} } = {}) {
   const root = await makeTemp('message-start-route-');
   const state = path.join(root, 'state'), secret = path.join(root, 'secret');
   await fs.mkdir(state, { recursive: true });
@@ -16,7 +16,7 @@ async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pas
   const transcript = path.join(root, 'transcript.jsonl');
   await fs.writeFile(transcript, JSON.stringify({ type: 'prior' }) + '\n');
   let clock = 0;
-  const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, pasteSettleMs: 0, messageStartNow: () => clock, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, pasteSettleMs: 0, messageStartNow: () => clock, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname }, ...serviceOptions });
   const session = { name: 'wc-t-worker', role: 'worker', cli, account: `default-${cli}`, thread_id: 't', token: 'token', status: 'ready', pane_generation: 1, session_instance: 'instance-1', worktree: root, source_transcript: transcript, cli_session_id: 'session', created_at: new Date().toISOString() };
   if (cli === 'codex') session.codex_thread_id = 'session';
   let pane = emptyPane;
@@ -99,7 +99,7 @@ test('Codex reconciles a completed turn from saved draft mismatches without send
 test('Codex retries a retained matching draft above the status line without pasting again', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example\n';
   const pastedPane = `› hello\n\n${footer}`;
-  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}`, pastedPane, ignoreEnter: true });
+  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}`, pastedPane, ignoreEnter: true, serviceOptions: { messageStartEnterClearTimeoutMs: 0 } });
   try {
     const initial = await h.api('POST', `${prefix}/submit`, input);
     assert.equal(initial.body.reason, 'paste_pending');
@@ -884,6 +884,11 @@ test('ignored Enter is pending immediately, while a working agent suppresses it'
   assert.equal(h.time, 300);
   assert.equal(h.enters, 1);
   assert.equal(h.pastes, 1);
+
+  const defaultLimit = controlledWatcher({ afterEnter: screen => { screen.text = 'hello'; }, pasteLandPollMs: 0 });
+  assert.equal((await defaultLimit.controller.submit(defaultLimit.request)).reason, 'paste_pending');
+  assert.equal(defaultLimit.time, 1000);
+  assert.equal(defaultLimit.enters, 1);
 });
 
 test('boundary retries use a transiently available boundary', async () => {

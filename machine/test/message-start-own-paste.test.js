@@ -338,11 +338,13 @@ test('10. Automatic attempt after client activity with different text -> foreign
 test('Client activity permits only the same recorded paste chip', async () => {
   const chip = '[Pasted text #1 +3 lines]';
   const withDraft = draft => `auto mode on\n❯ ${draft}\n`;
-  const h = await fixture({ pastedPane: withDraft(chip), ignoreEnter: true });
+  const h = await fixture({ pastedPane: withDraft(chip), ignoreEnter: true, serviceOptions: { messageStartEnterClearTimeoutMs: 0 } });
   try {
     const submit = async payload => (await h.api('POST', `${prefix}/submit`, payload)).body;
     assert.equal((await submit(baseInput)).reason, 'paste_pending');
     assert.equal(enters(h), 1);
+    const enterIndex = h.calls.findIndex(c => c.args[0] === 'send-keys' && c.args.includes('Enter'));
+    assert.equal(h.calls.slice(enterIndex + 1).filter(c => c.args.at(-1) === '#{session_activity}').length, 1);
     h.setClientActivity(200);
     h.setIgnoreEnter(false);
     for (const [index, text] of [`${chip} extra words`, '[Pasted text #2 +3 lines]', '[Pasted text #1  +3 lines]'].entries()) {
