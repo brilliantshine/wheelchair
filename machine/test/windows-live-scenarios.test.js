@@ -155,3 +155,15 @@ test('cancel keeps the modified scene in the same editor', async () => {
 test('worker exit, dirty refusal, commit, preparation, merge and removal', async () => {
   assert.equal(await run('worker-merge', fake().deps), 0);
 });
+
+const godotLive = require('./windows-live-godot');
+test('Godot scenario selection parses one, list and all, and rejects unknown', () => {
+  assert.deepEqual(godotLive.parseScenarios('clean-quit'), ['clean-quit']);
+  assert.deepEqual(godotLive.parseScenarios('clean-quit,open-reuse'), ['clean-quit', 'open-reuse']);
+  assert.equal(godotLive.parseScenarios('all').length, 7);
+  assert.throws(() => godotLive.parseScenarios('unknown'), /Unknown scenario/);
+  assert.throws(() => godotLive.parseScenarios('all,guard'), /stand alone/);
+});
+test('Godot preflight refuses a running Godot process', () => {
+  assert.deepEqual(godotLive.blockedProcesses([{ Name: 'Godot_v4.exe' }, { Name: 'other.exe' }]), [{ Name: 'Godot_v4.exe' }]);
+});
