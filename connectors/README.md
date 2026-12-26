@@ -252,6 +252,7 @@ the type is checked only when present. Unless a default is stated below, an omit
 |---|---|---|
 | `install.command` | string, the shell recipe the install job runs | required |
 | `install.managedPrefix` | string, home-relative install location used to identify managed executables | optional |
+| `install.selfUpdate` | object with non-empty strings `prefix`, the home-relative location used by the tool's own installer, and `command`, the tool's update command. An executable found there counts as managed, and the install job runs `command` instead of the recipe | optional |
 | `install.binary` | string, the executable name | required |
 | `install.lookup` | `path`, `absolute` or `fallback`: how the install job finds the binary afterwards | required |
 | `install.label` | string, the name in the install job's Node-version message | required |

@@ -28,6 +28,7 @@ module.exports = {
     "managedPrefix": "~/.local/lib/node_modules",
     "lookup": "path",
     "command": "npm install -g --prefix \"$HOME/.local\" @openai/codex@latest",
+    "selfUpdate": { "prefix": "~/.codex/packages/standalone", "command": "codex update" },
     "node": "16.0.0",
     "binary": "codex",
     "label": "Codex",
