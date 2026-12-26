@@ -319,7 +319,9 @@ They stay on disk. Agents never publish them, and no permission is saved: every 
   accepted only with that side's exact contents and mode. Otherwise the commit or `--continue` is refused, or a
   folder leaves the file out. The push check looks at such merges on its own.
 - A push, `pr`, `--finish` and a handoff are refused when an unpublished commit adds one, unless the thread's
-  branch on GitHub, read at that moment, already holds that path.
+  branch on GitHub, read at that moment, holds that path with exactly the same contents and mode. So a shared file
+  edited but not pushed before a switch stops `--finish`: abort, push the edit and switch again. `--mirror` is
+  checked for every ref it sends.
 - When one is meant to be shared, only the lead asks: a `command` card with the exact commit and push of that
   one file, which names it and says who will see it. A pending switch is finished first.
 
@@ -617,7 +619,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R12 | Only a commit made in the checkout that moved can save a name; every use of the saved names checked (remediation 8); tricky | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-34 | REMEDIATION-8.md | done |
 | R13 | A protected file is never published from a thread: no saved permission, and commits, merges and pushes refuse by what git holds (remediation 9); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()` and the handoff push checks), `machine/lib/native/integration.js` (its merge), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-35 | REMEDIATION-9.md | done |
 | R14 | While a merge, pick or switch is stopped, a protected file counts by its contents, and the push check notices such merges (remediation 10); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-36 | REMEDIATION-10.md | in_progress |
-| R15 | `git push --mirror` is checked for every ref it sends; and, if Collin agrees, a path GitHub's branch holds is accepted only with GitHub's exact contents (remediation 10) | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | - | REMEDIATION-10.md | pending |
+| R15 | `git push --mirror` is checked for every ref it sends; and a path GitHub's branch holds is accepted only with GitHub's exact contents (remediation 10) | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | - | REMEDIATION-10.md | pending |
 
 ## Log
 
@@ -782,3 +784,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Collin chose to fix the merge leak (source: user, card dccaeca7-20cb-4013-ac1f-627a4df8129f). The sub-lead found two more cases of the same cause (the other side deletes the file; a stopped switch); the same comparison closes them, so R14 has all five. The push exception for a path GitHub holds and `--mirror` need another rule and are with the lead.
 - 2026-12-25 — R14 dispatched to worker-36 (Claude, Standard).
 - 2026-12-25 — Lead's decisions on the list of places that trust a path: the content comparison (R14) and reading every ref for `--mirror` are approved; the exact-contents rule for a path GitHub holds waits for Collin, because it changes when a switch can finish. Both go into R15, since R14 was already running. Attempt 11 waits for that answer.
+- 2026-12-25 — Collin picked comparing contents for the push check's one exception (source: user, card 1f815ca9-3c37-29af-0b69-4b299d23fda5) and accepts the extra step on a switch: a shared file with an unpushed edit is pushed before the switch. It goes into R15 with `--mirror`.
