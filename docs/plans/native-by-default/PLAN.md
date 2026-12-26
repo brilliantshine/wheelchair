@@ -620,6 +620,15 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 **Outcome:** unclean
 
+### Round 8 — 2026-12-25
+
+**Input:** `2af1b59a0bc43cad450691c041eae29bc8bb31e5`. **State:** reserved.
+
+**Changed since Round 7** (`git diff c85d6c5906c9afe624114825de3df93917d01a52 2af1b59a0bc43cad450691c041eae29bc8bb31e5 -- docs/plans/native-by-default/`):
+
+- 3.4: when the card appears (one table), today's lead recovery stays and goes first, starts refused before a session exists, how the press works, when the card closes or can be dismissed.
+- 3.1, 3.2, 4, 5, 10: matching wording, `thread._stall`, T3. Cases 7 and 12, C7. One IDEA.md sentence.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
