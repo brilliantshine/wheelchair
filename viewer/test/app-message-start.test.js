@@ -621,6 +621,14 @@ for (const observation of ['agent redraw', 'failed pane read']) {
     await f.tick(4000); assert.equal(f.deletes(), 0);
     await f.tick(1001); assert.equal(f.deletes(), 1);
     await f.tick(5000); assert.equal(f.deletes(), 1);
+    const stopped = await f.read();
+    const worker = stopped.sessions.find(s => s.name === f.target.name);
+    assert.equal(worker.live, false); assert.equal(worker.worktree, f.target.worktree);
+    assert.equal(worker.branch, 'worker-branch'); f.assertCheckout();
+    assert.equal(stopped.cards.length, 0);
+    const recovery = await f.hub.sessionRequest({ action: 'recovery-read', calling_session: f.starter.name, name: f.target.name }, async () => 'hub');
+    assert.equal(recovery.items.length, 1); assert.equal(recovery.items[0].text, 'private payload');
+    assert.ok(['uncertain', 'undelivered'].includes(recovery.items[0].delivery));
   });
 }
 
