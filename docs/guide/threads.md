@@ -69,7 +69,7 @@ Source: `viewer/pages/thread.js:73-86`, `viewer/pages/thread.css:263-264`
 
 The strip above the message box shows how many helpers are working, whether any are waiting for an account, and the latest step from a working helper when available. Press the strip to see each helper’s title and current step. Press a helper’s row to open it in **Agents**.
 
-An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, a helper that ended its turn without sending the expected report and has stayed quiet after a reminder, or, for an idle helper, **An agent is stuck on its screen**. That last reason means the helper's screen needs you and messages for it are held; see [what if a quiet agent does not get my queued messages?](#what-if-a-quiet-agent-does-not-get-my-queued-messages). A helper whose question the lead has passed on to you is not flagged as quiet while that question card is open, or for about 10 minutes after you answer it or the lead withdraws it, unless its last turn failed.
+An amber **may be stuck** count means the app has flagged a helper. Open the strip to see its state. Wheelchair reports a stuck helper privately to its supervisors and can stop it when it has evidence of inactivity so its supervisor can replace it.
 
 If a native Antigravity agent tries a blocked built-in tool (such as `run_command`), Antigravity ends that turn at once. Wheelchair automatically sends up to two short follow-up turns so the agent can carry on with its allowed Wheelchair tools; after a third refusal in a row (or immediately for a comparison verifier, a restarted lead's first setup turn, or a restricted project follow-update), Wheelchair reports the turn as failed naming the refused tool instead of letting the agent look idle.
 
@@ -109,9 +109,9 @@ Source: `viewer/pages/thread.js:1312-1318`, `viewer/app/follow-through-publicati
 
 ### What does the queue delivery status mean?
 
-The queue status can say the lead is starting or working, or that delivery is delayed. When **Retry delivery** is available, select it to ask Wheelchair to recheck and retry the current delivery. The status refreshes afterward, including if the delivery already resolved. Permission prompts, account limits, review holds and intentionally buffered messages can still hold a queue; check their explanations before acting. Typing pauses queued chat; after Typing ends, a draft or an unknown composer state keeps it waiting until the ready composer is empty. Queued messages remain available for **Take back** when eligible. A message retained as **may already be sent** after terminal takeover has no **Send now**, **Retry delivery** or **Take back** action.
+The queue note shows **N queued**. When **Retry delivery** is available, select it to ask Wheelchair to recheck the current delivery. Eligible queued messages can also be taken back; a message whose delivery is uncertain stays marked **may already be sent** until it is settled.
 
-Source: `viewer/pages/thread.js:6596-6604`, `viewer/pages/thread.js:7381-7414`, `viewer/pages/thread.js:3554-3620`, `viewer/pages/thread.js:3333-3346`, `machine/lib/lead-input.js:413-417`
+Source: `viewer/app/message-start.js:150-169`, `viewer/app/sessions.js:3183-3215`
 
 ### Can I take back a queued message?
 
@@ -125,39 +125,29 @@ Source: `viewer/pages/thread.js:3333-3346`, `viewer/app/sessions.js:3183-3215`, 
 
 ### What if a quiet agent does not get my queued messages?
 
-Queued messages reach an agent once its turn is over. If an agent has finished its work but Wheelchair has not seen the turn end, Wheelchair checks it after about 5 minutes with no activity, then again about every 5 minutes while it stays quiet. Activity means its log grows, its screen changes, it is working, or a key is sent. The 5 minutes is approximate. If its screen shows an empty message box and it is not working, Wheelchair ends the turn and your messages continue. Other holds still apply. For example, a usage limit, an open permission request, a restart, an account switch, or a context compaction can keep messages waiting.
+Wheelchair checks a quiet agent and retries delivery. It can close a recognised Codex model picker itself; it leaves unrecognised screens alone. Permission requests still need your answer.
 
-If the screen shows something else, Wheelchair posts a needs card in the thread, **An agent is stuck on its screen**, and holds that agent's queue. The card names the agent and describes what Wheelchair sees, such as a prompt or unfinished text in its message box. **Send now** can bypass the quiet-screen hold, but still checks whether the current screen can accept a message.
+If a helper stays stuck, Wheelchair tells the agent that started it and the lead. Five minutes after the report, Wheelchair stops the helper only if it can see that it has been inactive for five minutes, nobody is typing, and no step is running. Activity starts the inactive period again. If observation is unavailable, it does not stop the helper and tells the supervisors again every 30 minutes. The helper's checkout stays in place for its replacement. You do not get a card for a stuck helper.
 
-If the agent has a browser terminal, open it from **Agents** to inspect the screen; [native agents](#can-i-take-control-of-a-native-agent) have none. If Codex shows the rate-limit model picker, turn on **Typing** and choose **Back** to close it. Wheelchair keeps queued messages away from the picker, including when you use **Send now**. Closing the picker can make the composer usable again.
+A helper working without progress for 30 minutes is also reported. The lead and its supervisor can decide what to do when a step is still running. After an update, Wheelchair closes old stuck-agent cards once and continues handling any remaining hold.
 
-If the card says Wheelchair is still checking whether the lead received a message, inspect any visible draft and leave it in place. The lead's queue may still be waiting for delivery evidence after you close the picker. If Enter may already have been sent, this release has no safe manual retry. Other agents can still receive their queued messages.
-
-For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
-
-Separately, a queue watchdog posts **Queued messages are stalled** when a live agent's queued message waits with nothing moving it for about 3 minutes while idle or about 30 minutes while busy with no new transcript activity. Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. Stopped leads keep their existing recovery controls.
-
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3675`, `machine/service.js:1626`, `viewer/app/sessions.js:3542-3543`, `viewer/app/delivery-checks.js:8-9`, `viewer/app/delivery-checks.js:146-163`, `viewer/app/delivery-checks.js:178-190`, `viewer/app/delivery-checks.js:79-88`, `viewer/app/sessions.js:1655-1660`, `viewer/app/sessions.js:1663-1669`, `viewer/app/delivery-checks.js:123-142`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
+Source: `viewer/app/quiet.js:9-11`, `viewer/app/quiet.js:122-140`, `viewer/app/quiet.js:143-173`, `viewer/app/quiet.js:425-440`, `viewer/app/quiet.js:491-520`
 
 ### What happens to messages when a helper stops?
 
-Once Wheelchair confirms that a helper has stopped, it refuses new messages from other agents in the same thread and tells the sender. Messages already queued go through private recovery with the agent supervising the work. If no live agent can take them, they stay available for the lead when it restarts.
+Once Wheelchair confirms that a helper has stopped, it refuses new messages from other agents in the thread. It keeps queued messages and any draft found in the helper's box in private recovery for the agent supervising the replacement. The supervisor checks whether an uncertain message already took effect before acting on it. The helper's checkout stays available to the replacement.
 
-In **Agents**, select the stopped helper to see the number of items still pending in its details. Use **Show finished agents** if the helper is hidden. The status says when recovery is waiting for a lead. The message contents stay private. The thread asks you to act only if an agent needs a concrete decision or the lead needs a recovery action you can take. If you need to restart the lead, use the existing [lead recovery controls](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
+In **Agents**, select the stopped helper to see the number of pending recovery items; use **Show finished agents** if it is hidden. The contents stay private. If no supervisor is available, recovery waits for the lead.
 
-Source: `viewer/app/cards.js:564-576`, `viewer/app/cards.js:579-582`, `viewer/app/helper-recovery.js:37-56`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/helper-recovery.js:275-278`, `viewer/app/helper-recovery.js:296-299`, `viewer/app/threads.js:427-428`, `viewer/app/sessions.js:4837-4847`, `viewer/app/agents.js:201-204`, `viewer/pages/agents.js:319`, `viewer/pages/agents.js:561`, `viewer/pages/agents.js:758-763`
+Source: `viewer/app/helper-recovery.js:58-81`, `viewer/app/quiet.js:170-173`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/agents.js:201-204`
 
 ### What if an agent may have missed a message?
 
-Before pasting a message into Claude, Codex, Antigravity, or Kimi, Wheelchair waits until the input box is empty, focused, idle for 1.5 seconds, and free of overlays (**Send now** skips the idle wait). If Antigravity shows its exact post-turn feedback survey (`How's the CLI experience so far?` with `[0] Skip`), Wheelchair presses `0` automatically and continues; any other overlay stays held. After pasting, Wheelchair waits for the paste to land and stabilize across two reads, verifies continuity (same pane, nobody typed, nothing foreign in the box), and presses Enter without requiring exact text equality—so soft-wrapped, multiline, or `…`-truncated messages submit cleanly.
+Wheelchair sends queued messages itself and checks whether the agent started them. If its own text remains in the box, it retries Enter every five seconds for the first minute, every 30 seconds for the next ten minutes, then every 30 minutes. This also applies to buffered lead messages. A missing transcript boundary does not prevent a safe Enter retry on text proven to be Wheelchair's.
 
-For ordinary queued messages to non-lead agents, Wheelchair checks the transcript for evidence that the agent started the message. If Enter did not start a turn while Wheelchair's paste is still in the box with continuity intact, Wheelchair automatically retries Enter-only (up to twice, at least 5 seconds apart); if the box is empty and a complete transcript scan shows no start, it re-pastes once automatically. If continuity breaks, the transcript scan is unsafe, the provider-queued state lasts over 10 minutes, or automatic retries are exhausted, a needs card appears: **An agent may have missed a message**, naming the case (held because the terminal was taken over; may have sent, checking; or nothing typed, screen unreadable). Wheelchair retains the message and holds that agent’s ordinary queue while it checks. Avoid resending the message yourself.
+Wheelchair never presses Enter while someone is typing. It leaves different text in the box alone. If a message still cannot start, it reports the stall for recovery; do not resend it yourself.
 
-Open the named agent from **Agents** and inspect its screen. Clear a prompt or unrelated draft, then dismiss the card. Wheelchair checks for an earlier start and, if the agent is running and the screen is safe, allows only a safe Enter-only continuation or empty-box re-paste. If the agent has stopped, dismissal only permits a check for an earlier start; it does not send another message. A later confirmed start closes the card. If you take over **Typing** after Wheelchair pasted, Wheelchair holds quietly without sending keys and keeps scanning the transcript: pressing Enter yourself settles the message once, and if you leave Typing without sending it, the missed-message card notes that it was held because the terminal was taken over. All four providers (Claude, Codex, Antigravity, and Kimi) support transcript recovery of held attempts.
-
-The existing **An agent is stuck on its screen** card can appear before any message is sent when the screen cannot accept it; follow its instructions and the [quiet-screen guidance](#what-if-a-quiet-agent-does-not-get-my-queued-messages). If a missed-message alert replaces it, follow the missed-message card instead.
-
-Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:550`, `viewer/app/sessions.js:2306-2320`, `viewer/app/sessions.js:2351-2388`, `viewer/app/sessions.js:2404-2438`, `viewer/app/message-start.js:71-170`, `viewer/app/message-start.js:203-244`, `viewer/app/delivery-checks.js:174-182`, `machine/lib/message-start.js:262-300`
+Source: `viewer/app/message-start.js:24-29`, `viewer/app/message-start.js:88-100`, `machine/lib/own-paste.js:92-113`, `machine/lib/own-paste.js:139-156`, `machine/lib/message-start.js:470-480`
 
 ### How do I copy a code block from chat?
 
@@ -257,7 +247,11 @@ Source: `viewer/pages/thread.js:2228`, `viewer/pages/thread.js:2264-2310`, `view
 
 ### What if the lead stops or I am finished with a thread?
 
-When the lead is no longer live and the thread is eligible, **Restart lead** on the thread starts a replacement that picks up from the plan files and thread context (this stopped-lead panel stays hidden while a live restart from **Agents** is in progress). If an earlier queued delivery or its turn completion is still unsettled on the previous lead, the replacement waits to send later queued messages until the original machine settles that delivery and any usage holds; a message confirmed unsent returns to the queue in its original order.
+If the lead stops responding, Wheelchair first tries its existing recovery. If that cannot resolve the stall, a **Restart lead** card offers a replacement that keeps your messages and work so far. It appears immediately if the lead has ended, failed to start or finish starting, or a request to carry on did not help; it also appears immediately when the lead hits a usage limit and another eligible account has room. With a queued message and an idle or blocked lead it appears after five minutes, held back while activity is seen. A lead stuck mid-turn with no running step and no activity gets it five minutes after a 30-minute progress report; a running step or moving spinner gets it after two hours without progress.
+
+Press **Restart lead** to start the replacement. The button is disabled while a restart is underway. If it fails, the card says **That restart did not work: <reason>. Try again.** The card closes when the lead moves again or the restart succeeds. You can dismiss it if the lead has ended. A thread's first start keeps the New thread screen and its message if starting fails.
+
+If an earlier delivery remains unsettled, the replacement waits for the original machine to settle it before sending later messages.
 
 Open **Archive** in the thread header or on its merged card to see what may need to stop or be preserved. **Confirm archive** moves the thread to Archive immediately. The app stops sending queued messages and keeps their text and available attachments in the archived conversation, with uncertain deliveries marked separately.
 
@@ -269,7 +263,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:2668`, `viewer/app/threads.js:775`, `viewer/app/threads.js:777`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1806`, `viewer/pages/thread.js:2413`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:3356`
+Source: `viewer/app/quiet.js:27-34`, `viewer/app/quiet.js:292-294`, `viewer/app/quiet.js:317-329`, `viewer/app/threads.js:1186-1204`, `viewer/pages/thread.js:2668`, `viewer/app/threads.js:775`, `viewer/app/threads.js:777`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1806`, `viewer/pages/thread.js:2413`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:3356`
 
 ### Can I keep going in the same thread after a merge?
 
@@ -280,6 +274,10 @@ Each round has its own branch, and its own plan when the work needs one. The thr
 Source: `protocol/app/lead.md:74-110`, `protocol/app/cards-lead.md:291-302`, `protocol/app/cards-lead.md:55-62`, `viewer/pages/thread.js:1772`, `viewer/pages/thread.js:6388`, `viewer/pages/threads.js:133`
 
 ### What if the lead ends a turn before finishing my request?
+
+If the lead ends a turn with unfinished work, nothing running and no card waiting for you, Wheelchair gives it one private reminder after three minutes. It sends no further reminder until a turn started by something else has completed.
+
+Source: `viewer/app/quiet.js:368-397`
 
 In an ordinary thread, when Wheelchair can confirm the lead received your message or card answer and the lead's turn ends with that work still due, it gives the lead one chance to pick it up. Your queued messages go first, so a stop or a correction wins. An answered question, a decision or agent the lead is waiting on, and work you stopped are left alone. A restarted lead gets the same unfinished requests as background, with the same single chance.
 
@@ -311,9 +309,9 @@ Source: `connectors/codex/machine.js:581`, `machine/lib/structured-turns.js:194`
 
 ### What if the new lead cannot finish starting?
 
-The thread shows **The new lead could not finish starting** and holds queued work. When a native Antigravity lead's setup turn ends because of a refused tool, the card names that refusal. Press **Stop and restart** to stop that attempt and start recovery.
+The **Restart lead** card remains available if a restart fails. It shows the reason and lets you try again. While the restart is underway, the button is disabled.
 
-Source: `viewer/app/succession.js:551-569`, `viewer/app/succession.js:1043-1058`, `viewer/pages/thread.js:5652`
+Source: `viewer/app/quiet.js:268-294`
 
 ### Can I take control of a native agent?
 
