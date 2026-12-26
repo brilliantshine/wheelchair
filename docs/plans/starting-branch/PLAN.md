@@ -315,6 +315,9 @@ They stay on disk. Agents never publish them, and no permission is saved: every 
   the commit. This holds in every checkout of the thread. A file `HEAD` holds is edited as usual.
 - `wc.js git merge`, `cherry-pick`, `revert` and the native worker merge refuse, before anything happens, when
   they would newly bring one in. Merging the thread's own base works, also when it tracks such a path.
+- While a merge, cherry-pick, revert or switch is stopped, a protected file that only one side holds is
+  accepted only with that side's exact contents and mode. Otherwise the commit or `--continue` is refused, or a
+  folder leaves the file out. The push check looks at such merges on its own.
 - A push, `pr`, `--finish` and a handoff are refused when an unpublished commit adds one, unless the thread's
   branch on GitHub, read at that moment, already holds that path.
 - When one is meant to be shared, only the lead asks: a `command` card with the exact commit and push of that
@@ -612,6 +615,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R11 | An abort takes back the names given during a switch, and a name counts only once the file is committed (remediation 7); tricky | `machine/lib/base-switch.js`, the commit part of `gitOperation` in `machine/service.js`, `machine/API.md`, `machine/test/base-switch.test.js` | Standard, Claude | worker-33 | REMEDIATION-7.md | done |
 | R12 | Only a commit made in the checkout that moved can save a name; every use of the saved names checked (remediation 8); tricky | `machine/lib/base-switch.js`, `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | worker-34 | REMEDIATION-8.md | done |
 | R13 | A protected file is never published from a thread: no saved permission, and commits, merges and pushes refuse by what git holds (remediation 9); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()` and the handoff push checks), `machine/lib/native/integration.js` (its merge), `machine/API.md`, `protocol/app/lead.md`, `docs/guide/threads.md`, their tests | Standard, Claude | worker-35 | REMEDIATION-9.md | done |
+| R14 | While a merge, pick or switch is stopped, a protected file counts by its contents, and the push check notices such merges (remediation 10); tricky | `machine/lib/base-switch.js`, `machine/service.js` (`git()`), `machine/API.md`, `machine/test/base-switch.test.js`, the matching sentences of `protocol/app/lead.md` and `docs/guide/threads.md` | Standard, Claude | - | REMEDIATION-10.md | pending |
 
 ## Log
 
@@ -773,3 +777,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R13, messages: the publishing refusal's last sentence starts with a capital, and the commit refusal ends with a period.
 - 2026-12-25 — Choice: R13, tests: the native worker merge is tested in base-switch.test.js with its fixtures.
 - 2026-12-25 — Attempt 10 on `2056556f5`: the lead's half found no gaps; the Claude verifier FAILED it. During a merge or cherry-pick that stopped on a conflict, a private file at a path the thread had deleted counts as the other side's file, is committed by our own command, and the push check does not notice it. The sub-lead reproduced it. No fix starts before Collin's answer.
+- 2026-12-25 — Collin chose to fix the merge leak (source: user, card dccaeca7-20cb-4013-ac1f-627a4df8129f). The sub-lead found two more cases of the same cause (the other side deletes the file; a stopped switch); the same comparison closes them, so R14 has all five. The push exception for a path GitHub holds and `--mirror` need another rule and are with the lead.
