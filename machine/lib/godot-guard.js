@@ -20,7 +20,7 @@ function refusal(msg, words) {
   if (msg.method === 'resources/read' && msg.params?.uri !== 'godot://sessions') return { error: words.resource };
   if (msg.method !== 'tools/call') return null;
   const name = msg.params?.name, args = msg.params?.arguments || {};
-  if (name === 'session_activate' || name === 'client_manage') return { tool: words.session };
+  if (name === 'session_activate' || name === 'client_manage') return { tool: `This changes Godot for every connected agent, so Wheelchair blocks it. ${words.session}` };
   if (name === 'editor_manage' && args.op === 'quit') return { tool: words.close };
   if (name === 'batch_execute') {
     let commands = args.commands;
@@ -32,7 +32,7 @@ function refusal(msg, words) {
   if (name !== 'session_manage' && (typeof args.session_id !== 'string' || !args.session_id.trim())) return { tool: words.session };
   return null;
 }
-module.exports = { messages, refusal };
+module.exports = { messages };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
@@ -47,13 +47,13 @@ if (require.main === module) {
   child.stdin.on('error', () => {});
   child.on('spawn', () => { started = true; });
   child.on('error', err => { if (!started) { startFailed = true; console.error(`Cannot start Godot tool: ${err.message}`); } else console.error(`Godot tool error: ${err.message}`); });
-  let atBoundary = true, outputBlocked = false, childEnded = false;
+  let atBoundary = true, outputBlocked = false, childEnded = false, writes = 0, finishStatus;
   const replies = [];
   function writeOutput(bytes) {
-    if (!process.stdout.write(bytes)) {
+    writes++;
+    if (!process.stdout.write(bytes, () => { if (--writes === 0 && finishStatus !== undefined) process.exit(finishStatus); })) {
       outputBlocked = true;
       child.stdout.pause();
-      process.stdin.pause();
     }
   }
   function flushReplies(force = false) {
@@ -63,9 +63,9 @@ if (require.main === module) {
   process.stdout.on('drain', () => {
     outputBlocked = false;
     flushReplies();
-    if (!outputBlocked) { if (!childEnded) child.stdout.resume(); if (!stopping && !child.stdin.writableNeedDrain) process.stdin.resume(); }
+    if (!outputBlocked && !childEnded) child.stdout.resume();
   });
-  child.stdin.on('drain', () => { if (!outputBlocked && !stopping) process.stdin.resume(); });
+  child.stdin.on('drain', () => { if (!stopping) process.stdin.resume(); });
   child.stdout.on('data', chunk => {
     if (replies.length && !atBoundary) {
       const newline = chunk.indexOf(10);
@@ -79,13 +79,13 @@ if (require.main === module) {
     if (chunk.length) { writeOutput(chunk); atBoundary = chunk[chunk.length - 1] === 10; }
     flushReplies();
   });
-  child.stdout.on('end', () => {
-    childEnded = true;
-    if (replies.length && !atBoundary) { writeOutput('\n'); atBoundary = true; }
+  function flushAtEnd() {
+    if (childEnded && replies.length && !atBoundary) { writeOutput('\n'); atBoundary = true; }
     flushReplies();
-  });
+  }
+  child.stdout.on('end', () => { childEnded = true; flushAtEnd(); });
   child.on('close', (code, signal) => { process.stdin.destroy(); process.exitCode = startFailed ? 1 : signal ? 128 + (os.constants.signals[signal] || 0) : (code ?? 1); });
-  function shutdown() { if (stopping) return; stopping = true; process.stdin.pause(); stopTool(child, stopTimes); }
+  async function shutdown() { if (stopping) return; stopping = true; process.stdin.pause(); await stopTool(child, stopTimes); finishStatus = process.exitCode ?? 0; if (!writes) process.exit(finishStatus); }
   for (const signal of ['SIGHUP', 'SIGTERM', 'SIGINT']) process.on(signal, shutdown);
   process.stdin.on('error', shutdown);
   process.stdout.on('error', shutdown);
@@ -93,8 +93,7 @@ if (require.main === module) {
     if (!msg || typeof msg !== 'object' || !Object.hasOwn(msg, 'id')) return;
     const response = why.tool ? { jsonrpc: '2.0', id: msg.id, result: { isError: true, content: [{ type: 'text', text: why.tool }] } } : { jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: why.error } };
     replies.push(JSON.stringify(response) + '\n');
-    if (childEnded && !atBoundary) { writeOutput('\n'); atBoundary = true; }
-    flushReplies();
+    flushAtEnd();
   }
   let pending = Buffer.alloc(0);
   function line(bytes) {
