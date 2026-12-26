@@ -45,6 +45,15 @@ verified-by:
   - round: 7
     lane: gpt-6.2-sol (no verdict; the complete check, stopped three times by OpenAI's safety filter)
     checks: nothing was checked to a verdict
+  - round: 7
+    lane: claude opus (FAIL; started only to close the round, never a check of the build)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 8
+    lane: claude opus (FAIL; everything its sandbox can do)
+    checks: gpt-6.1-terra and Claude sonnet workers
+  - round: 8
+    lane: the lead (no gaps; browser specs, screens, diff and repo law; less independent)
+    checks: gpt-6.1-terra and Claude sonnet workers
 ---
 
 # Completion Report — Choose the branch threads start from
@@ -306,7 +315,7 @@ The list is the files ignored before the thread changed base. The sub-lead read 
 |-------|----|----------|
 | Switch | `machine/lib/base-switch.js:403-444`, `:351`, `:497`, `:555`, `:586-606` | saved before the move; applied to the snapshot, abort, continue and push |
 | Round start on another base, named or the default | `machine/lib/thread-round.js:145`, `:216`, checkout `:221` | saved before the move, added to an earlier one |
-| Round rollback | `machine/lib/thread-round.js:112` | not needed: back on the old base |
+| Round rollback | `machine/lib/thread-round.js:112` | back on the old base with the new list still in force; it can hold files back but publishes nothing (Accepted Risks) |
 | Start or continue on a published branch; handoff `fast-forward`, `set-branch`, `claim-commit` | `machine/service.js:1849`, `:1855`; `:8000-8009`, `:8011`, `:7964` | not needed: the thread's own branch, a branch name, or its parent's files |
 | New worktrees | `machine/service.js:1774-1943` | not needed: fresh checkouts |
 | `wc.js git commit` with a folder or pattern | `machine/service.js:7419` | applied |
@@ -317,6 +326,10 @@ The list is the files ignored before the thread changed base. The sub-lead read 
 | Windows copy | `machine/lib/win-sync.js:153-163`, `:333-340` | not applied: private refs, pushed only to the copy on the same machine |
 | `wc.js git push`, `wc.js git pr`, both handoff pushes, `--finish` | `machine/service.js:7443-7452`, `:8091`, `:8121`; `machine/lib/base-switch.js:586-606` | checked against every unpublished commit |
 | Try, the project lead's clone, project tools | `machine/lib/try.js`, `machine/lib/project-lead.js`, `machine/lib/project-tools.js` | not the thread's checkout |
+| Planning checkout | `machine/service.js:1715` | not needed: a checkout of its own |
+| Handoff claim and revoke pushes | `machine/service.js:7966-7990` | not needed: they push only a commit made from its parent's files |
+| `create-branch` | `machine/lib/branches.js:59` | not needed: it pushes the source branch's own commit |
+| First commit and push of a new project | `machine/lib/projects.js:676`, `:704` | not needed: a new repository, before any thread |
 
 ### Attempt 7
 
@@ -324,6 +337,9 @@ Attempt 7 checked `92668ea4d`: FAIL from the Claude verifier's extra check, with
 check gave no verdict. OpenAI's safety filter stopped its three GPT sessions (verifier-14, -16 and -17, error
 `cyber_policy`), the third with a brief that described the work more plainly and kept the whole scope. A stopped session is
 a setup problem, not a gap and not a pass: in attempt 7 nobody finished the browser specs, the screens, the diff or repo law.
+
+One more Claude session (verifier-18) took the empty slot, only so that the round could be closed. It is not a check of the
+build. It reported the same gap in four variants; the sub-lead ran all four on `edf42ba4b` and none publishes the file.
 
 ### Remediation 7
 
@@ -355,3 +371,24 @@ safety filter stopped it. Both check the same commit.
 - The lead: the browser specs, the 11 screens and the drawn header, the full diff against the merge-base, repo law, and the
   Validation commands the sandbox cannot run, with three tests of `machine/test/native-runner.test.js`. The lead planned
   this build and decided its fixes, so this half is less independent than a verifier's.
+
+### Attempt 8
+
+Both halves checked `edf42ba4b`. The Claude verifier said FAIL: one gap and one rare path (`REMEDIATION-8.md`). Its suites passed,
+except the three `native-runner` tests its sandbox cannot run.
+
+#### Attempt 8, the lead's half
+
+On `edf42ba4ba3c3d44b62cc9354adda8e3f0be43f6`, in the lead's own clone with no tracked edits: no gaps. It passes, with one limit
+on the screens. The lead's report, as written:
+
+Tests run:
+- Browser, Chromium: app-new-thread, app-repo-law, app-thread-header-menu, app-edit-stub: 160 passed.
+- Machine: native-runner (with the three tests the sandbox can't run), native-providers, base-switch, thread-round, projects-setup: 272 passed. char-service-branches, multi-repo-workspace, planning-sub-lead, service-live-restart: 102 passed.
+- Viewer Node: every Validation file, plus app-base-switch, app-live-restart, app-follow-through-consent, app-switch, app-planning-remote-single, app-private-secret-card and app-native-pilot (the earlier timeout): 934 passed.
+
+Screens: I did NOT look at these by eye. The image reader and the image card both refused my captures, so I left it there. Instead I rendered the real pages and the 11 mockups in Chromium at the mockup sizes and compared visible text, order, position, size, colour and sideways scroll. They match, apart from the agreed differences and existing page parts the mockups simplified. For Settings I measured the closed field and the create form, not the open list; that list is the shared picker I measured on New thread. Picker, create-form and New thread select arrows are drawn SVG; the diff adds no text-character arrows. With base dev and default main, the header reads "on dev · project" on a phone and "project · on dev" on desktop. viewer/pages has no diff between 5ac6114a1 and this commit, so attempt 6's GPT check of the 11 screens covers the same page code.
+
+Diff and repo law: I read the non-test code, protocol and guide changes from merge-base 1ce85a268; tests by name list, helper changes and parts of the browser specs, not line by line. No band-aid, named shortcut, duplicate owner or CONTRIBUTING.md breach found.
+
+Not run: the full run, Firefox.
