@@ -483,6 +483,19 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 
 **Outcome:** unclean
 
+### Round 3 — 2026-12-25
+
+**Input:** `ffdbe95e6dcf9ecf1d2058dd837ab42c0c26ea94`. **State:** reserved.
+
+**Changed since Round 2** (`git diff ffb88aaa137256d4e35ac164ff19d91ee1e6e80a ffdbe95e6dcf9ecf1d2058dd837ab42c0c26ea94 -- docs/plans/native-by-default/PLAN.md`):
+
+- Section 2: every retry is a new attempt with old ones pruned; Pi/OpenRouter leads use the watched path.
+- 3.1: `needsCheck` also covers an ended lead with no successor; the "Lead message held" card is retired.
+- 3.2: when a stop is allowed, what `activity_at` proves, what counts as a running step, the 2-hour lead exception.
+- 3.5: when an episode ends, the 10-minute bound on unconfirmed stops, proof that a killed runner is gone, `settleStoppedLead`.
+- 3.7: pool limits use the existing retrying path; project-follow baselines filtered.
+- Sections 5, 6, 9, 10: matching state, cases 1, 5 to 8, 12, 13 and 15, and T1. Decisions D23, D25, D26.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
