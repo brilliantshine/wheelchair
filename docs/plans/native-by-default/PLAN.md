@@ -1,6 +1,6 @@
 ---
 slug: native-by-default
-status: implementing
+status: verifying
 created: 2026-12-25
 ---
 
@@ -824,3 +824,4 @@ T2 and T3 share `quiet.js` and `sessions.js`, so they run in order. If this outg
 - 2026-12-26 — T4b accepted (band: self): the card says whether a restart is running and whether it can be dismissed, from one rule in `quiet.js`; the chat cache notices a restart that starts or ends without a save. Merged tree: 400 of 400 in the three Node files, 246 of 246 in the three browser files. The ten files that failed in its long picker run ran while my load test was running; each passed alone.
 - 2026-12-26 — Choice: T4b, `quiet.js`: the dismissal rule returns the lead, so dismissing clears that stall without a second lookup. Choice: T4b, `chat-cache.js`: a restart that changes while a reply is built sends that reply once and does not cache it. Choice: T4b, `chat.js`: one restart reading per reply, used for the card and its pinned copy. Choice: T4b, `app-machine.js`: the live-restart replies are off unless a test turns them on. Choice: T4b, `app-needs.spec.js`: the restart test uses a project lead so the popup and thread page show the same card. Choice: T4b, `app-chat.test.js`: the reopened-hub case closes the hub before the press is dispatched.
 - 2026-12-26 — Guide checks after T4b: guide text matches the merged pages; Source references remapped by script, with the `quiet.js` ones set by function; no text about removed cards is left; `API.md` names `restarting` and `blocking` on the chat route.
+- 2026-12-26 — Merged main (525ddc318) before verification; only guide `Source:` lines conflicted. All picked suites pass on the merged tree. COMPLETION.md written; verification attempt 1 starts.
