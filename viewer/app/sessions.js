@@ -71,6 +71,9 @@ function emitAppliedTrace(hub, target, type, turnEnded, payload, appliedAt) {
 const COMPACT_HOLD_TIMEOUT_MS = 300_000;
 const KINDS = ['files', 'shell', 'helpers', 'web', 'starter', 'thinking'];
 function counts(s) { s.step_counts ||= {}; for (const k of KINDS) s.step_counts[k] ||= 0; }
+function launchDiffers(session, event) {
+  return ['session_instance', 'pane_generation'].some(key => session[key] != null && event[key] != null && session[key] !== event[key]);
+}
 function running(s) { return (s.steps || []).filter(step => !step.ended_at); }
 function trimSteps(s) {
   s.steps.sort((a, b) => a.started_at.localeCompare(b.started_at));
@@ -4114,11 +4117,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
   );
   if (turnEnded) {
-    if (!effectiveStaleTurnEnd && !lateIdleEnd && !idleBackstopEnd && !stalePaneEvent && !payload.interrupted
+    if (!effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted
         && !limitEnded && !payload.native_limit && payload.native_outcome !== 'failed'
-        && typeof target.session_instance === 'string' && target.session_instance.length > 0
-        && Number.isSafeInteger(target.pane_generation) && payload.session_instance === target.session_instance
-        && payload.pane_generation === target.pane_generation) {
+        && !launchDiffers(target, payload) && (!idleBackstopEnd || target._stall?.reason === 'progress')) {
       quiet.clear(thread, target, 'turn', hub);
     }
     if (!effectiveStaleTurnEnd && !lateIdleEnd) {
