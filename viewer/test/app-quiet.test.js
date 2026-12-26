@@ -611,6 +611,7 @@ test('idle lead reminder uses the indexed pass and respects work, cards, limits 
   const shown = { ...saved.sessions[0], queue: [...saved.sessions[0].queue, other] };
   assert.deepEqual(managed.publicSession(shown).queue.map(entry => entry.text), ['another private entry']);
   assert.doesNotMatch(JSON.stringify(managed.publicSession(shown)), /idle_lead_reminder|Nothing is running/);
+  assert.deepEqual(managed.publicQueues({ lead: shown.queue }).lead.map(entry => entry.text), ['another private entry']);
   await ladder.checkQuiet(hub);
   assert.equal((await read()).sessions[0].queue.length, 1);
 });
@@ -658,6 +659,12 @@ test('the reminder turn cannot rearm itself but a later user turn can', async ()
   assert.equal(submits.length, 1);
   assert.equal((await readLead())._idle_nudged.reminder, true);
   assert.doesNotMatch(JSON.stringify(managed.publicSession(await readLead())), /_idle_nudged/);
+  const delivered = await hub.thread('idle-turns');
+  assert.equal(delivered.sent.filter(entry => entry.text.includes('Nothing is running')).length, 1);
+  delivered.sent.push({ to: name, text: 'a visible message', source: 'user', at: new Date(now).toISOString(), queue_id: 'visible' });
+  const chat = await require('../app/chat-sent.js').mergeDurableSentItems(null, delivered, []);
+  assert.match(JSON.stringify(chat), /a visible message/);
+  assert.doesNotMatch(JSON.stringify(chat), /Nothing is running/);
   await end('reminder');
   assert.equal((await readLead())._idle_check_at, undefined);
   now += 180_000; await ladder.checkQuiet(hub);
