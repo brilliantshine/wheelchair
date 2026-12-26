@@ -4221,10 +4221,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
   );
   if (turnEnded) {
+    const emptyLeadReply = target.role === 'lead' && target.transport === 'native' && payload.native_empty_output === true;
     if (!effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted
         && !limitEnded && !payload.native_limit && payload.native_outcome !== 'failed'
         && !launchDiffers(target, payload) && (!idleBackstopEnd || target._stall?.reason === 'progress')) {
-      quiet.clear(thread, target, 'turn', hub);
+      if (!emptyLeadReply || target._stall?.reason !== 'turn_failed') quiet.clear(thread, target, 'turn', hub);
       if (!idleBackstopEnd) delete target._carry_on_at;
     }
     if (!effectiveStaleTurnEnd && !lateIdleEnd) {
@@ -4305,8 +4306,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
     const emptyLeadTurn = Boolean(
       !effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted && !recoverableRefusal
-      && target.role === 'lead' && target.transport === 'native'
-      && payload.native_outcome === 'completed' && payload.native_empty_output === true
+      && emptyLeadReply && payload.native_outcome === 'completed'
       && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
       && !payload.follow_update && !endedRestartIdentity && !succession.gateClosed(target),
     );
@@ -4324,8 +4324,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
             && !(target.queue || []).some(entry => isRealQueuedInput(entry, settlingEntryId))
             && !(target.queue || []).some(entry => entry.source === EMPTY_TURN_RECOVERY_SOURCE && entry._empty_turn_origin?.key === originKey);
           if (canFollowUp) {
-            const streak = (target._native_empty_turn_streak || 0) + 1;
-            if (streak === 1) {
+            if (!target._native_empty_turn_streak) {
               target._native_empty_turn_streak = 1;
               target.queue ||= [];
               target.queue.push({
@@ -4345,17 +4344,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
               thread.queues[target.name] = target.queue;
               deliveryTargets.add(target.name);
             } else {
-              delete target._native_empty_turn_streak;
-              addCard(
-                thread,
-                {
-                  kind: 'needs',
-                  title: "The lead's turn ended without a reply",
-                  reason: 'lead_empty_turn',
-                  body: 'The lead ended its turn without outputting a reply, including after an automatic retry. The lead is still running: reply in the thread to have it try again.',
-                },
-                { system: true, session: target.name },
-              );
+              await quiet.report(hub, thread, target, 'turn_failed', {
+                delivery: 'may_have_been_received', error: 'it ended without a reply',
+              });
             }
           }
         }
