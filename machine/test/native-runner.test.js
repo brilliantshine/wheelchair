@@ -5646,13 +5646,14 @@ test('Codex MCP and Pi relay native tool failure text', async t => {
   const run = require('../lib/native/tools').create({ agentTools: 'lead', toolRequestTimeout: 20, env: {
     WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture',
   } }, journal, new AbortController().signal);
-  let response, lose = false;
+  let response, lose = false, runnerError = false;
   t.mock.method(global, 'fetch', async (_url, options) => response(options));
   const folder = makeTempSync('client-reasons-sock-');
   const socket = path.join(folder, 'rpc');
   const toolFile = path.join(folder, 'tools.json');
   const server = net.createServer(peer => require('../lib/native/runner').lines(peer, async frame => {
     if (lose) return peer.destroy();
+    if (runnerError) return peer.end(JSON.stringify({ error: 'runner failed' }) + '\n');
     const { id, name, args } = frame.command;
     const value = await run('turn', id, name, args);
     peer.end(JSON.stringify({ value }) + '\n');
@@ -5727,6 +5728,11 @@ test('Codex MCP and Pi relay native tool failure text', async t => {
     ok: false, status: 'unknown', reason: 'This may have happened. Check before repeating it. Repeat the same call with the same attempt to check it.',
   });
   codex.receive({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } }, send, emit);
+  runnerError = true;
+  const uncertain = require('../lib/native/tools').unknown();
+  assert.equal(await mcpCall('wheelchair_message', message), uncertain);
+  assert.equal(await piCall('wheelchair_message', message), uncertain);
+  runnerError = false;
   lose = true;
   const expected = await codexCall('wheelchair_message', message);
   assert.equal(await mcpCall('wheelchair_message', message), expected);

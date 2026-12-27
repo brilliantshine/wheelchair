@@ -57,7 +57,7 @@ function call(handle, command, timeout = 5000) {
     socket.setTimeout(timeout, fail);
     socket.on('close', fail);
     lines(socket, reply => {
-      if (reply.error) reject(Error(reply.error));
+      if (reply.error) reject(Object.assign(Error(reply.error), { sent }));
       else resolve(reply.value);
       socket.destroy();
     }, fail, () => false, MAX_MEDIA);
