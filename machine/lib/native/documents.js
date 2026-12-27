@@ -27,15 +27,11 @@ function binding(session) {
 function workspace(options, lead, session) {
   if (!session.multi_repo) return !session.repos && !session.primary_worktree && !lead.multi_repo && !lead.repos;
   const { primary, repos } = session.multi_repo;
-  const { sameRepositories } = require('./selection');
-  return options.nativePilotPlanning === true && Array.isArray(repos) && sameRepositories(options.nativePilotMembers, repos)
-    && sameRepositories(lead.multi_repo, session.multi_repo) && lead.primary_worktree === session.primary_worktree
-    && session.primary_worktree === path.join(session.worktree, primary)
-    && require('./selection').enrolled(options, session.repos?.[primary]?.path)
+  return require('./selection').groupBinding(options, session, lead)
+    && lead.primary_worktree === session.primary_worktree
     && (!session.native_project || session.native_project === session.repos[primary].path)
-    && repos.every(({ alias, path: source }) => session.repos[alias]?.path === source
-      && session.repos[alias].worktree === path.join(session.worktree, alias)
-      && session.repos[alias].branch === session.branch && lead.repos?.[alias]?.worktree === session.repos[alias].worktree);
+    && repos.every(({ alias }) => session.repos[alias].branch === session.branch
+      && lead.repos?.[alias]?.worktree === session.repos[alias].worktree);
 }
 
 // One local assignment per thread, independent of the current lead instance.
