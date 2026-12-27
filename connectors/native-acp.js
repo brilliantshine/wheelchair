@@ -31,7 +31,7 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
   function refusalLabel(tool, scopedName) {
     if (scopedName) return scopedName;
     const args = tool?.args;
-    const raw = tool?.name === 'call_mcp_tool' && args && typeof args === 'object' && !Array.isArray(args)
+    const raw = cli === 'agy' && tool?.name === 'call_mcp_tool' && args && typeof args === 'object' && !Array.isArray(args)
       ? (typeof args.ServerName === 'string' && typeof args.ToolName === 'string' ? `${args.ServerName}.${args.ToolName}` : '') : typeof tool?.name === 'string' ? tool.name.trim() : ''; 
     return /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(raw) ? raw : 'a tool';
   }

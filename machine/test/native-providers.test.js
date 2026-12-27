@@ -1572,3 +1572,14 @@ test('Codex merges native project servers with worker sandbox configuration', ()
   assert.deepEqual(packets.at(-1).params.config.mcp_servers, servers);
   assert.equal(packets.at(-1).params.config.sandbox_workspace_write.network_access, false);
 });
+
+test('Kimi keeps its existing refusal label for ACP calls', () => {
+  const adapter = connectors.machine('kimi').native({ cli: 'kimi', versionString: '2.10.1', cwd: '/fixture', sandbox: 'read-only' });
+  const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+  adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+  receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+  const prompt = adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+  receive({ id: 100, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'call_mcp_tool', args: { ServerName: 'demo', ToolName: 'find' } } } });
+  receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
+  assert.equal(events.find(e => e.type === 'settled').refusal.tool, 'call_mcp_tool');
+});
