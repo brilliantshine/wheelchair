@@ -442,6 +442,8 @@ a round's reports for a reopened plan.
 
 **Input:** `9221540864486b1f1013ba065ec50fd2ff0f14c5`. **State:** triaged. **Outcome:** unclean (F54, F61, F62).
 
+**Pending review decision:** soft check-in after three unclean rounds (1-3): keep going with round 4, or talk about it. Card: not yet recorded.
+
 **Changed since Round 2:** availability answers from settings only; uncertain readings are not problems; the check also runs before the lead reserve; the saved AI goes back after a definite failure; the card's owner and closing; unconfirmed lead starts are settled by one machine route instead of being replayed; restarts of a stopped lead stay pending with the card; `lead_start_error` dropped; composer and uploads; refusal producers listed; an uncertain steer frees its slot; tasks and validation 4, 9, 11-14.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
