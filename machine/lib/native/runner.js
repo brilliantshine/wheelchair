@@ -51,8 +51,9 @@ function call(handle, command, timeout = 5000) {
   return new Promise((resolve, reject) => {
     const frame = JSON.stringify({ launch: handle.launch, key: handle.key, command }) + '\n';
     if (Buffer.byteLength(frame) > MAX) throw Error('oversized request');
-    const socket = net.connect(handle.socket, () => socket.write(frame));
-    const fail = () => { socket.destroy(); reject(Error('runner unavailable')); };
+    let sent = false;
+    const socket = net.connect(handle.socket, () => { sent = true; socket.write(frame); });
+    const fail = () => { socket.destroy(); reject(Object.assign(Error('runner unavailable'), { sent })); };
     socket.setTimeout(timeout, fail);
     socket.on('close', fail);
     lines(socket, reply => {
@@ -248,7 +249,11 @@ function serve({ handle, config }) {
           const { op, name, args, id } = request.command;
           if (op !== 'agent' || !permitted.has(name)
               || calls >= 4 || (!['active', 'starting_turn'].includes(runtime.work)
-                && !(runtime.work === 'blocked' && !runtime.permissions.size))) throw Error('tool unavailable');
+                && !(runtime.work === 'blocked' && !runtime.permissions.size))) {
+            const reason = calls >= 4 ? 'The tool is busy. Try again later.' : !permitted.has(name) || op !== 'agent' ? 'The tool is unavailable.' : 'The tool turn is inactive.';
+            socket.end(JSON.stringify({ value: require('./tools').refusal(reason) }) + '\n');
+            return;
+          }
           const turn = runtime.turn || runtime.inflight;
           calls++;
           socket.setTimeout(require('./tools').toolTimeout(name));

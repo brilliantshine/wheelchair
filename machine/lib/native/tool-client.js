@@ -4,13 +4,17 @@
 // client from a local extension. Only a scoped tool key crosses this boundary.
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { available, toolTimeout } = require('./tools');
+const { available, toolTimeout, refusal, unknown, sessionStartTool } = require('./tools');
 function connect(file) {
   const handle = JSON.parse(fs.readFileSync(file, 'utf8'));
   const tools = available(handle.mode, handle.buildRepos, handle.coordinatorShell, handle.commandAccess);
   async function execute(name, args, id = randomUUID()) {
-    if (!tools.some(t => t.name === name)) throw Error('unavailable');
-    const result = await require('./runner').call(handle, { op: 'agent', id, name, args }, toolTimeout(name));
+    let result;
+    if (!tools.some(t => t.name === name)) result = refusal('The tool is unavailable.');
+    else {
+      try { result = await require('./runner').call(handle, { op: 'agent', id, name, args }, toolTimeout(name)); }
+      catch (error) { result = error.sent ? unknown(sessionStartTool(name)) : refusal('The tool is unavailable.'); }
+    }
     if (result && typeof result === 'object' && Array.isArray(result.content)) return { content: result.content };
     return { content: [{ type: 'text', text: result }] };
   }
@@ -34,7 +38,7 @@ function serve(client) {
     if (method === 'tools/list') return send(id, { result: { tools: client.tools } });
     if (method !== 'tools/call') return send(id, { error: { code: -32601, message: 'Unsupported operation' } });
     try {
-      if (++running > 4) throw Error('busy');
+      if (++running > 4) return send(id, { result: { content: [{ type: 'text', text: refusal('The tool is busy. Try again later.') }] } });
       send(id, { result: await client.execute(params.name, params.arguments || {}, require('./journal').digest([connection, id])) });
     } catch {
       send(id, { result: { isError: true, content: [{ type: 'text', text: 'Wheelchair tool unavailable' }] } });

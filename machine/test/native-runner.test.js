@@ -10,6 +10,17 @@ const { launch, reconnect, call } = require('../lib/native/runner');
 const { Journal, recover } = require('../lib/native/journal');
 const { Runtime } = require('../lib/native/protocol');
 
+async function assertToolFailure(value, status, pattern) {
+  assert.ok(status === 'refused' || status === 'unknown', 'expected status is required');
+  if (pattern !== undefined) assert.ok(pattern instanceof RegExp, 'reason expectation must be a pattern');
+  const result = await (typeof value === 'function' ? value() : value);
+  const text = typeof result === 'string' ? result : result.content?.[0]?.text;
+  const parsed = text === undefined ? result : JSON.parse(text.split('\n\n')[0]);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.status, status);
+  if (pattern) assert.match(parsed.reason, pattern);
+}
+
 const identity = { version: 1, name: 'wc-example-lead', instance: 'one', generation: 1 };
 
 test('native receipt finalization requires exact scope and a terminal journal refusal', async t => {
@@ -634,21 +645,21 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const message = { to: 'wc-other-lead', text: 'private question', asks: true };
   const send = args => run('turn', 'call', 'wheelchair_message', args);
   const readOnly = create({ agentTools: 'read', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture' } }, journal, controller.signal);
-  await assert.rejects(readOnly('turn', 'call', 'wheelchair_message', message), /unavailable/);
-  await assert.rejects(send({ ...message, delivery_id: 'mine' }), /invalid/);
-  for (const to of ['user', 'lead', 'wc-login-codex']) await assert.rejects(send({ ...message, to }), /invalid recipient/);
-  await assert.rejects(run('turn', 'id', 'wheelchair_session_history', { url: 'other' }), /invalid/);
-  await assert.rejects(run('turn', 'id', 'wheelchair_session_start', { role: 'lead', attempt: 'a', title: 'a', brief: 'b' }), /invalid/);
+  await assertToolFailure(readOnly('turn', 'call', 'wheelchair_message', message), 'refused', /unavailable/);
+  await assertToolFailure(send({ ...message, delivery_id: 'mine' }), 'refused', /invalid/i);
+  for (const to of ['user', 'lead', 'wc-login-codex']) await assertToolFailure(send({ ...message, to }), 'refused', /invalid recipient/);
+  await assertToolFailure(run('turn', 'id', 'wheelchair_session_history', { url: 'other' }), 'refused', /invalid/i);
+  await assertToolFailure(run('turn', 'id', 'wheelchair_session_start', { role: 'lead', attempt: 'a', title: 'a', brief: 'b' }), 'refused', /invalid/i);
   assert.equal(calls.length, 0);
   const [first, duplicate] = await Promise.all([send(message), send(message)]);
   assert.equal(first, duplicate);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'http://127.0.0.1:12345/v1/agent/cards');
   assert.equal(calls[0].body.kind, 'message');
-  await assert.rejects(send({ ...message, text: 'changed' }), /conflicting/);
+  await assertToolFailure(send({ ...message, text: 'changed' }), 'refused', /conflicts/);
   const lost = () => run('turn', 'lost', 'wheelchair_message', { ...message, text: 'lost response' });
-  await assert.rejects(lost, /offline/);
-  await assert.rejects(lost, /offline/);
+  await assertToolFailure(lost, 'unknown', /This may have happened\. Check before repeating it\./);
+  await assertToolFailure(lost, 'unknown', /This may have happened\. Check before repeating it\./);
   assert.equal(calls.length, 2);
   const listed = await run('turn', 'list', 'wheelchair_session_list', {});
   assert.deepEqual(JSON.parse(listed), { sessions: [{ name: 'helper' }, { name: 'builder', ...wait }] });
@@ -682,12 +693,12 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const recovery = { name: 'wc-ended', item: 'item-1', revision: 'revision-1', disposition: 'escalation',
     decision: 'card-1', reason: 'Task needs a decision' };
   const beforeRecovery = calls.length;
-  await assert.rejects(owner('turn', 'invalid-owner', 'wheelchair_recovery_read',
-    { name: 'wc-ended', calling_session: 'wc-other' }), /invalid/);
-  await assert.rejects(owner('turn', 'no-card', 'wheelchair_recovery_settle',
-    { ...recovery, decision: '' }), /invalid/);
-  await assert.rejects(owner('turn', 'extra-context', 'wheelchair_recovery_settle',
-    { ...recovery, context: 'not a handoff' }), /invalid/);
+  await assertToolFailure(owner('turn', 'invalid-owner', 'wheelchair_recovery_read',
+    { name: 'wc-ended', calling_session: 'wc-other' }), 'refused', /invalid/i);
+  await assertToolFailure(owner('turn', 'no-card', 'wheelchair_recovery_settle',
+    { ...recovery, decision: '' }), 'refused', /invalid/i);
+  await assertToolFailure(owner('turn', 'extra-context', 'wheelchair_recovery_settle',
+    { ...recovery, context: 'not a handoff' }), 'refused', /invalid/i);
   assert.equal(calls.length, beforeRecovery);
   await owner('turn', 'recovery-read', 'wheelchair_recovery_read', { name: 'wc-ended' });
   assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session',
@@ -706,8 +717,8 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   assert.deepEqual(calls.at(-1).body, { action: 'leads', all_projects: true });
   const reach = args => run('turn', 'reach', 'wheelchair_reach', args);
   const link = { thread: 'aaaaaaaaaaaa', why: 'private context' };
-  await assert.rejects(reach({ ...link, why: 'one\ntwo' }), /invalid reach/);
-  await assert.rejects(reach({ ...link, allow: true }), /invalid tool arguments/);
+  await assertToolFailure(reach({ ...link, why: 'one\ntwo' }), 'refused', /invalid reach/);
+  await assertToolFailure(reach({ ...link, allow: true }), 'refused', /invalid tool arguments/);
   const initial = calls.length;
   assert.equal(await reach(link), await reach(link));
   assert.equal(calls.length, initial + 1);
@@ -718,8 +729,8 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const ask = args => run('turn', 'ask', 'wheelchair_question', args);
   const question = { fits: 'fixture', question: 'Pick one', why: 'private', leaning: 'a',
     options: ['a', 'b'].map(id => ({ id, label: id, consequence: id })) };
-  await assert.rejects(ask({ ...question, leaning: 'c' }), /invalid question/);
-  await assert.rejects(ask({ ...question, options: [...question.options, { ...question.options[0], proof: 'extra' }] }), /invalid question/);
+  await assertToolFailure(ask({ ...question, leaning: 'c' }), 'refused', /invalid question/);
+  await assertToolFailure(ask({ ...question, options: [...question.options, { ...question.options[0], proof: 'extra' }] }), 'refused', /invalid question/);
   const before = calls.length;
   assert.equal(await ask(question), await ask(question));
   assert.equal(calls.length, before + 1);
@@ -728,15 +739,15 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const consent = { ...decision, actions: { a: 'plan', b: 'none' } };
   const mockups = { version: 'gv-1', key: 'review-1', approve: 'a', swap: 'b' };
   for (const change of [{ approve: 'other' }, { swap: 'a' }, { swap: 'other' }, { version: undefined, members: ['m'] }, { approved: true }])
-    await assert.rejects(ask({ ...question, mockups: { ...mockups, ...change } }), /invalid question/);
-  await assert.rejects(ask({ ...question, mockups, options: question.options.map(o => ({ ...o, label: 'Same' })) }), /invalid question/);
-  await assert.rejects(ask({ ...question, mockups, consent }), /invalid question/);
+    await assertToolFailure(ask({ ...question, mockups: { ...mockups, ...change } }), 'refused', /invalid question/);
+  await assertToolFailure(ask({ ...question, mockups, options: question.options.map(o => ({ ...o, label: 'Same' })) }), 'refused', /invalid question/);
+  await assertToolFailure(ask({ ...question, mockups, consent }), 'refused', /invalid question/);
   await run('turn', 'review', 'wheelchair_question', { ...question, mockups });
   assert.deepEqual(calls.at(-1).body.mockups, mockups);
   const agree = args => run('turn', 'agree', 'wheelchair_agree_mockups', args);
   const approval = { question_id: 'q-review', decision: 'Use the selected screen' };
-  await assert.rejects(agree({ ...approval, message_id: 'forged' }), /invalid/);
-  await assert.rejects(agree({ ...approval, decision: 'two\nlines' }), /invalid/);
+  await assertToolFailure(agree({ ...approval, message_id: 'forged' }), 'refused', /invalid/i);
+  await assertToolFailure(agree({ ...approval, decision: 'two\nlines' }), 'refused', /invalid/i);
   const priorAgreement = calls.length;
   assert.equal(await agree(approval), await agree(approval));
   assert.equal(calls.length, priorAgreement + 1);
@@ -746,7 +757,7 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   for (const invalid of [{ decision: { ...decision, authorized: true } }, { decision, consent },
     { consent: { ...consent, proof: '' } }, { consent: { ...consent, actions: { a: 'fix' } } },
     { consent: { ...consent, actions: { a: 'fix', b: 'plan' } } }])
-    await assert.rejects(ask({ ...question, ...invalid }), /invalid/);
+    await assertToolFailure(ask({ ...question, ...invalid }), 'refused', /invalid/i);
   await run('turn', 'offer', 'wheelchair_question', { ...question, consent });
   assert.deepEqual(calls.at(-1).body.consent, consent);
   await run('turn', 'plan', 'wheelchair_approval', { ready: true, missing: [], objections: [], decision });
@@ -755,13 +766,13 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const dispose = (args, call = 'receipt') => run('turn', call, 'wheelchair_disposition', args);
   for (const change of [{ proof: '' }, { proof: undefined }, { session: 'other' }, { reply: undefined },
     { outcome: 'waiting' }, { outcome: 'waiting', agent: 'child', card: 'card' }, { action: 'other' }])
-    await assert.rejects(dispose({ ...record, ...change }), /invalid/);
+    await assertToolFailure(dispose({ ...record, ...change }), 'refused', /invalid/i);
   const prior = calls.length;
   assert.deepEqual(JSON.parse(await dispose(record)), { ok: true });
   await dispose(record);
   assert.equal(calls.length, prior + 1);
   assert.equal(calls.at(-1).body.proof, record.proof);
-  await assert.rejects(dispose({ ...record, id: 'queued' }, 'other'));
+  await assertToolFailure(dispose({ ...record, id: 'queued' }, 'other'), 'unknown', /This may have happened\. Check before repeating it\./);
   for (const role of ['assistant', 'project-lead', 'worker', 'sub-lead', 'build-lead', 'read', 'messaging', 'planning'])
     assert.ok(!require('../lib/native/tools').available(role).some(t => t.name === 'wheelchair_disposition'));
   for (const role of ['worker', 'messaging', 'sub-lead', 'reviewer', 'assistant']) {
@@ -769,7 +780,7 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   }
   assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /private|synthetic-token|lost response/);
   controller.abort();
-  await assert.rejects(run('turn', 'list', 'wheelchair_session_list', {}), /unavailable/);
+  await assertToolFailure(run('turn', 'list', 'wheelchair_session_list', {}), 'refused', /unavailable/);
 });
 
 test('large handoff requires the private tail marker from the current instance and turn', () => {
@@ -986,17 +997,17 @@ test('only sub-leads can start workers and child result tools cannot change repo
   const worker = create({ agentTools: 'worker', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost',
     WHEELCHAIR_SESSION_TOKEN: 'test' } }, journal, new AbortController().signal);
   const args = { task: 'job', outcome: 'blocked', summary: 'fixture' };
-  await assert.rejects(worker('t', 'i', 'wheelchair_result', { ...args, session: 'someone-else' }), /invalid/);
-  await assert.rejects(worker('t', 'i', 'wheelchair_result', { ...args, outcome: 'approved' }), /invalid/);
-  await assert.rejects(worker('t', 'i', 'wheelchair_worker_start', {}), /unavailable/);
+  await assertToolFailure(worker('t', 'i', 'wheelchair_result', { ...args, session: 'someone-else' }), 'refused', /invalid/i);
+  await assertToolFailure(worker('t', 'i', 'wheelchair_result', { ...args, outcome: 'approved' }), 'refused', /invalid/i);
+  await assertToolFailure(worker('t', 'i', 'wheelchair_worker_start', {}), 'refused', /unavailable/);
   const buildWorker = create({ agentTools: 'build-worker', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost',
     WHEELCHAIR_SESSION_TOKEN: 'test' } }, journal, new AbortController().signal);
-  await assert.rejects(buildWorker('t', 'i', 'wheelchair_result', { ...args, outcome: 'done' }), /invalid/);
-  await assert.rejects(buildWorker('t', 'i', 'wheelchair_build_result', {
+  await assertToolFailure(buildWorker('t', 'i', 'wheelchair_result', { ...args, outcome: 'done' }), 'refused', /invalid/i);
+  await assertToolFailure(buildWorker('t', 'i', 'wheelchair_build_result', {
     task: 'T1', commit: 'a'.repeat(40), report: 'report.md', summary: 'Done', delivery_id: 'forged',
-  }), /invalid/);
-  await assert.rejects(worker('t', 'i', 'wheelchair_build_result', {}), /unavailable/);
-  await assert.rejects(buildWorker('t', 'i', 'wheelchair_build_progress', {}), /unavailable/);
+  }), 'refused', /invalid/i);
+  await assertToolFailure(worker('t', 'i', 'wheelchair_build_result', {}), 'refused', /unavailable/);
+  await assertToolFailure(buildWorker('t', 'i', 'wheelchair_build_progress', {}), 'refused', /unavailable/);
   assert.equal(journal.seq, 0);
 });
 
@@ -1019,9 +1030,9 @@ test('a coordinator cannot open verification between member merges, even across 
   const merge = (repo, commit) => run('build', repo, 'wheelchair_worker_merge', { name: 'worker', repo, commit });
   const open = () => run('verify', 'start', 'wheelchair_verification_open', { attempt: 'round', pass: 1, slots: 1 });
   const first = merge('main', 'a'.repeat(40));
-  await assert.rejects(open(), /pending repository merges/);
+  await assertToolFailure(open(), 'refused', /pending repository merges/);
   assert.deepEqual(JSON.parse(await first).remaining, { other: second });
-  await assert.rejects(open(), /pending repository merges/);
+  await assertToolFailure(open(), 'refused', /pending repository merges/);
   assert.equal(opens, 0);
   await merge('other', second);
   await merge('main', 'a'.repeat(40)); // replay cannot reinstate a stale partial result
@@ -1030,7 +1041,7 @@ test('a coordinator cannot open verification between member merges, even across 
   const parallel = ['main', 'other'].map(repo => run('next', repo, 'wheelchair_worker_merge',
     { name: 'another', repo, commit: repo === 'main' ? 'a'.repeat(40) : second }));
   const next = () => run('next', 'round', 'wheelchair_verification_open', { attempt: 'next', pass: 2, slots: 1 });
-  await assert.rejects(next(), /pending repository merges/);
+  await assertToolFailure(next(), 'refused', /pending repository merges/);
   await Promise.all(parallel);
   await next();
   assert.equal(opens, 2);
@@ -1047,7 +1058,7 @@ test('approval requests stay with ordinary leads and cannot carry a decision or 
   const args = { ready: true, missing: [], objections: [] };
   for (const change of [{ decision: 'accepted' }, { delivery_id: 'forged' }, { answered: true },
     { missing: [null] }, { objections: [{ id: 'o', finding: 'f', reason: 'r', severity: 'false' }] }]) {
-    await assert.rejects(lead('turn', 'call', 'wheelchair_approval', { ...args, ...change }), /invalid/);
+    await assertToolFailure(lead('turn', 'call', 'wheelchair_approval', { ...args, ...change }), 'refused', /invalid/i);
   }
   assert.equal(journal.seq, 0);
 });
@@ -1065,15 +1076,15 @@ test('approved native workers can only address their group and report a complete
   assert.deepEqual(schema('build_result').properties.commits.required, buildRepos);
   const worker = create(config, journal, new AbortController().signal);
   for (const repo of ['elsewhere', '../main', undefined]) {
-    await assert.rejects(worker('t', 'c', 'wheelchair_git_commit',
-      { repo, paths: ['file'], message: 'fixture' }), /invalid/);
+    await assertToolFailure(worker('t', 'c', 'wheelchair_git_commit',
+      { repo, paths: ['file'], message: 'fixture' }), 'refused', /invalid/i);
   }
   const commits = { main: 'a'.repeat(40), other: 'b'.repeat(40) };
   const result = { task: 'job', commits, report: 'main:report.md', summary: 'Done' };
   for (const change of [{ commits: { main: commits.main } }, { commits: { ...commits, other: 'HEAD' } },
     { commits: { ...commits, third: commits.main } }, { commits: null }, { report: 'unknown:report.md' },
     { report: 'report.md' }, { commit: commits.main }]) {
-    await assert.rejects(worker('t', 'r', 'wheelchair_build_result', { ...result, ...change }), /invalid/);
+    await assertToolFailure(worker('t', 'r', 'wheelchair_build_result', { ...result, ...change }), 'refused', /invalid/i);
   }
   assert.equal(journal.seq, 0);
 });
@@ -1470,20 +1481,20 @@ test('special lead tools enforce role, authority and identity before sending any
   const project = tools('project-lead'), assistant = tools('assistant');
   const message = { thread: 'example', text: 'synthetic' };
   const tool = 'wheelchair_project_lead_message';
-  await assert.rejects(assistant('t', 'id', tool, message), /unavailable/);
-  await assert.rejects(project('t', 'id', 'wheelchair_assistant_projects', {}), /unavailable/);
-  await assert.rejects(tools('lead')('t', 'id', tool, message), /unavailable/);
+  await assertToolFailure(assistant('t', 'id', tool, message), 'refused', /unavailable/);
+  await assertToolFailure(project('t', 'id', 'wheelchair_assistant_projects', {}), 'refused', /unavailable/);
+  await assertToolFailure(tools('lead')('t', 'id', tool, message), 'refused', /unavailable/);
   for (const field of ['calling_session', 'follow_update_submit_id', 'action', 'url']) {
-    await assert.rejects(project('t', 'id', tool, { ...message, [field]: 'override' }), /invalid/);
+    await assertToolFailure(project('t', 'id', tool, { ...message, [field]: 'override' }), 'refused', /invalid/i);
   }
-  await assert.rejects(project('t', 'id', 'wheelchair_session_start', {
+  await assertToolFailure(project('t', 'id', 'wheelchair_session_start', {
     role: 'worker', attempt: 'fixture', title: 'fixture', brief: 'fixture',
-  }), /invalid/);
+  }), 'refused', /invalid/i);
   assert.equal(calls.length, 0);
   await project('t', 'id', tool, message);
   await project('t', 'id', tool, message);
   assert.deepEqual(calls, [['http://localhost/v1/agent/project-lead', { action: 'message', ...message }]]);
-  await assert.rejects(project('t', 'id', tool, { ...message, thread: 'another' }), /conflicting/);
+  await assertToolFailure(project('t', 'id', tool, { ...message, thread: 'another' }), 'refused', /conflicts/);
   const schedule = { title: 'Morning', instruction: 'Review progress', time: '09:00', days: [1, 3] };
   for (const [action, args] of Object.entries({
     schedules: {}, 'schedule-create': { schedule }, 'schedule-change': { schedule_id: 's', schedule: { revision: 'r', days: null } },
@@ -1491,8 +1502,8 @@ test('special lead tools enforce role, authority and identity before sending any
     delegate: { thread: 'example' },
   })) {
     const name = 'wheelchair_project_lead_' + action.replace('-', '_');
-    await assert.rejects(assistant('t', action, name, args), /unavailable/);
-    await assert.rejects(project('t', action, name, { ...args, follow_update_submit_id: 'override' }), /invalid/);
+    await assertToolFailure(assistant('t', action, name, args), 'refused', /unavailable/);
+    await assertToolFailure(project('t', action, name, { ...args, follow_update_submit_id: 'override' }), 'refused', /invalid/i);
     await project('t', action, name, args);
     assert.deepEqual(calls.at(-1), ['http://localhost/v1/agent/project-lead', { action, ...args }]);
   }
@@ -1566,10 +1577,10 @@ test('only the writable worker can commit explicit relative paths through the ma
   });
   const commit = (mode, paths) => tools(mode)('t', 'c', 'wheelchair_git_commit', { paths, message: 'fixture' });
   for (const role of ['lead', 'worker', 'reviewer', 'project-lead', 'messaging', 'researcher']) {
-    await assert.rejects(commit(role, ['file']), /unavailable/);
+    await assertToolFailure(commit(role, ['file']), 'refused', /unavailable/);
   }
   for (const paths of [[], [null], ['.'], ['a/../b'], ['/absolute'], ['*.js'], [':/'], ['.git/config']]) {
-    await assert.rejects(commit('worker-write', paths), /invalid/);
+    await assertToolFailure(commit('worker-write', paths), 'refused', /invalid/i);
   }
   assert.equal(requests.length, 0);
   await commit('worker-write', ['src/new file.js']);
@@ -1965,8 +1976,8 @@ test('a fresh provider call ID cannot repeat a document commit against the same 
   const save = (id, args, turn = 'turn') => run(turn, id, 'wheelchair_document', args);
   const [first, second] = await Promise.all([save('one', edit), save('two', { message: 'Add idea', ...edit })]);
   assert.equal(first, second);
-  await assert.rejects(save('two', { ...edit, content: 'changed' }), /conflicting/);
-  await assert.rejects(save('three', { ...edit, content: 'changed' }), /base already used/);
+  await assertToolFailure(save('two', { ...edit, content: 'changed' }), 'refused', /conflicts/);
+  await assertToolFailure(save('three', { ...edit, content: 'changed' }), 'refused', /base has already been used/);
   assert.equal(fetch.mock.calls.length, 1);
   await save('four', { ...edit, base: '2'.repeat(40) });
   await save('one', edit, 'new-turn');
@@ -2055,11 +2066,11 @@ test('native helpers see committed sources only in the enrolled lead repositorie
     assert.deepEqual(available(role + '-docs').map(t => t.name), authorTools);
     assert.deepEqual(available(agentTools).map(t => t.name), [...authorTools, 'wheelchair_snapshot']);
     const call = create(helper, { identity: 'fixture' }, new AbortController().signal);
-    await assert.rejects(call('turn', 'write', 'wheelchair_document', { file: 'docs/plans/other/'
+    await assertToolFailure(call('turn', 'write', 'wheelchair_document', { file: 'docs/plans/other/'
       + (role === 'mapper' ? 'MAP.md' : 'artifacts/mockup-test.html'), base: 'a'.repeat(40),
-      content: 'test', message: 'test' }), /invalid document arguments/);
-    await assert.rejects(call('turn', 'start', 'wheelchair_session_start', {}), /tool unavailable/);
-    await assert.rejects(call('turn', 'recovery', 'wheelchair_recovery_read', { name: 'wc-ended' }), /tool unavailable/);
+      content: 'test', message: 'test' }), 'refused', /invalid document arguments/);
+    await assertToolFailure(call('turn', 'start', 'wheelchair_session_start', {}), 'refused', /unavailable/);
+    await assertToolFailure(call('turn', 'recovery', 'wheelchair_recovery_read', { name: 'wc-ended' }), 'refused', /unavailable/);
   }
   for (const override of [{ role: 'verifier' }, { roleFile: null }, { sandbox: 'workspace-write' },
     { buildBinding: 'unexpected' }, { sourceSnapshot: null }]) assert.equal(assigned({ ...config, ...override }), false);
@@ -2103,10 +2114,10 @@ test('native child start distinguishes a confirmed refusal from unanswered deliv
   assert.equal(refusal.session, undefined);
   assert.doesNotMatch(JSON.stringify(refusal), /private/);
   assert.deepEqual(JSON.parse(await start('refused')), refusal);
-  await assert.rejects(start('ambiguous'), /unconfirmed/);
-  await assert.rejects(start('unavailable'), /unconfirmed/);
+  await assertToolFailure(start('ambiguous'), 'unknown', /This may have happened\. Check before repeating it\./);
+  await assertToolFailure(start('unavailable'), 'unknown', /This may have happened\. Check before repeating it\./);
   assert.deepEqual(JSON.parse(await start('conflict')), refusal);
-  await assert.rejects(start('unconfirmed'), /unconfirmed/);
+  await assertToolFailure(start('unconfirmed'), 'unknown', /This may have happened\. Check before repeating it\./);
   assert.equal(journal.pending.filter(e => e.type === 'tool_reserved').length, 5);
   assert.equal(journal.pending.filter(e => e.type === 'tool_confirmed').length, 2);
 });
@@ -2175,21 +2186,21 @@ echo passed`;
   const result = await call('first', command);
   assert.deepEqual(result, { code: 0, revision, output: 'passed\n', truncated: false });
   assert.deepEqual(await call('first', command), result);
-  await assert.rejects(call('first', 'true'), /conflicting/);
+  await assertToolFailure(call('first', 'true'), 'refused', /conflicts/);
   assert.equal(fs.readFileSync(path.join(cwd, 'marker'), 'utf8'), 'dirty');
   assert.deepEqual(await call('failure', 'cat marker; exit 12'), { code: 12, revision, output: 'pinned', truncated: false });
   const large = await call('large', 'yes x | head -c 40000');
   assert.ok(large.truncated && large.output.length === 32768);
   git(cwd, 'checkout', '--force', '--detach', older);
-  await assert.rejects(call('stale', 'true'), /checkout changed/);
+  await assertToolFailure(call('stale', 'true'), 'unknown', /This may have happened\. Check before repeating it\./);
   git(cwd, 'checkout', '--detach', revision);
   const waiting = call('wait', 'sleep 60');
   await delay(150);
   assert.throws(() => runtime.command({ op: 'interrupt', id: 'wrong', turn: 'stale' }), /stale/);
   assert.equal(runtime.checkSignal('turn').aborted, false);
   runtime.command({ op: 'interrupt', id: 'cancel', turn: 'turn' });
-  await assert.rejects(waiting);
-  await assert.rejects(call('late', 'true'), /inactive/);
+  await assertToolFailure(waiting, 'unknown', /This may have happened\. Check before repeating it\./);
+  await assertToolFailure(call('late', 'true'), 'unknown', /This may have happened\. Check before repeating it\./);
   runtime.observe({ type: 'settled', turn: 'turn', status: 'interrupted' });
   runtime.observe({ type: 'started', turn: 'next' });
   const next = runtime.checkSignal('next');
@@ -2613,14 +2624,14 @@ test('settled tool calls release capacity and pending writes release it when the
   for (let i = 1; i < 2048; i++) await call(i);
   run.settled(active);
   active = 'second';
-  await assert.rejects(call(0, 'first'), /inactive/);
+  await assertToolFailure(call(0, 'first'), 'refused', /inactive/);
   for (let i = 0; i < 4094; i++) await call(i);
-  await assert.rejects(call(4094), /backpressure/);
+  await assertToolFailure(call(4094), 'refused', /busy/);
   resolveWrite();
   assert.equal(await pending, await retry);
   await call(4094);
   await call(4095);
-  await assert.rejects(call(4096), /backpressure/);
+  await assertToolFailure(call(4096), 'refused', /busy/);
   run.settled(active);
   active = 'third';
   await call(4096);
@@ -2743,8 +2754,8 @@ test('wheelchair_session_start forwards optional round for reviewers only and ga
     if (url.endsWith('/v1/agent/gallery')) return Response.json({ error: 'mockup file check failed: missing' }, { status: 422 });
     return Response.json({ session: { name: 'wc-t-reviewer', role: 'reviewer', status: 'ready', live: true, ready: true, turn_ended: false } });
   });
-  await assert.rejects(run('turn', 'bad-role', 'wheelchair_session_start', { role: 'mapper', round: 1, attempt: 'm1', title: 'm', brief: 'b' }), /invalid start/);
-  await assert.rejects(run('turn', 'bad-round', 'wheelchair_session_start', { role: 'reviewer', round: 0, attempt: 'r0', title: 'r', brief: 'b' }), /invalid start/);
+  await assertToolFailure(run('turn', 'bad-role', 'wheelchair_session_start', { role: 'mapper', round: 1, attempt: 'm1', title: 'm', brief: 'b' }), 'refused', /invalid start/);
+  await assertToolFailure(run('turn', 'bad-round', 'wheelchair_session_start', { role: 'reviewer', round: 0, attempt: 'r0', title: 'r', brief: 'b' }), 'refused', /invalid start/);
   const started = JSON.parse(await run('turn', 'ok-round', 'wheelchair_session_start', { role: 'reviewer', round: 2, attempt: 'r2', title: 'Review round 2', brief: 'Check plan' }));
   assert.equal(started.session.name, 'wc-t-reviewer');
   assert.equal(requests[0].body.round, 2);
@@ -3033,7 +3044,7 @@ test('native project-lead and assistant tools cover full wc.js action and parame
 
   await pl('t', 'c1', 'wheelchair_project_lead_board_group', { op: 'create', name: 'Backend' });
   assert.deepEqual(calls.at(-1)[1], { action: 'board-group', op: 'create', name: 'Backend' });
-  await assert.rejects(pl('t', 'c1b', 'wheelchair_project_lead_board_group', { op: 'rename', name: 'X' }), /group/);
+  await assertToolFailure(pl('t', 'c1b', 'wheelchair_project_lead_board_group', { op: 'rename', name: 'X' }), 'refused', /Invalid tool arguments/);
 
   await pl('t', 'c2', 'wheelchair_project_lead_board_move', { moves: [{ thread: 'abc123456789', group: null, lane: 'later' }] });
   assert.deepEqual(calls.at(-1)[1], { action: 'board-move', moves: [{ thread: 'abc123456789', group: null, lane: 'later' }] });
@@ -3043,7 +3054,7 @@ test('native project-lead and assistant tools cover full wc.js action and parame
 
   await pl('t', 'c4', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Here is the file', operation_key: 'op-1', attachment_refs: ['ref-1'] });
   assert.deepEqual(calls.at(-1)[1].attachment_refs, ['ref-1']);
-  await assert.rejects(pl('t', 'c4b', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Bad', attachment_refs: ['ref-1'] }), /operation_key/);
+  await assertToolFailure(pl('t', 'c4b', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Bad', attachment_refs: ['ref-1'] }), 'refused', /Invalid tool arguments/);
 
   const conflict = JSON.parse(await pl('t', 'c5', 'wheelchair_project_lead_edit_stub', { thread: 'abc123456789', title: 'New', context: '', expected_title: 'stale' }));
   assert.equal(conflict.ok, false);
@@ -3054,7 +3065,7 @@ test('native project-lead and assistant tools cover full wc.js action and parame
   assert.deepEqual(calls.at(-1)[1], { action: 'settings', include_history: true });
   await asst('t', 'a2', 'wheelchair_assistant_consult', { machine: 'hub', project: '/repo', text: 'Check status' });
   assert.deepEqual(calls.at(-1)[1], { action: 'consult', machine: 'hub', project: '/repo', text: 'Check status' });
-  await assert.rejects(asst('t', 'a2b', 'wheelchair_assistant_consult', { text: 'Missing target' }), /consult requires/);
+  await assertToolFailure(asst('t', 'a2b', 'wheelchair_assistant_consult', { text: 'Missing target' }), 'refused', /Invalid tool arguments/);
 });
 
 test('native card, gallery recovery, lesson and comparison tools enforce card.js validation and role scope', async t => {
@@ -3104,7 +3115,7 @@ test('native card, gallery recovery, lesson and comparison tools enforce card.js
 
   await lead('t', 'sec1', 'wheelchair_private_secret', { tool_id: 'stripe', revision: 'v1', why: 'Need API key for test' });
   assert.equal(calls.at(-1).body.kind, 'private_secret');
-  await assert.rejects(lead('t', 'sec-bad', 'wheelchair_private_secret', { tool_id: 'stripe', revision: 'v1', why: 'See https://evil.example' }), /invalid private_secret/);
+  await assertToolFailure(lead('t', 'sec-bad', 'wheelchair_private_secret', { tool_id: 'stripe', revision: 'v1', why: 'See https://evil.example' }), 'refused', /invalid or missing field: why/);
 
   await lead('t', 'perm1', 'wheelchair_permit', { pr_url: 'https://github.com/o/r/pull/1', why: 'Push review fixes' });
   assert.equal(calls.at(-1).body.kind, 'permit');
@@ -3117,14 +3128,14 @@ test('native card, gallery recovery, lesson and comparison tools enforce card.js
   }));
   assert.equal(doneRes.head, sha);
   assert.equal(calls.at(-1).body.kind, 'done');
-  await assert.rejects(lead('t', 'forged', 'wheelchair_card', { kind: 'title', payload: { title: 'Hi', delivery_id: 'forged' } }), /invalid title card/);
+  await assertToolFailure(lead('t', 'forged', 'wheelchair_card', { kind: 'title', payload: { title: 'Hi', delivery_id: 'forged' } }), 'refused', /Invalid title card/);
   const refused = JSON.parse(await lead('t', 'refuse1', 'wheelchair_card', { kind: 'needs', payload: { title: 'Refuse me', body: 'Details' } }));
   assert.deepEqual(refused, { ok: false, status: 'refused', reason: 'needs refused by hub' });
 
   // question with follow-up consent requires follow_up object
   const baseQ = { fits: 'Fits', question: 'Open follow-up?', leaning: 'a', why: 'Separate work',
     options: [{ id: 'a', label: 'Open it', consequence: 'Creates stub' }, { id: 'b', label: 'Leave it', consequence: 'No change' }] };
-  await assert.rejects(lead('t', 'q-bad', 'wheelchair_question', { ...baseQ, consent: { record: 'r', proof: 'p', actions: { a: 'follow-up', b: 'none' } } }), /invalid question/);
+  await assertToolFailure(lead('t', 'q-bad', 'wheelchair_question', { ...baseQ, consent: { record: 'r', proof: 'p', actions: { a: 'follow-up', b: 'none' } } }), 'refused', /invalid question/);
   await lead('t', 'q-ok', 'wheelchair_question', {
     ...baseQ,
     consent: { record: 'r', proof: 'p', actions: { a: 'follow-up', b: 'none' } },
@@ -3185,7 +3196,7 @@ test('native wc.js parity tools cover git, board, package, private_tool, project
   // git operations & validation
   await lead('t', 'g1', 'wheelchair_git', { operation: 'commit', paths: ['README.md'], message: 'Update docs' });
   assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/git', body: { operation: 'commit', args: [], paths: ['README.md'], message: 'Update docs' } });
-  await assert.rejects(lead('t', 'g-bad', 'wheelchair_git', { operation: 'commit', paths: ['../escape'], message: 'Bad' }), /invalid commit paths/);
+  await assertToolFailure(lead('t', 'g-bad', 'wheelchair_git', { operation: 'commit', paths: ['../escape'], message: 'Bad' }), 'refused', /invalid commit paths/);
   const pushRefused = JSON.parse(await lead('t', 'g-push', 'wheelchair_git', { operation: 'push', args: ['origin', 'wc/t'] }));
   assert.deepEqual(pushRefused, { ok: false, status: 'refused', reason: 'permit card required' });
 
@@ -3194,7 +3205,7 @@ test('native wc.js parity tools cover git, board, package, private_tool, project
   assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/board', body: { action: 'groups' } });
   await lead('t', 'b2', 'wheelchair_board', { action: 'place', group: 'Infra' });
   assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/board', body: { action: 'place', group: 'Infra' } });
-  await assert.rejects(lead('t', 'b-bad', 'wheelchair_board', { action: 'place' }), /requires group/);
+  await assertToolFailure(lead('t', 'b-bad', 'wheelchair_board', { action: 'place' }), 'refused', /requires group/);
 
   // package
   await lead('t', 'p1', 'wheelchair_package', { action: 'status' });
@@ -3210,7 +3221,7 @@ test('native wc.js parity tools cover git, board, package, private_tool, project
   await lead('t', 'pt2', 'wheelchair_private_tool', { action: 'call', tool_id: 'stripe', revision: 'v1', operation_id: 'charges', args: { limit: 1 } });
   assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/private-tool');
   assert.equal(calls.at(-1).body.operation_id, 'charges');
-  await assert.rejects(lead('t', 'pt-bad', 'wheelchair_private_tool', { action: 'call', tool_id: 'stripe' }), /requires tool_id/);
+  await assertToolFailure(lead('t', 'pt-bad', 'wheelchair_private_tool', { action: 'call', tool_id: 'stripe' }), 'refused', /requires tool_id/);
 
   // project_tools, screen, win, planning_supersede
   await lead('t', 't1', 'wheelchair_project_tools', { action: 'list' });
@@ -4134,7 +4145,7 @@ test('thread document scope follows the lead, not helpers or fixed plans', async
       WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'test',
     } }, journal, new AbortController().signal);
     if (accepted) await run('turn', 'one', 'wheelchair_document', args);
-    else await assert.rejects(run('turn', 'one', 'wheelchair_document', args));
+    else await assertToolFailure(run('turn', 'one', 'wheelchair_document', args), 'refused', /invalid document arguments/);
   }
   assert.equal(fetch.mock.calls.length, 1);
 });
@@ -4575,13 +4586,13 @@ test('Pi reviewer reads an attachment through its saved read grant and never rec
   await reader.begin('open-review');
   const image = await reader.tool.execute('wheelchair_read_attachment', { path: '/fixture/review.png' });
   assert.deepEqual(image.content[1], { type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' });
-  await assert.rejects(reader.tool.execute('wheelchair_shell', { command: 'pwd' }), /unavailable/);
+  await assertToolFailure(reader.tool.execute('wheelchair_shell', { command: 'pwd' }), 'refused', /unavailable/);
 
   const legacy = await streamReportRunner(t, 'pi', profile);
   assert.equal(legacy.handle.commandAccess, undefined);
   assert.deepEqual(names(legacy.tool), contextTools);
   await legacy.begin('legacy-review');
-  await assert.rejects(legacy.tool.execute('wheelchair_read_attachment', { path: '/fixture/review.png' }), /unavailable/);
+  await assertToolFailure(legacy.tool.execute('wheelchair_read_attachment', { path: '/fixture/review.png' }), 'refused', /unavailable/);
 });
 
 function shellJob(t, { root, handle, config, tool, pollLog }) {
@@ -4743,7 +4754,7 @@ test('report waiting line also works without reportsText and clears after settle
   const list = () => runner.tool.execute('wheelchair_session_list', {}).then(result => result.content[0].text);
   await runner.command({ op: 'report-notice', turn, key: 'card:private-fixture-key' });
   for (let n = 0; n < 4; n++) assert.equal(await list(), '{"sessions":[]}\n\n' + waitingLine);
-  await assert.rejects(runner.tool.execute('wheelchair_session_history', {}), { message: 'tool unavailable' });
+  await assertToolFailure(runner.tool.execute('wheelchair_session_history', {}), 'refused', /The read could not be completed/);
   await runner.command({ op: 'interrupt', id: 'end', turn });
   await until(async () => (await runner.command({ op: 'inspect' })).work === 'settled');
   await runner.begin('next');
@@ -5532,4 +5543,192 @@ test('a definite build startup failure settles its saved receipt', async () => {
     return true;
   });
   assert.equal(session.comparison_launch, 'starting');
+});
+
+test('native tool reasons are filtered before truncation and uncertain writes are stable', async t => {
+  const journal = new Journal(makeTempSync('native-reasons-'), identity);
+  t.after(() => journal.close());
+  const { create } = require('../lib/native/tools');
+  const run = create({ agentTools: 'lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture',
+  } }, journal, new AbortController().signal);
+  const secret = 'sk-' + 'Ab3cD4eF5gH6iJ7kL8mN9pQ0rS';
+  const reason = 'a'.repeat(502) + ' ' + secret;
+  let response, count = 0;
+  t.mock.method(global, 'fetch', async () => { count++; return response(); });
+  const send = (id, name, args) => run('turn', id, name, args);
+  const message = { to: 'wc-other-lead', text: 'hello', asks: true };
+  const board = JSON.parse(await send('missing-group', 'wheelchair_board', { action: 'place' }));
+  assert.deepEqual(board, { ok: false, status: 'refused', reason: 'board place requires group' });
+  const missingCard = JSON.parse(await send('missing-card', 'wheelchair_card', { kind: 'needs', payload: {} }));
+  assert.equal(missingCard.reason, 'invalid or missing field: title');
+  const plantedKey = 'planted-argument-value';
+  const badCard = await send('bad-card', 'wheelchair_card', { kind: 'needs', payload: { title: 'Title', body: 'Body', [plantedKey]: true } });
+  assert.equal(JSON.parse(badCard).reason, 'Invalid needs card.');
+  assert.doesNotMatch(badCard, /planted-argument-value/);
+  const bad = JSON.parse(await send('bad', 'wheelchair_message', { ...message, text: 17 }));
+  assert.equal(bad.status, 'refused');
+  assert.match(bad.reason, /text/);
+  assert.doesNotMatch(bad.reason, /17/);
+  assert.equal(journal.pending.filter(e => e.type === 'tool_reserved').length, 0);
+  response = () => Response.json({ agent_reason: true, error: reason }, { status: 409 });
+  const marked = await send('marked', 'wheelchair_message', message);
+  assert.equal(JSON.parse(marked).status, 'refused');
+  assert.doesNotMatch(marked, /sk-|Ab3cD4/);
+  response = () => Response.json({ error: 'a\u0001' + 'b'.repeat(2000) }, { status: 409 });
+  const gallery = JSON.parse(await send('gallery', 'wheelchair_agree_mockups', { question_id: 'question', decision: 'Agree' }));
+  assert.equal(gallery.reason.length, 512);
+  assert.doesNotMatch(gallery.reason, /\u0001/);
+  response = () => Response.json({ error: reason }, { status: 409 });
+  const project = create({ agentTools: 'project-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture' } }, journal, new AbortController().signal);
+  const special = await project('turn', 'special', 'wheelchair_project_lead_message', { thread: 'example', text: 'hello' });
+  assert.equal(JSON.parse(special).status, 'refused');
+  assert.doesNotMatch(special, /sk-|Ab3cD4/);
+  response = () => Response.json({ error: reason, refused: true, agent_reason: true }, { status: 409 });
+  const start = await send('start', 'wheelchair_session_start', { role: 'reviewer', attempt: 'one', title: 'Review', brief: 'Review' });
+  assert.doesNotMatch(start, /sk-|Ab3cD4/);
+  response = () => Response.json({ id: 'queued-card', spooled: true });
+  assert.deepEqual(JSON.parse(await send('queued-card', 'wheelchair_message', message)), { id: 'queued-card', queued: true });
+  response = () => new Response('broken', { status: 500 });
+  const first = await send('lost', 'wheelchair_message', message);
+  assert.equal(JSON.parse(first).status, 'unknown');
+  const before = count;
+  assert.equal(await send('lost', 'wheelchair_message', message), first);
+  assert.equal(count, before);
+});
+
+test('uncertain tool replies and disposition reminders preserve their evidence', async t => {
+  const journal = new Journal(makeTempSync('native-disposition-'), identity);
+  t.after(() => journal.close());
+  const { create, sessionStartTool } = require('../lib/native/tools');
+  assert.equal(sessionStartTool('wheelchair_planning_start'), true);
+  const run = create({ agentTools: 'lead', toolRequestTimeout: 20, env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture',
+  } }, journal, new AbortController().signal, null, () => new AbortController().signal, true);
+  let response;
+  t.mock.method(global, 'fetch', async (_url, options) => response(options));
+  const dispose = id => run('turn', id, 'wheelchair_disposition', { id, proof: 'proof', outcome: 'answered', reply: 'Answer sentence.' });
+  response = () => Response.json({ error: 'No permission', agent_reason: true }, { status: 409 });
+  assert.deepEqual(JSON.parse(await dispose('refused')), { ok: false, status: 'refused', reason: 'No permission' });
+  response = () => Response.json({ error: 'No permission' }, { status: 409 });
+  assert.equal(JSON.parse(await dispose('unmarked')).status, 'unknown');
+  response = () => Response.json({ ok: true, spooled: true });
+  assert.equal(JSON.parse(await dispose('queued')).status, 'unknown');
+  response = () => new Response('{', { status: 200 });
+  assert.equal(JSON.parse(await dispose('broken')).status, 'unknown');
+  response = () => new Response('x'.repeat(512 * 1024 + 1), { status: 200 });
+  assert.equal(JSON.parse(await dispose('large')).status, 'unknown');
+  response = options => new Promise((resolve, reject) => { const timer = setTimeout(() => reject(Error('timeout fixture')), 40); options.signal.addEventListener('abort', () => { clearTimeout(timer); reject(Error('timeout')); }, { once: true }); });
+  const timed = await dispose('timeout');
+  assert.equal(JSON.parse(timed).status, 'unknown');
+  response = () => Response.json({ sessions: [] });
+  assert.doesNotMatch(await run('turn', 'list', 'wheelchair_session_list', {}), /reply-due/);
+  response = () => Response.json({ ok: true });
+  assert.deepEqual(JSON.parse(await dispose('success')), { ok: true });
+  response = () => Response.json({ sessions: [] });
+  assert.match(await run('turn', 'list2', 'wheelchair_session_list', {}), /reply-due/);
+  run.steered('pending', false);
+  response = () => Response.json({ error: 'No permission', agent_reason: true }, { status: 409 });
+  const refusedPending = await run('pending', 'refused-pending', 'wheelchair_disposition', { id: 'id', proof: 'proof', outcome: 'answered', reply: 'Answer sentence.' });
+  assert.match(refusedPending, /reply-due/);
+  response = () => Response.json({ sessions: [] });
+  assert.match(await run('pending', 'pending-list', 'wheelchair_session_list', {}), /reply-due/);
+  response = () => Response.json({ error: 'down' }, { status: 500 });
+  const start = JSON.parse(await run('other', 'start', 'wheelchair_session_start', { role: 'reviewer', attempt: 'attempt', title: 'Review', brief: 'Review' }));
+  assert.match(start.reason, /Repeat the same call with the same attempt/);
+});
+
+test('Codex MCP and Pi relay native tool failure text', async t => {
+  const { spawn } = require('node:child_process');
+  const net = require('node:net');
+  const journal = new Journal(makeTempSync('native-client-reasons-'), identity);
+  t.after(() => journal.close());
+  const run = require('../lib/native/tools').create({ agentTools: 'lead', toolRequestTimeout: 20, env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture',
+  } }, journal, new AbortController().signal);
+  let response, lose = false;
+  t.mock.method(global, 'fetch', async (_url, options) => response(options));
+  const folder = makeTempSync('client-reasons-sock-');
+  const socket = path.join(folder, 'rpc');
+  const toolFile = path.join(folder, 'tools.json');
+  const server = net.createServer(peer => require('../lib/native/runner').lines(peer, async frame => {
+    if (lose) return peer.destroy();
+    const { id, name, args } = frame.command;
+    const value = await run('turn', id, name, args);
+    peer.end(JSON.stringify({ value }) + '\n');
+  }, () => peer.destroy()));
+  await new Promise(resolve => server.listen(socket, resolve));
+  t.after(() => server.close());
+  fs.writeFileSync(toolFile, JSON.stringify({ launch: identity, socket, mode: 'lead', key: 'fixture' }));
+  const mcp = spawn(process.execPath, [require.resolve('../lib/native/tool-client'), toolFile], { stdio: ['pipe', 'pipe', 'inherit'] });
+  t.after(() => mcp.kill());
+  const lines = require('node:readline').createInterface({ input: mcp.stdout });
+  const waiting = new Map();
+  lines.on('line', line => { const item = JSON.parse(line); waiting.get(item.id)?.(item); waiting.delete(item.id); });
+  let serial = 1000;
+  const mcpCall = (name, args) => new Promise(resolve => {
+    const id = ++serial;
+    waiting.set(id, value => resolve(value.result.content[0].text));
+    mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+  });
+  const previous = process.env.WHEELCHAIR_TOOL_FILE;
+  process.env.WHEELCHAIR_TOOL_FILE = toolFile;
+  const registered = new Map();
+  try {
+    const extension = await import('../../connectors/pi/native-extension.mjs');
+    extension.default({ on() {}, registerTool(tool) { registered.set(tool.name, tool); } });
+  } finally {
+    if (previous === undefined) delete process.env.WHEELCHAIR_TOOL_FILE;
+    else process.env.WHEELCHAIR_TOOL_FILE = previous;
+  }
+  const piCall = (name, args) => registered.get(name).execute('pi-' + ++serial, args).then(value => value.content[0].text);
+  const packets = [];
+  const codex = require('../../connectors/codex/native')({ model: 'test', cwd: folder, sandbox: 'read-only', versionString: '0.178.0', agentTools: 'lead' });
+  const send = packet => packets.push(packet), emit = () => {};
+  codex.start(send);
+  codex.receive({ id: packets.at(-1).id, result: {} }, send, emit);
+  codex.receive({ id: packets.at(-1).id, result: { thread: { id: 'thread' }, model: 'test' } }, send, emit);
+  codex.receive({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } }, send, emit);
+  const codexCall = async (name, args) => {
+    const id = ++serial;
+    await codex.receive({ id, method: 'item/tool/call', params: { threadId: 'thread', turnId: 'turn', callId: 'codex-' + id, tool: name, arguments: args } }, send, emit,
+      (_turn, callId, tool, input) => lose ? Promise.resolve(require('../lib/native/tools').unknown()) : run('turn', callId, tool, input));
+    const reply = packets.find(packet => packet.id === id);
+    assert.equal(reply.result.success, true);
+    return reply.result.contentItems[0].text;
+  };
+  const message = { to: 'wc-other-lead', text: 'hello', asks: true };
+  const disposition = { id: 'id', proof: 'proof', outcome: 'answered', reply: 'answer' };
+  const cases = [
+    ['wheelchair_message', { ...message, text: 4 }, () => Response.json({})],
+    ['wheelchair_message', message, () => Response.json({ agent_reason: true, error: 'Specific refusal.' }, { status: 409 })],
+    ['wheelchair_disposition', disposition, () => Response.json({ error: 'unmarked' }, { status: 409 })],
+    ['wheelchair_disposition', disposition, () => Response.json({ agent_reason: true, error: 'Disposition refused.' }, { status: 409 })],
+    ['wheelchair_message', message, options => new Promise((resolve, reject) => { const timer = setTimeout(() => reject(Error('timeout fixture')), 40); options.signal.addEventListener('abort', () => { clearTimeout(timer); reject(Error('timeout')); }, { once: true }); })],
+  ];
+  for (const [name, args, reply] of cases) {
+    response = reply;
+    const expected = await codexCall(name, args);
+    assert.equal(await mcpCall(name, args), expected);
+    assert.equal(await piCall(name, args), expected);
+  }
+  let finish;
+  const pendingStart = codex.receive({ id: ++serial, method: 'item/tool/call', params: {
+    threadId: 'thread', turnId: 'turn', callId: 'ending-start', tool: 'wheelchair_session_start',
+    arguments: { role: 'reviewer', attempt: 'same', title: 'Review', brief: 'Review' },
+  } }, send, emit, () => new Promise(resolve => { finish = resolve; }));
+  const endingId = serial;
+  codex.receive({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } }, send, emit);
+  finish('{}');
+  await pendingStart;
+  const endedReply = packets.find(packet => packet.id === endingId).result;
+  assert.equal(endedReply.success, true);
+  assert.deepEqual(JSON.parse(endedReply.contentItems[0].text), {
+    ok: false, status: 'unknown', reason: 'This may have happened. Check before repeating it. Repeat the same call with the same attempt to check it.',
+  });
+  codex.receive({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } }, send, emit);
+  lose = true;
+  const expected = await codexCall('wheelchair_message', message);
+  assert.equal(await mcpCall('wheelchair_message', message), expected);
+  assert.equal(await piCall('wheelchair_message', message), expected);
 });
