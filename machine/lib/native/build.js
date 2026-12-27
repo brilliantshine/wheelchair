@@ -49,7 +49,7 @@ async function recoverRole(service, session) {
         || session.status !== 'ready' || !pending() || service.startingNames.has(session.name)
         || service.cancelledStarts.has(session.name) || service.archiveFenced(session.thread_id)) return false;
     session.native_initial = { submit_id: id, turn_id: result.turn_id };
-    if (owner.buildBinding) service.confirmComparisonLaunch(session);
+    service.confirmNativeLaunch(session);
     delete session.native_initial_pending;
     await service.persistSessions();
     return true;

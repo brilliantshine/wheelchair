@@ -1,4 +1,7 @@
 # Map: project tools settings and discovery
+
+> Terminal-free launch, tools and access paths were rechecked at worktree `67e9d155ef18c1473734953baa72fa16e867e0b7`; see [terminal-free-gaps MAP](../plans/terminal-free-gaps/MAP.md). This is a focused recheck, not a refresh of the other historical claims below.
+
 > Relevant connector flows were rechecked for Godot planning at worktree `958d31ec6309ec2d028a2c04c9126e3e79434cd6`; see [Godot connector map](../plans/godot-connector/MAP.md). Other claims retain their original checked commit.
 
 

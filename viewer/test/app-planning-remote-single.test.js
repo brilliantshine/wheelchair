@@ -12,20 +12,26 @@ const { api, machinePost, thread } = require('./helpers/app.js');
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false) {
-  const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
-    if (!native) return;
-    require('../../test-support/native-planning')(t, path.join(root, 'bin'));
-    if (drafter === 'claude' || leadCli === 'claude') {
-      instance.options.nativePilotProviders = ['claude'];
-      await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
-    }
-    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
-    if (reportProof) {
-      await fs.writeFile(path.join(root, 'bin', 'record-turns'), '');
-      return { env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
-    }
-  } });
+async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false, { fullShell = false, firstIdea = false } = {}) {
+  const context = await setupRealMachine({
+    machineConfig: firstIdea ? ({ project }) => ({ native_runtime: {
+      protocol: 1, projects: [project], additional_clis: ['claude'], documents: '@thread', children: true, planning: true,
+    } }) : undefined,
+    async beforeViewerStart({ instance, project, root }) {
+      if (!native) return;
+      require('../../test-support/native-planning')(t, path.join(root, 'bin'));
+      if (drafter === 'claude' || leadCli === 'claude') {
+        if (!firstIdea) instance.options.nativePilotProviders = ['claude'];
+        await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
+      }
+      if (!firstIdea) Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
+      if (fullShell && !firstIdea) instance.options.nativeShellProjects = [project];
+      if (reportProof) {
+        await fs.writeFile(path.join(root, 'bin', 'record-turns'), '');
+        return { env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
+      }
+    },
+  });
   t.after(async () => {
     try {
       const owners = context.instance.nativeOwners;
@@ -47,7 +53,7 @@ async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCl
   await fs.writeFile(registry, JSON.stringify(machines));
   if (native) assert.equal((await api(context, '/settings/preferences', { method: 'PUT',
     body: { provider_orders: { 'sub-lead': [drafter] } } })).status, 200);
-  const project = multi ? await require('../../test-support/native-planning').group(context, 'far') : context.project;
+  const project = multi ? await require('../../test-support/native-planning').group(context, 'far', { enrollMembers: !fullShell && !firstIdea }) : context.project;
   const made = await thread(context, { project, cli: native ? leadCli : 'claude', machine: 'far' });
   if (native) assert.equal(made.sessions?.[0]?.transport, 'native', made.error);
   const f = { context, id: made.id, lead: made.sessions[0].name, worktree: made.sessions[0].worktree };
@@ -135,9 +141,8 @@ test('a PLAN change after the approval card on a remote no-origin checkout refus
   assert.match(JSON.stringify(pressed.body), /changed after this approval/);
 });
 
-const sandbox = process.platform === 'linux' && process.env.WHEELCHAIR_TEST_BWRAP;
-const variants = [[false, false], [true, false], [true, true], [true, false, true], [true, true, true]];
-if (sandbox) variants.push([true, false, true, true], [true, true, true, true]);
+const variants = [[false, false], [true, false], [true, true], [true, false, true], [true, true, true],
+  [true, false, true, true], [true, true, true, true]];
 for (const [native, multi, stream, isolated] of variants) test('a direct approval starts a guarded ' +
   (native ? 'native' : 'terminal') + ' build on the remote machine' + (multi ? ' across repositories' : '') +
   (isolated ? ' with sandbox workers and verifiers' : stream ? ' with a stream coordinator' : ''), { timeout: 60000 }, async t => {
@@ -150,7 +155,8 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   await f.save(native ? 'ready-for-review' : 'approved');
   const markerPath = name => path.join(f.context.root, 'bin', name);
   if (isolated) {
-    f.context.instance.options.nativePilotSandbox = sandbox;
+    f.context.instance.options.nativeShellProjects = [f.context.project];
+    delete f.context.instance.options.nativePilotMembers;
     await fs.writeFile(markerPath('sandbox'), '');
     assert.equal((await api(f.context, '/settings/balancing', { method: 'PUT', body: { worker_order: ['claude'] } })).status, 200);
     assert.equal((await api(f.context, '/settings/preferences', { method: 'PUT',
@@ -435,6 +441,190 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   assert.equal((await service.start(winner)).session_instance, admitted.session_instance);
   await assert.rejects(service.start(candidate(4)), /invalid comparison verification replacement/);
   await hub.close();
+});
+
+async function seedKeyedScript(t, f, marker) {
+  const { createHash, randomUUID } = require('node:crypto');
+  const key = randomUUID();
+  const digest = createHash('sha256').update(key).digest('hex');
+  const { context: ctx } = f;
+  const { projectIdentity, writeKeyStore } = require('../../machine/lib/project-keys');
+  await writeKeyStore(ctx.machineState, await projectIdentity(ctx.project), { set: { FIXTURE_KEY: key } });
+  const dir = path.join(f.worktree, '.wheelchair/tools/demo');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'tool.json'), JSON.stringify({
+    name: 'demo', description: 'Check a machine-held fixture key', kind: 'script', inputs: {},
+    run: [process.execPath, 'run.js'], keys: ['FIXTURE_KEY'], timeout_seconds: 10,
+  }));
+  await fs.writeFile(path.join(dir, 'run.js'), `
+const { existsSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+if (createHash('sha256').update(process.env.FIXTURE_KEY || '').digest('hex') !== ${JSON.stringify(digest)}) process.exit(1);
+const timer = setInterval(() => {
+  if (!existsSync(${JSON.stringify(marker('release-keyed'))})) return;
+  clearInterval(timer);
+  process.stdout.write('keyed fixture passed');
+}, 30);
+`);
+  f.git('add', '.wheelchair/tools/demo');
+  f.git('commit', '-m', 'Seed the keyed script');
+  const runner = require('../../machine/lib/native/runner');
+  const launch = runner.launch;
+  t.mock.method(runner, 'launch', (root, config) => launch(root, config.role === 'worker'
+    ? { ...config, initialWaitMs: 100 } : config));
+  await fs.writeFile(marker('keyed'), '');
+  return key;
+}
+
+for (const [multi, replacement] of [[false, false], [true, false], [false, true]]) test(replacement
+  ? 'a standalone native replacement continues on the stopped worker checkout and removes it'
+  : 'a standalone native build commits, merges, verifies and reports through its sessions' +
+      (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
+  const f = await fixture(t, true, multi, 'claude', 'codex', false, { fullShell: true });
+  const { context: ctx } = f;
+  const service = ctx.instance;
+  Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
+  assert.equal(service.options.nativePilotMembers, undefined);
+  await f.save('approved');
+  if (!multi) f.git('remote', 'add', 'origin', f.origin);
+  const marker = name => path.join(ctx.root, 'bin', name);
+  const key = multi || replacement ? null : await seedKeyedScript(t, f, marker);
+  const members = multi ? service.sessions[f.lead].repos : { '': { worktree: f.worktree, path: ctx.project } };
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const bases = Object.fromEntries(Object.entries(members).map(([alias, member]) => [alias, {
+    build: git(member.worktree, 'rev-parse', 'HEAD'), project: git(member.path, 'rev-parse', 'HEAD'),
+  }]));
+  const read = name => fs.readFile(marker(name), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const evidence = name => until('missing ' + name, async () => {
+    assert.equal(await read('standalone-error'), '');
+    assert.equal(await read('refused-why'), '');
+    return read(name);
+  });
+  await fs.writeFile(marker('standalone'), '');
+  await fs.writeFile(marker('ask-approval'), '');
+  if (replacement) await fs.writeFile(marker('replacement'), '');
+  assert.equal((await api(ctx, '/threads/' + f.id + '/messages', { method: 'POST',
+    body: { text: 'approval-fixture', client_id: 'request-approval' } })).status, 202);
+  const { id: card } = JSON.parse(await evidence('approval'));
+  const status = service.status;
+  service.status = function (...args) {
+    const { comparison_launch, ...legacy } = status.apply(this, args);
+    return legacy;
+  };
+  try {
+    const pressed = await f.press(card);
+    assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
+    assert.equal(pressed.body.queued, true);
+  } finally {
+    service.status = status;
+  }
+  const { session: builder } = JSON.parse(await evidence('session_start'));
+  assert.equal(service.sessions[builder.name].transport, 'native');
+  assert.equal(service.sessions[builder.name].comparison_build.mode, 'standalone');
+  const firstWorker = JSON.parse(await evidence('standalone-worker'));
+  const worker = replacement ? JSON.parse(await evidence('standalone-replacement')) : firstWorker;
+  const verifier = JSON.parse(await evidence('standalone-verifier'));
+  const revisions = JSON.parse(await evidence('standalone-merged'));
+  assert.equal(service.sessions[worker.name].transport, 'native');
+  assert.equal(service.sessions[verifier.name].transport, 'native');
+  assert.equal(service.sessions[worker.name].started_by, builder.name);
+  assert.equal(service.sessions[verifier.name].started_by, builder.name);
+  assert.deepEqual(Object.keys(revisions).sort(), Object.keys(members).sort());
+  for (const [alias, member] of Object.entries(members)) {
+    const label = alias || 'main';
+    assert.equal(git(member.worktree, 'rev-parse', replacement ? 'HEAD~2' : 'HEAD^'), bases[alias].build);
+    assert.equal(git(member.worktree, 'rev-parse', 'HEAD'), revisions[alias]);
+    assert.equal(git(member.worktree, 'show', 'HEAD:standalone-' + label + '.md'), 'Built in ' + label);
+    assert.deepEqual(git(member.worktree, 'diff', '--name-only', bases[alias].build, 'HEAD').split('\n'),
+      ['standalone-' + label + '.md', ...(replacement ? ['standalone-partial.md'] : [])]);
+    assert.equal(git(member.path, 'rev-parse', 'HEAD'), bases[alias].project);
+  }
+  assert.equal(service.sessions[worker.name].worktree_removed, true);
+  await assert.rejects(fs.stat(service.sessions[worker.name].worktree), { code: 'ENOENT' });
+  assert.ok(JSON.parse(await evidence('standalone-verdict-delivered')).startsWith('[wc:from ' + verifier.name + ']'));
+  assert.ok((await evidence('standalone-build-delivered')).startsWith('[wc:from ' + builder.name + ']'));
+  const { id: resultId } = JSON.parse(await evidence('standalone-worker-result'));
+  const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', f.id + '.json'), 'utf8'));
+  const result = saved.cards.find(card => card.id === resultId);
+  assert.equal(result.task, 'T1');
+  if (multi) assert.deepEqual(result.commits, revisions);
+  else assert.equal(result.commit, revisions['']);
+  assert.ok(JSON.parse(await evidence('standalone-build-result')).id);
+  if (replacement) {
+    assert.notEqual(worker.name, firstWorker.name);
+    const prior = service.sessions[firstWorker.name];
+    const successor = service.sessions[worker.name];
+    assert.equal(prior.status, 'stopped');
+    assert.equal(prior.created_worktree, false);
+    assert.equal(prior.worktree, successor.worktree);
+    assert.equal(prior.branch, successor.branch);
+    const partial = JSON.parse(await evidence('standalone-partial-tip'));
+    assert.deepEqual(JSON.parse(await evidence('standalone-replacement-tip')), partial);
+    assert.equal(partial.head, f.git('rev-parse', 'HEAD^'));
+    assert.equal(f.git('show', 'HEAD:standalone-partial.md'), 'Partial work from the first worker');
+  }
+  if (key) {
+    const output = await evidence('keyed-result');
+    const owner = service.nativeOwners.owners.get(worker.name);
+    const savedFiles = [service.sessionsPath, path.join(owner.directory, 'owner.json'), path.join(owner.directory, 'events.jsonl')];
+    const savedState = await Promise.all(savedFiles.map(file => fs.readFile(file, 'utf8')));
+    const initial = await evidence('keyed-initial');
+    assert.ok([initial, output, ...savedState].every(value => !value.includes(key)), 'Fixture key escaped the key store or tool process');
+    const keyed = JSON.parse(output);
+    assert.match(keyed.listing, /demo.*FIXTURE_KEY set/);
+    assert.equal(keyed.output, 'keyed fixture passed');
+  }
+});
+
+for (const multi of [false, true]) test('a native lead saves its first IDEA.md and starts a mapper' +
+  (multi ? ' across repositories' : ''), { timeout: 30000 }, async t => {
+  const f = await fixture(t, true, multi, 'claude', 'codex', false, { firstIdea: true });
+  const { context: ctx } = f;
+  const { instance: service } = ctx;
+  const lead = service.sessions[f.lead];
+  const base = f.git('rev-parse', 'HEAD');
+  const file = 'docs/plans/no-origin/IDEA.md';
+  const secondary = multi && lead.repos.other.worktree;
+  const secondHead = multi && execFileSync('git', ['-C', secondary, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  await assert.rejects(fs.stat(path.join(f.worktree, file)), { code: 'ENOENT' });
+  assert.equal(lead.native_plan, '@thread');
+  assert.equal(service.options.nativePilotMembers, undefined);
+  assert.deepEqual(service.options.nativeShellProjects, [ctx.project]);
+  assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
+    body: { provider_orders: { mapper: ['claude'] } } })).status, 200);
+  assert.equal((await api(ctx, '/threads/' + f.id + '/messages', { method: 'POST',
+    body: { text: 'first-idea-fixture', client_id: 'write-first-idea' } })).status, 202);
+  const marker = name => path.join(ctx.root, 'bin', name);
+  const read = name => fs.readFile(marker(name), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const receipt = name => until('missing ' + name, async () => {
+    assert.equal(await read('refused-why'), '', await read('refused'));
+    assert.equal(await read('first-idea-error'), '');
+    return read(name);
+  });
+  const written = JSON.parse(await receipt('first-idea-written'));
+  const { session: mapper } = JSON.parse(await receipt('session_start'));
+  const saved = await receipt('first-idea-mapped');
+  const helper = service.sessions[mapper.name];
+  assert.equal(helper.transport, 'native');
+  assert.equal(helper.cli, 'claude');
+  assert.equal(helper.started_by, f.lead);
+  assert.equal(helper.worktree, lead.worktree);
+  assert.equal(helper.native_plan, slug);
+  assert.equal(f.git('rev-parse', 'HEAD^'), base);
+  assert.equal(written.commit, f.git('rev-parse', 'HEAD'));
+  assert.match(f.git('show', 'HEAD:' + file), /First idea from the document tool/);
+  assert.equal(saved.trim(), f.git('show', 'HEAD:' + file));
+  if (multi) {
+    assert.equal(execFileSync('git', ['-C', secondary, 'rev-parse', 'HEAD'], { encoding: 'utf8' }), secondHead);
+    await assert.rejects(fs.stat(path.join(secondary, file)), { code: 'ENOENT' });
+  }
 });
 
 const verdict = 'Verified pinned fixture';

@@ -2,7 +2,7 @@
 
 // A session/update has no prompt ID. Never issue overlapping requests or
 // treat a chunk, a tool request, or a cancellation write as completion.
-module.exports = function acp(config, cli, minVersion) {
+module.exports = function acp(config, cli, minVersion, ownTools) {
   const run = require('./native-stream')(config, minVersion);
   if (config.effort) throw Error('ACP effort not verified');
   const unverified = (message = 'unverified ACP model') =>
@@ -13,8 +13,11 @@ module.exports = function acp(config, cli, minVersion) {
   const fingerprint = tool => require('node:crypto').createHash('sha256')
     .update(JSON.stringify([tool?.args, tool?.rawInput])).digest('hex');
   function scopedTool(tool) {
-    if (cli === 'kimi') return tools.find(name => tool?.title === 'mcp__wheelchair__' + name);
+    if (cli === 'kimi') return ownTools.find(name => tool?.title === name)
+      || tools.find(name => tool?.title === 'mcp__wheelchair__' + name);
     const args = tool?.args;
+    if (ownTools.includes(tool?.name) && args && typeof args === 'object' && !Array.isArray(args)
+        && JSON.stringify(args) === JSON.stringify(tool.rawInput)) return tool.name;
     if (tool?.name !== 'call_mcp_tool' || !args || args.ServerName !== 'wheelchair'
         || !tools.includes(args.ToolName) || JSON.stringify(args) !== JSON.stringify(tool.rawInput)
         || (['wheelchair_session_list', 'wheelchair_session_history'].includes(args.ToolName) && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
@@ -40,7 +43,7 @@ module.exports = function acp(config, cli, minVersion) {
     },
     review(permission) {
       const entry = approvals.get(permission);
-      return entry && { kind: 'tool', command: 'Wheelchair tool ' + entry.name + '()', cwd: config.cwd };
+      return entry && { kind: 'tool', command: (ownTools.includes(entry.name) ? 'Tool ' : 'Wheelchair tool ') + entry.name + '()', cwd: config.cwd };
     },
     encode({ op, id, text, permission, decision, turn }) {
       if (op === 'answer') {
@@ -118,6 +121,7 @@ module.exports = function acp(config, cli, minVersion) {
             run.receipt(emit, entry.submit);
             delete entry.submit;
           }
+          if (['completed', 'failed'].includes(update.status)) calls.delete(update.toolCallId);
         }
         if (!['agent_message_chunk', 'agent_thought_chunk', 'tool_call'].includes(update.sessionUpdate)) return;
         if (!run.turn) {

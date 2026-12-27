@@ -346,11 +346,11 @@ test('multi-repository planning requires the complete local group and matching n
   const draft = { ...lead, role: 'sub-lead', purpose: 'planning', started_by: 'parent' };
   const profile = (input, opts = {}) => select(service, input, connectors.machine(input.cli),
     { created_worktree: true }, { planning: input.purpose === 'planning', ...opts });
-  assert.equal(profile(lead), null);
+  assert.equal(profile(lead), 'lead');
   service.options = startup({ ...flags, nativePilotMembers: JSON.stringify(repos) });
   assert.equal(profile(lead), 'lead');
   assert.equal(profile(draft), 'planning');
-  const shared = { worktree: '/group', branch: 'wc/t', repos: Object.fromEntries(repos.map(r =>
+  const shared = { worktree: '/group', primary_worktree: '/group/primary', branch: 'wc/t', repos: Object.fromEntries(repos.map(r =>
     [r.alias, { path: r.path, worktree: '/group/' + r.alias }])) };
   Object.assign(parent, shared, { session_instance: 'parent-launch' });
   for (const role of ['designer', 'mapper', 'researcher', 'reviewer']) {
@@ -1013,7 +1013,7 @@ test('a group that differs only in its bases keeps native lead, helper, worker a
     nativePilotPlanning: 'true', nativePilotMembers: JSON.stringify(repos) }), sessions: {} };
   const paths = root => Object.fromEntries(repos.map(r =>
     [r.alias, { path: r.path, worktree: root + '/' + r.alias, branch: 'wc/t' }]));
-  const shared = { worktree: '/group', branch: 'wc/t', repos: paths('/group') };
+  const shared = { worktree: '/group', primary_worktree: '/group/primary', branch: 'wc/t', repos: paths('/group') };
   const lead = { role: 'lead', thread_id: 't', cli: 'codex', project_dir: '/one', multi_repo: group };
   const start = (input, session = {}, over = {}) => select(service, input, connectors.machine(input.cli), session, over);
   assert.equal(start(lead), 'lead');
@@ -1039,7 +1039,7 @@ test('a group that differs only in its bases keeps native lead, helper, worker a
   Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotSandbox: '/usr/bin/bwrap' });
   const comparison_build = { mode: 'comparison' };
   Object.assign(parent, { role: 'sub-lead', comparison_launch: 'started', comparison_build });
-  const child = { worktree: '/child', branch: 'wc/t', repos: paths('/child'), started_by_instance: 'p', created_worktree: true };
+  const child = { worktree: '/child', primary_worktree: '/child/primary', branch: 'wc/t', repos: paths('/child'), started_by_instance: 'p', created_worktree: true };
   for (const [role, comparison_report, profile] of [['verifier', { revision: { primary: 'a'.repeat(40) } }, 'verifier'],
     ['worker', { task: 'one', acceptance_id: 'accepted' }, 'build-worker']]) {
     const input = { ...lead, cli: 'pi', role, started_by: 'parent', comparison_build, comparison_report, required_native_protocol: 1 };
@@ -1074,14 +1074,15 @@ test('the worker edit tool accepts a group that differs only in its bases and no
   let base = git('rev-parse', 'HEAD');
   const common = { status: 'ready', thread_id: 'thread', comparison_launch: 'started', comparison_instance: 'fixture',
     comparison_build: { mode: 'comparison' } };
-  const parent = { ...common, role: 'sub-lead', name: 'builder', session_instance: 'b', worktree: root };
+  const parent = { ...common, role: 'sub-lead', name: 'builder', session_instance: 'b', worktree: root,
+    primary_worktree: path.join(root, 'primary'), repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: path.join(root, r.alias) }])) };
   const worker = { ...common, role: 'worker', name: 'worker', cli: 'pi', session_instance: 'w', worktree: checkout,
-    started_by: 'builder', started_by_instance: 'b', branch: 'work', multi_repo: group,
+    started_by: 'builder', started_by_instance: 'b', branch: 'work', multi_repo: group, primary_worktree: cwd,
     repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: path.join(checkout, r.alias), branch: 'work' }])),
-    native_edit_base: { primary: base }, native_edit_project: root, created_worktree: true,
+    native_edit_base: { primary: base }, native_edit_project: '/one', created_worktree: true,
     comparison_report: { task: 'task', acceptance_id: 'accept' } };
   const owners = new Map();
-  const service = { options: { nativePilotProject: root, nativePilotSandbox: '/usr/bin/bwrap', nativePilotProviders: ['pi'],
+  const service = { options: { nativePilotProject: '/one', nativePilotSandbox: '/usr/bin/bwrap', nativePilotProviders: ['pi'],
     nativePilotWorkerWrites: true, nativePilotBuilds: true, nativePilotChildren: true, nativePilotPlanning: true },
     sessions: { builder: parent, worker }, archiveFenced: () => false,
     nativeOwners: { owners, matches: (owner, s) => owner.launch === s.name,
@@ -1133,7 +1134,7 @@ test('a live multi-repository lead keeps its documents when a base changes, and 
     JSON.stringify({ checkout: digest([worktree, identity('work', 't'), cwd, recorded]), slug: 'plan' }));
   const owner = { restartProject: '/one', documentBinding: binding(session) };
   const service = { stateDir: root, options: { nativePilotProject: '/one', nativePilotChildren: true, nativePilotPlanning: true,
-    nativePilotDocuments: '@thread', nativePilotMembers: repos }, sessions: { lead: session },
+    nativePilotDocuments: '@thread' }, sessions: { lead: session },
     nativeOwners: { owners: new Map([['lead', owner]]), matches: () => true }, archiveFenced: () => false };
   const run = async (bin, args, options) => exec(bin, args, options).then(result => ({ ok: true, ...result }),
     error => ({ ok: false, status: error.code }));
@@ -1154,4 +1155,338 @@ test('a live multi-repository lead keeps its documents when a base changes, and 
   await assert.rejects(read(), /plan assignment changed/);
   session.multi_repo = withBase('dev');
   assert.deepEqual(await read(), expected);
+  delete service.options.nativePilotMembers;
+  const written = await document(service, session, { file, base: expected.base, content: 'Group idea', message: 'Save idea' }, run, () => []);
+  assert.equal(git('show', written.commit + ':' + file), 'Group idea');
 });
+
+test('command access follows enrollment, modes, and terminal access', () => {
+  const { commandAccess } = require('../lib/native/selection');
+  const options = { nativePilotProject: ['/project'], nativeShellProjects: ['/project'] };
+  const facts = { role: 'worker', project: '/project', permission_mode: 'bypass', codex_mode: 'unrestricted' };
+  for (const cli of ['codex', 'claude', 'pi', 'kimi', 'agy'])
+    assert.equal(commandAccess(options, { ...facts, cli }), 'full', cli);
+  assert.equal(commandAccess(options, { ...facts, cli: 'pi', role: 'reviewer' }), 'read');
+  for (const changed of [{ permission_mode: 'auto' }, { codex_mode: 'sandboxed' }, { assistant: true },
+    { project_lead: true }, { project_lead_helper: true }, { project: '/other' }])
+    assert.equal(commandAccess(options, { ...facts, cli: 'codex', ...changed }), null);
+  assert.equal(commandAccess({ ...options, nativeReadOnlyTools: true }, { ...facts, cli: 'codex' }), null);
+  assert.equal(commandAccess({ nativePilotProject: ['/project'] }, { ...facts, cli: 'codex' }), null);
+});
+
+test('enrolled groups admit granted builds and bind each checkout to the parent', () => {
+  const { select, preflight } = require('../lib/native/selection');
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const multi_repo = { id: 'group', primary: 'primary', repos };
+  const record = (worktree, branch = 'work') => ({ worktree, branch, primary_worktree: worktree + '/primary', multi_repo,
+    repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: worktree + '/' + r.alias, branch }])) });
+  const options = { nativePilotProject: ['/one'], nativeShellProjects: ['/one'], nativePilotChildren: true,
+    nativePilotPlanning: true, nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true,
+    nativePilotDocuments: '@thread', nativePilotProviders: ['claude'] };
+  const lead = { ...record('/lead'), role: 'lead', thread_id: 'thread', native_project: '/one', session_instance: 'lead', transport: 'native', status: 'ready' };
+  const service = { options, sessions: { lead } };
+  const input = { project_dir: '/one', cli: 'claude', permission_mode: 'bypass', codex_mode: 'unrestricted',
+    thread_id: 'thread', multi_repo, required_native_protocol: 1 };
+  const start = (request, session, guarded = false) => select(service, request, connectors.machine(request.cli), session, { guarded });
+  assert.equal(start({ ...input, role: 'lead' }, lead), 'lead');
+  const build = { mode: 'standalone', id: 'one' };
+  const sub = { ...lead, role: 'sub-lead', session_instance: 'sub', started_by_instance: 'lead', comparison_build: build, comparison_launch: 'started' };
+  const subInput = { ...input, role: 'sub-lead', started_by: 'lead', comparison_build: build };
+  assert.equal(start(subInput, sub, true), 'sub-lead');
+  assert.doesNotThrow(() => preflight(service, subInput, connectors.machine('claude')));
+  const single = { ...subInput, multi_repo: undefined, permission_mode: 'auto' };
+  const singleLead = { ...lead, multi_repo: undefined, repos: undefined };
+  const legacy = { ...service, sessions: { lead: singleLead } };
+  const singleSub = { ...sub, multi_repo: undefined, repos: undefined };
+  for (const modes of [{ permission_mode: 'auto' }, { permission_mode: 'bypass', codex_mode: 'sandboxed' }]) {
+    const request = { ...single, ...modes, cli: 'codex' };
+    const adapter = connectors.machine('codex');
+    assert.equal(select(legacy, request, adapter, singleSub, { guarded: true }), 'sub-lead');
+    assert.doesNotThrow(() => preflight(legacy, request, adapter));
+  }
+  for (const cli of ['claude', 'kimi']) {
+    const request = { ...single, cli };
+    const adapter = connectors.machine(cli);
+    const selected = { ...legacy, options: { ...options, nativePilotProviders: [cli] } };
+    assert.equal(select(selected, request, adapter, singleSub, { guarded: true }), null);
+    assert.throws(() => preflight(selected, request, adapter), { status: 409 });
+  }
+  service.sessions.sub = sub;
+  const child = { ...record('/child', 'child-branch'), created_worktree: true, started_by_instance: 'sub' };
+  for (const role of ['worker', 'verifier']) {
+    const unbound = { ...input, role, started_by: 'lead', branch: 'child-branch' };
+    assert.equal(start(unbound, { ...child, started_by_instance: 'lead' }), role);
+    const request = { ...input, role, started_by: 'sub', comparison_build: build, branch: 'child-branch' };
+    assert.equal(start(request, child, true), role);
+    assert.doesNotThrow(() => preflight(service, request, connectors.machine('claude')));
+    assert.equal(start({ ...request, comparison_report: { task: 'wrong' } }, child, true), null);
+    assert.equal(start({ ...request, comparison_build: { ...build, id: 'other' } }, child, true), null);
+    assert.equal(start(request, { ...child, worktree: sub.worktree }, true), null);
+    sub.status = 'stopped'; assert.equal(start(request, child, true), null); sub.status = 'ready';
+    const changed = { ...multi_repo, repos: [repos[0], { ...repos[1], path: '/three' }] };
+    assert.equal(start({ ...request, multi_repo: changed }, child, true), null);
+    assert.equal(start(request, { ...child, repos: { ...child.repos, other: { ...child.repos.other, worktree: '/wrong' } } }, true), null);
+    if (role === 'worker') {
+      assert.equal(start(request, { ...child, created_worktree: false, replaced_checkout: true }, true), 'worker');
+      assert.equal(start(request, { ...child, created_worktree: false }, true), null);
+      assert.equal(start(request, { ...child, branch: 'different' }, true), null);
+    }
+    const comparison_build = { mode: 'comparison', id: 'two' };
+    sub.comparison_build = comparison_build;
+    const comparison_report = role === 'worker' ? { task: 'task', acceptance_id: 'id' } : { revision: 'a' };
+    assert.equal(start({ ...request, comparison_build, comparison_report }, child, true), role === 'worker' ? 'build-worker' : 'verifier');
+    sub.comparison_build = build;
+  }
+  options.nativePilotWorkerWrites = false;
+  assert.equal(start({ ...input, role: 'worker', started_by: 'lead' }, { ...child, started_by_instance: 'lead' }), 'worker');
+  const boundWorker = { ...input, role: 'worker', started_by: 'sub', comparison_build: build };
+  assert.equal(start(boundWorker, child, true), null);
+  assert.throws(() => preflight(service, boundWorker, connectors.machine('claude')), { status: 409 });
+  options.nativePilotWorkerWrites = true;
+  const researcher = { ...sub, started_by_instance: 'sub' };
+  assert.equal(start({ ...input, role: 'researcher', started_by: 'sub' }, researcher), 'researcher');
+  for (const cli of ['claude', 'codex'])
+    assert.equal(start({ ...input, cli, role: 'researcher', started_by: 'sub', permission_mode: 'auto' }, researcher), null);
+  const legacyResearcher = { ...legacy, sessions: { sub: singleSub } };
+  assert.equal(select(legacyResearcher, { ...single, role: 'researcher', started_by: 'sub', comparison_build: undefined },
+    connectors.machine('claude'), { ...singleSub, started_by_instance: 'sub' }, {}), 'researcher');
+  options.nativePilotMembers = [repos[0], { ...repos[1], path: '/three' }];
+  assert.equal(start({ ...input, role: 'lead' }, lead), null);
+});
+
+test('machine runtime ignores legacy group and shell lists and handles platform sandbox', () => {
+  const { configured, startup } = require('../lib/native/selection');
+  const base = { host: 'localhost' };
+  assert.equal(configured(undefined, base), base);
+  const members = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const policy = { protocol: 1, projects: ['/one/.', '/other'], children: true, planning: true,
+    members, coordinator_shell_projects: ['/unused'], sandbox: '/missing/bwrap' };
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  try {
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    const options = configured(policy, base);
+    assert.deepEqual(options.nativeShellProjects, ['/one', '/other']);
+    assert.equal(options.nativePilotMembers, undefined);
+    assert.equal(options.nativePilotSandbox, undefined);
+    assert.throws(() => startup({ nativePilotProject: '/one', nativePilotSandbox: '/missing/bwrap' }));
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    assert.throws(() => configured(policy, base));
+    assert.throws(() => startup({ nativePilotProject: '/one', nativePilotSandbox: '/missing/bwrap' }));
+  } finally { Object.defineProperty(process, 'platform', platform); }
+  assert.throws(() => configured({ ...policy, sandbox: 1 }, base));
+  assert.throws(() => configured({ ...policy, members: [{}] }, base));
+  const { sandbox, ...withoutSandbox } = policy;
+  assert.throws(() => configured({ ...withoutSandbox, planning: false }, base), /members require native planning/);
+});
+
+test('registered group leads remain discoverable without a member list', () => {
+  const { discovery, workspace } = require('../lib/native/selection');
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const multi_repo = { id: 'group', primary: 'primary', repos };
+  const session = { name: 'lead', cli: 'claude', role: 'lead', native_project: '/one', status: 'ready',
+    permission_mode: 'bypass', codex_mode: 'unrestricted', thread_id: 'thread', session_instance: 'i',
+    worktree: '/group', branch: 'branch', primary_worktree: '/group/primary', multi_repo,
+    repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: '/group/' + r.alias, branch: 'branch' }])) };
+  const owner = { launch: { name: 'lead' }, restartProject: '/one', restartWorkspace: workspace(session) };
+  const service = { options: { nativePilotProject: ['/one'], nativeShellProjects: ['/one'], nativePilotPlanning: true,
+    nativePilotChildren: true, nativePilotProviders: ['claude'] }, sessions: { lead: session },
+    nativeOwners: { owners: new Map([['lead', owner]]), matches: () => true } };
+  assert.deepEqual(discovery(service).native_restart_sessions, [{ name: 'lead', instance: 'i' }]);
+  session.repos.other.worktree = '/wrong';
+  assert.deepEqual(discovery(service).native_restart_sessions, []);
+});
+
+test('disabling build merges preserves comparison sub-lead admission by provider', () => {
+  const { select, preflight } = require('../lib/native/selection');
+  const options = { nativePilotProject: '/one', nativeShellProjects: ['/one'], nativePilotChildren: true,
+    nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: false,
+    nativePilotDocuments: '@thread', nativePilotProviders: ['claude'] };
+  const parent = { role: 'lead', thread_id: 't', session_instance: 'p', transport: 'native', worktree: '/lead', branch: 'branch' };
+  const service = { options, sessions: { parent } };
+  for (const cli of ['codex', 'claude']) {
+    const input = { role: 'sub-lead', cli, project_dir: '/one', thread_id: 't', started_by: 'parent',
+      permission_mode: 'bypass', codex_mode: 'unrestricted', comparison_build: { mode: 'comparison' }, required_native_protocol: 1 };
+    const result = select(service, input, connectors.machine(cli), { worktree: '/lead', branch: 'branch', started_by_instance: 'p' }, { guarded: true });
+    assert.equal(result, cli === 'codex' ? 'sub-lead' : null);
+    if (cli === 'codex') assert.doesNotThrow(() => preflight(service, input, connectors.machine(cli)));
+    else assert.throws(() => preflight(service, input, connectors.machine(cli)), /required native launch unavailable/);
+  }
+});
+
+test('Pi terminal reviewer arguments remain unchanged without native runtime', () => {
+  const path = require('node:path');
+  const fs = require('node:fs');
+  const root = require('../../test-support/run-dir').makeTempSync('pi-terminal-');
+  const adapter = connectors.machine('pi');
+  const context = { stateDir: root, promptPath: path.join(root, 'prompt') };
+  const session = { name: 'fixture', cli_session_id: 'conversation' };
+  const reviewer = adapter.command({ role: 'reviewer' }, session, root, context).argv;
+  assert.deepEqual(reviewer.slice(1), ['--provider', 'openrouter', '--model', 'openrouter/auto', '--session-id', 'conversation',
+    '--approve', '-e', path.join(root, 'settings', 'fixture-pi.js'), '--append-system-prompt', context.promptPath,
+    '--tools', 'read,grep,find,ls']);
+  const worker = adapter.command({ role: 'worker' }, session, root, context).argv;
+  assert.deepEqual(worker, reviewer.slice(0, -2));
+  assert.equal(fs.existsSync(path.join(root, 'settings', 'fixture-pi.js')), true);
+});
+
+const ownToolLists = {
+  claude: { full: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'], read: ['Read', 'Glob', 'Grep'] },
+  pi: { full: ['read', 'edit', 'write', 'grep', 'find', 'ls'], read: ['read', 'grep', 'find', 'ls'] },
+  kimi: { full: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'ReadMediaFile', 'WebSearch', 'FetchURL'], read: ['Read', 'Glob', 'Grep', 'ReadMediaFile'] },
+  agy: { full: ['read_file', 'write_file', 'edit_file', 'search_web'], read: ['read_file'] },
+};
+
+test('native adapters own exactly the granted file and web tools', () => {
+  for (const [cli, expected] of Object.entries(ownToolLists)) {
+    const ownTools = connectors.machine(cli).native.ownTools;
+    for (const access of ['full', 'read']) assert.deepEqual(ownTools(access), expected[access], cli + ' ' + access);
+    for (const access of [undefined, null, '', 'other']) assert.deepEqual(ownTools(access), [], cli);
+  }
+});
+
+test('Claude and Pi launch with exactly their granted tools and preserve ungranted arguments', () => {
+  for (const [cli, versionString] of [['claude', '2.1.348'], ['pi', '1.10.0']]) {
+    const config = { cli, versionString, sandbox: 'read-only', cwd: '/fixture', conversation: 'conversation',
+      ...(cli === 'pi' ? { provider: 'provider', model: 'model' } : {}) };
+    const factory = connectors.machine(cli).native;
+    const base = cli === 'claude'
+      ? ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
+        '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config', '--resume', 'conversation']
+      : ['pi', '--mode', 'rpc', '--provider', 'provider', '--model', 'model', '--no-tools', '--no-extensions', '--no-skills', '--session-id', 'conversation'];
+    assert.deepEqual(factory(config).argv, base);
+    for (const access of cli === 'pi' ? ['full', 'read'] : ['full']) {
+      const expected = [...base];
+      if (cli === 'claude') {
+        expected[expected.indexOf('--tools') + 1] = ownToolLists[cli][access].join(',');
+        expected.splice(expected.indexOf('--strict-mcp-config') + 1, 0, '--allowedTools', ownToolLists[cli][access].join(','));
+      } else expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
+      const argv = factory({ ...config, commandAccess: access }).argv;
+      assert.deepEqual(argv, expected);
+      assert.ok(!argv.some(arg => /(^|,)(Bash|bash)(,|$)/.test(arg)));
+    }
+    const withServer = { ...config, agentTools: 'messaging', toolFile: '/private/tools.json' };
+    const oldArgs = factory(withServer).argv;
+    const granted = factory({ ...withServer, commandAccess: 'full' }).argv;
+    const flag = cli === 'claude' ? '--allowedTools' : '--tools';
+    const addedTools = ['wheelchair_read_attachment', 'wheelchair_shell', 'wheelchair_shell_wait']
+      .map(name => cli === 'claude' ? 'mcp__wheelchair__' + name : name);
+    assert.equal(granted[granted.indexOf(flag) + 1],
+      [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full].join(','));
+    if (cli === 'pi') {
+      const reader = factory({ ...config, role: 'reviewer', agentTools: 'reviewer', commandAccess: 'read', toolFile: withServer.toolFile }).argv;
+      assert.deepEqual(reader[reader.indexOf(flag) + 1].split(','),
+        ['wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_read_attachment', ...ownToolLists.pi.read]);
+    }
+  }
+});
+
+function ownAcpFixture(cli, commandAccess, permissionMode = 'bypass') {
+  const versionString = cli === 'kimi' ? '2.10.1' : '1.6.2';
+  const adapter = connectors.machine(cli).native({ cli, versionString, commandAccess, permissionMode,
+    sandbox: 'read-only', cwd: '/fixture', agentTools: 'messaging', toolFile: '/private/tools.json' });
+  const packets = [], events = [];
+  const send = packet => packets.push(packet);
+  const receive = frame => adapter.receive(frame, send, event => events.push(event));
+  adapter.start(send);
+  receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+  receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+  const update = (data, sessionId = 'sid') => receive({ method: 'session/update', params: { sessionId, update: data } });
+  const ask = (id, toolCall, sessionId = 'sid') => {
+    receive({ id, method: 'session/request_permission', params: { sessionId, toolCall,
+      options: [{ kind: 'allow_once', optionId: 'approve_once' }, { kind: 'allow_always', optionId: 'approve_always' }] } });
+    return packets.at(-1);
+  };
+  const tool = (id, name) => cli === 'kimi' ? { toolCallId: id, title: name, kind: 'edit', status: 'pending' } :
+    { toolCallId: id, name, args: { path: '/fixture/file' }, rawInput: { path: '/fixture/file' }, status: 'pending', kind: 'edit', title: 'Reading file' };
+  const start = () => adapter.encode({ op: 'submit', id: 'prompt', text: 'work' });
+  return { adapter, packets, events, receive, update, ask, tool, start };
+}
+
+for (const cli of ['kimi', 'agy']) {
+  test(cli + ' approves exact recorded own tools and refuses other names', () => {
+    const f = ownAcpFixture(cli, 'full');
+    const prompt = f.start();
+    const name = cli === 'kimi' ? 'Write' : 'write_file';
+    const own = f.tool('own', name);
+    f.update({ ...own, sessionUpdate: 'tool_call' });
+    assert.deepEqual(f.ask(1, own).result.outcome, { outcome: 'selected', optionId: 'approve_once' });
+    for (const [index, bad] of (cli === 'kimi' ? ['Bash', 'WriteExtra', 'Agent'] : ['run_command', 'write_file_extra', 'swarm']).entries()) {
+      const call = f.tool('bad' + index, bad);
+      f.update({ ...call, sessionUpdate: 'tool_call' });
+      assert.equal(f.ask(2 + index, call).result.outcome.outcome, 'cancelled');
+      if (cli === 'agy') {
+        f.receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
+        assert.deepEqual(f.events.findLast(e => e.type === 'settled').refusal, { tool: bad, declined: false });
+        if (index < 2) Object.assign(prompt, f.start());
+      }
+    }
+  });
+
+  test(cli + ' own tool permissions require the matching active call exactly once', () => {
+    const f = ownAcpFixture(cli, 'full');
+    const name = cli === 'kimi' ? 'Write' : 'write_file';
+    const call = f.tool('call', name);
+    assert.equal(f.ask(1, call).result.outcome.outcome, 'cancelled');
+    f.start();
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    assert.equal(f.ask(2, call, 'other').result.outcome.outcome, 'cancelled');
+    assert.equal(f.ask(3, { ...call, toolCallId: 'unknown' }).result.outcome.outcome, 'cancelled');
+    const changed = cli === 'kimi' ? { ...call, rawInput: { path: 'changed' } } :
+      { ...call, args: { path: 'changed' }, rawInput: { path: 'changed' } };
+    assert.equal(f.ask(4, changed).result.outcome.outcome, 'cancelled');
+    if (cli === 'agy') assert.equal(f.ask(5, { ...call, rawInput: { path: 'changed' } }).result.outcome.outcome, 'cancelled');
+    assert.equal(f.ask(6, call).result.outcome.outcome, 'selected');
+    assert.equal(f.ask(7, call).result.outcome.outcome, 'cancelled');
+  });
+
+  test(cli + ' refuses own tools without a grant', () => {
+    const f = ownAcpFixture(cli);
+    f.start();
+    const call = f.tool('call', cli === 'kimi' ? 'Write' : 'write_file');
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    assert.equal(f.ask(1, call).result.outcome.outcome, 'cancelled');
+  });
+
+  test(cli + ' releases finished calls and keeps an open call', () => {
+    const f = ownAcpFixture(cli, 'full');
+    f.start();
+    const name = cli === 'kimi' ? 'Read' : 'read_file';
+    const open = f.tool('open', name);
+    f.update({ ...open, sessionUpdate: 'tool_call' });
+    for (let i = 0; i < 260; i++) {
+      const call = f.tool('done' + i, name);
+      f.update({ ...call, sessionUpdate: 'tool_call' });
+      assert.equal(f.ask(i + 1, call).result.outcome.outcome, 'selected');
+      f.update({ sessionUpdate: 'tool_call_update', toolCallId: call.toolCallId, status: i % 2 ? 'failed' : 'completed', title: 'Finished' });
+    }
+    const next = f.tool('next', name);
+    f.update({ ...next, sessionUpdate: 'tool_call' });
+    assert.equal(f.ask(300, next).result.outcome.outcome, 'selected');
+    assert.equal(f.ask(301, open).result.outcome.outcome, 'selected');
+  });
+
+  test(cli + ' completed update delivers the user-approved Wheelchair tool receipt', () => {
+    const f = ownAcpFixture(cli, 'full', 'auto');
+    f.start();
+    const args = { ServerName: 'wheelchair', ToolName: 'wheelchair_message', Arguments: {} };
+    const call = { toolCallId: 'message', ...(cli === 'kimi' ? { title: 'mcp__wheelchair__wheelchair_message' } :
+      { name: 'call_mcp_tool', args, rawInput: args }) };
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    f.ask(1, call);
+    const permission = f.events.find(e => e.type === 'permission');
+    assert.ok(permission);
+    f.adapter.encode({ op: 'answer', id: 'answer', permission: permission.permission, turn: permission.turn, decision: 'allow' });
+    f.update({ sessionUpdate: 'tool_call_update', toolCallId: 'message', status: 'completed' });
+    assert.equal(f.events.filter(e => e.type === 'receipt' && e.submit === 'answer').length, 1);
+  });
+
+  test(cli + ' names own tools correctly for manual review', () => {
+    const f = ownAcpFixture(cli, 'full', 'auto');
+    f.start();
+    const call = f.tool('own', cli === 'kimi' ? 'Write' : 'write_file');
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    f.ask(1, call);
+    const permission = f.events.find(e => e.type === 'permission');
+    assert.equal(f.adapter.review(permission.permission).command, 'Tool ' + (cli === 'kimi' ? 'Write' : 'write_file') + '()');
+  });
+}

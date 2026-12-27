@@ -52,7 +52,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:750-809`, `viewer/app/threads.js:1700-1708`, `viewer/app/state.js:516`, `viewer/app/state.js:551`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:1237-1247`, `viewer/pages/settings.js:2614-2622`, `viewer/pages/thread.js:6571`
+Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:750-809`, `viewer/app/threads.js:1700-1708`, `viewer/app/state.js:516`, `viewer/app/state.js:551`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/pages/settings.js:2614-2622`, `viewer/pages/thread.js:6571`
 
 ### When does the assistant consult a project lead?
 
@@ -126,7 +126,7 @@ Source: `protocol/app/project-lead.md:232-247`, `protocol/app/project-lead.md:11
 
 Yes, from project chat (never during a background follow-update turn), a project lead can start read-only `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on providers with an enforced read-only mode (Codex, Claude, or OpenRouter); coding always stays in ordinary threads.
 
-Source: `protocol/app/project-lead.md:194-209`, `viewer/app/sessions.js:847-848`, `viewer/app/sessions.js:4919-4928`
+Source: `protocol/app/project-lead.md:194-209`, `viewer/app/sessions.js:850-851`, `viewer/app/sessions.js:4922-4931`
 
 ### What does a project lead remember, and how can I correct it?
 
@@ -166,7 +166,7 @@ Source: `protocol/app/project-lead.md:115`, `protocol/app/lead.md:30`, `viewer/p
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages, and project-lead consultations verify landed pastes and continuity on retry. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:3418`, `viewer/pages/thread.js:3439`, `viewer/pages/thread.js:6706-6710`, `viewer/pages/thread.js:3439-3455`, `viewer/pages/assistant-popup.js:924-948`, `viewer/pages/assistant-popup.js:1506`, `viewer/app/project-lead.js:205-215`, `viewer/app/sessions.js:1742-1753`, `machine/lib/lead-input.js:1794`
+Source: `viewer/pages/thread.js:3418`, `viewer/pages/thread.js:3439`, `viewer/pages/thread.js:6706-6710`, `viewer/pages/thread.js:3439-3455`, `viewer/pages/assistant-popup.js:924-948`, `viewer/pages/assistant-popup.js:1506`, `viewer/app/project-lead.js:205-215`, `viewer/app/sessions.js:1745-1756`, `machine/lib/lead-input.js:1794`
 
 ### What happens if a project lead stops unexpectedly?
 

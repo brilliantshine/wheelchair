@@ -1,5 +1,8 @@
 # Map: agent provider flow
 
+> Terminal-free launch, tools and access paths were rechecked at worktree `67e9d155ef18c1473734953baa72fa16e867e0b7`; see [terminal-free-gaps MAP](../plans/terminal-free-gaps/MAP.md). This is a focused recheck, not a refresh of the other historical claims below.
+
+
 Checked against: `f3d3409471d4949874004f629b4c989cd15de0e4` (origin/main)
 Files covered: `machine/adapters/`, `machine/service.js`, `machine/hook.sh`, `machine/lib/hook-post.js`, `machine/lib/aside-turns.js`, `machine/test/accounts.test.js`, `machine/test/fixtures/login/`, `viewer/app/providers.js`, `viewer/app/sessions.js`, `viewer/app/balancer.js`, `viewer/app/settings.js`, `viewer/app/ready.js`, `viewer/app/routes.js`, `viewer/app/chat.js`, `viewer/app/asides.js`, `viewer/app/usage.js`, `viewer/pages/settings.js`, `codex/model.sh`, `codex/preflight.sh`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`, `protocol/app/reviewer.md`.
 

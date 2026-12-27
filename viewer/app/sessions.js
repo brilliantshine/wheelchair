@@ -314,10 +314,13 @@ function refusalFollowUpText(refusal) {
   const rawTool = typeof refusal?.tool === 'string' ? refusal.tool.trim() : '';
   const tool = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(rawTool) ? rawTool : 'a tool';
   const tools = [...new Set((Array.isArray(refusal?.tools) ? refusal.tools : [])
-    .filter(name => typeof name === 'string' && /^wheelchair_[a-z0-9_]+$/.test(name) && !REFUSAL_CONTEXT_TOOLS.has(name)))];
-  const toolsClause = tools.length
-    ? ` Use your available Wheelchair tools instead (${tools.join(', ')}).`
-    : ' Use only the Wheelchair tools available in this session.';
+    .filter(name => typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name)
+      && name !== rawTool && !REFUSAL_CONTEXT_TOOLS.has(name)))];
+  const wheelchair = tools.filter(name => /^wheelchair_[a-z0-9_]+$/.test(name));
+  const own = tools.filter(name => !name.startsWith('wheelchair_'));
+  const toolsClause = (wheelchair.length ? ` Available Wheelchair tools: ${wheelchair.join(', ')}.` : '')
+    + (own.length ? ` Available program's own tools: ${own.join(', ')}.` : '')
+    || ' Use only the tools available in this session.';
   const intro = refusal?.declined === true
     ? `[wc:from app] The user declined ${tool}. Carry on with your current task without repeating that action or any completed work.`
     : `[wc:from app] ${tool} is not available in this session and calling it ended your turn. Carry on with your current task without repeating that action or any completed work.`;

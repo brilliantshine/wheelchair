@@ -401,6 +401,10 @@ Behaviour that no existing member or field explains is not a reason to put a nam
 outside `connectors/`: add a capability or optional member, list it in `contract.js`, and
 document it here.
 
+Machine adapters may define `terminalAccess(role)` returning `read` when the role's
+terminal has only read access. Native adapters may define `native.ownTools(access)`,
+returning the provider's own tool names for `full` or `read` access. Both are optional. Claude and Pi offer their adapter's granted file and web tools in native launch arguments; Kimi and Antigravity approve their adapter's granted tools one call at a time by exact name. No grant adds no own tools, and provider command tools are not granted. Providers can still run a tool without asking, as in a terminal.
+
 Connector halves must not require another connector folder. Shared step vocabularies live in `common.js` as `stepVocabularies.claudeStyle` and `stepVocabularies.codexStyle`.
 
 Machine halves must not export `provider`; the manifest is the source of provider identity.

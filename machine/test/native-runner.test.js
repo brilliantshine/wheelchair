@@ -89,6 +89,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     reply({ userAgent: 'fixture' });
   }
   if (method === 'thread/start' || method === 'thread/resume') {
+    if (process.env.MODE === 'private-shell') {
+      if (process.env.WHEELCHAIR_SESSION_TOKEN || process.env.WC_FIXTURE_CODEX_SERVICE_ONLY
+          || process.argv.some(arg => arg.includes('fixture-codex-token'))) process.exit(4);
+      return reply({ thread: { id: 'thread-1' }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
+        sandbox: { type: 'dangerFullAccess' } });
+    }
     const approvalPolicy = process.env.MODE === 'special' ? 'on-request' : 'never';
     if (params.sandbox !== 'read-only' || params.approvalPolicy !== approvalPolicy) process.exit(1);
     reply({ thread: { id: 'thread-1' }, model: process.env.MODE === 'changed-model' ? 'private-model-text' : params.model });
@@ -2392,42 +2398,131 @@ test('legacy unconfirmed launches need matching instance and durable refusal evi
   assert.equal(await saved({}, { child: {} }), false);
 });
 
-test('coordinator shells require local enrollment, Bypass, correct role, owner and checkout', async () => {
+test('enrolled ordinary bypass sessions save a full or read command grant', () => {
   const cwd = makeTempSync('trusted-shell-');
-  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd });
-  git('init', '-q', '-b', 'wc/abcdef123456');
-  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
-  const shell = require('../lib/native/shell');
-  const { configured } = require('../lib/native/selection');
-  const policy = { protocol: 1, projects: [cwd], coordinator_shell_projects: [cwd], children: true, builds: true };
-  const options = configured(policy, {});
-  assert.throws(() => configured({ ...policy, coordinator_shell_projects: ['/other'] }, {}));
-  const lead = { name: identity.name, thread_id: 'abcdef123456', transport: 'native', role: 'lead', status: 'ready',
-    cli: 'agy', worktree: cwd, native_project: cwd, branch: 'wc/abcdef123456', permission_mode: 'bypass', session_instance: identity.instance };
-  const owner = { restartProject: cwd, launch: identity };
-  const service = { sessions: { [lead.name]: lead }, options, archiveFenced: () => false,
-    nativeOwners: { owners: new Map([[lead.name, owner]]), matches: (s, t) => s === owner && t === lead } };
-  assert.deepEqual(await shell.authorize(service, lead), { instance: identity.instance, cwd });
-  for (const override of [{ assistant: true }, { project_lead: true }, { role: 'worker' }, { role: 'verifier' },
-    { role: 'sub-lead' }, { cli: 'codex', codex_mode: 'sandboxed' }, { permission_mode: 'auto' }, { multi_repo: {} }])
-    assert.equal(shell.eligible(options, { ...lead, ...override }), false);
-  assert.equal(shell.eligible({ ...options, nativeShellProjects: [] }, lead), false);
-  assert.equal(shell.eligible(options, { ...lead, role: 'sub-lead', comparison_instance: 'two',
-    comparison_build: { mode: 'comparison' }, native_plan: 'test' }), true);
-  const replacement = { ...lead, role: 'sub-lead', comparison_instance: 'three', native_plan: 'test',
-    comparison_build: { mode: 'comparison', run_id: 'run' },
-    comparison_capture_grant: { thread_id: 'abcdef123456', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
-  assert.equal(shell.eligible(options, replacement), false);
-  replacement.comparison_capture_sources = [{ name: 'wc-old', session_instance: 'old' }];
-  assert.equal(shell.eligible(options, replacement), true);
-  assert.equal(shell.eligible(options, { ...replacement, permission_mode: 'auto' }), false);
-  assert.equal(shell.eligible(options, { ...replacement, role: 'worker' }), false);
-  assert.equal(shell.eligible(options, { ...replacement, comparison_build: { mode: 'comparison', run_id: 'other' } }), false);
-  owner.stopped = true;
-  await assert.rejects(shell.authorize(service, lead), /unavailable/);
-  owner.stopped = false;
-  git('checkout', '-qb', 'unrelated');
-  await assert.rejects(shell.authorize(service, lead), /unavailable/);
+  const { commandAccess, configured } = require('../lib/native/selection');
+  const options = configured({ protocol: 1, projects: [cwd], coordinator_shell_projects: ['/ignored'] }, {});
+  const facts = { project: cwd, permission_mode: 'bypass', codex_mode: 'unrestricted', role: 'lead' };
+  for (const cli of ['claude', 'pi', 'kimi', 'agy', 'codex'])
+    assert.equal(commandAccess(options, { ...facts, cli }), 'full');
+  for (const role of ['sub-lead', 'worker', 'verifier', 'reviewer', 'researcher', 'mapper', 'designer'])
+    assert.equal(commandAccess(options, { ...facts, role, cli: 'claude' }), 'full');
+  assert.equal(commandAccess(options, { ...facts, cli: 'pi', role: 'reviewer' }), 'read');
+  for (const override of [{ assistant: true }, { project_lead: true }, { project_lead_helper: true },
+    { codex_mode: 'sandboxed' }, { permission_mode: 'auto' }, { project: '/ignored' }])
+    assert.equal(commandAccess(options, { ...facts, cli: 'codex', ...override }), null);
+  assert.equal(commandAccess({ ...options, nativeShellProjects: [] }, { ...facts, cli: 'codex' }), null);
+});
+
+test('Codex without a grant sends its existing worker tools', () => {
+  const native = require('../../connectors').machine('codex').native({ cli: 'codex', role: 'worker',
+    agentTools: 'worker', cwd: '/fixture', model: 'test', sandbox: 'read-only', versionString: '0.178.0' });
+  const packets = [];
+  const send = packet => packets.push(packet);
+  native.start(send);
+  native.receive({ id: packets[0].id, result: {} }, send, () => {});
+  assert.deepEqual(packets.at(-1).params.dynamicTools.map(tool => tool.name), [
+    'wheelchair_read_attachment', 'wheelchair_lesson', 'wheelchair_ack_context',
+    'wheelchair_session_list', 'wheelchair_result', 'wheelchair_message',
+  ]);
+});
+
+test('native command profiles register the role’s exact Wheelchair and own tools', () => {
+  const connectors = require('../../connectors');
+  const { describeSession, streamProfile } = require('../lib/native/tools');
+  const { connect } = require('../lib/native/tool-client');
+  const toolFile = path.join(makeTempSync('native-command-profiles-'), 'tools.json');
+  const context = 'read_context ack_context';
+  const common = context + ' read_attachment';
+  const report = common + ' session_list result message';
+  const document = ' read_document document';
+  const sublead = 'image lesson screen win recovery_read recovery_settle ' + common + ' session_list message';
+  const comparison = sublead + ' comparison_status intake_comparisons publish_comparisons result worker_start verification_open verifier_start verifier_replace verification_reconcile verification_settle verification_report verification_omit session_stop build_progress';
+  const integrator = comparison + ' worker_report worker_merge worker_cleanup';
+  const lead = 'file image leads reach disposition publish_mockups agree_mockups recover_mockups restore_mockups restore_baseline command sudo private_secret permit card git board package private_tool screen win session_stop recovery_read recovery_settle session_history session_list message session_start approval question ' + common;
+  const planning = lead + ' planning_start planning_read planning_close planning_supersede';
+  const cases = [
+    ['sub-lead', 'build-integrator', integrator],
+    ['sub-lead', 'build-integrator-docs', integrator + document],
+    ['sub-lead', 'build-lead', comparison],
+    ['sub-lead', 'build-lead-docs', comparison + document],
+    ['sub-lead', 'sub-lead', sublead],
+    ['worker', 'build-worker', common + ' lesson session_list message git_commit result build_result'],
+    ['worker', 'worker', common + ' lesson session_list message'],
+    ['verifier', 'verifier', common],
+    ['reviewer', 'reviewer', common],
+    ['reviewer', 'reviewer-reader', common + ' snapshot'],
+    ['researcher', 'researcher', common],
+    ['researcher', 'researcher-reader', common + ' snapshot'],
+    ['mapper', 'mapper', report + ' lesson'],
+    ['mapper', 'mapper-docs', report + document + ' lesson'],
+    ['mapper', 'mapper-docs-reader', report + document + ' lesson snapshot'],
+    ['designer', 'designer', report],
+    ['designer', 'designer-docs', report + document + ' mockups'],
+    ['designer', 'designer-docs-reader', report + document + ' mockups snapshot'],
+    ['sub-lead', 'planning', common + ' session_list planning_result'],
+    ['lead', 'lead', lead],
+    ['lead', 'lead-docs', lead + document],
+    ['lead', 'planning-lead', planning],
+    ['lead', 'planning-lead-docs', planning + document],
+    ['lead', 'messaging', common + ' session_history session_list message recovery_read recovery_settle'],
+  ];
+  const legacyDenied = new Set(['build-integrator', 'build-lead', 'build-lead-docs', 'build-worker', 'planning']);
+  const expectedOwn = {
+    claude: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
+    agy: ['read_file', 'write_file', 'edit_file', 'search_web'],
+    codex: [],
+    pi: ['read', 'grep', 'find', 'ls'],
+  };
+
+  for (const [role, agentTools, words] of cases) {
+    for (const cli of role === 'reviewer' ? ['claude', 'agy', 'codex', 'pi'] : ['claude', 'agy', 'codex']) {
+      const tag = cli + '/' + agentTools;
+      const commandAccess = cli === 'pi' ? 'read' : 'full';
+      const expected = (words + (commandAccess === 'full' ? ' shell shell_wait' : '')).split(' ')
+        .filter(name => cli !== 'codex' || name !== 'read_context').map(name => 'wheelchair_' + name).sort();
+      const config = { cli, role, agentTools, commandAccess, coordinatorShell: commandAccess === 'full', cwd: '/fixture',
+        model: 'test', roleFile: '/role', toolFile, sandbox: 'read-only', buildRepos: ['main', 'other'],
+        documentBinding: 'doc', documentPlan: '@thread', sourceSnapshot: { root: '/fixture', revision: 'a'.repeat(40) },
+        ...(agentTools.startsWith('build-') ? { buildBinding: 'build' } : {}),
+        ...(agentTools === 'planning' ? { planningAttempt: 'draft' } : {}),
+        versionString: { claude: '2.1.348', agy: '1.5.31', codex: '0.178.0', pi: '1.10.0' }[cli] };
+      assert.equal(streamProfile(config), true, tag);
+      assert.equal(streamProfile({ ...config, commandAccess: undefined, coordinatorShell: false }), !legacyDenied.has(agentTools), tag);
+      const factory = connectors.machine(cli).native;
+      const native = factory(cli === 'codex' ? { ...config, sandbox: 'danger-full-access' } : config);
+      let registered;
+      if (cli === 'claude') {
+        const list = native.argv[native.argv.indexOf('--allowedTools') + 1].split(',');
+        assert.deepEqual(list.filter(name => !name.startsWith('mcp__')), expectedOwn.claude, tag);
+        registered = list.filter(name => name.startsWith('mcp__')).map(name => name.slice('mcp__wheelchair__'.length));
+      } else if (cli === 'codex') {
+        const packets = [];
+        const send = packet => packets.push(packet);
+        native.start(send);
+        native.receive({ id: packets[0].id, result: {} }, send, () => {});
+        registered = packets.at(-1).params.dynamicTools.map(tool => tool.name);
+      } else {
+        fs.writeFileSync(toolFile, JSON.stringify({ mode: agentTools, commandAccess, buildRepos: config.buildRepos }));
+        registered = connect(toolFile).tools.map(tool => tool.name);
+        if (cli === 'pi') {
+          const list = native.argv[native.argv.indexOf('--tools') + 1].split(',');
+          assert.deepEqual(list.filter(name => !name.startsWith('wheelchair_')), expectedOwn.pi, tag);
+          assert.deepEqual(list.filter(name => name.startsWith('wheelchair_')).sort(), expected, tag);
+        }
+      }
+      assert.deepEqual([...new Set(registered)].sort(), expected, tag);
+      assert.deepEqual(factory.ownTools?.(commandAccess) || [], expectedOwn[cli], tag);
+      const description = describeSession(config);
+      assert.deepEqual([...new Set(description.match(/wheelchair_[a-z_]+/g))].sort(),
+        expected.filter(name => !['wheelchair_read_context', 'wheelchair_ack_context'].includes(name)), tag);
+      if (commandAccess === 'read') {
+        assert.match(description, /has no command line/);
+        assert.doesNotMatch(description, /wc\.js/);
+      } else assert.match(description, /wc\.js tool list.*wc\.js tool run.*wheelchair_shell_wait/);
+      if (cli !== 'codex') assert.ok(description.includes(expectedOwn[cli].join(', ')), tag);
+    }
+  }
 });
 
 test('trusted shell runs once in the assigned checkout, bounds output, waits and cancels', async t => {
@@ -2463,6 +2558,67 @@ test('trusted shell runs once in the assigned checkout, bounds output, waits and
   const aborted = await slow;
   assert.equal(aborted.running, false);
   assert.equal(aborted.signal, 'SIGTERM');
+});
+
+test('unrestricted Codex starts with a full shell grant and its short provider environment', async t => {
+  const { root } = prepare('private-shell');
+  const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root] });
+  const adapter = require('../../connectors').machine('codex');
+  service.cliStatus = () => ({ version: '0.178.0' });
+  service.launchEnv = () => [['PATH', root], ['MODE', 'private-shell']];
+  const prior = process.env.WC_FIXTURE_CODEX_SERVICE_ONLY;
+  process.env.WC_FIXTURE_CODEX_SERVICE_ONLY = 'fixture-service';
+  t.after(() => {
+    if (prior === undefined) delete process.env.WC_FIXTURE_CODEX_SERVICE_ONLY;
+    else process.env.WC_FIXTURE_CODEX_SERVICE_ONLY = prior;
+  });
+  const session = { name: identity.name, role: 'lead', cli: 'codex', model: 'test', account: 'fixture', thread_id: 'example',
+    token: 'fixture-codex-token', worktree: root, permission_mode: 'bypass', codex_mode: 'unrestricted',
+    session_instance: identity.instance, pane_generation: identity.generation };
+  t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
+  await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true },
+    adapter, '/unreadable', 'Fixture role.', 'lead');
+  const handle = service.nativeOwners.owner(identity);
+  assert.equal(handle.commandAccess, 'full');
+  assert.match(handle.sessionInstructions, /Commands and tools in this session/);
+  assert.equal((await call(handle, { op: 'inspect' })).work, 'idle');
+});
+
+test('settled tool calls release capacity and pending writes release it when they finish', async t => {
+  const { create } = require('../lib/native/tools');
+  const journal = { identity, pending: [], append() {} };
+  const auth = new AbortController();
+  let active = 'first', sent = 0, resolveWrite;
+  const hold = new Promise(resolve => { resolveWrite = resolve; });
+  t.mock.method(global, 'fetch', async (url, request) => {
+    const ordinal = ++sent;
+    if (JSON.parse(request.body).operation === 'commit-document') await hold;
+    return Response.json({ id: 'sent-' + ordinal });
+  });
+  const env = { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' };
+  const run = create({ role: 'lead', agentTools: 'lead-docs', documentPlan: 'plan', env },
+    journal, auth.signal, null, null, false, turn => turn === active);
+  const call = (id, turn = active) => run(turn, 'call-' + id, 'wheelchair_message', { to: 'wc-helper', text: 'hello', asks: false });
+  const doc = { file: 'docs/plans/plan/PLAN.md', base: 'a'.repeat(40), content: 'plan', message: 'save' };
+  const pending = run(active, 'document', 'wheelchair_document', doc);
+  const retry = run(active, 'fresh-id', 'wheelchair_document', doc);
+  const first = await call(0);
+  assert.equal(await call(0), first);
+  assert.equal(sent, 2);
+  for (let i = 1; i < 2048; i++) await call(i);
+  run.settled(active);
+  active = 'second';
+  await assert.rejects(call(0, 'first'), /inactive/);
+  for (let i = 0; i < 4094; i++) await call(i);
+  await assert.rejects(call(4094), /backpressure/);
+  resolveWrite();
+  assert.equal(await pending, await retry);
+  await call(4094);
+  await call(4095);
+  await assert.rejects(call(4096), /backpressure/);
+  run.settled(active);
+  active = 'third';
+  await call(4096);
 });
 
 test('dead package coordinator can reuse its own stopped lead checkout without live succession', async () => {
@@ -3244,7 +3400,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 
   // 2. Fresh launch starts at 0, saveReport skips missingReport during recovery, comparison verifier fails at once
   {
-    const { handle, owners } = await spawnAgy('wc-agy-reviewer', { role: 'reviewer', agentTools: 'reviewer' });
+    const { handle, owners } = await spawnAgy('wc-agy-reviewer', { role: 'reviewer', agentTools: 'reviewer',
+      commandAccess: 'full', coordinatorShell: true });
     await call(handle, { op: 'submit', id: 'rev1', text: 'MODE:refuse' });
     await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
     const rec = await lead.receipt(owners, handle, 'rev1');
@@ -3252,6 +3409,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.equal(rec.completion.native_refusal.outcome, 'recoverable');
     assert.equal(rec.completion.native_refusal.attempt, 1);
     assert.equal(rec.completion.error, undefined);
+    assert.equal(rec.completion.native_refusal.tool, 'run_command');
+    assert.deepEqual(rec.completion.native_refusal.tools.filter(name => !name.startsWith('wheelchair_')),
+      ['read_file', 'write_file', 'edit_file', 'search_web']);
+    assert.ok(rec.completion.native_refusal.tools.includes('wheelchair_shell'));
+    assert.ok(!rec.completion.native_refusal.tools.includes('run_command'));
 
     const cmp = await spawnAgy('wc-agy-verifier', { role: 'verifier', agentTools: 'verifier', buildBinding: 'bind-1' });
     await call(cmp.handle, { op: 'submit', id: 'ver1', text: 'MODE:refuse' });
@@ -3319,7 +3481,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
 `, { mode: 0o700 });
 
   const lead = require('../lib/native/lead');
-  async function capturePrompt(cli, version, { role, agentTools, coordinatorShell = false, idleStart = false, planning = false }) {
+  async function capturePrompt(cli, version, { role, agentTools, coordinatorShell = false, idleStart = false, planning = false, legacy = false }) {
     const dir = makeTempSync('native-steer-case-');
     const logFile = path.join(dir, 'prompt.txt');
     const service = new MachineService({
@@ -3349,14 +3511,24 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     fs.writeFileSync(promptPath, 'Role instructions.');
     t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
     await lead.start(service, session, input, adapter, promptPath, 'Role instructions.', agentTools);
+    const handle = service.nativeOwners.owners.get(session.name);
     if (idleStart) {
-      const handle = service.nativeOwners.owners.get(session.name);
+      if (legacy) delete handle.sessionInstructions;
       await service.succession(session.name, { action: 'activate', attempt_id: 'r1', thread_id: session.thread_id });
       const status = await lead.status(service.nativeOwners, handle);
       await lead.submit(service.nativeOwners, handle, { ...status, id: 'init-1', text: 'do task', intent: 'ordinary', kind: 'initialize' });
     }
     await until(async () => fs.existsSync(logFile));
-    return fs.readFileSync(logFile, 'utf8');
+    const prompt = fs.readFileSync(logFile, 'utf8');
+    if (coordinatorShell && !legacy) {
+      assert.equal(handle.commandAccess, 'full');
+      assert.equal(handle.coordinatorShell, true);
+      assert.ok(prompt.includes(handle.sessionInstructions));
+      assert.deepEqual(handle.agyTools.filter(name => !name.startsWith('wheelchair_')),
+        ['read_file', 'write_file', 'edit_file', 'search_web']);
+      assert.ok(!handle.agyTools.includes('run_command'));
+    }
+    return prompt;
   }
 
   const planningPrompt = await capturePrompt('agy', '1.6.2', { role: 'sub-lead', agentTools: 'planning', planning: true });
@@ -3371,11 +3543,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   assert.doesNotMatch(leadNoShell, /wheelchair_shell/);
 
   const leadShell = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true });
-  assert.match(leadShell, /wheelchair_shell and wheelchair_shell_wait/);
+  assert.match(leadShell, /Commands and tools in this session/);
+  assert.match(leadShell, /wc\.js tool list.*wc\.js tool run.*wheelchair_shell_wait/);
+  assert.doesNotMatch(leadShell, /Antigravity built-in shell|wheelchair_document/);
 
   const delayedLead = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true, idleStart: true });
-  assert.match(delayedLead, /Antigravity built-in shell/);
-  assert.match(delayedLead, /wheelchair_shell and wheelchair_shell_wait/);
+  const section = text => text.split('Commands and tools in this session')[1].replace(/native-steer-case-[^\s.]+/g, 'checkout')
+    .split('Wheelchair handoff marker')[0].trim();
+  assert.equal(section(delayedLead), section(leadShell));
+  const legacyLead = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true, idleStart: true, legacy: true });
+  assert.match(legacyLead, /Antigravity built-in shell/);
+  assert.match(legacyLead, /wheelchair_shell and wheelchair_shell_wait/);
+  assert.doesNotMatch(legacyLead, /Commands and tools in this session/);
 
   const { available } = require('../lib/native/tools');
   const sandboxWorker = lead.agyToolSteering(available('sandbox-worker').map(tool => tool.name));
@@ -3819,9 +3998,9 @@ test('native lead retains document, shell and restart access across a branch ren
       ...(multi ? { multi_repo: group, primary_worktree: cwd, repos: { main: { path: project, worktree: cwd, branch: initial } } } : {}) };
     const options = { nativePilotProject: [project], nativePilotProviders: ['agy'], nativePilotDocuments: '@thread', nativePilotChildren: true,
       nativePilotPlanning: true, nativePilotBuilds: true, nativePilotMembers: members, nativeShellProjects: [project] };
-    const owner = { thread: id, role: 'lead', launch: { name: 'lead' }, restartProject: project };
+    const owner = { thread: id, role: 'lead', launch: { name: 'lead' }, restartProject: project, coordinatorShell: true };
     const owners = { owners: new Map([['lead', owner]]), matches: (o, s) => o === owner && s === session };
-    const service = { stateDir: dir, options, sessions: { lead: session }, nativeOwners: owners, archiveFenced: () => false };
+    const service = { stateDir: dir, options, sessions: { lead: session }, nativeOwners: owners, archiveFenced: () => false, archiveInputClosed: () => false };
     owner.documentBinding = docs.binding(session);
     const oldBinding = digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
       session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
@@ -3875,7 +4054,7 @@ test('native lead retains document, shell and restart access across a branch ren
       await assert.rejects(write('docs/plans/test/PLAN.md', 'Wrong checkout'), /checkout changed/);
       await assert.rejects(shell.authorize(service, session), /unavailable/);
       session.branch = 'wc/readable/123456abcdef';
-      assert.equal(shell.eligible(options, session), false);
+      await assert.rejects(shell.authorize(service, session), /unavailable/);
     }
   }
 });
@@ -4277,7 +4456,7 @@ async function localServer(t, handler) {
   return 'http://127.0.0.1:' + server.address().port;
 }
 
-async function streamReportRunner(t, cli) {
+async function streamReportRunner(t, cli, profile = {}) {
   const { root, config } = prepare('normal');
   const { randomUUID } = require('node:crypto');
   const conversation = randomUUID();
@@ -4338,18 +4517,36 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       const body = JSON.parse(data);
       res.setHeader('content-type', 'application/json');
       if (body.operation === 'authorize-coordinator-shell') res.end(JSON.stringify({ instance: config.instance, cwd: root }));
-      else if (body.action === 'history') { res.statusCode = 500; res.end('{}'); }
+      else if (req.url === '/v1/agent/attachment' && body.path === '/fixture/review.png') {
+        res.end(JSON.stringify({ kind: 'image', data: 'aW1hZ2U=', mime_type: 'image/png' }));
+      } else if (body.action === 'history') { res.statusCode = 500; res.end('{}'); }
       else res.end('{"sessions":[]}');
     });
   });
   Object.assign(config, { cli, executable, conversation, provider: 'openrouter', roleFile, role: 'lead', agentTools: 'lead',
     coordinatorShell: true, permissionMode: 'bypass', versionString: cli === 'pi' ? '1.10.0' : '1.6.4', effort: undefined,
-    env: { PATH: '/usr/bin:/bin', WHEELCHAIR_MACHINE_ORIGIN: origin, WHEELCHAIR_SESSION_TOKEN: 'secret' } });
+    env: { PATH: '/usr/bin:/bin', WHEELCHAIR_MACHINE_ORIGIN: origin, WHEELCHAIR_SESSION_TOKEN: 'secret' }, ...profile });
   if (cli === 'agy') {
     delete config.conversation;
     delete config.model;
   }
-  const handle = launch(root, config);
+  const pollLog = path.join(root, 'polls');
+  const probe = path.join(root, 'poll-probe.js');
+  fs.writeFileSync(probe, `
+const shell = require(${JSON.stringify(require.resolve('../lib/native/shell'))});
+const { appendFileSync } = require('node:fs');
+const create = shell.create;
+shell.create = (...args) => {
+  const run = create(...args);
+  return Object.assign((turn, body) => {
+    const pending = run(turn, body);
+    appendFileSync(${JSON.stringify(pollLog)}, body.job ? 'w' : 's');
+    return pending;
+  }, run);
+};
+`);
+  const fork = require('node:child_process').fork;
+  const handle = launch(root, config, (file, args, options) => fork(file, args, { ...options, execArgv: ['--require', probe] }));
   t.after(async () => {
     await call(handle, { op: 'stop' }).catch(() => {});
     await until(() => recover(handle.directory, config).process === 'stopped');
@@ -4361,10 +4558,28 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     await command({ op: 'submit', id, text: 'begin' });
     return (await receipt(handle, id)).turn;
   };
-  return { root, config, handle, tool, command, begin, state };
+  return { root, config, handle, tool, command, begin, state, pollLog };
 }
 
-function shellJob(t, { root, handle, config, tool }) {
+test('Pi reviewer reads an attachment through its saved read grant and never receives the shell', async t => {
+  const profile = { role: 'reviewer', agentTools: 'reviewer', coordinatorShell: false };
+  const reader = await streamReportRunner(t, 'pi', { ...profile, commandAccess: 'read' });
+  const names = tool => tool.tools.map(spec => spec.name);
+  const contextTools = ['wheelchair_read_context', 'wheelchair_ack_context'];
+  assert.deepEqual(names(reader.tool), [...contextTools, 'wheelchair_read_attachment']);
+  await reader.begin('open-review');
+  const image = await reader.tool.execute('wheelchair_read_attachment', { path: '/fixture/review.png' });
+  assert.deepEqual(image.content[1], { type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' });
+  await assert.rejects(reader.tool.execute('wheelchair_shell', { command: 'pwd' }), /unavailable/);
+
+  const legacy = await streamReportRunner(t, 'pi', profile);
+  assert.equal(legacy.handle.commandAccess, undefined);
+  assert.deepEqual(names(legacy.tool), contextTools);
+  await legacy.begin('legacy-review');
+  await assert.rejects(legacy.tool.execute('wheelchair_read_attachment', { path: '/fixture/review.png' }), /unavailable/);
+});
+
+function shellJob(t, { root, handle, config, tool, pollLog }) {
   const releaseFile = path.join(root, 'release');
   const readyFile = path.join(root, 'job-open');
   const decode = promise => promise.then(result => {
@@ -4382,8 +4597,10 @@ function shellJob(t, { root, handle, config, tool }) {
     pending.catch(() => {});
     return pending;
   };
-  const waiting = async count => until(() => recover(handle.directory, config).events
-    .filter(row => row.type === 'tool_reserved').length >= count);
+  const waiting = async count => {
+    await until(() => fs.existsSync(pollLog) && fs.statSync(pollLog).size >= count);
+    assert.equal(recover(handle.directory, config).events.filter(row => row.type === 'tool_reserved').length, 1);
+  };
   const release = () => fs.writeFileSync(releaseFile, '');
   t.after(release);
   return { opened, poll, waiting, release, started: () => until(() => fs.existsSync(readyFile)) };

@@ -1,5 +1,8 @@
 # Map: harness connector dispatch
 
+> Terminal-free launch, tools and access paths were rechecked at worktree `67e9d155ef18c1473734953baa72fa16e867e0b7`; see [terminal-free-gaps MAP](../plans/terminal-free-gaps/MAP.md). This is a focused recheck, not a refresh of the other historical claims below.
+
+
 Checked against: `9d97dfe1d97b9eeea6c2a83052dd7d1cf481c45e` (worktree HEAD; fetched origin/main is `c7fc132211d5084bef9739a24ac54212faada9e2`). Files covered: `machine/adapters/`, `machine/service.js`, `machine/hook.sh`, `machine/lib/{steps,harness-recipes,harness-install,aside-turns}.js`, `viewer/app/{providers,usage-poll,sessions,balancer,usage,ready,chat,routes,settings}.js`, `viewer/pages/settings.js`, `install.sh`, `codex/model.sh`, `machine/test/`, `viewer/test/`, `.github/workflows/macos.yml`, `test-support/smoke/live.js`.
 
 ```text

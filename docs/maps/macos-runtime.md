@@ -1,5 +1,8 @@
 # Map: installation and platform-dependent runtime
 
+> Terminal-free launch, tools and access paths were rechecked at worktree `67e9d155ef18c1473734953baa72fa16e867e0b7`; see [terminal-free-gaps MAP](../plans/terminal-free-gaps/MAP.md). This is a focused recheck, not a refresh of the other historical claims below.
+
+
 Checked against: `40a1d23eea7961e8de747b3b1c3bef294789115a` (worktree HEAD; fetched origin/main is `165009e7fbb3fe66bb20b6fb7fd880e50c19bf69`).
 Files covered: `install.sh`, `install/guard.sh`, `install/test/run.sh`, `machine/service.js`, `machine/lib/aside-turns.js`, `machine/lib/sudo.js`, `machine/adapters/claude.js`, `machine/adapters/common.js`, `codex/preflight.sh`, `viewer/app/sessions.js`, `viewer/app/providers.js`, `viewer/app/routes.js`, `viewer/app/diagram-sensitivity.js`, `viewer/pages/settings.js`, `sensitivity/set.sh`, `sudo-helper/install.sh`, `sudo-helper/helper.py`, `sensitivity/test/run.sh`, `machine/test/aside-probe.sh`, `machine/test/sudo.test.js`, `sudo-helper/test/install-test.sh`, `test-support/run-dir.js`.
 
