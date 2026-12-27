@@ -2414,6 +2414,19 @@ test('enrolled ordinary bypass sessions save a full or read command grant', () =
   assert.equal(commandAccess({ ...options, nativeShellProjects: [] }, { ...facts, cli: 'codex' }), null);
 });
 
+test('Codex without a grant sends its existing worker tools', () => {
+  const native = require('../../connectors').machine('codex').native({ cli: 'codex', role: 'worker',
+    agentTools: 'worker', cwd: '/fixture', model: 'test', sandbox: 'read-only', versionString: '0.178.0' });
+  const packets = [];
+  const send = packet => packets.push(packet);
+  native.start(send);
+  native.receive({ id: packets[0].id, result: {} }, send, () => {});
+  assert.deepEqual(packets.at(-1).params.dynamicTools.map(tool => tool.name), [
+    'wheelchair_read_attachment', 'wheelchair_lesson', 'wheelchair_ack_context',
+    'wheelchair_session_list', 'wheelchair_result', 'wheelchair_message',
+  ]);
+});
+
 test('native command profiles register the role’s exact Wheelchair and own tools', () => {
   const connectors = require('../../connectors');
   const { describeSession, streamProfile } = require('../lib/native/tools');
