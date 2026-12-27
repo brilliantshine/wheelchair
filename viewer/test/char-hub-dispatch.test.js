@@ -410,4 +410,3 @@ test('worker effort must be a supported level and cannot exceed the manifest cei
     connectors.manifest = original;
   }
 });
-
