@@ -84,9 +84,10 @@ function launch(root, config, forkRunner = fork) {
   try { socketDir = fs.mkdtempSync(path.join(base, 'wc-')); }
   catch (error) { fs.rmdirSync(staging); throw error; }
   const agyTools = connectors.manifest(config.cli)?.nativeRefusalRecovery && config.agentTools
-    ? require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(t => t.name) : undefined;
+    ? [...require('./tools').available(config.agentTools, config.buildRepos, config.commandAccess ?? config.coordinatorShell).map(t => t.name),
+      ...(factory.ownTools?.(config.commandAccess) || [])] : undefined;
   const handle = { launch, documentBinding: config.documentBinding, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
-    coordinatorShell: config.coordinatorShell, ...(agyTools ? { agyTools } : {}), restartProject: config.restartProject, restartSpecial: config.restartSpecial, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
+    coordinatorShell: config.coordinatorShell, commandAccess: config.commandAccess, sessionInstructions: config.sessionInstructions, ...(agyTools ? { agyTools } : {}), restartProject: config.restartProject, restartSpecial: config.restartSpecial, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {
@@ -148,7 +149,7 @@ function serve({ handle, config }) {
   if (require('./tools').streamProfile(config) && !factory.pilotLead) {
     const file = path.join(path.dirname(handle.socket), 'tools.json');
     toolDescriptor = JSON.stringify({ launch: handle.launch, socket: handle.socket,
-      mode: config.agentTools, buildRepos: config.buildRepos, coordinatorShell: config.coordinatorShell, key: toolKey });
+      mode: config.agentTools, buildRepos: config.buildRepos, commandAccess: config.commandAccess, coordinatorShell: config.coordinatorShell, key: toolKey });
     fs.writeFileSync(file, toolDescriptor, { mode: 0o600, flag: 'wx' });
     config.toolFile = file;
     config.env.WHEELCHAIR_TOOL_FILE = file;
@@ -157,7 +158,7 @@ function serve({ handle, config }) {
       && (require('./snapshot').assigned(config) || require('./check').assigned(config)))) {
     config.saveReport = (turn, text) => reports.save(handle.directory, handle.launch, turn, text);
   }
-  const permitted = new Set(require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(t => t.name));
+  const permitted = new Set(require('./tools').available(config.agentTools, config.buildRepos, config.commandAccess ?? config.coordinatorShell).map(t => t.name));
   let adapter = factory(config);
   const controls = new AbortController();
   const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal, !!config.toolFile) : null;
@@ -202,7 +203,8 @@ function serve({ handle, config }) {
     comparisonVerifier: Boolean(config.role === 'verifier' && config.buildBinding),
   });
   const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context,
-    turn => runtime.checkSignal(turn), adapter.reportsText) : null;
+    turn => runtime.checkSignal(turn), adapter.reportsText,
+    turn => turn === (runtime.turn || runtime.inflight)) : null;
   const observe = event => {
     const result = runtime.observe(event);
     if (result?.accepted === 'steer') agentTool?.steered?.(result.turn, result.report);
@@ -415,7 +417,7 @@ function serve({ handle, config }) {
     const env = { ...config.env };
     // Scoped tool calls authenticate in this process. Never pass the parent
     // session token to a CLI that only needs the tool descriptor.
-    if (config.toolFile || config.buildBinding || config.agentTools === 'worker-write' || config.documentBinding || config.planningAttempt) delete env.WHEELCHAIR_SESSION_TOKEN;
+    if (config.coordinatorShell || config.toolFile || config.buildBinding || config.agentTools === 'worker-write' || config.documentBinding || config.planningAttempt) delete env.WHEELCHAIR_SESSION_TOKEN;
     child = spawn(adapter.argv[0], adapter.argv.slice(1), {
       cwd: config.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
     });
@@ -429,7 +431,7 @@ function serve({ handle, config }) {
       if (adapter.isProviderEvent(frame)) providerAt = Date.now();
       const result = adapter.receive(frame, send, observe, agentTool);
       if (result?.then) result.catch(fail);
-    }, fail, () => journal.pending.length >= 3072, permitted.has('wheelchair_read_attachment') ? MAX_MEDIA : MAX);
+    }, fail, () => journal.pending.length >= 3072, config.coordinatorShell || permitted.has('wheelchair_read_attachment') ? MAX_MEDIA : MAX);
     child.once('spawn', () => {
       try {
         journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });

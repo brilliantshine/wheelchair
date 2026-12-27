@@ -18,7 +18,7 @@ const path = require('node:path'), fs = require('node:fs');
 const marker = name => path.join(${JSON.stringify(bin)}, name);
 const recovering = fs.existsSync(marker('recover-verifier'));
 const recording = fs.existsSync(marker('record-turns'));
-let turn, report, readOnly, round, predecessor, stops = 0;
+let turn, report, verifierTools, round, predecessor, stops = 0;
 function invoke(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
     tool: 'wheelchair_planning_' + id, arguments: args } });
@@ -63,8 +63,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const tools = params.dynamicTools.map(t => t.name);
     lead = tools.includes('wheelchair_planning_start');
     const unrestricted = params.sandbox === 'danger-full-access';
-    readOnly = (params.sandbox === 'read-only' || unrestricted) && !process.env.WHEELCHAIR_SESSION_TOKEN &&
-      tools.every(name => name === 'wheelchair_ack_context');
+    const shellTools = tools.includes('wheelchair_shell') && tools.includes('wheelchair_shell_wait')
+      ? ['wheelchair_shell', 'wheelchair_shell_wait'] : [];
+    const verifierNames = ['wheelchair_ack_context', ...(shellTools.length ? ['wheelchair_read_attachment', ...shellTools] : [])];
+    verifierTools = (params.sandbox === 'read-only' || unrestricted) && !process.env.WHEELCHAIR_SESSION_TOKEN
+      && tools.length === verifierNames.length && verifierNames.every(name => tools.includes(name));
     builder = tools.includes('wheelchair_build_progress');
     if (builder && process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(6);
     worker = tools.includes('wheelchair_build_result');
@@ -79,7 +82,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     }
     draft = tools.includes('wheelchair_planning_result');
     if (draft && ((params.sandbox !== 'read-only' && !unrestricted) || process.env.WHEELCHAIR_SESSION_TOKEN ||
-        tools.some(name => !['wheelchair_ack_context','wheelchair_session_list','wheelchair_read_attachment','wheelchair_planning_result'].includes(name)))) process.exit(2);
+        tools.some(name => !['wheelchair_ack_context','wheelchair_session_list','wheelchair_read_attachment','wheelchair_planning_result', ...shellTools].includes(name)))) process.exit(2);
     reply({ thread: { id: threadId }, model: params.model });
   }
   if (method === 'turn/steer') {
@@ -95,7 +98,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     send({ method: 'turn/started', params: { threadId, turn } });
     reply({ turn });
     if (params.input[0].text.includes('complete verification report as your final answer')) {
-      if (!readOnly) process.exit(7);
+      if (!verifierTools) process.exit(7);
       // This extra verifier tests the machine admission gate only. There
       // is no corresponding hub session to receive a verdict.
       if (fs.existsSync(marker('admission-only'))) return;

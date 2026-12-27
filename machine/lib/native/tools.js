@@ -18,6 +18,7 @@ function tool(name, description, properties, required = Object.keys(properties))
     type: 'object', properties, required, additionalProperties: false,
   } };
 }
+const isContextTool = name => name === 'wheelchair_read_context' || name === 'wheelchair_ack_context';
 const recoveryRead = tool('recovery_read', 'Read private recovery for an ended helper you currently supervise.', { name: string });
 const recoverySettle = tool('recovery_settle', 'Settle one private recovery item using its current owner revision. For escalation supply decision. For handoff supply replacement, attempt and context.',
   { name: string, item: string, revision: string,
@@ -69,8 +70,22 @@ const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
 function available(mode, repos, shell = false) {
-  if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
-    return [...available(mode, repos).filter(t => t.name !== 'wheelchair_round'),
+  const legacyShell = shell === true && !repos
+    && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode);
+  if (shell === 'read' || shell === 'full' || legacyShell) {
+    const removed = new Set(['wheelchair_round']);
+    if (!legacyShell) {
+      for (const name of ['wheelchair_edit', 'wheelchair_check', 'wheelchair_project_tools']) removed.add(name);
+      if (mode === 'sub-lead') {
+        for (const name of ['wheelchair_result', 'wheelchair_worker_start', 'wheelchair_comparison_status',
+          'wheelchair_intake_comparisons', 'wheelchair_publish_comparisons']) removed.add(name);
+      }
+      if (mode === 'worker') removed.add('wheelchair_result');
+    }
+    const base = available(mode, repos).filter(t => !removed.has(t.name));
+    if (!base.some(t => t.name === readAttachment.name)) base.push(readAttachment);
+    if (shell === 'read') return base;
+    return [...base,
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. The first wait can return early if a message or report arrives. If the job is still running, act on the input and use shell_wait with the same job until exit.', { command: string }),
       tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. A wait may return early with the job still running because a message or report arrived. Act on it, then wait again with the same job. Answer user messages in visible text before your next tool call.', { job: string })];
   }
@@ -84,7 +99,7 @@ function available(mode, repos, shell = false) {
     { command: string })];
   const entries = special.entries(mode);
   if (entries.length) {
-    const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image, readAttachment];
+    const allowed = [...specs.filter(t => isContextTool(t.name)), file, image, readAttachment];
     if (mode === 'project-lead') {
       allowed.push(specs.find(t => t.name === 'wheelchair_session_list'), recoveryRead, recoverySettle, projectLeadCard);
       allowed.push(tool('session_start', 'Start a read-only researcher.',
@@ -257,7 +272,7 @@ function available(mode, repos, shell = false) {
     ...(mode !== 'designer' ? [lessonTool] : []),
     ...specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history')];
   if (require('./report').roles.includes(mode)) return [
-    ...specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name)),
+    ...specs.filter(tool => isContextTool(tool.name)),
     ...(mode === 'researcher' ? [readAttachment] : []),
   ];
   // Selection grants the messaging profile only to leads.
@@ -265,6 +280,76 @@ function available(mode, repos, shell = false) {
     recoveryRead, recoverySettle];
   if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
+}
+
+function describeSession(config) {
+  const { cli, role, agentTools, commandAccess, buildRepos, cwd, documentPlan } = config;
+  const connectors = require('../../../connectors');
+  const native = connectors.machine(cli).native;
+  const ownTools = native.ownTools?.(commandAccess) || [];
+  const names = available(agentTools, buildRepos, commandAccess).map(t => t.name)
+    .filter(name => !isContextTool(name));
+  const has = name => names.includes('wheelchair_' + name);
+  const lines = ['Commands and tools in this session', 'Wheelchair tools: ' + [...new Set(names)].join(', ') + '.'];
+  if (ownTools.length) lines.push('Provider tools: ' + ownTools.join(', ') + '.');
+  const manifest = connectors.manifest(cli);
+  if (manifest.nativeRefusalRecovery) {
+    lines.push('Use the exact tool names listed above. A request for any other tool ends the turn. '
+      + 'If the listed tools cannot perform a required action, report the limitation through your normal reporting path.');
+    if (ownTools.includes('search_web')) lines.push('Use wheelchair_shell to list, find and search files. There is no built-in page fetch tool.');
+  }
+  if (has('shell')) {
+    lines.push('Commands run in ' + (buildRepos ? 'the group workspace root ' : 'your checkout ') + cwd + '. Run wc.js and card.js only inside wheelchair_shell.',
+      'Use wc.js tool list to see project script tools and wc.js tool run to run one. '
+      + 'If a job is still running, keep the turn open and use wheelchair_shell_wait with the same job ID until exit. '
+      + 'A wait can return early when input arrives. Act on it and then resume waiting for the same job. '
+      + 'Answer a user message in visible text before your next tool call, after one quick read-only status check if needed.');
+  } else lines.push('This session has no command line.');
+  lines.push('Built-in helper agents are unavailable. Follow the no-scout rules for your role.');
+  if (has('snapshot'))
+    lines.push('Use wheelchair_snapshot for committed sources. Start at page 0.' + (buildRepos ? ' Prefix paths with the repository alias.' : ''));
+  if (has('document')) {
+    if (role === 'lead' && documentPlan === '@thread') {
+      lines.push('Choose a fresh kebab-case plan slug. That slug stays assigned to this thread until this round of work ends. A new round needs a new slug.');
+    } else if (documentPlan) lines.push('The assigned plan is ' + documentPlan + '.');
+    if (role === 'lead') lines.push('Commit a new plan’s first IDEA.md with wheelchair_document. Use wc.js git or wheelchair_document for later commits.');
+    lines.push('Use wheelchair_read_document for the current base and contents before each wheelchair_document write.'
+      + (buildRepos ? ' Use the primary repository HEAD and relative document paths.' : ''));
+  }
+  if (has('planning_result')) {
+    lines.push('Keep the pinned checkout unchanged. Submit the draft through wheelchair_planning_result with outcome, summary and report. The tool sets task to planning.');
+  } else if (role === 'sub-lead') {
+    if (has('build_progress')) {
+      lines.push('Use wheelchair_build_progress before starting workers with wheelchair_worker_start. '
+        + 'Use wheelchair_verification_open to pin the revision and wheelchair_verifier_start for each selected slot. '
+        + 'Use wc.js git to commit and wheelchair_result to report. The lead merges your work.');
+      if (has('worker_merge')) lines.push('Review all pages of the accepted report with wheelchair_worker_report before using '
+        + 'wheelchair_worker_merge with the exact commit for each repository. Stop the worker before using wheelchair_worker_cleanup.');
+    } else lines.push('Start helpers with wc.js session start and commit with wc.js git. '
+      + 'Report through card.js result with task build. The lead merges your work.');
+    lines.push('Remove a replaced worker’s checkout under the replacement’s name.');
+  } else if (role === 'worker') {
+    if (has('build_result')) {
+      lines.push('Commit with wheelchair_git_commit' + (buildRepos ? ' using a repository alias and paths relative to that checkout.' : '.')
+        + ' Submit the committed report through wheelchair_build_result with the assigned task, summary, '
+        + (buildRepos ? 'every member HEAD in commits and the report as alias:path.' : 'commit and report path.')
+        + ' Use wheelchair_result only if blocked. Your sub-lead merges the accepted commit.');
+    } else lines.push('Use wc.js git commit, then card.js result with the committed report path and '
+      + (buildRepos ? 'commits by repository alias.' : 'commit.')
+      + ' Your sub-lead uses wc.js git merge, then wc.js git worktree-remove.');
+  } else if (role === 'verifier') {
+    lines.push('Return to the pinned commit before reporting. Return the complete verification report as your final answer.');
+  } else if (role === 'reviewer' || role === 'researcher') {
+    lines.push('Return your report as your final answer.');
+  } else if (role === 'mapper' || role === 'designer') {
+    lines.push(has('document') ? 'Use wc.js git commit for files over the document tool’s 120 KiB limit.' : 'Commit your work with wc.js git commit.');
+    lines.push(has('mockups') ? 'Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.'
+      : 'Report through wheelchair_result.');
+  } else if (role === 'lead') {
+    if (!has('document')) lines.push('Commit with wc.js git.');
+    lines.push('Report through the usual cards.');
+  }
+  return '\n\n' + lines.join('\n');
 }
 
 function schemaValueValid(prop, value) {
@@ -285,7 +370,7 @@ function request(config, name, args, key) {
   // A project lead posts only these kinds. Refuse any other before the schema check or a network call.
   if (mode === 'project-lead' && name === 'wheelchair_card' && !projectLeadCardKinds.includes(args?.kind))
     throw Error('a project lead may only post question, needs, resolve or retract cards');
-  const schema = available(mode, repos, config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
+  const schema = available(mode, repos, config.commandAccess ?? config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
   const allowEmptyString = (field) => (name === 'wheelchair_edit' && field === 'content')
     || (name === 'wheelchair_project_lead_edit_stub' && ['context', 'expected_text'].includes(field));
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
@@ -612,7 +697,7 @@ async function projectLeadCardDelivery(body, signal, send) {
   }
 }
 
-function create(config, journal, signal, context, checkSignal, reportsText = false) {
+function create(config, journal, signal, context, checkSignal, reportsText = false, activeTurn = () => true) {
   const replyDue = require('./reply-due').create(reportsText === true && !!config.agentTools);
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
@@ -623,19 +708,33 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
   const partial = new Set();
   const merging = new Map();
   let checking = false;
-  const shell = config.coordinatorShell && require('./shell').create(config, signal, checkSignal);
+  let shell = null;
+  if (config.coordinatorShell) {
+    let env = config.shellEnv;
+    if (!env) {
+      // Older runner configs had one environment for the provider and the shell.
+      env = { ...config.env, WHEELCHAIR_PROGRESS: '1' };
+      delete env.WHEELCHAIR_TOOL_FILE;
+    }
+    shell = require('./shell').create({ ...config, env }, signal, checkSignal);
+  }
+  const releaseCall = entry => {
+    for (const callKey of entry.keys) calls.delete(callKey);
+    if (entry.write) writes.delete(entry.write);
+  };
   async function dispatch(route, body, turn, shape) {
     if (shape === 'project-lead-card') return projectLeadCardDelivery(body, signal, () => relay(route, body, turn, shape));
     return relay(route, body, turn, shape);
   }
   async function relay(route, body, turn, shape) {
     if (route === 'shell') {
-      if (!body.job) {
-        const auth = await dispatch('git', { operation: 'authorize-coordinator-shell' }).then(JSON.parse).catch(() => null);
-        if (!config.instance || auth?.instance !== config.instance || auth.cwd !== config.cwd)
-          return JSON.stringify({ error: 'Shell authorization unavailable. Command did not start.' });
-      }
-      return shell(turn, body);
+      if (body.job) return shell(turn, body);
+      const auth = await dispatch('git', { operation: 'authorize-coordinator-shell' }).then(JSON.parse).catch(() => null);
+      if (!config.instance || auth?.instance !== config.instance || auth.cwd !== config.cwd)
+        return JSON.stringify({ error: 'Shell authorization unavailable. Command did not start.' });
+      const result = await shell(turn, body);
+      if (!auth.pin || require('node:util').isDeepStrictEqual(auth.pin, auth.head)) return result;
+      return JSON.stringify({ ...JSON.parse(result), pinned_commit: auth.pin, current_commit: auth.head });
     }
     if (route === 'check') {
       if (checking) throw Error('verification in progress');
@@ -759,12 +858,13 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
 
   const dispatchCall = async (turn, callId, name, args, current) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
-    if (!available(config.agentTools, config.buildRepos, config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
+    if (!available(config.agentTools, config.buildRepos, config.commandAccess ?? config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
     const { route, body, read, shape } = request(config, name, args, key);
     if (route === 'snapshot') return require('./snapshot').read(config, body);
+    if (name === 'wheelchair_shell_wait') return dispatch(route, body, turn, shape);
     if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
     const hash = digest(body);
     const previous = calls.get(key);
@@ -781,6 +881,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     if (pending) {
       if (pending.hash !== hash) throw Error('document base already used');
       calls.set(key, pending);
+      pending.keys.add(key);
       return pending.result;
     }
     if (name === 'wheelchair_edit' && (!require('./check').assigned(config)
@@ -804,11 +905,18 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       const release = () => { if (merging.get(body.name) === result) merging.delete(body.name); };
       result.then(release, release);
     }
-    calls.set(key, { hash, result });
-    if (write) writes.set(write, calls.get(key));
+    const entry = { turn, hash, result, write, keys: new Set([key]), finished: false, settled: false };
+    calls.set(key, entry);
+    if (write) writes.set(write, entry);
+    const finish = () => {
+      entry.finished = true;
+      if (entry.settled) releaseCall(entry);
+    };
+    result.then(finish, finish);
     return result;
   };
   const execute = async (turn, callId, name, args) => {
+    if (!activeTurn(turn)) throw Error('inactive tool turn');
     const started = replyDue.start(turn);
     const result = await dispatchCall(turn, callId, name, args, started.state);
     return replyDue.append(result, started.reminders, turn);
@@ -819,6 +927,11 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
   execute.settled = turn => {
     replyDue.settled(turn);
     shell?.settled(turn);
+    for (const entry of calls.values()) {
+      if (entry.turn !== turn || entry.settled) continue;
+      entry.settled = true;
+      if (entry.finished) releaseCall(entry);
+    }
   };
   if (shell) {
     execute.wake = shell.wake;
@@ -832,6 +945,12 @@ function streamProfile(config) {
   const mode = config.agentTools;
   if (config.specialRole) return config.role === 'lead' && !!config.roleFile
     && mode === config.specialRole && special.entries(mode).length > 0;
+  if (config.commandAccess === 'full') {
+    if (mode === 'planning') return config.role === 'sub-lead' && !!config.roleFile && !!config.planningAttempt;
+    if (mode === 'build-worker') return config.role === 'worker' && !!config.roleFile && !!config.buildBinding;
+    if (/^build-(integrator|lead)(-docs)?$/.test(mode)) return config.role === 'sub-lead' && !!config.roleFile
+      && !!config.buildBinding && (!mode.endsWith('-docs') || !!config.documentBinding);
+  }
   if (mode === 'build-integrator-docs') return config.role === 'sub-lead' && !!config.roleFile
     && !!config.buildBinding && !!config.documentBinding && config.sandbox === 'read-only'
     && (config.buildRepos === undefined || (Array.isArray(config.buildRepos) && config.buildRepos.length > 0
@@ -875,4 +994,4 @@ function automaticTool(name, mode) {
   return !!name && (mode === 'bypass' || routine.has(name));
 }
 
-module.exports = { available, create, streamProfile, toolTimeout, automaticTool };
+module.exports = { available, describeSession, isContextTool, create, streamProfile, toolTimeout, automaticTool };

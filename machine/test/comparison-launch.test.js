@@ -751,3 +751,192 @@ test('verifier gate survives process and ledger restarts and fences delayed runn
   sessions = JSON.parse(await fs.readFile(file)); ledger = make();
   assert.equal(await ledger.receipt(identity), 'refused');
 });
+
+test('Claude launches comparison roles with shells and pins verifiers and drafters', async t => {
+  const root = await temp();
+  const bin = path.join(root, 'bin'), repo = path.join(root, 'repo');
+  const logs = path.join(root, 'logs'), stateDir = path.join(root, 'state');
+  await fs.mkdir(logs);
+  const prior = { PATH: process.env.PATH, WC_FIXTURE_SERVICE_ONLY: process.env.WC_FIXTURE_SERVICE_ONLY };
+  process.env.PATH = bin + path.delimiter + prior.PATH;
+  const serviceValue = 'fixture-service-only-value';
+  const token = 'fixture-runner-shell-token';
+  process.env.WC_FIXTURE_SERVICE_ONLY = serviceValue;
+  t.after(() => restoreEnv(prior));
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main', repo);
+  git('-C', repo, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'start', '--allow-empty');
+  const head = git('-C', repo, 'rev-parse', 'HEAD');
+  const workerTree = path.join(root, 'worker'), verifierTree = path.join(root, 'verifier');
+  git('-C', repo, 'worktree', 'add', '-qb', 'fixture-worker', workerTree);
+  git('-C', repo, 'worktree', 'add', '-q', '--detach', verifierTree);
+  git('-C', repo, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'next', '--allow-empty');
+  const newer = git('-C', repo, 'rev-parse', 'HEAD');
+
+  await write(path.join(bin, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+const send = frame => process.stdout.write(JSON.stringify(frame) + '\\n');
+const args = process.argv.slice(2);
+const session = args[args.indexOf('--session-id') + 1];
+const config = JSON.parse(args[args.indexOf('--mcp-config') + 1]);
+const [modulePath, descriptor] = config.mcpServers.wheelchair.args;
+const client = require(modulePath).connect(descriptor);
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') {
+    return send({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } });
+  }
+  const brief = input.message.content.split('\\n', 1)[0];
+  send(input);
+  const cases = {
+    name: brief,
+    cwd: process.cwd(),
+    tools: client.tools.map(tool => tool.name),
+    shortProviderEnv: !process.env.WC_FIXTURE_SERVICE_ONLY && !process.env.WHEELCHAIR_SESSION_TOKEN,
+    privateArgv: !args.some(arg => arg.includes('fixture-service-only-value') || arg.includes('fixture-runner-shell-token'))
+  };
+  if (brief === 'verifier-group') {
+    for (const letter of ['a', 'b']) {
+      send({ type: 'assistant', session_id: session, message: { content: [{ type: 'thinking', thinking: letter.repeat(1100000) }] } });
+    }
+    const result = await client.execute('wheelchair_shell', { command: 'printf "%s/%s" "$WC_FIXTURE_SERVICE_ONLY" "$WHEELCHAIR_SESSION_TOKEN"' });
+    cases.shell = JSON.parse(result.content[0].text);
+  }
+  fs.writeFileSync(${JSON.stringify(logs)} + '/' + brief, JSON.stringify(cases));
+  fs.writeFileSync(${JSON.stringify(logs)} + '/' + brief + '.prompt', input.message.content);
+  send({ type: 'result', session_id: session, subtype: 'success', result: 'Fixture final answer' });
+});
+`, 0o700);
+  const httpStub = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    assert.equal(JSON.parse(body).operation, 'authorize-coordinator-shell');
+    const record = machine.sessions['wc-verifier-group'];
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ instance: record.session_instance, cwd: record.worktree,
+      pin: record.native_pin, head: { main: newer, other: newer } }));
+  });
+  await new Promise(resolve => httpStub.listen(0, '127.0.0.1', resolve));
+  t.after(() => closeHttpServer(httpStub));
+  const machine = new MachineService({ stateDir, nativePilotProject: repo, nativePilotProviders: ['claude'],
+    nativePilotChildren: true, nativePilotBuilds: true, nativeShellProjects: [repo] });
+  const adapter = require('../../connectors').machine('claude');
+  const lead = require('../lib/native/lead');
+  const build = require('../lib/native/build');
+  const owners = machine.nativeOwners;
+  machine.cliStatus = () => ({ version: '2.1.348' });
+  machine.launchEnv = () => [['PATH', process.env.PATH], ['WHEELCHAIR_MACHINE_ORIGIN', 'http://127.0.0.1:' + httpStub.address().port]];
+  t.after(() => owners.stopThread('fixture'));
+  const comparison = { mode: 'comparison', run_id: 'fixture' };
+  const check = require('../lib/native/check');
+  const sandboxCalls = [];
+  t.mock.method(check, 'prepare', async (session, project, binary) => {
+    assert.equal(session.permission_mode, 'auto');
+    sandboxCalls.push(session.name);
+    return { binary, root: session.worktree, revision: head, ...(session.role === 'worker' ? { branch: session.branch } : {}) };
+  });
+
+  async function run(label, role, profile, fields = {}) {
+    const { mode, ...overrides } = fields;
+    const name = 'wc-' + label;
+    const record = { name, role, cli: 'claude', account: 'fixture', thread_id: 'fixture', token,
+      worktree: repo, branch: 'main', permission_mode: 'bypass', pane_generation: 1, session_instance: name,
+      ...(mode ? { comparison_build: { ...comparison, mode }, comparison_launch: 'prepared', comparison_instance: name } : {}),
+      ...overrides };
+    const prompt = path.join(stateDir, 'prompts', name + '.md');
+    await write(prompt, 'Fixture role.');
+    machine.startingNames.set(name, Promise.resolve());
+    machine.startingMeta.set(name, { thread_id: record.thread_id });
+    try {
+      await lead.start(machine, record, { role, brief: label, project_dir: repo,
+        ...(profile === 'planning' ? { attempt_id: 'draft-attempt' } : {}) }, adapter, prompt, 'Fixture role.', profile);
+    } finally {
+      machine.startingNames.delete(name);
+      machine.startingMeta.delete(name);
+    }
+    const handle = owners.owners.get(name);
+    const deadline = Date.now() + 5000;
+    while ((await owners.inspect(handle.launch)).work !== 'settled' && Date.now() < deadline)
+      await require('node:timers/promises').setTimeout(20);
+    assert.equal((await owners.inspect(handle.launch)).work, 'settled');
+    return { record, handle, received: JSON.parse(await fs.readFile(path.join(logs, label), 'utf8')),
+      text: await fs.readFile(path.join(logs, label + '.prompt'), 'utf8') };
+  }
+
+  const builder = await run('comparison-builder', 'sub-lead', 'sub-lead', { mode: 'comparison' });
+  assert.ok(builder.received.tools.includes('wheelchair_shell'));
+  assert.ok(builder.received.tools.includes('wheelchair_build_progress'));
+  assert.ok(!builder.received.tools.includes('wheelchair_worker_merge'));
+  const standalone = await run('standalone-builder', 'sub-lead', 'sub-lead', { mode: 'standalone' });
+  assert.ok(standalone.received.tools.includes('wheelchair_shell'));
+  assert.ok(!standalone.received.tools.some(name => /comparison|worker_start|build_progress|verification_|worker_merge/.test(name)));
+  assert.match(standalone.text, /card.js result with task build/);
+  assert.equal(standalone.record.native_merge_branch, undefined);
+  const parent = { started_by: builder.record.name, started_by_instance: builder.record.session_instance };
+  const worker = await run('comparison-worker', 'worker', 'build-worker', {
+    ...parent, mode: 'comparison', branch: 'fixture-worker', worktree: workerTree, created_worktree: true,
+  });
+  assert.ok(worker.received.tools.includes('wheelchair_git_commit'));
+  assert.ok(worker.received.tools.includes('wheelchair_build_result'));
+  assert.ok(!worker.received.tools.some(name => /wheelchair_(check|edit|project_tools)/.test(name)));
+  assert.equal(worker.record.native_edit_base, undefined);
+  const verifierFields = { worktree: verifierTree, branch: null, created_worktree: true };
+  const verifier = await run('comparison-verifier', 'verifier', 'verifier', { ...parent, mode: 'comparison', ...verifierFields });
+  assert.deepEqual(verifier.received.tools, ['wheelchair_read_context', 'wheelchair_ack_context',
+    'wheelchair_read_attachment', 'wheelchair_shell', 'wheelchair_shell_wait']);
+  assert.match(verifier.text, /Return to the pinned commit before reporting/);
+  assert.equal(verifier.record.native_pin, head);
+  const oldRecord = { ...verifier.record };
+  delete oldRecord.native_pin;
+  assert.equal(build.binding(oldRecord), verifier.handle.buildBinding);
+  assert.equal((await run('no-build-verifier', 'verifier', 'verifier', verifierFields)).record.native_pin, head);
+  const draft = await run('planning-draft', 'sub-lead', 'planning', { ...verifierFields, input_commit: newer });
+  assert.equal(draft.record.native_pin, head);
+  assert.ok(draft.received.tools.includes('wheelchair_planning_result'));
+  assert.ok(!draft.received.tools.includes('wheelchair_snapshot'));
+
+  const workspace = path.join(root, 'workspace');
+  const memberTrees = { main: path.join(workspace, 'main'), other: path.join(workspace, 'other') };
+  await fs.mkdir(workspace);
+  for (const [alias, tree] of Object.entries(memberTrees))
+    git('-C', repo, 'worktree', 'add', '-q', '--detach', tree, alias === 'main' ? head : newer);
+  const group = await run('verifier-group', 'verifier', 'verifier', { ...verifierFields, worktree: workspace,
+    repos: Object.fromEntries(Object.entries(memberTrees).map(([alias, worktree]) => [alias, { worktree }])),
+    multi_repo: { primary: 'main', repos: ['main', 'other'].map(alias => ({ alias, path: repo })) } });
+  assert.equal(group.received.cwd, workspace);
+  assert.deepEqual(group.record.native_pin, { main: head, other: newer });
+  assert.equal(group.received.shortProviderEnv, true);
+  assert.equal(group.received.privateArgv, true);
+  assert.equal(group.received.shell.output, serviceValue + '/[redacted]');
+  assert.deepEqual(group.received.shell.pinned_commit, group.record.native_pin);
+  assert.deepEqual(group.received.shell.current_commit, { main: newer, other: newer });
+  assert.match(group.text, /group workspace root/);
+  assert.deepEqual(sandboxCalls, []);
+
+  if (process.platform === 'linux') {
+    machine.options.nativePilotSandbox = path.join(bin, 'bwrap');
+    const auto = await run('auto-verifier', 'verifier', 'verifier', {
+      ...parent, mode: 'comparison', ...verifierFields, permission_mode: 'auto',
+    });
+    assert.ok(auto.received.tools.includes('wheelchair_check'));
+    assert.ok(!auto.received.tools.includes('wheelchair_shell'));
+    assert.match(auto.text, /No network, host files/);
+    assert.doesNotMatch(auto.text, /Commands and tools in this session/);
+    const autoWorker = await run('auto-worker', 'worker', 'build-worker', {
+      ...parent, mode: 'comparison', branch: 'fixture-worker', worktree: workerTree, created_worktree: true, permission_mode: 'auto',
+    });
+    assert.ok(autoWorker.received.tools.includes('wheelchair_edit'));
+    assert.ok(autoWorker.received.tools.includes('wheelchair_check'));
+    assert.ok(!autoWorker.received.tools.includes('wheelchair_shell'));
+    assert.match(autoWorker.text, /No network, host files/);
+    assert.doesNotMatch(autoWorker.text, /Commands and tools in this session/);
+    assert.deepEqual(sandboxCalls, ['wc-auto-verifier', 'wc-auto-worker']);
+  }
+  for (const file of await fs.readdir(stateDir, { recursive: true, withFileTypes: true })) {
+    if (!file.isFile()) continue;
+    const name = path.join(file.parentPath, file.name);
+    const contents = await fs.readFile(name, 'utf8');
+    assert.ok(!contents.includes(serviceValue), 'service environment in ' + file.name);
+    if (name !== machine.sessionsPath) assert.ok(!contents.includes(token), 'session token in ' + file.name);
+  }
+});
