@@ -1031,3 +1031,50 @@ test('thread-overview passes the project-lead relay in a read-only follow update
     assert.equal(refused.status, 403);
   } finally { await env.close(); await hub.close(); }
 });
+
+test('agent authorization refusals preserve their reasons before reaching the hub', async t => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { config: { hub_url: hub.url } });
+  const journal = new Journal(makeTempSync('agent-refusal-'), { version: 1, name: 'wc-pl-native-lead', instance: 'one', generation: 1 });
+  t.after(() => journal.close());
+  try {
+    const lead = seedEnrolledLead(env);
+    const helper = { ...lead, name: 'wc-helper', token: 'helper', project_lead: false, project_lead_helper: true };
+    const drafter = { ...lead, name: 'wc-drafter', token: 'drafter', project_lead: false, purpose: 'planning' };
+    env.instance.sessions[helper.name] = helper;
+    env.instance.sessions[drafter.name] = drafter;
+    const check = async (agent, route, body, reason) => {
+      const before = hub.calls.length;
+      const result = await api(env, 'POST', route, body, { 'x-wheelchair-session-token': agent.token });
+      assert.equal(result.status, 403);
+      assert.equal(result.body.error, reason);
+      assert.equal(result.body.agent_reason, true);
+      assert.equal(hub.calls.length, before);
+    };
+    await check(helper, '/v1/agent/project-lead', {}, "a project-lead helper can't do that");
+    await check(lead, '/v1/agent/git', {}, "a project lead can't do that");
+    await check(drafter, '/v1/agent/git', {}, "a planning drafter can't do that");
+    await check(drafter, '/v1/agent/session', { action: 'start' }, "a planning drafter can't start or stop sessions");
+    lead.lead_input.receipts.ro = { id: 'ro', kind: 'follow_update', follow_update_delegated: false,
+      disposition: 'accepted', turn_state: 'active', transcript_record: { offset: 1 } };
+    const readOnly = 'project lead cannot perform state-changing actions during a follow-update turn';
+    const consult = 'project lead cannot settle consultations during a follow-update turn';
+    const start = 'cannot start or stop helpers during a follow-update turn';
+    await check(lead, '/v1/agent/project-lead', { action: 'message' }, readOnly);
+    await check(lead, '/v1/agent/session', { action: 'start' }, start);
+    const tool = nativeTools.create({ agentTools: 'project-lead', env: {
+      WHEELCHAIR_MACHINE_ORIGIN: env.base, WHEELCHAIR_SESSION_TOKEN: lead.token,
+    } }, journal, new AbortController().signal);
+    const call = async (id, name, args, reason) => {
+      const before = hub.calls.length;
+      assert.deepEqual(JSON.parse(await tool('turn', id, name, args)), { ok: false, status: 'refused', reason });
+      assert.equal(hub.calls.length, before);
+    };
+    await call('message', 'wheelchair_project_lead_message', { thread: 'target', text: 'hello' }, readOnly);
+    await call('start', 'wheelchair_session_start', { role: 'researcher', attempt: 'one', title: 'Read', brief: 'Read' }, start);
+    lead.lead_input.receipts.ro.follow_update_delegated = true;
+    await check(lead, '/v1/agent/project-lead', { action: 'consult-reply' }, consult);
+    await call('consult', 'wheelchair_project_lead_consult_reply', { request_id: 'request', text: 'hello' }, consult);
+  } finally { await env.close(); await hub.close(); }
+});

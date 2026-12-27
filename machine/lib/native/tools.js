@@ -840,7 +840,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     // A terminal launch refusal is a confirmed disposition. Never forward
     // raw CLI diagnostics, and never turn a timeout into a refusal.
     if (refused) {
-      if (value?.refused !== true) throw Error('unconfirmed tool request');
+      if (value?.refused !== true && value?.agent_reason !== true) throw Error('unconfirmed tool request');
       const reason = value.agent_reason === true ? safeReason(value.error, 'The hub refused this launch.') : ['lead must create the plan first', 'existing plan checkout changed', 'plan assignment changed', 'plan starter changed'].includes(value.error)
         ? safeReason(value.error, 'The hub refused this launch.') : safeReason('The hub refused this launch. Check the role, model and session details before starting a new attempt.', 'The hub refused this launch.');
       return JSON.stringify({ ok: false, status: 'refused', reason });
