@@ -72,10 +72,10 @@ async function smoke() {
   const selected = require('../../connectors').machine(cli);
   const profile = require('./native-cli-profile');
   const executable = mixed && profile.locate(cli, userHome);
-  const machineConfig = ({ project, root }) => ({ native_runtime: {
+  const machineConfig = ({ project }) => ({ native_runtime: {
     protocol: 1, projects: [project], children: true, builds: true, worker_writes: true, build_merges: true,
     ...(mixed && { additional_clis: [cli], documents: 'example' }),
-    ...(multi && { planning: true, members: [{ alias: 'main', path: project }, { alias: 'other', path: path.join(root, 'other') }] }),
+    ...(multi && { planning: true }),
   } });
   const ctx = await setupRealMachine({ machineConfig, beforeViewerStart: async ({ instance, root, state }) => {
     const registry = path.join(state, 'machines.json');
@@ -147,7 +147,7 @@ async function smoke() {
       permission_mode: 'bypass', provider_orders: { 'sub-lead': [allRoles || shellProbe ? provider : 'gpt'], verifier: [provider] },
     } });
     assert.equal(prefs.status, 200);
-    const project = multi ? await require('../native-planning').group(ctx, 'hub') : ctx.project;
+    const project = multi ? await require('../native-planning').group(ctx, 'hub', { enrollMembers: false }) : ctx.project;
     const made = allRoles ? (await api(ctx, '/threads', { method: 'POST',
       body: { project, cli }, timeoutMs: 65000 })).body
       : await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Ready' });
