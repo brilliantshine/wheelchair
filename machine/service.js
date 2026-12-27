@@ -2449,7 +2449,8 @@ class MachineService {
     return { state: 'retired' };
   }
   async start(input) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
+    const { refusal } = require('./lib/native/owners');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw refusal(400, 'invalid start body');
     if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
     if (input.role !== 'lead' && require('./lib/base-switch').preparing(this, input.thread_id)) throw Object.assign(new Error('a base switch is under way'), { status: 409 });
     const comparison = this.comparisonInput(input);
@@ -2459,36 +2460,36 @@ class MachineService {
       ? this.sessions[input.started_by] : null;
     const verifiedStarter = parent?.transport === 'native' && await require('./lib/native/build').alive(this, parent)
       ? parent : null;
-    if (Object.hasOwn(input, 'comparison_capture_grant') && (input.role !== 'sub-lead' || input.purpose || input.assistant || input.project_lead || input.prompt_role)) die('invalid comparison capture grant');
+    if (Object.hasOwn(input, 'comparison_capture_grant') && (input.role !== 'sub-lead' || input.purpose || input.assistant || input.project_lead || input.prompt_role)) throw refusal(400, 'invalid comparison capture grant');
     if (Object.hasOwn(input, 'package_coordinator') && (typeof input.package_coordinator !== 'boolean'
-      || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) die('invalid start body');
+      || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) throw refusal(400, 'invalid start body');
     if (input.project_lead === true || input.prompt_role === 'project-lead') {
-      if (input.role !== 'lead' || input.project_lead !== true || input.prompt_role !== 'project-lead' || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir) || !input.project || !input.project_machine || Object.hasOwn(input, 'worktree') || Object.hasOwn(input, 'branch') || Object.hasOwn(input, 'assistant') || Object.hasOwn(input, 'from_remote_branch') || Object.hasOwn(input, 'default_branch')) die('invalid start body');
+      if (input.role !== 'lead' || input.project_lead !== true || input.prompt_role !== 'project-lead' || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir) || !input.project || !input.project_machine || Object.hasOwn(input, 'worktree') || Object.hasOwn(input, 'branch') || Object.hasOwn(input, 'assistant') || Object.hasOwn(input, 'from_remote_branch') || Object.hasOwn(input, 'default_branch')) throw refusal(400, 'invalid start body');
       input.multi_repo ? this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id)) : this.projectLead().folder(path.resolve(input.project_dir), input.thread_id);
       threadName(input.thread_id);
     }
     if (Object.hasOwn(input, 'project_lead_helper')) {
-      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || (input.codex_mode !== undefined && !CODEX_MODES.includes(input.codex_mode)) || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) die('invalid start body');
-      if (input.project_dir !== undefined && (typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid start body');
+      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || (input.codex_mode !== undefined && !CODEX_MODES.includes(input.codex_mode)) || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) throw refusal(400, 'invalid start body');
+      if (input.project_dir !== undefined && (typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) throw refusal(400, 'invalid start body');
       if (input.multi_repo !== undefined) this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id));
       else if (typeof input.project_dir === 'string') this.projectLead().folder(path.resolve(input.project_dir), threadName(input.thread_id));
-      else die('invalid start body');
+      else throw refusal(400, 'invalid start body');
       threadName(input.thread_id);
     }
-    if (input.prompt_role === 'assistant' && (input.role !== 'lead' || input.assistant !== true)) die('invalid start body');
-    if (input.assistant === true && Object.hasOwn(input, 'worktree') && (typeof input.worktree !== 'string' || path.resolve(input.worktree) !== path.join(this.stateDir, 'assistant'))) die('invalid start body');
-    for (const key of ['role', 'cli', 'thread_id', 'token']) if (!input[key]) die(`missing ${key}`);
+    if (input.prompt_role === 'assistant' && (input.role !== 'lead' || input.assistant !== true)) throw refusal(400, 'invalid start body');
+    if (input.assistant === true && Object.hasOwn(input, 'worktree') && (typeof input.worktree !== 'string' || path.resolve(input.worktree) !== path.join(this.stateDir, 'assistant'))) throw refusal(400, 'invalid start body');
+    for (const key of ['role', 'cli', 'thread_id', 'token']) if (!input[key]) throw refusal(400, `missing ${key}`);
     if (input.purpose !== undefined) planning.validateStart(input);
     const drafting = planning.isPlanning(input);
     const restartAttempt = Object.hasOwn(input, 'restart_attempt') && input.restart_attempt !== undefined && input.restart_attempt !== null ? input.restart_attempt : null;
-    if (restartAttempt !== null && (typeof restartAttempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(restartAttempt))) die('invalid restart_attempt');
-    if (restartAttempt !== null && input.role !== 'lead') die('restart_attempt is only valid for lead sessions');
-    if (input.idle_start !== undefined && typeof input.idle_start !== 'boolean') die('invalid idle_start');
-    if (input.idle_start === true && (input.role !== 'lead' || !restartAttempt)) die('idle_start requires a lead restart_attempt');
+    if (restartAttempt !== null && (typeof restartAttempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(restartAttempt))) throw refusal(400, 'invalid restart_attempt');
+    if (restartAttempt !== null && input.role !== 'lead') throw refusal(400, 'restart_attempt is only valid for lead sessions');
+    if (input.idle_start !== undefined && typeof input.idle_start !== 'boolean') throw refusal(400, 'invalid idle_start');
+    if (input.idle_start === true && (input.role !== 'lead' || !restartAttempt)) throw refusal(400, 'idle_start requires a lead restart_attempt');
     if (restartAttempt && this.successionAttempts?.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
-    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) throw refusal(400, 'invalid session name');
     if (restartAttempt && input.required_native_protocol === 1) require('./lib/native/selection').checkRestart(this, input);
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
@@ -5745,6 +5746,44 @@ class MachineService {
     }
     return null;
   }
+  async settleStart(name, thread) {
+    if (typeof name !== 'string' || !name.startsWith('wc-') || typeof thread !== 'string' || !thread) return { state: 'unknown' };
+    const pending = this.startingNames.get(name);
+    if (pending) {
+      const meta = this.startingMeta.get(name);
+      if (!meta || meta.thread_id !== thread || meta.role !== 'lead') return { state: 'unknown' };
+      let timer;
+      const finished = await Promise.race([
+        pending.then(() => true, () => true),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false), this.settleStartTimeoutMs || 10000); }),
+      ]);
+      clearTimeout(timer);
+      if (!finished) return { state: 'unknown' };
+    }
+    const session = this.sessions[name];
+    const owner = this.nativeOwners.owners.get(name);
+    if (this.nativeOwners.invalid.has(require('./lib/native/journal').digest(name))) return { state: 'unknown' };
+    if (session) {
+      if (session.name !== name || session.thread_id !== thread || session.role !== 'lead'
+          || (owner && !this.nativeOwners.matches(owner, session))) return { state: 'unknown' };
+      try {
+        const result = await this.stop(name);
+        if (result !== undefined || this.sessions[name] !== session || session.status !== 'stopped') return { state: 'unknown' };
+        if (session.transport !== 'native') {
+          const live = this.liveTmux();
+          if (!live || live.has(name)) return { state: 'unknown' };
+        }
+        return { state: 'stopped' };
+      } catch { return { state: 'unknown' }; }
+    }
+    if (owner) {
+      if (owner.launch?.name !== name || owner.thread !== thread || owner.role !== 'lead') return { state: 'unknown' };
+      try { return { state: await this.nativeOwners.stop(owner.launch) ? 'stopped' : 'unknown' }; }
+      catch { return { state: 'unknown' }; }
+    }
+    return { state: 'absent' };
+  }
+
   async stop(name, followUpdateRecovery = null) {
     if (this.startingMeta.get(name)?.comparison_launch && this.sessions[name]?.comparison_launch !== 'started') {
       this.cancelledStarts.add(name);
@@ -7541,9 +7580,9 @@ class MachineService {
         }
         if (response.status < 502 || response.status > 504) {
           if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'terminal-refusal', true);
-          let reason = 'hub refused the request';
-          try { const body = JSON.parse(response.body || '{}'); reason = (typeof body.detail === 'string' && body.detail ? body.detail : body.error) || reason; } catch { /* keep the generic reason */ }
-          throw Object.assign(new Error(reason), { status: response.status, refused: true });
+          let reason = 'hub refused the request', marked = false;
+          try { const body = JSON.parse(response.body || '{}'); reason = (typeof body.detail === 'string' && body.detail ? body.detail : body.error) || reason; marked = response.status < 500 && body.agent_reason === true; } catch { /* keep the generic reason */ }
+          throw Object.assign(new Error(reason), { status: response.status, refused: true, ...(marked ? { agent_reason: true } : {}) });
         }
         if (launch) problem(attemptStarted, 'retryable-response');
       } catch (error) {
@@ -8518,6 +8557,11 @@ class MachineService {
           throw error;
         }
       }
+      if (request.method === 'POST' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'settle-start') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request);
+        return send(response, 200, await this.settleStart(decodeURIComponent(pathBits[2]), input.thread_id));
+      }
       if (request.method === 'GET' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'start-receipt') {
         await this.authorize(request, 'hub');
         return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token'], url.searchParams.get('started_by'), url.searchParams.get('started_by_instance')));
@@ -9147,7 +9191,8 @@ class MachineService {
           ...(error.reason ? { reason: error.reason } : {}),
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
-          ...(['typing_paused', 'typing_draft', 'native_role_pending'].includes(error.code) ? { code: error.code } : {}),
+          ...(error.agent_reason && error.status < 500 ? { agent_reason: true } : {}),
+          ...(['typing_paused', 'typing_draft', 'native_role_pending', 'native_program'].includes(error.code) ? { code: error.code } : {}),
           ...(['base_missing', 'unreachable'].includes(error.code) ? { code: error.code, branch: error.branch, ...(error.alias ? { alias: error.alias } : {}) } : {}),
           error: error.message || String(error),
         });

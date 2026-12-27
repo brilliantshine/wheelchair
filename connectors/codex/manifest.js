@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "nativeMinVersion": "0.178.0",
   "serverMinVersion": "0.180.0",
   "login": { "isolatedNamedCredentials": true },
   "cli": "codex",

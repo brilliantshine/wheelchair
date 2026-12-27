@@ -2,8 +2,8 @@
 
 // A session/update has no prompt ID. Never issue overlapping requests or
 // treat a chunk, a tool request, or a cancellation write as completion.
-module.exports = function acp(config, cli, minVersion, ownTools) {
-  const run = require('./native-stream')(config, minVersion);
+module.exports = function acp(config, cli, manifest, ownTools) {
+  const run = require('./native-stream')(config, manifest);
   if (config.effort) throw Error('ACP effort not verified');
   const unverified = (message = 'unverified ACP model') =>
     Object.assign(Error(message), { code: 'NATIVE_MODEL_UNVERIFIED' });

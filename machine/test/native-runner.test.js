@@ -1273,7 +1273,7 @@ for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
     const start = role => require('../lib/native/lead').start(service, session, input, adapter, '/unreadable', role, 'read');
     await assert.rejects(start(''), /missing native role/);
     service.cliStatus = () => ({ version: '99.99.99' });
-    await assert.rejects(start('Read the assignment.'), { status: 422, message: 'Unsupported native configuration for ' + cli + ' 99.99.99' });
+    await assert.rejects(start('Read the assignment.'), { status: 422, message: `Wheelchair does not support ${require('../../connectors').manifest(cli).displayName} 99.99.99 yet. Update Wheelchair` });
     assert.equal(service.sessions[session.name], undefined);
     service.cliStatus = () => ({ version });
     assert.equal(service.nativeOwners.reserved(session.name), false);
@@ -5429,8 +5429,107 @@ global.setTimeout = (fn, ms, ...args) => real(fn, ms === 10000 || ms === 25000 ?
       assert.equal((await call(handle, { op: 'inspect' })).work, 'idle');
       assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'acp-servers'))).some(row => row.name === 'sample'));
     } else {
-      await assert.rejects(start, /native startup (failed|unconfirmed)/);
+      await assert.rejects(start, /native startup unconfirmed/);
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'acp-servers'))).map(row => row.name), ['wheelchair']);
     }
   }
+});
+
+test('machine version refusals agree with adapter admission for each native provider', async () => {
+  const connectors = require('../../connectors');
+  for (const manifest of connectors.list()) {
+    const root = makeTempSync('native-version-');
+    const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeReadOnlyTools: true });
+    service.launchEnv = () => [['PATH', root]];
+    const reachedOwner = Error('reached owner');
+    service.nativeOwners.start = async () => { throw reachedOwner; };
+    const [major, minor, patch] = manifest.nativeMinVersion.split('.').map(Number);
+    const below = patch ? `${major}.${minor}.${patch - 1}` : `${major}.${minor - 1}.999`;
+    for (const [version, problem] of [[below, 'too_old'], [manifest.nativeMinVersion, null], [`${major + 1}.0.0`, 'unsupported'], [manifest.nativeMinVersion + '-rc.1', 'unsupported'], ['unreadable', 'settings']]) {
+      service.cliStatus = () => ({ version });
+      const session = projectToolSession(root, manifest.cli, { permission_mode: 'auto', codex_mode: 'sandboxed' });
+      const input = { role: 'lead', project_dir: root, idle_start: true };
+      await assert.rejects(() => require('../lib/native/lead').start(service, session, input, connectors.machine(manifest.cli), '/unused', 'Fixture role.', 'read'), error => {
+        if (problem === null) assert.equal(error, reachedOwner, `${manifest.cli} ${version}`);
+        else {
+          assert.equal(error.status, 422);
+          assert.equal(error.agent_reason, true);
+          if (problem === 'too_old') {
+            assert.equal(error.code, 'native_program');
+            assert.equal(error.message, `${manifest.displayName} on ${require('node:os').hostname()} is ${version}. Agents need ${manifest.nativeMinVersion} or newer.`);
+          } else if (problem === 'unsupported') {
+            assert.equal(error.code, 'native_program');
+            assert.equal(error.message, `Wheelchair does not support ${manifest.displayName} ${version} yet. Update Wheelchair`);
+          } else assert.equal(error.message, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`);
+        }
+        assert.equal(service.nativeOwners.reserved(session.name), false);
+        return true;
+      });
+    }
+  }
+});
+
+test('owner distinguishes stopped startup from an unconfirmed startup', async t => {
+  const { NativeOwners } = require('../lib/native/owners');
+  const runner = require('../lib/native/runner');
+  const original = runner.launch;
+  runner.launch = (_root, config) => ({ launch: config });
+  t.after(() => { runner.launch = original; });
+  const root = makeTempSync('native-start-state-');
+  const service = new MachineService({ stateDir: root });
+  const owners = new NativeOwners(service);
+  const config = { ...identity, thread: 'example', cli: 'codex', startupMs: 1 };
+  owners.inspect = async () => ({ process: 'stopped' });
+  owners.saved = () => ({ process: 'stopped', events: [{ type: 'launched' }, { type: 'stopped' }] });
+  await assert.rejects(() => owners.start(config), error => {
+    assert.equal(error.status, 422);
+    assert.equal(error.agent_reason, true);
+    assert.equal(error.message, `Codex stopped while starting on ${require('node:os').hostname()}. Try again. If it repeats, check it in Settings → AI providers.`);
+    return true;
+  });
+  owners.owners.clear();
+  owners.inspect = async () => ({ process: 'running', work: 'starting' });
+  await assert.rejects(() => owners.start(config), error => {
+    assert.equal(error.message, 'native startup unconfirmed');
+    assert.equal(error.status, undefined);
+    assert.equal(error.agent_reason, undefined);
+    return true;
+  });
+});
+
+test('a definite build startup failure settles its saved receipt', async () => {
+  const { refusal } = require('../lib/native/owners');
+  const root = makeTempSync('native-build-start-');
+  const service = new MachineService({ stateDir: root, nativePilotProject: root });
+  service.cliStatus = () => ({ version: '0.180.0' });
+  service.launchEnv = () => [['PATH', root]];
+  service.persistSessions = async () => {};
+  service.finalizeConfirmedStop = async session => { session.status = 'stopped'; };
+  const session = projectToolSession(root, 'codex', { role: 'sub-lead', permission_mode: 'auto', codex_mode: 'sandboxed',
+    comparison_launch: 'prepared', comparison_instance: 'comparison', comparison_build: { mode: 'comparison' },
+    attempt_id: 'attempt' });
+  service.nativeOwners.start = async config => {
+    service.nativeOwners.owners.set(session.name, { launch: config, thread: session.thread_id, account: session.account, buildBinding: config.buildBinding });
+    throw refusal(422, 'stopped');
+  };
+  service.nativeOwners.stop = async () => true;
+  await assert.rejects(() => require('../lib/native/lead').start(service, session,
+    { role: 'sub-lead', project_dir: root, comparison_build: session.comparison_build },
+    require('../../connectors').machine('codex'), '/unused', 'Fixture role.', 'sub-lead'), { status: 422, message: 'stopped' });
+  assert.equal(session.comparison_launch, 'cancelled');
+  assert.equal(session.status, 'stopped');
+  assert.throws(() => service.comparisonReceipt(session.name, session.thread_id, session.role, 'attempt', session.token), /session start was cancelled/);
+  delete service.sessions[session.name];
+  service.nativeOwners.owners.clear();
+  session.comparison_launch = 'prepared'; session.status = 'starting';
+  service.nativeOwners.stop = async () => false;
+  await assert.rejects(() => require('../lib/native/lead').start(service, session,
+    { role: 'sub-lead', project_dir: root, comparison_build: session.comparison_build },
+    require('../../connectors').machine('codex'), '/unused', 'Fixture role.', 'sub-lead'), error => {
+    assert.equal(error.message, 'native startup unconfirmed');
+    assert.equal(error.status, undefined);
+    assert.equal(error.agent_reason, undefined);
+    return true;
+  });
+  assert.equal(session.comparison_launch, 'starting');
 });
