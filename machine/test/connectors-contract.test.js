@@ -203,3 +203,15 @@ test('terminal access and native own tools are optional functions', () => {
   delete native.ownTools;
   assert.doesNotThrow(() => contract.validate(m, 'machine', { ...base, native }));
 });
+
+test('native server contract validates adapters, environment prefixes and versions', () => {
+  const manifest = structuredClone(connectors.manifest('claude'));
+  const adapter = { ...connectors.machine('claude') };
+  delete adapter.nativeServers;
+  assert.throws(() => contract.validate(manifest, 'machine', adapter), /nativeServers/);
+  adapter.nativeServers = () => ({});
+  adapter.signInEnv = [''];
+  assert.throws(() => contract.validate(manifest, 'machine', adapter), /signInEnv/);
+  manifest.serverMinVersion = '2.1';
+  assert.throws(() => contract.validateManifest(manifest), /serverMinVersion/);
+});
