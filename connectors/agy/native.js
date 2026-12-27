@@ -11,7 +11,7 @@ module.exports = config => {
     if (suffix && suffix !== effort) throw Error('conflicting Antigravity effort');
     config = { ...config, model: suffix ? model : model + '-' + effort, effort: undefined };
   }
-  return require('../native-acp')(config, 'agy', '1.5.31');
+  return require('../native-acp')(config, 'agy', '1.5.31', module.exports.ownTools(config.commandAccess));
 };
 module.exports.roleInput = require('../native-acp').roleInput;
 
