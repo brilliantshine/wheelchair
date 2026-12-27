@@ -501,3 +501,333 @@ test('each member of a multi-repo lead start follows its own remote default', as
     assert.deepEqual([a.default_branch, a.repository_default, b.default_branch, b.repository_default], ['dev', 'dev', 'main', 'main']);
   } finally { await f.close(); }
 });
+
+// The runner boundary is scripted. HTTP admission, Git, session persistence,
+// role receipts and confirmation all use the machine's production paths.
+function nativeRunner(machine, handles = new Map()) {
+  const owners = machine.nativeOwners;
+  owners.owners = handles;
+  owners.start = async config => {
+    const { name, version, role, thread, account, cli, buildBinding } = config;
+    const launch = require('../lib/native/journal').identity(config);
+    const handle = { launch, role, thread, account, cli, buildBinding,
+      workerCheckout: role === 'worker' ? config.cwd : undefined, receipts: new Map() };
+    handles.set(name, handle);
+    return { version, capabilities: ['submit'], buildBinding, conversation: 'fixture-conversation' };
+  };
+  owners.command = async (launch, command) => {
+    const handle = owners.owner(launch);
+    if (command.op === 'submit') {
+      handle.receipts.set(command.id, { outcome: 'accepted', turn: 'fixture-turn' });
+      return;
+    }
+    if (command.op === 'receipt') return handle.receipts.get(command.id);
+    assert.equal(command.op, 'turn');
+    return { type: 'started' };
+  };
+  owners.inspect = async launch => {
+    const handle = owners.owner(launch);
+    return { process: handle.stopped ? 'stopped' : 'running', buildBinding: handle.buildBinding };
+  };
+  owners.saved = handle => ({ process: handle.stopped ? 'stopped' : 'running' });
+  owners.relay = async (launch, callback) => {
+    if (owners.owner(launch).receipts.size) await callback({ type: 'receipt' });
+  };
+  return owners;
+}
+
+function enableNative(f) {
+  const machine = f.machine;
+  Object.assign(machine.options, {
+    nativePilotProject: [f.a], nativeShellProjects: [f.a], nativeRequired: true,
+    nativePilotChildren: true, nativePilotPlanning: true, nativePilotBuilds: true, nativePilotWorkerWrites: true,
+  });
+  machine.version = 'a'.repeat(40);
+  machine.cliStatus = () => ({ version: 'codex-cli 0.178.0' });
+  nativeRunner(machine);
+}
+
+function recordStopped(machine, session) {
+  machine.sessions[session.name].status = 'stopped';
+  const owner = machine.nativeOwners.owners.get(session.name);
+  if (owner) owner.stopped = true;
+}
+
+async function started(operation) {
+  const reply = await operation;
+  assert.equal(reply.status, 201, JSON.stringify(reply.body));
+  return reply.body;
+}
+
+async function workerLaunch(f, cohort, grouped, mode) {
+  const thread_id = cohort.toString(16).padStart(12, '0');
+  const start = (role, label, extra = {}) => {
+    const name = `wc-${thread_id}-${label}`;
+    return f.start(role, name, { cli: 'codex', model: 'gpt-5', thread_id, multi_repo: grouped ? f.multi : undefined,
+      project: grouped ? 'multi:m' : 'a', ...extra });
+  };
+  const lead = await started(start('lead', 'lead'));
+  const bound = mode ? { comparison_build: { mode, run_id: 'run', approval_id: 'approval' },
+    expected_version: f.machine.version } : {};
+  const sub = await started(start('sub-lead', 'sub', { ...bound, ...(mode ? { attempt_id: 'sub' } : {}),
+    worktree: lead.worktree, branch: lead.branch, started_by: lead.name }));
+  return { sub, start, worker: (label, extra = {}) => start('worker', label, {
+    ...bound, ...(mode ? { attempt_id: label } : {}),
+    ...(mode === 'comparison' ? { comparison_report: { task: 'T1', acceptance_id: label } } : {}),
+    started_by: sub.name, ...extra,
+  }) };
+}
+
+test('native replacements take checkout ownership and merge and remove it in every build mode', async t => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    let cohort = 0;
+    for (const grouped of [false, true]) {
+      for (const mode of [null, 'standalone', 'comparison']) {
+        await t.test(`${grouped ? 'group' : 'single'} ${mode || 'unbound'}`, async () => {
+          const { sub, worker } = await workerLaunch(f, ++cohort, grouped, mode);
+          const old = await started(worker('original'));
+          assert.equal(old.created_worktree, true);
+          recordStopped(f.machine, old);
+          const replacement = await started(worker('replacement', { worktree: old.worktree, branch: old.branch }));
+          assert.equal(replacement.transport, 'native');
+          assert.equal(replacement.worktree, old.worktree);
+          assert.equal(replacement.branch, old.branch);
+          assert.deepEqual(replacement.repos, old.repos);
+          assert.equal(replacement.created_worktree, true);
+          assert.equal(f.machine.sessions[old.name].created_worktree, false);
+          if (mode) assert.equal(f.machine.sessions[replacement.name].comparison_launch, 'started');
+          recordStopped(f.machine, replacement);
+          for (const [alias, member] of Object.entries(replacement.repos || { a: replacement })) {
+            fs.writeFileSync(path.join(member.worktree, 'replacement'), 'worker edit');
+            git(member.worktree, 'add', 'replacement');
+            git(member.worktree, 'commit', '-m', 'Replacement edit');
+            const merged = await f.call('/v1/agent/git', { operation: 'merge', args: ['--ff-only', member.branch],
+              ...(grouped ? { repo: alias } : {}) }, sub.name);
+            assert.equal(merged.body.ok, true, JSON.stringify(merged.body));
+            assert.equal(git(sub.repos?.[alias].worktree || sub.worktree, 'rev-parse', 'HEAD'), git(member.worktree, 'rev-parse', 'HEAD'));
+          }
+          const remove = name => f.call('/v1/agent/git', { operation: 'worktree-remove', args: [name] }, sub.name);
+          const refused = await remove(old.name);
+          assert.equal(refused.status, 400);
+          assert.match(refused.body.error, /no removable worktree/);
+          assert.equal(fs.existsSync(old.worktree), true);
+          const removed = await remove(replacement.name);
+          assert.equal(removed.body.ok, true, JSON.stringify(removed.body));
+          assert.equal(fs.existsSync(replacement.worktree), false);
+        });
+      }
+    }
+  } finally { await f.close(); }
+});
+
+test('native replacement refuses unowned or changed checkouts before provisioning', async t => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const { worker } = await workerLaunch(f, 10, true);
+    const old = await started(worker('original'));
+    const saved = f.machine.sessions[old.name];
+    const tryReplacement = async (label, extra = {}) => {
+      const { status, body } = await worker(label, { worktree: old.worktree, branch: old.branch, replaced_checkout: true, ...extra });
+      assert.equal(status, 409, JSON.stringify(body));
+      assert.equal(saved.created_worktree, true);
+      assert.equal(Object.values(f.machine.sessions).some(s => s.name.endsWith('-' + label)), false);
+      assert.equal(fs.existsSync(path.join(f.machine.stateDir, 'prompts', `wc-${old.thread_id}-${label}.md`)), false);
+    };
+    await t.test('live worker', () => tryReplacement('live'));
+    recordStopped(f.machine, old);
+    await t.test('different branch', () => tryReplacement('branch', { branch: 'other' }));
+    await t.test('different thread', async () => {
+      const owner = f.machine.nativeOwners.owners.get(old.name);
+      saved.thread_id = owner.thread = 'ffffffffffff';
+      try { await tryReplacement('thread'); } finally { saved.thread_id = owner.thread = old.thread_id; }
+    });
+    await t.test('worktree marked removed', async () => {
+      saved.worktree_removed = true;
+      try { await tryReplacement('removed'); } finally { delete saved.worktree_removed; }
+    });
+    await t.test('never recorded', async () => {
+      const worktree = path.join(f.root, 'unrecorded');
+      await tryReplacement('unrecorded', { worktree });
+      assert.equal(fs.existsSync(worktree), false);
+    });
+    await t.test('verifier record on the same checkout', async () => {
+      saved.role = 'verifier';
+      try { await tryReplacement('verifier'); } finally { saved.role = 'worker'; }
+    });
+    await t.test('different saved group', () => tryReplacement('group', { multi_repo: { ...f.multi, id: 'other' } }));
+    await t.test('different saved member path', async () => {
+      saved.repos.b.worktree = path.join(f.root, 'elsewhere');
+      try { await tryReplacement('member'); } finally { saved.repos.b.worktree = old.repos.b.worktree; }
+    });
+    await t.test('missing member is never recreated', async () => {
+      git(f.b, 'worktree', 'remove', old.repos.b.worktree);
+      await tryReplacement('missing');
+      assert.equal(fs.existsSync(old.repos.b.worktree), false);
+      assert.equal(fs.existsSync(old.repos.a.worktree), true);
+    });
+  } finally { await f.close(); }
+});
+
+test('native role receipt recovery transfers checkout ownership after a restart', async t => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    let cohort = 20;
+    for (const mode of [null, 'comparison']) {
+      await t.test(mode || 'unbound', async () => {
+        const { worker } = await workerLaunch(f, ++cohort, Boolean(mode), mode);
+        const old = await started(worker('original'));
+        recordStopped(f.machine, old);
+        const confirm = t.mock.method(f.machine, 'confirmNativeLaunch', () => { throw new Error('service exited before confirmation'); });
+        const reply = await worker('replacement', { worktree: old.worktree, branch: old.branch });
+        confirm.mock.restore();
+        assert.equal(reply.status, mode ? 500 : 503, JSON.stringify(reply.body));
+        assert.match(reply.body.error, mode ? /exited before confirmation/ : /native role input unconfirmed/);
+
+        const restarted = new MachineService(f.machine.options);
+        restarted.sessions = JSON.parse(fs.readFileSync(restarted.sessionsPath, 'utf8'));
+        const owners = nativeRunner(restarted, f.machine.nativeOwners.owners);
+        const name = `wc-${old.thread_id}-replacement`;
+        assert.equal(restarted.sessions[old.name].created_worktree, true);
+        assert.equal(restarted.sessions[name].created_worktree, false);
+        const handle = owners.owners.get(name);
+        assert.equal(handle.receipts.get('role-' + restarted.sessions[name].session_instance)?.outcome, 'accepted');
+        await require('../lib/native/lead').pump(restarted, handle);
+        const saved = JSON.parse(fs.readFileSync(restarted.sessionsPath, 'utf8'));
+        assert.equal(saved[old.name].created_worktree, false);
+        assert.equal(saved[name].created_worktree, true);
+        assert.equal(saved[name].native_initial.turn_id, 'fixture-turn');
+        if (mode) assert.equal(saved[name].comparison_launch, 'started');
+      });
+    }
+  } finally { await f.close(); }
+});
+
+test('a refused native role receipt leaves ownership with the stopped worker', async t => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const { worker } = await workerLaunch(f, 30, true, 'standalone');
+    const old = await started(worker('original'));
+    recordStopped(f.machine, old);
+    const command = f.machine.nativeOwners.command;
+    t.mock.method(f.machine.nativeOwners, 'command', (launch, input) =>
+      input.op === 'receipt' ? { outcome: 'refused' } : command(launch, input));
+    const reply = await worker('replacement', { worktree: old.worktree, branch: old.branch });
+    assert.equal(reply.status, 503, JSON.stringify(reply.body));
+    assert.equal(f.machine.sessions[old.name].created_worktree, true);
+    const saved = JSON.parse(fs.readFileSync(f.machine.sessionsPath, 'utf8'));
+    assert.equal(saved[old.name].created_worktree, true);
+    const replacement = saved[`wc-${old.thread_id}-replacement`];
+    assert.equal(replacement.created_worktree, false);
+    assert.equal(replacement.comparison_launch, 'starting');
+  } finally { await f.close(); }
+});
+
+test('terminal replacements keep checkout ownership with the original in one repo and transfer it in a group', async t => {
+  const f = await fixture();
+  try {
+    for (const grouped of [false, true]) {
+      await t.test(grouped ? 'group' : 'single', async () => {
+        const start = (name, extra) => f.start('worker', name, {
+          project: grouped ? 'multi:m' : 'a', multi_repo: grouped ? f.multi : undefined, ...extra,
+        });
+        const label = grouped ? 'group' : 'single';
+        const old = await started(start(`wc-terminal-${label}-original`, { base: 'origin/main' }));
+        assert.equal(old.created_worktree, true);
+        recordStopped(f.machine, old);
+        const next = await started(start(`wc-terminal-${label}-replacement`, { worktree: old.worktree, branch: old.branch }));
+        assert.notEqual(next.transport, 'native');
+        assert.equal(next.worktree, old.worktree);
+        assert.equal(next.created_worktree, grouped);
+        assert.equal(f.machine.sessions[old.name].created_worktree, !grouped);
+      });
+    }
+  } finally { await f.close(); }
+});
+
+test('a native worker without a command grant can still use an existing single checkout', async () => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    delete f.machine.options.nativeShellProjects;
+    const { worker } = await workerLaunch(f, 40, false);
+    const worktree = path.join(f.root, 'legacy');
+    git(f.a, 'worktree', 'add', '-b', 'legacy-worker', worktree, 'origin/main');
+    const next = await started(worker('legacy', { worktree, branch: 'legacy-worker' }));
+    assert.equal(next.transport, 'native');
+    assert.equal(next.created_worktree, false);
+    assert.equal(f.machine.sessions[next.name].replaced_checkout, undefined);
+  } finally { await f.close(); }
+});
+
+test('stopped native group lead reuses its workspace across a base change', async () => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const start = (label, extra) => f.start('lead', `wc-group-${label}`, { cli: 'codex', model: 'gpt-5', ...extra });
+    let lead = await started(start('original'));
+    for (const base_branch of [undefined, 'new-base']) {
+      recordStopped(f.machine, lead);
+      const multi_repo = { ...f.multi, repos: f.multi.repos.map(repo => ({ ...repo, base_branch })) };
+      const next = await started(start(base_branch || 'same', { multi_repo, worktree: lead.worktree, branch: lead.branch }));
+      assert.equal(next.transport, 'native');
+      assert.equal(next.worktree, lead.worktree);
+      assert.deepEqual(Object.values(next.repos).map(m => [m.path, m.worktree, m.branch]),
+        Object.values(lead.repos).map(m => [m.path, m.worktree, m.branch]));
+      lead = next;
+    }
+  } finally { await f.close(); }
+});
+
+test('stopped native group lead refuses an absent or changed saved workspace before provisioning', async t => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const start = (label, extra) => f.start('lead', `wc-group-${label}`, { cli: 'codex', model: 'gpt-5', ...extra });
+    const lead = await started(start('original'));
+    recordStopped(f.machine, lead);
+    const member = lead.repos.b.worktree;
+    const refuse = async (label, extra) => {
+      const { status, body } = await start(label, { worktree: lead.worktree, branch: lead.branch, ...extra });
+      assert.equal(status, 409, JSON.stringify(body));
+      assert.match(body.error, /saved group lead workspace unavailable or changed/);
+      assert.equal(fs.existsSync(path.join(f.machine.stateDir, 'prompts', `wc-group-${label}.md`)), false);
+    };
+    await t.test('no matching record', async () => {
+      const worktree = path.join(f.root, 'unknown-workspace');
+      await refuse('unknown', { worktree, required_native_protocol: 1 });
+      assert.equal(fs.existsSync(worktree), false);
+    });
+    await t.test('changed group', () => refuse('different-group', { multi_repo: { ...f.multi, id: 'different' } }));
+    await t.test('different branch', async () => {
+      git(member, 'switch', '-c', 'different');
+      await refuse('different-branch');
+      assert.equal(git(member, 'branch', '--show-current'), 'different');
+      git(member, 'switch', lead.branch);
+    });
+    git(f.b, 'worktree', 'remove', member);
+    await t.test('missing member stays missing', async () => {
+      await refuse('missing-member');
+      assert.equal(fs.existsSync(member), false);
+    });
+    await t.test('another repository on the right branch', async () => {
+      git(f.a, 'worktree', 'add', '--force', member, lead.branch);
+      await refuse('different-repo');
+      assert.equal(git(member, 'rev-parse', '--path-format=absolute', '--git-common-dir'), path.join(f.a, '.git'));
+      git(f.a, 'worktree', 'remove', member);
+    });
+    await t.test('direct flags still allow the terminal restart', async () => {
+      f.machine.options.nativeRequired = false;
+      delete f.machine.options.nativeShellProjects;
+      f.machine.options.nativePilotMembers = f.multi.repos;
+      const next = await started(start('terminal', { worktree: lead.worktree, branch: lead.branch }));
+      assert.notEqual(next.transport, 'native');
+      assert.equal(next.repos.b.worktree, member);
+      assert.equal(fs.existsSync(member), true);
+    });
+  } finally { await f.close(); }
+});

@@ -1194,6 +1194,23 @@ test('enrolled groups admit granted builds and bind each checkout to the parent'
   const subInput = { ...input, role: 'sub-lead', started_by: 'lead', comparison_build: build };
   assert.equal(start(subInput, sub, true), 'sub-lead');
   assert.doesNotThrow(() => preflight(service, subInput, connectors.machine('claude')));
+  const single = { ...subInput, multi_repo: undefined, permission_mode: 'auto' };
+  const singleLead = { ...lead, multi_repo: undefined, repos: undefined };
+  const legacy = { ...service, sessions: { lead: singleLead } };
+  const singleSub = { ...sub, multi_repo: undefined, repos: undefined };
+  for (const modes of [{ permission_mode: 'auto' }, { permission_mode: 'bypass', codex_mode: 'sandboxed' }]) {
+    const request = { ...single, ...modes, cli: 'codex' };
+    const adapter = connectors.machine('codex');
+    assert.equal(select(legacy, request, adapter, singleSub, { guarded: true }), 'sub-lead');
+    assert.doesNotThrow(() => preflight(legacy, request, adapter));
+  }
+  for (const cli of ['claude', 'kimi']) {
+    const request = { ...single, cli };
+    const adapter = connectors.machine(cli);
+    const selected = { ...legacy, options: { ...options, nativePilotProviders: [cli] } };
+    assert.equal(select(selected, request, adapter, singleSub, { guarded: true }), null);
+    assert.throws(() => preflight(selected, request, adapter), { status: 409 });
+  }
   service.sessions.sub = sub;
   const child = { ...record('/child', 'child-branch'), created_worktree: true, started_by_instance: 'sub' };
   for (const role of ['worker', 'verifier']) {
@@ -1220,8 +1237,19 @@ test('enrolled groups admit granted builds and bind each checkout to the parent'
     assert.equal(start({ ...request, comparison_build, comparison_report }, child, true), role === 'worker' ? 'build-worker' : 'verifier');
     sub.comparison_build = build;
   }
+  options.nativePilotWorkerWrites = false;
+  assert.equal(start({ ...input, role: 'worker', started_by: 'lead' }, { ...child, started_by_instance: 'lead' }), 'worker');
+  const boundWorker = { ...input, role: 'worker', started_by: 'sub', comparison_build: build };
+  assert.equal(start(boundWorker, child, true), null);
+  assert.throws(() => preflight(service, boundWorker, connectors.machine('claude')), { status: 409 });
+  options.nativePilotWorkerWrites = true;
   const researcher = { ...sub, started_by_instance: 'sub' };
-  assert.equal(start({ ...input, role: 'researcher', started_by: 'sub' }, researcher), 'researcher-reader');
+  assert.equal(start({ ...input, role: 'researcher', started_by: 'sub' }, researcher), 'researcher');
+  for (const cli of ['claude', 'codex'])
+    assert.equal(start({ ...input, cli, role: 'researcher', started_by: 'sub', permission_mode: 'auto' }, researcher), null);
+  const legacyResearcher = { ...legacy, sessions: { sub: singleSub } };
+  assert.equal(select(legacyResearcher, { ...single, role: 'researcher', started_by: 'sub', comparison_build: undefined },
+    connectors.machine('claude'), { ...singleSub, started_by_instance: 'sub' }, {}), 'researcher');
   options.nativePilotMembers = [repos[0], { ...repos[1], path: '/three' }];
   assert.equal(start({ ...input, role: 'lead' }, lead), null);
 });

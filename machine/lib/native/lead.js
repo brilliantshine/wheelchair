@@ -525,7 +525,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     }
     if (service.sessions[name] !== session || session.status !== 'ready' || service.cancelledStarts.has(name)
         || !owners.matches(handle, session) || service.archiveFenced(thread)) throw refuse(409, 'native launch changed');
-    if (config.buildBinding) service.confirmComparisonLaunch(session);
+    service.confirmNativeLaunch(session);
     delete session.native_initial_pending;
     session.native_initial = { submit_id: result.id, turn_id: result.turn_id };
     await service.persistSessions();

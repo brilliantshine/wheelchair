@@ -146,9 +146,12 @@ async function matchesCheckout(project, cwd, expectedBranch) {
 // runner to fence and no succession attempt. Require the saved checkout.
 async function stoppedLeadRestart(service, input, session) {
   if (input.role !== 'lead' || !input.worktree || input.restart_attempt || input.started_by
-      || input.multi_repo || input.assistant || input.project_lead || input.project_lead_helper
+      || input.assistant || input.project_lead || input.project_lead_helper
       || !enrolled(service.options, input.project_dir) || !matchesBranch(session.branch, input.thread_id)
       || session.worktree !== input.worktree || session.branch !== input.branch) return false;
+  const group = input.multi_repo;
+  if (group && (!Array.isArray(group.repos) || !group.repos.some(r => r?.alias === group.primary && r.path === input.project_dir)
+      || !groupBinding(service.options, session, { ...session, multi_repo: group }))) return false;
   const isStopped = s => {
     if (s.status === 'stopped') return true;
     if (s.transport !== 'native' || !service.nativeOwners) return false;
@@ -159,11 +162,15 @@ async function stoppedLeadRestart(service, input, session) {
   };
   const matches = () => {
     const leads = Object.values(service.sessions).filter(s => s.role === 'lead' && s.thread_id === input.thread_id);
-    return leads.length > 0 && leads.every(s => isStopped(s) && !s.multi_repo && !s.assistant && !s.project_lead
+    return leads.length > 0 && leads.every(s => isStopped(s) && (group ? groupBinding(service.options, session, s) : !s.multi_repo)
+      && !s.assistant && !s.project_lead
       && (s.transport !== 'native' || sessionProject(service, s) === input.project_dir))
-      && leads.some(s => s.worktree === session.worktree && s.branch === session.branch);
+      && (group ? leads.includes(session) : leads.some(s => s.worktree === session.worktree && s.branch === session.branch));
   };
-  return matches() && await matchesCheckout(input.project_dir, session.worktree, session.branch).catch(() => false) && matches();
+  if (!matches()) return false;
+  if (!group) return await matchesCheckout(input.project_dir, session.worktree, session.branch).catch(() => false) && matches();
+  return !session.worktree_removed && (await Promise.all(Object.values(session.repos).map(m => !m.worktree_removed && m.branch === session.branch
+    && matchesCheckout(m.path, m.worktree, m.branch).catch(() => false)))).every(Boolean) && matches();
 }
 
 // Only local machine configuration can expand the scratch cohort. A thread
@@ -193,7 +200,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   const reader = !direct && selected && project && child && !guarded && !planning && !options.nativeReadOnlyTools
     && options.nativePilotPlanning === true && readerMode
     && (!readerMode.endsWith('-docs-reader') || options.nativePilotDocuments)
-    && (parent.role === 'lead' || (role === 'researcher' && parent.role === 'sub-lead' && parent.comparison_launch === 'started'))
+    && parent.role === 'lead'
     && !parent.project_lead && !parent.assistant && !input.project_lead_helper
     && !input.assistant && !input.project_lead && session.worktree && session.worktree === parent.worktree
     && session.branch && session.branch === parent.branch && session.started_by_instance
@@ -201,6 +208,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   if (input.multi_repo) {
     const { primary, repos } = input.multi_repo;
     const helper = child && ['mapper', 'designer', 'reviewer', 'researcher'].includes(role)
+      && (role !== 'researcher' || parent.role !== 'sub-lead' || grant)
       && session.worktree === parent.worktree && session.branch === parent.branch
       && session.started_by_instance && session.started_by_instance === parent.session_instance;
     if (child && !guarded && ['mapper', 'designer', 'reviewer', 'researcher'].includes(role) && !helper) return null;
@@ -236,7 +244,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
         && require('node:util').isDeepStrictEqual(input.comparison_build, parent.comparison_build)) return input.comparison_build.mode === 'comparison' ? 'build-worker' : 'worker';
     return role === 'sub-lead' && parent.role === 'lead' && !parent.assistant && !parent.project_lead
       && session.worktree === parent.worktree && (!grant || session.branch === parent.branch) && !input.comparison_report
-      && (input.comparison_build.mode !== 'standalone' || grant) ? role : null;
+      && (input.comparison_build.mode !== 'standalone' || grant || direct) ? role : null;
   }
   if (planning) {
     return (direct || selected) && project && child && role === 'sub-lead' && parent.role === 'lead'
@@ -269,7 +277,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     if (options.nativeMessagingProvider === cli && role === 'lead') return 'messaging';
     if (!selected) return null;
   }
-  if (grant && role === 'worker') return options.nativePilotWorkerWrites && (session.created_worktree || session.replaced_checkout === true)
+  if (grant && role === 'worker' && options.nativePilotWorkerWrites) return (session.created_worktree || session.replaced_checkout === true)
     && session.worktree !== parent?.worktree && session.branch && (!input.branch || session.branch === input.branch) ? 'worker' : null;
   if (grant && role === 'verifier') return session.created_worktree && session.worktree !== parent?.worktree ? 'verifier' : null;
   if (direct && options.nativePilotWorkerWrites === true && role === 'worker'
@@ -315,6 +323,7 @@ function preflight(service, input, adapter) {
       || (input.purpose === 'planning' && (!options.nativePilotPlanning || !(direct || selected)))
       || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
         || (input.role === 'worker' && !options.nativePilotWorkerWrites)
+        || (!direct && build.mode === 'standalone' && input.role === 'sub-lead' && !commandAccess(options, commandFacts(input)))
         || (!direct && !(selected && (canCoordinate(options, input) || canCheck(options, input)
           || (['worker', 'verifier'].includes(input.role) && commandAccess(options, commandFacts(input))))))))) {
     throw Object.assign(Error('required native launch unavailable'), { status: 409 });
