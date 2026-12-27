@@ -23,7 +23,7 @@ function invoke(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
     tool: 'wheelchair_planning_' + id, arguments: args } });
 }
-let draft, worker, builder, lead, aliases;
+let draft, worker, builder, lead, aliases, firstIdea;
 function call(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id + (id === 'session_stop' ? ++stops : ''),
     tool: 'wheelchair_' + id, arguments: args } });
@@ -145,6 +145,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       // A lead told of a round decision starts it with its own tool, then writes that round's idea.
       const round = fs.existsSync(marker('next-idea')) && text.match(/round start --record '?(wcft-[\\w-]+)'? --proof '?([\\w-]+)'?/);
       if (round) return call('round', { record: round[1], proof: round[2], title: 'Search filters', work: 'plan' });
+      if (lead && text.startsWith('first-idea-fixture')) {
+        firstIdea = true;
+        return call('read_document', { file: 'docs/plans/no-origin/IDEA.md' });
+      }
+      if (lead && text.includes('Standalone build verified')) fs.writeFileSync(marker('standalone-build-delivered'), text);
       if (text.includes('pinned-source-report')) fs.appendFileSync(marker('review-delivery'), text);
       if (text.startsWith('approval-fixture')) return call('approval', { objections: [], ready: true, missing: [] });
       if (fs.existsSync(marker('ask-approval')) && text.includes('[card ') && text.includes('start building'))
@@ -175,6 +180,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (id === 'read_document' && fs.existsSync(marker('next-idea'))) {
       const { file, base } = JSON.parse(result.contentItems[0].text);
       return call('document', { file, base, message: 'Start the second idea', content: fs.readFileSync(marker('next-idea'), 'utf8') });
+    }
+    if (id === 'read_document' && firstIdea) {
+      const { file, base, content } = JSON.parse(result.contentItems[0].text);
+      if (content !== null) process.exit(25);
+      return call('document', { file, base, message: 'Save the first idea',
+        content: '---\\nslug: no-origin\\nstatus: confirmed\\n---\\n\\n# First idea from the document tool\\n' });
+    }
+    if (id === 'document' && firstIdea) {
+      firstIdea = false;
+      fs.writeFileSync(marker('first-idea-written'), result.contentItems[0].text);
+      return call('session_start', { role: 'mapper', attempt: 'first-idea-mapper',
+        brief: 'Map the first idea fixture.', title: 'Map the first idea' });
     }
     if (id === 'read_document') {
       const { file, base, content } = JSON.parse(result.contentItems[0].text);
@@ -259,8 +276,126 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 });`, { mode: 0o755 });
 };
 
-// The stream fixture runs without shell tools. It has to retrieve the
-// pinned document and its listing through the same scoped client as the CLI.
+// Serialized into the scripted Claude process. All commands in these turns run
+// through the session's own shell tool.
+async function standaloneTurn(text, { call, marker, send, wc, card }) {
+  const assert = require('node:assert/strict');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const aliases = fs.existsSync('main') ? ['main', 'other'] : [''];
+  const member = (alias, file) => path.join(alias, file);
+  const repo = alias => alias ? ' --repo ' + alias : '';
+  const git = alias => alias ? 'git -C ' + alias : 'git';
+  const end = (result = 'Done') => send({ type: 'result', subtype: 'success', result });
+  const receipt = (name, value) => fs.writeFileSync(marker(name), JSON.stringify(value));
+  const temp = (name, content) => {
+    const file = path.join(process.env.TMPDIR, name);
+    fs.writeFileSync(file, content);
+    return JSON.stringify(file);
+  };
+  const run = async (command, started) => {
+    let result = await call('shell', { command });
+    started?.(result);
+    while (result.running) result = await call('shell_wait', { job: result.job });
+    assert.equal(result.exit, 0, JSON.stringify(result));
+    return result.output.trim();
+  };
+  const write = (cli, command) => run(cli + ' ' + command).then(JSON.parse);
+  const start = async (role, brief, extra = '', attempt = role) => {
+    const result = await write(wc, 'session start --full --role ' + role + ' --provider claude --attempt standalone-' + attempt +
+      ' --brief-file ' + temp(role + '.txt', brief) + ' --title Fixture' + extra);
+    return result.session;
+  };
+  const stop = async name => {
+    const deadline = Date.now() + 8000;
+    do {
+      const result = await write(wc, 'session stop ' + name);
+      if (!result.pending) return result;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } while (Date.now() < deadline);
+    assert.fail('Worker stop did not settle');
+  };
+  const report = fields => write(card, 'result ' + temp('result.json', JSON.stringify({ outcome: 'done', ...fields })));
+  const checkout = async () => ({
+    path: await run('git rev-parse --show-toplevel'),
+    branch: await run('git branch --show-current'),
+    head: await run('git rev-parse HEAD'),
+  });
+  const partial = text.match(/^\[wc:from ([\w-]+)\] Standalone partial commit ready/);
+  const delivered = text.match(/^\[wc:from ([\w-]+)\] result.*: (Standalone worker complete|Verified standalone fixture)/);
+  if (partial) {
+    const name = partial[1];
+    const args = ' --task T1 --replaces ' + name;
+    await assert.rejects(start('worker', 'Finish standalone edits.', args, 'live-replacement'), /replacement must be a dead worker/);
+    await stop(name);
+    receipt('standalone-replacement', await start('worker', 'Finish standalone edits.', args, 'replacement'));
+  } else if (delivered?.[2] === 'Standalone worker complete') {
+    const name = delivered[1];
+    const revisions = Object.fromEntries(aliases.map(alias => {
+      const revision = alias ? text.match(new RegExp(alias + '=([0-9a-f]{40})'))?.[1] : text.match(/commit ([0-9a-f]{40})/)?.[1];
+      assert.ok(revision, text);
+      return [alias, revision];
+    }));
+    for (const alias of aliases) {
+      assert.equal((await write(wc, 'git merge' + repo(alias) + ' --ff-only ' + revisions[alias])).ok, true);
+    }
+    await stop(name);
+    assert.equal((await write(wc, 'git worktree-remove ' + name)).ok, true);
+    receipt('standalone-merged', revisions);
+    receipt('standalone-verifier', await start('verifier', 'Verify standalone edits.'));
+  } else if (delivered?.[2] === 'Verified standalone fixture') {
+    receipt('standalone-verdict-delivered', text);
+    receipt('standalone-build-result', await report({ task: 'build', summary: 'Standalone build verified' }));
+  } else if (text.includes('Build the approved plan.')) {
+    const brief = fs.existsSync(marker('replacement')) ? 'Make a partial standalone commit.' : 'Make standalone edits.';
+    receipt('standalone-worker', await start('worker', brief, ' --task T1'));
+  } else if (text.includes('Make a partial standalone commit.')) {
+    fs.writeFileSync('standalone-partial.md', 'Partial work from the first worker');
+    assert.equal((await write(wc, 'git commit --paths standalone-partial.md --message Partial')).ok, true);
+    receipt('standalone-partial-tip', await checkout());
+    const { sessions } = await write(wc, 'session list --full');
+    const builder = sessions.find(session => session.role === 'sub-lead' && session.live);
+    await write(card, 'message ' + temp('partial.json', JSON.stringify({ to: builder.name, text: 'Standalone partial commit ready' })));
+  } else if (text.includes('Make standalone edits.') || text.includes('Finish standalone edits.')) {
+    if (text.includes('Finish standalone edits.')) {
+      assert.equal(await run('cat standalone-partial.md'), 'Partial work from the first worker');
+      receipt('standalone-replacement-tip', await checkout());
+    }
+    if (fs.existsSync(marker('keyed'))) {
+      const listing = await run('test -z "${FIXTURE_KEY+set}" && ' + wc + ' tool list');
+      const output = await run(wc + ' tool run demo', initial => {
+        assert.equal(initial.running, true, 'Keyed command must outlast the initial shell wait');
+        receipt('keyed-initial', initial.output);
+        fs.writeFileSync(marker('release-keyed'), '');
+      });
+      receipt('keyed-result', { listing, output });
+    }
+    const revisions = {};
+    for (const alias of aliases) {
+      const file = 'standalone-' + (alias || 'main') + '.md';
+      fs.writeFileSync(member(alias, file), 'Built in ' + (alias || 'main'));
+      assert.equal((await write(wc, 'git commit' + repo(alias) + ' --paths ' + file + ' --message Fixture')).ok, true);
+      revisions[alias] = await run(git(alias) + ' rev-parse HEAD');
+    }
+    receipt('standalone-worker-result', await report({
+      task: 'T1', summary: 'Standalone worker complete', ...(aliases[0]
+        ? { commits: revisions, report: 'main:standalone-main.md' }
+        : { commit: revisions[''], report: 'standalone-main.md' })
+    }));
+  } else if (text.includes('Verify standalone edits.')) {
+    for (const alias of aliases) {
+      const label = alias || 'main';
+      assert.equal(await run('cat ' + member(alias, 'standalone-' + label + '.md')), 'Built in ' + label);
+    }
+    const result = 'Verified standalone fixture';
+    send({ type: 'assistant', message: { content: [{ type: 'text', text: result }] } });
+    return end(result);
+  }
+  return end();
+}
+
+// Script Claude through its scoped tool client. Reader profiles retrieve the
+// pinned documents and their listings with the same tools offered to the CLI.
 module.exports.stream = async function stream(bin) {
   await require('node:fs/promises').writeFile(require('node:path').join(bin, 'claude'), `#!${process.execPath}
 const argv = process.argv;
@@ -284,6 +419,10 @@ if (!lead && !coordinator && !isolated && !shell && (!names.includes('wheelchair
   'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_attachment','wheelchair_read_context','wheelchair_ack_context'
 ].includes(name)))) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
+const marker = name => require('node:path').join(${JSON.stringify(bin)}, name);
+const standalone = ${standaloneTurn.toString()};
+const wc = ${JSON.stringify('node ' + JSON.stringify(require.resolve('../viewer/app/wc.js')))};
+const card = ${JSON.stringify('node ' + JSON.stringify(require.resolve('../viewer/app/card.js')))};
 const read = async file => JSON.parse((await client.execute('wheelchair_snapshot', { file, page: 0 })).content[0].text);
 let coordinatorOpen = false;
 require('node:readline').createInterface({input:process.stdin}).on('line', async line => {
@@ -297,6 +436,28 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
       if (!JSON.parse(read.content[0].text).base) process.exit(24);
     }
     return send({ type: 'result', subtype: 'success', result: 'Ready' });
+  }
+  if (require('node:fs').existsSync(marker('standalone'))) {
+    try {
+      if (!shell || coordinator) throw Error('Missing standalone shell profile: ' + names.join(', '));
+      const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
+      return await standalone(row.message.content, { call, marker, send, wc, card });
+    } catch (error) {
+      require('node:fs').writeFileSync(marker('standalone-error'), error.stack);
+      return send({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Standalone fixture failed' });
+    }
+  }
+  if (shell && row.message.content.includes('Map the first idea fixture.')) {
+    const fs = require('node:fs');
+    try {
+      const reading = await client.execute('wheelchair_read_document', { file: 'docs/plans/no-origin/IDEA.md' });
+      const { content } = JSON.parse(reading.content[0].text);
+      if (!content?.includes('First idea from the document tool')) throw Error(reading.content[0].text);
+      fs.writeFileSync(marker('first-idea-mapped'), content);
+    } catch (error) {
+      fs.writeFileSync(marker('first-idea-error'), error.stack);
+    }
+    return send({ type: 'result', subtype: 'success', result: 'Done' });
   }
   if (shell && !coordinator) {
     const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
@@ -423,7 +584,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
 });`, { mode: 0o755 });
 };
 
-module.exports.group = async function group(context, machine) {
+module.exports.group = async function group(context, machine, { enrollMembers = true } = {}) {
   const { api } = require('../viewer/test/helpers/app');
   const { execFileSync } = require('node:child_process');
   const path = require('node:path');
@@ -444,7 +605,9 @@ module.exports.group = async function group(context, machine) {
   const group = await api(context, '/multi-repo-projects', { method: 'POST',
     body: { machine, name: 'Native planning', primary: 'main', repos } });
   assert.equal(group.status, 201, JSON.stringify(group.body));
-  if (context.instance.config?.native_runtime) assert.deepEqual(context.instance.options.nativePilotMembers, repos);
-  else context.instance.options.nativePilotMembers = repos;
+  if (enrollMembers) {
+    if (context.instance.config?.native_runtime) assert.deepEqual(context.instance.options.nativePilotMembers, repos);
+    else context.instance.options.nativePilotMembers = repos;
+  }
   return 'multi:' + group.body.project.id;
 };
