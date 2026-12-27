@@ -860,3 +860,25 @@ test('shell authority follows the saved grant and each group checkout', async ()
     await assert.rejects(authorize(), /coordinator shell unavailable/);
   } finally { await f.close(); }
 });
+
+test('researcher and drafter authorize shell without gaining git writes', async () => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const { worker } = await workerLaunch(f, 52, false);
+    const child = await started(worker('shell-route'));
+    const session = f.machine.sessions[child.name];
+    const owner = f.machine.nativeOwners.owners.get(child.name);
+    Object.assign(owner, { commandAccess: 'full', coordinatorShell: true });
+    const call = operation => f.call('/v1/agent/git', { operation, paths: ['readme'], message: 'test' }, child.name);
+    session.role = 'researcher';
+    assert.equal((await call('authorize-coordinator-shell')).status, 200);
+    assert.equal((await call('commit')).status, 403);
+    session.role = 'worker'; session.purpose = 'planning';
+    assert.equal((await call('authorize-coordinator-shell')).status, 200);
+    assert.equal((await call('commit')).status, 403);
+    delete owner.commandAccess; delete owner.coordinatorShell;
+    assert.equal((await call('authorize-coordinator-shell')).status, 403);
+    assert.equal((await call('commit')).status, 403);
+  } finally { await f.close(); }
+});

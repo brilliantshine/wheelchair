@@ -7547,9 +7547,9 @@ class MachineService {
     }
   }
   async gitOperation(session, input) {
-    if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
     if (operation === 'authorize-coordinator-shell') return require('./lib/native/shell').authorize(this, session);
+    if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     if (operation === 'worker-edit') return this.withThreadLock(session.thread_id, () =>
       require('./lib/native/edit').edit(this, session, input, commandAsync, gitIdentityArgs));
     if (operation === 'commit-document' || operation === 'read-document')
@@ -8407,6 +8407,7 @@ class MachineService {
   async handle(request, response) {
     const url = new URL(request.url, 'http://machine.local');
     const pathBits = url.pathname.split('/').filter(Boolean);
+    let planningGitInput;
     try {
       if (request.method === 'POST' && url.pathname === '/v1/report-logs') {
         await this.authorize(request, 'hub');
@@ -8927,7 +8928,10 @@ class MachineService {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
         if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
-        if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+        if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) {
+          if (request.method === 'POST' && url.pathname === '/v1/agent/git') planningGitInput = await bodyOf(request);
+          if (planningGitInput?.operation !== 'authorize-coordinator-shell') throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+        }
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {
         const agent = await this.authorize(request, 'agent');
@@ -9181,7 +9185,7 @@ class MachineService {
         } finally { response.off('close', closed); runs.delete(controller); if (!runs.size) this.toolRuns.delete(agent.name); }
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/tool-keys') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); const found = await folderTools.discover({ worktree: (agent.primary_worktree || agent.worktree), shared: agent.shared_tools?.copy, path: await this.tmuxPath() }); const rows = found.rows.filter(row => row.tool?.keys.length); const result = []; for (const row of rows) { const storeName = folderTools.toolKeyStore(row, !!agent.shared_tools?.own); const store = storeName === 'shared' ? await readSharedKeys(this.stateDir) : await readKeyStore(this.stateDir, await projectIdentity((agent.primary_worktree || agent.worktree))); result.push({ name: row.name, source: row.source, store: storeName, keys: row.tool.keys.map(name => { const reason = Object.hasOwn(store.keys, name) ? usableReason(store.keys[name]) : 'not set on this machine'; return { name, set: reason === null, reason }; }) }); } return send(response, 200, { tools: result }); }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/git') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.git(agent, await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/git') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.git(agent, planningGitInput || await bodyOf(request))); }
       if (request.method === 'POST' && ['/v1/agent/assistant', '/v1/agent/project-lead', '/v1/agent/package', '/v1/agent/board'].includes(url.pathname)) {
         const agent = await this.authorize(request, 'agent');
         const input = await bodyOf(request);
