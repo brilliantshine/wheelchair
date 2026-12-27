@@ -4,12 +4,13 @@ module.exports = function native(config) {
   const run = require('../native-stream')(config, '1.10.0');
   if (config.roleFile) config = { ...config, provider: 'openrouter' };
   if (!config.provider || !config.model) throw Error('missing Pi profile');
+  const ownTools = module.exports.ownTools(config.commandAccess);
   const pending = new Map();
   let failed = false;
   return {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: [config.executable || 'pi', '--mode', 'rpc', '--provider', config.provider, '--model', config.model,
-      ...(config.effort ? ['--thinking', config.effort] : []), ...(run.server ? ['--tools', run.tools.join(',')] : ['--no-tools']),
+      ...(config.effort ? ['--thinking', config.effort] : []), ...(run.server || ownTools.length ? ['--tools', [...run.tools, ...ownTools].join(',')] : ['--no-tools']),
       '--no-extensions', '--no-skills', ...(config.sessionDir ? ['--session-dir', config.sessionDir] : []),
       ...(config.roleFile ? ['--append-system-prompt', config.roleFile] : []),
       '--session-id', run.conversation, ...(run.server ? ['-e', require.resolve('./native-extension.mjs')] : [])],

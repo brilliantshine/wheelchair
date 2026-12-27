@@ -4,14 +4,15 @@ const { randomUUID } = require('node:crypto');
 
 module.exports = function native(config) {
   const run = require('../native-stream')(config, '2.1.348');
+  const ownTools = module.exports.ownTools(config.commandAccess);
   const pending = new Map();
   let interrupt, failure, accepted = false;
   return {
     versionString: run.versionString, reportsText: true, capabilities: ['submit', 'steer', 'interrupt'],
     argv: ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
-      '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
-      ...(run.server ? ['--mcp-config', JSON.stringify({ mcpServers: { wheelchair: run.server } }),
-        '--allowedTools', run.tools.map(name => 'mcp__wheelchair__' + name).join(',')] : []),
+      '--replay-user-messages', '--include-partial-messages', '--tools', ownTools.join(','), '--strict-mcp-config',
+      ...(run.server ? ['--mcp-config', JSON.stringify({ mcpServers: { wheelchair: run.server } })] : []),
+      ...(run.server || ownTools.length ? ['--allowedTools', [...run.tools.map(name => 'mcp__wheelchair__' + name), ...ownTools].join(',')] : []),
       ...(config.roleFile ? ['--append-system-prompt-file', config.roleFile] : []),
       ...(config.effort ? ['--effort', config.effort] : []),
       ...(config.model ? ['--model', config.model] : []), config.conversation ? '--resume' : '--session-id', run.conversation],
