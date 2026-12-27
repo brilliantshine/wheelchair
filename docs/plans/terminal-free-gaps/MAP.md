@@ -35,6 +35,24 @@ The comparisons below describe the arguments and Wheelchair tool grants on Linux
 
 A separately configured coordinator shell is limited to bypass, non-sandboxed, enrolled single-repo leads and comparison sub-leads, with live identity and checkout rechecked on each call (`machine/lib/native/shell.js:11-39`). On Linux `wheelchair_screen run` is another command path, with sandbox wrapping only when the adapter recognizes a sandbox; it is unavailable on macOS (`machine/lib/native/tools.js:217,247`, `machine/lib/screen.js:236,290`). The native ACP `read-only` profile is a Wheelchair adapter/profile check, not evidence of a provider-enforced OS sandbox (`connectors/native-stream.js:8-10`); unscoped *permission requests* are cancelled, but this code alone does not establish whether a provider can perform an operation without requesting permission. Therefore treating every ACP cell as an enforced filesystem boundary would overclaim. For native Codex, unrestricted access can be wider than a role's written instructions even where it matches the terminal's technical access.
 
+### Earlier unreviewed design
+
+The status column compares the `7e37c6802:docs/plans/native-by-default/PLAN.md` decision log and Spec with this round's IDEA; it is not approval of that design.
+
+| Earlier decision | Status now | Reason |
+|---|---|---|
+| D1 thorough planning | Still fits | The feature still crosses transport, providers and permissions (`docs/plans/terminal-free-gaps/IDEA.md`, Constraints). |
+| D2 same access, preserve narrower modes | Still fits in principle | This round explicitly requires terminal parity and no added access; current profiles differ as tabled above. |
+| D3 screen needs no separate rule because shell exists | Stale | Current shell is an opt-in single-repo grant, while Linux screen run is a separate path (`machine/lib/native/shell.js:11-26`, `machine/lib/screen.js:236,290`). Any design must account for both. |
+| D4 existing terminal family stays terminal until lead restart | Partly fits, not adopted | IDEA excludes moving running threads; an actual fallback may create a mixed family and must decide descendant behavior. |
+| D5 all roles and platforms, both build modes | Still fits | Matches the opt-in project goal, subject to parity rather than the old proposed unrestricted shell for all. |
+| D6 refuse and never fall back | Contradicts IDEA | This round says an agent that cannot start native must not leave work stopped, and explicitly asks to investigate terminal fallback. |
+| D7 and D12 delayed stuck-message notice | Outside this round | This round builds on merged prompt-helper-reports; its stated scope does not adopt a five-minute escalation policy. |
+| D8 compare group identity after starting-branch PR | Still fits, partly stale | PR #445 is merged; branch-insensitive identity and existing bindings now exist (`machine/lib/native/selection.js:72-78`, `documents.js:13-24`). |
+| D9 built-in all-project default, ignore existing enrollment | Contradicts this round | IDEA reserves the default switch for round 3 and preserves installs without `native_runtime`. |
+| D10 assistant/project lead scoped tools | Still fits as a starting point | Their special profile already scopes operations (`machine/lib/native/tools.js:85-94`); access parity must still be checked. |
+| D11 project MCP for native | Still fits as parity objective, qualification needed | Claude/Codex/Antigravity terminal routes differ; Kimi/Pi already omit those project servers. |
+
 ## Role admission and isolation
 
 Selection is conditional on enrollment, native parent, instance identity, capability flags, checkout and provider; the table gives the additional role/provider/platform gate, not an unconditional promise. “Other” means Claude, Kimi, Antigravity or Pi/OpenRouter, explicitly selected in `additional_clis`. Codex is the `pilotLead` connector. Platform L+ is Linux with a configured working absolute bwrap; L− is Linux without it; M is macOS; W is WSL, subject to the same Linux bwrap test. The code tests platform and binary configuration first and probes bwrap on preparation (`machine/lib/native/check.js:14-16,71-106`).
@@ -115,4 +133,4 @@ Preliminary only: multi-repo 4–8 production files plus tests; admission and ac
 
 ## Not checked
 
-This is incomplete: complete test coverage and focused commands; all old-plan claims; complete map refresh and exact covered-file diffs; installed providers' own undocumented user-configuration behavior. The prescribed fetch failed because this native mapper has no `WHEELCHAIR_SESSION_TOKEN`; `origin/main` is the locally available ref, not a freshly fetched one. No tests were run.
+This is incomplete: complete test coverage and focused commands; complete map refresh and exact covered-file diffs; installed providers' own undocumented user-configuration behavior. The prescribed fetch failed because this native mapper has no `WHEELCHAIR_SESSION_TOKEN`; `origin/main` is the locally available ref, not a freshly fetched one. No tests were run.
