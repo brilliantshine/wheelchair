@@ -304,7 +304,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
     if (special(thread)) {
       const refused = thread.project_lead ? !PROJECT_LEAD_CARDS.has(payload.kind) : ASSISTANT_REFUSED_CARDS.has(payload.kind);
-      if (refused) throw appError(422, `${thread.project_lead ? 'a project lead' : 'the assistant'} doesn't post ${payload.kind}`);
+      if (refused) throw (payload.kind === 'done' ? appError : refusal)(422, `${thread.project_lead ? 'a project lead' : 'the assistant'} doesn't post ${payload.kind}`);
     }
     require('./handoff.js').refuseFrozen(hub, thread);
     if (thread.archived) throw appError(409, 'thread is archived');
@@ -341,13 +341,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const scope = require('./project-follow-delivery.js').followTurnScope(thread, session.name, followUpdateSubmitId);
       if (scope.fenced) {
         if (scope.mode !== 'delegated') {
-          throw appError(409, 'a follow-update turn may not post cards');
+          throw (payload.kind === 'done' ? appError : refusal)(409, 'a follow-update turn may not post cards');
         }
         if (!['question', 'needs', 'resolve', 'retract'].includes(payload.kind)) {
-          throw appError(409, 'a delegated follow-update turn may only post question, needs, resolve, or retract cards');
+          throw (payload.kind === 'done' ? appError : refusal)(409, 'a delegated follow-update turn may only post question, needs, resolve, or retract cards');
         }
         // A scheduled run that went quiet changes nothing more, cards included (S4).
-        if (scope.run?.quiet) throw appError(403, 'follow update turns are read-only');
+        if (scope.run?.quiet) throw (payload.kind === 'done' ? appError : refusal)(403, 'follow update turns are read-only');
       }
     }
     if (comparisonWorker) delete input.comparison;
@@ -376,17 +376,17 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     const planning = require('./planning.js');
     if (planning.is(session)) {
-      if (checked.card.kind !== 'result') throw refusal(422, `a planning assignment may not post ${checked.card.kind}; it posts only its planning result`);
+      if (checked.card.kind !== 'result') throw (payload.kind === 'done' ? appError : refusal)(422, `a planning assignment may not post ${checked.card.kind}; it posts only its planning result`);
       const accepted = planning.acceptResult(hub, thread, session, checked.card, payload.delivery_id);
       if (accepted.card) require('./quiet.js').clear(thread, session, 'result', hub);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return accepted;
     } else if (checked.card.kind === 'result' && checked.card.task === 'planning') {
-      throw appError(422, 'only a planning assignment may report task planning');
+      throw refusal(422, 'only a planning assignment may report task planning');
     }
     // Both run under the thread lock, so a draft cannot claim the slot once approval opens.
     if (checked.card.kind === 'approval' && rounds.currentSessions(thread).some((item) => planning.is(item) && item.live)) {
-      throw appError(422, 'stop the planning assignment and wait for it to settle before asking for approval');
+      throw refusal(422, 'stop the planning assignment and wait for it to settle before asking for approval');
     }
     const activePostVerify = c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at;
     if (checked.card.kind === 'post_verify') {

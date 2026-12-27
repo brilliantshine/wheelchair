@@ -601,23 +601,29 @@ test('definite refusal while replaying an unanswered lead clears its uncertainty
     await assert.rejects(sessions.resumeUnanswered(hub, thread, lead), error => error.status === 422 && error.agent_reason === true);
     const saved = await hub.state.thread(thread.id);
     assert.equal(saved.sessions[0].start_unconfirmed, undefined);
+    lead.start_unconfirmed = true;
+    lead.unanswered_start = { body: { name: 'lead-resume', role: 'lead', cli: 'claude' } };
+    await hub.save(thread);
+    hub.call = async () => { throw require('../app/state.js').appError(409, 'local check could not replay'); };
+    await assert.rejects(sessions.resumeUnanswered(hub, thread, lead), error => error.status === 409);
+    assert.equal((await hub.state.thread(thread.id)).sessions[0].start_unconfirmed, true);
   } finally { await hub.close(); }
 });
 
-test('a split lead clears uncertainty on a definite refusal or a retirement receipt', async t => {
+async function splitLeadResume(t, retire) {
   const { makeTemp } = require('../../test-support/run-dir.js');
   const sessions = require('../app/sessions.js');
   const { refusal } = require('../app/state.js');
   const balancer = require('../app/balancer.js');
   const admission = require('../app/agy-admission.js');
-  let choices = 0, retire = false;
+  let choices = 0;
   t.mock.method(balancer, 'choose', async () => {
     choices++;
     if (retire && choices > 1) return { wait: { reason: 'no room', until: '2099-01-01T00:00:00Z' } };
     return { provider: 'gemini', account: { id: 'default-gemini' }, slot: 'heavy', quota_pool: 'third-party', model: 'claude-test', effort: 'high', sign_in_generation: 'gen-1' };
   });
   t.mock.method(admission, 'resolveAntigravityAdmission', async () => ({ ok: true, model: 'claude-test', effort: 'high', sign_in_generation: 'gen-1' }));
-  for (retire of [false, true]) {
+  {
     choices = 0;
     const hub = new Hub({ stateDir: await makeTemp('split-lead-resume-'), codeVersion: 'v1' });
     await hub.state.init();
@@ -651,4 +657,8 @@ test('a split lead clears uncertainty on a definite refusal or a retirement rece
       assert.equal(saved.sessions[0].start_unconfirmed, undefined);
     } finally { await hub.close(); }
   }
-});
+}
+
+test('a split lead clears uncertainty on a definite refusal', t => splitLeadResume(t, false));
+
+test('a split lead clears uncertainty when retirement is confirmed', t => splitLeadResume(t, true));

@@ -599,12 +599,24 @@ test('hub HTTP preserves only marked client refusals through both error handlers
     const outer = await machinePost(c, '/machine/session', { action: 'start', calling_session: lead, role: 'worker', round: 0 });
     assert.equal(outer.status, 400);
     assert.equal(outer.body.agent_reason, true);
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const file = path.join(c.state, 'threads', `${made.id}.json`);
+    const before = await fs.readFile(file, 'utf8');
+    const denied = await machinePost(c, '/machine/session', { action: 'start', calling_session: lead, role: 'worker' });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.agent_reason, true);
+    assert.equal(await fs.readFile(file, 'utf8'), before);
     const local = await machinePost(c, '/machine/round', { action: 'start', calling_session: lead, record: 'missing', title: 'Next', work: 'plan' });
     assert.equal(local.status, 409);
     assert.equal(local.body.agent_reason, true);
     const unmarked = await machinePost(c, '/machine/round', { action: 'invalid', calling_session: lead });
     assert.equal(unmarked.status, 400);
     assert.equal(unmarked.body.agent_reason, undefined);
+    c.machine.startFailure = () => ({ status: 500, body: { error: 'failed', agent_reason: true } });
+    const serverError = await machinePost(c, '/machine/session', { action: 'start', calling_session: lead, role: 'mapper', attempt_id: 'marked-server-error' });
+    assert.equal(serverError.status, 503);
+    assert.equal(serverError.body.agent_reason, undefined);
     assert.equal(errorBody(refusal(500, 'failed')).agent_reason, undefined);
   } finally { await close(c); }
 });

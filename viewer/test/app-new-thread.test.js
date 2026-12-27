@@ -709,6 +709,11 @@ test('lead start saves its message and uncertainty before dispatch and clears on
       const saved = JSON.parse(await fs.readFile(hub.state.threadPath(thread.id), 'utf8'));
       assert.equal(saved.sessions[0].start_unconfirmed, true);
       assert.deepEqual(saved.sessions[0].queue, [first]);
+      const visible = sessions.publicSession(saved.sessions[0]);
+      assert.equal(visible.start_unconfirmed, true);
+      assert.equal(Object.hasOwn(visible, 'token'), false);
+      assert.equal(Object.hasOwn(visible, 'unanswered_start'), false);
+      assert.equal(Object.hasOwn(visible, 'pending_start'), false);
       assert.equal(Object.hasOwn(body, '_first_message'), false);
       if (outcome === 'lost') throw Error('lost reply');
       if (outcome === 'server') throw appError(500, 'failed');
