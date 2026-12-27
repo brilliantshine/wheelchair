@@ -1046,6 +1046,133 @@ test('native helper placement can move an unpinned request to another provider a
   });
 });
 
+test('native shell job survives a machine service restart and the next command is authorized', { timeout: 45000 }, async t => {
+  const connector = require('../../connectors').machine('codex');
+  t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+  const ctx = await setupRealMachine({
+    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project] } }),
+    beforeViewerStart: async ({ root }) => {
+      await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
+if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (process.argv[2] !== 'app-server') process.exit(1);
+const fs = require('node:fs');
+const log = ${JSON.stringify(path.join(root, 'shell-exchange'))};
+const send = message => console.log(JSON.stringify(message));
+const record = (id, value) => fs.appendFileSync(log, JSON.stringify({ id, value }) + '\\n');
+const threadId = 'restart-fixture';
+let turnId, n = 0;
+const notify = (method, status) => send({ method, params: { threadId, turn: { id: turnId, status } } });
+const call = (id, tool, args) => send({ id, method: 'item/tool/call', params: {
+  threadId, turnId, callId: id, tool: 'wheelchair_' + tool, arguments: args,
+} });
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params, result } = JSON.parse(line);
+  const reply = result => send({ id, result });
+  if (method === 'initialize') return reply({});
+  if (method === 'account/rateLimits/read') return reply({ rateLimits: { limitId: 'codex',
+    primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 300 } } });
+  if (method === 'thread/start') return reply({ thread: { id: threadId }, model: params.model,
+    cwd: process.cwd(), approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } });
+  if (method === 'turn/steer') {
+    reply({ turnId });
+    return send({ method: 'item/completed', params: { threadId, turnId, item: {
+      id: 'waiting-reply', type: 'agentMessage', phase: 'commentary', text: 'The job is still running.',
+    } } });
+  }
+  if (method === 'turn/start') {
+    turnId = 'turn-' + ++n;
+    notify('turn/started', 'inProgress');
+    reply({ turn: { id: turnId } });
+    if (params.input[0].text.startsWith('Start the waiting job')) return call('start', 'shell', {
+      command: 'printf before; touch job-started; while [ ! -f release-job ]; do sleep 0.02; done; printf after; exit 17',
+    });
+    return notify('turn/completed', 'completed');
+  }
+  if (!method && ['start', 'wait', 'next'].includes(id)) {
+    const text = result.contentItems[0].text;
+    const value = result.success ? JSON.parse(text.split('\\n')[0]) : { error: text };
+    record(id, value);
+    if (id === 'start' && value.running) {
+      call('wait', 'shell_wait', { job: value.job });
+      return record('wait-requested', value.job);
+    }
+    if (id === 'wait' && value.exit === 17) return call('next', 'shell', { command: 'printf reauthorized' });
+    notify('turn/completed', 'completed');
+  }
+});
+`, { mode: 0o755 });
+    },
+  });
+  let current = ctx.instance;
+  const shutdown = async service => {
+    service.server.closeAllConnections();
+    await new Promise(resolve => service.server.close(resolve));
+    await Promise.all([...service.nativeOwners.owners.values()].map(owner => owner.pumping));
+  };
+  ctx.instance.config.hub_url = ctx.server.url;
+  try {
+    assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { permission_mode: 'bypass' } })).status, 200);
+    const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Start the waiting job' });
+    const lead = made.sessions?.[0];
+    assert.equal(lead?.transport, 'native', JSON.stringify(made));
+    const owner = current.nativeOwners.owners.get(lead.name);
+    assert.equal(owner.commandAccess, 'full');
+    await until(() => fs.stat(path.join(lead.worktree, 'job-started')).catch(error => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }), 'waiting command began');
+    const release = path.join(lead.worktree, 'release-job');
+    await assert.rejects(fs.access(release), { code: 'ENOENT' });
+
+    await shutdown(current);
+    assert.equal(current.server.listening, false);
+    const { MachineService } = require('../../machine/service');
+    current = new MachineService({ stateDir: ctx.machineState, host: '127.0.0.1', port: ctx.machine.port, hubUrl: ctx.server.url });
+    const git = t.mock.method(current, 'git');
+    await current.listen();
+    assert.equal(current.sessions[lead.name].session_instance, owner.launch.instance);
+
+    // Normal input wakes the initial shell call and gives the provider its job ID.
+    const route = '/threads/' + made.id;
+    await until(async () => (await api(ctx, route + '/chat')).body.thread.sessions[0].native_turn?.key, 'waiting job active turn advertised');
+    const steered = await api(ctx, route + '/messages', { method: 'POST',
+      body: { text: 'Keep waiting for the job', client_id: 'keep-waiting' } });
+    assert.equal(steered.status, 202, JSON.stringify(steered.body));
+
+    const readExchange = async () => {
+      const log = await fs.readFile(path.join(ctx.root, 'shell-exchange'), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      return Object.fromEntries(log.trim().split('\n').filter(Boolean).map(line => {
+        const { id, value } = JSON.parse(line);
+        return [id, value];
+      }));
+    };
+    const start = await until(async () => (await readExchange()).start, 'initial shell result after restart');
+    assert.equal(start.running, true, JSON.stringify(start));
+    assert.equal(start.output, 'before');
+    assert.equal(await until(async () => (await readExchange())['wait-requested'], 'provider requested the original job'), start.job);
+    await fs.writeFile(release, '');
+    const waited = await until(async () => (await readExchange()).wait, 'provider received the shell wait response');
+    assert.deepEqual(waited, { job: start.job, running: false, exit: 17, signal: null, output: 'beforeafter', truncated: false });
+    const next = await until(async () => (await readExchange()).next, 'provider received the next shell response');
+    assert.notEqual(next.job, start.job);
+    assert.equal(next.exit, 0, JSON.stringify(next));
+    assert.equal(next.output, 'reauthorized');
+    assert.equal(git.mock.calls.filter(({ arguments: [session, input] }) =>
+      session.name === lead.name && input.operation === 'authorize-coordinator-shell').length, 1);
+  } finally {
+    try {
+      for (const owner of current.nativeOwners.owners.values()) {
+        await until(() => current.nativeOwners.stop(owner.launch), 'native runner exited');
+      }
+      if (current !== ctx.instance && current.server.listening) await shutdown(current);
+    } finally { await ctx.close(); }
+  }
+});
+
 test('native Antigravity command refusal delivers the granted tools in its follow-up', { timeout: 45000 }, async t => {
   const connector = require('../../connectors').machine('agy');
   t.mock.method(connector.native, 'roleInput', () => '[wc:role] Acknowledge fixture startup.');
