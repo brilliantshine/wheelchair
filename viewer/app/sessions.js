@@ -871,12 +871,12 @@ function sessionProject(thread, { helper = false } = {}) {
   };
 }
 
-async function checkWorkerTier(hub, role, tier, errorFactory = appError) {
+async function checkWorkerTier(hub, role, tier) {
   if (role !== 'worker') return;
   const maxTier = (await settingsStore.load(hub)).escalation.max_tier;
   const slot = await slotFor(hub, role, tier);
   if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) {
-    throw errorFactory(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
+    throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
   }
 }
 
@@ -1164,14 +1164,14 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   }
   // A confirmed Archive closes the thread to every start, including one admitted from an older copy.
   if (await require('./archive-confirmed.js').closedNow(hub, thread.id) || require('./archive-confirmed.js').closed(thread)) throw (branchMayHaveEffect ? appError : refusal)(409, 'this thread is archived');
+  const role = input.role;
+  if (!SESSION_ROLES.has(role)) throw (branchMayHaveEffect ? appError : refusal)(400, 'unknown role');
   if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
-  const role = input.role;
   const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
-  if (!SESSION_ROLES.has(role)) throw (branchMayHaveEffect ? appError : refusal)(400, 'unknown role');
   // Spec §2: check the highest tier before a provider is chosen or a wait is queued.
-  await checkWorkerTier(hub, role, input.tier, branchMayHaveEffect ? appError : refusal);
+  await checkWorkerTier(hub, role, input.tier);
   thread.local_run_id ||= crypto.randomUUID();
   const reserved = input._waiting;
   if (role === 'sub-lead' && reserved) {
@@ -4945,11 +4945,11 @@ async function sessionRequest(hub, payload, options = {}) {
     if (payload.action === 'list') return { sessions: thread.sessions.map(publicSession) };
     const currentLead = require('./lead-recipient.js').currentLiveLead(thread);
     if (caller.role !== 'lead' || caller.name !== currentLead?.name) {
-      throw appError(403, 'only the current live project lead may start or stop helpers');
+      throw (payload.action === 'start' ? refusal : appError)(403, 'only the current live project lead may start or stop helpers');
     }
     await require('./project-lead.js').checkCurrent(hub, thread);
     if (require('./project-follow-delivery.js').followTurnScope(thread, caller.name).fenced) {
-      throw appError(403, 'cannot start or stop helpers during a follow-update turn');
+      throw (payload.action === 'start' ? refusal : appError)(403, 'cannot start or stop helpers during a follow-update turn');
     }
     if (payload.action === 'stop') {
       const target = session(thread, payload.name);
@@ -4962,9 +4962,9 @@ async function sessionRequest(hub, payload, options = {}) {
       throw refusal(400, 'a project lead researcher helper cannot set that option');
     }
   }
-  if (['start', 'stop', 'planning-close', 'planning-supersede', 'switch-base', 'create-branch'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['start', 'stop', 'planning-close', 'planning-supersede', 'switch-base', 'create-branch'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw (payload.action === 'start' ? refusal : appError)(409, 'Lead initialization is still gated: finish the context-only turn first.');
   if (['switch-base', 'create-branch'].includes(payload.action)) return require('./base-switch.js').request(hub, thread, caller, payload);
-  if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw appError(403, 'a planning assignment cannot start or stop sessions');
+  if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw (payload.action === 'start' ? refusal : appError)(403, 'a planning assignment cannot start or stop sessions');
   if (payload.action === 'planning-result') return planning.lookup(thread, caller, payload.id);
   if (payload.action === 'planning-close') return planning.closeRequest(hub, thread, caller, payload.id, payload.as);
   if (payload.action === 'planning-supersede') return planning.supersede(hub, thread, caller, payload.id);
@@ -5037,7 +5037,7 @@ async function sessionRequest(hub, payload, options = {}) {
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
   // A legacy ended record does not prove the original request.  Never turn an
   // attempt whose outcome cannot be bound back to that request into a new start.
-  if (thread.sessions.some(sameAttempt)) throw refusal(409, 'that attempt id has an ambiguous historical launch');
+  if (thread.sessions.some(sameAttempt)) throw appError(409, 'that attempt id has an ambiguous historical launch');
   if (payload.role === 'worker' && payload.replaces) {
     const original = session(thread, payload.replaces);
     if (original._helper_task && original._helper_task !== payload.task) throw refusal(409, 'replacement names a different task');

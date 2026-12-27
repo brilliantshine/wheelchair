@@ -662,3 +662,20 @@ async function splitLeadResume(t, retire) {
 test('a split lead clears uncertainty on a definite refusal', t => splitLeadResume(t, false));
 
 test('a split lead clears uncertainty when retirement is confirmed', t => splitLeadResume(t, true));
+
+test('an ambiguous historical attempt is not a definite refusal', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const sessions = require('../app/sessions.js');
+  const hub = new Hub({ stateDir: await makeTemp('ambiguous-attempt-') });
+  await hub.state.init();
+  const thread = { id: 'ambiguous', machine: 'hub', project: '/tmp/project', cards: [], queues: {}, sent: [], sessions: [
+    { name: 'lead', role: 'lead', live: true, status: 'ready', queue: [] },
+    { name: 'past-mapper', role: 'mapper', started_by: 'lead', attempt_id: 'attempt', live: false, status: 'ended', queue: [] },
+  ] };
+  await hub.save(thread);
+  try {
+    const before = structuredClone(await hub.state.thread(thread.id));
+    await assert.rejects(sessions.sessionRequest(hub, { action: 'start', calling_session: 'lead', role: 'mapper', attempt_id: 'attempt' }), error => error.status === 409 && error.agent_reason === undefined);
+    assert.deepEqual(await hub.state.thread(thread.id), before);
+  } finally { await hub.close(); }
+});
