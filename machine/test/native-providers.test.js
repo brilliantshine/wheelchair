@@ -1624,10 +1624,10 @@ test('start availability and preflight share settings across roles and grants', 
   const base = { nativeRequired: true, nativePilotProject: '/one', nativeShellProjects: ['/one'],
     nativePilotChildren: true, nativePilotPlanning: true, nativePilotSpecial: true, nativePilotBuilds: true,
     nativePilotWorkerWrites: true, nativePilotBuildMerges: true, nativePilotDocuments: '@thread',
-    nativePilotSandbox: 'bwrap', nativePilotProviders: connectors.list().map(m => m.cli) };
+    nativePilotSandbox: '/usr/bin/bwrap', nativePilotProviders: connectors.list().map(m => m.cli) };
   const variants = [base, ...['nativePilotChildren', 'nativePilotPlanning', 'nativePilotSpecial', 'nativePilotBuilds',
     'nativePilotWorkerWrites', 'nativePilotBuildMerges', 'nativePilotDocuments', 'nativePilotSandbox', 'nativePilotProviders', 'nativeShellProjects']
-    .map(key => ({ ...base, [key]: Array.isArray(base[key]) ? [] : false }))];
+    .map(key => ({ ...base, [key]: Array.isArray(base[key]) ? [] : false })), { ...base, nativeReadOnlyTools: true }];
   for (const options of variants) for (const kind of kinds) for (const { cli } of connectors.list()) {
     const [role, mode] = kind.split(':');
     const input = { role: kind === 'helper' || kind === 'project-lead-helper' ? 'researcher' : ['assistant', 'project-lead'].includes(kind) ? 'lead' : role,
@@ -1643,6 +1643,12 @@ test('start availability and preflight share settings across roles and grants', 
     assert.equal(availability({ ...base, nativePilotChildren: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
   for (const kind of ['worker:comparison', 'worker:standalone'])
     assert.equal(availability({ ...base, nativePilotWorkerWrites: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
+  if (process.platform === 'linux') for (const kind of ['worker:comparison', 'verifier:comparison']) {
+    const restricted = { ...base, nativeShellProjects: [] };
+    assert.equal(availability(restricted, { project: '/one', kind, cli: 'claude' }), true, kind);
+    assert.equal(availability({ ...restricted, nativePilotSandbox: false }, { project: '/one', kind, cli: 'claude' }), false, kind);
+    assert.equal(availability(restricted, { project: '/one', kind: kind.replace('comparison', 'standalone'), cli: 'claude' }), false, kind);
+  }
   const request = { role: 'researcher', cli: 'codex', project_dir: '/one', thread_id: 't', started_by: 'parent', required_native_protocol: 1 };
   assert.throws(() => preflight({ options: base, sessions: { parent: { transport: 'terminal', thread_id: 't' } } }, request, connectors.machine('codex')), { status: 409 });
   assert.throws(() => preflight({ options: { ...base, nativePilotProject: '/two' }, sessions: { parent: { transport: 'native', thread_id: 't', native_project: '/one', native_runtime: { required: true } } } }, request, connectors.machine('codex')), { status: 409 });
