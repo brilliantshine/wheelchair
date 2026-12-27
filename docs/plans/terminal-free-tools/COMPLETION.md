@@ -2,7 +2,13 @@
 slug: terminal-free-tools
 date: 2026-12-27
 implemented-by: standard (gpt-6.1-terra) for T2-T12; heavy (gpt-6.2-sol) for T1's last attempt; sub-lead claude
-verified-by: []
+verified-by:
+  - round: 1
+    lane: top tier, claude
+    checks: gpt (standard and heavy)
+  - round: 2
+    lane: top tier, claude
+    checks: gpt (standard and heavy)
 ---
 
 # Completion Report — Project tools for agents without terminals
@@ -88,7 +94,20 @@ The picker selects all nine suites. They passed on T5's branch, which held T1-T4
 
 ### Full run and later checks
 
-- Full run: not run yet. It runs on the verified commit after the verifiers pass.
+- Full run: passed on `5c035091b`, which differs from the verified `9a62c4f8c` only in `PLAN.md`. No failures. The runner uses the project's test cache by default: it ran the 8 test files whose inputs had no cached pass and reused stored passes for the rest.
+
+```text
+commit 5c035091b4a9e42a1be9ece73cf1443330711551
+suite viewer-browser exit 0 seconds 89
+suite viewer-node exit 0 seconds 48
+suite machine exit 0 seconds 2
+suite test-support exit 0 seconds 56
+suite sensitivity exit 0 seconds 1
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
 
 Focused checks on later commits: None.
 
@@ -111,3 +130,7 @@ Verification attempt 1 checked `84f6c47e0` and found two gaps, both in tests (`R
 |---|---|---|---|
 | G1: the unknown-server refusal in Spec test 7 was not proved | The test recorded one valid call and asked about different ones, so the recorded-call rule refused them first | Each case records and asks about its own call: `machine/test/native-providers.test.js:1535-1565` | `reports/T9.md`: six breaks, each caught. Sub-lead: 70 tests, 0 fail; own break of the server name check fails the test |
 | G2: the server in Spec test 15 never loaded | The fixture's commit was not pushed to the scratch origin the thread starts from | The fixture pushes; the test asserts that `sample` was sent, a matching call is approved and a changed one refused: `viewer/test/app-native-pilot.test.js:1269-1351` | `reports/T10.md`: three breaks caught; passes with the private server off, as on a Mac. Sub-lead: 36 tests, 0 fail |
+
+### Verification attempt 2
+
+Checked `9a62c4f8c`: PASS, no gaps. The verifier broke each rule behind G1 and G2, and both ends of Spec test 16, and the tests caught every break.

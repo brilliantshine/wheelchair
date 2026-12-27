@@ -507,3 +507,4 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — Collin approved the native Unity check (card 6ddfc98b-4586-689d-7ce3-97109a20c0de): only with no Unity editor or Hub install running, settings backed up first and restored after, the fixture project only, two attempts at most. T13 does it beside verification attempt 2; it changes no code.
 - 2026-12-27 — T13 attempt 1 (worker-38) stopped before opening Unity: its own script could not read the registry values back. Nothing was changed and no Unity attempt was used. Attempt 2: rewritten brief (`reg.exe` exports compared with each other, and a rehearsal on a scratch key), effort raised one step to xhigh.
 - 2026-12-27 — Verification attempt 2 (verifier-9, Claude) on `9a62c4f8c`: PASS, no gaps. It names the native Unity call as still open. The full run follows.
+- 2026-12-27 — Full run on `5c035091b`: all nine suites passed (COMPLETION.md).
