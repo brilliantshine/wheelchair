@@ -63,9 +63,9 @@ This applies only to projects enrolled in `native_runtime`. With no `native_runt
 4. **Files and web.** Wheelchair adds no file tool. Codex keeps its own tools. Sessions with the shell also get:
    - Claude: `Read`, `Edit`, `Write`, `Glob`, `Grep`, `WebSearch`, `WebFetch`.
    - Pi: `read`, `edit`, `write`, `grep`, `find`, `ls`. A Pi reviewer gets `read`, `grep`, `find`, `ls`.
-   - Kimi and Antigravity: their own file and web tools, approved one call at a time by exact name. Any other name, including their own command tools, is still refused.
+   - Kimi and Antigravity: their own file and web tools, approved one call at a time by exact name. A request for any other name, including their own command tools, is still refused. If one of these programs runs its own commands without asking, that is no more than it does in a terminal and unchanged by this round; T2 records which do.
 
-   Every role can open images with `wheelchair_read_attachment`, from the thread's uploads and from its own checkout and temporary folder.
+   Every role can open images with `wheelchair_read_attachment`, from the thread's uploads and from its own checkout and temporary folder. This allowance is for reading only; which files may be posted as cards does not change.
 5. **Script tools.** Sessions with the shell use `wc.js tool list` and `wc.js tool run`, as terminals do. Leads, sub-leads, workers, verifiers and researchers may run tools that need keys. The tool's own `timeout_seconds` is the only limit; the agent waits with `wheelchair_shell_wait`.
 6. **Instructions.** Every session with the shell, or with Pi's read tools, gets one "Commands and tools in this session" section, made from the grant that registers its tools.
 7. **Long work.** Finished tool calls no longer use up a session's call limits. Existing shell limits stay: 4 commands at once, 16 kept, the last 32 KiB of output, no overall time limit, and SIGTERM then SIGKILL after 3 seconds at turn end, stop or archive.
@@ -78,7 +78,8 @@ This applies only to projects enrolled in `native_runtime`. With no `native_runt
 - **`full`** needs an enrolled project listed in `nativeShellProjects`, bypass, no read-only configuration, and none of assistant, project lead or helper.
 - **`read`** replaces `full` when the adapter's optional `terminalAccess(role)` says so. Only Pi defines it, for reviewers.
 - **Config.** `configured()` fills `nativeShellProjects` with every enrolled project, path-resolved. `coordinator_shell_projects` and `members` are type-checked, then ignored. Direct `--native` flags gain nothing. `sandbox` is type-checked, then passed on only on Linux, where a bad path still stops the service as today.
-- **Saved answer.** `lead.start` saves the answer as `commandAccess` on the owner handle and sets the existing `coordinatorShell` when it is `full`. Each command requires the saved grant and the function's current answer. Sessions started before the update never gain access.
+- **Saved answer.** `lead.start` saves the answer as `commandAccess` on the owner handle and sets the existing `coordinatorShell` when it is `full`. Each command requires the saved grant and the function's current answer. A handle saved before this change has no `commandAccess`. If its `coordinatorShell` is true it keeps its shell under the authority rules below; otherwise it never gains one.
+- **Existing flags.** The grant decides commands only. `children`, `planning`, `builds`, `worker_writes`, `build_merges` and `documents` keep gating admission exactly as today, for both build modes. With `build_merges` off, a build sub-lead is refused or gets the profile it gets today.
 
 ### Admission
 
@@ -90,12 +91,16 @@ This applies only to projects enrolled in `native_runtime`. With no `native_runt
 | Verifier | its own, detached | same as worker, without a branch |
 | Planning drafter | its own, detached | today's planning rules plus the parent's group |
 
-- The parent may be the lead or a build sub-lead. Today groups accept these helpers from a lead only.
+- Which role may start which stays as today (`viewer/app/sessions.js`). A build sub-lead starts workers, verifiers and researchers, and groups now accept those from it.
 - A child of a build must also carry its started parent's exact `comparison_build`. A `standalone` child must have no `comparison_report`. A `comparison` child keeps today's report rules.
 - A stream or ACP worker or verifier is admitted by `commandAccess` or by today's `canCheck`. `canCoordinate` accepts both modes.
 - **Replacement workers.** `wc.js session start --replaces` works as in a terminal: the replaced worker
   must be stopped, in the same thread, and recorded on exactly that checkout and branch. The machine's
-  existing `transferWorkerWorktree` (`machine/service.js`) then moves ownership to the new worker.
+  own session records identify it, so the hub sends nothing new. `transferWorkerWorktree`
+  (`machine/service.js`) moves ownership to the new worker once its launch is confirmed, in single
+  repositories as well as groups, so the sub-lead can later remove the checkout by the new name.
+- **Stopped group lead.** Every saved member checkout is checked before anything is provisioned. If one
+  is missing or changed, the start is refused and nothing is created.
 - `groupBinding(options, session, parent)` is the only group check. It uses `sameRepositories`, requires the primary to be the enrolled project folder and each member at `<workspace>/<alias>`, and compares a child with its parent. A member list from direct flags still restricts.
 
 ### Authority for each command
@@ -106,40 +111,42 @@ This applies only to projects enrolled in `native_runtime`. With no `native_runt
 - **Lead:** also `owner.restartProject === native_project`.
 - **Sessions with a build:** also `comparison_launch === 'started'` and the saved build binding.
 - **Thread checkout and workers:** the recorded branch, checkout and repository, in every member of a group.
-- **Verifier and drafter:** checkout and repository only. `lead.start` saves the launch commit in a new session field, `native_pin`: a commit, or alias to commit for a group. When HEAD differs, the result shows both. The field stays out of `build.binding()`, so existing bindings hold.
+- **Verifier and drafter:** checkout and repository only. `lead.start` saves the launch commit in a new session field, `native_pin`: a commit, or alias to commit for a group. `shell.authorize` returns it with the actual HEAD, and when they differ the command result shows both. A verifier may visit another commit, as in a terminal, and its launch text says to return to the pinned commit before reporting. The field stays out of `build.binding()`, so existing bindings hold.
 
 The starter is not checked. A helper whose starter was stopped or replaced keeps working, as in a terminal.
 
-`gitOperation` answers `authorize-coordinator-shell` first, then refuses every other operation from a researcher or planning drafter. `/v1/agent/git` joins `planning.AGENT_ROUTES` for this one use. The operation keeps its name because running sessions use it.
+`gitOperation` answers `authorize-coordinator-shell` first, then refuses every other operation from a researcher. The drafter route gate in `machine/service.js` lets `/v1/agent/git` through only for that one operation; every other drafter git request stays refused. The operation keeps its name because running sessions use it.
 
 ### Profiles with the shell
 
 | Role | Build | Profile | Commits | Reports | Its work is merged by |
 |---|---|---|---|---|---|
 | Sub-lead | comparison | `build-integrator`, or `-docs` | as today, or `wc.js git` | `wheelchair_result` | the lead, as today |
-| Sub-lead | standalone, none | `sub-lead` without `worker_start` and `comparison_*` | `wc.js git` | `card.js result`, task `build` | the lead, as today |
+| Sub-lead | standalone, none | `sub-lead` without `wheelchair_result`, `wheelchair_worker_start` and every comparison tool, including `wheelchair_intake_comparisons` and `wheelchair_publish_comparisons` | `wc.js git` | `card.js result`, task `build` | the lead, as today |
 | Worker | comparison | `build-worker`, every provider | `wheelchair_git_commit` | `wheelchair_build_result` | `wheelchair_worker_merge` |
-| Worker | standalone, none | `worker` without `wheelchair_result` | `wc.js git commit` | `card.js result` with `commit` and `report` | the sub-lead: `wc.js git merge`, then `worktree-remove` |
+| Worker | standalone, none | `worker` without `wheelchair_result` | `wc.js git commit` | `card.js result` with `report` and `commit`, or `commits` by alias in a group | the sub-lead: `wc.js git merge`, then `worktree-remove` |
 | Verifier | any | `verifier` | never | final answer | not merged |
 | Reviewer, researcher | none | today's | never | final answer | not merged |
-| Mapper, designer | none | today's | today's document tools | today's | not merged |
+| Mapper, designer | none | today's | document tools, or `wc.js git commit` for a file over their 120 KiB limit | today's | not merged |
 | Drafter | none | `planning` | never | `wheelchair_planning_result` | not merged |
-| Lead | none | today's | `wc.js git` or document tools | cards | not merged |
+| Lead | none | today's | the first IDEA.md of a plan with `wheelchair_document`, then either that or `wc.js git` | cards | not merged |
 
+- `streamProfile` (`tools.js`) admits every profile in this table when the grant is saved. Today it leaves out `build-worker` and plain `build-integrator`, which would start with no Wheelchair tools.
 - Every row adds the shell. Verifier and reviewer also gain `wheelchair_read_attachment`.
 - None of these sessions is offered `wheelchair_edit`, `wheelchair_check` or `wheelchair_project_tools`. They do not set `native_edit_base`. Only comparison sessions set `native_merge_branch`.
 - Standalone sub-leads start helpers with `wc.js session start`, as in a terminal.
 - Final-report capture is unchanged: the runner saves the last non-progress message for `verifier`, `reviewer` and `researcher` (`machine/lib/native/report.js`), and text before a tool call stays progress.
 - The session token is removed from the provider's environment whenever the shell is granted. The shell has it and keeps redacting it from output.
+- The shell's environment is what a terminal launch from the same service inherits, plus `launchEnv`, so variables such as `SSH_AUTH_SOCK` and proxy settings work. It is passed to the runner privately and never journaled. The provider program keeps today's short list.
 - The runner's stdout line limit is `MAX_MEDIA` for these sessions, because a program's own image read can exceed 1 MiB and would stop the runner.
 
 ### Launch text
 
-`describeSession(facts)` in `tools.js` writes the section: tool names, own tools, the folder commands run in, that `wc.js` and `card.js` work only inside `wheelchair_shell`, and the commit, report and merge lines from the table above. A Pi reviewer is told it has no command line. The text is saved on the owner handle.
+`describeSession(facts)` in `tools.js` writes the section: tool names, own tools, the folder commands run in, that `wc.js` and `card.js` work only inside `wheelchair_shell`, the commit, report and merge lines from the table above, and that built-in helper agents are unavailable, so the no-scout rules apply. It also says that `wc.js tool list` shows the project's script tools, `wc.js tool run` runs one, and `wheelchair_shell_wait` waits for it. A Pi reviewer is told it has no command line. The text is saved on the owner handle.
 
 - It replaces `shellInstructions`, `nativeToolSteering`, and the "CLI is read-only", "No network", `wheelchair_edit`/`wheelchair_check` and "Do not invoke card.js" sentences.
 - Normal start and delayed initialization (`submit`, kind `initialize`) both use the saved text.
-- Antigravity recovery reads `agyTools`, so that list includes its approved own tools.
+- Antigravity recovery reads `agyTools`, so that list includes its approved own tools. The hub's recovery text (`viewer/app/sessions.js`), which today drops every name outside `wheelchair_*` and allows only those tools, names the approved ones too.
 - The verifier's "Return the complete verification report as your final answer" line stays.
 - Sessions with no grant keep today's text.
 
@@ -184,25 +191,25 @@ T2, T3 and T4 run in parallel after T1 and share no file.
 
 | # | Objective | Files | After |
 |---|---|---|---|
-| T1 | Grant, group check, admission, config, stopped group lead restart, connector contract for `terminalAccess` and `native.ownTools` | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`; `machine/test/{native-providers,multi-repo-workspace,connectors-contract}.test.js` | none |
+| T1 | Grant with normalized modes, group check, admission, config, stopped group lead check before provisioning, worker checkout transfer, connector contract for `terminalAccess` and `native.ownTools` | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (start and checkout paths); `machine/test/{native-providers,multi-repo-workspace,connectors-contract}.test.js` | none |
 | T2 | Own tools for Claude and Pi. For Kimi and Antigravity, first record the real tool names and whether they ask permission, then approve by exact name. Drop finished ACP calls | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`; `machine/test/native-providers.test.js` | T1 |
-| T3 | Command authority, researcher and drafter route, keyed tools for `TOOL_ROLES`, workspace images for every granted role | `machine/lib/native/{shell,attachments}.js`, `machine/lib/planning.js`, `machine/service.js`; `machine/test/{multi-repo-workspace,tool-machine-run}.test.js` | T1 |
-| T4 | Profiles, `describeSession`, saved text, `native_pin`, token removal, line limit, call clearing | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`; `machine/test/{native-runner,comparison-launch}.test.js` | T1 |
-| T5 | End-to-end builds, routers, API and guide | `viewer/test/app-planning-remote-single.test.js`, `test-support/native-planning.js`, `machine/{AGENTS,API}.md`, `docs/guide/` with its `Source:` lines | T2, T3, T4 |
+| T3 | Command authority and its return value (pin and HEAD), researcher and drafter route, keyed tools for `TOOL_ROLES`, workspace images for every granted role | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes); `machine/test/{multi-repo-workspace,tool-machine-run}.test.js` | T1 |
+| T4 | Profiles and `streamProfile`, `describeSession`, saved text, `native_pin`, shell environment, token removal, line limit, call clearing | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`; `machine/test/{native-runner,comparison-launch}.test.js` | T1 |
+| T5 | Antigravity recovery text in the hub, end-to-end builds, routers, API and guide | `viewer/app/sessions.js` (recovery text only), `viewer/test/{app-planning-remote-single,app-native-pilot}.test.js`, `test-support/native-planning.js`, `machine/{AGENTS,API}.md`, `docs/guide/` with its `Source:` lines | T2, T3, T4 |
 
 ### Validation
 
 ```bash
 node --test machine/test/native-providers.test.js machine/test/multi-repo-workspace.test.js machine/test/connectors-contract.test.js
 node --test machine/test/native-runner.test.js machine/test/comparison-launch.test.js machine/test/tool-machine-run.test.js
-npm --prefix viewer test -- test/app-planning-remote-single.test.js
+npm --prefix viewer test -- test/app-planning-remote-single.test.js test/app-native-pilot.test.js
 ```
 
-**End to end (T5).** Extend the existing build variants in `app-planning-remote-single.test.js`, which run a real hub and machine service with real git and scripted providers. Add a standalone build in one repository and in the two-repository group, without bubblewrap. Each must show:
+**End to end (T5).** Extend the existing build variants in `app-planning-remote-single.test.js`, which run a real hub and machine service with real git and scripted providers. Add a standalone build in one repository, with a Claude worker and verifier, and one in the two-repository group, both without bubblewrap. Also run the existing "sandbox workers and verifiers" comparison variants without bubblewrap, on the new profiles. Each standalone build must show:
 
 1. The sub-lead starts a worker with `wc.js` in the shell.
 2. The worker edits, commits and reports with `card.js`.
-3. The sub-lead merges the commit and removes the worktree. For the group, the commit lands in the named member only.
+3. The sub-lead merges the commit and removes the worktree. For the group, the worker reports both members in `commits` and each lands in its own member.
 4. A verifier's final answer reaches the sub-lead.
 5. The build result reaches the lead.
 
@@ -210,21 +217,21 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 
 6. With no `members`, a lead, worker and verifier on a two-repository group are selected, and a document write succeeds.
 7. A Claude sub-lead, worker and verifier with a standalone build are selected without bubblewrap.
-8. A researcher and a planning drafter run a command; `commit` from either is still refused.
-9. A native worker, verifier and researcher may run a keyed tool; a reviewer may not.
+8. A researcher and a planning drafter run a command; `commit` from either is still refused, and so is every git request from a drafter without the grant.
+9. From a native worker's shell, `wc.js tool list` shows a keyed script and `wc.js tool run` runs it on the machine with its key, past the first shell wait, and the result comes back. A verifier and researcher may run it too; a reviewer may not.
 10. A `sandbox` path in `machine.json` does not stop the service on macOS (platform stubbed). A direct `--nativePilotSandbox` still does.
 
 **Also cover:**
 
-11. A replacement worker starts in its stopped predecessor's checkout, and is refused while that worker is live. Refused: a child whose group has one different path; a standalone child with another build, a stopped parent at launch, or a comparison report; a worker on another branch.
-12. A helper still runs commands after its starter is replaced.
+11. A replacement worker starts in its stopped predecessor's checkout, is refused while that worker is live, and its checkout can be merged and removed under the new name. A stopped group lead with a missing member checkout is refused and the checkout is not recreated. Refused: a child whose group has one different path; a standalone child with another build, a stopped parent at launch, or a comparison report; a worker on another branch.
+12. A helper still runs commands after its starter is replaced. An image opens from the session's checkout and temporary folder, and not from another session's.
 13. A verifier at another commit runs commands and sees both commits.
 14. No grant for `auto`, sandboxed Codex, a read-only configuration, the assistant, a project lead or its helper. `read` for a Pi reviewer. `full` once per provider kind.
 15. More than 128 finished ACP calls in one prompt, and more than 4,096 runner calls across turns, still allow the next. A repeated call in one turn returns its first result.
 16. An own tool is approved only by exact name, current session, turn and call; a command tool is refused.
-17. Delayed initialization sends the saved text, and every tool it names is registered or an own tool.
-18. The token is absent from the provider's environment and arguments, and redacted in shell output.
-19. With no `native_runtime`, terminal launch arguments are unchanged. A session record saved before this change keeps a valid binding.
+17. Delayed initialization sends the saved text, every tool it names is registered or an own tool, and it names the `wc.js tool` commands. The hub's Antigravity recovery text names the approved own tools.
+18. A variable set only in the service's environment reaches the shell and not the provider. The token is absent from the provider's environment and arguments, and redacted in shell output.
+19. With no `native_runtime`, terminal launch arguments are unchanged. A session record saved before this change keeps a valid binding, and one with `coordinatorShell` still runs commands. With `build_merges` off, admission is as today.
 
 ## Accepted Risks
 
@@ -238,6 +245,7 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js
 | C1 | On each provider available, a real worker in an enrolled scratch project edits a file with its own tool, runs a test, commits and reports; a verifier opens an image | planning |
 | C2 | A real native Claude agent searches the web; Kimi and Antigravity do too, or the Done card says which cannot | planning |
 | C3 | A real worker and verifier run on macOS and on WSL. If either is unreachable from hearth, the Done card says so | planning |
+| C4 | After a real service restart, a running agent's earlier command can still be waited on and returns its output and exit status, and its next command runs | review-round-2 |
 
 ## Review Rounds
 
@@ -282,13 +290,40 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 
 ### Round 2 — 2026-12-26
 
-**Input:** `f12caa0574bd7278425fba262006a5e07570e69e`. **State:** reserved
+**Input:** `f12caa0574bd7278425fba262006a5e07570e69e`. **Outcome:** unclean
 
 **Changed since Round 1:** `git diff 962379249 f12caa057 -- docs/plans/terminal-free-gaps/`
 - IDEA.md: tool servers and the Windows setup moved to round 3 (D14).
 - The Spec was rewritten, so all of it is in scope: no new file tool (D16), the grant, Admission,
   Authority, Profiles, Launch text, Limits, Tasks and Validation.
 - Replacement workers may take over a stopped worker's checkout (D17).
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+| # | Lane | Reported | Finding | Lead verdict | Resolution |
+|---|------|----------|---------|--------------|------------|
+| G1 | both | major, blocking | Running sessions with a shell would lose it at the update | upheld | The grant, Saved answer; check 19 |
+| G2 | intent | major | Agents are never told the script tools exist | upheld | Launch text; check 17 |
+| G3 | intent | major | Leads are told they may save the first IDEA.md with a plain commit, which blocks their helpers | upheld | Profiles, Lead row |
+| G4 | intent | major | The shell lacks the environment a terminal inherits | upheld | Profiles; check 18 |
+| G5 | intent | major | No proof of comparison builds off Codex without bubblewrap | upheld | End to end |
+| G6 | intent | minor | Built-in helper agents are unavailable but role rules mention them | upheld | Launch text |
+| G7 | intent | minor | Large mockups exceed the document tool's limit | upheld | Profiles, Mapper and designer row |
+| G8 | intent | minor | Standalone sub-lead keeps comparison tools and an unsuitable result tool | upheld | Profiles row |
+| G9 | mechanics | blocking | Replacement worker ownership is not transferred in single repositories | upheld | Admission; check 11 |
+| G10 | mechanics | blocking | A stopped group lead's missing checkout is recreated before it is checked | upheld | Admission; check 11 |
+| G11 | mechanics | blocking | A comparison verifier could report on another commit than its pinned one | downgraded | Minor. A terminal verifier can do the same today: the hub binds the report from the round and its text, with no HEAD check in either case (`viewer/app/sessions.js`, report intake; `machine/lib/comparison-runtime.js`, `reporter`). Refusing commands would stop a verifier confirming a failure on the comparison commit. Launch text added |
+| G12 | mechanics | blocking | `streamProfile` leaves out two promised profiles | upheld | Profiles; End to end |
+| G13 | mechanics | blocking | Kimi or Antigravity might run their own commands without asking | downgraded | Minor. That is no wider than their terminals, which skip permissions, and this round does not change it. The Spec's claim is corrected in Behaviour 4 |
+| G14 | mechanics | major | The hub's Antigravity recovery text drops approved own tools | upheld | Launch text; T5 |
+| G15 | mechanics | major | Image reading would still refuse the temporary folder, or widen posting | upheld | Behaviour 4; check 12 |
+| G16 | mechanics | major | Opening the git route also reaches drafters without the grant | upheld | Authority; check 8 |
+| G17 | mechanics | major | Nothing tests the real script-tool path from the shell | upheld | Check 9 |
+| G18 | mechanics | major | Group workers have no way to report two commits | upheld | Profiles; End to end |
+| G19 | mechanics | major | Which existing flags still apply is unclear | upheld | The grant, Existing flags; check 19 |
+| G20 | mechanics | minor | Service edits for T1 sit in T3 | upheld | Tasks |
+| G21 | mechanics | minor | The starter sentence is broader than the hub allows | upheld | Admission |
+| G22 | mechanics | minor | Waiting on a command across a service restart | check-once-built | C4 |
 
 ## Implementation Tasks
 
