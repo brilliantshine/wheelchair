@@ -254,6 +254,7 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js test/app-nat
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| The machine service stops in the instant between accepting a no-build replacement worker's launch and saving that it did, so checkout ownership may not move | Needs a restart inside a sub-second window. Normal and recovered confirmation share one specified path (J2) | review-round-4 |
 
 ## Check Once Built
 
