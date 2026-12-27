@@ -3541,7 +3541,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (event.type === 'user') { send(event); send({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: event.session_id }); }
 });
 `, 0o755);
-  let failVersion = true;
+  let failVersion = '99.99.99 (Claude Code)';
   let allocated = false;
   let failedWorktree;
   env.instance.cliStatus = () => {
@@ -3551,7 +3551,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       const match = entries.match(/worktree (.+)\n(?:[^\n]+\n)*branch refs\/heads\/wc\/aabbccddeeff/);
       if (refs.trim() && match && fsSync.existsSync(match[1])) { allocated = true; failedWorktree = match[1]; }
     }
-    return { installed: true, logged_in: true, version: failVersion ? '99.99.99 (Claude Code)' : '2.1.357 (Claude Code)' };
+    return { installed: true, logged_in: true, version: failVersion || '2.1.357 (Claude Code)' };
   };
   try {
     const first = await api(env, 'POST', '/v1/sessions', {
@@ -3568,6 +3568,17 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(fsSync.existsSync(failedWorktree), false);
     assert.ok(!gitOutput('worktree', 'list', '--porcelain').includes(`worktree ${failedWorktree}\n`));
     assert.equal(env.instance.sessions['wc-aabbccddeeff-lead'], undefined);
+    assert.deepEqual(snapshot(), before);
+    failVersion = '2.1.347 (Claude Code)';
+    const tooOld = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-aabbccddeeff-lead', thread_id: 'aabbccddeeff', role: 'lead', cli: 'claude',
+      project_dir: repo, token: 'tok-1', required_native_protocol: 1,
+    }, hubHeader);
+    assert.equal(tooOld.status, 422);
+    assert.equal(tooOld.body.error, `Claude Code on ${require('node:os').hostname()} is 2.1.347. Agents need 2.1.348 or newer.`);
+    assert.equal(tooOld.body.code, 'native_program');
+    assert.equal(tooOld.body.agent_reason, true);
+    assert.equal(env.instance.nativeOwners.reserved('wc-aabbccddeeff-lead'), false);
     assert.deepEqual(snapshot(), before);
     failVersion = false;
     const retry = await api(env, 'POST', '/v1/sessions', {
@@ -3833,6 +3844,9 @@ test('marked hub refusals survive session forwarding and synchronous cards', asy
         assert.equal(error.agent_reason === true, expected);
         return true;
       });
+      const sessionResult = await api(env, 'POST', '/v1/agent/session', { action: 'start', attempt_id: 'b' }, agentHeader('alpha'));
+      assert.equal(sessionResult.status, status);
+      assert.equal(sessionResult.body.agent_reason === true, expected);
       const card = await api(env, 'POST', '/v1/agent/cards', { kind: 'permit' }, agentHeader('alpha'));
       assert.equal(card.status, status === 500 ? 503 : status);
       assert.equal(card.body.agent_reason === true, expected);
