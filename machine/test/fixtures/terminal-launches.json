@@ -1,0 +1,1694 @@
+{
+  "claude/plain": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "command": [
+      "claude",
+      "--session-id",
+      "<UUID>",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--mcp-config",
+      "<ROOT>/state/settings/wc-test-1.mcp.json",
+      "--permission-mode",
+      "auto",
+      "--append-system-prompt-file",
+      "<ROOT>/state/prompts/wc-test-1.md",
+      "--disallowedTools",
+      "Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {},
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"cleanupPeriodDays\":30,\"promptSuggestionEnabled\":false,\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"Notification\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUseFailure\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"SubagentStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"SubagentStop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}]},\"statusLine\":{\"type\":\"command\",\"command\":\"'<REPO>/machine/statusline.sh' claude 'wc-test-1'\"}}\n"
+      },
+      "settings/wc-test-1.mcp.json": {
+        "mode": 384,
+        "text": "{\"mcpServers\":{\"wheelchair-private-tools\":{\"type\":\"stdio\",\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/private-tool-bridge.js\"],\"env\":{}}}}"
+      }
+    }
+  },
+  "claude/script": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "command": [
+      "claude",
+      "--session-id",
+      "<UUID>",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--mcp-config",
+      "<ROOT>/state/settings/wc-test-1.mcp.json",
+      "--permission-mode",
+      "auto",
+      "--append-system-prompt-file",
+      "<ROOT>/state/prompts/wc-test-1.md",
+      "--disallowedTools",
+      "Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {
+        "claude": {
+          "hash": null,
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"cleanupPeriodDays\":30,\"promptSuggestionEnabled\":false,\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"Notification\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUseFailure\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"SubagentStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"SubagentStop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}]},\"statusLine\":{\"type\":\"command\",\"command\":\"'<REPO>/machine/statusline.sh' claude 'wc-test-1'\"}}\n"
+      },
+      "settings/wc-test-1.mcp.json": {
+        "mode": 384,
+        "text": "{\"mcpServers\":{\"wheelchair-tools\":{\"type\":\"stdio\",\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--state-dir\",\"<ROOT>/state\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\"--key-store\",\"project\",\"--key\",\"TOKEN\"],\"env\":{}},\"wheelchair-private-tools\":{\"type\":\"stdio\",\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/private-tool-bridge.js\"],\"env\":{}}}}"
+      }
+    }
+  },
+  "claude/server": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "command": [
+      "claude",
+      "--session-id",
+      "<UUID>",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--mcp-config",
+      "<ROOT>/state/settings/wc-test-1.mcp.json",
+      "--permission-mode",
+      "auto",
+      "--append-system-prompt-file",
+      "<ROOT>/state/prompts/wc-test-1.md",
+      "--disallowedTools",
+      "Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "claude": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "session-env/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"TOKEN\":\"fixture-sentinel-value\"}"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"cleanupPeriodDays\":30,\"promptSuggestionEnabled\":false,\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"Notification\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUseFailure\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"SubagentStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"SubagentStop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}]},\"statusLine\":{\"type\":\"command\",\"command\":\"'<REPO>/machine/statusline.sh' claude 'wc-test-1'\"},\"enableAllProjectMcpServers\":true}\n"
+      },
+      "settings/wc-test-1.mcp.json": {
+        "mode": 384,
+        "text": "{\"mcpServers\":{\"wheelchair-private-tools\":{\"type\":\"stdio\",\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/private-tool-bridge.js\"],\"env\":{}}}}"
+      }
+    }
+  },
+  "claude/group": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "command": [
+      "claude",
+      "--session-id",
+      "<UUID>",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--mcp-config",
+      "<ROOT>/state/settings/wc-test-1.mcp.json",
+      "--permission-mode",
+      "auto",
+      "--append-system-prompt-file",
+      "<ROOT>/state/prompts/wc-test-1.md",
+      "--disallowedTools",
+      "Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "plain"
+          ],
+          "text": "plain: its program can't be found"
+        }
+      ],
+      "clis": {
+        "claude": {
+          "hash": "029486bf9f12466429e4bb7dbb7ebdd845999a897594e6095b8755529bacd925",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [],
+          "text": "secondary: secondary repo project tools are not loaded in multi-repo threads"
+        },
+        {
+          "names": [
+            "web"
+          ],
+          "text": "web: Windows tools are not supported on multi-repo threads yet"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"cleanupPeriodDays\":30,\"promptSuggestionEnabled\":false,\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"Notification\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUseFailure\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"SubagentStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"SubagentStop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}]},\"statusLine\":{\"type\":\"command\",\"command\":\"'<REPO>/machine/statusline.sh' claude 'wc-test-1'\"},\"disabledMcpjsonServers\":[\"web\",\"plain\",\"windows\"]}\n"
+      },
+      "settings/wc-test-1.mcp.json": {
+        "mode": 384,
+        "text": "{\"mcpServers\":{\"plain\":{\"command\":\"sh\",\"args\":[\"-c\",\"cd \\\"$1\\\" && shift && exec \\\"$@\\\"\",\"wheelchair-mcp\",\"<ROOT>/state/worktrees/project/wc/thread\",\"plain-server\"]},\"wheelchair-tools\":{\"type\":\"stdio\",\"command\":\"sh\",\"args\":[\"-c\",\"cd \\\"$1\\\" && shift && exec \\\"$@\\\"\",\"wheelchair-mcp\",\"<ROOT>/state/worktrees/project/wc/thread\",\"<NODE>\",\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/group-script\"],\"env\":{}},\"wheelchair-private-tools\":{\"type\":\"stdio\",\"command\":\"sh\",\"args\":[\"-c\",\"cd \\\"$1\\\" && shift && exec \\\"$@\\\"\",\"wheelchair-mcp\",\"<ROOT>/state/worktrees/project/wc/thread\",\"<NODE>\",\"<REPO>/machine/lib/private-tool-bridge.js\"],\"env\":{}}}}"
+      }
+    }
+  },
+  "claude/wsl": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "command": [
+      "claude",
+      "--session-id",
+      "<UUID>",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--mcp-config",
+      "<ROOT>/state/settings/wc-test-1.mcp.json",
+      "--permission-mode",
+      "auto",
+      "--append-system-prompt-file",
+      "<ROOT>/state/prompts/wc-test-1.md",
+      "--disallowedTools",
+      "Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "windows"
+          ],
+          "text": "windows: its program can't be found"
+        }
+      ],
+      "clis": {
+        "claude": {
+          "hash": "73364b4f0fb4bd400af9d23e17a3e845f31ea88d5cc5a9f31f4b4e1960f77a98",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [
+            "folder-win"
+          ],
+          "text": "tool folder-win: its program /mnt/c/tools/folder.exe wasn't found"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"cleanupPeriodDays\":30,\"promptSuggestionEnabled\":false,\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"Notification\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUseFailure\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"SubagentStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"SubagentStop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}]},\"statusLine\":{\"type\":\"command\",\"command\":\"'<REPO>/machine/statusline.sh' claude 'wc-test-1'\"},\"disabledMcpjsonServers\":[\"windows\",\"web\"],\"enableAllProjectMcpServers\":true}\n"
+      },
+      "settings/wc-test-1.mcp.json": {
+        "mode": 384,
+        "text": "{\"mcpServers\":{\"windows\":{\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/win-tool-proxy.js\",\"--ready-file\",\"<ROOT>/state/win-ready/wc-test-1\",\"--list-cache\",\"<ROOT>/state/win-tool-lists/<HASH>.json\",\"--name\",\"windows\",\"--\",\"/mnt/c/tools/server.exe\",\"serve\"]},\"web\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:23456/mcp\"},\"wheelchair-tools\":{\"type\":\"stdio\",\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/folder-script\"],\"env\":{}},\"wheelchair-private-tools\":{\"type\":\"stdio\",\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/private-tool-bridge.js\"],\"env\":{}}}}"
+      }
+    }
+  },
+  "claude/resume": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'claude' '--resume' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "command": [
+      "claude",
+      "--resume",
+      "<UUID>",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--mcp-config",
+      "<ROOT>/state/settings/wc-test-1.mcp.json",
+      "--permission-mode",
+      "auto",
+      "--append-system-prompt-file",
+      "<ROOT>/state/prompts/wc-test-1.md",
+      "--disallowedTools",
+      "Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "claude": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "resume prompt sentinel"
+      },
+      "session-env/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"TOKEN\":\"fixture-sentinel-value\"}"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"cleanupPeriodDays\":30,\"promptSuggestionEnabled\":false,\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"Notification\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"StopFailure\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"PostToolUseFailure\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\",\"async\":true}]}],\"SubagentStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}],\"SubagentStop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"'<REPO>/machine/hook.sh' claude 'wc-test-1'\"}]}]},\"statusLine\":{\"type\":\"command\",\"command\":\"'<REPO>/machine/statusline.sh' claude 'wc-test-1'\"},\"enableAllProjectMcpServers\":true}\n"
+      },
+      "settings/wc-test-1.mcp.json": {
+        "mode": 384,
+        "text": "{\"mcpServers\":{\"wheelchair-tools\":{\"type\":\"stdio\",\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--state-dir\",\"<ROOT>/state\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\"--key-store\",\"project\",\"--key\",\"TOKEN\"],\"env\":{}},\"wheelchair-private-tools\":{\"type\":\"stdio\",\"command\":\"<NODE>\",\"args\":[\"<REPO>/machine/lib/private-tool-bridge.js\"],\"env\":{}}}}"
+      }
+    }
+  },
+  "codex/plain": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "command": [
+      "codex",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "-c",
+      "projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}",
+      "-c",
+      "check_for_update_on_startup=false",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=<redacted>"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {},
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      }
+    }
+  },
+  "codex/script": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--state-dir\",\"<ROOT>/state\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\"--key-store\",\"project\",\"--key\",\"TOKEN\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "command": [
+      "codex",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "-c",
+      "projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}",
+      "-c",
+      "check_for_update_on_startup=false",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.tool_timeout_sec=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=<redacted>"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {
+        "codex": {
+          "hash": null,
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      }
+    }
+  },
+  "codex/server": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_fixture.command=\"fixture-server\"' '-c' 'mcp_servers.project_fixture.args=[]' '-c' 'mcp_servers.project_fixture.env={}' '-c' 'mcp_servers.project_fixture.env_vars=[\"TOKEN\"]' '-c' 'mcp_servers.project_fixture.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_fixture.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "command": [
+      "codex",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "-c",
+      "projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}",
+      "-c",
+      "check_for_update_on_startup=false",
+      "-c",
+      "mcp_servers.project_fixture.command=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.args=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.env=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=<redacted>"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "codex": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "session-env/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"TOKEN\":\"fixture-sentinel-value\"}"
+      }
+    }
+  },
+  "codex/group": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_plain.command=\"plain-server\"' '-c' 'mcp_servers.project_plain.cwd=\"<ROOT>/state/worktrees/project/wc/thread\"' '-c' 'mcp_servers.project_plain.args=[]' '-c' 'mcp_servers.project_plain.env={}' '-c' 'mcp_servers.project_plain.env_vars=[]' '-c' 'mcp_servers.project_plain.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_plain.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/group-script\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "command": [
+      "codex",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "-c",
+      "projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}",
+      "-c",
+      "check_for_update_on_startup=false",
+      "-c",
+      "mcp_servers.project_plain.command=<redacted>",
+      "-c",
+      "mcp_servers.project_plain.cwd=<redacted>",
+      "-c",
+      "mcp_servers.project_plain.args=<redacted>",
+      "-c",
+      "mcp_servers.project_plain.env=<redacted>",
+      "-c",
+      "mcp_servers.project_plain.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_plain.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_plain.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.tool_timeout_sec=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=<redacted>"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "plain"
+          ],
+          "text": "plain: its program can't be found"
+        }
+      ],
+      "clis": {
+        "codex": {
+          "hash": "029486bf9f12466429e4bb7dbb7ebdd845999a897594e6095b8755529bacd925",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [],
+          "text": "secondary: secondary repo project tools are not loaded in multi-repo threads"
+        },
+        {
+          "names": [
+            "web"
+          ],
+          "text": "web: Windows tools are not supported on multi-repo threads yet"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      }
+    }
+  },
+  "codex/wsl": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_windows.command=\"<NODE>\"' '-c' 'mcp_servers.project_windows.args=[\"<REPO>/machine/lib/win-tool-proxy.js\",\"--ready-file\",\"<ROOT>/state/win-ready/wc-test-1\",\"--list-cache\",\"<ROOT>/state/win-tool-lists/<HASH>.json\",\"--name\",\"windows\",\"--\",\"/mnt/c/tools/server.exe\",\"serve\"]' '-c' 'mcp_servers.project_windows.env={}' '-c' 'mcp_servers.project_windows.env_vars=[\"WHEELCHAIR_WINDOWS_PROJECT\",\"WSLENV\"]' '-c' 'mcp_servers.project_windows.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_windows.enabled=true' '-c' 'mcp_servers.project_web.url=\"http://127.0.0.1:23456/mcp\"' '-c' 'mcp_servers.project_web.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_web.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/folder-script\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "command": [
+      "codex",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "-c",
+      "projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}",
+      "-c",
+      "check_for_update_on_startup=false",
+      "-c",
+      "mcp_servers.project_windows.command=<redacted>",
+      "-c",
+      "mcp_servers.project_windows.args=<redacted>",
+      "-c",
+      "mcp_servers.project_windows.env=<redacted>",
+      "-c",
+      "mcp_servers.project_windows.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_windows.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_windows.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_web.url=<redacted>",
+      "-c",
+      "mcp_servers.project_web.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_web.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.tool_timeout_sec=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=<redacted>"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "windows"
+          ],
+          "text": "windows: its program can't be found"
+        }
+      ],
+      "clis": {
+        "codex": {
+          "hash": "73364b4f0fb4bd400af9d23e17a3e845f31ea88d5cc5a9f31f4b4e1960f77a98",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [
+            "folder-win"
+          ],
+          "text": "tool folder-win: its program /mnt/c/tools/folder.exe wasn't found"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      }
+    }
+  },
+  "codex/resume": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_fixture.command=\"fixture-server\"' '-c' 'mcp_servers.project_fixture.args=[]' '-c' 'mcp_servers.project_fixture.env={}' '-c' 'mcp_servers.project_fixture.env_vars=[\"TOKEN\"]' '-c' 'mcp_servers.project_fixture.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_fixture.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--state-dir\",\"<ROOT>/state\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\"--key-store\",\"project\",\"--key\",\"TOKEN\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260' 'resume' 'undefined'",
+    "command": [
+      "codex",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "-c",
+      "projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}",
+      "-c",
+      "check_for_update_on_startup=false",
+      "-c",
+      "mcp_servers.project_fixture.command=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.args=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.env=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_fixture.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-tools.tool_timeout_sec=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.command=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.args=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.env_vars=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.enabled=<redacted>",
+      "-c",
+      "mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=<redacted>",
+      "resume",
+      null
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "codex": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "resume prompt sentinel"
+      },
+      "session-env/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"TOKEN\":\"fixture-sentinel-value\"}"
+      }
+    }
+  },
+  "agy/plain": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "command": [
+      "agy",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--add-dir",
+      "<ROOT>/state/agy-tools/wc-test-1",
+      "--dangerously-skip-permissions",
+      "--model",
+      "gemini-3-pro"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {},
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/mcp_config.json": {
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"wheelchair-private-tools\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/private-tool-bridge.js\"\n      ],\n      \"env\": {}\n    }\n  }\n}\n"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/plugin.json": {
+        "mode": 384,
+        "text": "{\n  \"name\": \"wheelchair-project\",\n  \"version\": \"1\"\n}\n"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"trustedWorkspaces\":[\"<ROOT>/state/worktrees/project/wc/thread\"],\"queuedMessages\":\"send-immediately\"}\n"
+      }
+    }
+  },
+  "agy/script": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "command": [
+      "agy",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--add-dir",
+      "<ROOT>/state/agy-tools/wc-test-1",
+      "--dangerously-skip-permissions",
+      "--model",
+      "gemini-3-pro"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {
+        "agy": {
+          "hash": null,
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/mcp_config.json": {
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"wheelchair-tools\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/tool-bridge.js\",\n        \"--project-dir\",\n        \"<ROOT>/state/worktrees/project/wc/thread\",\n        \"--state-dir\",\n        \"<ROOT>/state\",\n        \"--tool\",\n        \"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\n        \"--key-store\",\n        \"project\",\n        \"--key\",\n        \"TOKEN\"\n      ],\n      \"env\": {},\n      \"timeoutSeconds\": 260\n    },\n    \"wheelchair-private-tools\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/private-tool-bridge.js\"\n      ],\n      \"env\": {}\n    }\n  }\n}\n"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/plugin.json": {
+        "mode": 384,
+        "text": "{\n  \"name\": \"wheelchair-project\",\n  \"version\": \"1\"\n}\n"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"trustedWorkspaces\":[\"<ROOT>/state/worktrees/project/wc/thread\"],\"queuedMessages\":\"send-immediately\"}\n"
+      }
+    }
+  },
+  "agy/server": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "command": [
+      "agy",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--add-dir",
+      "<ROOT>/state/agy-tools/wc-test-1",
+      "--dangerously-skip-permissions",
+      "--model",
+      "gemini-3-pro"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "agy": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/mcp_config.json": {
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"fixture\": {\n      \"command\": \"fixture-server\",\n      \"args\": [],\n      \"env\": {}\n    },\n    \"wheelchair-private-tools\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/private-tool-bridge.js\"\n      ],\n      \"env\": {}\n    }\n  }\n}\n"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/plugin.json": {
+        "mode": 384,
+        "text": "{\n  \"name\": \"wheelchair-project\",\n  \"version\": \"1\"\n}\n"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"trustedWorkspaces\":[\"<ROOT>/state/worktrees/project/wc/thread\"],\"queuedMessages\":\"send-immediately\"}\n"
+      }
+    }
+  },
+  "agy/group": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "command": [
+      "agy",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--add-dir",
+      "<ROOT>/state/agy-tools/wc-test-1",
+      "--dangerously-skip-permissions",
+      "--model",
+      "gemini-3-pro"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "plain"
+          ],
+          "text": "plain: its program can't be found"
+        }
+      ],
+      "clis": {
+        "agy": {
+          "hash": "029486bf9f12466429e4bb7dbb7ebdd845999a897594e6095b8755529bacd925",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [],
+          "text": "secondary: secondary repo project tools are not loaded in multi-repo threads"
+        },
+        {
+          "names": [
+            "web"
+          ],
+          "text": "web: Windows tools are not supported on multi-repo threads yet"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/mcp_config.json": {
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"plain\": {\n      \"command\": \"sh\",\n      \"args\": [\n        \"-c\",\n        \"cd \\\"$1\\\" && shift && exec \\\"$@\\\"\",\n        \"wheelchair-mcp\",\n        \"<ROOT>/state/worktrees/project/wc/thread\",\n        \"plain-server\"\n      ],\n      \"env\": {}\n    },\n    \"wheelchair-tools\": {\n      \"command\": \"sh\",\n      \"args\": [\n        \"-c\",\n        \"cd \\\"$1\\\" && shift && exec \\\"$@\\\"\",\n        \"wheelchair-mcp\",\n        \"<ROOT>/state/worktrees/project/wc/thread\",\n        \"<NODE>\",\n        \"<REPO>/machine/lib/tool-bridge.js\",\n        \"--project-dir\",\n        \"<ROOT>/state/worktrees/project/wc/thread\",\n        \"--tool\",\n        \"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/group-script\"\n      ],\n      \"env\": {},\n      \"timeoutSeconds\": 260\n    },\n    \"wheelchair-private-tools\": {\n      \"command\": \"sh\",\n      \"args\": [\n        \"-c\",\n        \"cd \\\"$1\\\" && shift && exec \\\"$@\\\"\",\n        \"wheelchair-mcp\",\n        \"<ROOT>/state/worktrees/project/wc/thread\",\n        \"<NODE>\",\n        \"<REPO>/machine/lib/private-tool-bridge.js\"\n      ],\n      \"env\": {}\n    }\n  }\n}\n"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/plugin.json": {
+        "mode": 384,
+        "text": "{\n  \"name\": \"wheelchair-project\",\n  \"version\": \"1\"\n}\n"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"trustedWorkspaces\":[\"<ROOT>/state/worktrees/project/wc/thread\"],\"queuedMessages\":\"send-immediately\"}\n"
+      }
+    }
+  },
+  "agy/wsl": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "command": [
+      "agy",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--add-dir",
+      "<ROOT>/state/agy-tools/wc-test-1",
+      "--dangerously-skip-permissions",
+      "--model",
+      "gemini-3-pro"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "windows"
+          ],
+          "text": "windows: its program can't be found"
+        }
+      ],
+      "clis": {
+        "agy": {
+          "hash": "73364b4f0fb4bd400af9d23e17a3e845f31ea88d5cc5a9f31f4b4e1960f77a98",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [
+            "folder-win"
+          ],
+          "text": "tool folder-win: its program /mnt/c/tools/folder.exe wasn't found"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/mcp_config.json": {
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"windows\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/win-tool-proxy.js\",\n        \"--ready-file\",\n        \"<ROOT>/state/win-ready/wc-test-1\",\n        \"--list-cache\",\n        \"<ROOT>/state/win-tool-lists/<HASH>.json\",\n        \"--name\",\n        \"windows\",\n        \"--\",\n        \"/mnt/c/tools/server.exe\",\n        \"serve\"\n      ],\n      \"env\": {}\n    },\n    \"web\": {\n      \"type\": \"http\",\n      \"url\": \"http://127.0.0.1:23456/mcp\",\n      \"headers\": {}\n    },\n    \"wheelchair-tools\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/tool-bridge.js\",\n        \"--project-dir\",\n        \"<ROOT>/state/worktrees/project/wc/thread\",\n        \"--tool\",\n        \"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/folder-script\"\n      ],\n      \"env\": {},\n      \"timeoutSeconds\": 260\n    },\n    \"wheelchair-private-tools\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/private-tool-bridge.js\"\n      ],\n      \"env\": {}\n    }\n  }\n}\n"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/plugin.json": {
+        "mode": 384,
+        "text": "{\n  \"name\": \"wheelchair-project\",\n  \"version\": \"1\"\n}\n"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"trustedWorkspaces\":[\"<ROOT>/state/worktrees/project/wc/thread\"],\"queuedMessages\":\"send-immediately\"}\n"
+      }
+    }
+  },
+  "agy/resume": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "command": [
+      "agy",
+      "--settings",
+      "<ROOT>/state/settings/wc-test-1.json",
+      "--add-dir",
+      "<ROOT>/state/agy-tools/wc-test-1",
+      "--dangerously-skip-permissions",
+      "--model",
+      "gemini-3-pro"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "agy": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": []
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "resume prompt sentinel"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/mcp_config.json": {
+        "mode": 384,
+        "text": "{\n  \"mcpServers\": {\n    \"fixture\": {\n      \"command\": \"fixture-server\",\n      \"args\": [],\n      \"env\": {}\n    },\n    \"wheelchair-tools\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/tool-bridge.js\",\n        \"--project-dir\",\n        \"<ROOT>/state/worktrees/project/wc/thread\",\n        \"--state-dir\",\n        \"<ROOT>/state\",\n        \"--tool\",\n        \"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\n        \"--key-store\",\n        \"project\",\n        \"--key\",\n        \"TOKEN\"\n      ],\n      \"env\": {},\n      \"timeoutSeconds\": 260\n    },\n    \"wheelchair-private-tools\": {\n      \"command\": \"<NODE>\",\n      \"args\": [\n        \"<REPO>/machine/lib/private-tool-bridge.js\"\n      ],\n      \"env\": {}\n    }\n  }\n}\n"
+      },
+      "agy-tools/wc-test-1/.agents/plugins/wheelchair-project/plugin.json": {
+        "mode": 384,
+        "text": "{\n  \"name\": \"wheelchair-project\",\n  \"version\": \"1\"\n}\n"
+      },
+      "settings/wc-test-1.json": {
+        "mode": 384,
+        "text": "{\"trustedWorkspaces\":[\"<ROOT>/state/worktrees/project/wc/thread\"],\"queuedMessages\":\"send-immediately\"}\n"
+      }
+    }
+  },
+  "kimi/plain": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "command": [
+      "<ROOT>/bin/kimi",
+      "--yolo"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {},
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      }
+    }
+  },
+  "kimi/script": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "command": [
+      "<ROOT>/bin/kimi",
+      "--yolo"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {},
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 384,
+        "text": "role prompt\n\nFolder tools: this session can't call them through MCP. Run `node <REPO>/viewer/app/wc.js tool list` to see them and `node <REPO>/viewer/app/wc.js tool run <name> --input '<json>'` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s). `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result."
+      }
+    }
+  },
+  "kimi/server": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "command": [
+      "<ROOT>/bin/kimi",
+      "--yolo"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "kimi": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": [
+            {
+              "names": [
+                "fixture"
+              ],
+              "text": "project tools aren't supported on Kimi Code yet; this agent runs without them"
+            }
+          ]
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      }
+    }
+  },
+  "kimi/group": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "command": [
+      "<ROOT>/bin/kimi",
+      "--yolo"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "plain"
+          ],
+          "text": "plain: its program can't be found"
+        }
+      ],
+      "clis": {
+        "kimi": {
+          "hash": "029486bf9f12466429e4bb7dbb7ebdd845999a897594e6095b8755529bacd925",
+          "thread": false,
+          "lines": [
+            {
+              "names": [
+                "web",
+                "plain"
+              ],
+              "text": "project tools aren't supported on Kimi Code yet; this agent runs without them"
+            }
+          ]
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [],
+          "text": "secondary: secondary repo project tools are not loaded in multi-repo threads"
+        },
+        {
+          "names": [
+            "web"
+          ],
+          "text": "web: Windows tools are not supported on multi-repo threads yet"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 384,
+        "text": "role prompt\n\nFolder tools: this session can't call them through MCP. Run `node <REPO>/viewer/app/wc.js tool list` to see them and `node <REPO>/viewer/app/wc.js tool run <name> --input '<json>'` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s). `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result."
+      }
+    }
+  },
+  "kimi/wsl": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' '<ROOT>/bin/kimi' '--yolo'",
+    "command": [
+      "<ROOT>/bin/kimi",
+      "--yolo"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "windows"
+          ],
+          "text": "windows: its program can't be found"
+        }
+      ],
+      "clis": {
+        "kimi": {
+          "hash": "73364b4f0fb4bd400af9d23e17a3e845f31ea88d5cc5a9f31f4b4e1960f77a98",
+          "thread": false,
+          "lines": [
+            {
+              "names": [
+                "windows",
+                "web"
+              ],
+              "text": "project tools aren't supported on Kimi Code yet; this agent runs without them"
+            }
+          ]
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [
+            "folder-win"
+          ],
+          "text": "tool folder-win: its program /mnt/c/tools/folder.exe wasn't found"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 384,
+        "text": "role prompt\n\nFolder tools: this session can't call them through MCP. Run `node <REPO>/viewer/app/wc.js tool list` to see them and `node <REPO>/viewer/app/wc.js tool run <name> --input '<json>'` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s). `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result."
+      }
+    }
+  },
+  "kimi/resume": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "command": [
+      "<ROOT>/bin/kimi",
+      "--yolo"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "kimi": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": [
+            {
+              "names": [
+                "fixture"
+              ],
+              "text": "project tools aren't supported on Kimi Code yet; this agent runs without them"
+            }
+          ]
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 384,
+        "text": "resume prompt sentinel"
+      }
+    }
+  },
+  "pi/plain": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "command": [
+      "<ROOT>/bin/pi",
+      "--provider",
+      "openrouter",
+      "--model",
+      "openrouter/auto",
+      "--session-id",
+      "<UUID>",
+      "--approve",
+      "-e",
+      "<ROOT>/state/settings/wc-test-1-pi.js",
+      "--append-system-prompt",
+      "<ROOT>/state/prompts/wc-test-1.md"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {},
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "settings/wc-test-1-pi.js": {
+        "mode": 384,
+        "text": "import { spawn } from 'node:child_process';\nexport default function (pi) {\n  const post = payload => {\n    try {\n      const child = spawn(\"<REPO>/machine/hook.sh\", ['pi', \"wc-test-1\"], { stdio: ['pipe', 'ignore', 'ignore'] });\n      child.on('error', () => {}); child.stdin.on('error', () => {});\n      child.stdin.end(JSON.stringify(payload));\n      const timer = setTimeout(() => child.kill(), 3000); timer.unref(); child.on('exit', () => clearTimeout(timer));\n    } catch {}\n  };\n  pi.on('agent_settled', (event, ctx) => {\n    const entries = ctx.sessionManager.getEntries();\n    let turn = 0, lastUser = -1;\n    entries.forEach((entry, i) => { if (entry.type === 'message' && entry.message?.role === 'user') { turn++; lastUser = i; } });\n    const reply = lastUser < 0 ? null : entries.slice(lastUser + 1).reverse().find(entry => entry.type === 'message' && entry.message?.role === 'assistant');\n    post({ hook_event_name: 'agent_settled', turn, entry_id: reply?.id ?? null, aborted: !!event.aborted, stopReason: reply?.message?.stopReason, errorMessage: reply?.message?.errorMessage });\n  });\n  pi.on('tool_execution_start', event => post({ hook_event_name: 'tool_execution_start', toolCallId: event.toolCallId, toolName: event.toolName, args: event.args }));\n  pi.on('tool_execution_end', event => post({ hook_event_name: 'tool_execution_end', toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }));\n}\n"
+      }
+    }
+  },
+  "pi/script": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "command": [
+      "<ROOT>/bin/pi",
+      "--provider",
+      "openrouter",
+      "--model",
+      "openrouter/auto",
+      "--session-id",
+      "<UUID>",
+      "--approve",
+      "-e",
+      "<ROOT>/state/settings/wc-test-1-pi.js",
+      "--append-system-prompt",
+      "<ROOT>/state/prompts/wc-test-1.md"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [],
+      "clis": {},
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 384,
+        "text": "role prompt\n\nFolder tools: this session can't call them through MCP. Run `node <REPO>/viewer/app/wc.js tool list` to see them and `node <REPO>/viewer/app/wc.js tool run <name> --input '<json>'` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s). `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result."
+      },
+      "settings/wc-test-1-pi.js": {
+        "mode": 384,
+        "text": "import { spawn } from 'node:child_process';\nexport default function (pi) {\n  const post = payload => {\n    try {\n      const child = spawn(\"<REPO>/machine/hook.sh\", ['pi', \"wc-test-1\"], { stdio: ['pipe', 'ignore', 'ignore'] });\n      child.on('error', () => {}); child.stdin.on('error', () => {});\n      child.stdin.end(JSON.stringify(payload));\n      const timer = setTimeout(() => child.kill(), 3000); timer.unref(); child.on('exit', () => clearTimeout(timer));\n    } catch {}\n  };\n  pi.on('agent_settled', (event, ctx) => {\n    const entries = ctx.sessionManager.getEntries();\n    let turn = 0, lastUser = -1;\n    entries.forEach((entry, i) => { if (entry.type === 'message' && entry.message?.role === 'user') { turn++; lastUser = i; } });\n    const reply = lastUser < 0 ? null : entries.slice(lastUser + 1).reverse().find(entry => entry.type === 'message' && entry.message?.role === 'assistant');\n    post({ hook_event_name: 'agent_settled', turn, entry_id: reply?.id ?? null, aborted: !!event.aborted, stopReason: reply?.message?.stopReason, errorMessage: reply?.message?.errorMessage });\n  });\n  pi.on('tool_execution_start', event => post({ hook_event_name: 'tool_execution_start', toolCallId: event.toolCallId, toolName: event.toolName, args: event.args }));\n  pi.on('tool_execution_end', event => post({ hook_event_name: 'tool_execution_end', toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }));\n}\n"
+      }
+    }
+  },
+  "pi/server": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "command": [
+      "<ROOT>/bin/pi",
+      "--provider",
+      "openrouter",
+      "--model",
+      "openrouter/auto",
+      "--session-id",
+      "<UUID>",
+      "--approve",
+      "-e",
+      "<ROOT>/state/settings/wc-test-1-pi.js",
+      "--append-system-prompt",
+      "<ROOT>/state/prompts/wc-test-1.md"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "pi": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": [
+            {
+              "names": [
+                "fixture"
+              ],
+              "text": "project tools aren't supported on Pi yet; this agent runs without them"
+            }
+          ]
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 436,
+        "text": "role prompt"
+      },
+      "settings/wc-test-1-pi.js": {
+        "mode": 384,
+        "text": "import { spawn } from 'node:child_process';\nexport default function (pi) {\n  const post = payload => {\n    try {\n      const child = spawn(\"<REPO>/machine/hook.sh\", ['pi', \"wc-test-1\"], { stdio: ['pipe', 'ignore', 'ignore'] });\n      child.on('error', () => {}); child.stdin.on('error', () => {});\n      child.stdin.end(JSON.stringify(payload));\n      const timer = setTimeout(() => child.kill(), 3000); timer.unref(); child.on('exit', () => clearTimeout(timer));\n    } catch {}\n  };\n  pi.on('agent_settled', (event, ctx) => {\n    const entries = ctx.sessionManager.getEntries();\n    let turn = 0, lastUser = -1;\n    entries.forEach((entry, i) => { if (entry.type === 'message' && entry.message?.role === 'user') { turn++; lastUser = i; } });\n    const reply = lastUser < 0 ? null : entries.slice(lastUser + 1).reverse().find(entry => entry.type === 'message' && entry.message?.role === 'assistant');\n    post({ hook_event_name: 'agent_settled', turn, entry_id: reply?.id ?? null, aborted: !!event.aborted, stopReason: reply?.message?.stopReason, errorMessage: reply?.message?.errorMessage });\n  });\n  pi.on('tool_execution_start', event => post({ hook_event_name: 'tool_execution_start', toolCallId: event.toolCallId, toolName: event.toolName, args: event.args }));\n  pi.on('tool_execution_end', event => post({ hook_event_name: 'tool_execution_end', toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }));\n}\n"
+      }
+    }
+  },
+  "pi/group": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "command": [
+      "<ROOT>/bin/pi",
+      "--provider",
+      "openrouter",
+      "--model",
+      "openrouter/auto",
+      "--session-id",
+      "<UUID>",
+      "--approve",
+      "-e",
+      "<ROOT>/state/settings/wc-test-1-pi.js",
+      "--append-system-prompt",
+      "<ROOT>/state/prompts/wc-test-1.md"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "plain"
+          ],
+          "text": "plain: its program can't be found"
+        }
+      ],
+      "clis": {
+        "pi": {
+          "hash": "029486bf9f12466429e4bb7dbb7ebdd845999a897594e6095b8755529bacd925",
+          "thread": false,
+          "lines": [
+            {
+              "names": [
+                "web",
+                "plain"
+              ],
+              "text": "project tools aren't supported on Pi yet; this agent runs without them"
+            }
+          ]
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [],
+          "text": "secondary: secondary repo project tools are not loaded in multi-repo threads"
+        },
+        {
+          "names": [
+            "web"
+          ],
+          "text": "web: Windows tools are not supported on multi-repo threads yet"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 384,
+        "text": "role prompt\n\nFolder tools: this session can't call them through MCP. Run `node <REPO>/viewer/app/wc.js tool list` to see them and `node <REPO>/viewer/app/wc.js tool run <name> --input '<json>'` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s). `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result."
+      },
+      "settings/wc-test-1-pi.js": {
+        "mode": 384,
+        "text": "import { spawn } from 'node:child_process';\nexport default function (pi) {\n  const post = payload => {\n    try {\n      const child = spawn(\"<REPO>/machine/hook.sh\", ['pi', \"wc-test-1\"], { stdio: ['pipe', 'ignore', 'ignore'] });\n      child.on('error', () => {}); child.stdin.on('error', () => {});\n      child.stdin.end(JSON.stringify(payload));\n      const timer = setTimeout(() => child.kill(), 3000); timer.unref(); child.on('exit', () => clearTimeout(timer));\n    } catch {}\n  };\n  pi.on('agent_settled', (event, ctx) => {\n    const entries = ctx.sessionManager.getEntries();\n    let turn = 0, lastUser = -1;\n    entries.forEach((entry, i) => { if (entry.type === 'message' && entry.message?.role === 'user') { turn++; lastUser = i; } });\n    const reply = lastUser < 0 ? null : entries.slice(lastUser + 1).reverse().find(entry => entry.type === 'message' && entry.message?.role === 'assistant');\n    post({ hook_event_name: 'agent_settled', turn, entry_id: reply?.id ?? null, aborted: !!event.aborted, stopReason: reply?.message?.stopReason, errorMessage: reply?.message?.errorMessage });\n  });\n  pi.on('tool_execution_start', event => post({ hook_event_name: 'tool_execution_start', toolCallId: event.toolCallId, toolName: event.toolName, args: event.args }));\n  pi.on('tool_execution_end', event => post({ hook_event_name: 'tool_execution_end', toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }));\n}\n"
+      }
+    }
+  },
+  "pi/wsl": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "command": [
+      "<ROOT>/bin/pi",
+      "--provider",
+      "openrouter",
+      "--model",
+      "openrouter/auto",
+      "--session-id",
+      "<UUID>",
+      "--approve",
+      "-e",
+      "<ROOT>/state/settings/wc-test-1-pi.js",
+      "--append-system-prompt",
+      "<ROOT>/state/prompts/wc-test-1.md"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "windows"
+          ],
+          "text": "windows: its program can't be found"
+        }
+      ],
+      "clis": {
+        "pi": {
+          "hash": "73364b4f0fb4bd400af9d23e17a3e845f31ea88d5cc5a9f31f4b4e1960f77a98",
+          "thread": false,
+          "lines": [
+            {
+              "names": [
+                "windows",
+                "web"
+              ],
+              "text": "project tools aren't supported on Pi yet; this agent runs without them"
+            }
+          ]
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": [
+        {
+          "names": [
+            "folder-win"
+          ],
+          "text": "tool folder-win: its program /mnt/c/tools/folder.exe wasn't found"
+        }
+      ]
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 384,
+        "text": "role prompt\n\nFolder tools: this session can't call them through MCP. Run `node <REPO>/viewer/app/wc.js tool list` to see them and `node <REPO>/viewer/app/wc.js tool run <name> --input '<json>'` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s). `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result."
+      },
+      "settings/wc-test-1-pi.js": {
+        "mode": 384,
+        "text": "import { spawn } from 'node:child_process';\nexport default function (pi) {\n  const post = payload => {\n    try {\n      const child = spawn(\"<REPO>/machine/hook.sh\", ['pi', \"wc-test-1\"], { stdio: ['pipe', 'ignore', 'ignore'] });\n      child.on('error', () => {}); child.stdin.on('error', () => {});\n      child.stdin.end(JSON.stringify(payload));\n      const timer = setTimeout(() => child.kill(), 3000); timer.unref(); child.on('exit', () => clearTimeout(timer));\n    } catch {}\n  };\n  pi.on('agent_settled', (event, ctx) => {\n    const entries = ctx.sessionManager.getEntries();\n    let turn = 0, lastUser = -1;\n    entries.forEach((entry, i) => { if (entry.type === 'message' && entry.message?.role === 'user') { turn++; lastUser = i; } });\n    const reply = lastUser < 0 ? null : entries.slice(lastUser + 1).reverse().find(entry => entry.type === 'message' && entry.message?.role === 'assistant');\n    post({ hook_event_name: 'agent_settled', turn, entry_id: reply?.id ?? null, aborted: !!event.aborted, stopReason: reply?.message?.stopReason, errorMessage: reply?.message?.errorMessage });\n  });\n  pi.on('tool_execution_start', event => post({ hook_event_name: 'tool_execution_start', toolCallId: event.toolCallId, toolName: event.toolName, args: event.args }));\n  pi.on('tool_execution_end', event => post({ hook_event_name: 'tool_execution_end', toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }));\n}\n"
+      }
+    }
+  },
+  "pi/resume": {
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "command": [
+      "<ROOT>/bin/pi",
+      "--provider",
+      "openrouter",
+      "--model",
+      "openrouter/auto",
+      "--session-id",
+      "<UUID>",
+      "--approve",
+      "-e",
+      "<ROOT>/state/settings/wc-test-1-pi.js",
+      "--append-system-prompt",
+      "<ROOT>/state/prompts/wc-test-1.md"
+    ],
+    "editor_tools": [],
+    "project_tools": {
+      "seq": 2,
+      "file": [],
+      "programs": [
+        {
+          "names": [
+            "fixture"
+          ],
+          "text": "fixture: its program can't be found"
+        }
+      ],
+      "clis": {
+        "pi": {
+          "hash": "9ff92496fe1eab188bb5cb187f741618948c3e9613395aaa9c3634c763d71091",
+          "thread": false,
+          "lines": [
+            {
+              "names": [
+                "fixture"
+              ],
+              "text": "project tools aren't supported on Pi yet; this agent runs without them"
+            }
+          ]
+        }
+      },
+      "keyed": {
+        "wc-test-1": []
+      },
+      "folder": []
+    },
+    "files": {
+      "prompts/wc-test-1.md": {
+        "mode": 384,
+        "text": "resume prompt sentinel"
+      },
+      "settings/wc-test-1-pi.js": {
+        "mode": 384,
+        "text": "import { spawn } from 'node:child_process';\nexport default function (pi) {\n  const post = payload => {\n    try {\n      const child = spawn(\"<REPO>/machine/hook.sh\", ['pi', \"wc-test-1\"], { stdio: ['pipe', 'ignore', 'ignore'] });\n      child.on('error', () => {}); child.stdin.on('error', () => {});\n      child.stdin.end(JSON.stringify(payload));\n      const timer = setTimeout(() => child.kill(), 3000); timer.unref(); child.on('exit', () => clearTimeout(timer));\n    } catch {}\n  };\n  pi.on('agent_settled', (event, ctx) => {\n    const entries = ctx.sessionManager.getEntries();\n    let turn = 0, lastUser = -1;\n    entries.forEach((entry, i) => { if (entry.type === 'message' && entry.message?.role === 'user') { turn++; lastUser = i; } });\n    const reply = lastUser < 0 ? null : entries.slice(lastUser + 1).reverse().find(entry => entry.type === 'message' && entry.message?.role === 'assistant');\n    post({ hook_event_name: 'agent_settled', turn, entry_id: reply?.id ?? null, aborted: !!event.aborted, stopReason: reply?.message?.stopReason, errorMessage: reply?.message?.errorMessage });\n  });\n  pi.on('tool_execution_start', event => post({ hook_event_name: 'tool_execution_start', toolCallId: event.toolCallId, toolName: event.toolName, args: event.args }));\n  pi.on('tool_execution_end', event => post({ hook_event_name: 'tool_execution_end', toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }));\n}\n"
+      }
+    }
+  }
+}

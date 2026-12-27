@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const projectLead = require('./lib/project-lead');
+const toolPreparation = require('./lib/tool-preparation');
 const projectSetup = require('./lib/projects');
 const multiRepo = require('./lib/multi-repo');
 const planning = require('./lib/planning');
@@ -1375,6 +1376,15 @@ class MachineService {
     }
     return names;
   }
+  heldNativeNames() {
+    if (this.nativeOwners?.invalid?.size) return null;
+    const names = this.liveNativeNames();
+    for (const [name, owner] of this.nativeOwners?.owners || []) {
+      try { if (this.nativeOwners.saved(owner).process === 'stopped') continue; } catch {}
+      names.add(name);
+    }
+    return names;
+  }
   async sweepTmp() {
     if (this.tmpSweeping) return;
     this.tmpSweeping = true;
@@ -1485,7 +1495,8 @@ class MachineService {
     if (!scans.some(scan => scan.decoded.length)) return;
     const starting = new Set(this.startingNames.keys());
     const live = this.liveTmux();
-    if (!live) return;
+    const heldNative = this.heldNativeNames();
+    if (!live || !heldNative) return;
     for (const { dir, decoded } of scans) {
     const groups = new Map();
     for (const item of decoded) {
@@ -1524,7 +1535,7 @@ class MachineService {
       if (chosen) protectedEntries.add(chosen);
     }
     for (const item of decoded) {
-      if (protectedEntries.has(item) || (item.name && starting.has(item.name))) continue;
+      if (protectedEntries.has(item) || (item.name && (starting.has(item.name) || heldNative.has(item.name)))) continue;
       const age = mtime(item);
       if (age === null || Date.now() - age < 60000) continue;
       try { fs.rmSync(path.join(dir, item.entry), { recursive: true, force: true }); }
@@ -2011,10 +2022,11 @@ class MachineService {
     const match = shown.stdout.match(/^\s*HEAD branch:\s*(\S+)\s*$/m);
     return match ? match[1] : 'main';
   }
+  toolPreparationCommand(program, args) { return commandAsync(program, args); }
   commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context = {}) {
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
-    return adapter.command(input, session, worktree, { ...(context.launchExtras || {}), stateDir: this.stateDir, promptPath, rolePrompt, mcp, tools: TOOL_ROLES.has(input.role), accountDir: session.account_dir, wsl: context.wsl, mount: context.mount, replaceEntries: context.replaceEntries, engines: context.engines, extraServers: context.extraServers, resume: context.resume });
+    return adapter.command(input, session, worktree, context);
   }
 
   threadWorktree(input, worktree) {
@@ -2031,7 +2043,7 @@ class MachineService {
   validProjectToolsState(value) {
     const plain = v => v !== null && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
     const lines = v => Array.isArray(v) && v.every(line => plain(line) && Array.isArray(line.names) && line.names.every(name => typeof name === 'string') && typeof line.text === 'string');
-    return plain(value) && Number.isSafeInteger(value.seq) && value.seq >= 0 && lines(value.file) && (value.folder === undefined || lines(value.folder)) && lines(value.programs) && (value.keyed === undefined || (plain(value.keyed) && Object.values(value.keyed).every(lines))) && plain(value.clis) && Object.values(value.clis).every(cli => plain(cli) && lines(cli.lines) && typeof cli.thread === 'boolean' && (typeof cli.hash === 'string' || cli.hash === null));
+    return plain(value) && Number.isSafeInteger(value.seq) && value.seq >= 0 && lines(value.file) && (value.folder === undefined || lines(value.folder)) && lines(value.programs) && (value.keyed === undefined || (plain(value.keyed) && Object.values(value.keyed).every(lines))) && plain(value.clis) && Object.values(value.clis).every(cli => plain(cli) && lines(cli.lines) && typeof cli.thread === 'boolean' && (typeof cli.hash === 'string' || cli.hash === null) && (cli.native === undefined || (plain(cli.native) && Object.keys(cli.native).length === 1 && Object.hasOwn(cli.native, 'version') && (typeof cli.native.version === 'string' || cli.native.version === null))));
   }
   updateProjectTools(input, session, worktree, promptPath, rolePrompt, read, built, thread, programs, folder = [], extraServers = [], keyed = []) {
     // Machines built without the constructor (some tests) get the maps on first use.
@@ -2054,14 +2066,18 @@ class MachineService {
     } else if ((mcp === null || mcp.names.length === 0) && !extraServers.length) {
       if (thread) { state.file = []; state.programs = []; state.clis = {}; }
     } else {
-      state.clis[input.cli] = { hash, thread, lines: built.warnings || [] };
+      state.clis[input.cli] = { hash, thread, lines: built.warnings || [], ...(built.native ? { native: built.native } : {}) };
       if (thread) { state.file = warnings; state.programs = programs; }
       for (const [cli, prior] of Object.entries(state.clis)) {
         if (cli === input.cli || !prior.lines.length || !(prior.hash === hash || (thread && prior.thread))) continue;
         const other = adapters[cli];
         if (!other) continue;
-        const result = other.command({ ...input, cli, role: 'worker' }, { ...session }, worktree, { stateDir: this.stateDir, promptPath, rolePrompt, mcp, tools: true, extraServers });
-        state.clis[cli] = { hash, thread, lines: result.warnings || [] };
+        const rebuildInput = { ...input, cli, role: 'worker' }, rebuildSession = { ...session };
+        const context = { stateDir: this.stateDir, promptPath, rolePrompt, mcp, tools: true, extraServers };
+        const result = prior.native
+          ? other.nativeServers(rebuildSession, context, { version: prior.native.version, removed: toolPreparation.removedNames(other) })
+          : other.command(rebuildInput, rebuildSession, worktree, context);
+        state.clis[cli] = { hash, thread, lines: result.warnings || [], ...(prior.native ? { native: prior.native } : {}) };
       }
     }
     state.seq += 1;
@@ -3170,166 +3186,14 @@ class MachineService {
     await this.stopFatal(session);
   }
   async prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, resume) {
-    const name = session.name;
-    const workspace = worktree;
-    worktree = session.primary_worktree || worktree;
-    const { wsl, mount } = this.win?.detected || { wsl: false, mount: '/mnt' };
-    const read = session.assistant || session.project_lead || session.project_lead_helper ? { mcp: null, warnings: [], hash: null, dropped: [] } : await readProjectMcp(worktree, { wsl, mount, kernel: !!this.win?.detected?.kernel });
-    let { mcp } = read;
-    const { warnings } = read;
-    const tools = TOOL_ROLES.has(input.role) && !session.assistant && !session.project_lead && !session.project_lead_helper;
-    const codexHome = adapter.sandboxed?.(session) ? (session.account_dir ? adapter.loginEnv(session.account_dir).CODEX_HOME : adapter.usual()) : null;
-    const sandbox = tools && codexHome ? { cli: input.cli, codexHome } : undefined;
-    const thread = tools && this.threadWorktree({ ...input, multi_repo: session.multi_repo, primary_worktree: session.primary_worktree }, workspace);
-    let programs = [];
-    if (thread && mcp && Object.keys(mcp.servers).length) programs = missingPrograms({ worktree, mcp, path: await this.tmuxPath(), wsl, mount });
-    const context = { resume, wsl, mount, launchExtras: await adapters[input.cli].launchContext?.(this, input, session) || {} };
-    const wrapFolderWindows = wsl && tools && !session.repos && connectors.manifest(input.cli).wrapProjectTools;
-    const readyFile = path.join(this.stateDir, 'win-ready', name);
-    let commonDir = worktree;
-    if (wrapFolderWindows) { const common = await commandAsync('git', ['-C', worktree, 'rev-parse', '--path-format=absolute', '--git-common-dir']); commonDir = common.ok && common.stdout.trim() || worktree; }
-    let folder = [], scriptRows = [], validScripts = [], keyedLines = [], projectExtraServers = [], hasValidScript = false;
-    if (tools) {
-      if (!Object.hasOwn(session, 'shared_tools')) {
-        const choice = input.shared_tools;
-        session.shared_tools = { repo: choice?.repo || null, copy: null };
-        if (choice) {
-          if (await sharedTools.findSharedProject(choice.repo, [worktree])) session.shared_tools.own = true;
-          else {
-            const projectPath = await sharedTools.findSharedProject(choice.repo, choice.candidates);
-            if (!projectPath) session.shared_tools.reason = "the shared tools project isn't added on this machine";
-            else {
-              const result = await sharedTools.refreshShared({ stateDir: this.stateDir, projectPath, deadlineMs: this.sharedToolsDeadlineMs || 20000 });
-              session.shared_tools.copy = result.copy;
-              if (result.error && !result.copy) session.shared_tools.reason = `shared tools couldn't be fetched: ${result.error}`;
-              else if (result.error) console.error(`${name}: shared tools: ${result.error}`);
-              const pins = new Set([...Object.values(this.sessions), ...(this.startingToolPins || [])].filter(s => !s.ended_at && !['ended', 'stopped', 'failed'].includes(s.status)).map(s => s.shared_tools?.copy).filter(Boolean));
-              await sharedTools.cleanupCopies(this.stateDir, pins).catch(error => this.log(error));
-            }
-          }
-        }
-      }
-      const pathText = await this.tmuxPath();
-      const found = await folderTools.discover({ worktree, shared: session.shared_tools.copy, path: pathText });
-      const skippedWindows = row => { folder.push({ names: [row.name], text: `tool ${row.name}: skipped in sandboxed Codex (Windows programs cannot run inside Codex's Linux sandbox; set Codex to unrestricted in Settings to use it)` }); };
-      folder = [...found.problems];
-      if (session.repos) for (const [alias, repo] of Object.entries(session.repos)) {
-        if (repo.worktree === session.primary_worktree) continue;
-        if (fs.existsSync(path.join(repo.worktree, '.mcp.json')) || fs.existsSync(path.join(repo.worktree, '.wheelchair', 'tools'))) folder.push({ names: [], text: `${alias}: secondary repo project tools are not loaded in multi-repo threads` });
-      }
-      if (session.shared_tools.reason) folder.push({ names: [], text: session.shared_tools.reason });
-      for (const row of found.rows) row.key_store = folderTools.toolKeyStore(row, !!session.shared_tools.own);
-      hasValidScript = found.rows.some(row => row.tool?.kind === 'script');
-      validScripts = found.rows.filter(row => row.tool?.kind === 'script' && row.status !== 'hidden');
-      const machineKeys = machineKeyedTools(session);
-      if (adapter.shellToolsOnly?.(session) && !machineKeys) { const keyedNames = new Set(validScripts.filter(row => row.tool.keys.length).map(row => row.name)); folder = folder.filter(line => !(line.names.length === 1 && keyedNames.has(line.names[0]))); }
-      const reason = adapter.keyedToolsReason?.(session) || null;
-      if (adapter.shellToolsOnly?.(session) && !machineKeys) keyedLines = validScripts.filter(row => row.tool.keys.length).map(row => ({ names: [row.name], text: `tool ${row.name} needs keys, which ${reason}` }));
-      scriptRows = [];
-      for (let row of found.usable.filter(row => row.kind === 'script')) {
-        if (wrapFolderWindows && folderTools.isWindowsExecutable(row, pathText, mount)) { if (adapter.sandboxed?.(session)) { skippedWindows(row); continue; } row = { ...row, windows: true }; }
-        if (row.tool.keys.length && adapter.shellToolsOnly?.(session) && !machineKeys) continue;
-        if (row.tool.keys.length) {
-          try {
-            const store = row.key_store === 'shared' ? await readSharedKeys(this.stateDir) : await readKeyStore(this.stateDir, await projectIdentity(worktree));
-            const missing = row.tool.keys.filter(k => !Object.hasOwn(store.keys, k) || usableReason(store.keys[k]));
-            if (missing.length) { (machineKeys ? keyedLines : folder).push({ names: [row.name], text: `${row.source === 'shared' ? 'shared tool' : 'tool'} ${row.name} needs ${missing.length === 1 ? 'key' : 'keys'} ${missing.join(', ')}, not set on this machine${machineKeys ? ' when this session started; set it and run again' : ''}` }); continue; }
-          } catch (error) { folder.push({ names: [row.name], text: error.message }); continue; }
-        }
-        if (!(machineKeys && row.tool.keys.length)) scriptRows.push(row);
-      }
-      const servers = [];
-      for (const row of found.usable.filter(row => row.kind === 'server').sort((a, b) => a.name.localeCompare(b.name))) {
-        if (session.repos && (row.tool.windows || (wsl && require('./lib/win-engines').toolEngine(row.tool.start?.slice(1) || []) === 'godot'))) { folder.push({ names: [row.name], text: `tool ${row.name}: Windows tools are not supported on multi-repo threads yet` }); continue; }
-        if (wrapFolderWindows && adapter.sandboxed?.(session) && folderTools.isWindowsExecutable(row, pathText, mount)) { skippedWindows(row); continue; }
-        if (row.tool.keys.length && !adapter.shellToolsOnly?.(session)) {
-          try {
-            const store = row.key_store === 'shared' ? await readSharedKeys(this.stateDir) : await readKeyStore(this.stateDir, await projectIdentity(worktree));
-            const missing = row.tool.keys.filter(k => !Object.hasOwn(store.keys, k) || usableReason(store.keys[k]));
-            if (missing.length) { folder.push({ names: [row.name], text: `${row.source === 'shared' ? 'shared tool' : 'tool'} ${row.name} needs ${missing.length === 1 ? 'key' : 'keys'} ${missing.join(', ')}, not set on this machine` }); continue; }
-          } catch (error) { folder.push({ names: [row.name], text: error.message }); continue; }
-        }
-        const options = { stateDir: this.stateDir, sandbox };
-        if (this.win?.detected?.kernel && connectors.manifest(input.cli).wrapProjectTools && row.tool.transport === 'http' && row.tool.windows === true) {
-          try { const target = windowsTarget({ type: 'http', url: row.tool.url }); if (!target) throw new Error('invalid Windows tool address'); const port = await this.win.forwards.get(target.port); options.urlOverride = rewriteUrl(row.tool.url, port); if (options.urlOverride === null) throw new Error('invalid Windows tool address'); }
-          catch (error) { folder.push({ names: [row.name], text: `tool ${row.name}: couldn't reach Windows (${error.message || String(error)}); left out of this session` }); continue; }
-        } else if (wrapFolderWindows && folderTools.isWindowsExecutable(row, pathText, mount)) {
-          options.win = true; options.unity = require('./lib/win-engines').toolEngine(row.tool.start.slice(1)) === 'unity';
-          if (folderTools.shouldWrapWindowsProxy(row, pathText, mount)) {
-            options.winReadyFile = readyFile;
-            if (!row.tool.keys.length) options.winListCache = path.join(this.stateDir, 'win-tool-lists', `${cacheKey(commonDir, row.name, { command: folderTools.resolveProgram(row.tool.start[0], row.dir, pathText) || row.tool.start[0], args: row.tool.start.slice(1) })}.json`);
-          }
-        }
-        servers.push(folderTools.serverEntry(worktree, row, options));
-      }
-      const entries = [...(scriptRows.length ? [folderTools.bridgeEntry(worktree, scriptRows, { stateDir: this.stateDir, sandbox, ...(scriptRows.some(row => row.windows) ? { winReadyFile: readyFile } : {}) })] : []), ...servers];
-      projectExtraServers = entries.filter(entry => {
-        if (!mcp?.names.includes(entry.name)) return true;
-        folder.push({ names: [entry.name], text: `tool ${entry.name}: hidden by the .mcp.json server of the same name` });
-        return false;
-      });
-      context.extraServers = [...projectExtraServers];
-      if (this.platform === 'linux') {
-        if (mcp?.names.includes(privateSecret.PRIVATE_TOOLS_RESERVED)) {
-          if (Object.hasOwn(mcp.servers, privateSecret.PRIVATE_TOOLS_RESERVED)) {
-            const serversCopy = { ...mcp.servers };
-            delete serversCopy[privateSecret.PRIVATE_TOOLS_RESERVED];
-            mcp = { ...mcp, servers: serversCopy };
-          }
-          folder.push({ names: [privateSecret.PRIVATE_TOOLS_RESERVED], text: `${privateSecret.PRIVATE_TOOLS_RESERVED}: reserved for Wheelchair private tools; project declaration ignored` });
-        }
-        context.extraServers.push(privateSecret.privateToolsEntry({ socketPath: this.privateSecretSocket, sandbox }));
-      }
-    }
-    const engines = Object.fromEntries(Object.entries(mcp?.servers || {}).map(([name, entry]) => [name, (entry.type === undefined || entry.type === 'stdio') && Array.isArray(entry.args) ? require('./lib/win-engines').toolEngine(entry.args) : null]));
-    context.engines = engines;
-    if (wsl && tools && mcp && !session.repos && connectors.manifest(input.cli).wrapProjectTools) {
-      context.replaceEntries = wrapEntries({ servers: mcp.servers, wsl, mount, engines,
-        readyFile: path.join(this.stateDir, 'win-ready', name),
-        cacheFile: (n, e) => path.join(this.stateDir, 'win-tool-lists', `${cacheKey(commonDir, n, e)}.json`) });
-    }
-    if (this.win?.detected?.kernel && tools && !session.repos && connectors.manifest(input.cli).wrapProjectTools && mcp) {
-      const names = (mcp.windows || []).filter(name => Object.hasOwn(mcp.servers, name));
-      if (names.length) {
-        // Marked HTTP tools; wrapEntries above only replaces stdio entries, so names never collide.
-        context.replaceEntries ||= Object.create(null);
-        await Promise.all(names.map(async name => {
-          const entry = mcp.servers[name];
-          try {
-            const target = windowsTarget(entry);
-            if (!target) throw new Error('invalid Windows tool address');
-            const port = await this.win.forwards.get(target.port);
-            const url = rewriteUrl(entry.url, port);
-            if (url === null) throw new Error('invalid Windows tool address');
-            Object.defineProperty(context.replaceEntries, name, { value: { ...entry, url }, enumerable: true, writable: true, configurable: true });
-          } catch (error) {
-            Object.defineProperty(context.replaceEntries, name, { value: null, enumerable: true, writable: true, configurable: true });
-            console.error(`${session.name}: project tools: ${serverLabel(name)}: couldn't reach Windows (${error.message || String(error)}); left out of this session`);
-          }
-        }));
-      }
-    }
-    if (tools && mcp && connectors.manifest(input.cli).wrapProjectTools) {
-      for (const [name, entry] of Object.entries(mcp.servers)) {
-        if (engines[name] !== 'godot') continue;
-        context.replaceEntries ||= Object.create(null);
-        context.replaceEntries[name] = { ...entry, command: process.execPath, args: require('./lib/win-tool-wrap').guardCommand(entry.command, entry.args).slice(1) };
-      }
-    }
-    if (session.repos && mcp) {
-      context.replaceEntries ||= Object.create(null);
-      if (wsl) for (const [name, entry] of Object.entries(mcp.servers)) {
-        if (engines[name] === 'godot') { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
-      }
-      for (const name of mcp.windows || []) { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
-    }
+    const first = await toolPreparation.preflight(this, { input, session, adapter, worktree });
+    const launchExtras = await adapters[input.cli].launchContext?.(this, input, session) || {};
+    const prepared = await toolPreparation.prepare(this, { input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras, preflightResult: first });
+    ({ worktree } = prepared);
+    const { name } = session;
+    const { mcp, read, tools, codexHome, hasValidScript, validScripts, wsl, mount, context } = prepared;
     const built = this.commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context);
-    const loaded = (built.loaded || []).map(entry => ({ ...entry, engine: engines[entry.name] || projectExtraServers.find(extra => extra.name === entry.name)?.engine }));
-    session.editor_tools = [...new Set(loaded.map(entry => entry.engine).filter(Boolean))];
-    const windowsTools = loaded.some(entry => entry.windows);
-    const wrappedTools = loaded.some(entry => entry.wrapped);
-    if (TOOL_ROLES.has(input.role)) for (const warning of [...warnings, ...(built.warnings || [])]) console.error(`${session.name}: project tools: ${warning.text}`);
-    if (tools) this.updateProjectTools(input, session, worktree, promptPath, rolePrompt, { ...read, mcp }, built, thread, programs, folder, projectExtraServers, keyedLines);
+    const { loaded, windowsTools, wrappedTools } = toolPreparation.record(this, prepared, built);
     adapters[input.cli].disableProjectServers?.(built, read.dropped);
     if (built.settingsPath) await atomicWrite(built.settingsPath, `${json(built.settings)}\n`);
     if (built.mcpConfig) {
@@ -3358,43 +3222,19 @@ class MachineService {
       await fsp.utimes(built.toolFiles.dir, now, now);
     }
     let wrapper = [];
-    if (mcp && TOOL_ROLES.has(input.role) && connectors.manifest(input.cli).injectProjectKeys && Object.keys(keyReferences(mcp.rawServers).references).length) {
-      try {
-        const identity = await projectIdentity(worktree, commandAsync);
-        const store = await readKeyStore(this.stateDir, identity);
-        const { env, heldBack } = launchKeys(mcp.rawServers, store);
-        if (heldBack.length) console.error(`${session.name}: project tools: held back ${heldBack.join(', ')}: also used in a command, args or URL`);
-        if (Object.keys(env).length) {
-          const envDir = path.join(this.stateDir, 'session-env');
-          await mkdir(envDir);
-          const file = path.join(envDir, `${name}.json`);
-          await fsp.writeFile(file, JSON.stringify(env), { mode: 0o600 });
-          await fsp.chmod(file, 0o600);
-          wrapper = [process.execPath, path.join(__dirname, 'lib', 'env-launch.js'), file];
-        }
-      } catch (error) { console.error("the key store on this machine can't be read"); }
+    const keyEnv = await toolPreparation.keyEnv(this, prepared);
+    if (Object.keys(keyEnv).length) {
+      const envDir = path.join(this.stateDir, 'session-env');
+      await mkdir(envDir);
+      const file = path.join(envDir, `${name}.json`);
+      await fsp.writeFile(file, JSON.stringify(keyEnv), { mode: 0o600 });
+      await fsp.chmod(file, 0o600);
+      wrapper = [process.execPath, path.join(__dirname, 'lib', 'env-launch.js'), file];
     }
     const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name);
     const env = this.launchEnv(session, adapter, codexHome, sessionTmpDir, input.pane_generation);
-    if (tools) {
-      const started = Date.now();
-      await this.win?.beforeLaunch(session, { windowsTools, wrappedTools });
-      let timer;
-      const remaining = Math.max(0, (this.win?.readyTimeoutMs ?? 45000) - (Date.now() - started));
-      const extra = await Promise.race([
-        this.win?.sessionEnv(session, { ...process.env, ...Object.fromEntries(env) }) || {},
-        new Promise(resolve => { timer = setTimeout(() => resolve({}), remaining); })
-      ]);
-      clearTimeout(timer);
-      env.push(...Object.entries(extra));
-      const unityProject = fs.existsSync(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'));
-      let version;
-      try { version = (await fsp.readFile(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'), 'utf8')).match(/^m_EditorVersion:\s*(\S+)/m)?.[1]; } catch {}
-      const unityExists = !!version && fs.existsSync(path.join(mount, 'c/Program Files/Unity/Hub/Editor', version, 'Editor/Unity.exe'));
-      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists, worktree });
-      if (!resume && hasValidScript && adapters[session.cli].shellToolsOnly?.(session)) lines.push(`Folder tools: this session can't call them through MCP. Run \`node ${ROOT}/viewer/app/wc.js tool list\` to see them and \`node ${ROOT}/viewer/app/wc.js tool run <name> --input '<json>'\` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s).${machineKeyedTools(session) ? ' `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result.' : validScripts.some(row => row.tool.keys.length) && adapter.keyedToolsReason?.(session) ? ` Tools that need keys aren't available in this session (${adapter.keyedToolsReason(session)}).` : ''}`);
-      if (!resume && lines.length) await atomicWrite(promptPath, rolePrompt + "\n\n" + lines.join("\n"));
-    }
+    const ready = await toolPreparation.ready(this, prepared, loaded, { baseEnv: env });
+    if (!resume && ready.lines.length) await atomicWrite(promptPath, rolePrompt + "\n\n" + ready.lines.join("\n"));
     env.splice(adapter.sessionNameEnv ? 3 : 2, 0, ['WHEELCHAIR_SESSION_TOKEN', session.token]);
     const commandText = ['env', ...env.map(([key, value]) => `${key}=${value}`), ...Object.entries(built.env || {}).map(([key, value]) => `${key}=${value}`), ...wrapper, ...built.argv].map(shellQuote).join(' ');
     const redactions = new Set(built.redactions || []);

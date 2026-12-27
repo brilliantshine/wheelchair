@@ -1047,3 +1047,142 @@ test('non-Godot HTTP arguments leave launch command environment and prompt uncha
   assert.deepEqual(session.editor_tools, []);
   assert.deepEqual({ argv: built.argv, env: built.env, prompt: await fs.readFile(f.promptPath(session.name), 'utf8') }, first);
 });
+
+test('terminal launches match the captured preparation fixture', async t => {
+  const captures = {};
+  const originalPath = process.env.PATH;
+  t.after(() => { process.env.PATH = originalPath; });
+  for (const cli of ['claude', 'codex', 'agy', 'kimi', 'pi']) for (const scenario of ['plain', 'script', 'server', 'group', 'wsl', 'resume']) {
+    process.env.PATH = '/usr/bin:/bin';
+    const f = await fixture(t);
+    git(f.worktree, 'init');
+    if (scenario === 'script' || scenario === 'resume') {
+      await keyedTool(f.worktree, 'fixture-script');
+      const keys = require('../lib/project-keys');
+      await keys.writeKeyStore(f.stateDir, await keys.projectIdentity(f.worktree), { set: { TOKEN: 'fixture-sentinel-value' } });
+    }
+    if (['server', 'wsl', 'group', 'resume'].includes(scenario)) {
+      const servers = ['server', 'resume'].includes(scenario) ? { fixture: { command: 'fixture-server', env: { TOKEN: '${TOKEN}' } } } : {
+        windows: { command: '/mnt/c/tools/server.exe', args: ['serve'] },
+        web: { type: 'http', url: 'http://localhost:12345/mcp' },
+        ...(scenario === 'group' ? { plain: { command: 'plain-server' } } : {}),
+      };
+      await fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: servers, ...(scenario === 'wsl' || scenario === 'group' ? { wheelchair: { windows: ['web'] } } : {}) }));
+      const keys = require('../lib/project-keys');
+      await keys.writeKeyStore(f.stateDir, await keys.projectIdentity(f.worktree), { set: { TOKEN: 'fixture-sentinel-value' } });
+    }
+    if (scenario === 'wsl') {
+      const dir = await putTool(f.worktree, 'folder-win', 'Windows server', 'server');
+      await fs.writeFile(path.join(dir, 'tool.json'), JSON.stringify({ name: 'folder-win', description: 'Windows server', kind: 'server', start: ['/mnt/c/tools/folder.exe'] }));
+      await putTool(f.worktree, 'folder-script', 'Folder script');
+      simulatedWsl(f); f.machine.win.detected.kernel = true; f.machine.win.forwards.get = async () => 23456; }
+    const session = await f.start({ cli });
+    if (scenario === 'group') {
+      const secondary = path.join(f.root, 'secondary');
+      await fs.mkdir(secondary); git(secondary, 'init');
+      await fs.writeFile(path.join(secondary, '.mcp.json'), JSON.stringify({ mcpServers: { secondary: { command: 'secondary-server' } } }));
+      await putTool(f.worktree, 'group-script', 'Group script');
+      session.primary_worktree = f.worktree; session.repos = { primary: { worktree: f.worktree }, secondary: { worktree: secondary } };
+    }
+    if (scenario === 'resume') await fs.writeFile(f.promptPath(session.name), 'resume prompt sentinel');
+    const result = await f.machine.prepareLaunch(session, session, connectors.machine(cli), f.worktree, f.promptPath(session.name), 'role prompt', scenario === 'resume');
+    if (scenario === 'resume') assert.equal(await fs.readFile(f.promptPath(session.name), 'utf8'), 'resume prompt sentinel');
+    const files = {};
+    async function walk(dir) {
+      let entries; try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+      for (const entry of entries) {
+        const file = path.join(dir, entry.name);
+        if (entry.isDirectory()) await walk(file);
+        else files[path.relative(f.stateDir, file)] = { mode: (await fs.stat(file)).mode & 0o777, text: await fs.readFile(file, 'utf8') };
+      }
+    }
+    for (const dir of ['prompts', 'session-env', 'agy-tools', 'settings', 'mcp']) await walk(path.join(f.stateDir, dir));
+    assert.ok(files[`prompts/${session.name}.md`]);
+    if (['claude', 'agy'].includes(cli)) assert.ok(files[`settings/${session.name}.json`]);
+    if (cli === 'pi') assert.ok(files[`settings/${session.name}-pi.js`]);
+    if (cli === 'claude') assert.ok(files[`settings/${session.name}.mcp.json`]);
+    if (cli === 'agy' && ['script', 'server', 'group', 'wsl', 'resume'].includes(scenario)) {
+      assert.ok(files[`agy-tools/${session.name}/.agents/plugins/wheelchair-project/plugin.json`]);
+      assert.ok(files[`agy-tools/${session.name}/.agents/plugins/wheelchair-project/mcp_config.json`]);
+    }
+    if (['claude', 'codex'].includes(cli) && ['server', 'resume'].includes(scenario)) assert.ok(files[`session-env/${session.name}.json`]);
+    // Capture any connector-generated files named in its argv, including configs outside those folders.
+    for (const arg of session.command) if (typeof arg === 'string' && arg.startsWith(f.stateDir + path.sep)) {
+      try { const stat = await fs.stat(arg); if (stat.isFile()) files[path.relative(f.stateDir, arg)] = { mode: stat.mode & 0o777, text: await fs.readFile(arg, 'utf8') }; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    }
+    const { boot, ...projectTools } = session.project_tools;
+    const normalize = value => JSON.parse(JSON.stringify(value).split(f.root).join('<ROOT>').split(process.execPath).join('<NODE>').split(path.resolve(__dirname, '../..')).join('<REPO>').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<UUID>').replace(/(win-tool-lists\/)[a-f0-9]{64}/g, '$1<HASH>'));
+    captures[`${cli}/${scenario}`] = normalize({ commandText: result.commandText, command: session.command, editor_tools: session.editor_tools, project_tools: projectTools, files });
+  }
+  const fixturePath = path.join(__dirname, 'fixtures', 'terminal-launches.json');
+  assert.deepEqual(captures, await readJson(fixturePath));
+});
+
+test('native preparation bridges keyed Claude scripts but leaves Kimi and Pi shell-only', async t => {
+  const f = await fixture(t); git(f.worktree, 'init');
+  await keyedTool(f.worktree, 'private-script');
+  const keys = require('../lib/project-keys');
+  await keys.writeKeyStore(f.stateDir, await keys.projectIdentity(f.worktree), { set: { TOKEN: 'sentinel-script-value' } });
+  const preparation = require('../lib/tool-preparation');
+  for (const cli of ['claude', 'kimi', 'pi']) {
+    const input = { cli, role: 'worker', project, thread_id: threadId };
+    const session = { ...input, name: `wc-${cli}`, transport: 'native' };
+    const p = await preparation.prepare(f.machine, { input, session, adapter: connectors.machine(cli), worktree: f.worktree, promptPath: '/prompt', rolePrompt: '', resume: false });
+    assert.equal(p.scriptRows.some(row => row.name === 'private-script'), cli === 'claude', cli);
+    assert.equal(p.projectExtraServers.some(row => row.name === 'wheelchair-tools'), cli === 'claude', cli);
+  }
+});
+
+test('keyEnv filters surviving servers while holding back references from every entry and writes no files', async t => {
+  const f = await fixture(t); git(f.worktree, 'init');
+  const keys = require('../lib/project-keys'), preparation = require('../lib/tool-preparation');
+  await keys.writeKeyStore(f.stateDir, await keys.projectIdentity(f.worktree), { set: { GOOD: 'sentinel-good-value', SKIPPED: 'sentinel-skipped-value', HELD: 'sentinel-held-value' } });
+  const mcp = { rawServers: {
+    included: { type: 'http', url: 'https://example.test', headers: { A: '${GOOD}', B: '${HELD}' } },
+    skipped: { command: 'server', args: ['${HELD}'], env: { A: '${SKIPPED}' } },
+  } };
+  const p = { input: { cli: 'claude', role: 'worker' }, session: { name: 'wc-key' }, worktree: f.worktree, mcp };
+  const logs = [], old = console.error; console.error = (...args) => logs.push(args.join(' '));
+  try {
+    assert.deepEqual(await preparation.keyEnv(f.machine, p, ['included']), { GOOD: 'sentinel-good-value' });
+    assert.deepEqual(await preparation.keyEnv(f.machine, p), { GOOD: 'sentinel-good-value', SKIPPED: 'sentinel-skipped-value' });
+    assert.match(logs.join('\n'), /held back HELD/);
+    assert.doesNotMatch(logs.join('\n'), /sentinel-(good|skipped|held)-value/);
+    await assert.rejects(fs.stat(path.join(f.stateDir, 'session-env')), { code: 'ENOENT' });
+  } finally { console.error = old; }
+});
+
+test('removedNames selects only set session and adapter sign-in names', () => {
+  const { removedNames } = require('../lib/tool-preparation');
+  const env = { WHEELCHAIR_SESSION_TOKEN: '', ANTHROPIC_KEY: '', CLAUDE_SETTING: '', OPENAI_KEY: '', CLAUDE: '', NORMAL: '' };
+  assert.deepEqual(removedNames({ signInEnv: ['ANTHROPIC_', 'CLAUDE_'] }, env), ['ANTHROPIC_KEY', 'CLAUDE_SETTING', 'WHEELCHAIR_SESSION_TOKEN']);
+  assert.deepEqual(removedNames({}, env), ['WHEELCHAIR_SESSION_TOKEN']);
+});
+
+test('ready shares the explicit or default deadline with Windows preparation', async t => {
+  const f = await fixture(t), preparation = require('../lib/tool-preparation'), observed = [];
+  f.machine.win.readyTimeoutMs = 15;
+  f.machine.win.beforeLaunch = async (session, options) => { observed.push(options); };
+  f.machine.win.sessionEnv = () => new Promise(() => {});
+  const p = { input: { role: 'worker' }, session: { cli: 'claude' }, adapter: connectors.machine('claude'), worktree: f.worktree, resume: false, mcp: null, tools: true, wsl: false, mount: '/mnt', hasValidScript: false, validScripts: [] };
+  for (const timeoutMs of [10, undefined]) {
+    const start = Date.now();
+    assert.deepEqual((await preparation.ready(f.machine, p, [{ windows: true, wrapped: true }], { baseEnv: [], timeoutMs })).env, []);
+    const elapsed = Date.now() - start;
+    assert.ok(elapsed >= (timeoutMs ?? 15) - 4, `deadline returned early after ${elapsed} ms`);
+    assert.ok(elapsed < 1000);
+  }
+  assert.deepEqual(observed.map(value => value.timeoutMs), [10, undefined]);
+  assert.ok(observed.every(value => value.windowsTools && value.wrappedTools));
+});
+
+test('group preparation reads only the primary repository servers', async t => {
+  const f = await fixture(t), secondary = path.join(f.root, 'secondary');
+  await fs.mkdir(secondary); git(f.worktree, 'init'); git(secondary, 'init');
+  await fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: { primary: { command: 'node' } } }));
+  await fs.writeFile(path.join(secondary, '.mcp.json'), JSON.stringify({ mcpServers: { secondary: { command: 'node' } } }));
+  const input = { cli: 'claude', role: 'worker', project, thread_id: threadId };
+  const session = { ...input, name: 'wc-group', primary_worktree: f.worktree, repos: { primary: { worktree: f.worktree }, secondary: { worktree: secondary } } };
+  const p = await require('../lib/tool-preparation').prepare(f.machine, { input, session, adapter: connectors.machine('claude'), worktree: secondary, promptPath: '/prompt', rolePrompt: '', resume: false });
+  assert.deepEqual(p.mcp.names, ['primary']); assert.equal(p.worktree, f.worktree);
+});
