@@ -396,7 +396,8 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 | T3 | Check each command, open images, run keyed tools | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes), 2 test files | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-14 | Spec tests 8, 9, 12, 13 | done |
 | T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `connectors/native-stream.js`, `connectors/codex/native.js` and `machine/lib/native/tool-client.js` (pass the saved `commandAccess` only), `test-support/native-planning.js`, 2 test files | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-16 | Spec tests 15, 17, 18, 19 | in_progress |
 | T6 | Hand a stopped worker's checkout to its replacement, restart a stopped group lead | `machine/service.js` (start, checkout), `selection.js` `stoppedLeadRestart`, one call each in `lead.js` `start` and `build.js` `recoverRole`, 2 test files | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-12 | Spec test 11 (replacement, group lead) | done |
-| T5 | End-to-end builds, Antigravity recovery text, docs | `viewer/app/sessions.js` (recovery text), 2 viewer test files, `test-support/native-planning.js`, `machine/{AGENTS,API}.md`, `docs/guide/` | GPT Standard (gpt-6.1-terra) | | Spec End to end, 17 | pending |
+| T5 | End-to-end builds, Antigravity recovery text, one checkout rule | `viewer/app/sessions.js` (recovery text), 2 viewer test files, `test-support/native-planning.js`, `test-support/smoke/native-build-live.js`, `machine/lib/native/{shell,selection}.js` (checkout check and shim) | GPT Standard (gpt-6.1-terra) | | Spec End to end, 17 | pending |
+| T7 | Bring the routers, API contract and guide up to date | `machine/{AGENTS,API}.md`, `connectors/README.md`, `docs/guide/` with its `Source:` lines | GPT Standard (gpt-6.1-terra) | | Spec docs lines | pending |
 
 ## Log
 
@@ -437,3 +438,4 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - 2026-12-26 — Choice: T3, `shell.js`: `eligible` stays as a thin shim for `lead.js` until T4 merges, then goes.
 - 2026-12-26 — Choice: T3, `service.js`: a comparison sub-lead's image reads reuse its existing capture records.
 - 2026-12-26 — Choice: T3, tests: role and purpose are changed on a fixture record, with extra cases for a Pi reviewer and a service restart; native owner liveness is stubbed in `tool-machine-run.test.js`. T5's end-to-end tests cover the real roles.
+- 2026-12-26: The docs half of T5 is now its own task, T7, run after T5: separate files, and the guide's `Source:` lines depend on T5's final code. T5 also makes `shell.authorize` use `selection.matchesCheckout`, which T3 had partly repeated, and removes the `eligible` shim.
