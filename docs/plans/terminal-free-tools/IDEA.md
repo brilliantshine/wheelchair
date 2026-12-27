@@ -53,3 +53,5 @@ everywhere.
   Mac checks.
 - Live tests use Collin's personal Claude account, not the work one.
 - Each round has its own plan, pull request and OK.
+
+Build accepted: approval 546cb67f-ddef-2983-ce98-d4fe1d796add
