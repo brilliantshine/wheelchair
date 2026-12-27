@@ -396,9 +396,9 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 | T3 | Check each command, open images, run keyed tools | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes), 2 test files | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-14 | Spec tests 8, 9, 12, 13 | done |
 | T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `connectors/native-stream.js`, `connectors/codex/native.js` and `machine/lib/native/tool-client.js` (pass the saved `commandAccess` only), `test-support/native-planning.js`, 2 test files, `machine/test/native-providers.test.js` (granted expectations only) | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-16 | Spec tests 15, 17, 18, 19 | done |
 | T6 | Hand a stopped worker's checkout to its replacement, restart a stopped group lead | `machine/service.js` (start, checkout), `selection.js` `stoppedLeadRestart`, one call each in `lead.js` `start` and `build.js` `recoverRole`, 2 test files | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-12 | Spec test 11 (replacement, group lead) | done |
-| T5 | End-to-end builds: standalone, replacement worker, keyed script, first document | `viewer/test/app-planning-remote-single.test.js`, `test-support/native-planning.js` | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-18 | Spec End to end | in_progress |
+| T5 | End-to-end builds: standalone, replacement worker, keyed script, first document | `viewer/test/app-planning-remote-single.test.js`, `test-support/native-planning.js` | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-18 | Spec End to end | done |
 | T8 | Refusal recovery through the machine, restart during a command, live script | `viewer/test/app-native-pilot.test.js`, `test-support/smoke/native-build-live.js` | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-19 | Spec End to end, 17; C4 | done |
-| T7 | Bring the routers, API contract and guide up to date | `machine/{AGENTS,API}.md`, `connectors/README.md`, `docs/guide/` with its `Source:` lines | GPT Standard (gpt-6.1-terra) | | Spec docs lines | pending |
+| T7 | Bring the routers, API contract and guide up to date | `machine/{AGENTS,API}.md`, `connectors/README.md`, `docs/guide/` with its `Source:` lines | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-20 | Spec docs lines | in_progress |
 
 ## Log
 
@@ -458,3 +458,9 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - 2026-12-26 — Choice: T8, tests: both cases use an enrolled lead with a scripted program; the restarted command waits on a file and exits 17.
 - 2026-12-26 — Choice: T8, live script: the chosen provider runs the worker and verifier, Codex the lead and coordinator, unless the all-roles option is set. The old sandbox and worker switches are gone, and any permission request under bypass fails the run.
 - 2026-12-26 — Choice: T8, live script: worker and verifier each leave a test proof in their own temporary folder, checked with the shell journal and the image bytes the verifier received.
+- 2026-12-26 — T5 accepted (band: bigger-scout, read by the sub-lead because helper agents are unavailable): commit b8bc92646. Standalone builds, a replacement worker, a keyed script and a lead's first document all run through the sessions' own tools and shells, with scripted programs on a real hub and machine service.
+- 2026-12-26 — Choice: T5, tests: the machine's status hides `comparison_launch` only while the approval is pressed, which is what an older machine reports; everything after it is real.
+- 2026-12-26 — Choice: T5, tests: the group build merges fast-forward with a different file per member, to catch a merge into the wrong one.
+- 2026-12-26 — Choice: T5, tests: the keyed script checks its key by digest, and the first shell wait is shortened through `initialWaitMs`.
+- 2026-12-26: At integration the sub-lead dropped the branch in `group()` that expected a configured machine to keep `members`. No caller used it.
+- 2026-12-26: Under two full suites at once, `machine/test/service.test.js` and one test in `app-thread-header-menu.spec.js` failed for the workers and passed on isolated reruns. The full run on the verified commit decides them.
