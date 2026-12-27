@@ -440,7 +440,7 @@ Filled by Stage 3. One row per worker brief.
 | T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | done |
 | T9 | Verification 1, G1: the Antigravity approval test proves each rule on its own | `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-34 | `native-providers`, `project-mcp-agy`; each rule broken once | in_progress |
 | T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | in_progress |
-| T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | none yet | R5.2 with Codex 0.180.0 | pending |
+| T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-36 | R5.2 with Codex 0.180.0 | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
