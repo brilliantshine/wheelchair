@@ -439,7 +439,7 @@ Filled by Stage 3. One row per worker brief.
 | T7 | Tests for Windows, a refused server call and a slow start (Spec tests 10, 15, 16) | tests `win-tool-service`, `app-native-pilot`; small cause fixes in `machine/lib/native/` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-30 | Spec Validation lines 3-5 | done |
 | T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | done |
 | T9 | Verification 1, G1: the Antigravity approval test proves each rule on its own | `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-34 | `native-providers`, `project-mcp-agy`; each rule broken once | done |
-| T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | in_progress |
+| T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | done |
 | T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-36 | R5.2 with Codex 0.180.0 | in_progress |
 | T12 | Real check R5: one native Unity call through the fixture's own editor, if no setting has to change | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-37 | R5.3 | in_progress |
 
@@ -496,3 +496,5 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — The lead asks whether the fixture's own Unity editor can be reached as a marked Windows HTTP server, with no change outside the fixture and no contact with an editor or port already in use. T12 finds out; otherwise the call stays untested with the exact reason. It does not hold up the second verification.
 - 2026-12-27 — T9 accepted (band: scout, read by the sub-lead because no scout is available): 70 tests re-run and passing; the sub-lead's own break of the server name check fails the test.
 - 2026-12-27 — Choice: T9, `native-providers.test.js`: small record and ask helpers with a label per case; the valid call runs first; a request with no `allow_once` option is also refused by a second guard, so only the two-option case proves the count.
+- 2026-12-27 — T10 accepted (band: scout, read by the sub-lead because no scout is available): 36 tests re-run and passing. The server now loads, a matching call to it is approved and a changed one is refused in the same turn.
+- 2026-12-27 — Choice: T10, `app-native-pilot.test.js`: the fake program sends the valid call first and the changed one after its answer; decisions are checked before the follow-up; the private-server-off run was made in a scratch copy by setting the platform to a Mac.

@@ -102,4 +102,11 @@ Focused checks on later commits: None.
 
 ## Remediation rounds
 
-None.
+### Remediation 1
+
+Verification attempt 1 checked `84f6c47e0` and found two gaps, both in tests (`REMEDIATION-1.md`). No product code changed.
+
+| Gap | Cause | Fix | Evidence |
+|---|---|---|---|
+| G1: the unknown-server refusal in Spec test 7 was not proved | The test recorded one valid call and asked about different ones, so the recorded-call rule refused them first | Each case records and asks about its own call: `machine/test/native-providers.test.js:1535-1565` | `reports/T9.md`: six breaks, each caught. Sub-lead: 70 tests, 0 fail; own break of the server name check fails the test |
+| G2: the server in Spec test 15 never loaded | The fixture's commit was not pushed to the scratch origin the thread starts from | The fixture pushes; the test asserts that `sample` was sent, a matching call is approved and a changed one refused: `viewer/test/app-native-pilot.test.js:1269-1351` | `reports/T10.md`: three breaks caught; passes with the private server off, as on a Mac. Sub-lead: 36 tests, 0 fail |
