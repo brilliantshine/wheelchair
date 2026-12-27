@@ -121,6 +121,7 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
             run.receipt(emit, entry.submit);
             delete entry.submit;
           }
+          if (['completed', 'failed'].includes(update.status)) calls.delete(update.toolCallId);
         }
         if (!['agent_message_chunk', 'agent_thought_chunk', 'tool_call'].includes(update.sessionUpdate)) return;
         if (!run.turn) {
