@@ -1266,6 +1266,7 @@ test('native Antigravity server refusal names the call and keeps call_mcp_tool',
       await fs.writeFile(path.join(project, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
       require('node:child_process').execFileSync('git', ['-C', project, 'add', '.mcp.json']);
       require('node:child_process').execFileSync('git', ['-C', project, 'commit', '-m', 'add fixture server']);
+      require('node:child_process').execFileSync('git', ['-C', project, 'push', 'origin', 'main']);
       const log = JSON.stringify(path.join(root, 'agy-exchange'));
       await fs.writeFile(path.join(root, 'bin', 'agy'), `#!${process.execPath}
 const fs = require('node:fs');
@@ -1273,6 +1274,13 @@ const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message 
 const log = entry => fs.appendFileSync(${log}, JSON.stringify(entry) + '\\n');
 const sessionId = 'fixture-agy';
 let prompt;
+const args = { ServerName: 'sample', ToolName: 'lookup', Arguments: {} };
+function requestPermission(id, rawInput) {
+  const toolCall = { toolCallId: String(id), name: 'call_mcp_tool', args, rawInput };
+  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', ...toolCall } } });
+  send({ id, method: 'session/request_permission', params: { sessionId, toolCall,
+    options: [{ kind: 'allow_once', optionId: 'allow' }] } });
+}
 switch (process.argv[2]) {
   case '--version': console.log('Antigravity 1.6.4'); process.exit(0);
   case 'models': console.log('gemini-4-neon\\tFixture model'); process.exit(0);
@@ -1283,22 +1291,25 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const { id, method, params, result } = JSON.parse(line);
   const reply = result => send({ id, result });
   if (method === 'initialize') return reply({ protocolVersion: 1 });
-  if (method === 'session/new') return reply({ sessionId, models: { currentModelId: 'gemini-4-neon-low' } });
+  if (method === 'session/new') {
+    log({ servers: params.mcpServers.map(server => server.name) });
+    return reply({ sessionId, models: { currentModelId: 'gemini-4-neon-low' } });
+  }
   if (id === 100) {
-    log({ decision: result.outcome });
+    log({ validCall: result.outcome });
+    return requestPermission(101, { ...args, ToolName: 'changed' });
+  }
+  if (id === 101) {
+    log({ changedCall: result.outcome });
     return send({ id: prompt, result: { stopReason: 'end_turn' } });
   }
   if (method !== 'session/prompt') return;
   const text = params.prompt[0].text;
   const firstLine = text.split('\\n')[0];
-  log({ text: firstLine });
-  if (firstLine !== 'Request a command tool') return reply({ stopReason: 'end_turn' });
+  if (firstLine.startsWith('[wc:from app]')) log({ refusal: firstLine });
+  if (firstLine !== 'Request a project server tool') return reply({ stopReason: 'end_turn' });
   prompt = id;
-  const args = { ServerName: 'sample', ToolName: 'lookup', Arguments: {} }; 
-  const toolCall = { toolCallId: 'command', name: 'call_mcp_tool', args, rawInput: { ...args, ToolName: 'changed' } };
-  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', ...toolCall } } });
-  send({ id: 100, method: 'session/request_permission', params: { sessionId, toolCall,
-    options: [{ kind: 'allow_once', optionId: 'allow' }] } });
+  requestPermission(100, args);
 });
 `, { mode: 0o755 });
     },
@@ -1314,21 +1325,25 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     const lead = made.body.sessions?.[0];
     assert.equal(lead?.transport, 'native', JSON.stringify(made.body));
     assert.equal(ctx.instance.nativeOwners.owners.get(lead.name).commandAccess, 'full');
-    const submitted = await api(ctx, '/threads/' + made.body.id + '/messages', { method: 'POST',
-      body: { text: 'Request a command tool', client_id: 'request-command' } });
-    assert.equal(submitted.status, 202, JSON.stringify(submitted.body));
-    let exchange;
-    const followUp = await until(async () => {
+    const readExchange = async key => {
       const log = await fs.readFile(path.join(ctx.root, 'agy-exchange'), 'utf8').catch(error => {
         if (error.code === 'ENOENT') return '';
         throw error;
       });
-      exchange = log.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-      return exchange.find(row => row.text?.startsWith('[wc:from app] sample.lookup is not available'))?.text;
-    }, 'Antigravity received the hub refusal follow-up').catch(error => {
-      assert.fail(error.message + '\nACP exchange: ' + JSON.stringify(exchange));
-    });
-    assert.deepEqual(exchange.find(row => row.decision)?.decision, { outcome: 'cancelled' });
+      const exchange = log.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+      return exchange.find(row => row[key])?.[key];
+    };
+    const servers = await until(() => readExchange('servers'), 'Antigravity received its server list');
+    assert.ok(servers.includes('sample'), 'Antigravity session/new servers: ' + JSON.stringify(servers));
+    const submitted = await api(ctx, '/threads/' + made.body.id + '/messages', { method: 'POST',
+      body: { text: 'Request a project server tool', client_id: 'request-project-server' } });
+    assert.equal(submitted.status, 202, JSON.stringify(submitted.body));
+    const validCall = await until(() => readExchange('validCall'), 'Antigravity received the valid call decision');
+    assert.deepEqual(validCall, { outcome: 'selected', optionId: 'allow' });
+    const changedCall = await until(() => readExchange('changedCall'), 'Antigravity received the changed call decision');
+    assert.deepEqual(changedCall, { outcome: 'cancelled' });
+    const followUp = await until(() => readExchange('refusal'), 'Antigravity received the hub refusal follow-up');
+    assert.match(followUp, /^\[wc:from app\] sample\.lookup is not available/);
     const wheelchair = followUp.match(/Available Wheelchair tools: ([^.]+)\./)?.[1].split(', ');
     const own = followUp.match(/Available program's own tools: ([^.]+)\./)?.[1].split(', ');
     assert.ok(wheelchair?.includes('wheelchair_shell'), followUp);
