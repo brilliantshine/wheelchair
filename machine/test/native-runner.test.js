@@ -2443,6 +2443,43 @@ test('trusted shell runs once in the assigned checkout, bounds output, waits and
   assert.equal(aborted.signal, 'SIGTERM');
 });
 
+test('settled tool calls release capacity and pending writes release it when they finish', async t => {
+  const { create } = require('../lib/native/tools');
+  const journal = { identity, pending: [], append() {} };
+  const auth = new AbortController();
+  let active = 'first', sent = 0, resolveWrite;
+  const hold = new Promise(resolve => { resolveWrite = resolve; });
+  t.mock.method(global, 'fetch', async (url, request) => {
+    const ordinal = ++sent;
+    if (JSON.parse(request.body).operation === 'commit-document') await hold;
+    return Response.json({ id: 'sent-' + ordinal });
+  });
+  const env = { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' };
+  const run = create({ role: 'lead', agentTools: 'lead-docs', documentPlan: 'plan', env },
+    journal, auth.signal, null, null, false, turn => turn === active);
+  const call = (id, turn = active) => run(turn, 'call-' + id, 'wheelchair_message', { to: 'wc-helper', text: 'hello', asks: false });
+  const doc = { file: 'docs/plans/plan/PLAN.md', base: 'a'.repeat(40), content: 'plan', message: 'save' };
+  const pending = run(active, 'document', 'wheelchair_document', doc);
+  const retry = run(active, 'fresh-id', 'wheelchair_document', doc);
+  const first = await call(0);
+  assert.equal(await call(0), first);
+  assert.equal(sent, 2);
+  for (let i = 1; i < 2048; i++) await call(i);
+  run.settled(active);
+  active = 'second';
+  await assert.rejects(call(0, 'first'), /inactive/);
+  for (let i = 0; i < 4094; i++) await call(i);
+  await assert.rejects(call(4094), /backpressure/);
+  resolveWrite();
+  assert.equal(await pending, await retry);
+  await call(4094);
+  await call(4095);
+  await assert.rejects(call(4096), /backpressure/);
+  run.settled(active);
+  active = 'third';
+  await call(4096);
+});
+
 test('dead package coordinator can reuse its own stopped lead checkout without live succession', async () => {
   const root = makeTempSync('stopped-coordinator-');
   const project = path.join(root, 'project'), worktree = path.join(root, 'thread');
@@ -3297,7 +3334,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
 `, { mode: 0o700 });
 
   const lead = require('../lib/native/lead');
-  async function capturePrompt(cli, version, { role, agentTools, coordinatorShell = false, idleStart = false, planning = false }) {
+  async function capturePrompt(cli, version, { role, agentTools, coordinatorShell = false, idleStart = false, planning = false, legacy = false }) {
     const dir = makeTempSync('native-steer-case-');
     const logFile = path.join(dir, 'prompt.txt');
     const service = new MachineService({
@@ -3327,14 +3364,24 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     fs.writeFileSync(promptPath, 'Role instructions.');
     t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
     await lead.start(service, session, input, adapter, promptPath, 'Role instructions.', agentTools);
+    const handle = service.nativeOwners.owners.get(session.name);
     if (idleStart) {
-      const handle = service.nativeOwners.owners.get(session.name);
+      if (legacy) delete handle.sessionInstructions;
       await service.succession(session.name, { action: 'activate', attempt_id: 'r1', thread_id: session.thread_id });
       const status = await lead.status(service.nativeOwners, handle);
       await lead.submit(service.nativeOwners, handle, { ...status, id: 'init-1', text: 'do task', intent: 'ordinary', kind: 'initialize' });
     }
     await until(async () => fs.existsSync(logFile));
-    return fs.readFileSync(logFile, 'utf8');
+    const prompt = fs.readFileSync(logFile, 'utf8');
+    if (coordinatorShell && !legacy) {
+      assert.equal(handle.commandAccess, 'full');
+      assert.equal(handle.coordinatorShell, true);
+      assert.ok(prompt.includes(handle.sessionInstructions));
+      assert.deepEqual(handle.agyTools.filter(name => !name.startsWith('wheelchair_')),
+        ['read_file', 'write_file', 'edit_file', 'search_web']);
+      assert.ok(!handle.agyTools.includes('run_command'));
+    }
+    return prompt;
   }
 
   const planningPrompt = await capturePrompt('agy', '1.6.2', { role: 'sub-lead', agentTools: 'planning', planning: true });
@@ -3349,11 +3396,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   assert.doesNotMatch(leadNoShell, /wheelchair_shell/);
 
   const leadShell = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true });
-  assert.match(leadShell, /wheelchair_shell and wheelchair_shell_wait/);
+  assert.match(leadShell, /Commands and tools in this session/);
+  assert.match(leadShell, /wc\.js tool list.*wc\.js tool run.*wheelchair_shell_wait/);
+  assert.doesNotMatch(leadShell, /Antigravity built-in shell|wheelchair_document/);
 
   const delayedLead = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true, idleStart: true });
-  assert.match(delayedLead, /Antigravity built-in shell/);
-  assert.match(delayedLead, /wheelchair_shell and wheelchair_shell_wait/);
+  const section = text => text.split('Commands and tools in this session')[1].replace(/native-steer-case-[^\s.]+/g, 'checkout')
+    .split('Wheelchair handoff marker')[0].trim();
+  assert.equal(section(delayedLead), section(leadShell));
+  const legacyLead = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true, idleStart: true, legacy: true });
+  assert.match(legacyLead, /Antigravity built-in shell/);
+  assert.match(legacyLead, /wheelchair_shell and wheelchair_shell_wait/);
+  assert.doesNotMatch(legacyLead, /Commands and tools in this session/);
 
   const { available } = require('../lib/native/tools');
   const sandboxWorker = lead.agyToolSteering(available('sandbox-worker').map(tool => tool.name));
@@ -4327,7 +4381,23 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     delete config.conversation;
     delete config.model;
   }
-  const handle = launch(root, config);
+  const pollLog = path.join(root, 'polls');
+  const probe = path.join(root, 'poll-probe.js');
+  fs.writeFileSync(probe, `
+const shell = require(${JSON.stringify(require.resolve('../lib/native/shell'))});
+const { appendFileSync } = require('node:fs');
+const create = shell.create;
+shell.create = (...args) => {
+  const run = create(...args);
+  return Object.assign((turn, body) => {
+    const pending = run(turn, body);
+    appendFileSync(${JSON.stringify(pollLog)}, body.job ? 'w' : 's');
+    return pending;
+  }, run);
+};
+`);
+  const fork = require('node:child_process').fork;
+  const handle = launch(root, config, (file, args, options) => fork(file, args, { ...options, execArgv: ['--require', probe] }));
   t.after(async () => {
     await call(handle, { op: 'stop' }).catch(() => {});
     await until(() => recover(handle.directory, config).process === 'stopped');
@@ -4339,10 +4409,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     await command({ op: 'submit', id, text: 'begin' });
     return (await receipt(handle, id)).turn;
   };
-  return { root, config, handle, tool, command, begin, state };
+  return { root, config, handle, tool, command, begin, state, pollLog };
 }
 
-function shellJob(t, { root, handle, config, tool }) {
+function shellJob(t, { root, handle, config, tool, pollLog }) {
   const releaseFile = path.join(root, 'release');
   const readyFile = path.join(root, 'job-open');
   const decode = promise => promise.then(result => {
@@ -4360,8 +4430,10 @@ function shellJob(t, { root, handle, config, tool }) {
     pending.catch(() => {});
     return pending;
   };
-  const waiting = async count => until(() => recover(handle.directory, config).events
-    .filter(row => row.type === 'tool_reserved').length >= count);
+  const waiting = async count => {
+    await until(() => fs.existsSync(pollLog) && fs.statSync(pollLog).size >= count);
+    assert.equal(recover(handle.directory, config).events.filter(row => row.type === 'tool_reserved').length, 1);
+  };
   const release = () => fs.writeFileSync(releaseFile, '');
   t.after(release);
   return { opened, poll, waiting, release, started: () => until(() => fs.existsSync(readyFile)) };

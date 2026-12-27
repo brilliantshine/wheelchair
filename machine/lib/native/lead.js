@@ -194,9 +194,12 @@ async function submit(owners, handle, input, timeout, initial = false) {
       const initial = { role: project.role, brief: text };
       text = adapter.native.roleInput ? adapter.native.roleInput(initial, launch.name, role)
         : adapter.firstMessage(initial, prompt, launch.name);
-      if (handle.coordinatorShell) text += shellInstructions;
-      const manifest = require('../../../connectors').manifest(handle.cli);
-      if (manifest?.nativeRefusalRecovery) text += nativeToolSteering(handle.agyTools, manifest.displayName);
+      if (handle.sessionInstructions) text += handle.sessionInstructions;
+      else {
+        if (handle.coordinatorShell) text += shellInstructions;
+        const manifest = require('../../../connectors').manifest(handle.cli);
+        if (manifest?.nativeRefusalRecovery) text += nativeToolSteering(handle.agyTools, manifest.displayName);
+      }
     }
     await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text, initialize,
       ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
@@ -337,7 +340,9 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   const policy = require('./selection').required(service, input) ? { required: true } : {};
   const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const tmp = service.tmpCleanup.ensureSessionDir(name);
-  Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
+  const launchEnv = Object.fromEntries(service.launchEnv(session, adapter, null, tmp));
+  launchEnv.WHEELCHAIR_SESSION_TOKEN = session.token;
+  Object.assign(env, launchEnv);
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
   const unrestrictedCodex = Boolean(adapter.native.pilotLead && session.codex_mode === 'unrestricted');
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
@@ -358,6 +363,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   config.coordinatorShell = config.commandAccess === 'full';
   if (config.coordinatorShell) {
     config.reviewCommands = false;
+    config.shellEnv = { ...process.env, ...launchEnv };
     if (!adapter.native.pilotLead) config.sandbox = 'read-only';
     if (session.repos) config.buildRepos = Object.keys(session.repos);
   }
@@ -391,23 +397,25 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       && service.sessions[session.started_by].worktree === session.worktree) {
     session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
     if (!config.sourceSnapshot) config.agentTools = input.role + '-docs';
-    first += '\n\nThe CLI is read-only. Use wheelchair_document to commit each document for plan ' + session.native_plan
+    if (!config.commandAccess) first += '\n\nThe CLI is read-only. Use wheelchair_document to commit each document for plan ' + session.native_plan
       + ' with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
-    if (input.role === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
+    if (!config.commandAccess && input.role === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
   }
-  if (config.sourceSnapshot) first += '\n\nUse wheelchair_snapshot to inspect committed files at the assigned revision. Start with page 0. Prefix paths with the repository alias in a group. Report unavailable evidence explicitly.'
+  if (!config.commandAccess && config.sourceSnapshot) first += '\n\nUse wheelchair_snapshot to inspect committed files at the assigned revision. Start with page 0. Prefix paths with the repository alias in a group. Report unavailable evidence explicitly.'
     + (session.native_plan ? ' Read sources before committing. After committing, use wheelchair_read_document for updated documents.'
       + (input.role === 'mapper' ? ' Report through wheelchair_result.' : '') : ' Return your report as your last answer.');
   if (config.agentTools === 'planning-reader') first += '\n\nRead the saved revision with wheelchair_snapshot. Read paths named in the assignment directly, starting on page 0. In a group, prefix paths with the repository alias.';
-  if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
+  if (!config.commandAccess && config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   if (documents
       && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch
         && (!config.coordinatorShell || session.comparison_build.mode === 'comparison')))) {
     session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
     if (agentTools === 'lead') config.agentTools += '-docs';
-    if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread until this round of work ends; a new round needs a new slug. Read each document for its current base before writing.';
-    else first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
-      + '/ with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
+    if (!config.commandAccess) {
+      if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread until this round of work ends; a new round needs a new slug. Read each document for its current base before writing.';
+      else first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
+        + '/ with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
+    }
   }
   const owners = service.nativeOwners;
   if (session.comparison_launch) {
@@ -437,24 +445,26 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       if (!parent || parent.session_instance !== session.started_by_instance || !await require('./build').alive(service, parent)
           || service.cancelledStarts.has(name) || service.archiveFenced(thread) || service.sessions[name])
         throw refuse(409, 'build starter unavailable');
-      if (agentTools === 'verifier') first += '\n\nReturn the complete verification report as your final answer for this pinned revision. Do not post a card.';
-      else if (session.repos) {
-        config.buildRepos = Object.keys(session.repos);
-        first += '\n\nUse ' + (config.check ? 'wheelchair_edit' : 'wheelchair_git_commit')
-          + ' with a repository alias and paths relative to that checkout. ' +
-          'Submit wheelchair_build_result with every member HEAD in commits and the committed report as alias:path. ' +
-          'Use wheelchair_result only if blocked.';
-      } else first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
+      if (!config.commandAccess) {
+        if (agentTools === 'verifier') first += '\n\nReturn the complete verification report as your final answer for this pinned revision. Do not post a card.';
+        else if (session.repos) {
+          config.buildRepos = Object.keys(session.repos);
+          first += '\n\nUse ' + (config.check ? 'wheelchair_edit' : 'wheelchair_git_commit')
+            + ' with a repository alias and paths relative to that checkout. ' +
+            'Submit wheelchair_build_result with every member HEAD in commits and the committed report as alias:path. ' +
+            'Use wheelchair_result only if blocked.';
+        } else first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
+      }
     }
     if (agentTools === 'sub-lead' && (!config.coordinatorShell || session.comparison_build.mode === 'comparison')) {
       config.agentTools = 'build-lead';
       if (service.options.nativePilotBuildMerges === true && session.comparison_build.mode === 'comparison') {
         config.agentTools = 'build-integrator';
         if (session.repos) config.buildRepos = Object.keys(session.repos);
-        first += '\n\nRead the accepted report with wheelchair_worker_report starting at page 0. Review all pages before merging. Use wheelchair_worker_merge with its exact commit for each repository. After stopping the worker use wheelchair_worker_cleanup.';
+        if (!config.commandAccess) first += '\n\nRead the accepted report with wheelchair_worker_report starting at page 0. Review all pages before merging. Use wheelchair_worker_merge with its exact commit for each repository. After stopping the worker use wheelchair_worker_cleanup.';
       }
       if (session.native_plan) config.agentTools += '-docs';
-      first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start. Use wheelchair_verification_open to pin the revision, then wheelchair_verifier_start for each selected slot.';
+      if (!config.commandAccess) first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start. Use wheelchair_verification_open to pin the revision, then wheelchair_verifier_start for each selected slot.';
     }
     if (session.comparison_build.mode === 'comparison' && service.options.nativePilotBuildMerges === true && ['worker', 'sub-lead'].includes(session.role))
       session.native_merge_branch = session.branch;
@@ -482,13 +492,26 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     config.documentPlan = session.native_plan;
     if (session.role === 'lead' && service.options.nativePilotDocuments === '@thread') config.documentThread = true;
     config.documentBinding = require('./documents').binding(session);
-    if (session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
+    if (!config.commandAccess && session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
   }
-  if (config.coordinatorShell) {
-    if (first) first += shellInstructions;
+  if (config.coordinatorShell && (session.role === 'verifier' || config.planningAttempt)) {
+    const { commandAsync } = require('../../service');
+    const head = async cwd => {
+      const result = await commandAsync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd, timeout: 5000 });
+      const revision = result.stdout.trim();
+      if (!result.ok || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision)) throw refuse(409, 'native checkout revision unavailable');
+      return revision;
+    };
+    session.native_pin = session.repos
+      ? Object.fromEntries(await Promise.all(Object.entries(session.repos)
+        .map(async ([alias, member]) => [alias, await head(member.worktree)])))
+      : await head(worktree);
   }
   const manifest = require('../../../connectors').manifest(cli);
-  if (manifest?.nativeRefusalRecovery && first && !input.idle_start) {
+  if (config.commandAccess) {
+    config.sessionInstructions = require('./tools').describeSession(config);
+    if (first) first += config.sessionInstructions;
+  } else if (manifest?.nativeRefusalRecovery && first && !input.idle_start) {
     const agyTools = config.agentTools
       ? require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(t => t.name) : [];
     first += nativeToolSteering(agyTools, manifest.displayName);
