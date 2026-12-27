@@ -5278,3 +5278,154 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.match(stdout, /shared\s+script\s+shared/);
   }
 });
+
+function writeProjectAcp(root, delayMs = 0) {
+  fs.writeFileSync(path.join(root, 'agy'), `#!${process.execPath}
+const fs = require('node:fs');
+let client;
+const send = packet => console.log(JSON.stringify(packet));
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') {
+    fs.writeFileSync('acp-servers', JSON.stringify(msg.params.mcpServers));
+    const own = msg.params.mcpServers.find(row => row.name === 'wheelchair');
+    if (own) client = require(own.args[0]).connect(own.args[1]);
+    return setTimeout(() => send({ id: msg.id, result: { sessionId: 'fixture', models: { currentModelId: 'test' } } }), ${delayMs});
+  }
+  if (msg.method === 'session/prompt') {
+    let body = msg.params.prompt[0].text;
+    const match = body.match(/private handoff ([a-f0-9-]+)/);
+    if (match && client) {
+      body = '';
+      for (let page = 0; ; page++) {
+        const r = await client.execute('wheelchair_read_context', { id: match[1], page });
+        const part = JSON.parse(r.content[0].text); body += part.text;
+        if (part.final) break;
+      }
+      await client.execute('wheelchair_ack_context', { id: match[1], marker: body.trim().split(' ').at(-1) });
+    }
+    fs.writeFileSync('acp-prompt', body);
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`, { mode: 0o700 });
+}
+
+function addProjectScript(root, name, timeout) {
+  const dir = path.join(root, '.wheelchair', 'tools', name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tool.json'), JSON.stringify({ name, description: name, kind: 'script', inputs: {}, run: [process.execPath], timeout_seconds: timeout }));
+}
+
+test('delayed native lead initialization includes tool lines and verifies the role digest', async t => {
+  const { root } = prepare('unused');
+  writeProjectAcp(root);
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
+  const service = projectToolService(root, 'agy', '1.6.4');
+  const session = projectToolSession(root, 'agy', { idle_start: true, restart_attempt: 'r1' });
+  const prompt = path.join(root, 'prompts', `${session.name}.md`);
+  fs.mkdirSync(path.dirname(prompt), { recursive: true });
+  fs.writeFileSync(prompt, 'Fixture role.');
+  const adapter = { ...require('../../connectors').machine('agy'), resolveCli: () => path.join(root, 'agy') };
+  t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
+  await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true }, adapter, prompt, 'Fixture role.', 'lead');
+  const handle = service.nativeOwners.owner(identity);
+  await service.succession(session.name, { action: 'activate', attempt_id: 'r1', thread_id: session.thread_id });
+  const lead = require('../lib/native/lead');
+  const status = await lead.status(service.nativeOwners, handle);
+  fs.writeFileSync(prompt, 'Changed role.');
+  await assert.rejects(lead.submit(service.nativeOwners, handle, { ...status, id: 'bad', text: 'task', intent: 'ordinary', kind: 'initialize' }), /native role changed/);
+  fs.writeFileSync(prompt, 'Fixture role.');
+  const result = await lead.submit(service.nativeOwners, handle, { ...status, id: 'init', text: 'task', intent: 'ordinary', kind: 'initialize' });
+  assert.equal(result.disposition, 'accepted');
+  const body = fs.readFileSync(path.join(root, 'acp-prompt'), 'utf8');
+  assert.ok(body.includes(handle.sessionInstructions));
+  assert.match(body, /Project servers: .*sample/);
+  assert.match(body, /call_mcp_tool, read_resource and list_resources/);
+});
+
+test('Antigravity names only bridge scripts exceeding its direct-call limit', async t => {
+  const { root } = prepare('unused');
+  writeProjectAcp(root);
+  addProjectScript(root, 'long_script', 171);
+  addProjectScript(root, 'short_script', 170);
+  const service = projectToolService(root, 'agy', '1.6.4');
+  const handle = await startProjectTools(t, service, root, projectToolSession(root, 'agy'));
+  assert.match(handle.sessionInstructions, /Run these scripts with wc\.js tool run, because a direct call is cancelled after 3 minutes: long_script\./);
+  assert.doesNotMatch(handle.sessionInstructions, /short_script/);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'acp-servers'))).some(row => row.name === 'wheelchair-tools'));
+  const hiddenRoot = prepare('unused').root;
+  writeProjectAcp(hiddenRoot);
+  addProjectScript(hiddenRoot, 'hidden_script', 171);
+  fs.writeFileSync(path.join(hiddenRoot, '.mcp.json'), JSON.stringify({ mcpServers: { 'wheelchair-tools': { command: 'example' } } }));
+  const hiddenService = projectToolService(hiddenRoot, 'agy', '1.6.4');
+  const hidden = await startProjectTools(t, hiddenService, hiddenRoot, projectToolSession(hiddenRoot, 'agy'));
+  assert.doesNotMatch(hidden.sessionInstructions, /hidden_script/);
+});
+
+test('native Claude and Antigravity offer resource tools only with loaded servers', async t => {
+  for (const enabled of [true, false]) {
+    for (const cli of ['claude', 'agy']) {
+      const { root } = prepare('unused');
+      if (enabled) fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
+      if (cli === 'agy') writeProjectAcp(root);
+      else fs.writeFileSync(path.join(root, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync('claude-args', JSON.stringify(process.argv.slice(2)));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+});
+`, { mode: 0o700 });
+      const service = projectToolService(root, cli, cli === 'agy' ? '1.6.4' : '2.1.358');
+      service.platform = 'darwin';
+      const handle = await startProjectTools(t, service, root, projectToolSession(root, cli));
+      if (cli === 'agy') {
+        for (const name of ['call_mcp_tool', 'read_resource', 'list_resources']) {
+          assert.equal(handle.agyTools.includes(name), enabled, name);
+          assert.equal(handle.sessionInstructions.includes(name), enabled, name);
+        }
+        assert.match(handle.sessionInstructions, /any other tool ends the turn/);
+      } else {
+        const args = JSON.parse(fs.readFileSync(path.join(root, 'claude-args')));
+        for (const flag of ['--tools', '--allowedTools']) for (const tool of ['ListMcpResourcesTool', 'ReadMcpResourceTool']) {
+          assert.equal(args[args.indexOf(flag) + 1].split(',').includes(tool), enabled, `${flag}: ${tool}`);
+        }
+      }
+    }
+  }
+});
+
+test('ACP startup deadline extends only when a project server is sent', { timeout: 15000 }, async t => {
+  const runner = require('../lib/native/runner');
+  const originalLaunch = runner.launch;
+  const originalNow = Date.now;
+  const epoch = originalNow();
+  t.mock.method(Date, 'now', () => epoch + (originalNow() - epoch) * 10);
+  runner.launch = (root, config) => {
+    const preload = path.join(config.cwd, 'fast-deadlines.js');
+    fs.writeFileSync(preload, `const real = global.setTimeout;
+global.setTimeout = (fn, ms, ...args) => real(fn, ms === 10000 || ms === 25000 ? ms / 10 : ms, ...args);
+`);
+    return originalLaunch(root, config, (file, args, options) => require('node:child_process').fork(file, args, { ...options, execArgv: ['--require', preload] }));
+  };
+  t.after(() => { runner.launch = originalLaunch; });
+  for (const enabled of [true, false]) {
+    const { root } = prepare('unused');
+    writeProjectAcp(root, 1350);
+    if (enabled) fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
+    const service = projectToolService(root, 'agy', '1.6.4');
+    service.platform = 'darwin';
+    const session = projectToolSession(root, 'agy');
+    const start = startProjectTools(t, service, root, session);
+    if (enabled) {
+      const handle = await start;
+      assert.equal((await call(handle, { op: 'inspect' })).work, 'idle');
+      assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'acp-servers'))).some(row => row.name === 'sample'));
+    } else {
+      await assert.rejects(start, /native startup (failed|unconfirmed)/);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'acp-servers'))).map(row => row.name), ['wheelchair']);
+    }
+  }
+});

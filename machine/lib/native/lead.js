@@ -395,7 +395,9 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       config.projectServerNames = built.names;
       config.projectServerOriginalNames = built.loaded.map(row => row.name);
       if (manifest.nativeAcp) config.startupMs = 25000;
-      if (manifest.nativeRefusalRecovery && built.loaded.some(row => row.name === require('../folder-tools').RESERVED)) {
+      const bridgeName = require('../folder-tools').RESERVED;
+      if (manifest.nativeRefusalRecovery && prepared.projectExtraServers.some(row => row.name === bridgeName)
+          && built.loaded.some(row => row.name === bridgeName)) {
         config.longProjectScripts = prepared.scriptRows.filter(row => row.tool.timeout_seconds > 170).map(row => row.name);
       }
     }
