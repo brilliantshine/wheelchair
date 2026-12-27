@@ -799,7 +799,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     for (const letter of ['a', 'b']) {
       send({ type: 'assistant', session_id: session, message: { content: [{ type: 'thinking', thinking: letter.repeat(1100000) }] } });
     }
-    const result = await client.execute('wheelchair_shell', { command: 'printf "%s/%s" "$WC_FIXTURE_SERVICE_ONLY" "$WHEELCHAIR_SESSION_TOKEN"' });
+    const result = await client.execute('wheelchair_shell', { command: 'printf "%s/%s/%s" "$WC_FIXTURE_SERVICE_ONLY" "$WHEELCHAIR_PROGRESS" "$WHEELCHAIR_SESSION_TOKEN"' });
     cases.shell = JSON.parse(result.content[0].text);
   }
   fs.writeFileSync(${JSON.stringify(logs)} + '/' + brief, JSON.stringify(cases));
@@ -907,7 +907,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   assert.deepEqual(group.record.native_pin, { main: head, other: newer });
   assert.equal(group.received.shortProviderEnv, true);
   assert.equal(group.received.privateArgv, true);
-  assert.equal(group.received.shell.output, serviceValue + '/[redacted]');
+  assert.equal(group.received.shell.output, serviceValue + '/1/[redacted]');
   assert.deepEqual(group.received.shell.pinned_commit, group.record.native_pin);
   assert.deepEqual(group.received.shell.current_commit, { main: newer, other: newer });
   assert.match(group.text, /group workspace root/);

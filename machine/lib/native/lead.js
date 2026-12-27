@@ -363,7 +363,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   config.coordinatorShell = config.commandAccess === 'full';
   if (config.coordinatorShell) {
     config.reviewCommands = false;
-    config.shellEnv = { ...process.env, ...launchEnv };
+    config.shellEnv = { ...process.env, ...launchEnv, WHEELCHAIR_PROGRESS: '1' };
     if (!adapter.native.pilotLead) config.sandbox = 'read-only';
     if (session.repos) config.buildRepos = Object.keys(session.repos);
   }
