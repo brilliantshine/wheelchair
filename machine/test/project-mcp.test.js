@@ -167,3 +167,15 @@ test('native version floors, defaults and group directories', () => {
     assert.deepEqual(adapter.nativeServers({}, onlyPrivate, {}).warnings, []);
   }
 });
+
+test('native and terminal translations agree on loaded rows and skips', () => {
+  const servers = { plain: { command: 'tool' }, web: { type: 'http', url: 'https://example.test', headers: { X: '${KEY}' } }, stream: { type: 'sse', url: 'https://example.test' }, expansion: { command: '${OTHER}' }, 'bad name': { command: 'tool' }, replace: { command: 'old' }, omit: { command: 'old' } };
+  const context = { stateDir: '/state', promptPath: '/prompt', tools: true, mcp: { names: Object.keys(servers), servers }, replaceEntries: { replace: { command: 'new' }, omit: null }, extraServers: [{ name: 'folder', folder: 'server', entry: { command: 'folder' } }, { name: 'wheelchair-tools', folder: 'bridge', entry: { command: 'bridge' } }] };
+  for (const [cli, version] of [['claude', '2.1.358'], ['codex', '0.180.0'], ['agy', '1.6.4']]) {
+    const adapter = require('../../connectors').machine(cli), session = { name: 'wc-test', cli_session_id: 'id' };
+    const terminal = adapter.command({ role: 'worker' }, session, '/fixture', context);
+    const native = adapter.nativeServers(session, context, { version, removed: [] });
+    assert.deepEqual(native.loaded, terminal.loaded, cli);
+    assert.deepEqual(native.warnings, terminal.warnings || [], cli);
+  }
+});
