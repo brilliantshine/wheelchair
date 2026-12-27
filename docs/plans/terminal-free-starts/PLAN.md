@@ -86,7 +86,7 @@ flowchart TD
 
 ### What the machine reports (F5, F19)
 
-`native/selection.js` gets one pure function, `availability(options, {project, kind, cli})`, taken out of `preflight` (310-332). `preflight` and `status()` both use it, so they cannot disagree. Status gains `native_starts`: for each enrolled project, the assistant and project leads, and for each start kind, `{required, clis}`. The kinds are lead, helper, planning, build sub-lead, build worker, verifier (with its mode), project lead and project-lead helper.
+`native/selection.js` gets one pure function, `availability(options, {project, kind, cli})`, taken out of `preflight` (310-332). `preflight` and `status()` both use it. It answers only from machine settings: which AIs may start this kind at all. Checks about one request (its checkout, parent, branch, grants or repo set) stay where they are; they do not depend on the AI being usable, and a refusal there ends the start with its reason. Status gains `native_starts`: for each enrolled project, the assistant and project leads, and for each start kind, `{required, clis}`. The kinds are lead, helper, planning, build sub-lead, build worker, verifier (with its mode), project lead and project-lead helper.
 
 The hub treats a start as native-only when any of these holds, through one helper shared with `buildStartBody` (`sessions.js:1045`):
 
@@ -94,42 +94,42 @@ The hub treats a start as native-only when any of these holds, through one helpe
 - the session starting it is itself a required native session;
 - it restarts a required native lead.
 
-If the project is no longer enrolled but the parent requires native, every AI is "not enabled". Where native is allowed but not required (scratch setups only), skipping one AI for a native problem leaves only native AIs eligible, so no terminal opens as a fallback.
+If the project is no longer enrolled but the parent requires native, every AI is "not enabled".
 
 A helper of a **terminal** lead in an enrolled project is refused today for every AI. That is not an AI problem. It still ends, now with "This thread's lead still runs in a terminal. Restart the lead first."
 
 ### What counts as a problem (F2)
 
-`start-problems.js` (new) has one pure function, `startProblem(status, start, provider)`. It returns nothing for a start that may use a terminal, and nothing when the machine is unreachable. Otherwise it returns `{cause, version, minimum}`:
+`start-problems.js` (new) has one pure function, `startProblem(status, start, provider)`. It returns nothing for a start that may use a terminal, and nothing when the machine is unreachable or the reading is not certain. A sign-in or version check that timed out or has not finished is not certain; placement already tells these apart (`balancer.js:80-93`, `loginObservations`, `toolObservations`). Otherwise it returns `{cause, version, minimum}`:
 
 | Cause | Read from |
 |---|---|
 | `missing` | program not installed |
 | `not_enabled` | AI absent from `native_starts` for this kind |
 | `too_old` | version below the native minimum |
-| `unsupported` | higher major version, prerelease or unreadable version |
+| `unsupported` | a version that was read and is a higher major or a prerelease |
 | `signed_out` | no signed-in account for that AI on that machine |
 
 Nothing is saved: the answer is computed from status each time (cached 15 seconds, as today).
 
 ### Placement (F1, F16, F17)
 
-`balancer.choose` works out the blocked AIs right after it loads status, **before** review families are narrowed (221-231), a requested worker AI is dropped (232-236) and the thread's AI is pinned (238-248).
+`balancer.choose` works out the blocked AIs right after it loads status, **before** the account kept back for leads is chosen (214-224), review families are narrowed (221-231), a requested worker AI is dropped (232-236) and the thread's AI is pinned (238-248).
 
-- **Thread's own AI blocked:** use the lead order (D10). The AI placement picks becomes the thread's saved AI, saved where placement saves it today (`sessions.js:982`). If none can be picked, the saved AI is unchanged.
+- **Thread's own AI blocked:** use the lead order (D10). The AI placement picks becomes the thread's saved AI, saved where placement saves it today (`sessions.js:982`). If none can be picked, or that launch then definitely fails, the thread goes back to the AI it had saved.
 - **Requested worker AI blocked:** use the worker order, with today's "Could not use X" note.
 - **Review families:** a blocked AI does not count as signed in, so a one-family reviewer uses another family with today's note.
-- **Antigravity pool:** a pool the user asked for waits. A pool inherited from the previous lead is marked `inherited_pool` by `restartLead` and live restart, kept in `pending_start`, and dropped when Antigravity is blocked. `restartLead` then also skips that pool's model check (`threads.js`, about 783-825), which would otherwise throw 409.
+- **Antigravity pool:** a pool the user asked for waits. A pool inherited from the previous lead is marked `inherited_pool` by `restartLead` and live restart, kept in `pending_start`, and dropped when Antigravity is blocked. When Antigravity is blocked, `restartLead` (`threads.js`, about 783-825) and live restart (`live-restart.js:266-296`) also skip that pool's model check, which would otherwise throw 409.
 
-**The note** is built here for every start type when a blocked AI ranked ahead of the chosen one, was asked for, or was the thread's own: "Codex skipped: 0.170.0 is too old. Using Claude." It is `session.note`. The Agents screen shows it in the agent's details, a lead's also shows as a dim line in the thread, and the start tool returns it to the starting agent (F30).
+**The note** is built here for every start type when a blocked AI ranked ahead of the chosen one, was asked for, or was the thread's own: "Codex skipped: 0.170.0 is too old. Using Claude." It is `session.note`. `wc.js session start` prints the note, and the waiting reason instead of "waiting for room". The Agents screen shows the note in the agent's details, a lead's also shows as a dim line in the thread, and the start tool returns it to the starting agent (F30).
 
 ### Waiting and the card (F4, F7)
 
-When nothing can start and at least one allowed AI has a problem, the session uses today's waiting state with `waiting_kind: "start_problem"` and its own text, such as "Waiting: Codex on hub is too old". If another AI is only out of quota, the text also gives its reset time. The thread, Agents screen and popups show this text instead of "Waiting for Codex to refill" or "Waiting for an account". When every allowed AI is only out of quota, nothing changes from today.
+"Allowed" means left after the order, the Settings switches and the tier filter. When nothing can start and at least one allowed AI has a problem, the session uses today's waiting state with `waiting_kind: "start_problem"` and its own text, such as "Waiting: Codex on hub is too old". If another AI is only out of quota, the text also gives its reset time. The thread, Agents screen and popups show this text instead of "Waiting for Codex to refill" or "Waiting for an account". When every allowed AI is only out of quota, nothing changes from today.
 
 The card is an app-posted `needs` card with `reason: "start_problem"`, owned by `start-problems.js`.
 
-- **One open card per thread,** covering all its waiting sessions, recomputed at each start, retry and stop. It closes when no session waits for this reason.
+- **One open card per thread,** covering all its waiting sessions, recomputed at each start, retry and stop. It closes when no session waits for this reason, including after stop, archive or a retry that now waits only for quota. `start-problems.js` owns posting, editing, dismissal and closing; the press route only calls it.
 - **Title:** "No AI can start the lead" (or "a worker", "agents"). **One line per AI and machine:** "Codex on hub is 0.170.0. Agents need 0.178.0 or newer."
 - **It replaces the sign-in card** for these waits and closes an open one. Terminal starts keep the sign-in card.
 - **Dismiss** hides it until the set of problems changes.
@@ -159,6 +159,7 @@ Before the POST, the attempt is saved with the machine's current job start time.
 | Finished, failed or still too old | request consumed; the card shows the result and offers **Update** again if still needed |
 | Success | status cache cleared; waiting starts retried once |
 | Second machine | requests are keyed by machine; only the named one updates |
+| The program is no longer managed by Wheelchair | request consumed; the card shows the "update it yourself" line |
 
 The card shows "Waiting for its agents to finish", "Updating…" or the failure text.
 
@@ -170,21 +171,21 @@ The card shows "Waiting for its agents to finish", "Updating…" or the failure 
 | Adapter refuses the model or effort | same text | "Codex could not use these settings. Check the model for this role in Settings." |
 | Model not confirmed | true sentence, 422 | none |
 | Program stops during startup | HTTP 500 "native startup failed"; a helper is left "unanswered" | definite 422: "Codex stopped while starting on hub. Try again. If it repeats, check it in Settings → AI providers." Only where `owners.start` already sees `stopped` |
-| No answer, or startup unconfirmed | kept as unknown for helpers; a lead's saved request is dropped on a 500 | see the next section |
+| No answer, or startup unconfirmed | kept as unknown for helpers; a lead is only marked failed | see the next section |
 
 **Where the reason shows:** the start tool's answer for the starting agent; the thread's "Could not start the lead" box, which today ignores the failed session's own `error`; and the agent's details on the Agents screen, which today shows neither `error` nor `note`.
 
-### Unanswered leads (F12)
+### Restart after an unconfirmed start (F12)
 
-Today Restart lead can start a second lead while the first may be running: `restartLead` refuses only when a lead is `live`, and an unanswered lead is saved as `live: false`.
+Today Restart lead can start a second lead while the first may be running: `restartLead` refuses only when a lead is `live`, and a lead whose start got no answer is saved as `live: false`.
 
-- `finishStart` and `resumeUnanswered` keep a lead's saved request on any status of 500 or above, as helpers' starts do.
-- `restartLead` first runs `resumeUnanswered` for an unanswered lead. **Adopted:** that lead is the result, and no other starts. **Definitely refused:** the restart continues. **Still unknown:** it stops with "Couldn't confirm whether the previous lead started. Try again in a minute."
-- A repeated request for a reserved name with no saved session gets a plain 400 today (`service.js:2605`), which would read as a refusal. Instead the machine answers a definite refusal if that runner is known to have stopped. Otherwise it stops the runner and answers 503 until the stop is confirmed.
+Before starting a replacement, `restartLead` runs its existing `confirmOriginalStopped` for every lead of the thread whose start was sent and never confirmed (a failed record from an answer of 500 or above or no answer, or a record still `starting` after a hub restart). Stopped or never existed: the restart continues. Not confirmed: it stops with "Couldn't confirm the previous lead stopped. Try again in a minute." `finishStart` marks such a record `start_unconfirmed`, and the mark is saved before the request is sent and cleared by any definite answer. Nothing is sent again or adopted, and unanswered helper starts keep today's handling.
 
 ### Live restart and handover (F21)
 
-The placement check runs **before the old lead is stopped**: in `live-restart.js` `startOrReplay` before the stop intent is saved (2049), in `succession.js` `requestGatedRestart` (1088), and in `succession-policy.js` `chooseSuccessor`, including its same-provider branch (92-95). If no AI can start, the restart is refused with the reasons and the old lead keeps running. Placement after the stop uses the same rule. If status changes in between, the replacement waits with the card. Gated Antigravity restarts never change pool, so they are refused.
+The placement check runs **before the old lead is stopped**: in `live-restart.js` `startOrReplay` before the stop intent is saved (2049), in `succession.js` `requestGatedRestart` (1088), and in `succession-policy.js` `chooseSuccessor`, including its same-provider branch (92-95). If no AI can start and at least one has a start problem, the restart of a **live** lead is refused with the reasons and it keeps running. Waiting only for quota stays as today. Placement after the stop uses the same rule. If status changes in between, the replacement waits with the card. Gated Antigravity restarts never change pool, so the same rule applies to that pool alone.
+
+When the lead has **already stopped**, a gated restart is not refused. It stays pending as today (`succession.js:1379-1382`), and it counts as a waiting start: the thread gets the card and the waiting text, and Try again runs it. This covers Restart in a thread that had a limit handover, and automatic recovery of a dead lead.
 
 ### First message (F8, F25)
 
@@ -192,9 +193,9 @@ There is no new held list. When the first start of a thread or saved idea fails 
 
 1. makes sure a failed lead record exists;
 2. queues the message, or the saved idea's context, on that record;
-3. sets `lead_start_error` and returns the thread instead of an error, so the form opens it.
+3. returns the thread instead of an error, so the form opens it. The page reads the reason from the failed lead's own `error`; ordinary threads do not set `lead_start_error`, which nothing would clear.
 
-Until a lead has started, the messages route queues later messages there too, including the one sent after attachments upload. The upload route (`routes.js`, about 407) refuses today without a live lead and must accept this same state. **One drain rule:** `restartLead` already moves ended leads' queued messages to the new lead (`threads.js`, about 940-960). That move drops old restart notes; it must keep a saved idea's own context, which is the user's first message. An adopted lead keeps its own queue. The page adds "Your message is saved and will be sent when a lead starts." The missing-base-branch flow is unchanged. Threads opened by the assistant or project lead keep their error answer, with the message queued. A failure before the thread is saved keeps the draft on the form.
+Until a lead has started, the messages route queues later messages there too, including the one sent after attachments upload. The upload route (`routes.js`, about 407) refuses today without a live lead and must accept this same state. **One drain rule:** `restartLead` already moves ended leads' queued messages to the new lead (`threads.js`, about 940-960). That move drops old restart notes; it must keep a saved idea's own context, which is the user's first message. If a replacement whose start was unconfirmed turns out to be running, the same move runs when it is adopted. The page adds "Your message is saved and will be sent when a lead starts.", and its composer allows Send in this state (`viewer/pages/thread.js:1306-1311`). The missing-base-branch flow is unchanged. Threads opened by the assistant or project lead keep their error answer, with the message queued. A failure before the thread is saved keeps the draft on the form.
 
 ### Start types (F9)
 
@@ -202,7 +203,8 @@ Until a lead has started, the messages route queues later messages there too, in
 |---|---|---|
 | First lead, saved idea, package member, retry after a branch problem | next in the lead order | waits; thread opens; card |
 | Restart lead | next in the lead order, saved on the thread | waits; card |
-| Live restart, limit handover, gated restart | next AI, checked before the stop | refused; the old lead keeps running |
+| Live restart, limit handover, gated restart of a live lead | next AI, checked before the stop | refused; the old lead keeps running |
+| Gated restart of a stopped lead | next AI | stays pending; card |
 | Sub-lead, mapper, designer, worker, reviewer, verifier, researcher | next in their own order | waits; starter sees the reason; card |
 | Planning drafter | same, through `planning.place` and `applyPlacement`; its launch loop is unchanged | waits; card |
 | Assistant, project lead and its researcher | next in their own orders | waits; card in their thread and popup |
@@ -210,7 +212,7 @@ Until a lead has started, the messages route queues later messages there too, in
 
 ### Reasons for agents (F6, F26, F27, F29)
 
-A status code alone never proves that nothing happened. **Only errors made with `refusal(status, text)` carry `agent_reason: true`,** and it is used only where the request had no effect or that start is definitely over. `routes.js`, `machine-client.js` `prepareCall`, `forwardSession` and the final handler in `service.js` carry the marker. Without it, agents get today's generic text.
+A status code alone never proves that nothing happened. **Only errors made with `refusal(status, text)` carry `agent_reason: true`,** and it is used only where the request had no effect or that start is definitely over. `routes.js`, `machine-client.js` `prepareCall`, `forwardSession` and the final handler in `service.js` carry the marker. The synchronous cards route (`service.js`, about 8922) carries it too. Without it, agents get today's generic text. The producers to mark: refusals in `follow-through.js` (a missing or stale proof, a round needing its linked card), card validation and permission refusals in `cards.js`, session-start checks in `sessions.js` that run before a launch, the machine's fixed start refusals in `service.js`, and the startup and model refusals from `native/owners.js` and `native/lead.js`.
 
 | Outcome | Result the agent gets |
 |---|---|
@@ -239,11 +241,13 @@ After `initialize`, the Kimi adapter advertises `report_steer` only when `_meta.
 | `promptRequired`, `noRunningTurn`, -32600, -32601, -32602 | refused | not tried again in that turn; the ordinary route delivers it. -32601 also ends steering for the run |
 | anything else | uncertain | receipt lookup only; never resent |
 
+An uncertain steer must not block the session: when its turn settles, `native/protocol.js` frees the input slot it held and keeps the receipt uncertain. This also fixes the same wait on other AIs.
+
 A refused steer stamps the queued report with that turn's id (`lead-input.js`), and `turn-input.js` `select` skips it until the turn changes.
 
 ### Terminal projects
 
-Placement and start requests are unchanged where native is off. Changes that apply everywhere: the unanswered-lead check, the kept first message, and true reasons.
+Placement and start requests are unchanged where native is off. Changes that apply everywhere: the check before Restart after an unconfirmed start, the kept first message, true reasons, and an uncertain steer no longer blocking the next message.
 
 ### Non-goals
 
@@ -257,7 +261,7 @@ Terminal fallback; a second try after a launch; memory of past failures; updates
 | Whether a start is native, and which AIs are allowed | `native/selection.js` `availability` |
 | What is wrong with an AI; note, waiting text and card | `start-problems.js` |
 | Which AI is chosen | `balancer.js` `choose` |
-| Unanswered requests | `sessions.js` `resumeUnanswered` |
+| Unconfirmed lead starts | marked by `sessions.js` `finishStart`; checked by `threads.js` `restartLead` |
 | Update request | `harness-update.js` |
 | First message | the lead record's queue; drained by `threads.js` `restartLead` |
 | Marked refusals | `refusal()` in `state.js` (hub) and in `native/owners.js` (machine) |
@@ -281,17 +285,17 @@ node test-support/pick-tests.js --base <merge-base>
 1. Each AI just below, at and one major above its minimum: adapter, machine refusal, status, Ready and Settings agree.
 2. `availability`: each start kind, an un-enrolled project with a native parent, and a terminal parent. `preflight` and status agree.
 3. **Stale status (F31), real hub and machine:** the cached status says Codex is fine and the machine refuses it. One launch; the true reason reaches the starter, thread and Agents screen; the next start skips Codex.
-4. Codex too old, Claude starts: one agent, a note and no card, for each row of the start-type table.
+4. Codex too old, Claude starts: one agent, a note and no card, for each start-table row that names a next AI. An asked-for pool waits. A timed-out sign-in or version check skips nothing.
 5. Blocked own AI on Restart; one-family reviewer; requested worker; asked-for and inherited Antigravity pools.
 6. Three helpers and a lead all blocked: one card, no launch. Quota mixed with a problem posts the card; quota alone does not. The card closes once status is good.
 7. Try again returns, does not deadlock, and starts the waiting sessions once.
 8. Every row of the update table, plus busy agents.
-9. Lost reply, then Restart lead: one lead when adopted, one after a definite refusal, none while unknown. Repeat with a 500.
+9. Lost reply, a 500, and a hub restart while the request is out, each followed by Restart lead: one lead ends up running, and none is started while the first cannot be confirmed stopped.
 10. A runner that stops at startup gives a definite reason. One that never becomes idle stays unknown.
-11. Live restart and handover with no usable AI leave the old lead running.
-12. First message with and without attachments, a saved idea and a later composer message are each delivered once, after Restart and after adoption.
+11. Live restart and handover with a start problem and no usable AI leave the old lead running; quota alone behaves as today. A gated restart of a stopped lead shows the card and starts once fixed.
+12. First message with and without attachments, a saved idea and a later composer message are each delivered once after Restart, including a Restart whose own reply is lost.
 13. Reasons on Codex, MCP and Pi: bad argument, marked and unmarked 4xx, refused disposition (not counted as answered), timeout, lost runner. A planted credential crossing character 512 never appears.
-14. Each Kimi receipt row, capability absent, a Kimi lead, and one refused steer per turn followed by ordinary delivery.
+14. Each Kimi receipt row, capability absent, a Kimi lead, and one refused steer per turn followed by ordinary delivery, and an uncertain steer followed by an unrelated next prompt.
 15. Native off with an old program: placement and start requests match today's.
 
 **Real checks:** in a scratch enrolled project with a fake old program first on the path, see the note, then the card and Try again. A real Kimi sub-lead receives a helper's report during its turn. Use Collin's personal Claude account.
@@ -307,10 +311,10 @@ Each task also owns the tests for its files.
 | # | Work | Files | After |
 |---|---|---|---|
 | T1 | Minimums, `availability`, status, definite startup failures, reserved names, machine marker | `connectors/*/{manifest,native}.js`, `connectors/{common,contract}.js`, registry; `service.js`; `native/{selection,lead,owners}.js` | none |
-| T2 | Agent reasons | `native/{tools,runner,tool-client}.js`; reject text in `connectors/codex/native.js` | T1 |
+| T2 | Agent reasons on the machine; its tests use a stub hub reply | `native/{tools,runner,tool-client}.js`; reject text in `connectors/codex/native.js` | T1 |
 | T3 | Kimi reports | `connectors/native-acp.js`; `native/{protocol,runner}.js`; `turn-input.js`, `lead-input.js` | T2 |
-| T4 | Problems, placement, waiting, card, update, hub marker, unanswered requests | `{start-problems,balancer,sessions,planning,harness-update,harnesses,ready,machine-client,usage,agents,routes,hub,signin-requests,state}.js` | T1 |
-| T5 | Restart, live restart, handover, first message | `{threads,live-restart,succession,succession-policy}.js`; messages route in `routes.js` | T4 |
+| T4 | Problems, placement, waiting, card, update, hub marker, unanswered requests | `{start-problems,balancer,agy-placement,sessions,planning,harness-update,harnesses,ready,machine-client,usage,agents,routes,hub,signin-requests,state,cards,follow-through,wc}.js` | T1 |
+| T5 | Restart, live restart, handover, first message; then the end-to-end refusal check (13) with the real hub and machine | `{threads,live-restart,succession,succession-policy}.js`; messages and upload routes in `routes.js` | T2, T4 |
 | T6 | Pages | `viewer/pages/{thread,agents,new,settings,assistant-popup}.js`; browser specs | T5 |
 | T7 | Documents, then real checks | docs | T2, T3, T6 |
 
@@ -323,6 +327,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A start request that reaches the machine only after Restart has already confirmed the name is not running could still start the old lead | Needs a request delayed past its own timeout and a Restart in that window | review-round-2 |
 
 ## Check Once Built
 
@@ -388,14 +393,36 @@ a round's reports for a reopened plan.
 
 ### Round 2 — 2026-12-27
 
-**Lanes:** pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `cf55cb4558644105c6cb413b76dbd15be147d358`. **State:** reserved.
+**Input:** `cf55cb4558644105c6cb413b76dbd15be147d358`. **Outcome:** unclean.
 
 **Changed since Round 1:** the whole Spec was rewritten under D11 and D12: problems are read before launch only, no second try, no saved problems, new `availability` and `native_starts`, one card, one install per press, marked refusals, first message on the failed lead's queue, checks before a live lead stops. The review covers the whole Spec again.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | F32: a timed-out check counted as a known problem | upheld | Uncertain readings are not problems |
+| intent | major | F33: Restart refused when AIs are only out of quota | upheld | Refused only with a start problem |
+| intent | major | F34: dead end when a stopped lead goes through the gated restart | upheld | Stays pending with the card |
+| intent | minor | F35: `lead_start_error` never clears | upheld | Not used for ordinary threads |
+| intent | minor | F36: `wc.js` prints the wrong waiting reason | upheld | T4 |
+| intent | minor | F37: composer blocked for the kept thread | upheld | Named |
+| intent | minor | F38: "allowed" undefined | upheld | Defined |
+| intent | minor | F39: scratch-setup sentence | upheld | Cut |
+| intent | minor | F40: thread keeps an AI that never ran | upheld | Goes back after a definite failure |
+| mechanics | blocking | F41: `availability` cannot match request-specific checks | downgraded | Minor: those checks do not depend on the AI. The Spec now says it answers from settings only |
+| mechanics | blocking | F42: no save before sending an ordinary lead start | upheld | Marked before sending |
+| mechanics | blocking | F43: stopping a reserved name without proof of ownership | upheld | Rule cut |
+| mechanics | blocking | F44: what counts as a definite refusal on replay | upheld | Replay cut; Restart confirms the old lead stopped instead |
+| mechanics | major | F45: first message lost to an adopted replacement | upheld | Same move on adoption |
+| mechanics | major | F46: live restart keeps the old pool's model check | upheld | Skipped too |
+| mechanics | major | F47: lead reserve counts a blocked AI | upheld | Checked before the reserve |
+| mechanics | major | F48: refusal producers not named | upheld | Listed |
+| mechanics | major | F49: an uncertain Kimi steer blocks the next prompt | upheld | Slot freed when the turn ends |
+| mechanics | minor | F50: update request stuck when the install becomes unmanaged | upheld | Consumed |
+| mechanics | minor | F51: card on archive, and its owner | upheld | Named |
+| mechanics | minor | F52: task overlap and order | upheld | T5 runs the joint check; shared files are worked in task order |
+| mechanics | minor | F53: validation 4 covers rows without fallback | upheld | Narrowed |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
