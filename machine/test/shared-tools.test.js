@@ -50,6 +50,22 @@ test('refresh preserves clone, publishes read-only copies, records outcomes and 
   assert.equal((await shared.refreshShared({ stateDir: s.stateDir, projectPath: s.clone })).error, null); assert.equal(shared.lastRefresh(s.stateDir, first.identity).ok, true);
 });
 
+test('refresh renames a writable copy, as macOS requires, then locks it', async t => {
+  const s = await setup(), rename = fs.rename;
+  t.after(() => { fs.rename = rename; });
+  fs.rename = async (from, to) => {
+    const info = await fs.stat(from);
+    if (info.isDirectory() && !(info.mode & 0o200)) throw Object.assign(new Error('EACCES: permission denied, rename'), { code: 'EACCES' });
+    return rename(from, to);
+  };
+  const first = await shared.refreshShared({ stateDir: s.stateDir, projectPath: s.clone });
+  assert.equal(first.error, null);
+  for (const dir of ['', '.wheelchair', '.wheelchair/tools/a']) assert.equal((await fs.stat(path.join(first.copy, dir))).mode & 0o777, 0o555);
+  await fs.chmod(first.copy, 0o755);
+  assert.equal((await shared.refreshShared({ stateDir: s.stateDir, projectPath: s.clone })).copy, first.copy);
+  assert.equal((await fs.stat(first.copy)).mode & 0o777, 0o555);
+});
+
 test('concurrent refreshes share one fetch, and deadline kills a stalled process', async () => {
   const s = await setup(); const bin = path.join(s.dir, 'bin'); await fs.mkdir(bin); const log = path.join(s.dir, 'fetches');
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim(); const wrapper = path.join(bin, 'git');
