@@ -1,6 +1,6 @@
 {
   "claude/plain": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
     "command": [
       "claude",
       "--session-id",
@@ -43,7 +43,7 @@
     }
   },
   "claude/script": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
     "command": [
       "claude",
       "--session-id",
@@ -92,7 +92,7 @@
     }
   },
   "claude/server": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>/claude-tmp' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
     "command": [
       "claude",
       "--session-id",
@@ -152,7 +152,7 @@
     }
   },
   "claude/group": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>/claude-tmp' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
     "command": [
       "claude",
       "--session-id",
@@ -219,7 +219,7 @@
     }
   },
   "claude/wsl": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>/claude-tmp' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'claude' '--session-id' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
     "command": [
       "claude",
       "--session-id",
@@ -282,7 +282,7 @@
     }
   },
   "claude/resume": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7/claude-tmp' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'claude' '--resume' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'CLAUDE_CODE_TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>/claude-tmp' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'claude' '--resume' '<UUID>' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--mcp-config' '<ROOT>/state/settings/wc-test-1.mcp.json' '--permission-mode' 'auto' '--append-system-prompt-file' '<ROOT>/state/prompts/wc-test-1.md' '--disallowedTools' 'Artifact,Workflow,ScheduleWakeup,SendFeedback,ShareOnboardingGuide,ReportFindings,ListAgents,ArtifactComments,ArtifactData,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,PublishPlugin,DesignSync,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,AskUserQuestion,EndConversation'",
     "command": [
       "claude",
       "--resume",
@@ -342,7 +342,7 @@
     }
   },
   "codex/plain": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
     "command": [
       "codex",
       "--dangerously-bypass-approvals-and-sandbox",
@@ -384,7 +384,7 @@
     }
   },
   "codex/script": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--state-dir\",\"<ROOT>/state\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\"--key-store\",\"project\",\"--key\",\"TOKEN\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--state-dir\",\"<ROOT>/state\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\"--key-store\",\"project\",\"--key\",\"TOKEN\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
     "command": [
       "codex",
       "--dangerously-bypass-approvals-and-sandbox",
@@ -446,7 +446,7 @@
     }
   },
   "codex/server": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_fixture.command=\"fixture-server\"' '-c' 'mcp_servers.project_fixture.args=[]' '-c' 'mcp_servers.project_fixture.env={}' '-c' 'mcp_servers.project_fixture.env_vars=[\"TOKEN\"]' '-c' 'mcp_servers.project_fixture.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_fixture.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_fixture.command=\"fixture-server\"' '-c' 'mcp_servers.project_fixture.args=[]' '-c' 'mcp_servers.project_fixture.env={}' '-c' 'mcp_servers.project_fixture.env_vars=[\"TOKEN\"]' '-c' 'mcp_servers.project_fixture.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_fixture.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
     "command": [
       "codex",
       "--dangerously-bypass-approvals-and-sandbox",
@@ -517,7 +517,7 @@
     }
   },
   "codex/group": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_plain.command=\"plain-server\"' '-c' 'mcp_servers.project_plain.cwd=\"<ROOT>/state/worktrees/project/wc/thread\"' '-c' 'mcp_servers.project_plain.args=[]' '-c' 'mcp_servers.project_plain.env={}' '-c' 'mcp_servers.project_plain.env_vars=[]' '-c' 'mcp_servers.project_plain.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_plain.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/group-script\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_plain.command=\"plain-server\"' '-c' 'mcp_servers.project_plain.cwd=\"<ROOT>/state/worktrees/project/wc/thread\"' '-c' 'mcp_servers.project_plain.args=[]' '-c' 'mcp_servers.project_plain.env={}' '-c' 'mcp_servers.project_plain.env_vars=[]' '-c' 'mcp_servers.project_plain.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_plain.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/group-script\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
     "command": [
       "codex",
       "--dangerously-bypass-approvals-and-sandbox",
@@ -611,7 +611,7 @@
     }
   },
   "codex/wsl": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_windows.command=\"<NODE>\"' '-c' 'mcp_servers.project_windows.args=[\"<REPO>/machine/lib/win-tool-proxy.js\",\"--ready-file\",\"<ROOT>/state/win-ready/wc-test-1\",\"--list-cache\",\"<ROOT>/state/win-tool-lists/<HASH>.json\",\"--name\",\"windows\",\"--\",\"/mnt/c/tools/server.exe\",\"serve\"]' '-c' 'mcp_servers.project_windows.env={}' '-c' 'mcp_servers.project_windows.env_vars=[\"WHEELCHAIR_WINDOWS_PROJECT\",\"WSLENV\"]' '-c' 'mcp_servers.project_windows.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_windows.enabled=true' '-c' 'mcp_servers.project_web.url=\"http://127.0.0.1:23456/mcp\"' '-c' 'mcp_servers.project_web.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_web.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/folder-script\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_windows.command=\"<NODE>\"' '-c' 'mcp_servers.project_windows.args=[\"<REPO>/machine/lib/win-tool-proxy.js\",\"--ready-file\",\"<ROOT>/state/win-ready/wc-test-1\",\"--list-cache\",\"<ROOT>/state/win-tool-lists/<HASH>.json\",\"--name\",\"windows\",\"--\",\"/mnt/c/tools/server.exe\",\"serve\"]' '-c' 'mcp_servers.project_windows.env={}' '-c' 'mcp_servers.project_windows.env_vars=[\"WHEELCHAIR_WINDOWS_PROJECT\",\"WSLENV\"]' '-c' 'mcp_servers.project_windows.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_windows.enabled=true' '-c' 'mcp_servers.project_web.url=\"http://127.0.0.1:23456/mcp\"' '-c' 'mcp_servers.project_web.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_web.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/folder-script\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260'",
     "command": [
       "codex",
       "--dangerously-bypass-approvals-and-sandbox",
@@ -705,7 +705,7 @@
     }
   },
   "codex/resume": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_fixture.command=\"fixture-server\"' '-c' 'mcp_servers.project_fixture.args=[]' '-c' 'mcp_servers.project_fixture.env={}' '-c' 'mcp_servers.project_fixture.env_vars=[\"TOKEN\"]' '-c' 'mcp_servers.project_fixture.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_fixture.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--state-dir\",\"<ROOT>/state\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\"--key-store\",\"project\",\"--key\",\"TOKEN\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260' 'resume' 'undefined'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<NODE>' '<REPO>/machine/lib/env-launch.js' '<ROOT>/state/session-env/wc-test-1.json' 'codex' '--dangerously-bypass-approvals-and-sandbox' '-c' 'projects={\"<ROOT>/state/worktrees/project/wc/thread\"={trust_level=\"trusted\"}}' '-c' 'check_for_update_on_startup=false' '-c' 'mcp_servers.project_fixture.command=\"fixture-server\"' '-c' 'mcp_servers.project_fixture.args=[]' '-c' 'mcp_servers.project_fixture.env={}' '-c' 'mcp_servers.project_fixture.env_vars=[\"TOKEN\"]' '-c' 'mcp_servers.project_fixture.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_fixture.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-tools.args=[\"<REPO>/machine/lib/tool-bridge.js\",\"--project-dir\",\"<ROOT>/state/worktrees/project/wc/thread\",\"--state-dir\",\"<ROOT>/state\",\"--tool\",\"<ROOT>/state/worktrees/project/wc/thread/.wheelchair/tools/fixture-script\",\"--key-store\",\"project\",\"--key\",\"TOKEN\"]' '-c' 'mcp_servers.project_wheelchair-tools.env={}' '-c' 'mcp_servers.project_wheelchair-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-tools.tool_timeout_sec=260' '-c' 'mcp_servers.project_wheelchair-private-tools.command=\"<NODE>\"' '-c' 'mcp_servers.project_wheelchair-private-tools.args=[\"<REPO>/machine/lib/private-tool-bridge.js\"]' '-c' 'mcp_servers.project_wheelchair-private-tools.env={}' '-c' 'mcp_servers.project_wheelchair-private-tools.env_vars=[]' '-c' 'mcp_servers.project_wheelchair-private-tools.default_tools_approval_mode=\"approve\"' '-c' 'mcp_servers.project_wheelchair-private-tools.enabled=true' '-c' 'mcp_servers.project_wheelchair-private-tools.tool_timeout_sec=260' 'resume' 'undefined'",
     "command": [
       "codex",
       "--dangerously-bypass-approvals-and-sandbox",
@@ -792,7 +792,7 @@
     }
   },
   "agy/plain": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
     "command": [
       "agy",
       "--settings",
@@ -834,7 +834,7 @@
     }
   },
   "agy/script": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
     "command": [
       "agy",
       "--settings",
@@ -882,7 +882,7 @@
     }
   },
   "agy/server": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
     "command": [
       "agy",
       "--settings",
@@ -937,7 +937,7 @@
     }
   },
   "agy/group": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
     "command": [
       "agy",
       "--settings",
@@ -1003,7 +1003,7 @@
     }
   },
   "agy/wsl": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
     "command": [
       "agy",
       "--settings",
@@ -1065,7 +1065,7 @@
     }
   },
   "agy/resume": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_NAME=wc-test-1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'WHEELCHAIR_ACCOUNT=default' 'WHEELCHAIR_PANE_GENERATION=1' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'agy' '--settings' '<ROOT>/state/settings/wc-test-1.json' '--add-dir' '<ROOT>/state/agy-tools/wc-test-1' '--dangerously-skip-permissions' '--model' 'gemini-3-pro'",
     "command": [
       "agy",
       "--settings",
@@ -1120,7 +1120,7 @@
     }
   },
   "kimi/plain": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/kimi' '--yolo'",
     "command": [
       "<ROOT>/bin/kimi",
       "--yolo"
@@ -1144,7 +1144,7 @@
     }
   },
   "kimi/script": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/kimi' '--yolo'",
     "command": [
       "<ROOT>/bin/kimi",
       "--yolo"
@@ -1168,7 +1168,7 @@
     }
   },
   "kimi/server": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/kimi' '--yolo'",
     "command": [
       "<ROOT>/bin/kimi",
       "--yolo"
@@ -1212,7 +1212,7 @@
     }
   },
   "kimi/group": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/kimi' '--yolo'",
     "command": [
       "<ROOT>/bin/kimi",
       "--yolo"
@@ -1268,7 +1268,7 @@
     }
   },
   "kimi/wsl": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' '<ROOT>/bin/kimi' '--yolo'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' '<ROOT>/bin/kimi' '--yolo'",
     "command": [
       "<ROOT>/bin/kimi",
       "--yolo"
@@ -1320,7 +1320,7 @@
     }
   },
   "kimi/resume": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/kimi' '--yolo'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'KIMI_CODE_HOME=<ROOT>/home/.kimi-code' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/kimi' '--yolo'",
     "command": [
       "<ROOT>/bin/kimi",
       "--yolo"
@@ -1364,7 +1364,7 @@
     }
   },
   "pi/plain": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
     "command": [
       "<ROOT>/bin/pi",
       "--provider",
@@ -1402,7 +1402,7 @@
     }
   },
   "pi/script": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
     "command": [
       "<ROOT>/bin/pi",
       "--provider",
@@ -1440,7 +1440,7 @@
     }
   },
   "pi/server": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
     "command": [
       "<ROOT>/bin/pi",
       "--provider",
@@ -1498,7 +1498,7 @@
     }
   },
   "pi/group": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_PRIMARY_WORKTREE=<ROOT>/state/worktrees/project/wc/thread' 'WHEELCHAIR_REPOS=primary,secondary' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
     "command": [
       "<ROOT>/bin/pi",
       "--provider",
@@ -1568,7 +1568,7 @@
     }
   },
   "pi/wsl": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' 'WHEELCHAIR_WINDOWS_PROJECT=C:\\copy' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
     "command": [
       "<ROOT>/bin/pi",
       "--provider",
@@ -1634,7 +1634,7 @@
     }
   },
   "pi/resume": {
-    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-1000/ddfd096d15a7' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
+    "commandText": "'env' 'PATH=<ROOT>/bin:/usr/bin:/bin' 'WHEELCHAIR_LANE=1' 'WHEELCHAIR_SESSION_TOKEN=wc-test-1' 'WHEELCHAIR_STATE_DIR=<ROOT>/state' 'WHEELCHAIR_MACHINE_ORIGIN=http://undefined:undefined' 'TMPDIR=<ROOT>/state/tmp/wc-<UID>/<SESSION_HASH>' '<ROOT>/bin/pi' '--provider' 'openrouter' '--model' 'openrouter/auto' '--session-id' '<UUID>' '--approve' '-e' '<ROOT>/state/settings/wc-test-1-pi.js' '--append-system-prompt' '<ROOT>/state/prompts/wc-test-1.md'",
     "command": [
       "<ROOT>/bin/pi",
       "--provider",

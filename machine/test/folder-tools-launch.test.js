@@ -1051,10 +1051,23 @@ test('non-Godot HTTP arguments leave launch command environment and prompt uncha
 test('terminal launches match the captured preparation fixture', async t => {
   const captures = {};
   const originalPath = process.env.PATH;
-  t.after(() => { process.env.PATH = originalPath; });
+  const originalUmask = process.umask(0o002);
+  const originalSocket = process.env.WHEELCHAIR_PRIVATE_SECRET_SOCKET;
+  delete process.env.WHEELCHAIR_PRIVATE_SECRET_SOCKET;
+  t.after(() => {
+    process.env.PATH = originalPath;
+    process.umask(originalUmask);
+    if (originalSocket !== undefined) process.env.WHEELCHAIR_PRIVATE_SECRET_SOCKET = originalSocket;
+  });
+  const repoRoot = path.resolve(__dirname, '../..');
+  const realRepoRoot = await fs.realpath(repoRoot);
+  const gitProgram = "'" + realGit.replaceAll("'", "'\\''") + "'";
   for (const cli of ['claude', 'codex', 'agy', 'kimi', 'pi']) for (const scenario of ['plain', 'script', 'server', 'group', 'wsl', 'resume']) {
     process.env.PATH = '/usr/bin:/bin';
     const f = await fixture(t);
+    f.machine.platform = 'linux';
+    // Keep the captured PATH fixed even when Git is installed outside it.
+    await f.shim('git', `exec ${gitProgram} "$@"\n`);
     git(f.worktree, 'init');
     if (scenario === 'script' || scenario === 'resume') {
       await keyedTool(f.worktree, 'fixture-script');
@@ -1111,7 +1124,14 @@ test('terminal launches match the captured preparation fixture', async t => {
       try { const stat = await fs.stat(arg); if (stat.isFile()) files[path.relative(f.stateDir, arg)] = { mode: stat.mode & 0o777, text: await fs.readFile(arg, 'utf8') }; } catch (e) { if (e.code !== 'ENOENT') throw e; }
     }
     const { boot, ...projectTools } = session.project_tools;
-    const normalize = value => JSON.parse(JSON.stringify(value).split(f.root).join('<ROOT>').split(process.execPath).join('<NODE>').split(path.resolve(__dirname, '../..')).join('<REPO>').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<UUID>').replace(/(win-tool-lists\/)[a-f0-9]{64}/g, '$1<HASH>'));
+    const realRoot = await fs.realpath(f.root);
+    const normalize = value => JSON.parse(JSON.stringify(value)
+      .replaceAll(realRoot, '<ROOT>').replaceAll(f.root, '<ROOT>')
+      .replaceAll(process.execPath, '<NODE>')
+      .replaceAll(realRepoRoot, '<REPO>').replaceAll(repoRoot, '<REPO>')
+      .replace(/(\/tmp\/wc-)\d+\/[a-f0-9]{12}(?=[/'"])/g, '$1<UID>/<SESSION_HASH>')
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<UUID>')
+      .replace(/(win-tool-lists\/)[a-f0-9]{64}/g, '$1<HASH>'));
     captures[`${cli}/${scenario}`] = normalize({ commandText: result.commandText, command: session.command, editor_tools: session.editor_tools, project_tools: projectTools, files });
   }
   const fixturePath = path.join(__dirname, 'fixtures', 'terminal-launches.json');
