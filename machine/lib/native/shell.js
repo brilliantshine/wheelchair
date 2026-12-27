@@ -1,29 +1,14 @@
 'use strict';
 
-const { matches } = require('../thread-branch');
-
 // This tool runs as the local user. Enrollment is a separate, machine-only
 // grant for a particular repository. Provider preferences alone never grant it.
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { signalGroup } = require('../commands');
 
+// Kept only for the existing lead.js launch call until that caller saves the grant.
 function eligible(options, session) {
-  const connectors = require('../../../connectors');
-  const provider = connectors.manifest(session.cli);
-  return !!provider && session.permission_mode === 'bypass' && !session.assistant && !session.project_lead
-    && !session.multi_repo && !session.project_lead_helper && !session.repos
-    && matches(session.branch, session.thread_id) && !!session.worktree
-    && (!provider.capabilities.sandbox || !connectors.machine(session.cli).sandboxed(session))
-    && options.nativePilotBuilds === true && !options.nativeReadOnlyTools
-    && Array.isArray(options.nativeShellProjects) && options.nativeShellProjects.includes(session.native_project)
-    && require('./selection').enrolled(options, session.native_project)
-    && (session.role === 'lead' || (session.role === 'sub-lead'
-      && session.comparison_build?.mode === 'comparison' && !!session.comparison_instance
-      && !!session.native_plan && (!session.comparison_capture_grant
-        || (session.comparison_capture_grant.thread_id === session.thread_id
-          && session.comparison_capture_grant.local_run_id === session.comparison_build.run_id
-          && !!session.comparison_capture_sources?.length))));
+  return require('./selection').commandAccess(options, { ...session, project: session.native_project }) === 'full';
 }
 
 async function authorize(service, session) {
