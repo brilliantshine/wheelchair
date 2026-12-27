@@ -349,7 +349,7 @@ class WinBridge {
         timer = setTimeout(() => {
           this.readyErrors.set(worktreeKey(session.worktree), 'Windows copy is still being readied');
           resolve();
-        }, this.readyTimeoutMs);
+        }, options.timeoutMs ?? this.readyTimeoutMs);
       })]);
     } finally { clearTimeout(timer); }
   }
@@ -363,7 +363,7 @@ class WinBridge {
     if (task) task.then(() => this.markKey(key)).catch(err => this.service.log(err));
   }
 
-  async prepareLaunch(session, { windowsTools, wrappedTools, token } = {}) {
+  async prepareLaunch(session, { windowsTools, wrappedTools, token, timeoutMs } = {}) {
     try {
       if (!this.detected.wsl || !TOOL_ROLES.has(session.role)) return;
       const key = session.worktree && worktreeKey(session.worktree);
@@ -411,7 +411,7 @@ class WinBridge {
         timer = setTimeout(() => {
           this.readyErrors.set(ctx.key, 'Windows copy is still being readied');
           resolve();
-        }, this.readyTimeoutMs);
+        }, timeoutMs ?? this.readyTimeoutMs);
       })]);
       clearTimeout(timer);
     } catch (err) {
@@ -785,17 +785,19 @@ class WinBridge {
   }
 
   async startup() {
+    const tmux = this.service.liveTmux?.() ?? null;
+    const held = this.service.heldNativeNames?.();
+    const live = tmux === null || held === null ? null : new Set([...tmux, ...(held || [])]);
     if (this.detected.kernel) {
-      await this.forwards.restore(this.service.liveTmux?.() ?? null);
+      await this.forwards.restore(live);
       this.runBridgeProbe();
       this.healthTimer = setInterval(() => this.runBridgeProbe(), this.healthIntervalMs);
       this.healthTimer.unref();
     }
     await this.apps.startup();
     if (this.detected.wsl) {
-      const live = this.service.liveTmux?.();
-      if (live) for (const session of Object.values(this.service.sessions || {})) {
-        if (!TOOL_ROLES.has(session.role) || session.status === 'stopped' || !session.worktree || !live.has(session.name)) continue;
+      if (tmux) for (const session of Object.values(this.service.sessions || {})) {
+        if (!TOOL_ROLES.has(session.role) || session.status === 'stopped' || !session.worktree || !(tmux.has(session.name) || live?.has(session.name) || (held === null && session.transport === 'native'))) continue;
         try {
           const ctx = await this.context(session);
           if (!this.exists(ctx)) continue;

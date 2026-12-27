@@ -88,3 +88,50 @@ test('stop serializes behind an in-progress temporary ready write and removes it
     assert.deepEqual(fs.readdirSync(path.dirname(f.file)), []);
   } finally { fsp.writeFile = original; }
 });
+
+test('outer launch deadline uses the override and its default', async () => {
+  const f = fixture(); f.bridge.readyTimeoutMs = 40;
+  const g = gate(); f.bridge.prepareLaunch = () => g.wait;
+  for (const options of [{ timeoutMs: 50 }, {}]) {
+    f.bridge.readyTimeoutMs = options.timeoutMs ? 1000 : 40;
+    const outcome = await Promise.race([f.bridge.beforeLaunch(f.session, options).then(() => 'deadline'), new Promise(r => setTimeout(() => r('too late'), 500))]);
+    assert.equal(outcome, 'deadline');
+  }
+  g.release();
+});
+
+test('prepareLaunch uses its own deadline override and publishes a late copy', async () => {
+  const f = fixture(), g = gate(), original = f.bridge.create.bind(f.bridge);
+  f.bridge.readyTimeoutMs = 1000;
+  f.bridge.create = async (...args) => { await g.wait; return original(...args); };
+  const launch = f.bridge.prepareLaunch(f.session, { windowsTools: true, wrappedTools: true, timeoutMs: 50 });
+  const outcome = await Promise.race([launch.then(() => 'deadline'), new Promise(r => setTimeout(() => r('too late'), 500))]);
+  assert.equal(outcome, 'deadline'); assert.equal(f.read().state, 'waiting');
+  const ctx = await f.bridge.context(f.session), task = f.bridge.readying.get(ctx.key);
+  assert.ok(task); g.release(); await task; assert.equal(f.read().state, 'ready');
+});
+
+test('startup registers live native copies and handles unknown native owners', async () => {
+  const f = fixture(), b = f.bridge, marked = [], registered = [];
+  const native = { ...f.session, name: 'wc-native', transport: 'native' };
+  const stopped = { ...native, name: 'wc-stopped', status: 'stopped' };
+  const terminal = { ...f.session, name: 'wc-terminal' };
+  b.service.sessions = Object.fromEntries([native, stopped, terminal].map(s => [s.name, s]));
+  b.service.liveTmux = () => new Set([terminal.name]);
+  b.apps.startup = async () => {}; b.sweep = async () => {}; b.runBridgeProbe = () => {};
+  b.context = async s => ({ key: s.name }); b.exists = () => true;
+  b.register = (ctx, s) => registered.push(s.name); b.markKey = key => marked.push(key);
+  b.service.heldNativeNames = () => new Set([native.name, stopped.name]);
+  await b.startup(); clearInterval(b.healthTimer);
+  assert.deepEqual(new Set(registered), new Set([native.name, terminal.name]));
+  assert.deepEqual(new Set(marked), new Set([native.name, terminal.name]));
+  assert.deepEqual(b.toolSessions, new Set([native.name, terminal.name]));
+  registered.length = 0; marked.length = 0; b.toolSessions.clear();
+  b.service.heldNativeNames = () => null;
+  await b.startup(); clearInterval(b.healthTimer);
+  assert.deepEqual(new Set(registered), new Set([native.name, terminal.name]));
+  assert.deepEqual(new Set(marked), new Set([native.name, terminal.name]));
+  assert.deepEqual(b.toolSessions, new Set([native.name, terminal.name]));
+  registered.length = 0; b.service.liveTmux = () => null;
+  await b.startup(); clearInterval(b.healthTimer); assert.deepEqual(registered, []);
+});

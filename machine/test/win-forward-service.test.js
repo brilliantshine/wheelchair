@@ -235,3 +235,31 @@ test('project tools read route reports kernel WSL state', async t => {
   let result = await route(f.service, '/v1/project-tools/read', { path: dir }); assert.equal(result.code, 200); assert.equal(result.body.wsl, true);
   f.service.win.detected.kernel = false; result = await route(f.service, '/v1/project-tools/read', { path: dir }); assert.equal(result.body.wsl, false);
 });
+
+test('startup retains ports for held native agents and unknown liveness', async t => {
+  const cases = [
+    { name: 'live native', tmux: new Set(), held: new Set(['wc-native']), session: true, keep: true },
+    { name: 'starting native', tmux: new Set(), held: new Set(['wc-starting']), keep: true },
+    { name: 'stopped native', tmux: new Set(), held: new Set(), keep: false },
+    { name: 'unknown native', tmux: new Set(), held: null, keep: true },
+    { name: 'unknown tmux', tmux: null, held: new Set(), keep: true },
+    { name: 'method absent', tmux: new Set(['other']), keep: false },
+  ];
+  for (const c of cases) {
+    await t.test(c.name, async t => {
+      const f = await fixture(t, { real: true });
+      const reserve = net.createServer(); await new Promise(r => reserve.listen(0, '127.0.0.1', r));
+      const port = reserve.address().port; await new Promise(r => reserve.close(r));
+      fs.mkdirSync(path.join(f.state, 'win'), { recursive: true });
+      fs.writeFileSync(path.join(f.state, 'win/forwards.json'), JSON.stringify({ forwards: [{ tool_port: 1234, private_port: port }] }));
+      f.service.liveTmux = () => c.tmux;
+      if ('held' in c) f.service.heldNativeNames = () => c.held;
+      if (c.session) f.service.sessions['wc-native'] = { name: 'wc-native', transport: 'native', status: 'ready' };
+      await f.service.win.startup();
+      if (c.keep) {
+        const socket = net.connect(port, '127.0.0.1');
+        await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); }); socket.destroy();
+      } else assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.state, 'win/forwards.json'))).forwards, []);
+    });
+  }
+});
