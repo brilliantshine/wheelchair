@@ -210,7 +210,7 @@ test('native Windows launch writes waiting and passes values to CLI and shell be
   const f = fixture();
   const http = require('node:http').createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ instance: 'native-instance', cwd: f.worktree }));
+    res.end(JSON.stringify({ instance: service.sessions[f.name].session_instance, cwd: f.worktree }));
   });
   await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
   const executable = path.join(f.worktree, 'claude');
@@ -227,13 +227,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   Object.assign(service.options, { nativePilotProject: f.worktree, nativeShellProjects: [f.worktree], nativePilotProviders: ['claude'] });
   service.cliStatus = () => ({ version: '2.1.358' });
   service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`], ['WHEELCHAIR_MACHINE_ORIGIN', `http://127.0.0.1:${http.address().port}`]];
-  const session = { name: f.name, role: 'lead', cli: 'claude', model: 'test', account: 'fixture', thread_id: 'test', token: 'fixture-token', worktree: f.worktree, native_project: f.worktree, permission_mode: 'bypass', session_instance: 'native-instance', pane_generation: 1 };
+  const input = { name: f.name, role: 'lead', cli: 'claude', model: 'test', thread_id: 'test', token: 'fixture-token', project_dir: f.worktree, permission_mode: 'bypass' };
   const after = service.win.afterLaunch.bind(service.win);
   let calls = 0;
   service.win.afterLaunch = s => { calls++; assert.equal(fs.existsSync(path.join(f.worktree, 'role-seen')), false); return after(s); };
   try {
-    const starting = require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: f.worktree },
-      { ...require('../../connectors').machine('claude'), resolveCli: () => executable }, '/unreadable', 'Fixture role.', 'lead');
+    const starting = service.start(input);
     await until(() => fs.existsSync(f.ready));
     assert.equal(JSON.parse(fs.readFileSync(f.ready)).state, 'waiting');
     assert.equal(fs.existsSync(path.join(f.worktree, 'cli-env')), false);
@@ -265,6 +264,7 @@ test('native Windows copy finishing after launch timeout publishes ready', async
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const input = JSON.parse(line);
   if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+  if (input.type === 'user') console.log(JSON.stringify({ ...input, isReplay: true }));
 });
 `, 0o755);
   Object.assign(service.options, { nativePilotProject: f.worktree, nativeShellProjects: [f.worktree], nativePilotProviders: ['claude'] });
@@ -272,10 +272,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`]];
   const before = service.win.beforeLaunch.bind(service.win);
   service.win.beforeLaunch = (session, options) => before(session, { ...options, timeoutMs: 50 });
-  const session = { name: f.name, role: 'lead', cli: 'claude', model: 'test', account: 'fixture', thread_id: 'test', token: 'fixture-token', worktree: f.worktree, native_project: f.worktree, permission_mode: 'bypass', session_instance: 'native-instance', pane_generation: 1 };
+  const input = { name: f.name, role: 'lead', cli: 'claude', model: 'test', thread_id: 'test', token: 'fixture-token', project_dir: f.worktree, permission_mode: 'bypass' };
   try {
-    await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: f.worktree, idle_start: true },
-      { ...require('../../connectors').machine('claude'), resolveCli: () => executable }, '/unreadable', 'Fixture role.', 'lead');
+    await service.start(input);
     assert.equal(JSON.parse(fs.readFileSync(f.ready)).state, 'waiting');
     assert.ok(service.win.readying.size);
     f.release();
@@ -298,6 +297,7 @@ for (const starting of [false, true]) test(`native ${starting ? 'starting' : 'sa
 const fs = require('node:fs');
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const input = JSON.parse(line);
+  if (input.type === 'user') return console.log(JSON.stringify({ ...input, isReplay: true }));
   if (input.type !== 'control_request') return;
   const reply = () => console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
   if (!${starting}) return reply();
@@ -313,12 +313,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   service.persistSessions = MachineService.prototype.persistSessions.bind(service);
   service.cliStatus = () => ({ version: '2.1.358' });
   service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`]];
-  const session = { name: f.name, role: 'lead', cli: 'claude', model: 'test', account: 'fixture', thread_id: 'test', token: 'fixture-token', worktree: f.worktree, native_project: f.worktree, permission_mode: 'bypass', session_instance: 'native-instance', pane_generation: 1 };
+  const input = { name: f.name, role: 'lead', cli: 'claude', model: 'test', thread_id: 'test', token: 'fixture-token', project_dir: f.worktree, permission_mode: 'bypass' };
   let replacement, launch;
   try {
     f.release();
-    launch = require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: f.worktree, idle_start: true },
-      { ...require('../../connectors').machine('claude'), resolveCli: () => executable }, '/unreadable', 'Fixture role.', 'lead');
+    launch = service.start(input);
     if (starting) await until(() => fs.existsSync(path.join(root, 'cli-waiting'))); else await launch;
     const owner = service.nativeOwners.owners.get(f.name);
     assert.ok(owner);
