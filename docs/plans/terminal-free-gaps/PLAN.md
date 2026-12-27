@@ -241,6 +241,40 @@ Also cover:
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+Verdicts are recorded. The Spec fixes are written after the pending decision below.
+
+| # | Lane | Reported | Finding | Lead verdict | Resolution |
+|---|------|----------|---------|--------------|------------|
+| F1 | both | blocking | `wheelchair_file` already posts a file card, so the new file tool needs another name | upheld | |
+| F2 | intent | major | Workers, verifiers, designers and reviewers off Codex cannot open an image their role rules require | upheld | |
+| F3 | both | major, blocking | Keyed `.mcp.json` servers get their keys through the CLI environment in terminals; the Spec forbids that and names no other way | upheld | |
+| F4 | both | major | Native launches skip the Windows preparation, environment and prompt lines, and the shared preparation contract leaves out provider filtering, the group's primary folder and readiness | upheld | |
+| F5 | both | major, blocking | A standalone build has no stated profile, launch text, result route or merge route; today's text points at comparison-only tools | upheld | |
+| F6 | intent | major | Web access on Kimi and Antigravity, and skills on Claude and Pi, are lost without the plan saying so | upheld | |
+| F7 | both | major | Validation proves selection, not a standalone or group build working end to end, and has no WSL row | upheld | |
+| F8 | both | minor, major | Existing launch text, delayed initialization and Antigravity recovery would contradict the new instructions section | upheld | |
+| F9 | intent | minor | A Pi reviewer also loses search | upheld | |
+| F10 | intent | minor | The private-tools server that terminals add on Linux is not named | upheld | |
+| F11 | mechanics | blocking | The machine's git route refuses researchers before shell authorization runs (`machine/service.js:7485-7488`), and no task owns it | upheld | |
+| F12 | mechanics | blocking | Runner profiles for shell workers, verifiers and standalone builders are undefined, including final-report capture | upheld | |
+| F13 | mechanics | blocking | Group admission does not say which roles share the starter's checkout and which have their own | upheld | |
+| F14 | mechanics | blocking | `commandAccess` has no defined input that preflight, selection, registration and execution all have | upheld | |
+| F15 | mechanics | blocking | Runtime authorization for children without a build binding is undefined | upheld | |
+| F16 | mechanics | major | The pinned commit of small-fix, steps-only and standalone verifiers is not recorded anywhere | upheld | |
+| F17 | mechanics | major | File tool limits ignore the 128 KiB request cap and the refusal of empty strings | upheld | |
+| F18 | mechanics | major | The machine refuses keyed tool runs from native workers and researchers | upheld | |
+| F19 | mechanics | major | The keyed-tool time limit is set in several places | upheld | |
+| F20 | mechanics | major | Approval by server name leaves name collisions, provider-visible names and resume open | upheld | |
+| F21 | mechanics | major | The 4,096 cap that fills up is in `tools.create` and spans turns | upheld | |
+| F22 | mechanics | major | A `sandbox` path in a Mac's config stops the service before it can be ignored | upheld | |
+| F23 | mechanics | major | Nobody owns the private server config file across resume, stop and service restart | upheld | |
+| F24 | mechanics | minor | Pi's adapter answer needs its connector contract and router in T1 | upheld | |
+
+**Pending decision (round 1):** move project servers (`.mcp.json` and folder servers) and the
+Windows half of the launch (F3, F4, F10, F20, F23, and Tasks T3 and most of T4 and T5) to round 3.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
