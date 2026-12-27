@@ -128,9 +128,9 @@ Claude, Codex and Antigravity receive folder tools through MCP in roles that rec
 
 Sandboxed Codex runs folder scripts and stdio servers inside Codex's sandbox, keyed or not. A tool there can write only to the thread's worktree and `/tmp`. It cannot write elsewhere under `$HOME`, so put its caches and state in those two places. Keys are read, and output is checked for them, outside the sandbox. HTTP server tools connect as they do elsewhere. On WSL, script and stdio tools that run Windows programs are skipped in sandboxed Codex with a warning, because its Linux sandbox cannot confine them; set Codex to unrestricted in Settings to use them.
 
-Codex keeps `.mcp.json` entries first, then tries folder entries one at a time (bridge first, then server tools by name). Any entry that would push the launch arguments over Codex's 64 KiB budget is left out and named on the problems card; later smaller entries can still fit.
+In a terminal, Codex keeps `.mcp.json` entries first, then tries folder entries one at a time (bridge first, then server tools by name). Any entry that would push the launch arguments over Codex's 64 KiB budget is left out and named on the problems card; later smaller entries can still fit. This argument limit does not apply to native Codex.
 
-Codex sets the bridge's MCP call deadline to 260 seconds. Codex 0.172.0 defaults to 300 seconds per call for server tools. Claude Code 2.1.332 defaults to 100,000,000 ms per MCP call (it reads `MCP_TOOL_TIMEOUT`, in milliseconds), well above 260 seconds. Wheelchair sets the Antigravity bridge's `timeoutSeconds` to 260; Antigravity's default for server tools was not established.
+Codex sets the bridge's MCP call deadline to 260 seconds. Codex 0.172.0 defaults to 300 seconds per call for server tools. Claude Code 2.1.332 defaults to 100,000,000 ms per MCP call (it reads `MCP_TOOL_TIMEOUT`, in milliseconds), well above 260 seconds. Wheelchair sets the Antigravity bridge's `timeoutSeconds` to 260; Antigravity's default for server tools was not established. Without a terminal, Antigravity cancels a call after 180 seconds; run a longer script with `wc.js tool run` instead.
 
 ## Private HTTPS tools
 
