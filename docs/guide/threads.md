@@ -173,7 +173,7 @@ Claude leads answer within about a minute while waiting on something, then carry
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. After Typing ends, Wheelchair can retry its own proven draft; it leaves different text alone and resumes other messages in order when it is safe.
 
-Source: `viewer/pages/thread.js:1315-1321`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:3558-3576`, `viewer/app/sessions.js:3596-3611`, `viewer/app/sessions.js:2035-2047`, `viewer/app/sessions.js:3506-3509`, `connectors/agy/machine.js:440`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3442-3455`, `machine/lib/lead-input.js:404-416`
+Source: `viewer/pages/thread.js:1315-1321`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:3558-3576`, `viewer/app/sessions.js:3596-3611`, `viewer/app/sessions.js:2035-2047`, `viewer/app/sessions.js:3506-3509`, `connectors/agy/machine.js:468`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3442-3455`, `machine/lib/lead-input.js:404-416`
 
 ### What does the queue delivery status mean?
 
@@ -384,7 +384,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:601`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1808-1830`, `viewer/app/sessions.js:1945-1975`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2775`
+Source: `connectors/codex/machine.js:607`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1808-1830`, `viewer/app/sessions.js:1945-1975`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2775`
 
 ### What if the new lead cannot finish starting?
 

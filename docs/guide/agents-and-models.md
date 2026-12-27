@@ -101,7 +101,7 @@ Open **Agents** and select a lead to see its tree. Wheelchair shows native subag
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to include finished Internal agents. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:426`, `connectors/codex/machine.js:222`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:151`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:312`, `viewer/pages/agents.js:326`, `viewer/pages/agents.js:487`
+Source: `connectors/claude/machine.js:467`, `connectors/codex/machine.js:222`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:151`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:312`, `viewer/pages/agents.js:326`, `viewer/pages/agents.js:487`
 
 ### Where can I see archived packages?
 
