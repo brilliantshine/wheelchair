@@ -139,11 +139,12 @@ test('Kimi and Pi native server warnings match terminal warnings', () => {
 
 test('Claude native servers preserve names, filter removed references and enforce version floor', () => {
   const adapter = require('../../connectors').machine('claude');
-  const context = { tools: true, mcp: { names: ['wheelchair', 'project_wheelchair', 'blocked'], servers: { wheelchair: { command: 'ok' }, project_wheelchair: { command: 'other' }, blocked: { command: '${CLAUDE_TOKEN}' } } }, extraServers: [] };
+  const context = { tools: true, mcp: { names: ['wheelchair', 'project_wheelchair', 'blocked'], servers: { wheelchair: { command: 'ok' }, project_wheelchair: { command: 'other' }, blocked: { command: '${CLAUDE_TOKEN}', args: ['sentinel-secret-value'] } } }, extraServers: [] };
   const result = adapter.nativeServers({}, context, { version: '2.1.358', removed: ['CLAUDE_TOKEN'] });
   assert.deepEqual(result.names, ['project_wheelchair_2', 'project_wheelchair']);
   assert.deepEqual(result.loaded.map(row => row.name), ['wheelchair', 'project_wheelchair']);
   assert.match(result.warnings[0].text, /CLAUDE_TOKEN/);
+  assert.doesNotMatch(JSON.stringify(result.warnings), /sentinel-secret-value/);
   assert.deepEqual(adapter.nativeServers({}, context, { version: '2.1.357' }).warnings, [{ names: ['wheelchair', 'project_wheelchair', 'blocked'], text: 'project tool servers need Claude 2.1.358 or newer' }]);
 });
 
