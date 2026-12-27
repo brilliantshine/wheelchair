@@ -279,8 +279,9 @@ async function standaloneTurn(text, { call, marker, send }) {
     fs.writeFileSync(file, content);
     return JSON.stringify(file);
   };
-  const run = async command => {
+  const run = async (command, started) => {
     let result = await call('shell', { command });
+    started?.(result);
     while (result.running) result = await call('shell_wait', { job: result.job });
     assert.equal(result.exit, 0, JSON.stringify(result));
     return result.output.trim();
@@ -322,6 +323,15 @@ async function standaloneTurn(text, { call, marker, send }) {
   } else if (text.includes('Build the approved plan.')) {
     receipt('standalone-worker', await start('worker', 'Make standalone edits.', ' --task T1'));
   } else if (text.includes('Make standalone edits.')) {
+    if (fs.existsSync(marker('keyed'))) {
+      const listing = await run('test -z "${FIXTURE_KEY+set}" && ' + wc + ' tool list');
+      const output = await run(wc + ' tool run demo', initial => {
+        assert.equal(initial.running, true, 'Keyed command must outlast the initial shell wait');
+        receipt('keyed-initial', initial.output);
+        fs.writeFileSync(marker('release-keyed'), '');
+      });
+      receipt('keyed-result', { listing, output });
+    }
     const revisions = {};
     for (const alias of aliases) {
       const file = 'standalone-' + (alias || 'main') + '.md';

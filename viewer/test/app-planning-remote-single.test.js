@@ -438,6 +438,39 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   await hub.close();
 });
 
+async function seedKeyedScript(t, f, marker) {
+  const { createHash, randomUUID } = require('node:crypto');
+  const key = randomUUID();
+  const digest = createHash('sha256').update(key).digest('hex');
+  const { context: ctx } = f;
+  const { projectIdentity, writeKeyStore } = require('../../machine/lib/project-keys');
+  await writeKeyStore(ctx.machineState, await projectIdentity(ctx.project), { set: { FIXTURE_KEY: key } });
+  const dir = path.join(f.worktree, '.wheelchair/tools/demo');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'tool.json'), JSON.stringify({
+    name: 'demo', description: 'Check a machine-held fixture key', kind: 'script', inputs: {},
+    run: [process.execPath, 'run.js'], keys: ['FIXTURE_KEY'], timeout_seconds: 10,
+  }));
+  await fs.writeFile(path.join(dir, 'run.js'), `
+const { existsSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+if (createHash('sha256').update(process.env.FIXTURE_KEY || '').digest('hex') !== ${JSON.stringify(digest)}) process.exit(1);
+const timer = setInterval(() => {
+  if (!existsSync(${JSON.stringify(marker('release-keyed'))})) return;
+  clearInterval(timer);
+  process.stdout.write('keyed fixture passed');
+}, 30);
+`);
+  f.git('add', '.wheelchair/tools/demo');
+  f.git('commit', '-m', 'Seed the keyed script');
+  const runner = require('../../machine/lib/native/runner');
+  const launch = runner.launch;
+  t.mock.method(runner, 'launch', (root, config) => launch(root, config.role === 'worker'
+    ? { ...config, initialWaitMs: 100 } : config));
+  await fs.writeFile(marker('keyed'), '');
+  return key;
+}
+
 for (const multi of [false, true]) test('a standalone native build commits, merges, verifies and reports through its sessions' +
   (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
   const f = await fixture(t, true, multi, 'claude', 'codex', false, true);
@@ -447,13 +480,14 @@ for (const multi of [false, true]) test('a standalone native build commits, merg
   assert.equal(service.options.nativePilotMembers, undefined);
   await f.save('approved');
   if (!multi) f.git('remote', 'add', 'origin', f.origin);
+  const marker = name => path.join(ctx.root, 'bin', name);
+  const key = multi ? null : await seedKeyedScript(t, f, marker);
   const members = multi ? service.sessions[f.lead].repos : { '': { worktree: f.worktree, path: ctx.project } };
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const bases = Object.fromEntries(Object.entries(members).map(([alias, member]) => [alias, {
     build: git(member.worktree, 'rev-parse', 'HEAD'), project: git(member.path, 'rev-parse', 'HEAD'),
   }]));
-  const marker = name => path.join(ctx.root, 'bin', name);
   const read = name => fs.readFile(marker(name), 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '';
     throw error;
@@ -510,6 +544,17 @@ for (const multi of [false, true]) test('a standalone native build commits, merg
   if (multi) assert.deepEqual(result.commits, revisions);
   else assert.equal(result.commit, revisions['']);
   assert.ok(JSON.parse(await evidence('standalone-build-result')).id);
+  if (key) {
+    const output = await evidence('keyed-result');
+    const owner = service.nativeOwners.owners.get(worker.name);
+    const savedFiles = [service.sessionsPath, path.join(owner.directory, 'owner.json'), path.join(owner.directory, 'events.jsonl')];
+    const savedState = await Promise.all(savedFiles.map(file => fs.readFile(file, 'utf8')));
+    const initial = await evidence('keyed-initial');
+    assert.ok([initial, output, ...savedState].every(value => !value.includes(key)), 'Fixture key escaped the key store or tool process');
+    const keyed = JSON.parse(output);
+    assert.match(keyed.listing, /demo.*FIXTURE_KEY set/);
+    assert.equal(keyed.output, 'keyed fixture passed');
+  }
 });
 
 const verdict = 'Verified pinned fixture';
