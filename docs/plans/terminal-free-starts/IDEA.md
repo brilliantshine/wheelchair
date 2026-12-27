@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-starts
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-27
 ---
