@@ -35,7 +35,7 @@ test('machine runs enforce eligibility, discovery and live keys', async t => {
     Object.assign(session, changes); assert.equal((await call(body))[0],403);
     Object.assign(session, {role:'worker',assistant:false,cli:'kimi'});
   }
-  session.project_lead=true; assert.deepEqual(await call(body),[403,{error:"a project lead can't do that"}]); session.project_lead=false;
+  session.project_lead=true; assert.deepEqual(await call(body),[403,{error:"a project lead can't do that",agent_reason:true}]); session.project_lead=false;
   session.role='reviewer'; assert.deepEqual(await call(body),[403,{error:"this session can't run keyed tools through the machine"}]);
   session.role='worker'; session.status='ended'; assert.deepEqual(await call(body),[403,{error:'this session has ended'}]);
   session.status='ready'; service.liveTmux=()=>new Set(); assert.deepEqual(await call(body),[403,{error:'this session has ended'}]);
