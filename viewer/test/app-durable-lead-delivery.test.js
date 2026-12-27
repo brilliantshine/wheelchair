@@ -5107,3 +5107,36 @@ test('a Kimi unanswered report crosses the real runner receipt and the hub queue
   assert.equal(inputs.length, 3);
   assert.equal(inputs[2], 'unrelated next prompt');
 });
+
+test('an uncertain lead user message remains reserved after its turn ends', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60_000 });
+  t.after(() => h.close());
+  await startReportLead(h);
+  h.machineState.onSubmitHook = ({ name, body, receipts, send }) => {
+    if (name !== h.leadName || body.intent !== 'send_now') return false;
+    receipts.set(body.id, { id: body.id, disposition: 'pending', uncertain: true, turn_state: 'ended' });
+    send(200, { id: body.id, disposition: 'pending', uncertain: true, turn_state: 'ended' });
+    return true;
+  };
+  await postMessage(h.hub, h.threadId, 'User correction', { client_id: 'uncertain-user' });
+  const attempt = await waitFor(() => reportAttempts(h, h.leadName).find(x => x.intent === 'send_now'), { timeoutMs: 900, label: 'user steering' });
+  await endReportTurn(h, h.leadName, 'uncertain-user-end');
+  await h.hub.retryQueues();
+  const entry = (await reportAgent(h, h.leadName)).queue.find(x => x.submit_id === attempt.id);
+  assert.ok(entry);
+  assert.equal(entry.text, 'User correction');
+  assert.equal(reportAttempts(h, h.leadName).filter(x => x.id === attempt.id).length, 1);
+});
+
+test('a report queued as the turn ends uses the ordinary route once', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  await endReportTurn(h, starter, 'turn-ended-before-report');
+  const ended = await h.hub.thread(h.threadId);
+  const target = ended.sessions.find(s => s.name === starter);
+  target.queue.push({ source: 'result', text: 'report' });
+  assert.equal(turnInput.select(h.hub, ended, target, { canDeliver: () => true, inFlight: false }), null);
+  await reportCard(h, worker, 'at-turn-end');
+  await waitFor(() => reportWrites(h, starter).length === 1, { timeoutMs: 900, label: 'ordinary report after end' });
+  assert.deepEqual(reportAttempts(h, starter).map(x => x.intent), ['ordinary']);
+  assert.doesNotMatch(reportWrites(h, starter)[0].text, /^You may already have seen this report\./);
+});

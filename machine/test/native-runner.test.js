@@ -5804,3 +5804,16 @@ test('uncertain input receipt reports its own settled turn from the saved journa
     : saved.events.findLast(event => event.turn === command.turn && ['started', 'settled'].includes(event.type)) };
   assert.deepEqual(await receipt(offline, handle, 'report'), ended);
 });
+
+test('a silent Codex steer cannot block the prompt after that turn settles', async t => {
+  const { handle } = fixture(t, 'steer-errors');
+  await ready(handle);
+  await call(handle, { op: 'submit', id: 'first', text: 'start' });
+  const first = await receipt(handle, 'first');
+  await call(handle, { op: 'steer', id: 'silent', turn: first.turn, text: 'silent' });
+  assert.equal((await call(handle, { op: 'receipt', id: 'silent' })).outcome, 'uncertain');
+  await call(handle, { op: 'interrupt', id: 'end', turn: first.turn });
+  await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+  await call(handle, { op: 'submit', id: 'next', text: 'next' });
+  assert.equal((await receipt(handle, 'next')).outcome, 'accepted');
+});
