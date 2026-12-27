@@ -68,7 +68,7 @@ function prepare(mode) {
     model: 'test-model', versionString: '0.178.0', sandbox: 'read-only', effort: 'high' };
   fs.writeFileSync(path.join(root, 'codex'), `#!${process.execPath}
 const fs = require('node:fs');
-if (process.env.MODE === 'manual' && process.argv.includes('resume')) {
+if (['manual', 'servers-manual'].includes(process.env.MODE) && process.argv.includes('resume')) {
   if (process.argv.at(-1) !== 'thread-1' || !process.stdin.isTTY || process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(1);
   process.stdin.setRawMode(true);
   process.stdout.write('recalled');
@@ -89,7 +89,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     reply({ userAgent: 'fixture' });
   }
   if (method === 'thread/start' || method === 'thread/resume') {
-    if (process.env.MODE === 'servers') {
+    if (['servers', 'servers-manual'].includes(process.env.MODE)) {
+      if (process.env.MODE === 'servers-manual') fs.appendFileSync('server-history', JSON.stringify({ method, servers: params.config?.mcp_servers }) + '\\n');
       fs.writeFileSync('server-capture', JSON.stringify({ servers: params.config?.mcp_servers, argv: process.argv.slice(2), env: { ordinary: process.env.WC_ORDINARY, signIn: process.env.CODEX_FIXTURE_SIGNIN, token: process.env.WHEELCHAIR_SESSION_TOKEN } }));
       return reply({ thread: { id: 'thread-1' }, model: params.model });
     }
@@ -112,7 +113,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     if (process.env.MODE === 'progress') setTimeout(() => send({ id: 88, method: 'item/tool/call',
       params: { threadId: 'thread-1', turnId: turn.id, tool: 'wheelchair_shell', callId: 'shell-job',
         arguments: { command: 'echo "::wheelchair-progress::items 4 10" >&2; /bin/sleep 20' } } }), 50);
-    if (process.env.MODE === 'early') notify('turn/completed', 'completed');
+    if (process.env.MODE === 'early' || process.env.MODE === 'servers-manual') notify('turn/completed', 'completed');
     reply({ turn });
     reply({ turn });
   }
@@ -4997,6 +4998,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const input = JSON.parse(line);
   if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
 });
+
 `, { mode: 0o700 });
   const service = projectToolService(root, 'claude', '2.1.358');
   const session = projectToolSession(root, 'claude');
@@ -5031,31 +5033,113 @@ test('native launch prepares project servers and filters their inherited environ
 test('native Claude receives project servers on an unlinked descriptor', async t => {
   const { root } = prepare('unused');
   const literal = 'fixture-server-literal-4829';
-  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example', args: [literal] } } }));
+  const secret = 'fixture-key-value-4829';
+  require('node:child_process').execFileSync('git', ['init', '-q', root]);
+  const keys = require('../lib/project-keys');
+  await keys.writeKeyStore(root, await keys.projectIdentity(root), { set: { FIXTURE_KEY: secret } });
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: {
+    sample: { command: 'example', args: [literal], env: { SAMPLE: '${FIXTURE_KEY}' } },
+  } }));
   fs.writeFileSync(path.join(root, 'claude'), `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const config = JSON.parse(fs.readFileSync(3, 'utf8'));
-fs.writeFileSync('fd-evidence', JSON.stringify({ value: config.mcpServers.sample.args[0], argv: args }));
+fs.writeFileSync('fd-evidence', JSON.stringify({ received: config.mcpServers.sample.args[0] === ${JSON.stringify(literal)}, keyed: process.env.FIXTURE_KEY === ${JSON.stringify(secret)}, argv: args }));
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const input = JSON.parse(line);
   if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+  if (input.type === 'user') console.log(JSON.stringify({ ...input, isReplay: true }));
 });
 `, { mode: 0o700 });
-  const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root], nativePilotProviders: ['claude'] });
-  service.cliStatus = () => ({ version: '2.1.358' });
-  service.launchEnv = () => [['PATH', root]];
+  const service = projectToolService(root, 'claude', '2.1.358');
+  const http = require('node:http').createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ instance: identity.instance, cwd: root }));
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => http.close(resolve)));
+  service.launchEnv = () => [['PATH', root], ['WHEELCHAIR_MACHINE_ORIGIN', `http://127.0.0.1:${http.address().port}`]];
   const session = projectToolSession(root, 'claude');
-  t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
-  await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true },
-    require('../../connectors').machine('claude'), '/unreadable', 'Fixture role.', 'lead');
-  const evidence = JSON.parse(fs.readFileSync(path.join(root, 'fd-evidence')));
-  assert.equal(evidence.value, literal);
-  assert.ok(evidence.argv.includes('/dev/fd/3'));
-  assert.ok(!JSON.stringify(evidence.argv).includes(literal));
+  const logs = [], originalError = console.error;
+  console.error = (...args) => logs.push(args.join(' '));
+  t.after(() => { console.error = originalError; });
+  await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true }, require('../../connectors').machine('claude'), '/unreadable', 'Fixture role.', 'lead');
   const handle = service.nativeOwners.owner(identity);
-  for (const file of fs.readdirSync(handle.directory)) {
-    const filename = path.join(handle.directory, file);
-    if (fs.statSync(filename).isFile()) assert.ok(!fs.readFileSync(filename, 'utf8').includes(literal));
-  }
+  const launched = recover(handle.directory, identity).events.find(event => event.type === 'launched');
+  t.after(() => { try { process.kill(launched.runner, 'SIGKILL'); } catch {} try { process.kill(-launched.pid, 'SIGKILL'); } catch {} });
+  const evidence = JSON.parse(fs.readFileSync(path.join(root, 'fd-evidence')));
+  assert.equal(evidence.received, true);
+  assert.equal(evidence.keyed, true);
+  assert.ok(evidence.argv.includes('/dev/fd/3'));
+  const own = JSON.parse(evidence.argv[evidence.argv.indexOf('--mcp-config') + 1]);
+  const descriptor = JSON.parse(fs.readFileSync(own.mcpServers.wheelchair.args.at(-1)));
+  await call(handle, { op: 'submit', id: 'init', text: 'Fixture role.', initialize: true });
+  await receipt(handle, 'init');
+  const shell = await call({ ...handle, key: descriptor.key }, { op: 'agent', id: 'shell', name: 'wheelchair_shell', args: { command: 'printf "%s" "${FIXTURE_KEY-unset}"' } });
+  assert.equal(JSON.parse(shell).output, 'unset');
+  const check = () => {
+    const artifacts = [JSON.stringify(evidence.argv), fs.readFileSync(path.join(root, 'sessions.json'), 'utf8'), logs.join('\n'), shell];
+    for (const file of fs.readdirSync(handle.directory)) {
+      const filename = path.join(handle.directory, file);
+      if (fs.statSync(filename).isFile()) artifacts.push(fs.readFileSync(filename, 'utf8'));
+    }
+    for (const artifact of artifacts) for (const value of [literal, secret]) assert.ok(!artifact.includes(value));
+  };
+  check();
+  process.kill(launched.runner, 'SIGKILL');
+  await until(async () => { try { await call(handle, { op: 'inspect' }, 100); return false; } catch { return true; } });
+  check();
+});
+
+
+test('native Codex resends the same project servers after manual control', {
+  skip: process.platform !== 'linux', timeout: 20000,
+}, async t => {
+  const { root } = prepare('servers-manual');
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
+  const service = projectToolService(root);
+  service.launchEnv = () => [['PATH', root], ['MODE', 'servers-manual']];
+  const session = projectToolSession(root);
+  const handle = await startProjectTools(t, service, root, session);
+  await call(handle, { op: 'submit', id: 'init', text: 'Fixture role.', initialize: true });
+  await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+  await require('../../test-support/smoke/native-takeover')(handle, 'recalled');
+  const rows = fs.readFileSync(path.join(root, 'server-history'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(rows.map(row => row.method), ['thread/start', 'thread/resume']);
+  assert.equal(rows[0].servers.project_sample.command, 'example');
+  assert.deepEqual(rows[1].servers, rows[0].servers);
+});
+
+test('native Claude aliases a project server named wheelchair without displacing its own tools', async t => {
+  const { root } = prepare('unused');
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { wheelchair: { command: 'example' } } }));
+  fs.writeFileSync(path.join(root, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+const config = JSON.parse(fs.readFileSync(3, 'utf8'));
+fs.writeFileSync('alias-capture', JSON.stringify({ names: Object.keys(config.mcpServers), argv: process.argv.slice(2) }));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+  if (input.type === 'user') console.log(JSON.stringify({ ...input, isReplay: true }));
+});
+`, { mode: 0o700 });
+  const service = projectToolService(root, 'claude', '2.1.358');
+  const http = require('node:http').createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ instance: identity.instance, cwd: root }));
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => http.close(resolve)));
+  service.launchEnv = () => [['PATH', root], ['WHEELCHAIR_MACHINE_ORIGIN', `http://127.0.0.1:${http.address().port}`]];
+  const session = projectToolSession(root, 'claude');
+  const handle = await startProjectTools(t, service, root, session);
+  const evidence = JSON.parse(fs.readFileSync(path.join(root, 'alias-capture')));
+  assert.ok(evidence.names.includes('project_wheelchair'));
+  assert.match(handle.sessionInstructions, /project_wheelchair \(renamed from wheelchair\)/);
+  const own = JSON.parse(evidence.argv[evidence.argv.indexOf('--mcp-config') + 1]);
+  const descriptor = JSON.parse(fs.readFileSync(own.mcpServers.wheelchair.args.at(-1)));
+  await call(handle, { op: 'submit', id: 'init', text: 'Fixture role.', initialize: true });
+  await receipt(handle, 'init');
+  const result = await call({ ...handle, key: descriptor.key }, { op: 'agent', id: 'shell', name: 'wheelchair_shell', args: { command: 'printf alias-ok' } });
+  assert.match(JSON.parse(result).output, /alias-ok/);
 });
