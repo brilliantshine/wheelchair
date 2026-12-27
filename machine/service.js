@@ -1161,7 +1161,9 @@ class MachineService {
     const roots = [...(agent.repos ? Object.values(agent.repos).map(r => r.worktree) : [agent.worktree]),
       this.tmpCleanup.sessionDir(agent.name)].filter(Boolean);
     return openUploadSource({ sourcePath, stateDir: this.stateDir, image: true, maxBytes: UPLOAD_LIMIT,
-      sessionRoots: roots, allowedRoots: roots, credentialPaths: this.uploadCredentialPaths() });
+      sessionRoots: roots, allowedRoots: roots, captureRecords: this.uploadCaptureSources(agent),
+      allowCapturedImage: agent.role === 'sub-lead' && !!agent.comparison_build,
+      credentialPaths: this.uploadCredentialPaths() });
   }
   async authorizeSpecialAttachment(agent, targetThreadId, canonicalPath) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });

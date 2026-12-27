@@ -34,8 +34,8 @@ async function authorize(service, session) {
     && (owner?.commandAccess === 'full' || (owner?.commandAccess === undefined && owner?.coordinatorShell === true))
     && selection.commandAccess(service.options, { ...session, project: session.native_project }) === 'full'
     && selection.groupBinding(service.options, session)
-    && session.status === 'ready' && !session.stopped_at && service.sessions[session.name] === session && owners.matches(owner, session)
-    && !owner.stopped && !session.archived_pending && !service.archiveFenced(session.thread_id)
+    && session.status === 'ready' && !session.stopped_at && !session.ended_at && service.sessions[session.name] === session && owners.matches(owner, session)
+    && !owner.stopped && !session.archived_pending && !service.archiveInputClosed(session.thread_id)
     && (session.role !== 'lead' || owner.restartProject === session.native_project)
     && (!session.comparison_build || (owner.buildBinding && owner.buildBinding === require('./build').binding(session)
       && session.comparison_launch === 'started'));
@@ -60,7 +60,8 @@ async function authorize(service, session) {
     if (session.multi_repo) {
       head = Object.fromEntries(await Promise.all(session.multi_repo.repos.map(async ({ alias }) => {
         const member = session.repos[alias];
-        return [alias, await check(member.path, member.worktree, member.branch || session.branch)];
+        if (!detached && member.branch !== session.branch) deny();
+        return [alias, await check(member.path, member.worktree, session.branch)];
       })));
     } else head = await check(session.native_project, session.worktree, session.branch);
   } catch { deny(); }

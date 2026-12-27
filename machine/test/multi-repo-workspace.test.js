@@ -843,7 +843,13 @@ test('shell authority follows the saved grant and each group checkout', async ()
     Object.assign(owner, { commandAccess: 'full', coordinatorShell: true });
     const authorize = () => require('../lib/native/shell').authorize(f.machine, session);
     assert.equal((await authorize()).cwd, child.worktree);
+    const restarted = new MachineService(f.machine.options);
+    restarted.sessions = JSON.parse(fs.readFileSync(restarted.sessionsPath, 'utf8'));
+    nativeRunner(restarted, f.machine.nativeOwners.owners);
+    assert.equal((await require('../lib/native/shell').authorize(restarted, restarted.sessions[child.name])).cwd, child.worktree);
     recordStopped(f.machine, f.machine.sessions[sub.name]);
+    assert.equal((await authorize()).cwd, child.worktree);
+    f.machine.sessions[sub.name] = { ...f.machine.sessions[sub.name], session_instance: 'replacement' };
     assert.equal((await authorize()).cwd, child.worktree);
     git(child.repos.b.worktree, 'switch', '-c', 'wrong-branch');
     await assert.rejects(authorize(), /coordinator shell unavailable/);
@@ -902,6 +908,80 @@ test('granted sessions read their group images and temporary images without wide
     for (const file of images.slice(3)) assert.equal((await read(file)).status, 422);
     const link = path.join(child.repos.a.worktree, 'outside.png'); fs.symlinkSync(images[3], link);
     assert.equal((await read(link)).status, 422);
-    await assert.rejects(f.machine.openCardSource(agent, images[2], true), /source refused/);
+    await assert.rejects(f.machine.copyImage(agent, { path: images[2] }), /source refused/);
+    const owner = f.machine.nativeOwners.owners.get(child.name);
+    agent.cli = 'pi'; agent.role = 'reviewer'; owner.commandAccess = 'read'; owner.coordinatorShell = false;
+    assert.equal((await read(images[1])).body.kind, 'image');
+  } finally { await f.close(); }
+});
+
+test('verifier shell reports launch pin and current commit in single and group checkouts', async t => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    for (const grouped of [false, true]) await t.test(grouped ? 'group' : 'single', async () => {
+      const { worker } = await workerLaunch(f, grouped ? 55 : 54, grouped);
+      const child = await started(worker('verifier-pin'));
+      const session = f.machine.sessions[child.name]; session.role = 'verifier';
+      Object.assign(f.machine.nativeOwners.owners.get(child.name), { commandAccess: 'full', coordinatorShell: true });
+      const members = grouped ? Object.entries(child.repos).map(([alias, member]) => [alias, member.worktree]) : [['single', child.worktree]];
+      const pin = {}, head = {};
+      for (const [alias, cwd] of members) {
+        pin[alias] = git(cwd, 'rev-parse', 'HEAD');
+        git(cwd, 'switch', '--detach'); git(cwd, 'commit', '--allow-empty', '-m', 'different');
+        head[alias] = git(cwd, 'rev-parse', 'HEAD'); assert.notEqual(head[alias], pin[alias]);
+      }
+      session.native_pin = grouped ? pin : pin.single;
+      const result = await require('../lib/native/shell').authorize(f.machine, session);
+      assert.deepEqual(result.pin, session.native_pin); assert.deepEqual(result.head, grouped ? head : head.single);
+    });
+  } finally { await f.close(); }
+});
+
+test('shell refuses changed records, builds and repositories', async () => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const { worker } = await workerLaunch(f, 56, true, 'standalone');
+    const child = await started(worker('refusals'));
+    const session = f.machine.sessions[child.name], owner = f.machine.nativeOwners.owners.get(child.name);
+    Object.assign(owner, { commandAccess: 'full', coordinatorShell: true });
+    const authorize = () => require('../lib/native/shell').authorize(f.machine, session);
+    await authorize();
+    for (const [field, value] of [['status', 'stopped'], ['status', 'starting'], ['archived_pending', true], ['permission_mode', 'auto'], ['comparison_launch', 'starting'], ['comparison_build', { mode: 'standalone', run_id: 'changed' }]]) {
+      const previous = session[field]; session[field] = value;
+      await assert.rejects(authorize(), /coordinator shell unavailable/, field);
+      session[field] = previous;
+    }
+    f.machine.sessions[child.name] = { ...session };
+    await assert.rejects(authorize(), /coordinator shell unavailable/);
+    f.machine.sessions[child.name] = session;
+    f.machine.archivedThreads.add(child.thread_id);
+    await assert.rejects(authorize(), /coordinator shell unavailable/);
+    f.machine.archivedThreads.delete(child.thread_id);
+    // Keep the recorded group internally consistent while pointing its second member at another repository.
+    const originalGroup = session.multi_repo, originalMember = session.repos.b;
+    session.multi_repo = { ...originalGroup, repos: originalGroup.repos.map(r => r.alias === 'b' ? { ...r, path: f.a } : r) };
+    session.repos = { ...session.repos, b: { ...originalMember, path: f.a } };
+    owner.buildBinding = require('../lib/native/build').binding(session);
+    await assert.rejects(authorize(), /coordinator shell unavailable/);
+  } finally { await f.close(); }
+});
+
+test('two threads on one group authorize only their own workspace', async () => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const first = await workerLaunch(f, 57, true), second = await workerLaunch(f, 58, true);
+    const a = await started(first.worker('own-a')), b = await started(second.worker('own-b'));
+    const sa = f.machine.sessions[a.name], sb = f.machine.sessions[b.name];
+    for (const s of [sa, sb]) Object.assign(f.machine.nativeOwners.owners.get(s.name), { commandAccess: 'full', coordinatorShell: true });
+    const authorize = s => require('../lib/native/shell').authorize(f.machine, s);
+    assert.equal((await authorize(sa)).cwd, a.worktree); assert.equal((await authorize(sb)).cwd, b.worktree);
+    const saved = { worktree: sa.worktree, primary_worktree: sa.primary_worktree, repos: sa.repos };
+    Object.assign(sa, { worktree: sb.worktree, primary_worktree: sb.primary_worktree, repos: sb.repos });
+    await assert.rejects(authorize(sa), /coordinator shell unavailable/);
+    Object.assign(sa, saved);
+    assert.equal((await authorize(sa)).cwd, a.worktree);
   } finally { await f.close(); }
 });
