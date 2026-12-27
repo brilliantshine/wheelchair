@@ -367,7 +367,7 @@ module.exports = {
   nativeServers(session, context, { version, removed } = {}) {
     const initial = projectServers(session, context);
     const loadedRows = result => [...c.loadedTools(Object.keys(result.servers).filter(name => !result.extras.some(extra => extra.name === name)), context.mcp, context.mount, context.replaceEntries), ...result.extras.filter(extra => Object.hasOwn(result.servers, extra.name)).map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))];
-    const floor = c.nativeServerFloor(loadedRows(initial), version, require('./manifest').serverMinVersion, 'Antigravity');
+    const floor = c.nativeServerFloor(loadedRows(initial), version, manifest);
     if (floor) return floor;
     const replacements = { ...context.replaceEntries }, warnings = [];
     for (const [name, original] of [...Object.entries(context.mcp?.servers || {}), ...initial.extras.map(extra => [extra.name, extra.entry])]) {

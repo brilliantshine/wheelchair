@@ -442,7 +442,7 @@ module.exports = {
       combined[`project_${extra.name}`] = entry; acceptedExtras.push(extra);
     }
     const rows = [...c.loadedTools(project.included, context.mcp, context.mount, context.replaceEntries), ...acceptedExtras.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))];
-    const floor = c.nativeServerFloor(rows, version, require('./manifest').serverMinVersion, 'Codex');
+    const floor = c.nativeServerFloor(rows, version, require('./manifest'));
     if (floor) return floor;
     const loaded = [], names = [];
     for (const row of rows) {

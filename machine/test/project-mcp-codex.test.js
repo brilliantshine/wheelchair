@@ -271,3 +271,36 @@ test('native Codex folder warnings and group cwd match their launch context', ()
   assert.equal(native.servers.project_folder.cwd, '/primary');
   assert.deepEqual(native.warnings, adapter.command(input, session, worktree, context).warnings);
 });
+
+test('native Codex keeps terminal Windows, Godot and script bridge settings', () => {
+  const adapter = require('../../connectors').machine('codex');
+  const { wrapEntries } = require('../lib/win-tool-wrap');
+  const servers = {
+    windows: { command: '/mnt/c/tools/server.exe', args: ['serve'] },
+    godot: { command: 'uvx', args: ['godot-ai', 'attach'] },
+  };
+  const wsl = true, mount = '/mnt', engines = { godot: 'godot' };
+  const replaceEntries = wrapEntries({
+    servers, wsl, mount, engines, readyFile: '/state/win-ready/wc-test',
+    cacheFile: name => `/state/win-tool-lists/${name}.json`,
+  });
+  assert.ok(replaceEntries.windows);
+  const context = {
+    tools: true, wsl, mount, engines, replaceEntries, mcp: { names: Object.keys(servers), servers },
+    extraServers: [{ name: 'wheelchair-tools', folder: 'bridge', entry: { command: 'node', args: ['tool-bridge.js'] } }],
+  };
+  const terminal = adapter.command(input, session, worktree, context);
+  const native = adapter.nativeServers(session, context, { version: '0.180.0' });
+  for (const [name, key, expected] of [
+    ['windows', 'env_vars', ['WHEELCHAIR_WINDOWS_PROJECT', 'WSLENV']],
+    ['godot', 'startup_timeout_sec', 60],
+    ['wheelchair-tools', 'tool_timeout_sec', 260],
+  ]) {
+    const server = `project_${name}`;
+    const prefix = `mcp_servers.${server}.${key}=`;
+    const override = terminal.argv.find(arg => arg.startsWith(prefix));
+    assert.ok(override, prefix);
+    assert.deepEqual(native.servers[server][key], JSON.parse(override.slice(prefix.length)));
+    assert.deepEqual(native.servers[server][key], expected);
+  }
+});
