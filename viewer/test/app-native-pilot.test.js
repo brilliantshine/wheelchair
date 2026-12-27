@@ -1046,6 +1046,90 @@ test('native helper placement can move an unpinned request to another provider a
   });
 });
 
+test('native Antigravity command refusal delivers the granted tools in its follow-up', { timeout: 45000 }, async t => {
+  const connector = require('../../connectors').machine('agy');
+  t.mock.method(connector.native, 'roleInput', () => '[wc:role] Acknowledge fixture startup.');
+  const ctx = await setupRealMachine({
+    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: ['agy'] } }),
+    beforeViewerStart: async ({ root }) => {
+      const log = JSON.stringify(path.join(root, 'agy-exchange'));
+      await fs.writeFile(path.join(root, 'bin', 'agy'), `#!${process.execPath}
+const fs = require('node:fs');
+const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+const log = entry => fs.appendFileSync(${log}, JSON.stringify(entry) + '\\n');
+const sessionId = 'fixture-agy';
+let prompt;
+switch (process.argv[2]) {
+  case '--version': console.log('Antigravity 1.6.2'); process.exit(0);
+  case 'models': console.log('gemini-4-neon\\tFixture model'); process.exit(0);
+  case 'acp': break;
+  default: process.exit(1);
+}
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params, result } = JSON.parse(line);
+  const reply = result => send({ id, result });
+  if (method === 'initialize') return reply({ protocolVersion: 1 });
+  if (method === 'session/new') return reply({ sessionId, models: { currentModelId: 'gemini-4-neon-low' } });
+  if (id === 100) {
+    log({ decision: result.outcome });
+    return send({ id: prompt, result: { stopReason: 'end_turn' } });
+  }
+  if (method !== 'session/prompt') return;
+  const text = params.prompt[0].text;
+  const firstLine = text.split('\\n')[0];
+  log({ text: firstLine });
+  if (firstLine !== 'Request a command tool') return reply({ stopReason: 'end_turn' });
+  prompt = id;
+  const args = { command: 'printf forbidden' };
+  const toolCall = { toolCallId: 'command', name: 'run_command', args, rawInput: args };
+  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', ...toolCall } } });
+  send({ id: 100, method: 'session/request_permission', params: { sessionId, toolCall,
+    options: [{ kind: 'allow_once', optionId: 'allow' }] } });
+});
+`, { mode: 0o755 });
+    },
+  });
+  ctx.instance.config.hub_url = ctx.server.url;
+  try {
+    assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
+      body: { provider: 'gemini', slot: 'heavy', model: 'gemini-4-neon', effort: 'low' } })).status, 200);
+    assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { permission_mode: 'bypass' } })).status, 200);
+    const made = await api(ctx, '/threads', { method: 'POST', body: {
+      project: ctx.project, cli: 'agy',
+    } });
+    const lead = made.body.sessions?.[0];
+    assert.equal(lead?.transport, 'native', JSON.stringify(made.body));
+    assert.equal(ctx.instance.nativeOwners.owners.get(lead.name).commandAccess, 'full');
+    const submitted = await api(ctx, '/threads/' + made.body.id + '/messages', { method: 'POST',
+      body: { text: 'Request a command tool', client_id: 'request-command' } });
+    assert.equal(submitted.status, 202, JSON.stringify(submitted.body));
+    let exchange;
+    const followUp = await until(async () => {
+      const log = await fs.readFile(path.join(ctx.root, 'agy-exchange'), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      exchange = log.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+      return exchange.find(row => row.text?.startsWith('[wc:from app] run_command is not available'))?.text;
+    }, 'Antigravity received the hub refusal follow-up').catch(error => {
+      assert.fail(error.message + '\nACP exchange: ' + JSON.stringify(exchange));
+    });
+    assert.deepEqual(exchange.find(row => row.decision)?.decision, { outcome: 'cancelled' });
+    const wheelchair = followUp.match(/Available Wheelchair tools: ([^.]+)\./)?.[1].split(', ');
+    const own = followUp.match(/Available program's own tools: ([^.]+)\./)?.[1].split(', ');
+    assert.ok(wheelchair?.includes('wheelchair_shell'), followUp);
+    assert.ok(wheelchair.includes('wheelchair_shell_wait'), followUp);
+    assert.deepEqual(own?.sort(), ['edit_file', 'read_file', 'search_web', 'write_file'], followUp);
+    assert.ok(!wheelchair.includes('run_command'), followUp);
+  } finally {
+    try {
+      for (const owner of ctx.instance.nativeOwners.owners.values()) {
+        await until(() => ctx.instance.nativeOwners.stop(owner.launch), 'Antigravity exited');
+      }
+    } finally { await ctx.close(); }
+  }
+});
+
 test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions', async () => {
   const { makeDir } = require('./helpers/server');
   const { Hub } = require('../app/hub');
