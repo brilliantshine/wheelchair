@@ -478,6 +478,17 @@ a round's reports for a reopened plan.
 | mechanics | major | F71: Placement cannot tell an inherited pool from an asked-for one on a gated restart | upheld | Mark saved at the request |
 | mechanics | minor | F72: The other Archive path misses the card | upheld | Both paths named |
 
+### Round 5 — 2026-12-27
+
+**Lanes:** intent (Claude), mechanics (another family).
+
+**Input:** `41be8d41293e0ba0605cae36106be828d0016728`. **State:** reserved.
+
+**Changed since Round 4:** `full_access_only` cut, build kinds split by build mode; `inherited_pool` saved on a gated restart; waiting text replaces Restart only for start problems; both Archive paths close the card; first message saved with the unconfirmed mark; the machine receipt reports an uncertain steer's ended turn; terminal list; validation 5, 12, 14; T3 files.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
