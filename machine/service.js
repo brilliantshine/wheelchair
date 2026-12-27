@@ -2026,7 +2026,8 @@ class MachineService {
   commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context = {}) {
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
-    return adapter.command(input, session, worktree, context);
+    const { launchExtras, ...rest } = context;
+    return adapter.command(input, session, worktree, { ...launchExtras, ...rest });
   }
 
   threadWorktree(input, worktree) {

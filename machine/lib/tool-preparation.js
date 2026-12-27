@@ -31,11 +31,11 @@ async function preflight(service, { input, session, adapter, worktree }) {
     return { name, worktree, wsl, mount, read, mcp, warnings, tools, codexHome, sandbox, thread, programs };
 }
 
-async function prepare(service, { input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras = {}, preflightResult }) {
+async function prepare(service, { input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras, preflightResult }) {
     const first = preflightResult || await preflight(service, { input, session, adapter, worktree });
     let { name, worktree: primary, wsl, mount, read, mcp, warnings, tools, codexHome, sandbox, thread, programs } = first;
     worktree = primary;
-    const context = { ...launchExtras, stateDir: service.stateDir, promptPath, rolePrompt, mcp, tools: TOOL_ROLES.has(input.role), accountDir: session.account_dir, wsl, mount, replaceEntries: undefined, engines: undefined, extraServers: undefined, resume };
+    const context = { ...(launchExtras === undefined ? {} : { launchExtras }), stateDir: service.stateDir, promptPath, rolePrompt, mcp, tools: TOOL_ROLES.has(input.role), accountDir: session.account_dir, wsl, mount, replaceEntries: undefined, engines: undefined, extraServers: undefined, resume };
     const wrapFolderWindows = wsl && tools && !session.repos && connectors.manifest(input.cli).wrapProjectTools;
     const readyFile = path.join(service.stateDir, 'win-ready', name);
     let commonDir = worktree;
