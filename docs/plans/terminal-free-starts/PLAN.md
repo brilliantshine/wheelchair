@@ -88,7 +88,7 @@ flowchart TD
 
 ### What the machine reports (F5, F19)
 
-`native/selection.js` gets one pure function, `availability(options, {project, kind, cli})`, taken out of `preflight` (310-332). `preflight` and `status()` both use it. It answers only from machine settings: which AIs may start this kind at all. Two existing rules differ by AI and by build mode (`selection.js:325-329`): only Codex starts a build agent without more settings; another AI needs either full command access or, in a `comparison` build, the coordinating or checking settings (`canCoordinate`, `canCheck`). `availability` answers these with the permission mode the hub always sends, `bypass` (`sessions.js:1061`). Checks about one request (its checkout, parent, branch, saved grants or repo set) stay where they are, and a refusal there ends the start with its reason. Status gains `native_starts`: for each enrolled project, the assistant and project leads, and for each start kind, `{required, clis}`. The kinds are lead, helper, planning, build sub-lead, build worker and build verifier (each once per build mode, `comparison` and `standalone`), project lead and project-lead helper.
+`native/selection.js` gets one pure function, `availability(options, {project, kind, cli})`, taken out of `preflight` (310-332). `preflight` and `status()` both use it. It answers only from machine settings: which AIs may start this kind at all. Two existing rules differ by AI and by build mode (`selection.js:325-329`): only Codex starts a build agent without more settings; another AI's sub-lead needs `canCoordinate`, plus full command access in a `standalone` build, and its worker or verifier needs `canCheck` or full command access. The conditions move unchanged; only the parts about one request stay behind. `availability` answers these with the permission mode the hub always sends, `bypass` (`sessions.js:1061`). Checks about one request (its checkout, parent, branch, saved grants or repo set) stay where they are, and a refusal there ends the start with its reason. Status gains `native_starts`: for each enrolled project, the assistant and project leads, and for each start kind, `{required, clis}`. The kinds are lead, helper, planning, build sub-lead, build worker and build verifier (each once per build mode, `comparison` and `standalone`), project lead and project-lead helper.
 
 The hub treats a start as native-only when any of these holds, through one helper shared with `buildStartBody` (`sessions.js:1045`):
 
@@ -121,7 +121,7 @@ Nothing is saved: the answer is computed from status each time (cached 15 second
 - **Thread's own AI blocked:** use the lead order (D10). The AI placement picks becomes the thread's saved AI, saved where placement saves it today (`sessions.js:982`). If none can be picked, or that launch then definitely fails, the thread goes back to the AI it had saved.
 - **Requested worker AI blocked:** use the worker order, with today's "Could not use X" note.
 - **Review families:** a blocked AI does not count as signed in, so a one-family reviewer uses another family with today's note.
-- **Antigravity pool:** a pool the user asked for waits. A pool inherited from the previous lead is marked `inherited_pool` by `restartLead` and live restart, kept in `pending_start`, and dropped when Antigravity is blocked. When Antigravity is blocked, every check of an inherited pool's model is skipped, since each would otherwise throw 409: in `restartLead` (`threads.js`, about 783-825), in both live restart calls (`live-restart.js` 1294 and 2046), and in `gatedQuotaPool` (`succession.js`) for a stopped lead. `requestGatedRestart` saves `inherited_pool: true` on the gated restart only when the lead was already stopped at the request and the user asked for no pool; placement reads that mark, because by then every source has stopped.
+- **Antigravity pool:** a pool the user asked for waits. A pool inherited from the previous lead is marked `inherited_pool` by `restartLead` and live restart, kept in `pending_start`, and dropped when Antigravity is blocked. When Antigravity is blocked, every check of an inherited pool's model is skipped, since each would otherwise throw 409: in `restartLead` (`threads.js`, about 783-825), in both live restart calls (`live-restart.js` 1294 and 2046), and in `gatedQuotaPool` (`succession.js`) for a stopped lead, where the check is also skipped for an asked-for pool, which then waits. `requestGatedRestart` saves `inherited_pool: true` on the gated restart only when the lead was already stopped at the request and the user asked for no pool; placement reads that mark, because by then every source has stopped.
 
 **The note** is built here for every start type when a blocked AI ranked ahead of the chosen one, was asked for, or was the thread's own: "Codex skipped: 0.170.0 is too old. Using Claude." It is `session.note`. `wc.js session start` already prints the note; for `waiting_kind: "start_problem"` only, it prints the waiting reason instead of "waiting for room until …". The Agents screen shows the note in the agent's details, a lead's also shows as a dim line in the thread, and the start tool returns it to the starting agent (F30).
 
@@ -206,7 +206,7 @@ There is no new held list. The first message, or the saved idea's context, goes 
 2. keeps the message on that record, queueing it only if that save never happened;
 3. returns the thread instead of an error, so the form opens it. The page reads the reason from the failed lead's own `error`; ordinary threads do not set `lead_start_error`, which nothing would clear.
 
-Until a lead has started, the messages route queues later messages there too, including the one sent after attachments upload. The upload route (`routes.js`, about 407) refuses today without a live lead and must accept this same state. **One drain rule:** `restartLead` already moves ended leads' queued messages to the new lead (`threads.js`, about 940-960). That move drops old restart notes; it must keep a saved idea's own context, which is the user's first message. If that restart cannot confirm the old lead stopped, the messages stay queued for the next one. The page adds "Your message is saved and will be sent when a lead starts.", and its composer allows Send in this state (`viewer/pages/thread.js:1306-1311`). The missing-base-branch flow is unchanged. Threads opened by the assistant or project lead keep their error answer, with the message queued. A failure before the thread is saved keeps the draft on the form.
+Until a lead has started, the messages route queues later messages there too, including the one sent after attachments upload. The upload route (`routes.js`, about 407) refuses today without a live lead and must accept this same state. **One drain rule:** `restartLead` already moves ended leads' queued messages to the new lead (`threads.js`, about 940-960). That move drops old restart notes; it must keep a saved idea's own context, which is the user's first message. If that restart cannot confirm the old lead stopped, the messages stay queued for the next one. The page adds "Your message is saved and will be sent when a lead starts.", and its composer allows Send in this state (`viewer/pages/thread.js:1306-1311`). The missing-base-branch flow is unchanged, except that `holdFailedStart` adds the message only when `finishStart` has not already moved it to `_base_held`, so it is sent once. Threads opened by the assistant or project lead keep their error answer, with the message queued. A failure before the thread is saved keeps the draft on the form.
 
 ### Start types (F9)
 
@@ -306,7 +306,7 @@ node test-support/pick-tests.js --base <merge-base>
 9. Lost reply, a 500, and a hub restart while the request is out (lead running on the machine, and not), each followed by Restart lead where it is offered: one lead ends up running, and none is started while the first cannot be confirmed stopped.
 10. A runner that stops at startup gives a definite reason. One that never becomes idle stays unknown.
 11. Live restart and handover with a start problem and no usable AI leave the old lead running; quota alone behaves as today. A gated restart of a stopped lead shows the card and starts once fixed.
-12. First message with and without attachments, a saved idea and a later composer message are each delivered once after Restart, including a Restart whose own reply is lost and a hub restart during the first start.
+12. First message with and without attachments, a saved idea and a later composer message are each delivered once after Restart, including a Restart whose own reply is lost and a hub restart during the first start; once too after a missing base branch is replaced.
 13. Reasons on Codex, MCP and Pi: bad argument, marked and unmarked 4xx, refused disposition (not counted as answered), timeout, lost runner. A planted credential crossing character 512 never appears.
 14. Each Kimi receipt row, capability absent, a Kimi lead, and one refused steer per turn followed by ordinary delivery, and an uncertain steer, using the real machine receipt: after its turn ends the report arrives once more with its opening line, then an unrelated next prompt is delivered.
 15. Native off with an old program: placement and start requests match today's.
@@ -326,7 +326,7 @@ Each task also owns the tests for its files.
 | T1 | Minimums, `availability`, status, definite startup failures, `settle-start`, machine marker | `connectors/*/{manifest,native}.js`, `connectors/{common,contract}.js`, registry; `service.js`; `native/{selection,lead,owners}.js` | none |
 | T2 | Agent reasons on the machine; its tests use a stub hub reply | `native/{tools,runner,tool-client}.js`; reject text in `connectors/codex/native.js` | T1 |
 | T3 | Kimi reports | `connectors/native-acp.js`; `native/{protocol,runner}.js` and `receipt()` in `native/lead.js`; `turn-input.js`, `lead-input.js` | T2 |
-| T4 | Problems, placement, waiting, card, update, hub marker, unanswered requests | `{start-problems,balancer,agy-placement,sessions,planning,harness-update,harnesses,ready,machine-client,usage,agents,routes,hub,signin-requests,state,cards,follow-through,wc}.js` | T1 |
+| T4 | Problems, placement, waiting, card, update, hub marker, unanswered requests, and the save in `startSession` that holds the first message with the unconfirmed mark | `{start-problems,balancer,agy-placement,sessions,planning,harness-update,harnesses,ready,machine-client,usage,agents,routes,hub,signin-requests,state,cards,follow-through,wc}.js` | T1 |
 | T5 | Restart, live restart, handover, first message; then the end-to-end refusal check (13) with the real hub and machine | `{threads,live-restart,succession,succession-policy,archive-confirmed}.js`; messages and upload routes in `routes.js` | T2, T4 |
 | T6 | Pages | `viewer/pages/{thread,agents,new,settings,assistant-popup}.js`; browser specs | T5 |
 | T7 | Documents, then real checks | docs | T2, T3, T6 |
@@ -482,12 +482,16 @@ a round's reports for a reopened plan.
 
 **Lanes:** intent (Claude), mechanics (another family).
 
-**Input:** `41be8d41293e0ba0605cae36106be828d0016728`. **State:** reserved.
+**Input:** `41be8d41293e0ba0605cae36106be828d0016728`. **State:** triaged. **Outcome:** clean.
 
 **Changed since Round 4:** `full_access_only` cut, build kinds split by build mode; `inherited_pool` saved on a gated restart; waiting text replaces Restart only for start problems; both Archive paths close the card; first message saved with the unconfirmed mark; the machine receipt reports an uncertain steer's ended turn; terminal list; validation 5, 12, 14; T3 files.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | F73: First message is sent twice when the base branch is missing | upheld | Added once; validation 12 |
+| both | major | F74: The sub-lead rule in the text is looser than `preflight` | downgraded | Minor: a paraphrase error. The function is moved out of `preflight`, which then uses it, and existing tests (`native-providers.test.js:1299`) and validation 2 fail if it is loosened. Text corrected |
+| mechanics | minor | F75: An asked-for pool on a stopped lead still gets a 409 | upheld | Check skipped; the restart waits |
+| mechanics | minor | F76: The first-message save belongs to T4's file | upheld | Assigned |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
