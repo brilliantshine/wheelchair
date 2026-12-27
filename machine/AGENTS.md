@@ -41,15 +41,15 @@ agents own neither tmux nor the machine secret.
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |
 | `lib/native/reply-due.js` | In-memory per-turn reply reminders and text matching for native agent tools. |
-| `lib/native/tools.js` | Scoped native agent calls for history, session listings, lead discovery, cross-project permission requests, messages, workspace file and image cards, role-scoped child starts and results, pinned planning requests, draft lookup and closure, build progress, committed worker reports and verifier recovery. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
+| `lib/native/tools.js` | Native tool profiles and launch descriptions, including shell grants, image reading, role-scoped calls and results. Uses fixed machine agent routes, bounds output and deduplicates effects within a turn. |
 | `lib/native/edit.js` | Authenticates a live sandbox worker and its builder, checks a clean branch and base, and commits a single named file before report acceptance. |
-| `lib/native/shell.js` | Checks local project enrollment, coordinator identity and checkout before starting Bash jobs. Tracks output, waits and cancellation per turn. |
+| `lib/native/shell.js` | Authorizes every shell command against the saved and current grant, session, group, build and checkout bindings; returns verifier and drafter pins and HEADs. Runs Bash jobs, waits and cancellation per turn. |
 | `lib/native/check.js` | Validates the pinned checkouts, exports one Git revision per repository into a disposable Linux Bubblewrap environment, and bounds command lifetime and output. |
 | `lib/native/snapshot.js` | Pins and reads committed files for drafters, reviewers, researchers, mappers and designers without shell access. Checks the selected repository, checkout, revision and alias. |
 | `lib/native/documents.js` | Pins per-thread plan assignments and checks lead, builder, mapper and designer scope, checkout and revision before writing one document. |
 | `lib/native/integration.js` | Checks accepted worker revisions and build checkout identity before native report reads, merge or cleanup. |
 | `lib/native/build.js` | Recovers role receipts for ordinary and approved launches. Binds approved builds to their runner and verifies live comparison authority. Reads the original verifier turn and its settled report for recovery. |
-| `lib/native/selection.js` | Installed machine.json enrollment, startup option validation, machine-local eligibility and tool permissions for enrolled projects, multi-repository planning groups, child roles and workspace identity on restart. |
+| `lib/native/selection.js` | Installed machine.json enrollment and startup validation; owns commandAccess grants and groupBinding for admission, command authorization and workspace identity on restart. |
 | `lib/native/lifecycle.js` | Native restart inspection, retirement and idle checks for lead succession. |
 | `lib/native/lead.js` | Scratch lead and child launch, provider role input, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |
 | `lib/native/owners.js`, `lib/native/runner.js` | Internal native pilot. Private launch ownership, detached CLI process, socket controls, provider activity timestamps, replay cursor, archive fencing and exit evidence. |
@@ -91,7 +91,7 @@ agents own neither tmux nor the machine secret.
 | `lib/server-lines.js` | Checks one line of keyed server output for keys and decides to pass, replace or hold it back. |
 | `lib/shared-tools.js` | Refreshes, pins and cleans shared tool copies. |
 | `templates/tools/` | Script and server tool templates. |
-| `lib/project-mcp.js` | Reads project MCP servers (including the `wheelchair.windows` marks) and exposes shared document and entry validation. |
+| `lib/project-mcp.js` | Reads project MCP servers (including the `wheelchair.windows` marks), owns TOOL_ROLES for keyed scripts, and exposes shared document and entry validation. |
 | `lib/builtin-tools.js` | Built-in wheelchair tools catalog and `POST /v1/project-tools/builtin-prep` dispatch. |
 | `lib/project-tools.js` | Reads and saves project tools, returns `builtin_tools`, and manages stored keys through GitHub PRs. |
 | `lib/project-keys.js` | Shared project key references, identity, storage and launch selection. |

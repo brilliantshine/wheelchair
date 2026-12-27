@@ -99,7 +99,11 @@ Source: `viewer/pages/thread.js:1889`, `viewer/pages/settings.js:3951`, `viewer/
 
 ### Can my lead run the full test suite or open a pull request?
 
-On a trusted project enrolled for [coordinator shell access](../../machine/API.md), a thread lead or approved build coordinator in **Bypass** can use `wheelchair_shell` to run tests, Git and GitHub commands without asking for approval. Bash has your full local user permissions, including access outside the worktree. Helpers keep their existing restrictions. If the lead was already running when you enabled access, use **Restart lead** once to load the new tools.
+On a trusted project enrolled for [running without terminals](../../machine/API.md#installed-native-enrollment), the lead and its ordinary helpers can run tests, Git and other commands in **Bypass**. A Pi reviewer has reading tools only. Commands have your local user permissions, including access outside the checkout. Existing sessions keep their tools until restarted.
+
+The same setup works for a project with several repositories when its primary repository is enrolled. Agents can use project script tools; leads, sub-leads, workers, verifiers and researchers can also run scripts that need keys. Agents can read images from their checkout, temporary folder and thread uploads.
+
+Source: `machine/lib/native/selection.js:16`, `machine/lib/native/selection.js:97`, `machine/lib/native/shell.js:10`, `machine/lib/project-mcp.js:9`, `machine/lib/native/attachments.js:119`
 
 ### How can I tell if an agent is still working?
 
