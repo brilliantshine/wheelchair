@@ -90,7 +90,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   }
   if (method === 'thread/start' || method === 'thread/resume') {
     if (process.env.MODE === 'servers') {
-      fs.writeFileSync('server-capture', JSON.stringify({ servers: params.config.mcp_servers, env: { ordinary: process.env.WC_ORDINARY, signIn: process.env.CODEX_FIXTURE_SIGNIN, token: process.env.WHEELCHAIR_SESSION_TOKEN } }));
+      fs.writeFileSync('server-capture', JSON.stringify({ servers: params.config?.mcp_servers, argv: process.argv.slice(2), env: { ordinary: process.env.WC_ORDINARY, signIn: process.env.CODEX_FIXTURE_SIGNIN, token: process.env.WHEELCHAIR_SESSION_TOKEN } }));
       return reply({ thread: { id: 'thread-1' }, model: params.model });
     }
     if (process.env.MODE === 'private-shell') {
@@ -4914,6 +4914,97 @@ function projectToolSession(root, cli = 'codex', overrides = {}) {
     token: 'fixture-token', worktree: root, permission_mode: 'bypass', codex_mode: 'unrestricted',
     session_instance: identity.instance, pane_generation: identity.generation, ...overrides };
 }
+
+function projectToolService(root, cli = 'codex', version = '0.180.0') {
+  const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root], nativePilotProviders: [cli] });
+  service.cliStatus = () => ({ version });
+  service.launchEnv = () => [['PATH', root], ['MODE', 'servers']];
+  return service;
+}
+
+async function startProjectTools(t, service, root, session, agentTools = 'lead', extra = {}) {
+  t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
+  await require('../lib/native/lead').start(service, session, { role: session.role, project_dir: root, idle_start: true, ...extra },
+    require('../../connectors').machine(session.cli), '/unreadable', 'Fixture role.', agentTools);
+  return service.nativeOwners.owners.get(session.name);
+}
+
+test('native project tool eligibility follows role and full grant', async t => {
+  const cases = [
+    ['lead', 'lead', true], ['sub-lead', 'sub-lead', true], ['worker', 'worker', true],
+    ['verifier', 'verifier', true], ['researcher', 'researcher', true], ['sub-lead', 'planning', true],
+    ['reviewer', 'read', false], ['mapper', 'read', false], ['designer', 'designer', false],
+    ['lead', 'assistant', false, { assistant: true }], ['lead', 'project-lead', false, { project_lead: true }],
+    ['lead', 'lead', false, { permission_mode: 'default' }],
+  ];
+  for (const [role, profile, expected, extra] of cases) {
+    const { root } = prepare('servers');
+    const git = (...args) => require('node:child_process').execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' });
+    git('init', '-q');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-qm', 'fixture');
+    fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
+    const service = projectToolService(root);
+    const session = projectToolSession(root, 'codex', { role, ...extra });
+    await startProjectTools(t, service, root, session, profile, profile === 'planning' ? { attempt_id: 'draft' } : {});
+    const captured = JSON.parse(fs.readFileSync(path.join(root, 'server-capture')));
+    assert.equal(Boolean(captured.servers?.project_sample), expected, `${role}/${profile}`);
+  }
+});
+
+test('old native provider versions keep their warnings after another provider starts', async t => {
+  const { root } = prepare('servers');
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
+  fs.writeFileSync(path.join(root, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync('claude-argv', JSON.stringify(process.argv.slice(2)));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+});
+`, { mode: 0o700 });
+  const service = projectToolService(root, 'codex', '0.179.0');
+  const first = projectToolSession(root);
+  await startProjectTools(t, service, root, first);
+  const capture = JSON.parse(fs.readFileSync(path.join(root, 'server-capture')));
+  assert.equal(capture.servers, undefined);
+  assert.doesNotMatch(JSON.stringify(capture.argv), /sample/);
+  const codexWarning = service.projectToolsState.get('example').clis.codex;
+  assert.equal(codexWarning.lines.length, 1);
+  assert.match(codexWarning.lines[0].text, /0\.180\.0/);
+  service.cliStatus = () => ({ version: '2.1.357' });
+  const second = projectToolSession(root, 'claude', { name: 'wc-example-worker', role: 'worker', session_instance: 'two' });
+  await startProjectTools(t, service, root, second, 'worker');
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(root, 'claude-argv'))).includes('/dev/fd/3'));
+  const state = service.projectToolsState.get('example');
+  assert.equal(state.clis.codex.lines.length, 1);
+  assert.match(state.clis.codex.lines[0].text, /0\.180\.0/);
+  assert.deepEqual(state.clis.codex.native, { version: '0.179.0' });
+  assert.equal(state.clis.claude.lines.length, 1);
+});
+
+test('native Claude bridge includes a keyed script', async t => {
+  const { root } = prepare('unused');
+  require('node:child_process').execFileSync('git', ['init', '-q', root]);
+  const dir = path.join(root, '.wheelchair', 'tools', 'keyed');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tool.json'), JSON.stringify({ name: 'keyed', description: 'Keyed script', kind: 'script', inputs: {}, run: [process.execPath], keys: ['FIXTURE_KEY'] }));
+  const keys = require('../lib/project-keys');
+  await keys.writeKeyStore(root, await keys.projectIdentity(root), { set: { FIXTURE_KEY: 'fixture-key-value' } });
+  fs.writeFileSync(path.join(root, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync('bridge-capture', fs.readFileSync(3));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+});
+`, { mode: 0o700 });
+  const service = projectToolService(root, 'claude', '2.1.358');
+  const session = projectToolSession(root, 'claude');
+  await startProjectTools(t, service, root, session);
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'bridge-capture')));
+  assert.ok(config.mcpServers['wheelchair-tools'].args.includes(dir));
+  assert.doesNotMatch(JSON.stringify(config), /fixture-key-value/);
+});
 
 test('native launch prepares project servers and filters their inherited environment', async t => {
   const { root } = prepare('servers');
