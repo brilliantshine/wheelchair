@@ -772,12 +772,12 @@ test('native project-lead wheelchair_card rejects other kinds and machine-owned 
   const calls = mockFetch(t, () => [200, { id: 'x' }]);
   const pl = nativeLead(t);
   for (const kind of ['done', 'stub', 'title', 'file', 'progress', 'lesson']) {
-    await assert.rejects(pl('t', 'k-' + kind, 'wheelchair_card', { kind, payload: { title: 'x' } }),
-      /a project lead may only post question, needs, resolve or retract cards/, kind);
+    const result = JSON.parse(await pl('t', 'k-' + kind, 'wheelchair_card', { kind, payload: { title: 'x' } }));
+    assert.deepEqual(result, { ok: false, status: 'refused', reason: 'a project lead may only post question, needs, resolve or retract cards' }, kind);
   }
   for (const field of ['thread_id', 'follow_update_submit_id', 'delivery_id']) {
-    await assert.rejects(pl('t', 'f-' + field, 'wheelchair_card', { kind: 'needs', payload: { title: 'Need input', body: 'Pick one', [field]: 'forged' } }),
-      new RegExp('invalid needs card: unknown field: ' + field));
+    const result = JSON.parse(await pl('t', 'f-' + field, 'wheelchair_card', { kind: 'needs', payload: { title: 'Need input', body: 'Pick one', [field]: 'forged' } }));
+    assert.deepEqual(result, { ok: false, status: 'refused', reason: 'Invalid needs card.' });
   }
   assert.equal(calls.length, 0);
 });
@@ -873,23 +873,29 @@ test('native project-lead wheelchair_card answers unconfirmed, not a tool failur
   assert.deepEqual(await call('u8', 'resolve', plClose('q-5')), { ok: false, status: 'refused', reason: 'no such card' });
 });
 
-test('native project-lead wheelchair_card still throws when the session shuts down mid-request', async t => {
+test('native project-lead wheelchair_card reports unknown when the session shuts down mid-request', async t => {
   const stop = new AbortController();
   const journal = new Journal(makeTempSync('native-pl-tools-'), { version: 1, name: 'wc-pl-native-lead', instance: 'one', generation: 1 });
   t.after(() => journal.close());
   const pl = nativeTools.create({ agentTools: 'project-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } },
     journal, stop.signal);
-  t.mock.method(global, 'fetch', async () => {
+  let aborted = false;
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    options.signal.addEventListener('abort', () => { aborted = true; }, { once: true });
     stop.abort();
-    throw stop.signal.reason;
+    throw options.signal.reason;
   });
-  await assert.rejects(pl('t', 's1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') }), { name: 'AbortError' });
+  assert.deepEqual(JSON.parse(await pl('t', 's1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') })),
+    { ok: false, status: 'unknown', reason: 'This may have happened. Check before repeating it.' });
+  assert.equal(aborted, true);
+  assert.equal(journal.pending.some(event => event.type === 'tool_confirmed'), false);
 });
 
-test('an ordinary lead wheelchair_card answered 503 still throws unconfirmed tool request', async t => {
+test('an ordinary lead wheelchair_card answered 503 reports unknown', async t => {
   mockFetch(t, () => [503, { error: 'the app is unreachable; the resolve card was not recorded; try again in a minute' }]);
   const lead = nativeLead(t, {}, 'lead');
-  await assert.rejects(lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') }), /unconfirmed tool request/);
+  assert.deepEqual(JSON.parse(await lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') })),
+    { ok: false, status: 'unknown', reason: 'This may have happened. Check before repeating it.' });
 });
 
 test('native project-lead thread forwards thread-overview; assistant thread still forwards thread', async t => {
