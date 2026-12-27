@@ -134,9 +134,10 @@ async function readAttachment(service, agent, input) {
   } else {
     const allowWorkspaceImage = ['lead', 'sub-lead'].includes(agent.role)
       && !agent.project_lead && !agent.assistant && !planning.isPlanning(agent);
-    if (!allowWorkspaceImage) throw err(403, 'attachment path is outside thread uploads');
+    opened = await service.openAttachmentSource(agent, target.rawPath);
+    if (!opened && !allowWorkspaceImage) throw err(403, 'attachment path is outside thread uploads');
     if (!IMAGE_TYPES[path.extname(target.rawPath).toLowerCase()]) throw err(422, 'unsupported workspace attachment');
-    opened = await service.openCardSource(agent, target.rawPath, true);
+    if (!opened) opened = await service.openCardSource(agent, target.rawPath, true);
     workspaceImageOnly = true;
   }
 

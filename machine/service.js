@@ -66,7 +66,7 @@ const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connector
 function machineKeyedTools(session) {
   const adapter = adapters[session.cli];
   return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper
-    && ((session.transport === 'native' && ['lead', 'sub-lead'].includes(session.role))
+    && ((session.transport === 'native')
       || (adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session))));
 }
 const { limitedUntil } = require('./lib/limits');
@@ -1150,6 +1150,20 @@ class MachineService {
       if (agent.project_lead) throw Object.assign(new Error('a project lead can only send files from its own folder'), { status: 403 });
       throw Object.assign(new Error(image ? 'source refused' : 'file is inside the wheelchair state folder'), { status: 422 });
     }
+  }
+  async openAttachmentSource(agent, sourcePath) {
+    const selection = require('./lib/native/selection');
+    const owner = this.nativeOwners?.owners.get(agent.name);
+    const current = selection.commandAccess(this.options, { ...agent, project: agent.native_project });
+    const saved = owner?.commandAccess ?? (owner?.coordinatorShell ? 'full' : null);
+    if (agent.transport !== 'native' || !current || saved !== current || !this.nativeOwners.matches(owner, agent)
+        || !this.isAgentLive(agent) || !selection.groupBinding(this.options, agent)) return null;
+    const roots = [...(agent.repos ? Object.values(agent.repos).map(r => r.worktree) : [agent.worktree]),
+      this.tmpCleanup.sessionDir(agent.name)].filter(Boolean);
+    return openUploadSource({ sourcePath, stateDir: this.stateDir, image: true, maxBytes: UPLOAD_LIMIT,
+      sessionRoots: roots, allowedRoots: roots, captureRecords: this.uploadCaptureSources(agent),
+      allowCapturedImage: agent.role === 'sub-lead' && !!agent.comparison_build,
+      credentialPaths: this.uploadCredentialPaths() });
   }
   async authorizeSpecialAttachment(agent, targetThreadId, canonicalPath) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
@@ -7547,9 +7561,9 @@ class MachineService {
     }
   }
   async gitOperation(session, input) {
-    if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
     if (operation === 'authorize-coordinator-shell') return require('./lib/native/shell').authorize(this, session);
+    if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     if (operation === 'worker-edit') return this.withThreadLock(session.thread_id, () =>
       require('./lib/native/edit').edit(this, session, input, commandAsync, gitIdentityArgs));
     if (operation === 'commit-document' || operation === 'read-document')
@@ -8407,6 +8421,7 @@ class MachineService {
   async handle(request, response) {
     const url = new URL(request.url, 'http://machine.local');
     const pathBits = url.pathname.split('/').filter(Boolean);
+    let planningGitInput;
     try {
       if (request.method === 'POST' && url.pathname === '/v1/report-logs') {
         await this.authorize(request, 'hub');
@@ -8927,7 +8942,10 @@ class MachineService {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
         if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
-        if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+        if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) {
+          if (request.method === 'POST' && url.pathname === '/v1/agent/git') planningGitInput = await bodyOf(request);
+          if (planningGitInput?.operation !== 'authorize-coordinator-shell') throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+        }
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {
         const agent = await this.authorize(request, 'agent');
@@ -9096,7 +9114,7 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/win') { const agent = await this.authorize(request, 'agent'); if (agent.repos) return send(response, 422, { error: 'Windows bridge is not supported on multi-repo threads yet' }); return send(response, 200, await this.win.handle(agent, await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/screen') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.screens.handle(agent, await bodyOf(request))); }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/tools') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); return send(response, 200, { worktree: (agent.primary_worktree || agent.worktree), shared_copy: agent.shared_tools?.copy || null, keyed_unavailable: adapters[agent.cli].keyedToolsReason?.(agent) || null, keyed_run: machineKeyedTools(agent) ? 'machine' : 'local' }); }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/tools') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); return send(response, 200, { worktree: (agent.primary_worktree || agent.worktree), shared_copy: agent.shared_tools?.copy || null, keyed_unavailable: machineKeyedTools(agent) ? null : adapters[agent.cli].keyedToolsReason?.(agent) || null, keyed_run: machineKeyedTools(agent) ? 'machine' : 'local' }); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/private-tool') {
         const agent = await this.authorize(request, 'agent');
         if (agent.role !== 'lead' || agent.project_lead || agent.assistant) throw Object.assign(new Error('only a thread lead may use private tools'), { status: 403 });
@@ -9181,7 +9199,7 @@ class MachineService {
         } finally { response.off('close', closed); runs.delete(controller); if (!runs.size) this.toolRuns.delete(agent.name); }
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/tool-keys') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); const found = await folderTools.discover({ worktree: (agent.primary_worktree || agent.worktree), shared: agent.shared_tools?.copy, path: await this.tmuxPath() }); const rows = found.rows.filter(row => row.tool?.keys.length); const result = []; for (const row of rows) { const storeName = folderTools.toolKeyStore(row, !!agent.shared_tools?.own); const store = storeName === 'shared' ? await readSharedKeys(this.stateDir) : await readKeyStore(this.stateDir, await projectIdentity((agent.primary_worktree || agent.worktree))); result.push({ name: row.name, source: row.source, store: storeName, keys: row.tool.keys.map(name => { const reason = Object.hasOwn(store.keys, name) ? usableReason(store.keys[name]) : 'not set on this machine'; return { name, set: reason === null, reason }; }) }); } return send(response, 200, { tools: result }); }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/git') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.git(agent, await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/git') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.git(agent, planningGitInput || await bodyOf(request))); }
       if (request.method === 'POST' && ['/v1/agent/assistant', '/v1/agent/project-lead', '/v1/agent/package', '/v1/agent/board'].includes(url.pathname)) {
         const agent = await this.authorize(request, 'agent');
         const input = await bodyOf(request);

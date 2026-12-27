@@ -134,3 +134,28 @@ test('stop during discovery prevents spawning', async t => {
   f.service.abortToolRuns(f.session.name); release(); const response = await pending;
   assert.equal(response.status, 403); assert.equal((await response.json()).error, 'this session has ended'); await assert.rejects(fs.stat(f.marker), { code: 'ENOENT' });
 });
+
+test('native tool roles run keyed scripts through the machine and shell', async t => {
+  const f = await runFixture(t), dir = await f.tool(); await f.setKey();
+  await fs.writeFile(path.join(dir, 'run.js'), "process.stdout.write('keyed-result')");
+  f.session.transport = 'native'; f.session.cli = 'codex';
+  f.service.nativeOwners.matches = () => true;
+  f.service.nativeOwners.saved = () => ({ process: 'running' });
+  f.service.nativeOwners.owners.set(f.session.name, {});
+  for (const role of ['worker', 'verifier', 'researcher']) {
+    f.session.role = role;
+    const response = await f.call(); assert.equal(response.status, 200); assert.equal((await response.json()).text, 'keyed-result');
+  }
+  f.session.role = 'reviewer'; assert.equal((await f.call()).status, 403);
+  f.session.transport = 'terminal'; f.session.cli = 'kimi'; f.session.role = 'worker'; assert.equal((await f.call()).status, 200);
+  f.session.transport = 'native'; f.session.cli = 'codex';
+  const { create } = require('../lib/native/shell');
+  const wc = path.resolve(__dirname, '../../viewer/app/wc.js');
+  const serverPort = new URL((await f.call()).url).port;
+  const env = { ...process.env, WHEELCHAIR_SESSION_TOKEN: f.session.token, WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${serverPort}/v1/agent` };
+  const run = create({ cwd: f.work, env, initialWaitMs: 1 }, new AbortController().signal, () => new AbortController().signal);
+  const command = `node ${JSON.stringify(wc)} tool list && node ${JSON.stringify(wc)} tool run demo`;
+  let result = JSON.parse(await run('turn', { command })); assert.equal(result.running, true);
+  result = JSON.parse(await run('turn', { job: result.job }));
+  assert.equal(result.exit, 0, result.output); assert.match(result.output, /demo/); assert.match(result.output, /keyed-result/);
+});
