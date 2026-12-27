@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-starts
-status: approved
+status: implementing
 created: 2026-12-27
 ---
 
@@ -523,6 +523,16 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky: minimum versions, `availability`, status, definite start failures, `settle-start`, machine marker | `connectors/*/{manifest,native}.js`, `connectors/{common,contract,native-stream}.js`, `machine/service.js`, `machine/lib/native/{selection,lead,owners}.js`; machine tests | standard / picked by the hub |  | Spec Validation line 1; Spec tests 1, 2, 9, 10 (parts) | pending |
+| T4a | Hub marker and its producers; the save that marks an unconfirmed lead start and holds the first message | `viewer/app/{state,routes,machine-client,cards,follow-through,sessions}.js`; viewer tests | standard / picked by the hub |  | Spec Validation lines 3-5; Spec tests 9, 12, 13 (parts) | pending |
+| T2 | Agent reasons on the machine, `safeReason`, the same result for every AI | `machine/lib/native/{tools,runner,tool-client}.js`, reject text in `connectors/codex/native.js`; machine tests | standard / picked by the hub |  | Spec Validation line 1; Spec test 13 (parts) | pending |
+| T4b | tricky: start problems, placement, note, waiting text, native-only helper, planning, Ready and Settings data | `viewer/app/{start-problems,balancer,agy-placement,sessions,planning,harnesses,ready,usage,agents,wc}.js`; viewer tests | standard / picked by the hub |  | Spec Validation lines 2-3; Spec tests 1, 3-5, 15; C2 (placement part) | pending |
+| T3 | Kimi reports during a turn; uncertain steers let go | `connectors/native-acp.js`, `machine/lib/native/{protocol,runner}.js`, `receipt()` in `lead.js`, `viewer/app/{turn-input,lead-input}.js`; tests | standard / picked by the hub |  | Spec test 14; C1 (fixture part) | pending |
+| T4c | The card, Try again, and one update per press | `viewer/app/{start-problems,harness-update,hub,routes,signin-requests,cards,sessions}.js`; viewer tests | standard / picked by the hub |  | Spec tests 6-8 | pending |
+| T5 | tricky: Restart, live restart, handover, first message; end-to-end refusal check with the real hub and machine | `viewer/app/{threads,live-restart,succession,succession-policy,archive-confirmed}.js`, messages and upload routes in `routes.js`; viewer tests | standard / picked by the hub |  | Spec Validation lines 4-5; Spec tests 5, 9, 11-13 | pending |
+| T6 | Pages: card, note, waiting text, kept message, Settings row, agent details | `viewer/pages/{thread,agents,new,settings,assistant-popup}.js`; browser specs | standard / picked by the hub |  | Spec Validation line 6 | pending |
+| T7 | Documents and the guide `Source:` remap | documents named in the Spec | standard / picked by the hub |  | picker, `Source:` check | pending |
+| T8 | Real checks, C1 and C2 | report only | standard / picked by the hub |  | Spec Real checks, C1, C2 | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -533,3 +543,6 @@ anything a future session needs that fits nowhere above.
 
 - Review closed clean at round 5 on 2026-12-27.
 - Ready check 2026-12-27: hub and machine service active on main `ec1e92439`; Claude 2.1.358, Codex 0.180.0, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed; Codex preflight passed. Planning was delegated, so build acceptance is recorded in IDEA.md.
+- 2026-12-27 — Build started. The Spec's T4 is split in three, worked in order because they share `sessions.js` and `start-problems.js`: T4a (marker and the start save, beside T1), T4b (placement), T4c (card and update). The Spec's T7 is split into T7 (documents) and T8 (real checks). The order is T1 with T4a, T2 with T4b, T3 with T4c, T5, T6, then T7 with T8.
+- 2026-12-27 — Names shared by the tasks are fixed in the briefs: status `native_starts` as `{projects: {path: {kind: {required, clis}}}, assistant}` with build kinds written `worker:standalone`; `nativeProgram` returns `{version, minimum, problem}`; the marker is `agent_reason: true` in the JSON body; the first message is `input._first_message`.
+- 2026-12-27 — C1 is owned by T3 (fixtures) and T8 (real Kimi). C2 is owned by T4b (placement) and T8 (isolated homes).
