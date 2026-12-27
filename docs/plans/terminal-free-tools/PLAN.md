@@ -4,7 +4,7 @@ status: planning   # planning | ready-for-review | approved | implementing | ver
 created: 2026-12-27
 ---
 
-# Agents without terminals get their tools, and say so when they can't start
+# Agents without terminals get their tools
 
 **Idea:** `IDEA.md` — what this is for and why, in plain language. Read it first; it is
 the north star this plan serves. Goal and Constraints live there, not here, so they don't
@@ -15,15 +15,7 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Split this round into two pull requests?
-- **Context:** Tool servers and Windows both change how an agent's tools are prepared at launch. Failed starts and Kimi reports live in the hub's launch and delivery code. `docs/maps/native-start-failures.md` finds that Kimi reports and launch messages can be designed and tested on their own.
-- **Options:** split, tools and Windows first; keep as one.
-- **Recommendation:** split. Failed starts and Kimi become the next round, before the switch.
-
-### Q2: What happens when an agent cannot start without a terminal?
-- **Context:** Today the launch is refused, and nothing takes over (`docs/maps/native-start-failures.md`, sections 2 to 4). Asked only if Q1 keeps this work here.
-- **Options:** refuse with a clear fix; try another AI; open a terminal.
-- **Recommendation:** open until Q1 is answered.
+None yet.
 
 ## Watch List
 
@@ -39,7 +31,7 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 | W1 | Whether Codex applies tool server settings when a thread resumes is unproven | Probe before the Spec relies on it | no | |
 | W2 | A project server named `wheelchair` collides with Wheelchair's own tools | Settle the rule in the Spec | no | |
 | W3 | Nothing owns a terminal-free agent's server settings across resume, stop and restart | Name one owner in the Spec | no | |
-| W4 | A Codex mapper's `wheelchair_result` failed twice with only `could not confirm this operation`; the cause is unknown. `connectors/codex/native.js:90` gives that same text for every failure, including a refused or invalid request | Find the cause and give the agent the real reason. Belongs with the cannot-start messages (Q1 decides which round) | no | |
+| W4 | A Codex mapper's `wheelchair_result` failed twice with only `could not confirm this operation`; the cause is unknown. `connectors/codex/native.js:90` gives that same text for every failure, including a refused or invalid request | Find the cause and give the agent the real reason. Belongs with the cannot-start messages | no | Moved to round 4 (D4) |
 
 ## Decision Log
 
@@ -50,6 +42,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D1 | The plan is thorough (card 98021bcf-f305-7a9a-755a-e47366e3cf3f) | Round 4 puts every project on this | user |
 | D2 | The idea is confirmed (card 89537535-3acc-8d68-870f-997e18435c3a) | | user |
 | D3 | The live thread fe85c7628f70 (splitting large files) was asked about in round 1 and the answer was to keep the plan as it is. It still has no plan | An overlap already asked is not asked again | defaulted |
+| D4 | This round is split in two (card 5dd9eace-d62d-4074-5c33-826abacd242b). This round: project tool servers, folder servers, shared tools and the Windows half of a launch. Round 4: agents that cannot start (fallback, version messages, the "lead must create the plan first" hint) and Kimi mid-turn reports. Round 5: the switch, with everything agreed for it. IDEA.md is changed to match | The halves mostly touch different code, and each is easier to check alone | idea-change |
 
 ## Spec
 
