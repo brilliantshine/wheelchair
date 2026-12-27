@@ -1532,21 +1532,37 @@ test('Antigravity delivers and approves only recorded project server calls', () 
     receive({ id: packets[1].id, result: { sessionId: sid } });
     adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
     const args = { ServerName: 'demo', ToolName: 'wheelchair_shell', Arguments: {} };
-    const tool = { name: 'call_mcp_tool', toolCallId: 'call', args, rawInput: args };
-    receive({ method: 'session/update', params: { sessionId: sid, update: { ...tool, sessionUpdate: 'tool_call' } } });
-    const ask = t => receive({ id: 70, method: 'session/request_permission', params: { sessionId: sid, toolCall: t, options: [{ kind: 'allow_once', optionId: 'once' }] } });
-    const unknown = { ...args, ServerName: 'unknown' };
-    ask({ ...tool, args: unknown, rawInput: unknown });
-    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
-    const empty = { ...args, ToolName: '' };
-    ask({ ...tool, args: empty, rawInput: empty });
-    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    const record = (toolCallId, callArgs = args, rawInput = callArgs) => {
+      const tool = { name: 'call_mcp_tool', toolCallId, args: callArgs, rawInput };
+      receive({ method: 'session/update', params: { sessionId: sid, update: { ...tool, sessionUpdate: 'tool_call' } } });
+      return tool;
+    };
+    const allowOnce = { kind: 'allow_once', optionId: 'once' };
+    let requestId = 70;
+    const ask = (toolCall, expected, label, options = [allowOnce]) => {
+      const id = requestId++;
+      const eventCount = events.length;
+      receive({ id, method: 'session/request_permission', params: { sessionId: sid, toolCall, options } });
+      assert.equal(events.slice(eventCount).some(e => e.type === 'permission'), false, label);
+      assert.equal(packets.at(-1).id, id, label);
+      assert.equal(packets.at(-1).result.outcome.outcome, expected, label);
+    };
+
+    ask(record('control'), 'selected', 'valid project call');
+    ask(record('unknown-server', { ...args, ServerName: 'unknown' }), 'cancelled', 'unknown server');
+    ask(record('empty-tool', { ...args, ToolName: '' }), 'cancelled', 'empty tool name');
+
     const changed = { ...args, Arguments: { changed: true } };
-    ask({ ...tool, args: changed, rawInput: changed });
-    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
-    ask(tool); assert.equal(packets.at(-1).result.outcome.outcome, 'selected');
-    ask(tool); assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
-    assert.equal(events.some(e => e.type === 'permission'), false);
+    ask(record('mismatched-input', args, changed), 'cancelled', 'args differs from rawInput');
+    const original = record('changed-arguments');
+    ask({ ...original, args: changed, rawInput: changed }, 'cancelled', 'changed arguments');
+
+    const repeated = record('repeated-call');
+    ask(repeated, 'selected', 'first use');
+    ask(repeated, 'cancelled', 'second use');
+
+    ask(record('no-allow-once'), 'cancelled', 'no allow_once option', [{ kind: 'reject_once', optionId: 'reject' }]);
+    ask(record('two-allow-once'), 'cancelled', 'two allow_once options', [allowOnce, { ...allowOnce, optionId: 'other' }]);
   }
 });
 
