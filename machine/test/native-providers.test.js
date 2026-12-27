@@ -1155,3 +1155,17 @@ test('a live multi-repository lead keeps its documents when a base changes, and 
   session.multi_repo = withBase('dev');
   assert.deepEqual(await read(), expected);
 });
+
+test('command access follows enrollment, modes, and terminal access', () => {
+  const { commandAccess } = require('../lib/native/selection');
+  const options = { nativePilotProject: ['/project'], nativeShellProjects: ['/project'] };
+  const facts = { role: 'worker', project: '/project', permission_mode: 'bypass', codex_mode: 'unrestricted' };
+  for (const cli of ['codex', 'claude', 'pi', 'kimi', 'agy'])
+    assert.equal(commandAccess(options, { ...facts, cli }), 'full', cli);
+  assert.equal(commandAccess(options, { ...facts, cli: 'pi', role: 'reviewer' }), 'read');
+  for (const changed of [{ permission_mode: 'auto' }, { codex_mode: 'sandboxed' }, { assistant: true },
+    { project_lead: true }, { project_lead_helper: true }, { project: '/other' }])
+    assert.equal(commandAccess(options, { ...facts, cli: 'codex', ...changed }), null);
+  assert.equal(commandAccess({ ...options, nativeReadOnlyTools: true }, { ...facts, cli: 'codex' }), null);
+  assert.equal(commandAccess({ nativePilotProject: ['/project'] }, { ...facts, cli: 'codex' }), null);
+});

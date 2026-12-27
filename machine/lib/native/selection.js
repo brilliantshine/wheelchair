@@ -13,6 +13,17 @@ function enrolled(options, project) {
   return typeof project === 'string' && !!project && (Array.isArray(scope) ? scope.includes(project) : scope === project);
 }
 
+function commandAccess(options, facts) {
+  const connectors = require('../../../connectors');
+  const provider = connectors.manifest(facts.cli);
+  if (!provider || facts.permission_mode !== 'bypass' || options.nativeReadOnlyTools
+      || facts.assistant || facts.project_lead || facts.project_lead_helper
+      || !enrolled(options, facts.project) || !Array.isArray(options.nativeShellProjects)
+      || !options.nativeShellProjects.includes(facts.project)
+      || (provider.capabilities.sandbox && connectors.machine(facts.cli).sandboxed(facts))) return null;
+  return connectors.machine(facts.cli).terminalAccess?.(facts.role) === 'read' ? 'read' : 'full';
+}
+
 // The project this session or its saved owner recorded, never a guess from the options.
 function recordedProject(service, parent) {
   if (parent.native_project) return parent.native_project;
@@ -328,11 +339,14 @@ function configured(policy, options) {
       typeof cli === 'string' && cli && !cli.includes(','))) {
       if (value.length) values.nativePilotProviders = value.join(',');
     } else if (key === 'members' && Array.isArray(value)) values.nativePilotMembers = JSON.stringify(value);
-    else if (key === 'sandbox' && typeof value === 'string') values.nativePilotSandbox = value;
+    else if (key === 'sandbox' && typeof value === 'string') { if (process.platform === 'linux') values.nativePilotSandbox = value; }
     else if (key === 'documents' && typeof value === 'string') values.nativePilotDocuments = value;
     else throw Error('Invalid native_runtime setting ' + key);
   }
-  return { ...options, ...startup(values) };
+  const parsed = startup(values);
+  parsed.nativeShellProjects = [...parsed.nativePilotProject];
+  delete parsed.nativePilotMembers;
+  return { ...options, ...parsed };
 }
 
 // Parse only local startup options. Never coerce strings with Boolean(),
@@ -396,4 +410,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
+module.exports = { commandAccess, matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
