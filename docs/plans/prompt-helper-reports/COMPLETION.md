@@ -155,4 +155,20 @@ Focused checks on later commits: None. Later commits change only this plan's fol
 
 ## Remediation rounds
 
-None.
+### After the pull request opened: the macOS check (be07c0a40)
+
+The macOS job failed on 89ada1cb3: the clean-up of "repeated report notice keys do not wake again and
+new keys do" timed out waiting for the runner to record `stopped`. Stopping a runner signals its shell
+jobs. macOS answers EPERM for a job that has exited but is not yet reaped, and `shell.js` and
+`runner.js` accepted only ESRCH, so the runner crashed first. The bug predates this branch. Both files
+now use `signalGroup` from `machine/lib/commands.js`.
+
+- Forcing EPERM on Linux gave the same timeout on the old code and passes on the new code. This
+  imitates macOS; the pull request's macOS job is the real check.
+- Independent check (gpt-6.2-sol): PASS on be07c0a40, no gaps.
+- Full run on be07c0a40, first pass: every suite exited 0 except `machine` (exit 1), where
+  `machine/test/switch-http.test.js` failed. The log cuts off which of its tests failed. This branch
+  does not change that file. It passed 3 of 3 alone, and several of its tests also failed on
+  a09eb0b3c under load, mostly with EADDRINUSE. The exact failure was not matched to main.
+- The same command again on be07c0a40, which reuses recorded passes and repeats what failed: every
+  suite exited 0.
