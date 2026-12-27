@@ -15,10 +15,7 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: What does the card do when no AI can start, or a program is too old?
-- **Context:** Wheelchair already updates programs it installed, once a day. Programs installed another way are left alone.
-- **Options:** a button on the card that updates and tries again, or words that say what to do in Settings.
-- **Recommendation:** the button where Wheelchair can do the update, words otherwise.
+None open.
 
 ## Watch List
 
@@ -47,6 +44,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D1 | The plan is thorough (card 77f03a35-95c7-28e9-b589-c568f6c4d287) | This is the safety net before every project switches over | user |
 | D2 | No designer is used unless a decision adds a new screen (planned visible parts are messages and buttons on existing cards) | The look is already set | defaulted |
 | D3 | When an agent cannot start without a terminal, Wheelchair tries the next AI in the user's order for that kind of agent and notes what it skipped and why. When none can start, the user gets one card saying what to fix. No terminal is opened as a fallback (card 1bfeba8b-a547-6ee1-9d9c-4444845076c5) | Work keeps moving, and it also covers a missing or signed-out program | user |
+| D4 | The card lets the user fix it: Update for an old program Wheelchair can update, once that AI's agents are idle, then the start is tried again; for a sign-in or a program the user installed, words saying what to do and Try again. Nothing is updated without the press, apart from today's daily updates (card 73f4d0e8-18f2-6ccb-3f88-3f2e755488f5) | One tap, and nothing changes unasked | user |
+| D5 | Keep this a small safety net that reuses the existing AI orders, update job and cards. Failed starts should be uncommon, since Wheelchair already updates its own programs daily | Collin asked why a start would fail at all; most causes also stop a terminal | defaulted |
+| D6 | When a new thread's first lead cannot start, the thread keeps the user's first message and delivers it once a lead starts | Losing it would lose the user's work | defaulted |
 
 ## Evidence
 
