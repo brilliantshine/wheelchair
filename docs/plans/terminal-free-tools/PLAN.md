@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-tools
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-27
 ---
 
@@ -28,9 +28,9 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | Whether Codex applies tool server settings when a thread resumes is unproven | Probe before the Spec relies on it | no | |
-| W2 | A project server named `wheelchair` collides with Wheelchair's own tools | Settle the rule in the Spec | no | |
-| W3 | Nothing owns a terminal-free agent's server settings across resume, stop and restart | Name one owner in the Spec | no | |
+| W1 | Whether Codex applies tool server settings when a thread resumes is unproven | Probe before the Spec relies on it | no | Settled: probed on Codex 0.180.0. Resume applies the settings sent and forgets the old ones. The runner resends them every time |
+| W2 | A project server named `wheelchair` collides with Wheelchair's own tools | Settle the rule in the Spec | no | Settled: loads as `project_wheelchair` (D8) |
+| W3 | Nothing owns a terminal-free agent's server settings across resume, stop and restart | Name one owner in the Spec | no | Settled: the runner, with `owners.js` cleaning up after a killed one (D7) |
 | W4 | A Codex mapper's `wheelchair_result` failed twice with only `could not confirm this operation`; the cause is unknown. `connectors/codex/native.js:90` gives that same text for every failure, including a refused or invalid request | Find the cause and give the agent the real reason. Belongs with the cannot-start messages | no | Moved to round 4 (D4) |
 
 ## Decision Log
@@ -43,28 +43,200 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D2 | The idea is confirmed (card 89537535-3acc-8d68-870f-997e18435c3a) | | user |
 | D3 | The live thread fe85c7628f70 (splitting large files) was asked about in round 1 and the answer was to keep the plan as it is. It still has no plan | An overlap already asked is not asked again | defaulted |
 | D4 | This round is split in two (card 5dd9eace-d62d-4074-5c33-826abacd242b). This round: project tool servers, folder servers, shared tools and the Windows half of a launch. Round 4: agents that cannot start (fallback, version messages, the "lead must create the plan first" hint) and Kimi mid-turn reports. Round 5: the switch, with everything agreed for it. IDEA.md is changed to match | The halves mostly touch different code, and each is easier to check alone | idea-change |
+| D5 | One module, `machine/lib/tool-preparation.js`, prepares tools for terminal and native launches (planning result 8f397d0a-2419-c1ae-d7f7-e311ad15cdae). Alternative: leave terminal code alone and give native a narrower copy | A copy means two edits for every later rule and two chances to differ. The risk is changing terminal launches, held by before-and-after fixtures. Carries round 2's D10 | defaulted |
+| D6 | A native session gets tools when its role has them in a terminal and it holds the full command grant from round 2 | Same rule as its command line, so access stays at terminal level | defaulted |
+| D7 | Each AI gets servers its own way: a private file for Claude, the app-server's input for Codex, session setup for Antigravity. The runner holds them in memory | Program arguments would show literal values to other users. All three were probed | defaulted |
+| D8 | A project server named `wheelchair` loads as `project_wheelchair` on Claude and Antigravity. Collin is told at approval | It would otherwise replace Wheelchair's own tools | defaulted |
+| D9 | When a project server loads, the AI's program starts with the machine's environment minus the session token and unreferenced AI sign-in names. Alternative: pass only the names a server mentions | Terminal servers inherit it today, and some need names such as `DISPLAY` or a proxy. Removing sign-in names keeps a tool from changing which account pays | defaulted |
+| D10 | A native launch waits up to 30 seconds for the Windows copy, where a terminal waits 45 | The hub gives up on a start after 60 seconds | defaulted |
+| D11 | `wheelchair_win` does not gain `editor` | Every agent that gets Windows tools can run `wc.js win editor` | defaulted |
+| D12 | Pi's own `.pi/mcp.json` is treated like user-level servers: out of this round, settled before round 5 | It is Pi's own setup, and Wheelchair loads no project servers for Pi in terminals | defaulted |
 
 ## Spec
 
-Include an **Owners** list: each new rule or piece of saved state, its one owning file or
-module, and its callers, one line each. Write `Owners: none` when there are none.
+Checked at `7f700d70f`. "Probed" means run against the installed programs. `service.js` alone means `machine/service.js`. "Native" means an agent without a terminal.
 
-A plan with visible work lists its agreed mockups under “Mockups” (path, screen/state, size) instead of describing the look in prose.
+### Behaviour
 
-The settled design, grown as decisions land. Bar: a fresh agent with no conversation
-history can implement from this section alone — behavior, boundaries, edge cases,
-non-goals, and concrete validation commands at the lightest test layer that proves each
-behavior (extending existing module test files where they fit).
+Native sessions with the full command grant (`commandAccess`, `machine/lib/native/selection.js:16-24`) and a role in `TOOL_ROLES` (`machine/lib/project-mcp.js:9`) get their terminal's tools.
 
-A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
-Spec is still churning. See `protocol/diagrams.md`.
+| AI | Terminal today | Native after this round |
+|---|---|---|
+| Claude | valid `.mcp.json` servers, folder servers, script bridge, Linux private server (`connectors/claude/machine.js:388-403`) | the same |
+| Codex | the same, minus names, `sse` and `${...}` forms it cannot take (`connectors/codex/machine.js:158-180, 594-636`) | the same, with the same skips; no 64 KiB limit, which exists only for argv (`:146-153`) |
+| Antigravity | the same, with its own skips (`connectors/agy/machine.js:399-444`) | the same skips |
+| Kimi, Pi | no servers, only warnings (`connectors/kimi/machine.js:551-559`, `connectors/pi/machine.js:214-224`); scripts through `wc.js tool` | the same; now includes shared scripts |
 
-## Deferred
+- **Roles:** lead, sub-lead, worker, verifier and researcher are identical within an AI. Planning drafters are sub-leads, so they are included. Build, comparison, document and reader profiles do not change the answer; role and grant do.
+- **None:** reviewer, mapper, designer, assistant, project lead and its helper (`service.js:3176-3179`), and any session without the full grant, including isolated `sandbox-*` profiles. The hub always asks for `bypass` and `unrestricted` (`viewer/app/sessions.js:1061-1062`), so its thread agents are not affected by that last rule.
+- **Groups:** only the primary repository's tools load, and stdio servers run in the primary checkout. Marked Windows servers, Windows folder servers and Godot-on-WSL entries are left out with today's messages (`service.js:3216-3219, 3243, 3319-3325`).
+- **Shared tools:** native launch pins the shared copy on the session, as `service.js:3193-3212` does. `/v1/agent/tools` then reports it (`service.js:9117`), so `wc.js tool list` and `run` see shared scripts on every AI.
+- Terminal launches, and projects without native enrollment, are unchanged.
 
-Optional; present only in the lighter modes.
+### Preparation
 
-| # | Item | Why it can wait | Source | Notes for the follow-up |
-|---|------|-----------------|--------|-------------------------|
+`tool-preparation.js` exports four steps, moved from `prepareLaunch` in today's order:
+
+1. `prepare(service, {input, session, adapter, worktree, resume})`: lines 3173-3325. Reads `.mcp.json`, pins shared tools, discovers folder tools, checks keys, adds the bridge and private server, wraps Windows commands, opens HTTP forwards and applies group rules. Returns the connector `context` plus the lists used below.
+2. `record(service, prepared, built)`: lines 3327-3332. Sets `session.editor_tools` and `session.project_tools`, logs warnings by name, and returns `{loaded, windowsTools, wrappedTools}`.
+3. `keyEnv(service, prepared)`: the lookup in 3361-3367 and 3375. Returns an in-memory map. Only the terminal caller writes it to `session-env`.
+4. `ready(service, prepared, loaded, {baseEnv, timeoutMs})`: lines 3380-3395. Returns `{env, lines}`. Only the terminal caller appends the lines to the prompt file.
+
+Whether keyed scripts go through the machine must come from the adapter (`shellToolsOnly` and `keyedToolsByMachine`), not from `machineKeyedTools(session)`, which is true for every native session (`service.js:66-71`) and would drop keyed scripts from Claude's bridge (`:3224-3239`). `machineKeyedTools` keeps its other callers.
+
+### Native launch order (`machine/lib/native/lead.js` `start`)
+
+After `config.commandAccess` is set and before `describeSession`, for eligible sessions:
+
+1. `prepare`, then the connector's new `nativeServers(session, context)`, then `record`.
+2. `keyEnv` when the manifest has `injectProjectKeys`.
+3. `ready` with `timeoutMs: 30000`. The hub waits 60 seconds for a start (`viewer/app/sessions.js:474`) and native also waits up to 20 for its role message (`lead.js:552`), so the terminal's 45 does not fit.
+4. Set `config.projectServers`, `config.env` and `config.shellEnv`; add the lines and server names to `config.sessionInstructions`.
+5. Existing checks and `owners.start`. The existing cancellation check after it covers a stop or archive during steps 1-3.
+6. If a Windows tool loaded, call `win.afterLaunch(session)` once the runner is confirmed, before the role message. Native returns before the terminal's call (`service.js:2755, 2829`).
+
+Lines go in `sessionInstructions`, not the prompt file: delayed starts compare that file with a saved digest and refuse a change (`lead.js:193`), and they already append `sessionInstructions`. The instructions name each loaded server as the agent sees it. They describe `wc.js tool` once: when `describeSession` already does, the "Folder tools" line from `ready` is dropped. For Antigravity they also say those servers' tools may be called, since the current text says any unlisted tool ends the turn. Add `call_mcp_tool` to the saved `agyTools` (`runner.js:86-88`), so the hub's follow-up after a refusal lists it as a usable tool (`viewer/app/sessions.js:314-322`).
+
+### Delivery and keys
+
+`nativeServers(session, context)` is an optional connector member returning `{servers, names, loaded, warnings}`. It shares translation with that connector's terminal `command`, so skips and warnings cannot differ.
+
+- **Claude:** the runner writes `servers.json` (mode 0600, exclusive create) beside `tools.json` in its private 0700 socket folder and passes the path as a second `--mcp-config` value. `--strict-mcp-config` stays, so the file must list every accepted server, not only replaced ones. Probed on 2.1.358: file and inline config both load, `${NAME}` in the file expands, and a broken server does not stop the others.
+- **Codex:** the same settings go as a `config.mcp_servers` object in `thread/start` and `thread/resume` over the app-server's stdin, with today's `project_<name>` keys, `env_vars`, `bearer_token_env_var`, `env_http_headers`, timeouts and `default_tools_approval_mode: "approve"`. Merge with `sandbox_workspace_write` when present (`connectors/codex/native.js:26-31`). No server setting is in argv. Refactor `codexOverrides` into an object builder plus today's TOML serializer.
+- **Antigravity:** entries go in ACP `mcpServers` beside `wheelchair` (`connectors/native-acp.js:150-153`): stdio as `{name, command, args, env: [{name, value}]}`, HTTP as `{type: "http", name, url, headers: [{name, value}]}`. Send HTTP entries only if `initialize` reports `mcpCapabilities.http`; otherwise leave them out with a warning. Probed signed in on 1.6.4: an ACP stdio server loads, inherits the CLI's environment and answers a real call. The permission request carries `name: "call_mcp_tool"` and `args` equal to `rawInput` with `ServerName`, `ToolName` and `Arguments`, plus one `allow_once` option. Antigravity itself saves the entries it receives in its own mode-0600 conversation file, so only literals already in `.mcp.json` reach it. Stored keys never do.
+
+| What | Where it goes | Terminal comparison |
+|---|---|---|
+| Stored key named by `.mcp.json` (Claude, Codex) | `config.env`, sent over the runner's IPC pipe (`runner.js:115-117`), then the CLI's environment | Same processes: the CLI and what it spawns. No `session-env` file |
+| Folder-tool key | read by `tool-launch.js`, `http-tool-proxy.js` or the bridge; entries carry only names and store paths (`machine/lib/folder-tools.js:117-125`) | Same |
+| Literal value written in `.mcp.json` | Claude's private file, or stdin for Codex and Antigravity | Codex improves: today it is in argv |
+| `wheelchair_shell` | never gets injected keys; its environment is separate (`lead.js:363-367`) | Narrower. Codex's own shell keeps its terminal behaviour |
+
+Any program running as the same user can still read process environments and the key stores, as today. Never save server entries, `config.env` or keys in `owner.json`, the journal, `sessions.json`, errors or logs. Safe to save: server names, warning text, shared copy path and commit, editor engine names.
+
+**Server environment.** Terminal servers inherit the machine's environment; the native CLI has HOME, USER, LANG, XDG_RUNTIME_DIR and `launchEnv` (`lead.js:341-345`). When at least one project server loads, start `config.env` from `process.env`, then apply today's native values, stored keys and Windows values. Remove `WHEELCHAIR_SESSION_TOKEN`. Remove inherited `ANTHROPIC_*`, `CLAUDE_*`, `CODEX_*`, `OPENAI_*`, `GEMINI_*`, `GOOGLE_*`, `KIMI_*`, `MOONSHOT_*` and `OPENROUTER_*` unless a loaded entry references the name, so loading a tool cannot change which account pays. With no servers the environment stays as it is.
+
+### Names and approval
+
+- **`wheelchair`** is reserved for Wheelchair's own server on Claude and Antigravity. A project or folder server with that exact name loads as `project_wheelchair` (then `_2`, `_3` if taken), and the instructions say so. Codex already prefixes every name, and its Wheelchair tools are functions, not a server.
+- `wheelchair-private-tools` stays reserved, and `.mcp.json` still hides a folder entry of the same name (`service.js:3264-3282`).
+- **Claude:** add `mcp__<name>__*` per loaded server to `--allowedTools`, replacing characters outside `[A-Za-z0-9_-]` with `_`. Claude's permission docs require the wildcard form for names containing `__` or ending in `_`. Two names that normalize alike keep Claude's own behaviour.
+- **Codex:** `default_tools_approval_mode: "approve"` per loaded server. Other provider requests stay refused (`connectors/codex/native.js:109`).
+- **Antigravity:** approve `call_mcp_tool` only when `ServerName` exactly equals a loaded name, `ToolName` is a non-empty string, and the existing checks pass: `args` equal `rawInput`, matching earlier call, current turn, one `allow_once` option (`native-acp.js:15-26, 78-96`). Antigravity rewrites a space in a server name to `_`; names outside `[A-Za-z0-9_-]` are already skipped (`connectors/agy/machine.js:399-444`), so accepted names arrive unchanged. Track a call by server and tool, so a project tool named `wheelchair_shell` never counts as Wheelchair's.
+- No `--permission-mode` change, `--dangerously-skip-permissions` or `mcp__*` rule.
+
+### Lifetime (W3)
+
+The **runner** owns server settings, in memory, from launch until the CLI has exited.
+
+| Event | Result |
+|---|---|
+| Start, dead-lead restart, live restart, replacement on another account | A new session prepares from the current checkout, keys and shared copy |
+| Return from manual Codex control | Same runner sends the same settings on `thread/resume` |
+| Machine service restart | Runner, servers and file are untouched; nothing is prepared again |
+| Stop, archive, CLI crash | `finish` deletes `servers.json` before `rmdir` (`runner.js:367-383`); normal stop runs `win.onStop` (`service.js:6021`) |
+| Runner killed outright | `NativeOwners` deletes the file when the saved exit is confirmed, or when both the recorded runner and CLI process group are gone. Checked at service load, on stop and in the periodic `sweepTmp` |
+| Failed launch | existing cleanup removes the ready file (`service.js:2823-2826`) |
+
+In-place account switching stays refused for native sessions (`service.js:2905`). A changed `.mcp.json`, tool or key takes effect at the next start. During manual Codex control project servers are absent; they return with the agent.
+
+### Windows (WSL)
+
+Order: open HTTP forwards, wrap commands, write `win-ready/<session>` as waiting, prepare the copy for up to 30 seconds, read the Windows values, start the CLI, mark the copy used. `WHEELCHAIR_WINDOWS_PROJECT` and `WSLENV` go to both the CLI and `wheelchair_shell`, as a terminal's shell has them.
+
+A copy that finishes late publishes to the ready file; wrapped tools hold calls and then ask for a retry (`machine/lib/win-tool-proxy.js`). A failed forward leaves out that server with today's message.
+
+Three places treat only tmux sessions as live and would break native tools. Each must also count `liveNativeNames()` (`service.js:1371`):
+
+1. `sweepAgyTools` deletes ready files older than 60 seconds for names not in tmux (`service.js:1487, 1524-1530`).
+2. `forwards.restore` erases every saved port when no `wc-` tmux session exists (`machine/lib/win-forward.js:187`, called at `win.js:789`).
+3. Bridge startup marks copies used only for tmux sessions (`win.js:796-804`).
+
+`hasLiveTools` and `sweep` already count native names, but give up when tmux is unknown (`win.js:122-125, 747-749`). Keep that; it is the safe answer.
+
+After a service restart, ports reopen on the same numbers and copies are marked again. A ready file still waiting at that moment stays waiting, because its token is only in memory; terminals do the same.
+
+`wheelchair_win` does not need `editor`. Every session that gets Windows tools has the shell, and the prompt lines use `wc.js win editor` (`machine/lib/win-prompt.js`).
+
+### Failures
+
+| Case | Behaviour |
+|---|---|
+| Unreadable `.mcp.json`, invalid entry, missing key, missing program, failed shared fetch | Server or source left out; named in the log and the thread's existing project-tools problems. Agent starts |
+| Key store unreadable | Log the existing generic line; start without those keys |
+| Server crashes or never answers | Agent starts without its tools. Probed: Codex `thread/start` and Claude `initialize` both answer in 0.1 s with a hung server |
+| Antigravity waits on a slow server | Probed: with a server that took 15 s, `session/new` answered after 11.4 s, because it stops waiting at about 10 s. That is past today's limits. When it has project servers, raise both 10 s startup limits (`owners.js` `start`, `runner.js` `start`) to 25 s through one `config.startupMs`. Longer fails as today. If this and a slow Windows copy together pass the hub's 60 s, the hub's existing same-attempt retry joins the start |
+| Antigravity tool call over 3 minutes | Probed: over ACP it cancels a call after 180 s, where a terminal allows the script bridge 260 (`connectors/agy/machine.js`, `timeoutSeconds`). When a bridge script's `timeout_seconds` is over 170, the Antigravity instructions name it and say to run it with `wc.js tool run` instead |
+| Preparation throws | The launch fails before a runner is reserved. Fallback is round 4 |
+
+### Non-goals
+
+Failed-start fallback and wording, Kimi mid-turn reports, default enablement, user-level servers, provider helper agents, skills, and tools during manual Codex control.
+
+### Owners
+
+| Rule or state | Owner | Callers |
+|---|---|---|
+| Which tools a launch gets, keys, Windows choices, prompt lines | `machine/lib/tool-preparation.js` | `service.js` `prepareLaunch`, `native/lead.js` |
+| Translating entries, skips, names the agent sees | each `connectors/<cli>/machine.js` | its `command` and `nativeServers` |
+| Sending and approving servers | `connectors/{claude,codex}/native.js`, `connectors/native-acp.js` | runner |
+| Eligibility, environment and instructions | `machine/lib/native/lead.js` | `startIn` |
+| Live server settings and `servers.json` | `machine/lib/native/runner.js` | connector `native.js` |
+| Files left by a killed runner | `machine/lib/native/owners.js` | service load, stop, `sweepTmp` |
+| Shared copy pin | `session.shared_tools`, written by `tool-preparation.js` | launch, `/v1/agent/tools*`, copy cleanup |
+| Ready file, copies, ports | `machine/lib/win.js`, `win-forward.js` | both launches, sweeps |
+
+### Validation
+
+```bash
+node --test machine/test/folder-tools-launch.test.js machine/test/project-tools-service.test.js machine/test/char-service-branches.test.js machine/test/remediation-r5.test.js
+node --test machine/test/project-mcp.test.js machine/test/project-mcp-codex.test.js machine/test/project-mcp-agy.test.js machine/test/native-providers.test.js
+node --test machine/test/native-runner.test.js machine/test/comparison-launch.test.js machine/test/multi-repo-workspace.test.js
+node --test machine/test/win-tool-service.test.js machine/test/win-tool-sweep.test.js machine/test/win-forward.test.js machine/test/win-forward-service.test.js machine/test/win-service.test.js machine/test/win-tool-ready.test.js
+node test-support/pick-tests.js --base <merge-base>
+```
+
+`CONTRIBUTING.md` requires the picker's commands for the areas touched; the thread's normal full run applies before pushing.
+
+Tests to add, in the files above:
+
+1. Terminal argv, environment, prompt and config files for Claude, Codex and Antigravity equal a fixture captured before the move: plain, keyed, group, WSL and resume.
+2. For the same project, each AI's `nativeServers` and `command` give the same loaded names and warnings. Codex over 64 KiB loads natively.
+3. Five roles and a planning drafter load servers. Reviewer, mapper, designer, assistant, project lead and a session without the grant do not.
+4. Native Claude's bridge includes a keyed script.
+5. A sentinel key and a sentinel literal are absent from argv, `owner.json`, the journal, `sessions.json`, logs and shell output; `servers.json` is 0600 and gone after stop, CLI crash and killed-runner cleanup.
+6. Codex sends the same `mcp_servers` on start and on resume after manual control.
+7. A server named `wheelchair` loads under its alias and Wheelchair's tools still work. Antigravity refuses an unknown server, changed arguments and a second use, and a project tool named `wheelchair_shell` is not treated as Wheelchair's.
+8. Environment: ordinary variables arrive with servers, the session token never does, and an unreferenced `OPENAI_API_KEY` does not.
+9. Kimi and Pi send no project servers but `wc.js tool list` shows a shared script.
+10. Windows: waiting file before the CLI starts, Windows values in both environments, `afterLaunch` once, a late copy published. A native ready file over 60 seconds old survives the sweep, and ports survive a restart with no tmux session.
+11. A group loads only the primary's servers, run from the primary checkout.
+12. A delayed lead start receives the same tool lines.
+13. Antigravity's instructions name a bridge script whose timeout is over 170 seconds and no shorter one.
+
+### Real checks
+
+- **R1:** Claude (Collin's personal account), Codex and Antigravity each call one `.mcp.json` server, one folder server and one shared tool in a scratch enrolled project, with one keyed server. Inspect argv and logs for the sentinel.
+- **R2:** Kimi and Pi each run a shared script with `wc.js tool run`.
+- **R3:** Codex takeover and return, then another server call.
+- **R4:** Antigravity: an HTTP server, a server slow to start, a bridge script over 60 seconds, and one over 180 through `wc.js tool run`. T2 runs this before handing off.
+- **R5:** On the WSL machine, `bash machine/test/windows-live.sh` (exit 77 means its Unity part was skipped), plus a native agent calling a Windows server and a forwarded HTTP server, before and after a machine service restart with no tmux agents. That script does not launch a native agent, so it cannot prove this alone. If Unity is installed, one Unity call; otherwise report it untested.
+
+### Documents
+
+`machine/AGENTS.md` (new module, native rows), `machine/API.md` (native enrollment), `connectors/README.md` and `connectors/contract.js` (`nativeServers`), `protocol/tools.md` (AI limits: Codex's 64 KiB limit is terminal-only), `docs/guide/projects-and-tools.md` and `docs/guide/threads.md`. Remap guide `Source:` lines by script, since `service.js` lines move.
+
+### Tasks
+
+| # | Work | Files | After |
+|---|---|---|---|
+| T1 | Extract preparation; capture the fixture first; native names in `sweepAgyTools`; call killed-runner cleanup from `sweepTmp` | `machine/service.js`, `machine/lib/tool-preparation.js`; tests `folder-tools-launch`, `project-tools-service`, `win-tool-sweep` | none |
+| T2 | `nativeServers`, delivery, names, approval | `connectors/**` code and contract; tests `project-mcp*`, `native-providers` | none |
+| T3 | Windows liveness and `timeoutMs` for `beforeLaunch` (both timers, `win.js:348-353, 412-418`) | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | none |
+| T4 | Native launch, environment, instructions, private file, cleanup | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service` | T1-T3 |
+| T5 | Documents above except `contract.js`, then R1-R5 | docs, `connectors/README.md` | T4 |
+
+T1 must guard its cleanup call until T4 adds the `owners.js` method, or the sub-lead adds that line at merge.
 
 ## Accepted Risks
 
@@ -75,6 +247,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A machine service restart while a Windows copy is still being prepared leaves wrapped tools asking for a retry until the agent restarts | Two unlikely things at once, and terminals do the same | planning |
 
 ## Check Once Built
 
@@ -93,6 +266,15 @@ At most eight numbered review rounds per round of work. Commit `**Input:**` and 
 before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcome:** unclean`
 with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
 a round's reports for a reopened plan.
+
+### Round 1 — 2026-12-27
+
+**Input:** the Spec at the commit that adds this entry. **State:** reserved.
+
+**Changed since Round N-1:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
@@ -125,5 +307,5 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 ## Log
 
-Free-form running notes: deviations discovered mid-implementation, scope events,
-anything a future session needs that fits nowhere above.
+- Planning: map gaps. Codex resume is settled by W1. Pi's own server file is D12. Kimi's handling of extra servers is not relied on, because Kimi gets none. Real Windows behaviour is R5.
+- Planning: a second look at other threads found no new overlap.
