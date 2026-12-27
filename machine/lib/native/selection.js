@@ -366,7 +366,7 @@ function preflight(service, input, adapter) {
   const build = input.comparison_build;
   const kind = input.assistant ? 'assistant' : input.project_lead_helper ? 'project-lead-helper' : input.project_lead ? 'project-lead'
     : input.purpose === 'planning' ? 'planning' : build ? `${input.role}:${build.mode}` : input.role === 'lead' ? 'lead' : 'helper';
-  if ((protocol !== undefined && protocol !== 1)
+  if ((protocol !== undefined && protocol !== 1) || !adapter.native
       || !availableFor(options, { project: input.project_dir, kind, cli: input.cli, input })) {
     throw Object.assign(Error('required native launch unavailable'), { status: 409 });
   }

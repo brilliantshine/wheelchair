@@ -1615,3 +1615,35 @@ test('native start discovery follows project enrollment and provider grants', ()
   assert.throws(() => preflight(service, { cli: 'codex', role: 'lead', project_dir: '/missing', required_native_protocol: 1 }, connectors.machine('codex')), { status: 409 });
   assert.deepEqual(starts({ options: {}, sessions: {} }), {});
 });
+
+test('start availability and preflight share settings across roles and grants', () => {
+  const { availability, preflight } = require('../lib/native/selection');
+  const kinds = ['lead', 'helper', 'planning', 'sub-lead:comparison', 'sub-lead:standalone',
+    'worker:comparison', 'worker:standalone', 'verifier:comparison', 'verifier:standalone',
+    'assistant', 'project-lead', 'project-lead-helper'];
+  const base = { nativeRequired: true, nativePilotProject: '/one', nativeShellProjects: ['/one'],
+    nativePilotChildren: true, nativePilotPlanning: true, nativePilotSpecial: true, nativePilotBuilds: true,
+    nativePilotWorkerWrites: true, nativePilotBuildMerges: true, nativePilotDocuments: '@thread',
+    nativePilotSandbox: 'bwrap', nativePilotProviders: connectors.list().map(m => m.cli) };
+  const variants = [base, ...['nativePilotChildren', 'nativePilotPlanning', 'nativePilotSpecial', 'nativePilotBuilds',
+    'nativePilotWorkerWrites', 'nativePilotBuildMerges', 'nativePilotDocuments', 'nativePilotSandbox', 'nativePilotProviders', 'nativeShellProjects']
+    .map(key => ({ ...base, [key]: Array.isArray(base[key]) ? [] : false }))];
+  for (const options of variants) for (const kind of kinds) for (const { cli } of connectors.list()) {
+    const [role, mode] = kind.split(':');
+    const input = { role: kind === 'helper' || kind === 'project-lead-helper' ? 'researcher' : ['assistant', 'project-lead'].includes(kind) ? 'lead' : role,
+      cli, project_dir: '/one', permission_mode: 'bypass', codex_mode: 'unrestricted', required_native_protocol: 1,
+      ...(kind === 'assistant' && { assistant: true }), ...(kind === 'project-lead' && { project_lead: true }),
+      ...(kind === 'project-lead-helper' && { project_lead_helper: true }), ...(kind === 'planning' && { purpose: 'planning' }),
+      ...(mode && { comparison_build: { mode }, comparison_report: role === 'worker' ? { task: 't', acceptance_id: 'a' } : { revision: 'r' } }) };
+    let passed = true;
+    try { preflight({ options, sessions: {} }, input, connectors.machine(cli)); } catch (error) { assert.equal(error.status, 409); passed = false; }
+    assert.equal(passed, availability(options, { project: '/one', kind, cli }), `${kind} ${cli} ${JSON.stringify(options)}`);
+  }
+  for (const kind of ['helper', 'planning', 'sub-lead:comparison', 'worker:comparison', 'verifier:comparison'])
+    assert.equal(availability({ ...base, nativePilotChildren: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
+  for (const kind of ['worker:comparison', 'worker:standalone'])
+    assert.equal(availability({ ...base, nativePilotWorkerWrites: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
+  const request = { role: 'researcher', cli: 'codex', project_dir: '/one', thread_id: 't', started_by: 'parent', required_native_protocol: 1 };
+  assert.throws(() => preflight({ options: base, sessions: { parent: { transport: 'terminal', thread_id: 't' } } }, request, connectors.machine('codex')), { status: 409 });
+  assert.throws(() => preflight({ options: { ...base, nativePilotProject: '/two' }, sessions: { parent: { transport: 'native', thread_id: 't', native_project: '/one', native_runtime: { required: true } } } }, request, connectors.machine('codex')), { status: 409 });
+});

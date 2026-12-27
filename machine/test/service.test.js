@@ -3560,6 +3560,9 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     }, hubHeader);
     assert.equal(first.status, 422);
     assert.match(first.body.error, /Wheelchair does not support Claude Code 99\.99\.99 yet\. Update Wheelchair/);
+    assert.equal(first.body.code, 'native_program');
+    assert.equal(first.body.agent_reason, true);
+    assert.equal(env.instance.nativeOwners.reserved('wc-aabbccddeeff-lead'), false);
     assert.ok(allocated, 'failure must occur after branch and worktree allocation');
     assert.equal(spawnSync('git', ['-C', repo, 'rev-parse', '--verify', 'refs/heads/wc/aabbccddeeff']).status !== 0, true);
     assert.equal(fsSync.existsSync(failedWorktree), false);
@@ -3578,6 +3581,13 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.ok(owner);
     assert.ok(await waitFor(async () => (await env.instance.nativeOwners.inspect(owner.launch)).work === 'settled'));
     assert.equal((await env.instance.nativeOwners.inspect(owner.launch)).process, 'running');
+    const settleStart = () => api(env, 'POST', '/v1/sessions/wc-aabbccddeeff-lead-2/settle-start', { thread_id: 'aabbccddeeff' }, hubHeader);
+    const settledStart = await settleStart();
+    if (settledStart.body.state === 'unknown') {
+      assert.ok(await waitFor(async () => (await env.instance.nativeOwners.inspect(owner.launch)).process === 'stopped', 1000));
+      assert.deepEqual((await settleStart()).body, { state: 'stopped' });
+    } else assert.deepEqual(settledStart.body, { state: 'stopped' });
+    assert.equal(env.instance.sessions['wc-aabbccddeeff-lead-2'].status, 'stopped');
   } finally {
     assert.ok(await waitFor(() => env.instance.nativeOwners.stopThread('aabbccddeeff')));
     await env.close();
@@ -3739,4 +3749,123 @@ test('round relay permits only a thread lead and forwards its request', async ()
     lead.role = 'worker';
     assert.equal((await api(env, 'POST', '/v1/agent/round', body, agentHeader(lead.token))).status, 403);
   } finally { await env.close(); await hub.close(); }
+});
+
+test('native start availability appears identically in both status paths', async () => {
+  const env = await service(await temp());
+  try {
+    for (const projects of [[], ['/one'], ['/one', '/two']]) {
+      env.instance.options.nativePilotProject = projects;
+      env.instance.options.nativeRequired = true;
+      env.instance.options.nativePilotSpecial = true;
+      const sync = env.instance.status();
+      const response = await api(env, 'GET', '/v1/status', undefined, hubHeader);
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.body.native_starts, sync.native_starts);
+      if (!projects.length) assert.equal(response.body.native_starts, undefined);
+      else {
+        assert.deepEqual(Object.keys(response.body.native_starts.projects), projects);
+        assert.equal(response.body.native_starts.assistant.required, true);
+        for (const project of projects) {
+          assert.equal(response.body.native_starts.projects[project].lead.required, true);
+          assert.equal(Object.keys(response.body.native_starts.projects[project]).length, 11);
+          assert.ok(response.body.native_starts.projects[project].lead.clis.includes('codex'));
+        }
+      }
+    }
+  } finally { await env.close(); }
+});
+
+test('settle-start waits, validates ownership, and needs confirmed stop', async () => {
+  const env = await service(await temp());
+  const name = 'wc-t-lead', thread = 't';
+  const url = `/v1/sessions/${name}/settle-start`;
+  const call = (id = thread, headers = hubHeader) => api(env, 'POST', url, { thread_id: id }, headers);
+  try {
+    assert.equal((await call(thread, {})).status, 401);
+    assert.deepEqual((await call()).body, { state: 'absent' });
+    const nativeOwners = env.instance.nativeOwners;
+    const launch = { name, instance: 'instance', generation: 1, version: 1 };
+    const owner = { launch, thread, role: 'lead' };
+    nativeOwners.owners.set(name, owner);
+    let stopped;
+    nativeOwners.stop = async value => { stopped = value; return true; };
+    assert.deepEqual((await call()).body, { state: 'stopped' });
+    assert.equal(stopped, launch);
+    assert.deepEqual((await call('wrong')).body, { state: 'unknown' });
+    nativeOwners.stop = async () => false;
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    nativeOwners.invalid.add(require('../lib/native/journal').digest(name));
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    nativeOwners.invalid.clear(); nativeOwners.owners.delete(name);
+    const session = env.instance.sessions[name] = { name, thread_id: thread, role: 'lead', status: 'ready', transport: 'native' };
+    env.instance.stop = async () => ({ state: 'running' });
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    env.instance.stop = async () => { session.status = 'stopped'; };
+    assert.deepEqual((await call()).body, { state: 'stopped' });
+    delete env.instance.sessions[name];
+    let release;
+    const pending = new Promise((_, reject) => { release = reject; });
+    env.instance.startingNames.set(name, pending);
+    env.instance.startingMeta.set(name, { role: 'lead', thread_id: thread });
+    let finished = false;
+    const settlement = call().then(result => { finished = true; return result; });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(finished, false);
+    release(Error('start failed'));
+    assert.deepEqual((await settlement).body, { state: 'absent' });
+    env.instance.startingNames.delete(name); env.instance.startingMeta.delete(name);
+  } finally { env.instance.startingNames.clear(); await env.close(); }
+});
+
+test('marked hub refusals survive session forwarding and synchronous cards', async () => {
+  for (const [status, answer, expected] of [
+    [422, { error: 'fixed refusal', agent_reason: true }, true],
+    [400, { error: 'unmarked refusal' }, false],
+    [500, { error: 'server failure', agent_reason: true }, false],
+  ]) {
+    const hub = await hubServer(status, { answer });
+    const env = await service(await temp(), { config: { hub_url: hub.url } });
+    try {
+      await start(env);
+      await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'a' }), error => {
+        assert.equal(error.status, status);
+        assert.equal(error.agent_reason === true, expected);
+        return true;
+      });
+      const card = await api(env, 'POST', '/v1/agent/cards', { kind: 'permit' }, agentHeader('alpha'));
+      assert.equal(card.status, status === 500 ? 503 : status);
+      assert.equal(card.body.agent_reason === true, expected);
+    } finally { await env.close(); await hub.close(); }
+  }
+});
+
+test('settle-start stops a saved terminal lead through the real stop path', async () => {
+  const env = await service(await temp());
+  try {
+    const session = await start(env);
+    const result = await api(env, 'POST', `/v1/sessions/${session.name}/settle-start`, { thread_id: session.thread_id }, hubHeader);
+    assert.deepEqual(result.body, { state: 'stopped' });
+    assert.equal(env.instance.sessions[session.name].status, 'stopped');
+    assert.match(await log(env), /tmux kill-session/);
+  } finally { await env.close(); }
+});
+
+test('adapter settings refusal returns a definite reason over HTTP before owner reservation', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true, serviceOptions: { nativePilotProject: repo } });
+  env.instance.cliStatus = () => ({ installed: true, logged_in: true, version: '0.180.0' });
+  try {
+    const result = await api(env, 'POST', '/v1/sessions', { name: 'wc-aabbccddeeff-lead', thread_id: 'aabbccddeeff',
+      role: 'lead', cli: 'codex', project_dir: repo, token: 'fixture', codex_mode: 'unrestricted', required_native_protocol: 1 }, hubHeader);
+    assert.equal(result.status, 422);
+    assert.equal(result.body.error, 'Codex could not use these settings. Check the model for this role in Settings.');
+    assert.equal(result.body.agent_reason, true);
+    assert.equal(result.body.code, undefined);
+    assert.equal(env.instance.nativeOwners.reserved('wc-aabbccddeeff-lead'), false);
+    const fixed = await api(env, 'POST', '/v1/sessions', {}, hubHeader);
+    assert.equal(fixed.status, 400);
+    assert.equal(fixed.body.agent_reason, true);
+  } finally { await env.close(); }
 });

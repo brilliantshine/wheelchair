@@ -571,8 +571,10 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   let state;
   try { state = await owners.start(config, session); }
   catch (error) {
-    if (config.buildBinding && error.agent_reason === true && error.status === 422)
+    if (config.buildBinding && error.agent_reason === true && error.status === 422) {
       await require('./build').cancelStart(service, session);
+      if (session.comparison_launch !== 'cancelled') throw Error('native startup unconfirmed');
+    }
     throw error;
   }
   const handle = owners.owner(config);

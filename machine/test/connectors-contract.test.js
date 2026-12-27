@@ -228,5 +228,11 @@ test('native program versions distinguish definite problems from unreadable obse
     assert.deepStrictEqual(nativeProgram(manifest, above), { version: above, minimum, problem: 'unsupported' });
     assert.equal(nativeProgram(manifest, minimum + '-rc.1').problem, 'unsupported');
     assert.deepStrictEqual(nativeProgram(manifest, 'unreadable'), { version: null, minimum, problem: null });
+    const factory = connectors.machine(manifest.cli).native;
+    const config = { cli: manifest.cli, model: 'fixture', provider: 'fixture', sessionDir: '/fixture', cwd: '/fixture', sandbox: 'read-only' };
+    for (const versionString of [below, above, minimum + '-rc.1', 'unreadable'])
+      assert.throws(() => factory({ ...config, versionString }), `${manifest.cli}: ${versionString}`);
+    assert.doesNotThrow(() => factory({ ...config, versionString: minimum }), manifest.cli);
+    assert.equal(nativeProgram(manifest, minimum + '+build-test').problem, null);
   }
 });
