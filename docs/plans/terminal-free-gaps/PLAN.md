@@ -392,9 +392,9 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Decide who gets commands, check groups, admit every role | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (mode arguments), 3 test files | GPT Standard (gpt-6.1-terra), effort high | wc-c2933bae8877-worker-8 | Spec tests 6, 7, 10, 11 (admission), 14, 19 (selection) | done |
-| T2 | Give each AI its own file and web tools | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`, `native-providers.test.js` | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-13 | Spec tests 15 (ACP), 16 | in_progress |
+| T2 | Give each AI its own file and web tools | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`, `native-providers.test.js` | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-13 | Spec tests 15 (ACP), 16 | done |
 | T3 | Check each command, open images, run keyed tools | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes), 2 test files | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-14 | Spec tests 8, 9, 12, 13 | in_progress |
-| T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`, 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 15, 17, 18, 19 | pending |
+| T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`, 2 test files | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-15 | Spec tests 15, 17, 18, 19 | in_progress |
 | T6 | Hand a stopped worker's checkout to its replacement, restart a stopped group lead | `machine/service.js` (start, checkout), `selection.js` `stoppedLeadRestart`, one call each in `lead.js` `start` and `build.js` `recoverRole`, 2 test files | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-12 | Spec test 11 (replacement, group lead) | done |
 | T5 | End-to-end builds, Antigravity recovery text, docs | `viewer/app/sessions.js` (recovery text), 2 viewer test files, `test-support/native-planning.js`, `machine/{AGENTS,API}.md`, `docs/guide/` | GPT Standard (gpt-6.1-terra) | | Spec End to end, 17 | pending |
 
@@ -421,3 +421,7 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - 2026-12-26 — Choice: T6, `machine/service.js`: a build's replacement worker with a bad checkout is refused before provisioning even without a grant.
 - 2026-12-26 — Choice: T6, tests: a scripted runner inside the process, with real HTTP, Git and saved records.
 - 2026-12-26: T3 started beside T2 (no shared file). T4 waits for T2, whose tool names it needs.
+- 2026-12-26 — T2 accepted (band: scout, read by the sub-lead because helper agents are unavailable): worker-13, `7c304ffbc`. Its suites pass after the merge (130 of 130).
+- 2026-12-26 — Choice: T2, `native-acp.js`: a question to the user about an own tool says "Tool name()", not "Wheelchair tool name()".
+- 2026-12-26 — Choice: T2, `native-acp.js`: an Antigravity request whose arguments are an array is not treated as an own tool.
+- 2026-12-26: T4 started as wc-c2933bae8877-worker-15, beside T3.
