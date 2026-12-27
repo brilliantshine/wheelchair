@@ -3191,9 +3191,9 @@ class MachineService {
     const prepared = await toolPreparation.prepare(this, { input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras });
     ({ worktree } = prepared);
     const { name } = session;
-    const { mcp, read, tools, codexHome, hasValidScript, validScripts, wsl, mount, context } = prepared;
+    const { mcp, read, codexHome, context } = prepared;
     const built = this.commandFor(input, session, worktree, promptPath, rolePrompt, mcp, context);
-    const { loaded, windowsTools, wrappedTools } = toolPreparation.record(this, prepared, built);
+    const { loaded, windowsTools } = toolPreparation.record(this, prepared, built);
     adapters[input.cli].disableProjectServers?.(built, read.dropped);
     if (built.settingsPath) await atomicWrite(built.settingsPath, `${json(built.settings)}\n`);
     if (built.mcpConfig) {
