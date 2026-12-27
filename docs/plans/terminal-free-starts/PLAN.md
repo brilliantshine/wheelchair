@@ -433,6 +433,17 @@ a round's reports for a reopened plan.
 | mechanics | minor | F52: task overlap and order | upheld | T5 runs the joint check; shared files are worked in task order |
 | mechanics | minor | F53: validation 4 covers rows without fallback | upheld | Narrowed |
 
+### Round 3 — 2026-12-27
+
+**Lanes:** pending.
+
+**Input:** `9221540864486b1f1013ba065ec50fd2ff0f14c5`. **State:** reserved.
+
+**Changed since Round 2:** availability answers from settings only; uncertain readings are not problems; the check also runs before the lead reserve; the saved AI goes back after a definite failure; the card's owner and closing; unconfirmed lead starts are settled by one machine route instead of being replayed; restarts of a stopped lead stay pending with the card; `lead_start_error` dropped; composer and uploads; refusal producers listed; an uncertain steer frees its slot; tasks and validation 4, 9, 11-14.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
