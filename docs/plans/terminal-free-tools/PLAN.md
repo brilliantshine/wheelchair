@@ -81,14 +81,14 @@ Native sessions with the full command grant (`commandAccess`, `machine/lib/nativ
 
 `tool-preparation.js` exports four steps, moved from `prepareLaunch` in today's order:
 
-1. `prepare(service, {input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras})`: lines 3173-3325, except the `launchContext` call at 3186. Reads `.mcp.json`, pins shared tools, discovers folder tools, checks keys, adds the bridge and private server, wraps Windows commands, opens HTTP forwards and applies group rules. Returns the connector `context`, the lists used below, and the two prompt values.
+1. `prepare(service, {input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras})`: lines 3173-3325, except the `launchContext` call at 3186. Reads `.mcp.json`, pins shared tools, discovers folder tools, checks keys, adds the bridge and private server, wraps Windows commands, opens HTTP forwards and applies group rules. Returns the lists used below, the two prompt values, and the full connector `context`: everything `commandFor` assembles today (`service.js:2014-2018`), including `mcp`, `tools`, `accountDir`, `stateDir` and `extraServers`. `commandFor` passes it to `command`, and native passes the same object to `nativeServers`.
 2. `record(service, prepared, built)`: lines 3327-3332. Sets `session.editor_tools` and `session.project_tools`, logs warnings by name, and returns `{loaded, windowsTools, wrappedTools}`. It passes `promptPath` and `rolePrompt` on to `updateProjectTools`.
 3. `keyEnv(service, prepared)`: the lookup in 3361-3367 and 3375. Returns an in-memory map. Only the terminal caller writes it to `session-env`.
 4. `ready(service, prepared, loaded, {baseEnv, timeoutMs})`: lines 3380-3395. Returns `{env, lines}`. Only the terminal caller appends the lines to the prompt file.
 
 Terminal-only work stays in `prepareLaunch`: calling `launchContext` (Codex stop hooks, Antigravity model choice) and passing its result as `launchExtras`, `disableProjectServers`, and every settings, plugin, key and prompt file write. Native passes no `launchExtras`.
 
-`updateProjectTools` rebuilds other AIs' warnings by calling their `command` (`service.js:2036-2064`). A row saved by a native session carries `native: true` and is rebuilt with `nativeServers`, so it never shows a terminal-only warning. `validProjectToolsState` accepts the flag, and rows without it work as today.
+`updateProjectTools` rebuilds other AIs' warnings by calling their `command` (`service.js:2036-2064`). A row saved by a native session carries `native: {version}` with the program version it launched on. It is rebuilt with `nativeServers` and that version, so another AI's start neither adds a terminal-only warning nor loses an "update" one. Rebuilds use the names removed for that row's AI (below). `validProjectToolsState` accepts the field, and rows without it work as today.
 
 Whether keyed scripts go through the machine must come from the adapter (`shellToolsOnly` and `keyedToolsByMachine`), not from `machineKeyedTools(session)`, which is true for every native session (`service.js:66-71`) and would drop keyed scripts from Claude's bridge (`:3224-3239`). `machineKeyedTools` keeps its other callers.
 
@@ -96,7 +96,7 @@ Whether keyed scripts go through the machine must come from the adapter (`shellT
 
 After `config.commandAccess` is set and before `describeSession`, for eligible sessions:
 
-1. `prepare`, then the connector's new `nativeServers(session, context)`, then `record`.
+1. `prepare`. Then build the inherited environment and its list of removed names (Server environment, steps 1 and 2). Then `nativeServers(session, context, {version: versionString, removed})`, which applies every skip. Then `record`. Only servers that survive are recorded, named in instructions, approved, or counted as Windows tools.
 2. `keyEnv` when the manifest has `injectProjectKeys`.
 3. `ready` with `timeoutMs: 30000`. The hub waits 60 seconds for a start (`viewer/app/sessions.js:474`) and native also waits up to 20 for its role message (`lead.js:552`), so the terminal's 45 does not fit.
 4. Set `config.projectServers`, `config.env`, and the Windows values in `config.shellEnv`; add the lines and server names to `config.sessionInstructions`.
@@ -109,14 +109,14 @@ For Antigravity they also say that `call_mcp_tool`, `read_resource` and `list_re
 
 ### Delivery and keys
 
-Every connector with native support implements `nativeServers(session, context, version)`, returning `{servers, names, loaded, warnings}`. It shares translation with that connector's terminal `command`. Results differ from the terminal's in only three ways: the `project_wheelchair` name, no Codex 64 KiB limit, and the version rule below. Kimi and Pi return no servers and today's "aren't supported" warnings.
+Every connector with native support implements `nativeServers(session, context, {version, removed})`, returning `{servers, names, loaded, warnings}`. It shares translation with that connector's terminal `command`. Results differ from the terminal's in only four ways: the `project_wheelchair` name, no Codex 64 KiB limit, the version rule below, and servers that need a removed sign-in name. Kimi and Pi return no servers and today's "aren't supported" warnings.
 
-**Program version.** Each AI's servers were probed on one version: Claude 2.1.358, Codex 0.180.0, Antigravity 1.6.4. These are the lowest versions that get servers, kept as `serverMinVersion` in each manifest. On an older version that native still supports, `nativeServers` returns no servers and one warning, such as "project tool servers need Codex 0.180.0 or newer". The agent starts exactly as it does today. This is decided from the version `lead.start` already reads, before anything is recorded or written into instructions, so what the agent is told always matches what it gets.
+**Program version.** Each AI's servers were probed on one version: Claude 2.1.358, Codex 0.180.0, Antigravity 1.6.4. These are the lowest versions that get servers, kept as `serverMinVersion` in each manifest. On an older version that native still supports, `nativeServers` returns no servers and one warning, such as "project tool servers need Codex 0.180.0 or newer". The agent starts exactly as it does today. This is decided from the version `lead.start` already reads (`versionString`), before anything is recorded or written into instructions, so what the agent is told always matches what it gets.
 
 - **Claude:** the runner passes the servers through an open file that has no name. It creates a mode-0600 file in its private 0700 folder, deletes the name at once, writes the JSON at explicit offsets from 0, and gives the descriptor to Claude as fd 3 with `/dev/fd/3` as a second `--mcp-config` value. It then closes its own copy. Nothing is left on disk to protect or clean up. `--strict-mcp-config` stays, so the JSON lists every accepted server. Probed on 2.1.358 in the runner's streaming mode with a 200 KB config: both configs load, `${NAME}` expands, and the first turn waits for a server that takes 4 s to start. A plain pipe fails with `ENXIO`, because Node's pipes are sockets.
 - **Claude resources:** when a server loads, add `ListMcpResourcesTool` and `ReadMcpResourceTool` to `--tools` and `--allowedTools`. Probed: without them Claude cannot read a server's resources, and Unity's guidance starts by listing instances (`machine/lib/win-prompt.js`).
 - **Codex:** the same settings go as a `config.mcp_servers` object in `thread/start` and `thread/resume` over the app-server's stdin, with today's `project_<name>` keys, `env_vars`, `bearer_token_env_var`, `env_http_headers`, timeouts and `default_tools_approval_mode: "approve"`. Merge with `sandbox_workspace_write` when present (`connectors/codex/native.js:26-31`). No server setting is in argv. Refactor `codexOverrides` into an object builder plus today's TOML serializer.
-- **Antigravity:** entries go in ACP `mcpServers` beside `wheelchair` (`connectors/native-acp.js:150-153`): stdio as `{name, command, args, env: [{name, value}]}`, HTTP as `{type: "http", name, url, headers: [{name, value}]}`. Probed signed in on 1.6.4: `initialize` reports HTTP support, and an ACP stdio server loads, inherits the CLI's environment and answers a real call. The permission request carries `name: "call_mcp_tool"` and `args` equal to `rawInput` with `ServerName`, `ToolName` and `Arguments`, plus one `allow_once` option. `read_resource` works without a permission request. Antigravity itself saves the entries it receives in its own mode-0600 conversation file, so only literals already in `.mcp.json` reach it. Stored keys never do.
+- **Antigravity:** entries go in ACP `mcpServers` beside `wheelchair` (`connectors/native-acp.js:150-153`): stdio as `{name, command, args, env: [{name, value}]}`, HTTP as `{type: "http", name, url, headers: [{name, value}]}`. Probed signed in on 1.6.4: `initialize` reports HTTP support, and an ACP stdio server loads, inherits the CLI's environment and answers a real call. The permission request carries `name: "call_mcp_tool"` and `args` equal to `rawInput` with `ServerName`, `ToolName` and `Arguments`, plus one `allow_once` option. `read_resource` and `list_resources` both work without a permission request. Antigravity itself saves the entries it receives in its own mode-0600 conversation file, so only literals already in `.mcp.json` reach it. Stored keys never do.
 
 | What | Where it goes | Terminal comparison |
 |---|---|---|
@@ -134,7 +134,7 @@ Any program running as the same user can still read process environments and the
 3. Apply today's native values, including the chosen account's folder.
 4. Add stored keys, then Windows values.
 
-If an entry references a name removed in step 2, leave that server out with a warning naming the variable. Native Claude uses an API key whenever it sees one, so passing it on could change which account pays. With only the private server, or none, the environment stays as it is today.
+`removed` holds only names that were set in `process.env` and removed in step 2. If an entry references one, `nativeServers` leaves that server out with a warning naming the variable. An unset name is not removed, so `${CLAUDE_PROJECT_DIR:-.}` keeps working as in a terminal. Native Claude uses an API key whenever it sees one, so passing it on could change which account pays. With only the private server, or none, the environment stays as it is today.
 
 ### Names and approval
 
@@ -166,7 +166,7 @@ Order: open HTTP forwards, wrap commands, write `win-ready/<session>` as waiting
 
 A copy that finishes late publishes to the ready file; wrapped tools hold calls and then ask for a retry (`machine/lib/win-tool-proxy.js`). A failed forward leaves out that server with today's message.
 
-Three places treat only tmux sessions as live and would break native tools. Each must also count native agents, through one new method, `heldNativeNames()` in `service.js`. It returns `liveNativeNames()` (`service.js:1371`) plus every launch name in `nativeOwners.owners` not marked `stopped`, because an agent can be starting before it is in `sessions.json`. It returns null, meaning unknown, while `nativeOwners.invalid` has entries; each caller then keeps everything, as for unknown tmux.
+Three places treat only tmux sessions as live and would break native tools. Each must also count native agents, through one new method, `heldNativeNames()` in `service.js`. It returns `liveNativeNames()` (`service.js:1371`) plus every launch name in `nativeOwners.owners` whose saved journal does not show it stopped (`saved(owner).process`, as `owners.js:105` does; the in-memory `stopped` flag is not restored after a restart). It is needed because an agent can be starting before it is in `sessions.json`. It returns null, meaning unknown, while `nativeOwners.invalid` has entries; each caller then keeps everything, as for unknown tmux.
 
 
 1. `sweepAgyTools` deletes ready files older than 60 seconds for names not in tmux (`service.js:1487, 1524-1530`).
@@ -212,7 +212,7 @@ Failed-start fallback and wording, Kimi mid-turn reports, default enablement, us
 
 ```bash
 node --test machine/test/folder-tools-launch.test.js machine/test/project-tools-service.test.js machine/test/char-service-branches.test.js machine/test/remediation-r5.test.js
-node --test machine/test/project-mcp.test.js machine/test/project-mcp-codex.test.js machine/test/project-mcp-agy.test.js machine/test/native-providers.test.js
+node --test machine/test/project-mcp.test.js machine/test/project-mcp-codex.test.js machine/test/project-mcp-agy.test.js machine/test/native-providers.test.js machine/test/connectors-contract.test.js
 node --test machine/test/native-runner.test.js machine/test/comparison-launch.test.js machine/test/multi-repo-workspace.test.js
 node --test machine/test/win-tool-service.test.js machine/test/win-tool-sweep.test.js machine/test/win-forward.test.js machine/test/win-forward-service.test.js machine/test/win-service.test.js machine/test/win-tool-ready.test.js
 npm --prefix viewer test -- test/app-native-pilot.test.js
@@ -224,21 +224,21 @@ node test-support/pick-tests.js --base <merge-base>
 Tests to add. Only files named in Tasks are edited; the other files listed above are run unchanged:
 
 1. Terminal argv, environment, prompt and config files for all five AIs equal a fixture captured before the move: plain, keyed script, keyed `.mcp.json`, group, WSL and resume, where the AI supports them.
-2. For the same project, each AI's `nativeServers` and `command` give the same loaded names and warnings, apart from the three named differences, each asserted on its own. A version below `serverMinVersion` gives no servers, one warning and an unchanged launch.
+2. For the same project, each AI's `nativeServers` and `command` give the same loaded names and warnings, apart from the four named differences, each asserted on its own. A version below `serverMinVersion` gives no servers, one warning and an unchanged launch, and the warning is still there after a different AI starts in the thread.
 3. Five roles and a planning drafter load servers. Reviewer, mapper, designer, assistant, project lead and a session without the grant do not.
 4. Native Claude's bridge includes a keyed script.
 5. A sentinel key and a sentinel literal are absent from argv, `owner.json`, the journal, `sessions.json`, logs and shell output; a fake Claude reads its servers from fd 3 while no file with that content exists by name, including after the runner is killed.
 6. Codex sends the same `mcp_servers` on start and on resume after manual control.
 7. A server named `wheelchair` loads under its alias and Wheelchair's tools still work. Antigravity refuses an unknown server, changed arguments and a second use, and a project tool named `wheelchair_shell` is not treated as Wheelchair's.
-8. Environment: ordinary variables arrive with servers, and the session token and the AI's own sign-in names do not. The chosen account's folder survives. A server that references a removed name is left out with a warning. With only the private server the environment is unchanged.
+8. Environment: ordinary variables arrive with servers, and the session token and the AI's own sign-in names do not. The chosen account's folder survives. A server that references a removed name is left out with a warning, and is absent from the record, the instructions and Windows preparation. One that references an unset name with a default loads. With only the private server the environment is unchanged.
 9. Kimi and Pi send no project servers, keep their "aren't supported" warnings and the full folder-tools line, and `wc.js tool list` shows a shared script.
-10. Windows: waiting file before the CLI starts, Windows values in both environments, `afterLaunch` once, a late copy published. A native ready file over 60 seconds old survives the sweep, and ports survive a restart with no tmux session, including when the only native agent is still starting and not yet saved.
+10. Windows: waiting file before the CLI starts, Windows values in both environments, `afterLaunch` once, a late copy published. A native ready file over 60 seconds old survives the sweep, and ports survive a restart with no tmux session, including when the only native agent is still starting and not yet saved. When every saved native agent has stopped, old ports are not reopened.
 11. A group loads only the primary's servers, run from the primary checkout.
 12. A delayed lead start receives the same tool lines.
 13. Antigravity's instructions name a bridge script whose timeout is over 170 seconds and no shorter one.
 14. With a server loaded, Claude's argv has both resource tools and Antigravity's instructions name its three server tools. Without one, neither does.
 15. After one refused Antigravity server call, the hub's follow-up names that call and still offers `call_mcp_tool`.
-16. With a fake ACP program and controlled time, a slow Windows copy plus a slow server passes the hub's first deadline. The retry settles as one runner and one role message.
+16. With a fake ACP program and controlled time, a slow Windows copy plus a slow server passes the hub's first deadline. The real hub sends its second request to the real machine, and both settle on one runner and one role message.
 
 ### Real checks
 
@@ -256,10 +256,10 @@ Tests to add. Only files named in Tasks are edited; the other files listed above
 
 | # | Work | Files | After |
 |---|---|---|---|
-| T1 | Extract preparation, capturing the fixture first; `heldNativeNames()` and its use in `sweepAgyTools`; the `native` flag on warning rows | `machine/service.js`, `machine/lib/tool-preparation.js`; tests `folder-tools-launch`, `project-tools-service`, `win-tool-sweep` | none |
-| T2 | `nativeServers`, delivery formats, names, approval, refusal label, resource tools, version floors, sign-in names | `connectors/**` code, manifests and contract; tests `project-mcp*`, `native-providers` | none |
+| T1 | Extract preparation, capturing the fixture first; `heldNativeNames()` and its use in `sweepAgyTools`; the native version on warning rows | `machine/service.js`, `machine/lib/tool-preparation.js`; tests `folder-tools-launch`, `project-tools-service`, `win-tool-sweep` | none |
+| T2 | `nativeServers`, delivery formats, names, approval, refusal label, resource tools, version floors, sign-in names; regenerate the connector registry after the manifest change | `connectors/**` code, manifests, registry and contract; tests `project-mcp*`, `native-providers`, `connectors-contract` | none |
 | T3 | Windows liveness and `timeoutMs` for `beforeLaunch` (both timers, `win.js:348-353, 412-418`) | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | none |
-| T4 | Native launch, environment, instructions, Claude's unnamed file, startup limit | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service`; test 15 in `viewer/test/app-native-pilot.test.js` | T1-T3 |
+| T4 | Native launch, environment, instructions, Claude's unnamed file, startup limit | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service`; tests 15 and 16 in `viewer/test/app-native-pilot.test.js` | T1-T3 |
 | T5 | Documents above except `contract.js`, then R1-R5 | docs, `connectors/README.md` | T4 |
 
 T3 calls `heldNativeNames?.()` and falls back to tmux names when it is absent, so it can be tested before T1 merges. R1 to R5 belong to T5 alone.
@@ -326,7 +326,9 @@ a round's reports for a reopened plan.
 
 ### Round 2 — 2026-12-27
 
-**Input:** the Spec at the commit that adds this entry. **State:** reserved.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Input:** `5ad849f3f`. **Outcome:** unclean.
 
 **Changed since Round 1:** (diff from `839de6429`)
 - Preparation: which inputs each step takes, which work stays terminal-only, native warning rows.
@@ -335,6 +337,29 @@ a round's reports for a reopened plan.
 - Lifetime: no key-bearing file to clean up.
 - Windows: `heldNativeNames()`.
 - Failure rows for missing programs and keys; tests 1, 2, 5, 8 to 10 and 13 to 16; tasks and documents.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | F20: servers using an unset name with a default would be left out | upheld | `removed` holds only names actually set; test 8 |
+| intent | minor | F21: a fourth difference, with no step named | upheld | Named; decided in `nativeServers` |
+| intent | minor | F22: `list_resources` might ask for permission | upheld | Probed: it does not |
+| mechanics | blocking | F23: servers recorded before the environment rule rejects them | upheld | Removed names computed before `nativeServers` |
+| mechanics | major | F24: connector context underspecified | upheld | One full `context` for both callers |
+| mechanics | major | F25: native warning rows lack a version | upheld | Row saves the version; test 2 |
+| mechanics | major | F26: test 16 has no owner | upheld | T4, in the hub fixture |
+| mechanics | minor | F27: stopped agents counted after a restart | upheld | Uses the saved journal; test 10 |
+| mechanics | minor | F28: registry regeneration missing | upheld | T2 |
+
+### Round 3 — 2026-12-27
+
+**Input:** the Spec at the commit that adds this entry. **State:** reserved.
+
+**Changed since Round 2:** (diff from `5ad849f3f`)
+- One full connector `context`; warning rows save the native version.
+- Launch step 1 computes removed names first, so only surviving servers are recorded or named.
+- `removed` covers only names that were set; four named differences.
+- `heldNativeNames()` reads the saved journal.
+- Tests 2, 8, 10 and 16; T2 and T4 ownership; registry.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
