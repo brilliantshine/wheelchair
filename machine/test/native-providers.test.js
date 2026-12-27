@@ -1516,3 +1516,26 @@ test('Codex includes project servers in both start and resume configuration', ()
     assert.doesNotMatch(JSON.stringify(adapter.argv), /sentinel-command/);
   }
 });
+
+test('Antigravity delivers and approves only recorded project server calls', () => {
+  const servers = [{ name: 'demo', command: 'demo', args: [], env: [] }, { type: 'http', name: 'web', url: 'https://example.test', headers: [] }];
+  for (const conversation of [undefined, 'existing']) {
+    const adapter = connectors.machine('agy').native({ cli: 'agy', versionString: '1.6.4', cwd: '/fixture', sandbox: 'read-only', agentTools: 'messaging', toolFile: '/fixture/tools', projectServers: servers, projectServerNames: ['demo', 'web'], conversation });
+    const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+    adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    assert.equal(packets[1].method, conversation ? 'session/load' : 'session/new');
+    assert.deepEqual(packets[1].params.mcpServers.slice(1), servers);
+    const sid = conversation || 'sid';
+    receive({ id: packets[1].id, result: { sessionId: sid } });
+    adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+    const args = { ServerName: 'demo', ToolName: 'wheelchair_shell', Arguments: {} };
+    const tool = { name: 'call_mcp_tool', toolCallId: 'call', args, rawInput: args };
+    receive({ method: 'session/update', params: { sessionId: sid, update: { ...tool, sessionUpdate: 'tool_call' } } });
+    const ask = t => receive({ id: 70, method: 'session/request_permission', params: { sessionId: sid, toolCall: t, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+    ask({ ...tool, args: { ...args, ServerName: 'unknown' } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    ask(tool); assert.equal(packets.at(-1).result.outcome.outcome, 'selected');
+    ask(tool); assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    assert.equal(events.some(e => e.type === 'permission'), false);
+  }
+});
