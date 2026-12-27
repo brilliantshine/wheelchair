@@ -135,9 +135,8 @@ test('a PLAN change after the approval card on a remote no-origin checkout refus
   assert.match(JSON.stringify(pressed.body), /changed after this approval/);
 });
 
-const sandbox = process.platform === 'linux' && process.env.WHEELCHAIR_TEST_BWRAP;
-const variants = [[false, false], [true, false], [true, true], [true, false, true], [true, true, true]];
-if (sandbox) variants.push([true, false, true, true], [true, true, true, true]);
+const variants = [[false, false], [true, false], [true, true], [true, false, true], [true, true, true],
+  [true, false, true, true], [true, true, true, true]];
 for (const [native, multi, stream, isolated] of variants) test('a direct approval starts a guarded ' +
   (native ? 'native' : 'terminal') + ' build on the remote machine' + (multi ? ' across repositories' : '') +
   (isolated ? ' with sandbox workers and verifiers' : stream ? ' with a stream coordinator' : ''), { timeout: 60000 }, async t => {
@@ -150,7 +149,8 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   await f.save(native ? 'ready-for-review' : 'approved');
   const markerPath = name => path.join(f.context.root, 'bin', name);
   if (isolated) {
-    f.context.instance.options.nativePilotSandbox = sandbox;
+    f.context.instance.options.nativeShellProjects = [f.context.project];
+    delete f.context.instance.options.nativePilotMembers;
     await fs.writeFile(markerPath('sandbox'), '');
     assert.equal((await api(f.context, '/settings/balancing', { method: 'PUT', body: { worker_order: ['claude'] } })).status, 200);
     assert.equal((await api(f.context, '/settings/preferences', { method: 'PUT',

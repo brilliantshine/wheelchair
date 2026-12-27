@@ -267,7 +267,7 @@ const argv = process.argv;
 if (argv[2] === '--version') { console.log('2.1.348 (Claude Code)'); process.exit(0); }
 if (argv[2] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0); }
 const value = flag => argv[argv.indexOf(flag) + 1];
-if (process.env.WHEELCHAIR_SESSION_TOKEN || value('--tools') !== '') process.exit(1);
+if (process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(1);
 const session_id = value('--session-id');
 const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const client = require(entry.args[0]).connect(entry.args[1]);
@@ -276,7 +276,10 @@ const lead = names.includes('wheelchair_planning_start');
 const coordinator = names.includes('wheelchair_worker_report');
 const author = !coordinator && names.includes('wheelchair_document');
 const isolated = names.includes('wheelchair_check');
-if (!lead && !coordinator && !isolated && (!names.includes('wheelchair_snapshot') || names.some(name => ![
+const shell = names.includes('wheelchair_shell');
+if (shell && value('--tools') !== 'Read,Edit,Write,Glob,Grep,WebSearch,WebFetch') process.exit(1);
+if (!shell && value('--tools') !== '') process.exit(1);
+if (!lead && !coordinator && !isolated && !shell && (!names.includes('wheelchair_snapshot') || names.some(name => ![
   ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result','wheelchair_lesson'] : []),
   'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_attachment','wheelchair_read_context','wheelchair_ack_context'
 ].includes(name)))) process.exit(2);
@@ -294,6 +297,31 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
       if (!JSON.parse(read.content[0].text).base) process.exit(24);
     }
     return send({ type: 'result', subtype: 'success', result: 'Ready' });
+  }
+  if (shell && !coordinator) {
+    const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
+    const run = async command => {
+      let result = await call('shell', { command });
+      while (result.running) result = await call('shell_wait', { job: result.job });
+      if (result.exit !== 0) throw Error(JSON.stringify(result));
+      return result.output;
+    };
+    const multi = require('node:fs').existsSync('main');
+    if (names.includes('wheelchair_build_result')) {
+      require('node:fs').writeFileSync(multi ? 'main/task-report.md' : 'task-report.md', '# Synthetic report');
+      const saved = await call('git_commit', { ...(multi && { repo: 'main' }), paths: ['task-report.md'], message: 'Task report' });
+      if (!saved.ok) throw Error(JSON.stringify(saved));
+      const head = cwd => require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+      const accepted = await call('build_result', { task: 'T1', summary: 'Done', ...(multi
+        ? { commits: { main: head('main'), other: head('other') }, report: 'main:task-report.md' }
+        : { commit: head('.'), report: 'task-report.md' }) });
+      require('node:fs').writeFileSync(${JSON.stringify(require('node:path').join(bin, 'worker-result'))}, JSON.stringify(accepted));
+      return send({ type: 'result', subtype: 'success', result: 'Done' });
+    }
+    if ((await run(multi ? 'cat main/task-report.md' : 'cat task-report.md')) !== '# Synthetic report') process.exit(22);
+    const result = 'Verified pinned fixture';
+    send({ type: 'assistant', message: { content: [{ type: 'text', text: result }] } });
+    return send({ type: 'result', subtype: 'success', result });
   }
   if (isolated) {
     if (names.includes('wheelchair_git_commit') || names.includes('wheelchair_worker_start')) process.exit(18);
