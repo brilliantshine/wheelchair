@@ -459,6 +459,17 @@ a round's reports for a reopened plan.
 | mechanics | minor | F63: Second live-restart pool check still refuses | upheld | Both calls named |
 | mechanics | minor | F64: Archive close has no assigned change | upheld | Call site, task and check added |
 
+### Round 4 — 2026-12-27
+
+**Lanes:** intent (Claude), mechanics (another family).
+
+**Input:** `3c35d4431b2acd6b819ed2268f79741daaa1ca96`. **State:** reserved.
+
+**Changed since Round 3:** `full_access_only` in `native_starts`; skipped pool checks named; a stopped Antigravity lead may leave its pool; waiting text replaces Restart while a gated restart is pending; `wc.js` waiting line limited to start problems; card closes on Archive; how a hub restart treats the unconfirmed mark, and what settling clears; project leads keep their same-request check; no adoption; an uncertain report is sent once more after its turn (D13); validation 5, 6, 9, 14; T5 files.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
