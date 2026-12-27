@@ -146,3 +146,24 @@ test('Claude native servers preserve names, filter removed references and enforc
   assert.match(result.warnings[0].text, /CLAUDE_TOKEN/);
   assert.deepEqual(adapter.nativeServers({}, context, { version: '2.1.357' }).warnings, [{ names: ['wheelchair', 'project_wheelchair', 'blocked'], text: 'project tool servers need Claude 2.1.358 or newer' }]);
 });
+
+test('native version floors, defaults and group directories', () => {
+  for (const [cli, floor, below, above, display] of [['claude', '2.1.358', '2.1.357', '2.1.359', 'Claude'], ['codex', '0.180.0', '0.179.0', '0.181.0', 'Codex'], ['agy', '1.6.4', '1.6.3', '1.6.5', 'Antigravity']]) {
+    const adapter = require('../../connectors').machine(cli);
+    const entry = { command: './run', args: [], env: cli === 'claude' ? { ROOT: '${CLAUDE_PROJECT_DIR:-.}' } : {} };
+    const context = { tools: true, mcp: { names: ['demo'], servers: { demo: entry } }, extraServers: [] };
+    for (const version of [floor, above]) {
+      const result = adapter.nativeServers({ primary_worktree: '/primary' }, context, { version, removed: [] });
+      assert.equal(result.loaded[0].name, 'demo');
+      const server = cli === 'agy' ? result.servers[0] : result.servers[cli === 'codex' ? 'project_demo' : 'demo'];
+      if (cli === 'codex') assert.equal(server.cwd, '/primary'); else assert.ok(server.args.includes('/primary'));
+    }
+    for (const version of [below, undefined]) {
+      const result = adapter.nativeServers({}, context, { version, removed: [] });
+      assert.deepEqual(result.warnings, [{ names: ['demo'], text: `project tool servers need ${display} ${floor} or newer` }]);
+      assert.equal(result.servers, null);
+    }
+    const onlyPrivate = { tools: true, extraServers: [{ name: 'wheelchair-private-tools', folder: 'bridge', entry: { command: 'tool' } }] };
+    assert.deepEqual(adapter.nativeServers({}, onlyPrivate, {}).warnings, []);
+  }
+});

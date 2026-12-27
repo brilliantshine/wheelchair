@@ -17,7 +17,7 @@ exports.removedServerName = (entry, removed) => {
     if (typeof value === 'string') {
       for (const match of value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)) if (names.has(match[1])) return match[1];
     } else if (value && typeof value === 'object') {
-      for (const part of Object.values(value)) { const found = scan(part); if (found) return found; }
+      for (const [key, part] of Object.entries(value)) { const found = scan(key) || scan(part); if (found) return found; }
     }
   };
   return scan(entry);

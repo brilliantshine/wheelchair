@@ -184,7 +184,7 @@ function codexObjects(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, p
     included.push(name);
     const value = {};
     if (entry.type === 'http') {
-      const literal = {}, env = {}; let bearer;
+      const literal = Object.create(null), env = Object.create(null); let bearer;
       for (const [key, header] of Object.entries(entry.headers || {})) {
         const token = /^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(header);
         const ref = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(header);
@@ -196,7 +196,7 @@ function codexObjects(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, p
       if (Object.keys(literal).length) value.http_headers = literal;
       if (Object.keys(env).length) value.env_http_headers = env;
     } else {
-      const literal = {}, passthrough = [];
+      const literal = Object.create(null), passthrough = [];
       for (const [key, env] of Object.entries(entry.env || {})) {
         if (env === `\${${key}}` && /^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) passthrough.push(key); else literal[key] = env;
       }

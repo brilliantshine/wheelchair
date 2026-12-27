@@ -32,7 +32,7 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
     if (scopedName) return scopedName;
     const args = tool?.args;
     const raw = tool?.name === 'call_mcp_tool' && args && typeof args === 'object' && !Array.isArray(args)
-      ? `${args.ServerName}.${args.ToolName}` : typeof tool?.name === 'string' ? tool.name.trim() : ''; 
+      ? (typeof args.ServerName === 'string' && typeof args.ToolName === 'string' ? `${args.ServerName}.${args.ToolName}` : '') : typeof tool?.name === 'string' ? tool.name.trim() : ''; 
     return /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(raw) ? raw : 'a tool';
   }
   let next = 0, request, sid, active, cancellation, refusal = null, text = '';
@@ -88,7 +88,7 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
           if (method === 'session/request_permission' && (run.server || (cli === 'agy' && config.projectServerNames?.length)) && run.turn && params.sessionId === sid
               && name && typeof option?.optionId === 'string' && option.optionId
               && options.filter(o => o?.optionId === option.optionId).length === 1
-              && options.filter(o => o?.kind === 'allow_once').length === 1
+              && (cli !== 'agy' || options.filter(o => o?.kind === 'allow_once').length === 1)
               && calls.get(tool.toolCallId)?.name === name
               && calls.get(tool.toolCallId).input === fingerprint(tool) && !calls.get(tool.toolCallId).asked && approvals.size < 8) {
             const permission = require('node:crypto').randomUUID();
