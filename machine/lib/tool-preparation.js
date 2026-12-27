@@ -14,7 +14,7 @@ const { windowsTarget, rewriteUrl } = require('./win-mark');
 const { wrapEntries, cacheKey } = require('./win-tool-wrap');
 const ROOT = path.resolve(__dirname, '../..');
 
-async function preflight(service, { input, session, adapter, worktree }) {
+async function prepare(service, { input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras }) {
     const name = session.name;
     const workspace = worktree;
     worktree = session.primary_worktree || worktree;
@@ -28,13 +28,6 @@ async function preflight(service, { input, session, adapter, worktree }) {
     const thread = tools && service.threadWorktree({ ...input, multi_repo: session.multi_repo, primary_worktree: session.primary_worktree }, workspace);
     let programs = [];
     if (thread && mcp && Object.keys(mcp.servers).length) programs = missingPrograms({ worktree, mcp, path: await service.tmuxPath(), wsl, mount });
-    return { name, worktree, wsl, mount, read, mcp, warnings, tools, codexHome, sandbox, thread, programs };
-}
-
-async function prepare(service, { input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras, preflightResult }) {
-    const first = preflightResult || await preflight(service, { input, session, adapter, worktree });
-    let { name, worktree: primary, wsl, mount, read, mcp, warnings, tools, codexHome, sandbox, thread, programs } = first;
-    worktree = primary;
     const context = { ...(launchExtras === undefined ? {} : { launchExtras }), stateDir: service.stateDir, promptPath, rolePrompt, mcp, tools: TOOL_ROLES.has(input.role), accountDir: session.account_dir, wsl, mount, replaceEntries: undefined, engines: undefined, extraServers: undefined, resume };
     const wrapFolderWindows = wsl && tools && !session.repos && connectors.manifest(input.cli).wrapProjectTools;
     const readyFile = path.join(service.stateDir, 'win-ready', name);
@@ -231,4 +224,4 @@ async function ready(service, prepared, loaded, { baseEnv = {}, timeoutMs } = {}
 function removedNames(adapter, env = process.env) {
   return Object.keys(env).filter(name => name === 'WHEELCHAIR_SESSION_TOKEN' || (adapter.signInEnv || []).some(prefix => name.startsWith(prefix))).sort();
 }
-module.exports = { preflight, prepare, record, keyEnv, ready, removedNames };
+module.exports = { prepare, record, keyEnv, ready, removedNames };

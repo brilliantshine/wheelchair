@@ -3187,9 +3187,8 @@ class MachineService {
     await this.stopFatal(session);
   }
   async prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, resume) {
-    const first = await toolPreparation.preflight(this, { input, session, adapter, worktree });
     const launchExtras = await adapters[input.cli].launchContext?.(this, input, session) || {};
-    const prepared = await toolPreparation.prepare(this, { input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras, preflightResult: first });
+    const prepared = await toolPreparation.prepare(this, { input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras });
     ({ worktree } = prepared);
     const { name } = session;
     const { mcp, read, tools, codexHome, hasValidScript, validScripts, wsl, mount, context } = prepared;
