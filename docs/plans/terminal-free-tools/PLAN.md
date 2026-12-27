@@ -435,9 +435,9 @@ Filled by Stage 3. One row per worker brief.
 | T3 | Windows bridge counts native agents as live; `timeoutMs` for `beforeLaunch` | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-23 | Spec Validation line 4; Spec test 10 (parts) | done |
 | T4 | tricky: native launch, environment, instructions, unnamed file for Claude, startup limit | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service`, `viewer/test/app-native-pilot` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-27 | Spec Validation lines 1-5; Spec tests 2-16 | done |
 | T5 | Documents named in the Spec, guide `Source:` remap | docs named in the Spec, `connectors/README.md` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-28 | picker, `Source:` check | done |
-| T6 | Real checks R1-R5 and C1 | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-31 | R1-R5, C1 | in_progress |
+| T6 | Real checks R1-R5 and C1 | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-31 | R1-R5, C1 | done |
 | T7 | Tests for Windows, a refused server call and a slow start (Spec tests 10, 15, 16) | tests `win-tool-service`, `app-native-pilot`; small cause fixes in `machine/lib/native/` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-30 | Spec Validation lines 3-5 | done |
-| T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-32 | R5 | pending |
+| T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -480,3 +480,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — T8 attempt 1 (worker-32): Windows bridge and Unity test passed; the script's Unity instance step failed on its editor's transport setting; the native agent called neither Windows server, cause not found. It restarts once T6's working harness is known.
 - 2026-12-27 — T5 accepted (band: scout, read by the sub-lead because no scout is available): the `Source:` remap was checked against an independent line map of all 1,551 references; protocol tests and the picker's nine suites passed in its worktree.
 - 2026-12-27 — Choice: T5, guide: no new question was added; existing answers and one index line were extended, overlapping references were merged, and eight references that were already wrong were corrected.
+- 2026-12-27 — T6 accepted (report only, read by the sub-lead): R1 on Codex, Claude and Antigravity, R2, R3, R4 and both C1 runs passed with the real programs. C1: a server that takes 8 s to start was called in Codex's first turn, twice.
+- 2026-12-27 — T6 marks Antigravity's keyed `.mcp.json` server as failed because it got no key. That is the Spec's behaviour (stored keys named by `.mcp.json` go to Claude and Codex) and the same as an Antigravity terminal, so it is not a gap. T8 also checks a keyed folder tool on Antigravity.
+- 2026-12-27 — Choice: T6, checks: made-up `wcfixture_` names, a local origin and HTTP server; the long script was repeated without naming the shell route; two empty scratch entries stay in Kimi's shared project list because no command removes them.
+- 2026-12-27 — T8 attempt 2: rewritten brief with checks to make before each paid turn; effort raised one step to xhigh.
