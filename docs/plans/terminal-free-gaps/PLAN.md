@@ -79,7 +79,7 @@ This applies only to projects enrolled in `native_runtime`. With no `native_runt
 - **`read`** replaces `full` when the adapter's optional `terminalAccess(role)` says so. Only Pi defines it, for reviewers.
 - **Config.** `configured()` fills `nativeShellProjects` with every enrolled project, path-resolved. `coordinator_shell_projects` and `members` are type-checked, then ignored. Direct `--native` flags gain nothing. `sandbox` is type-checked, then passed on only on Linux, where a bad path still stops the service as today.
 - **Saved answer.** `lead.start` saves the answer as `commandAccess` on the owner handle and sets the existing `coordinatorShell` when it is `full`. Each command requires the saved grant and the function's current answer. A handle saved before this change has no `commandAccess`. If its `coordinatorShell` is true it keeps its shell under the authority rules below; otherwise it never gains one.
-- **Existing flags.** The grant decides commands only. `children`, `planning`, `builds`, `worker_writes`, `build_merges` and `documents` keep gating admission exactly as today, for both build modes. With `build_merges` off, a build sub-lead is refused or gets the profile it gets today.
+- **Existing flags.** The grant decides commands only. `children`, `planning`, `builds`, `worker_writes`, `build_merges` and `documents` keep gating admission exactly as today, for both build modes. With `build_merges` off, a build sub-lead that today's gates admit keeps today's `build-lead` or `build-lead-docs` profile, plus the shell.
 
 ### Admission
 
@@ -92,13 +92,15 @@ This applies only to projects enrolled in `native_runtime`. With no `native_runt
 | Planning drafter | its own, detached | today's planning rules plus the parent's group |
 
 - Which role may start which stays as today (`viewer/app/sessions.js`). A build sub-lead starts workers, verifiers and researchers, and groups now accept those from it.
-- A child of a build must also carry its started parent's exact `comparison_build`. A `standalone` child must have no `comparison_report`. A `comparison` child keeps today's report rules.
+- A worker or verifier started by a build sub-lead must also carry that started parent's exact `comparison_build`. A researcher it starts carries none, as today. A `standalone` one must have no `comparison_report`. A `comparison` worker or verifier keeps today's report rules.
 - A stream or ACP worker or verifier is admitted by `commandAccess` or by today's `canCheck`. `canCoordinate` accepts both modes.
 - **Replacement workers.** `wc.js session start --replaces` works as in a terminal: the replaced worker
   must be stopped, in the same thread, and recorded on exactly that checkout and branch. The machine's
   own session records identify it, so the hub sends nothing new. `transferWorkerWorktree`
-  (`machine/service.js`) moves ownership to the new worker once its launch is confirmed, in single
-  repositories as well as groups, so the sub-lead can later remove the checkout by the new name.
+  (`machine/service.js`) moves ownership to a native replacement when its launch is confirmed, on the
+  one path that normal and recovered starts share, with or without a build, in single repositories as
+  well as groups. The sub-lead's launch text says to remove that checkout under the replacement's
+  name, which overrides the role file. Terminal launches are unchanged.
 - **Stopped group lead.** Every saved member checkout is checked before anything is provisioned. If one
   is missing or changed, the start is refused and nothing is created.
 - `groupBinding(options, session, parent)` is the only group check. It uses `sameRepositories`, requires the primary to be the enrolled project folder and each member at `<workspace>/<alias>`, and compares a child with its parent. A member list from direct flags still restricts.
@@ -121,7 +123,7 @@ The starter is not checked. A helper whose starter was stopped or replaced keeps
 
 | Role | Build | Profile | Commits | Reports | Its work is merged by |
 |---|---|---|---|---|---|
-| Sub-lead | comparison | `build-integrator`, or `-docs` | as today, or `wc.js git` | `wheelchair_result` | the lead, as today |
+| Sub-lead | comparison | `build-integrator`, or `build-lead` with `build_merges` off; `-docs` as today | as today, or `wc.js git` | `wheelchair_result` | the lead, as today |
 | Sub-lead | standalone, none | `sub-lead` without `wheelchair_result`, `wheelchair_worker_start` and every comparison tool, including `wheelchair_intake_comparisons` and `wheelchair_publish_comparisons` | `wc.js git` | `card.js result`, task `build` | the lead, as today |
 | Worker | comparison | `build-worker`, every provider | `wheelchair_git_commit` | `wheelchair_build_result` | `wheelchair_worker_merge` |
 | Worker | standalone, none | `worker` without `wheelchair_result` | `wc.js git commit` | `card.js result` with `report` and `commit`, or `commits` by alias in a group | the sub-lead: `wc.js git merge`, then `worktree-remove` |
@@ -129,7 +131,7 @@ The starter is not checked. A helper whose starter was stopped or replaced keeps
 | Reviewer, researcher | none | today's | never | final answer | not merged |
 | Mapper, designer | none | today's | document tools, or `wc.js git commit` for a file over their 120 KiB limit | today's | not merged |
 | Drafter | none | `planning` | never | `wheelchair_planning_result` | not merged |
-| Lead | none | today's | the first IDEA.md of a plan with `wheelchair_document`, then either that or `wc.js git` | cards | not merged |
+| Lead | none | today's | `wc.js git`. When the session has `wheelchair_document`, a new plan's first IDEA.md must go through it; after that, either | cards | not merged |
 
 - `streamProfile` (`tools.js`) admits every profile in this table when the grant is saved. Today it leaves out `build-worker` and plain `build-integrator`, which would start with no Wheelchair tools.
 - Every row adds the shell. Verifier and reviewer also gain `wheelchair_read_attachment`.
@@ -223,15 +225,15 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js test/app-nat
 
 **Also cover:**
 
-11. A replacement worker starts in its stopped predecessor's checkout, is refused while that worker is live, and its checkout can be merged and removed under the new name. A stopped group lead with a missing member checkout is refused and the checkout is not recreated. Refused: a child whose group has one different path; a standalone child with another build, a stopped parent at launch, or a comparison report; a worker on another branch.
-12. A helper still runs commands after its starter is replaced. An image opens from the session's checkout and temporary folder, and not from another session's.
+11. A replacement worker starts in its stopped predecessor's checkout, is refused while that worker is live, and its checkout can be merged and removed under the new name, with and without a build. A terminal replacement keeps today's ownership. A group build sub-lead starts a researcher that runs a command. A stopped group lead with a missing member checkout is refused and the checkout is not recreated. Refused: a child whose group has one different path; a standalone child with another build, a stopped parent at launch, or a comparison report; a worker on another branch.
+12. A helper still runs commands after its starter is replaced. An image opens from the session's checkout and temporary folder, and not from another session's; posting a card from the temporary folder is still refused.
 13. A verifier at another commit runs commands and sees both commits.
 14. No grant for `auto`, sandboxed Codex, a read-only configuration, the assistant, a project lead or its helper. `read` for a Pi reviewer. `full` once per provider kind.
 15. More than 128 finished ACP calls in one prompt, and more than 4,096 runner calls across turns, still allow the next. A repeated call in one turn returns its first result.
 16. An own tool is approved only by exact name, current session, turn and call; a command tool is refused.
-17. Delayed initialization sends the saved text, every tool it names is registered or an own tool, and it names the `wc.js tool` commands. The hub's Antigravity recovery text names the approved own tools.
+17. Delayed initialization sends the saved text, every tool it names is registered or an own tool, and it names the `wc.js tool` commands. After a real scripted Antigravity refusal through the machine, the hub's recovery text names the approved own tools and not the refused one.
 18. A variable set only in the service's environment reaches the shell and not the provider. The token is absent from the provider's environment and arguments, and redacted in shell output.
-19. With no `native_runtime`, terminal launch arguments are unchanged. A session record saved before this change keeps a valid binding, and one with `coordinatorShell` still runs commands. With `build_merges` off, admission is as today.
+19. With no `native_runtime`, terminal launch arguments are unchanged. A session record saved before this change keeps a valid binding, and one with `coordinatorShell` still runs commands. With `build_merges` off, admission is as today and an admitted sub-lead has no merge tools. A lead that saves its first IDEA.md with `wheelchair_document` can start a mapper; without that tool its text does not mention it.
 
 ## Accepted Risks
 
@@ -327,7 +329,7 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 
 ### Round 3 — 2026-12-26
 
-**Input:** `9f479ee8375d8f19e87530d5f5bcedae5bf11f7c`. **State:** reserved
+**Input:** `9f479ee8375d8f19e87530d5f5bcedae5bf11f7c`. **Outcome:** unclean
 
 **Changed since Round 2:** `git diff f12caa057 9f479ee83 -- docs/plans/terminal-free-gaps/`
 - The grant: handles saved before the update; existing flags.
@@ -337,6 +339,19 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
   environment.
 - Launch text: script tools, helper agents, Antigravity recovery in the hub.
 - Behaviour 4: commands run without asking, image reading. Tasks, Validation and C4 to match.
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+| # | Lane | Reported | Finding | Lead verdict | Resolution |
+|---|------|----------|---------|--------------|------------|
+| H1 | intent | minor | The sub-lead role file names the original worker when removing a replaced worker's checkout | upheld | Admission, Replacement workers |
+| H2 | intent | minor | The ownership change could reach terminal launches | upheld | Admission; check 11 |
+| H3 | mechanics | blocking | Researchers started by a build sub-lead carry no build, but the rule demanded one | upheld | Admission; check 11 |
+| H4 | mechanics | blocking | With `build_merges` off, the profile table still gave merge tools | upheld | Existing flags, Profiles; check 19 |
+| H5 | mechanics | blocking | The first IDEA.md rule named a tool some configurations lack | upheld | Profiles, Lead row; check 19 |
+| H6 | mechanics | major | Replacement workers with no build had no point where ownership moves | upheld | Admission; check 11 |
+| H7 | mechanics | minor | The Antigravity recovery check could pass without the real path | upheld | Check 17 |
+| H8 | mechanics | minor | Nothing checks that posting images stays narrow | upheld | Check 12 |
 
 ## Implementation Tasks
 
