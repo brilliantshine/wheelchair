@@ -435,8 +435,9 @@ Filled by Stage 3. One row per worker brief.
 | T3 | Windows bridge counts native agents as live; `timeoutMs` for `beforeLaunch` | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-23 | Spec Validation line 4; Spec test 10 (parts) | done |
 | T4 | tricky: native launch, environment, instructions, unnamed file for Claude, startup limit | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service`, `viewer/test/app-native-pilot` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-27 | Spec Validation lines 1-5; Spec tests 2-16 | done |
 | T5 | Documents named in the Spec, guide `Source:` remap | docs named in the Spec, `connectors/README.md` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-28 | picker, `Source:` check | in_progress |
-| T6 | Real checks R1-R5 and C1 | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-29 | R1-R5, C1 | in_progress |
+| T6 | Real checks R1-R5 and C1 | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-29 | R1-R5, C1 | pending |
 | T7 | Tests for Windows, a refused server call and a slow start (Spec tests 10, 15, 16) | tests `win-tool-service`, `app-native-pilot`; small cause fixes in `machine/lib/native/` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-30 | Spec Validation lines 3-5 | in_progress |
+| T8 | Real checks R5 on the Windows (WSL) machine | report only | standard | pending | R5 | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -473,3 +474,4 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — Choice: T4, `tools.js`: the three Antigravity server tool names live in one constant.
 - 2026-12-27 — Choice: T4, `runner.js` and `owners.js`: a resumed conversation keeps its 100 second limit; the 25 seconds apply to first starts.
 - 2026-12-27 — Choice: T4, tests: shared session fixtures and a fake ACP program; the startup test speeds up both clocks; the manual-control test changes the project's servers first, to prove the runner resends its own; the comparison and group cases extend existing fixtures.
+- 2026-12-27 — T6 attempt 1 (worker-29) ran only the Windows bridge script (passed, Unity part skipped); its scratch hub was set up without the Codex account, so nothing else ran. Attempt 2: brief with the known working setup, effort raised one step to xhigh. R5 moves to its own task, T8.
