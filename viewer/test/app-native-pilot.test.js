@@ -1046,6 +1046,217 @@ test('native helper placement can move an unpinned request to another provider a
   });
 });
 
+test('native shell job survives a machine service restart and the next command is authorized', { timeout: 45000 }, async t => {
+  const connector = require('../../connectors').machine('codex');
+  t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+  const ctx = await setupRealMachine({
+    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project] } }),
+    beforeViewerStart: async ({ root }) => {
+      await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
+if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (process.argv[2] !== 'app-server') process.exit(1);
+const fs = require('node:fs');
+const log = ${JSON.stringify(path.join(root, 'shell-exchange'))};
+const send = message => console.log(JSON.stringify(message));
+const record = (id, value) => fs.appendFileSync(log, JSON.stringify({ id, value }) + '\\n');
+const threadId = 'restart-fixture';
+let turnId, n = 0;
+const notify = (method, status) => send({ method, params: { threadId, turn: { id: turnId, status } } });
+const call = (id, tool, args) => send({ id, method: 'item/tool/call', params: {
+  threadId, turnId, callId: id, tool: 'wheelchair_' + tool, arguments: args,
+} });
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params, result } = JSON.parse(line);
+  const reply = result => send({ id, result });
+  if (method === 'initialize') return reply({});
+  if (method === 'account/rateLimits/read') return reply({ rateLimits: { limitId: 'codex',
+    primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 300 } } });
+  if (method === 'thread/start') return reply({ thread: { id: threadId }, model: params.model,
+    cwd: process.cwd(), approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } });
+  if (method === 'turn/steer') {
+    reply({ turnId });
+    return send({ method: 'item/completed', params: { threadId, turnId, item: {
+      id: 'waiting-reply', type: 'agentMessage', phase: 'commentary', text: 'The job is still running.',
+    } } });
+  }
+  if (method === 'turn/start') {
+    turnId = 'turn-' + ++n;
+    notify('turn/started', 'inProgress');
+    reply({ turn: { id: turnId } });
+    if (params.input[0].text.startsWith('Start the waiting job')) return call('start', 'shell', {
+      command: 'printf before; touch job-started; while [ ! -f release-job ]; do sleep 0.02; done; printf after; exit 17',
+    });
+    return notify('turn/completed', 'completed');
+  }
+  if (!method && ['start', 'wait', 'next'].includes(id)) {
+    const text = result.contentItems[0].text;
+    const value = result.success ? JSON.parse(text.split('\\n')[0]) : { error: text };
+    record(id, value);
+    if (id === 'start' && value.running) {
+      call('wait', 'shell_wait', { job: value.job });
+      return record('wait-requested', value.job);
+    }
+    if (id === 'wait' && value.exit === 17) return call('next', 'shell', { command: 'printf reauthorized' });
+    notify('turn/completed', 'completed');
+  }
+});
+`, { mode: 0o755 });
+    },
+  });
+  let current = ctx.instance;
+  const shutdown = async service => {
+    service.server.closeAllConnections();
+    await new Promise(resolve => service.server.close(resolve));
+    await Promise.all([...service.nativeOwners.owners.values()].map(owner => owner.pumping));
+  };
+  ctx.instance.config.hub_url = ctx.server.url;
+  try {
+    assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { permission_mode: 'bypass' } })).status, 200);
+    const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Start the waiting job' });
+    const lead = made.sessions?.[0];
+    assert.equal(lead?.transport, 'native', JSON.stringify(made));
+    const owner = current.nativeOwners.owners.get(lead.name);
+    assert.equal(owner.commandAccess, 'full');
+    await until(() => fs.stat(path.join(lead.worktree, 'job-started')).catch(error => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }), 'waiting command began');
+    const release = path.join(lead.worktree, 'release-job');
+    await assert.rejects(fs.access(release), { code: 'ENOENT' });
+
+    await shutdown(current);
+    assert.equal(current.server.listening, false);
+    const { MachineService } = require('../../machine/service');
+    current = new MachineService({ stateDir: ctx.machineState, host: '127.0.0.1', port: ctx.machine.port, hubUrl: ctx.server.url });
+    const git = t.mock.method(current, 'git');
+    await current.listen();
+    assert.equal(current.sessions[lead.name].session_instance, owner.launch.instance);
+
+    // Normal input wakes the initial shell call and gives the provider its job ID.
+    const route = '/threads/' + made.id;
+    await until(async () => (await api(ctx, route + '/chat')).body.thread.sessions[0].native_turn?.key, 'waiting job active turn advertised');
+    const steered = await api(ctx, route + '/messages', { method: 'POST',
+      body: { text: 'Keep waiting for the job', client_id: 'keep-waiting' } });
+    assert.equal(steered.status, 202, JSON.stringify(steered.body));
+
+    const readExchange = async () => {
+      const log = await fs.readFile(path.join(ctx.root, 'shell-exchange'), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      return Object.fromEntries(log.trim().split('\n').filter(Boolean).map(line => {
+        const { id, value } = JSON.parse(line);
+        return [id, value];
+      }));
+    };
+    const start = await until(async () => (await readExchange()).start, 'initial shell result after restart');
+    assert.equal(start.running, true, JSON.stringify(start));
+    assert.equal(start.output, 'before');
+    assert.equal(await until(async () => (await readExchange())['wait-requested'], 'provider requested the original job'), start.job);
+    await fs.writeFile(release, '');
+    const waited = await until(async () => (await readExchange()).wait, 'provider received the shell wait response');
+    assert.deepEqual(waited, { job: start.job, running: false, exit: 17, signal: null, output: 'beforeafter', truncated: false });
+    const next = await until(async () => (await readExchange()).next, 'provider received the next shell response');
+    assert.notEqual(next.job, start.job);
+    assert.equal(next.exit, 0, JSON.stringify(next));
+    assert.equal(next.output, 'reauthorized');
+    assert.equal(git.mock.calls.filter(({ arguments: [session, input] }) =>
+      session.name === lead.name && input.operation === 'authorize-coordinator-shell').length, 1);
+  } finally {
+    try {
+      for (const owner of current.nativeOwners.owners.values()) {
+        await until(() => current.nativeOwners.stop(owner.launch), 'native runner exited');
+      }
+      if (current !== ctx.instance && current.server.listening) await shutdown(current);
+    } finally { await ctx.close(); }
+  }
+});
+
+test('native Antigravity command refusal delivers the granted tools in its follow-up', { timeout: 45000 }, async t => {
+  const connector = require('../../connectors').machine('agy');
+  t.mock.method(connector.native, 'roleInput', () => '[wc:role] Acknowledge fixture startup.');
+  const ctx = await setupRealMachine({
+    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: ['agy'] } }),
+    beforeViewerStart: async ({ root }) => {
+      const log = JSON.stringify(path.join(root, 'agy-exchange'));
+      await fs.writeFile(path.join(root, 'bin', 'agy'), `#!${process.execPath}
+const fs = require('node:fs');
+const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+const log = entry => fs.appendFileSync(${log}, JSON.stringify(entry) + '\\n');
+const sessionId = 'fixture-agy';
+let prompt;
+switch (process.argv[2]) {
+  case '--version': console.log('Antigravity 1.6.2'); process.exit(0);
+  case 'models': console.log('gemini-4-neon\\tFixture model'); process.exit(0);
+  case 'acp': break;
+  default: process.exit(1);
+}
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params, result } = JSON.parse(line);
+  const reply = result => send({ id, result });
+  if (method === 'initialize') return reply({ protocolVersion: 1 });
+  if (method === 'session/new') return reply({ sessionId, models: { currentModelId: 'gemini-4-neon-low' } });
+  if (id === 100) {
+    log({ decision: result.outcome });
+    return send({ id: prompt, result: { stopReason: 'end_turn' } });
+  }
+  if (method !== 'session/prompt') return;
+  const text = params.prompt[0].text;
+  const firstLine = text.split('\\n')[0];
+  log({ text: firstLine });
+  if (firstLine !== 'Request a command tool') return reply({ stopReason: 'end_turn' });
+  prompt = id;
+  const args = { command: 'printf forbidden' };
+  const toolCall = { toolCallId: 'command', name: 'run_command', args, rawInput: args };
+  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', ...toolCall } } });
+  send({ id: 100, method: 'session/request_permission', params: { sessionId, toolCall,
+    options: [{ kind: 'allow_once', optionId: 'allow' }] } });
+});
+`, { mode: 0o755 });
+    },
+  });
+  ctx.instance.config.hub_url = ctx.server.url;
+  try {
+    assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
+      body: { provider: 'gemini', slot: 'heavy', model: 'gemini-4-neon', effort: 'low' } })).status, 200);
+    assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { permission_mode: 'bypass' } })).status, 200);
+    const made = await api(ctx, '/threads', { method: 'POST', body: {
+      project: ctx.project, cli: 'agy',
+    } });
+    const lead = made.body.sessions?.[0];
+    assert.equal(lead?.transport, 'native', JSON.stringify(made.body));
+    assert.equal(ctx.instance.nativeOwners.owners.get(lead.name).commandAccess, 'full');
+    const submitted = await api(ctx, '/threads/' + made.body.id + '/messages', { method: 'POST',
+      body: { text: 'Request a command tool', client_id: 'request-command' } });
+    assert.equal(submitted.status, 202, JSON.stringify(submitted.body));
+    let exchange;
+    const followUp = await until(async () => {
+      const log = await fs.readFile(path.join(ctx.root, 'agy-exchange'), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      exchange = log.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+      return exchange.find(row => row.text?.startsWith('[wc:from app] run_command is not available'))?.text;
+    }, 'Antigravity received the hub refusal follow-up').catch(error => {
+      assert.fail(error.message + '\nACP exchange: ' + JSON.stringify(exchange));
+    });
+    assert.deepEqual(exchange.find(row => row.decision)?.decision, { outcome: 'cancelled' });
+    const wheelchair = followUp.match(/Available Wheelchair tools: ([^.]+)\./)?.[1].split(', ');
+    const own = followUp.match(/Available program's own tools: ([^.]+)\./)?.[1].split(', ');
+    assert.ok(wheelchair?.includes('wheelchair_shell'), followUp);
+    assert.ok(wheelchair.includes('wheelchair_shell_wait'), followUp);
+    assert.deepEqual(own?.sort(), ['edit_file', 'read_file', 'search_web', 'write_file'], followUp);
+    assert.ok(!wheelchair.includes('run_command'), followUp);
+  } finally {
+    try {
+      for (const owner of ctx.instance.nativeOwners.owners.values()) {
+        await until(() => ctx.instance.nativeOwners.stop(owner.launch), 'Antigravity exited');
+      }
+    } finally { await ctx.close(); }
+  }
+});
+
 test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions', async () => {
   const { makeDir } = require('./helpers/server');
   const { Hub } = require('../app/hub');
