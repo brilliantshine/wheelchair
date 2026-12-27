@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-tools
-status: implementing
+status: verifying
 created: 2026-12-27
 ---
 
@@ -435,9 +435,9 @@ Filled by Stage 3. One row per worker brief.
 | T3 | Windows bridge counts native agents as live; `timeoutMs` for `beforeLaunch` | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-23 | Spec Validation line 4; Spec test 10 (parts) | done |
 | T4 | tricky: native launch, environment, instructions, unnamed file for Claude, startup limit | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service`, `viewer/test/app-native-pilot` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-27 | Spec Validation lines 1-5; Spec tests 2-16 | done |
 | T5 | Documents named in the Spec, guide `Source:` remap | docs named in the Spec, `connectors/README.md` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-28 | picker, `Source:` check | done |
-| T6 | Real checks R1-R5 and C1 | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-31 | R1-R5, C1 | done |
+| T6 | Real checks R1-R4 and C1 | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-31 | R1-R4, C1 | done |
 | T7 | Tests for Windows, a refused server call and a slow start (Spec tests 10, 15, 16) | tests `win-tool-service`, `app-native-pilot`; small cause fixes in `machine/lib/native/` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-30 | Spec Validation lines 3-5 | done |
-| T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | in_progress |
+| T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -484,3 +484,6 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — T6 marks Antigravity's keyed `.mcp.json` server as failed because it got no key. That is the Spec's behaviour (stored keys named by `.mcp.json` go to Claude and Codex) and the same as an Antigravity terminal, so it is not a gap. T8 also checks a keyed folder tool on Antigravity.
 - 2026-12-27 — Choice: T6, checks: made-up `wcfixture_` names, a local origin and HTTP server; the long script was repeated without naming the shell route; two empty scratch entries stay in Kimi's shared project list because no command removes them.
 - 2026-12-27 — T8 attempt 2: rewritten brief with checks to make before each paid turn; effort raised one step to xhigh.
+- 2026-12-27 — T8 accepted (report only, read by the sub-lead): on the Windows machine a native Antigravity agent called a Windows server and a forwarded HTTP server before and after a service restart with no tmux agents. The Unity instance step of `windows-live.sh` fails the same way at the merge-base, because the Unity plugin's user-wide transport setting is not Stdio; the native Unity call is untested.
+- 2026-12-27 — Choice: T8, checks: Windows Node for both fixtures; the restart is made in process against the same state, with a private tmux socket holding one unrelated session; READY is read from the scratch transcript.
+- 2026-12-27 — All tasks accepted; verification attempt 1 starts.
