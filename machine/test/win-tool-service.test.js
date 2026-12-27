@@ -204,3 +204,55 @@ test('HTTP entries with stray args do not acquire Godot behavior', async () => {
     await f.machine.stop(f.name);
   } finally { f.release(); f.restore(); }
 });
+
+test('native Windows launch writes waiting and passes values to CLI and shell before role', async t => {
+  const f = fixture();
+  const http = require('node:http').createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ instance: 'native-instance', cwd: f.worktree }));
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  const executable = path.join(f.worktree, 'claude');
+  write(executable, `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync('cli-env', JSON.stringify({ project: process.env.WHEELCHAIR_WINDOWS_PROJECT, wslenv: process.env.WSLENV, argv: process.argv.slice(2) }));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+  if (input.type === 'user') { fs.writeFileSync('role-seen', 'yes'); console.log(JSON.stringify({ ...input, isReplay: true })); }
+});
+`, 0o755);
+  const service = f.machine;
+  Object.assign(service.options, { nativePilotProject: f.worktree, nativeShellProjects: [f.worktree], nativePilotProviders: ['claude'] });
+  service.cliStatus = () => ({ version: '2.1.358' });
+  service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`], ['WHEELCHAIR_MACHINE_ORIGIN', `http://127.0.0.1:${http.address().port}`]];
+  const session = { name: f.name, role: 'lead', cli: 'claude', model: 'test', account: 'fixture', thread_id: 'test', token: 'fixture-token', worktree: f.worktree, native_project: f.worktree, permission_mode: 'bypass', session_instance: 'native-instance', pane_generation: 1 };
+  const after = service.win.afterLaunch.bind(service.win);
+  let calls = 0;
+  service.win.afterLaunch = s => { calls++; assert.equal(fs.existsSync(path.join(f.worktree, 'role-seen')), false); return after(s); };
+  try {
+    const starting = require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: f.worktree },
+      { ...require('../../connectors').machine('claude'), resolveCli: () => executable }, '/unreadable', 'Fixture role.', 'lead');
+    await until(() => fs.existsSync(f.ready));
+    assert.equal(JSON.parse(fs.readFileSync(f.ready)).state, 'waiting');
+    assert.equal(fs.existsSync(path.join(f.worktree, 'cli-env')), false);
+    f.release();
+    await starting;
+    await until(() => fs.existsSync(path.join(f.worktree, 'role-seen')));
+    assert.equal(calls, 1);
+    const capture = JSON.parse(fs.readFileSync(path.join(f.worktree, 'cli-env')));
+    assert.ok(capture.project);
+    assert.match(capture.wslenv, /WHEELCHAIR_WINDOWS_PROJECT/);
+    const own = JSON.parse(capture.argv[capture.argv.indexOf('--mcp-config') + 1]);
+    const descriptor = JSON.parse(fs.readFileSync(own.mcpServers.wheelchair.args.at(-1)));
+    const owner = service.nativeOwners.owners.get(f.name);
+    const result = await require('../lib/native/runner').call({ ...owner, key: descriptor.key }, { op: 'agent', id: 'shell-env', name: 'wheelchair_shell', args: { command: 'printf "%s\\n%s" "$WHEELCHAIR_WINDOWS_PROJECT" "$WSLENV"' } });
+    assert.equal(JSON.parse(result).output, `${capture.project}\n${capture.wslenv}`);
+  } finally {
+    f.release();
+    await service.nativeOwners.stopThread('test');
+    await Promise.allSettled([...service.win.readying.values()].map(v => v.task || v));
+    await new Promise(resolve => http.close(resolve));
+    f.restore();
+  }
+});
