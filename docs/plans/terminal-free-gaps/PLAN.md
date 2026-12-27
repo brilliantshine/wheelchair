@@ -391,7 +391,7 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Decide who gets commands, check groups, admit every role | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (start, checkout), one call each in `machine/lib/native/lead.js` `start` and `build.js` `recoverRole`, 3 test files | GPT Standard (gpt-6.1-terra) | wc-c2933bae8877-worker-6 | Spec tests 6, 7, 10, 11, 14, 19 (selection) | in_progress |
+| T1 | Decide who gets commands, check groups, admit every role | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (start, checkout), one call each in `machine/lib/native/lead.js` `start` and `build.js` `recoverRole`, 3 test files | GPT Standard (gpt-6.1-terra) | wc-c2933bae8877-worker-7 | Spec tests 6, 7, 10, 11, 14, 19 (selection) | in_progress |
 | T2 | Give each AI its own file and web tools | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`, `native-providers.test.js` | GPT Standard (gpt-6.1-terra) | | Spec tests 15 (ACP), 16 | pending |
 | T3 | Check each command, open images, run keyed tools | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes), 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 8, 9, 12, 13 | pending |
 | T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`, 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 15, 17, 18, 19 | pending |
@@ -403,3 +403,4 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - 2026-12-26: Build started by sub-lead-6.
 - 2026-12-26: Decomposed as the Spec's five tasks. C1 to C4 are owned by the sub-lead and run on the integrated build.
 - 2026-12-26: T1 boundary widened by the lead: one service-owned method confirms bound and unbound launches and moves a replaced worker's checkout; `lead.js` `start` and `build.js` `recoverRole` each call it once. The Spec is unchanged.
+- 2026-12-26: T1 attempt 1 (worker-6) stopped blocked on the boundary gap above and left no commits. Attempt 2 is wc-c2933bae8877-worker-7 on a rewritten brief, same tier.
