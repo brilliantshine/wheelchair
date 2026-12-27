@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-gaps
-status: implementing
+status: verifying
 created: 2026-12-26
 ---
 
@@ -398,7 +398,7 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 | T6 | Hand a stopped worker's checkout to its replacement, restart a stopped group lead | `machine/service.js` (start, checkout), `selection.js` `stoppedLeadRestart`, one call each in `lead.js` `start` and `build.js` `recoverRole`, 2 test files | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-12 | Spec test 11 (replacement, group lead) | done |
 | T5 | End-to-end builds: standalone, replacement worker, keyed script, first document | `viewer/test/app-planning-remote-single.test.js`, `test-support/native-planning.js` | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-18 | Spec End to end | done |
 | T8 | Refusal recovery through the machine, restart during a command, live script | `viewer/test/app-native-pilot.test.js`, `test-support/smoke/native-build-live.js` | GPT Heavy (gpt-6.2-sol) | wc-c2933bae8877-worker-19 | Spec End to end, 17; C4 | done |
-| T7 | Bring the routers, API contract and guide up to date | `machine/{AGENTS,API}.md`, `connectors/README.md`, `docs/guide/` with its `Source:` lines | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-20 | Spec docs lines | in_progress |
+| T7 | Bring the routers, API contract and guide up to date | `machine/{AGENTS,API}.md`, `connectors/README.md`, `docs/guide/` with its `Source:` lines | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-20 | Spec docs lines | done |
 
 ## Log
 
@@ -464,3 +464,7 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - 2026-12-26 — Choice: T5, tests: the keyed script checks its key by digest, and the first shell wait is shortened through `initialWaitMs`.
 - 2026-12-26: At integration the sub-lead dropped the branch in `group()` that expected a configured machine to keep `members`. No caller used it.
 - 2026-12-26: Under two full suites at once, `machine/test/service.test.js` and one test in `app-thread-header-menu.spec.js` failed for the workers and passed on isolated reruns. The full run on the verified commit decides them.
+- 2026-12-26 — T7 accepted (band: bigger-scout, read by the sub-lead because helper agents are unavailable): commit 08a01098b. The merge tool was unavailable, so the same tip was merged by branch name. The sub-lead compared every guide `Source:` reference with the comparison commit and changed one word in `machine/API.md`.
+- 2026-12-26 — Choice: T7, `machine/API.md`: the direct sandbox option stays documented as an older profile, because the direct flags still support it.
+- 2026-12-26 — Choice: T7, `docs/guide/README.md`: the existing command question was indexed instead of adding a second one.
+- 2026-12-26 — Choice: T7, guide `Source:` lines: citations already unrelated to their claim at the comparison commit were re-found by text or removed.
