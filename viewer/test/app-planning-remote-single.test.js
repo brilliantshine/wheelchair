@@ -48,7 +48,7 @@ async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCl
   await fs.writeFile(registry, JSON.stringify(machines));
   if (native) assert.equal((await api(context, '/settings/preferences', { method: 'PUT',
     body: { provider_orders: { 'sub-lead': [drafter] } } })).status, 200);
-  const project = multi ? await require('../../test-support/native-planning').group(context, 'far') : context.project;
+  const project = multi ? await require('../../test-support/native-planning').group(context, 'far', { enrollMembers: !fullShell }) : context.project;
   const made = await thread(context, { project, cli: native ? leadCli : 'claude', machine: 'far' });
   if (native) assert.equal(made.sessions?.[0]?.transport, 'native', made.error);
   const f = { context, id: made.id, lead: made.sessions[0].name, worktree: made.sessions[0].worktree };
@@ -438,14 +438,21 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   await hub.close();
 });
 
-test('a standalone native build commits, merges, verifies and reports through its sessions', { timeout: 45000 }, async t => {
-  const f = await fixture(t, true, false, 'claude', 'codex', false, true);
+for (const multi of [false, true]) test('a standalone native build commits, merges, verifies and reports through its sessions' +
+  (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
+  const f = await fixture(t, true, multi, 'claude', 'codex', false, true);
   const { context: ctx } = f;
   const service = ctx.instance;
   Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
   assert.equal(service.options.nativePilotMembers, undefined);
-  const base = await f.save('approved');
-  f.git('remote', 'add', 'origin', f.origin);
+  await f.save('approved');
+  if (!multi) f.git('remote', 'add', 'origin', f.origin);
+  const members = multi ? service.sessions[f.lead].repos : { '': { worktree: f.worktree, path: ctx.project } };
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const bases = Object.fromEntries(Object.entries(members).map(([alias, member]) => [alias, {
+    build: git(member.worktree, 'rev-parse', 'HEAD'), project: git(member.path, 'rev-parse', 'HEAD'),
+  }]));
   const marker = name => path.join(ctx.root, 'bin', name);
   const read = name => fs.readFile(marker(name), 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '';
@@ -483,14 +490,25 @@ test('a standalone native build commits, merges, verifies and reports through it
   assert.equal(service.sessions[verifier.name].transport, 'native');
   assert.equal(service.sessions[worker.name].started_by, builder.name);
   assert.equal(service.sessions[verifier.name].started_by, builder.name);
-  assert.equal(f.git('rev-parse', 'HEAD^'), base);
-  assert.equal(f.git('rev-parse', 'HEAD'), revisions['']);
-  assert.equal(f.git('show', 'HEAD:standalone-main.md'), 'Built in main');
+  assert.deepEqual(Object.keys(revisions).sort(), Object.keys(members).sort());
+  for (const [alias, member] of Object.entries(members)) {
+    const label = alias || 'main';
+    assert.equal(git(member.worktree, 'rev-parse', 'HEAD^'), bases[alias].build);
+    assert.equal(git(member.worktree, 'rev-parse', 'HEAD'), revisions[alias]);
+    assert.equal(git(member.worktree, 'show', 'HEAD:standalone-' + label + '.md'), 'Built in ' + label);
+    assert.equal(git(member.worktree, 'diff', '--name-only', bases[alias].build, 'HEAD'), 'standalone-' + label + '.md');
+    assert.equal(git(member.path, 'rev-parse', 'HEAD'), bases[alias].project);
+  }
   assert.equal(service.sessions[worker.name].worktree_removed, true);
   await assert.rejects(fs.stat(service.sessions[worker.name].worktree), { code: 'ENOENT' });
   assert.ok(JSON.parse(await evidence('standalone-verdict-delivered')).startsWith('[wc:from ' + verifier.name + ']'));
   assert.ok((await evidence('standalone-build-delivered')).startsWith('[wc:from ' + builder.name + ']'));
-  assert.ok(JSON.parse(await evidence('standalone-worker-result')).id);
+  const { id: resultId } = JSON.parse(await evidence('standalone-worker-result'));
+  const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', f.id + '.json'), 'utf8'));
+  const result = saved.cards.find(card => card.id === resultId);
+  assert.equal(result.task, 'T1');
+  if (multi) assert.deepEqual(result.commits, revisions);
+  else assert.equal(result.commit, revisions['']);
   assert.ok(JSON.parse(await evidence('standalone-build-result')).id);
 });
 

@@ -523,7 +523,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
 });`, { mode: 0o755 });
 };
 
-module.exports.group = async function group(context, machine) {
+module.exports.group = async function group(context, machine, { enrollMembers = true } = {}) {
   const { api } = require('../viewer/test/helpers/app');
   const { execFileSync } = require('node:child_process');
   const path = require('node:path');
@@ -544,7 +544,9 @@ module.exports.group = async function group(context, machine) {
   const group = await api(context, '/multi-repo-projects', { method: 'POST',
     body: { machine, name: 'Native planning', primary: 'main', repos } });
   assert.equal(group.status, 201, JSON.stringify(group.body));
-  if (context.instance.config?.native_runtime) assert.deepEqual(context.instance.options.nativePilotMembers, repos);
-  else context.instance.options.nativePilotMembers = repos;
+  if (enrollMembers) {
+    if (context.instance.config?.native_runtime) assert.deepEqual(context.instance.options.nativePilotMembers, repos);
+    else context.instance.options.nativePilotMembers = repos;
+  }
   return 'multi:' + group.body.project.id;
 };
