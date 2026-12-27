@@ -1328,3 +1328,157 @@ test('Pi terminal reviewer arguments remain unchanged without native runtime', (
   assert.deepEqual(worker, reviewer.slice(0, -2));
   assert.equal(fs.existsSync(path.join(root, 'settings', 'fixture-pi.js')), true);
 });
+
+const ownToolLists = {
+  claude: { full: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'], read: ['Read', 'Glob', 'Grep'] },
+  pi: { full: ['read', 'edit', 'write', 'grep', 'find', 'ls'], read: ['read', 'grep', 'find', 'ls'] },
+  kimi: { full: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'ReadMediaFile', 'WebSearch', 'FetchURL'], read: ['Read', 'Glob', 'Grep', 'ReadMediaFile'] },
+  agy: { full: ['read_file', 'write_file', 'edit_file', 'search_web'], read: ['read_file'] },
+};
+
+test('native adapters own exactly the granted file and web tools', () => {
+  for (const [cli, expected] of Object.entries(ownToolLists)) {
+    const ownTools = connectors.machine(cli).native.ownTools;
+    for (const access of ['full', 'read']) assert.deepEqual(ownTools(access), expected[access], cli + ' ' + access);
+    for (const access of [undefined, null, '', 'other']) assert.deepEqual(ownTools(access), [], cli);
+  }
+});
+
+test('Claude and Pi launch with exactly their granted tools and preserve ungranted arguments', () => {
+  for (const [cli, versionString] of [['claude', '2.1.348'], ['pi', '1.10.0']]) {
+    const config = { cli, versionString, sandbox: 'read-only', cwd: '/fixture', conversation: 'conversation',
+      ...(cli === 'pi' ? { provider: 'provider', model: 'model' } : {}) };
+    const factory = connectors.machine(cli).native;
+    const base = cli === 'claude'
+      ? ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
+        '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config', '--resume', 'conversation']
+      : ['pi', '--mode', 'rpc', '--provider', 'provider', '--model', 'model', '--no-tools', '--no-extensions', '--no-skills', '--session-id', 'conversation'];
+    assert.deepEqual(factory(config).argv, base);
+    for (const access of cli === 'pi' ? ['full', 'read'] : ['full']) {
+      const expected = [...base];
+      if (cli === 'claude') {
+        expected[expected.indexOf('--tools') + 1] = ownToolLists[cli][access].join(',');
+        expected.splice(expected.indexOf('--strict-mcp-config') + 1, 0, '--allowedTools', ownToolLists[cli][access].join(','));
+      } else expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
+      const argv = factory({ ...config, commandAccess: access }).argv;
+      assert.deepEqual(argv, expected);
+      assert.ok(!argv.some(arg => /(^|,)(Bash|bash)(,|$)/.test(arg)));
+    }
+    const withServer = { ...config, agentTools: 'messaging', toolFile: '/private/tools.json' };
+    const oldArgs = factory(withServer).argv;
+    const granted = factory({ ...withServer, commandAccess: 'full' }).argv;
+    const flag = cli === 'claude' ? '--allowedTools' : '--tools';
+    assert.equal(granted[granted.indexOf(flag) + 1], oldArgs[oldArgs.indexOf(flag) + 1] + ',' + ownToolLists[cli].full.join(','));
+  }
+});
+
+function ownAcpFixture(cli, commandAccess, permissionMode = 'bypass') {
+  const versionString = cli === 'kimi' ? '2.10.1' : '1.6.2';
+  const adapter = connectors.machine(cli).native({ cli, versionString, commandAccess, permissionMode,
+    sandbox: 'read-only', cwd: '/fixture', agentTools: 'messaging', toolFile: '/private/tools.json' });
+  const packets = [], events = [];
+  const send = packet => packets.push(packet);
+  const receive = frame => adapter.receive(frame, send, event => events.push(event));
+  adapter.start(send);
+  receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+  receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+  const update = (data, sessionId = 'sid') => receive({ method: 'session/update', params: { sessionId, update: data } });
+  const ask = (id, toolCall, sessionId = 'sid') => {
+    receive({ id, method: 'session/request_permission', params: { sessionId, toolCall,
+      options: [{ kind: 'allow_once', optionId: 'approve_once' }, { kind: 'allow_always', optionId: 'approve_always' }] } });
+    return packets.at(-1);
+  };
+  const tool = (id, name) => cli === 'kimi' ? { toolCallId: id, title: name, kind: 'edit', status: 'pending' } :
+    { toolCallId: id, name, args: { path: '/fixture/file' }, rawInput: { path: '/fixture/file' }, status: 'pending', kind: 'edit', title: 'Reading file' };
+  const start = () => adapter.encode({ op: 'submit', id: 'prompt', text: 'work' });
+  return { adapter, packets, events, receive, update, ask, tool, start };
+}
+
+for (const cli of ['kimi', 'agy']) {
+  test(cli + ' approves exact recorded own tools and refuses other names', () => {
+    const f = ownAcpFixture(cli, 'full');
+    const prompt = f.start();
+    const name = cli === 'kimi' ? 'Write' : 'write_file';
+    const own = f.tool('own', name);
+    f.update({ ...own, sessionUpdate: 'tool_call' });
+    assert.deepEqual(f.ask(1, own).result.outcome, { outcome: 'selected', optionId: 'approve_once' });
+    for (const [index, bad] of (cli === 'kimi' ? ['Bash', 'WriteExtra', 'Agent'] : ['run_command', 'write_file_extra', 'swarm']).entries()) {
+      const call = f.tool('bad' + index, bad);
+      f.update({ ...call, sessionUpdate: 'tool_call' });
+      assert.equal(f.ask(2 + index, call).result.outcome.outcome, 'cancelled');
+      if (cli === 'agy') {
+        f.receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
+        assert.deepEqual(f.events.findLast(e => e.type === 'settled').refusal, { tool: bad, declined: false });
+        if (index < 2) Object.assign(prompt, f.start());
+      }
+    }
+  });
+
+  test(cli + ' own tool permissions require the matching active call exactly once', () => {
+    const f = ownAcpFixture(cli, 'full');
+    const name = cli === 'kimi' ? 'Write' : 'write_file';
+    const call = f.tool('call', name);
+    assert.equal(f.ask(1, call).result.outcome.outcome, 'cancelled');
+    f.start();
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    assert.equal(f.ask(2, call, 'other').result.outcome.outcome, 'cancelled');
+    assert.equal(f.ask(3, { ...call, toolCallId: 'unknown' }).result.outcome.outcome, 'cancelled');
+    const changed = cli === 'kimi' ? { ...call, rawInput: { path: 'changed' } } :
+      { ...call, args: { path: 'changed' }, rawInput: { path: 'changed' } };
+    assert.equal(f.ask(4, changed).result.outcome.outcome, 'cancelled');
+    if (cli === 'agy') assert.equal(f.ask(5, { ...call, rawInput: { path: 'changed' } }).result.outcome.outcome, 'cancelled');
+    assert.equal(f.ask(6, call).result.outcome.outcome, 'selected');
+    assert.equal(f.ask(7, call).result.outcome.outcome, 'cancelled');
+  });
+
+  test(cli + ' refuses own tools without a grant', () => {
+    const f = ownAcpFixture(cli);
+    f.start();
+    const call = f.tool('call', cli === 'kimi' ? 'Write' : 'write_file');
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    assert.equal(f.ask(1, call).result.outcome.outcome, 'cancelled');
+  });
+
+  test(cli + ' releases finished calls and keeps an open call', () => {
+    const f = ownAcpFixture(cli, 'full');
+    f.start();
+    const name = cli === 'kimi' ? 'Read' : 'read_file';
+    const open = f.tool('open', name);
+    f.update({ ...open, sessionUpdate: 'tool_call' });
+    for (let i = 0; i < 260; i++) {
+      const call = f.tool('done' + i, name);
+      f.update({ ...call, sessionUpdate: 'tool_call' });
+      assert.equal(f.ask(i + 1, call).result.outcome.outcome, 'selected');
+      f.update({ sessionUpdate: 'tool_call_update', toolCallId: call.toolCallId, status: i % 2 ? 'failed' : 'completed', title: 'Finished' });
+    }
+    const next = f.tool('next', name);
+    f.update({ ...next, sessionUpdate: 'tool_call' });
+    assert.equal(f.ask(300, next).result.outcome.outcome, 'selected');
+    assert.equal(f.ask(301, open).result.outcome.outcome, 'selected');
+  });
+
+  test(cli + ' completed update delivers the user-approved Wheelchair tool receipt', () => {
+    const f = ownAcpFixture(cli, 'full', 'auto');
+    f.start();
+    const args = { ServerName: 'wheelchair', ToolName: 'wheelchair_message', Arguments: {} };
+    const call = { toolCallId: 'message', ...(cli === 'kimi' ? { title: 'mcp__wheelchair__wheelchair_message' } :
+      { name: 'call_mcp_tool', args, rawInput: args }) };
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    f.ask(1, call);
+    const permission = f.events.find(e => e.type === 'permission');
+    assert.ok(permission);
+    f.adapter.encode({ op: 'answer', id: 'answer', permission: permission.permission, turn: permission.turn, decision: 'allow' });
+    f.update({ sessionUpdate: 'tool_call_update', toolCallId: 'message', status: 'completed' });
+    assert.equal(f.events.filter(e => e.type === 'receipt' && e.submit === 'answer').length, 1);
+  });
+
+  test(cli + ' names own tools correctly for manual review', () => {
+    const f = ownAcpFixture(cli, 'full', 'auto');
+    f.start();
+    const call = f.tool('own', cli === 'kimi' ? 'Write' : 'write_file');
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    f.ask(1, call);
+    const permission = f.events.find(e => e.type === 'permission');
+    assert.equal(f.adapter.review(permission.permission).command, 'Tool ' + (cli === 'kimi' ? 'Write' : 'write_file') + '()');
+  });
+}
