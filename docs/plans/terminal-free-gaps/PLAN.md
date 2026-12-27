@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-gaps
-status: approved
+status: implementing
 created: 2026-12-26
 ---
 
@@ -395,3 +395,4 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 ## Log
 
 - 2026-12-26: Review round 4 clean. Ready check on hearth: hub and machine service answer and are active, both at `0a9a4a927` (origin/main); Codex preflight passed; Codex 0.180.0, Claude 2.1.358, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed. Nothing missing.
+- 2026-12-26: Build started by sub-lead-6.
