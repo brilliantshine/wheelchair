@@ -1553,3 +1553,12 @@ test('Antigravity labels refused project calls safely', () => {
     assert.equal(events.find(e => e.type === 'settled').refusal.tool, label);
   }
 });
+
+test('Codex merges native project servers with worker sandbox configuration', () => {
+  const servers = { project_demo: { command: 'tool' } };
+  const adapter = connectors.machine('codex').native({ cli: 'codex', versionString: '0.180.0', cwd: '/fixture', model: 'model', sandbox: 'workspace-write', agentTools: 'worker-write', projectServers: servers });
+  const packets = [], send = p => packets.push(p);
+  adapter.start(send); adapter.receive({ id: packets[0].id, result: {} }, send, () => {});
+  assert.deepEqual(packets.at(-1).params.config.mcp_servers, servers);
+  assert.equal(packets.at(-1).params.config.sandbox_workspace_write.network_access, false);
+});
