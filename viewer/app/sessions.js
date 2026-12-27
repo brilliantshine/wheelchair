@@ -28,6 +28,7 @@ const { chooseSwitch, slotFor, reviewFamilies } = balancer;
 const { PROVIDERS, cliOf, providerOf } = require('./providers.js');
 const leadRecovery = require('./lead-recovery.js');
 const followThrough = require('./follow-through.js');
+const turnInput = require('./turn-input.js');
 const { publicContext, publicSteps } = require('./follow-through-publication.js');
 const leadInput = require('./lead-input.js');
 const succession = require('./succession.js');
@@ -360,6 +361,7 @@ function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
   const { _managed_retry, _lead_input, _send_now_boundary, _idle_lead_reminder, _message_start_submit, _message_sender, _helper_card_id, _refusal_origin, _empty_turn_origin, follow, follow_id, inherited, ...rest } = entry;
   const publicEntry = require('./project-lead-attachments.js').publicStructuredEntry(rest);
+  if (entry.source === 'app' && !entry.quiet) delete publicEntry.about;
   // Keep the private reservation for retry. The app uses the public ID to mark uncertain delivery.
   if (_message_start_submit || refusedBeforeTypingWrite(entry)) delete publicEntry.submit_id;
   if (leadInput.isPermanentNoEffect(_lead_input)) {
@@ -1994,21 +1996,25 @@ function publishSubmission(thread, target, entry, record, text, show) {
   return followThrough.publish(thread, target, entry, record, text, { show });
 }
 
-async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null } = {}) {
+async function enrolledAccountLimit(hub, target) {
+  // The Antigravity account reading describes Gemini, even on a split sign-in.
+  if (!target.account || (splitProvider(target.provider) && target.quota_pool === 'third-party')) return null;
+  const readings = await usage.readings(hub);
+  const limit = readings[target.account]?.limited_until;
+  return limit && Date.parse(limit) > (hub.now?.() ?? Date.now()) ? limit : null;
+}
+
+async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null, report = false } = {}) {
   const initializing = next.source === 'initialize';
   const pending = splitState(hub).inflight.get(thread.id);
   if (!initializing && !midTurn && !(next.send_now_priority && !target.turn_ended)
       && pending && (split || pending.name === target.name)) return false;
-  // The Antigravity account reading describes Gemini, even on a split sign-in.
-  if (target.account && !(splitProvider(target.provider) && target.quota_pool === 'third-party')) {
-    const readings = await usage.readings(hub);
-    const acctLimit = readings[target.account]?.limited_until;
-    if (acctLimit && Date.parse(acctLimit) > (hub.now?.() ?? Date.now())) {
-      target.limited_until = acctLimit;
-      if (initializing) succession.recoverInitialization(target, 'initialization hit an account limit');
-      await hub.save(thread);
-      return false;
-    }
+  const limit = await enrolledAccountLimit(hub, target);
+  if (limit) {
+    target.limited_until = limit;
+    if (initializing) succession.recoverInitialization(target, 'initialization hit an account limit');
+    await hub.save(thread);
+    return false;
   }
 
   const sendNowMode = Boolean(midTurn || (next.send_now_priority && !target.turn_ended));
@@ -2037,6 +2043,9 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       return false;
     }
   }
+
+  if (leadInput.isNativeMidTurn(target, next)
+      && (!sendNowMode || !leadInput.canRepeatMidTurn(next, thread, target, status?.turn_id))) return false;
 
   const isFollowUpdate = next.source === 'follow_update';
   let submitted = next._lead_input?.text ?? require('./project-lead-attachments.js').deliveryText(next.text, next.attachments);
@@ -2077,7 +2086,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       followUpdateDelegated = Boolean(reserved.follow_update_delegated);
       delegatedTargets = Array.isArray(reserved.delegated_targets) ? reserved.delegated_targets : [];
       scheduleRunId = reserved.schedule_run_id;
-    } else {
+    } else if (!report) {
       next.submit_id ||= crypto.randomUUID();
       const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
       const show = followThrough.publication(thread, target, next, { midTurn: sendNowMode });
@@ -2106,6 +2115,9 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       reserved_at: now,
       dispatched_at: now,
     };
+    if (target.transport === 'native' && turnInput.isHelperReport(next, thread)) {
+      leadInput.reserveReport(thread, target, next, { midTurn: report });
+    }
   } else {
     if (isFollowUpdate && !isEnterOnlyRetry && !(next._lead_input.state === 'no_effect' && next._lead_input.typing_refusal === true)) {
       return false;
@@ -2151,6 +2163,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     session_instance: next._lead_input.session_instance,
     account: next._lead_input.account,
     intent: submitIntent,
+    ...(next._lead_input.report ? { report: true } : {}),
     ...(next._lead_input.follow_update_delegated ? { follow_update_delegated: true } : {}),
     ...(next._lead_input.turn_id ? { turn_id: next._lead_input.turn_id } : {}),
     ...(next._lead_input.idle_boundary ? { idle_boundary: next._lead_input.idle_boundary } : {}),
@@ -2221,7 +2234,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     return require('./project-follow-delivery.js').applyEnrolledResponse(hub, thread, target, next, { res, error, safeTypingRefusal });
   }
   if (error) {
-    if (['typing_paused', 'typing_draft'].includes(error.code)) {
+    if (!next._lead_input.report && ['typing_paused', 'typing_draft'].includes(error.code)) {
       if (safeTypingRefusal) { next._lead_input.state = 'no_effect'; next._lead_input.typing_refusal = true; }
       target.delivery_error = { text: error.message, code: error.code, at: new Date().toISOString() };
       await hub.save(thread);
@@ -2232,6 +2245,10 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
       delete target.delivery_error;
+      await hub.save(thread);
+      return false;
+    }
+    if (leadInput.applyNativeUnacceptedReceipt(thread, target, next, null, { error })) {
       await hub.save(thread);
       return false;
     }
@@ -2252,8 +2269,14 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     if (require('./typing-transfers.js').hold(thread, target, next)) await hub.save(thread);
     return true;
   }
+  if (leadInput.applyNativeUnacceptedReceipt(thread, target, next, res)) {
+    await hub.save(thread);
+    return false;
+  }
+
   const disp = res?.disposition;
-  if (sendNowMode && Number.isInteger(res?.turn_end_seq)) {
+  const joined = leadInput.joinsOriginalTurn(target, next, res?.turn_id);
+  if (!joined && sendNowMode && Number.isInteger(res?.turn_end_seq)) {
     target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, res.turn_end_seq);
   }
   if (disp === 'accepted') {
@@ -2269,7 +2292,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       const matchesReceipt = Boolean(res.turn_id && res.completion.receipt_turn_id === res.turn_id);
       const applied = await event(hub, { ...res.completion, thread_id: thread.id }, new Date().toISOString(), {
         deliver: false, thread, skipDefer: matchesReceipt, skipFollowBoundary: matchesReceipt && res.turn_state === 'ended', receiptResult: true,
-        receiptSubmitId: initializing ? next.submit_id : null, settlingEntryId: next.id, settlingEntrySource: next.source || null,
+        receiptSubmitId: initializing ? next.submit_id : null, settlingEntryId: joined ? null : next.id, settlingEntrySource: joined ? null : next.source || null,
       });
       completionApplied = applied?.deferred !== true;
       followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
@@ -2279,7 +2302,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     await leadInput.settleAcceptedEntry(hub, thread, target, next, {
       submitted: next._lead_input.text,
       deliveredStyleVersion: next._lead_input.style_version,
-      turnId: res.turn_id || next._lead_input.turn_id || null,
+      turnId: res.turn_id || (!next._lead_input.report ? next._lead_input.turn_id : null) || null,
       turnState: res.turn_state || null,
       completionApplied,
       followEndAccepted,
@@ -2287,17 +2310,19 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       transcriptRecord: res.transcript_record || null,
       isRestartContext: Boolean(next.restart_context),
     });
-    if (res.turn_state !== 'ended' && quiet.watched(target) && !helperRecovery.privateEntry(next)) target.owes_reply = true;
-    delete target.awaiting_answer;
-    delete target.quiet_check_at;
-    if (res.turn_state === 'ended' && !target.active_completion_hold) {
-      target.turn_ended = true;
-      target.turn_ended_at = new Date().toISOString();
-      endTurn(target, target.turn_ended_at);
-    } else if (res.turn_state !== 'ended') {
-      target.turn_ended = false;
-      target.turn_started_at = new Date().toISOString();
-      beginTurn(target, target.turn_started_at);
+    if (!joined) {
+      if (res.turn_state !== 'ended' && quiet.watched(target) && !helperRecovery.privateEntry(next)) target.owes_reply = true;
+      delete target.awaiting_answer;
+      delete target.quiet_check_at;
+      if (res.turn_state === 'ended' && !target.active_completion_hold) {
+        target.turn_ended = true;
+        target.turn_ended_at = new Date().toISOString();
+        endTurn(target, target.turn_ended_at);
+      } else if (res.turn_state !== 'ended') {
+        target.turn_ended = false;
+        target.turn_started_at = new Date().toISOString();
+        beginTurn(target, target.turn_started_at);
+      }
     }
     await hub.save(thread);
     if (res.turn_state === 'ended' && deliveryTargets.length && !hub.closed) {
@@ -2422,6 +2447,7 @@ async function runSplitJob(hub, job) {
           : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: job.sendNowMode, safeTypingRefusal: job.safeTypingRefusal, ...outcome });
         accepted = Boolean(applied);
         more = Boolean(!job.manual && found.target.queue?.length && (applied
+          || (job.body?.report && !found.next.submit_id && (found.target.turn_ended || found.target.queue[0] !== found.next))
           || (found.next.source === 'follow_update' && found.target.queue[0] !== found.next)));
       } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
     });
@@ -2431,37 +2457,31 @@ async function runSplitJob(hub, job) {
   return accepted;
 }
 
-// Deliver to a thread's sessions on a fresh read, keeping the machine call of an ordinary
-// submit outside the lock. Repeated wakes join the running pass, which goes round again once.
-function nativeCorrection(hub, thread, target) {
-  const hold = target.active_completion_hold;
-  if (target.transport !== 'native' || target.native_runtime?.version !== 1
-      || !target.native_runtime?.capabilities?.includes('steer')
-      || target._lead_input_enrollment?.state !== 'committed' || target.turn_ended !== false
-      || !hold?.turn_id || hold.initial_role || hold.session_instance !== target.session_instance || hold.pane_generation !== target.pane_generation
-      || currentLiveLead(thread)?.name !== target.name || target.prompt_hold || target._message_start
-      || splitState(hub).inflight.has(thread.id) || require('./live-restart.js').isSendNowBlocked(thread, target)
-      || require('./project-follow-delivery.js').blocksSendNow(thread, target)
-      || require('./typing-transfers.js').active(hub, thread.id, target.name)) return null;
-  const queue = target.queue || [];
-  if (queue.some(entry => entry.submit_id || entry._lead_input || entry.restart_context || entry.send_now_priority
-      || entry.source === 'initialize' || entry.source === 'context')) return null;
-  const entry = queue.find(item => item.source === 'user' && item.delivery_intent !== 'next');
-  if (entry?.delivery_intent !== 'direct' || !canDeliver(hub, thread, target, true, false, false, { head: entry })) return null;
-  return entry;
+function selectTurnInput(hub, thread, target) {
+  return turnInput.select(hub, thread, target, { canDeliver, inFlight: splitState(hub).inflight.has(thread.id) });
 }
 
-// The runner verifies the expected turn before writing. Only a committed native
-// session can use the hub's exact turn hold as admission evidence.
-async function steerNative(hub, thread, target, entry, split) {
-  const turn = target.active_completion_hold.turn_id;
-  target.queue.unshift(...target.queue.splice(target.queue.indexOf(entry), 1));
-  (thread.queues ||= {})[target.name] = target.queue;
-  return deliverEnrolled(hub, thread, target, entry, { midTurn: true, split, admissionStatus: {
-    turn_id: turn, session_instance: target.session_instance, pane_generation: target.pane_generation, account: target.account,
-  } });
+async function collectTurnInput(hub, thread, target, split) {
+  const input = selectTurnInput(hub, thread, target);
+  if (!input) return false;
+  if (input.notice) {
+    if (await enrolledAccountLimit(hub, target)) return false;
+    split.notices.push({ thread, name: target.name, body: input.notice });
+  } else {
+    const { entry, turnId, report } = input;
+    if (!report) {
+      target.queue.unshift(...target.queue.splice(target.queue.indexOf(entry), 1));
+      (thread.queues ||= {})[target.name] = target.queue;
+    }
+    // The runner checks the committed native launch and turn before writing.
+    await deliverEnrolled(hub, thread, target, entry, { midTurn: true, report, split, admissionStatus: {
+      turn_id: turnId, session_instance: target.session_instance, pane_generation: target.pane_generation, account: target.account,
+    } });
+  }
+  return true;
 }
 
+// Deliver on a fresh read. Repeated wakes join the running pass, which goes round again once.
 function wakeOrdinary(hub, threadId, name) {
   const state = splitState(hub);
   const running = state.wakes.get(threadId);
@@ -2481,7 +2501,7 @@ function wakeOrdinary(hub, threadId, name) {
         record.again = false;
         const names = [...record.names];
         record.names.clear();
-        const split = { jobs: [] };
+        const split = { jobs: [], notices: [] };
         try {
           // The plain thread lock, taken at once, as the event and message wakes always took it.
           await hub.withThread(threadId, async () => {
@@ -2490,12 +2510,11 @@ function wakeOrdinary(hub, threadId, name) {
             for (const wanted of names) {
               const recipient = current.sessions.find(item => item.name === wanted);
               if (!recipient) continue;
-              const correction = nativeCorrection(hub, current, recipient);
-              if (correction) await steerNative(hub, current, recipient, correction, split);
-              else await deliver(hub, current, recipient, { split });
+              if (!await collectTurnInput(hub, current, recipient, split)) await deliver(hub, current, recipient, { split });
             }
           });
         } catch { /* the periodic retry reaches it again */ }
+        for (const notice of split.notices) turnInput.sendNotice(hub, notice.thread, notice.name, notice.body);
         for (const job of split.jobs) { record.job = job; await runSplitJob(hub, job).catch(() => {}); record.job = null; }
         if (record.retired || !record.again) break;
       }
@@ -2790,6 +2809,12 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   // Do not create a new reservation while a manual mutation is identifying the
   // attempts it may have transferred. The reconciliation completion wakes us.
   if (require('./typing-transfers.js').active(hub, thread.id, target.name)) return false;
+  // Card and notice creators can call deliver while saving other thread state.
+  // Wake the split path to dispatch active-turn input after that lock is released.
+  if (!split && !midTurn && !successionOnly && target.transport === 'native' && target.turn_ended === false
+      && target.queue?.some(entry => turnInput.isHelperReport(entry, thread))) {
+    setImmediate(() => { if (!hub.closed) wakeOrdinary(hub, thread.id, target.name).catch(() => {}); });
+  }
   if (!midTurn && !successionOnly && target._message_start && !target.queue?.[0]?.send_now_priority) return false;
   if (succession.blocksDelivery(thread, target) || target.queue?.[0]?.source === 'initialize') return false;
   const checkSuccession = !midTurn && !skipSuccession;
@@ -4175,7 +4200,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           : `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`;
         const direct = isPinnedComparisonVerifierFailure || payload.native_auth_failed || payload.native_context_failed || planning.is(target);
         if (direct) {
-          const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false });
+          const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false, about: target.name });
           deliveryTargets.add(starter.name);
           await quiet.report(hub, thread, target, 'turn_failed', failure);
         } else {
@@ -5248,7 +5273,7 @@ async function notifyEnded(hub, thread, target) {
   }
   if (target.started_by) {
     const text = `[wc:from app] your session ${target.name} ended${target.end_reason ? `: ${target.end_reason}` : ''}`;
-    await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), text, 'app');
+    await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), text, 'app', false, { about: target.name });
   } else if (target.role === 'lead' && !target.restart_hold) {
     await quiet.report(hub, thread, target, 'ended', { delivery: 'may_have_been_received' });
   }
@@ -5720,6 +5745,7 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
       }
     }
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
+      retired: retirementFence,
       applyCompletion: applyReceiptCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {
         if (entry?._managed_retry && (entry._lead_input?.protocol !== 'legacy' || entry._managed_retry.managed_ambiguous) && !tgt.pending_submit_reconcile && !tgt.recovery && tgt.live && !retirementFence) {
@@ -5973,7 +5999,7 @@ async function retryQueues(hub) {
         }
         if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
         if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
-        const split = { jobs: [] };
+        const split = { jobs: [], notices: [] };
         let followReconcileWake = false;
         try {
           await hub.withCoordinatedThread(id, async () => {
@@ -6009,9 +6035,8 @@ async function retryQueues(hub) {
                 if (target.live && hasNativeUsageHold(target)) await checkNativeUsageHold(hub, thread, target);
                 else if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
                 if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
-                const correction = nativeCorrection(hub, thread, target);
-                if (correction) await steerNative(hub, thread, target, correction, split);
-                else if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
+                if (!await collectTurnInput(hub, thread, target, split)
+                    && canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
                   await deliver(hub, thread, target, { coordinated: true, split });
                 }
               }
@@ -6026,6 +6051,7 @@ async function retryQueues(hub) {
           });
         } finally {
           // The machine call runs only after the thread lock is released.
+          for (const notice of split.notices) turnInput.sendNotice(hub, notice.thread, notice.name, notice.body);
           for (const job of split.jobs) await runSplitJob(hub, job).catch(() => {});
           if (followReconcileWake && !split.jobs.length && !hub.closed) {
             setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, id); });

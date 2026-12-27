@@ -189,7 +189,8 @@ module.exports = function native(config) {
         const turn = request.method === 'turn/start' ? result?.turn?.id
           : request.method === 'turn/steer' ? result?.turnId : request.turn;
         const accepted = !error && result && turn && (!request.turn || turn === request.turn);
-        emit({ type: 'receipt', submit: request.submit, turn, outcome: accepted ? 'accepted' : 'uncertain' });
+        const refused = request.method === 'turn/steer' && error?.code === -32600;
+        emit({ type: 'receipt', submit: request.submit, turn, outcome: refused ? 'refused' : accepted ? 'accepted' : 'uncertain' });
       }
     },
   };

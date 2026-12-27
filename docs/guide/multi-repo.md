@@ -18,7 +18,7 @@ Source: `viewer/pages/new.html:67`, `viewer/pages/new.js:59`, `viewer/pages/new.
 
 It opens one pull request, a proposed change for review, for each repository with commits, or saved changes, ahead of its starting branch. Untouched repositories get none; the pull requests are checked together.
 
-Source: `protocol/app/lead.md:1323-1329`, `protocol/app/lead.md:1323`, `machine/lib/multi-repo.js:56-68`
+Source: `protocol/app/lead.md:1324-1330`, `protocol/app/lead.md:1324`, `machine/lib/multi-repo.js:56-68`
 
 ### Which branch does each repository start from?
 

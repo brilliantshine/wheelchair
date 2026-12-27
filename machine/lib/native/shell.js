@@ -6,6 +6,7 @@ const { matches } = require('../thread-branch');
 // grant for a particular repository. Provider preferences alone never grant it.
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { signalGroup } = require('../commands');
 
 function eligible(options, session) {
   const connectors = require('../../../connectors');
@@ -41,20 +42,32 @@ async function authorize(service, session) {
 
 function create(config, signal, turnSignal) {
   const jobs = new Map();
+  const polls = new Map();
+  const wakes = new Set();
   const env = { ...config.env, WHEELCHAIR_PROGRESS: '1' };
   delete env.WHEELCHAIR_TOOL_FILE;
   const stop = job => {
     if (job.finished || !job.child.pid) return;
-    const kill = sig => {
-      try { process.kill(-job.child.pid, sig); } catch (e) { if (e.code !== 'ESRCH') throw e; }
-    };
-    kill('SIGTERM');
-    job.timer = setTimeout(() => kill('SIGKILL'), 3000);
+    signalGroup(job.child.pid, 'SIGTERM');
+    job.timer = setTimeout(() => signalGroup(job.child.pid, 'SIGKILL'), 3000);
   };
   async function poll(job, waitMs) {
-    let timer;
-    try { await Promise.race([job.done, new Promise(resolve => { timer = setTimeout(resolve, waitMs); })]); }
-    finally { clearTimeout(timer); }
+    if (!wakes.delete(job.turn) && !job.finished) {
+      if (!polls.has(job.turn)) polls.set(job.turn, new Set());
+      const waiting = polls.get(job.turn);
+      await new Promise(resolve => {
+        const finish = () => {
+          clearTimeout(timer);
+          job.waiting.delete(finish);
+          waiting.delete(finish);
+          if (!waiting.size) polls.delete(job.turn);
+          resolve();
+        };
+        const timer = setTimeout(finish, waitMs);
+        job.waiting.add(finish);
+        waiting.add(finish);
+      });
+    }
     const output = job.output.toString().replaceAll(config.env.WHEELCHAIR_SESSION_TOKEN, '[redacted]');
     return JSON.stringify({ job: job.id, running: !job.finished, exit: job.exit, signal: job.signal, output, truncated: job.truncated });
   }
@@ -70,7 +83,8 @@ function create(config, signal, turnSignal) {
     if (jobs.size >= 16) jobs.delete([...jobs.values()].find(j => j.finished).id);
     const child = spawn('/bin/bash', ['-c', args.command], { cwd: config.cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const started = Date.now();
-    const job = { id: randomUUID(), child, turn, started, updated: started, bytes: 0, output: Buffer.alloc(0), truncated: false };
+    const job = { id: randomUUID(), child, turn, started, updated: started, bytes: 0,
+      output: Buffer.alloc(0), truncated: false, waiting: new Set() };
     jobs.set(job.id, job);
     const cancel = () => stop(job);
     abort.addEventListener('abort', cancel, { once: true });
@@ -95,19 +109,23 @@ function create(config, signal, turnSignal) {
           job.progress = { unit: match[1], done: +match[2], total: +match[3] };
       }
     });
-    job.done = new Promise(resolve => {
-      child.once('error', () => collect(Buffer.from('Command could not start')));
-      child.once('close', (exit, sig) => {
-        job.finished = true;
-        job.exit = exit;
-        job.signal = sig;
-        clearTimeout(job.timer);
-        abort.removeEventListener('abort', cancel);
-        resolve();
-      });
+    child.once('error', () => collect(Buffer.from('Command could not start')));
+    child.once('close', (exit, sig) => {
+      job.finished = true;
+      job.exit = exit;
+      job.signal = sig;
+      clearTimeout(job.timer);
+      abort.removeEventListener('abort', cancel);
+      for (const finish of job.waiting) finish();
     });
     return poll(job, 20000);
   };
+  run.wake = turn => {
+    const waiting = polls.get(turn);
+    if (waiting) for (const finish of waiting) finish();
+    else wakes.add(turn);
+  };
+  run.settled = turn => wakes.delete(turn);
   run.activity = turn => {
     const active = [...jobs.values()].filter(j => !j.finished && j.turn === turn);
     if (!active.length) return null;

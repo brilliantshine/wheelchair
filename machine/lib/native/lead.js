@@ -2,7 +2,7 @@
 
 const shellInstructions = '\n\nOn this trusted checkout use wheelchair_shell for shell commands, including Git, gh and full tests. '
   + 'Use the existing wc.js and card.js commands for role operations without a dedicated tool. '
-  + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting. A user message can reach you between tool calls while you wait. Answer it in visible text before your next tool call (one quick read-only check to get the status may come first), then resume shell_wait with the same job.';
+  + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting. A wait may return early with the job still running because a message or report arrived. Act on it, then wait again with the same job. Answer a user message in visible text before your next tool call (one quick read-only check to get the status may come first).';
 
 const CONTEXT_TOOLS = new Set(['wheelchair_read_context', 'wheelchair_ack_context']);
 function nativeToolSteering(toolNames, displayName = 'Antigravity') {
@@ -44,6 +44,11 @@ const refuse = (status, message) => Object.assign(Error(message), { status });
 function scope(handle) {
   const { instance, generation } = handle.launch;
   return { protocol: 1, session_instance: instance, pane_generation: generation, account: handle.account };
+}
+
+function checkLaunch(handle, input) {
+  if (input?.account !== handle.account || input?.session_instance !== handle.launch.instance
+      || input?.pane_generation !== handle.launch.generation) throw refuse(409, 'stale native launch');
 }
 
 function deliveryId(handle, row) {
@@ -112,11 +117,14 @@ async function status(owners, handle) {
 
 async function receipt(owners, handle, id, wait = false, timeout = 3000) {
   const base = { ...scope(handle), id };
+  const pending = { disposition: 'pending', reason: 'Waiting for native input evidence' };
   const deadline = Date.now() + (wait ? timeout : 0);
   let interval = 25;
   do {
-    const record = await owners.command(handle.launch, { op: 'receipt', id });
-    // Even an absent receipt cannot prove non-delivery while a request is in flight.
+    const record = await owners.command(handle.launch, { op: 'receipt', id, detail: true });
+    if (record?.recorded === false && (record.current_turn_id === null || typeof record.current_turn_id === 'string')) {
+      return { ...base, ...pending, recorded: false, current_turn_id: record.current_turn_id };
+    }
     if (record?.follow) base.follow_update = { state: record.outcome === 'refused' ? 'no_effect' : 'uncertain', turn_ended: false };
     if (record?.outcome === 'accepted') {
       const state = await owners.command(handle.launch, { op: 'turn', turn: record.turn });
@@ -138,7 +146,7 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
     await delay(Math.min(interval, Math.max(0, deadline - Date.now())));
     interval = Math.min(250, interval * 2);
   } while (true);
-  return { ...base, disposition: 'pending', reason: 'Waiting for native input evidence' };
+  return { ...base, ...pending };
 }
 
 async function finalizeReceipt(owners, handle, id, input) {
@@ -158,8 +166,7 @@ async function submit(owners, handle, input, timeout, initial = false) {
   const { launch } = handle;
   if (!validId(input?.id) || typeof input.text !== 'string' || !input.text
       || !['ordinary', 'send_now'].includes(input.intent)) throw refuse(400, 'invalid native input');
-  if (input.account !== handle.account || input.session_instance !== launch.instance
-      || input.pane_generation !== launch.generation) throw refuse(409, 'stale native launch');
+  checkLaunch(handle, input);
   const follow = input.kind === 'follow_update';
   const project = owners.service?.sessions?.[launch.name];
   if (project?.native_initial_pending && !initial) {
@@ -172,7 +179,10 @@ async function submit(owners, handle, input, timeout, initial = false) {
   }
   if (!follow && input.follow_update_delegated !== undefined) throw refuse(409, 'invalid follow authority');
   const steering = input.intent === 'send_now';
-  if (steering && (!validId(input.turn_id) || input.kind !== 'user')) throw refuse(409, 'invalid steering target');
+  if (steering && (!validId(input.turn_id) || (input.kind !== 'user' && input.report !== true)))
+    throw refuse(409, 'invalid steering target');
+  const report = steering && Object.hasOwn(input, 'report');
+  if (report && typeof input.report !== 'boolean') throw refuse(400, 'invalid report flag');
   try {
     const initialize = project?.idle_start && input.kind === 'initialize';
     let text = input.text;
@@ -192,6 +202,7 @@ async function submit(owners, handle, input, timeout, initial = false) {
       ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
       ...(input.kind === 'consultation' ? { deadline: input.deadline } : {}),
       context: !steering && (input.kind === 'initialize' || input.restart_context === true && input.kind !== 'user'),
+      ...(report ? { report: input.report } : {}),
       ...(steering ? { turn: input.turn_id } : {}) });
   } catch (error) {
     if (['manual control', 'stale turn', 'turn unavailable', 'session busy', 'input pending'].includes(error.message)) {
@@ -205,6 +216,19 @@ async function submit(owners, handle, input, timeout, initial = false) {
   // original request below the hub's 10s deadline instead of waiting for a queue sweep.
   const wait = input.kind === 'user' && require('../../../connectors').manifest(handle.cli)?.nativeAcp ? 8000 : undefined;
   return receipt(owners, handle, input.id, true, timeout ?? wait);
+}
+
+async function reportNotice(owners, handle, input) {
+  checkLaunch(handle, input);
+  if (!validId(input.turn_id) || typeof input.key !== 'string' || !input.key.length || input.key.length > 200)
+    throw refuse(400, 'invalid report notice');
+  try {
+    return await owners.command(handle.launch, { op: 'report-notice', turn: input.turn_id, key: input.key });
+  } catch (error) {
+    if (['stale turn', 'stale launch', 'stale native session', 'turn unavailable'].includes(error.message))
+      throw refuse(409, error.message);
+    throw error;
+  }
 }
 
 async function consultation(owners, handle, input) {
@@ -509,4 +533,4 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   return session;
 }
 
-module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, consultation, pump, interrupt, answer, completion, agyToolSteering, nativeToolSteering };
+module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, reportNotice, consultation, pump, interrupt, answer, completion, agyToolSteering, nativeToolSteering };

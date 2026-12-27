@@ -6,6 +6,7 @@ const net = require('node:net');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { fork, spawn } = require('node:child_process');
+const { signalGroup } = require('../commands');
 const { Journal, identity, digest, version } = require('./journal');
 const { Runtime } = require('./protocol');
 const connectors = require('../../../connectors');
@@ -194,20 +195,23 @@ function serve({ handle, config }) {
       blocked = true;
     }
   };
-  const runtime = new Runtime(journal, adapter, send, context, {
+  const runtime = new Runtime(journal, adapter, (packet, steerTurn) => {
+    send(packet);
+    if (steerTurn) agentTool?.wake?.(steerTurn);
+  }, context, {
     comparisonVerifier: Boolean(config.role === 'verifier' && config.buildBinding),
   });
   const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context,
     turn => runtime.checkSignal(turn), adapter.reportsText) : null;
   const observe = event => {
     const result = runtime.observe(event);
-    if (result?.accepted === 'steer') agentTool?.steered?.(result.turn);
+    if (result?.accepted === 'steer') agentTool?.steered?.(result.turn, result.report);
     if (event.type === 'settled' && runtime.turns.get(event.turn)?.type === 'settled') agentTool?.settled?.(event.turn);
     return result;
   };
   const signal = sig => {
     if (!child?.pid) return;
-    try { process.kill(-child.pid, sig); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    signalGroup(child.pid, sig);
   };
   function stop() {
     if (stopping) return;
@@ -288,9 +292,10 @@ function serve({ handle, config }) {
               && !['inspect', 'receipt', 'turn', 'replay', 'ack', 'review'].includes(cmd.op)) throw Error('manual control');
           if (stopping || blocked && !['inspect', 'receipt', 'turn', 'replay', 'ack'].includes(cmd.op)) throw Error('CLI unavailable');
           const input = cmd.op === 'submit' || cmd.op === 'steer';
-          if (input && fences.size) throw Error('succession fence');
+          if ((input || cmd.op === 'report-notice') && fences.size) throw Error('succession fence');
           if (input && awaitingRole && (cmd.op !== 'submit' || !cmd.initialize)) throw Error('initialization required');
           value = runtime.command(cmd);
+          if (cmd.op === 'report-notice' && agentTool?.noted(cmd.turn, cmd.key)) agentTool.wake?.(cmd.turn);
           if (cmd.op === 'replay' || cmd.op === 'inspect') {
             value.job = agentTool?.activity?.(runtime.turn) || null;
             value.providerAt = providerAt;
@@ -312,6 +317,8 @@ function serve({ handle, config }) {
                 && !config.buildBinding && !!adapter.manualArgv };
           }
           if (cmd.op === 'inspect' && config.buildBinding) value.buildBinding = config.buildBinding;
+          if (cmd.op === 'inspect') value.capabilities = [...value.capabilities, 'report_notice',
+            ...(value.capabilities.includes('steer') ? ['report_steer'] : [])];
           if (input && awaitingRole) awaitingRole = false;
           if (cmd.op === 'ack' && journal.pending.length <= 2048) setImmediate(resumeOutput);
         }

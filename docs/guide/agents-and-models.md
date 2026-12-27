@@ -6,7 +6,7 @@ Agents are AI sessions that work on a thread, the conversation and work for one 
 
 The lead talks with you and guides the work. A sub-lead can draft parts of a plan for the lead, and after you start the build it divides the approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated read-only research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups and Code mapping maps existing code.
 
-Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:473`, `protocol/app/lead.md:474`, `protocol/app/lead.md:475`, `protocol/app/lead.md:476`, `viewer/pages/settings.js:1137`, `viewer/pages/settings.js:1138`
+Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:474`, `protocol/app/lead.md:475`, `protocol/app/lead.md:476`, `protocol/app/lead.md:477`, `viewer/pages/settings.js:1137`, `viewer/pages/settings.js:1138`
 
 ### How do I restart a live lead?
 
@@ -34,7 +34,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:352-366`, `viewer/app/usage.js:959-1003`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:366-380`, `viewer/app/usage.js:959-1003`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
 
 ### What happens when an account reaches its usage limit?
 
@@ -42,13 +42,13 @@ For a native agent at a usage limit, Wheelchair waits silently and resumes at th
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1623-1646`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`, `viewer/app/sessions.js:1865-1910`, `viewer/app/quiet.js:28-34`
+Source: `viewer/app/sessions.js:1881-1914`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1720-1745`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
 
 ### What happens when a lead account nears its limit?
 
 When queued work is ready and usage reaches the **Leave for you (%)** reserve, wheelchair can switch the lead to another eligible receipt-capable account before the next turn. It waits while a build approval is active. Pi/OpenRouter and machines without receipt support continue using existing limit handling.
 
-Source: `viewer/app/succession-policy.js:20`, `viewer/app/succession-policy.js:26`, `viewer/app/succession-policy.js:109`, `viewer/app/succession-policy.js:110`, `viewer/app/succession-policy.js:111`, `viewer/app/succession-policy.js:113`, `viewer/app/succession-policy.js:97`, `viewer/app/succession-policy.js:98`, `viewer/app/lead-input.js:56`, `connectors/pi/manifest.js:22`
+Source: `viewer/app/succession-policy.js:20`, `viewer/app/succession-policy.js:26`, `viewer/app/succession-policy.js:109`, `viewer/app/succession-policy.js:110`, `viewer/app/succession-policy.js:111`, `viewer/app/succession-policy.js:113`, `viewer/app/succession-policy.js:97`, `viewer/app/succession-policy.js:98`, `viewer/app/lead-input.js:55-66`, `connectors/pi/manifest.js:22`
 
 ### How are lead account handoffs shown?
 
@@ -60,7 +60,7 @@ Source: `viewer/pages/agents.js:388-406`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:3934-3935`
+Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:4031-4035`
 
 ### How are models chosen?
 

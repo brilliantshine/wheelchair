@@ -48,13 +48,13 @@ Source: `viewer/pages/branch-picker.js:102-141`, `viewer/pages/branch-picker.js:
 
 **In a running thread.** It keeps its checkout and work. The lead asks whether to create the branch again or move the thread to another one.
 
-Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions.js:1418-1433`, `viewer/app/threads.js:157-165`, `viewer/app/threads.js:180-207`, `viewer/pages/branch-picker.js:315-335`, `viewer/pages/branch-picker.js:163-167`, `protocol/app/lead.md:118`
+Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions.js:1420-1435`, `viewer/app/threads.js:157-165`, `viewer/app/threads.js:180-207`, `viewer/pages/branch-picker.js:315-335`, `viewer/pages/branch-picker.js:163-167`, `protocol/app/lead.md:118`
 
 ### How do I see which branch a thread is on?
 
 The thread header shows **on <branch>** when the thread's branch is not the repository's own default. A thread on the default shows nothing extra. You can also ask the lead.
 
-Source: `viewer/pages/thread.js:1772-1774`, `viewer/app/sessions.js:508-509`, `viewer/app/sessions.js:521-522`, `protocol/app/lead.md:12`
+Source: `viewer/pages/thread.js:1772-1774`, `viewer/app/sessions.js:510-511`, `viewer/app/sessions.js:523-524`, `protocol/app/lead.md:12`
 
 ### Which branch do saved ideas and follow-ups use?
 
@@ -65,7 +65,7 @@ A branch you pick for that thread itself always wins. Without one:
 - An independent follow-up uses the project's setting when you open it.
 - A part of a package uses the coordinating thread's branch.
 
-Source: `viewer/app/threads.js:88-122`, `viewer/app/threads.js:130-140`, `viewer/app/threads.js:495`, `protocol/app/lead.md:1146-1148`
+Source: `viewer/app/threads.js:88-122`, `viewer/app/threads.js:130-140`, `viewer/app/threads.js:495`, `protocol/app/lead.md:1147-1149`
 
 ### Can I move a running thread to another branch?
 
@@ -139,7 +139,7 @@ If a native Antigravity agent tries a blocked built-in tool (such as `run_comman
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.js:7551-7571`, `viewer/pages/thread.js:7572-7576`, `viewer/app/agents.js:286-309`, `viewer/app/quiet.js:46-91`, `connectors/native-acp.js:60-91`, `viewer/app/sessions.js:4250-4254`, `viewer/app/sessions.js:4299-4338`
+Source: `viewer/pages/thread.js:7551-7571`, `viewer/pages/thread.js:7572-7576`, `viewer/app/agents.js:286-309`, `viewer/app/quiet.js:76-87`, `connectors/native-acp.js:60-91`, `viewer/app/sessions.js:4275-4279`, `viewer/app/sessions.js:4324-4363`
 
 ## How do I try a thread in my own copy?
 
@@ -169,13 +169,13 @@ Claude leads answer within about a minute while waiting on something, then carry
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. After Typing ends, Wheelchair can retry its own proven draft; it leaves different text alone and resumes other messages in order when it is safe.
 
-Source: `viewer/pages/thread.js:1315-1321`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:3-5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1599-1608`, `viewer/app/sessions.js:1655-1672`, `viewer/app/sessions.js:3441-3456`, `viewer/app/sessions.js:3472-3482`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3442-3455`, `machine/lib/lead-input.js:404-416`
+Source: `viewer/pages/thread.js:1315-1321`, `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:3555-3573`, `viewer/app/sessions.js:3593-3608`, `viewer/app/sessions.js:2032-2044`, `viewer/app/sessions.js:3503-3506`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3442-3455`, `machine/lib/lead-input.js:404-416`
 
 ### What does the queue delivery status mean?
 
 The queue note shows **N queued**. When **Retry delivery** is available, select it to ask Wheelchair to recheck the current delivery. Eligible queued messages can also be taken back; a message whose delivery is uncertain stays marked **may already be sent** until it is settled.
 
-Source: `viewer/pages/thread.js:7665-7670`, `viewer/pages/thread.js:3466-3468`, `viewer/app/sessions.js:3387-3410`
+Source: `viewer/pages/thread.js:7665-7670`, `viewer/pages/thread.js:3466-3468`, `viewer/app/sessions.js:3437-3448`
 
 ### Can I take back a queued message?
 
@@ -185,7 +185,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:3442-3455`, `viewer/app/sessions.js:3319-3354`, `viewer/app/sessions.js:3261-3272`, `viewer/pages/thread.js:3639`, `viewer/pages/thread.js:3642-3644`, `viewer/pages/thread.js:3649`, `viewer/pages/thread.js:3651`, `viewer/pages/thread.js:7014-7026`, `viewer/pages/thread.js:7213-7227`, `viewer/pages/assistant-popup.js:1364`, `viewer/pages/assistant-popup.js:1366`, `viewer/pages/thread.js:3722`, `viewer/pages/assistant-popup.js:1453`, `viewer/pages/thread.js:3446`, `viewer/pages/assistant-popup.js:941`
+Source: `viewer/pages/thread.js:3442-3455`, `viewer/app/sessions.js:3462-3487`, `viewer/app/sessions.js:3497-3501`, `viewer/pages/thread.js:3639`, `viewer/pages/thread.js:3642-3644`, `viewer/pages/thread.js:3649`, `viewer/pages/thread.js:3651`, `viewer/pages/thread.js:7014-7026`, `viewer/pages/thread.js:7213-7227`, `viewer/pages/assistant-popup.js:1364`, `viewer/pages/assistant-popup.js:1366`, `viewer/pages/thread.js:3722`, `viewer/pages/assistant-popup.js:1453`, `viewer/pages/thread.js:3446`, `viewer/pages/assistant-popup.js:941`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -195,7 +195,11 @@ If a helper stays stuck, Wheelchair tells the agent that started it and the lead
 
 A helper working without progress for 30 minutes is also reported. The lead and its supervisor can decide what to do when a step is still running. After an update, Wheelchair closes old stuck-agent cards once and continues handling any remaining hold.
 
-Source: `machine/service.js:3793-3798`, `viewer/app/quiet.js:46-91`, `viewer/app/quiet.js:132-151`, `viewer/app/quiet.js:153-199`, `viewer/app/quiet.js:465-481`, `viewer/app/quiet.js:547-575`
+Without a terminal, a busy agent can get a helper's report during its current turn. In that setup, leads and agents using Kimi or Antigravity get a notice that a report is waiting, then get the report when their turn ends. An agent in a terminal gets the report when its turn ends.
+
+A Wheelchair command wait can return early while the command keeps running. The wait ends within about a second after Wheelchair sends or announces the report. Other Wheelchair tools can take up to 95 seconds. The agent's current step and commands run through its own tools can add time.
+
+Source: `machine/service.js:3793-3798`, `viewer/app/quiet.js:76-87`, `viewer/app/quiet.js:132-151`, `viewer/app/quiet.js:153-199`, `viewer/app/quiet.js:472-488`, `viewer/app/quiet.js:554-582`, `viewer/app/turn-input.js:16-24`, `viewer/app/turn-input.js:32-56`, `connectors/native-acp.js:36-37`, `machine/lib/native/reply-due.js:5`, `viewer/app/sessions.js:1821-1825`, `machine/API.md:529`
 
 ### What happens to messages when a helper stops?
 
@@ -223,21 +227,21 @@ Source: `viewer/pages/md.js:191`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:355`, `protocol/app/lead.md:378-381`
+Source: `protocol/app/lead.md:356`, `protocol/app/lead.md:379-382`
 
 Before a small fix, the lead writes a cause note in the fix commit. Done includes **Why it broke:**. If the cause needs its own plan, the lead asks you to take it into planning or ship a labelled stopgap.
 
-Source: `protocol/app/lead.md:355-358`, `protocol/app/lead.md:397-409`, `protocol/app/lead.md:1317-1320`
+Source: `protocol/app/lead.md:356-359`, `protocol/app/lead.md:398-410`, `protocol/app/lead.md:1318-1321`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:484`, `protocol/app/lead.md:499`, `protocol/app/lead.md:509`, `protocol/app/lead.md:712`, `protocol/app/lead.md:951-957`, `protocol/app/lead.md:964`, `protocol/app/lead.md:988`, `protocol/app/lead.md:1039`
+Source: `protocol/app/lead.md:485`, `protocol/app/lead.md:500`, `protocol/app/lead.md:510`, `protocol/app/lead.md:713`, `protocol/app/lead.md:952-958`, `protocol/app/lead.md:965`, `protocol/app/lead.md:989`, `protocol/app/lead.md:1040`
 
 If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
 
-Source: `protocol/app/lead.md:400-420`
+Source: `protocol/app/lead.md:401-421`
 
 ### Can I keep talking while the plan is being drafted?
 
@@ -245,7 +249,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:540-545`, `protocol/app/lead.md:573-574`, `protocol/app/lead.md:576-583`, `protocol/app/lead.md:600-615`, `protocol/app/lead.md:940-941`, `protocol/app/lead.md:991-992`, `protocol/app/lead.md:1755-1763`
+Source: `protocol/app/lead.md:541-546`, `protocol/app/lead.md:574-575`, `protocol/app/lead.md:577-584`, `protocol/app/lead.md:601-616`, `protocol/app/lead.md:941-942`, `protocol/app/lead.md:992-993`, `protocol/app/lead.md:1761-1768`
 
 ### How do I find my way around the app?
 
@@ -299,7 +303,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/mapper.md:65`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:499`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1978`, `protocol/app/sub-lead.md:335`, `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:462`, `protocol/app/lead.md:503`, `protocol/app/lead.md:521-532`, `protocol/app/lead.md:943-946`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:316`, `protocol/app/lead.md:1039-1040`, `protocol/app/lead.md:327`, `protocol/app/sub-lead.md:312-316`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:64`, `protocol/app/mapper.md:65`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:500`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1979-1983`, `protocol/app/sub-lead.md:335`, `protocol/app/sub-lead.md:341`, `protocol/app/sub-lead.md:462`, `protocol/app/lead.md:502-506`, `protocol/app/lead.md:522-533`, `protocol/app/lead.md:944-947`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:316`, `protocol/app/lead.md:1040-1041`, `protocol/app/lead.md:328`, `protocol/app/sub-lead.md:312-316`
 
 ### How do I open a plan document from chat?
 
@@ -376,7 +380,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:581`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1803-1825`, `viewer/app/sessions.js:1782-1794`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2775`
+Source: `connectors/codex/machine.js:581`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1805-1827`, `viewer/app/sessions.js:1942-1972`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2775`
 
 ### What if the new lead cannot finish starting?
 
@@ -404,4 +408,4 @@ node machine/native-control.js takeover SESSION
 
 Wheelchair pauses delivery and closes its Codex process before opening the terminal on the same conversation. The terminal uses the original account and a read-only sandbox. Wheelchair tools may be unavailable during manual work. If Codex asks about project trust, decide in the terminal. After leaving the terminal, check the history and queued messages. Use the printed return command to resume. Codex can keep its writer lock for about a minute after exit. If the terminal closes unexpectedly, run inspect and use the current event number with `node machine/native-control.js return SESSION EVENT` only when the state is `manual_ended`.
 
-Source: `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:3-5`, [Local control](../../machine/native-control.js), [runner](../../machine/lib/native/runner.js)
+Source: `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:60-71`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/runner.js:267-287`, [Local control](../../machine/native-control.js), [runner](../../machine/lib/native/runner.js)

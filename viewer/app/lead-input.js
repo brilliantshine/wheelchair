@@ -5,6 +5,7 @@
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
 const { appError } = require('./state.js');
+const { currentLiveLead } = require('./lead-recipient.js');
 const settingsStore = require('./settings.js');
 const usage = require('./usage.js');
 
@@ -101,7 +102,7 @@ function nativeSending(session, entry) {
     && !!entry.submit_id && rec?.id === entry.submit_id && rec.session === session.name
     && !!session.session_instance && rec.session_instance === session.session_instance
     && rec.entry_id === entry.id && !isPermanentNoEffect(rec)
-    && ['possible_dispatch', 'pending', 'queued'].includes(rec.state);
+    && ['possible_dispatch', 'pending', 'queued', 'mid_turn_unrecorded'].includes(rec.state);
 }
 
 function hasUnresolvedEntryReceipt(entry) {
@@ -110,6 +111,32 @@ function hasUnresolvedEntryReceipt(entry) {
   if (isPermanentNoEffect(entry._lead_input)) return false;
   if (entry._lead_input?.state === 'unsent') return false;
   return true;
+}
+
+function isNativeMidTurn(target, entry) {
+  return target.transport === 'native' && entry._lead_input?.intent === 'send_now' && Boolean(entry._lead_input.turn_id);
+}
+
+function joinsOriginalTurn(target, entry, turnId) {
+  return isNativeMidTurn(target, entry) && entry._lead_input.report === true && entry._lead_input.turn_id === turnId;
+}
+
+function canRepeatMidTurn(entry, thread, target, turnId) {
+  const rec = entry._lead_input;
+  return isNativeMidTurn(target, entry) && rec.state === 'mid_turn_unrecorded' && !rec.quiet_withdrawn
+    && rec.turn_id === turnId && rec.machine === thread.machine && rec.session === target.name
+    && rec.session_instance === target.session_instance && rec.pane_generation === target.pane_generation
+    && rec.account === target.account && rec.id === entry.submit_id;
+}
+
+function reserveReport(thread, target, entry, { midTurn }) {
+  entry.id ||= crypto.randomUUID();
+  entry._lead_input.entry_id = entry.id;
+  if (!midTurn) return;
+  entry.submit_id ||= crypto.randomUUID();
+  Object.assign(entry._lead_input, { id: entry.submit_id, report: true });
+  target.queue.unshift(...target.queue.splice(target.queue.indexOf(entry), 1));
+  (thread.queues ||= {})[target.name] = target.queue;
 }
 
 function shouldPreserveOnEndedLead(entry, session = null) {
@@ -613,13 +640,13 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   at = new Date().toISOString(),
 } = {}) {
   const submitId = entry.submit_id;
-  if (target.role === 'lead' && entry.source && entry.source !== 'consultation') {
+  const joined = joinsOriginalTurn(target, entry, turnId);
+  if (!joined && target.role === 'lead' && entry.source && entry.source !== 'consultation') {
     target._last_turn_source = entry.source;
   }
-  if (['user', 'card'].includes(entry.source)) {
-    require('./project-follow-delivery.js').clearTurnAuthority(target);
-  } else {
-    require('./project-follow-delivery.js').markPlacingTurn(target, entry);
+  if (!joined) {
+    if (['user', 'card'].includes(entry.source)) require('./project-follow-delivery.js').clearTurnAuthority(target);
+    else require('./project-follow-delivery.js').markPlacingTurn(target, entry);
   }
   if (entry.source === 'initialize' && submitId === target.init_gate?.submit_id && turnId != null) {
     target.init_gate.turn_id = turnId;
@@ -693,6 +720,8 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
 
   delete target.delivery_error;
 
+  if (joined) return !alreadySent;
+
   if (!alreadySent) {
     const followThrough = require('./follow-through.js');
     followThrough.delivered(hub, thread, target, entry, null, {
@@ -715,8 +744,8 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   // The original submission still owns completion of a turn that took inline input.
   const existingTurnHold = resolvedTurnId && (target.active_turns?.[resolvedTurnId] ||
     (target.active_completion_hold?.turn_id === resolvedTurnId && target.active_completion_hold));
-  const keepExistingTurnHold = existingTurnHold && (Number.isInteger(transcriptRecord?.inline_request_offset)
-    || (target.transport === 'native' && entry._lead_input?.intent === 'send_now'));
+  const keepExistingTurnHold = existingTurnHold && !entry._lead_input?.report
+    && (Number.isInteger(transcriptRecord?.inline_request_offset) || (target.transport === 'native' && entry._lead_input?.intent === 'send_now'));
   if (!keepExistingTurnHold && (!isEnded || !completionApplied)) {
     const holdRecord = {
       submit_id: submitId || null,
@@ -857,6 +886,51 @@ function clearEntryReservation(entry, { preservePriority = false } = {}) {
   }
 }
 
+function discardWithdrawnQuietNotice(thread, target, entry) {
+  const queue = sessionQueue(thread, target);
+  const index = queue.indexOf(entry);
+  if (index >= 0) queue.splice(index, 1);
+  target.queue = queue;
+  (thread.queues ||= {})[target.name] = queue;
+}
+
+// A live no-row observation permits normal dispatch to repeat the exact reservation.
+// Refusals and proof of a closed turn release it. An uncertain journal row cannot be resent.
+function applyNativeUnacceptedReceipt(thread, target, entry, receipt, { error = null, retired = false } = {}) {
+  if (target.transport !== 'native') return null;
+  const rec = entry._lead_input;
+  const disp = receipt?.disposition;
+  const refused = disp === 'no_effect' || disp === 'unsent';
+  if (!isNativeMidTurn(target, entry)) {
+    if (!refused || !rec?.quiet_withdrawn) return null;
+    clearEntryReservation(entry);
+    discardWithdrawnQuietNotice(thread, target, entry);
+    return { changed: true };
+  }
+  const unrecorded = disp === 'pending' && receipt.recorded === false
+    && receipt.id === rec.id && receipt.session_instance === rec.session_instance
+    && receipt.pane_generation === rec.pane_generation && receipt.account === rec.account
+    && (receipt.current_turn_id === null || typeof receipt.current_turn_id === 'string');
+  const sameLaunch = !retired && target.live && !target.restart_hold && rec.machine === thread.machine
+    && rec.session === target.name && rec.session_instance === target.session_instance
+    && rec.pane_generation === target.pane_generation && rec.account === target.account
+    && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name);
+  const oldState = rec.state;
+  const oldError = target.delivery_error;
+  if (refused || (unrecorded && sameLaunch && receipt.current_turn_id !== rec.turn_id)
+      || (error?.status === 409 && ['invalid steering target', 'receipt finalized unsent'].includes(error.message))) {
+    clearEntryReservation(entry);
+    if (rec.quiet_withdrawn) discardWithdrawnQuietNotice(thread, target, entry);
+  } else if (disp === 'pending') {
+    rec.state = unrecorded && sameLaunch ? 'mid_turn_unrecorded' : 'pending';
+  } else if (!error || !rec.report) {
+    return null;
+  }
+  // A transport error leaves the report reserved for a receipt lookup.
+  if (rec.report || (disp === 'pending' && sameLaunch)) delete target.delivery_error;
+  return { changed: entry._lead_input !== rec || rec.state !== oldState || target.delivery_error !== oldError };
+}
+
 async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   if (require('./typing-transfers.js').active(hub, thread.id, target?.name)) return { changed: false, unresolved: true };
   if (!target || (target.role !== 'lead' && target.transport !== 'native')) return { changed: false, unresolved: false };
@@ -948,10 +1022,18 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       i--;
       continue;
     }
+    const midTurnOutcome = applyNativeUnacceptedReceipt(thread, target, entry, lookup, { retired: helpers.retired });
+    if (midTurnOutcome) {
+      changed ||= midTurnOutcome.changed;
+      if (queue[i] !== entry) i--;
+      if (entry._lead_input) { unresolved = true; break; }
+      continue;
+    }
     const disp = lookup?.disposition;
     const initializing = entry.source === 'initialize' && entry.submit_id === target.init_gate?.submit_id;
     if (disp === 'accepted') {
-      require('./quiet.js').idleStart(target, entry);
+      const joined = joinsOriginalTurn(target, entry, lookup.turn_id);
+      if (!joined) require('./quiet.js').idleStart(target, entry);
       if (lookup.transcript_record) {
         recordTranscriptCoordinate(thread, entry.submit_id, lookup.transcript_record);
       }
@@ -959,7 +1041,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       let followEndAccepted = false;
       let completionReason = null;
       if (lookup.completion && helpers.applyCompletion) {
-        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null, entry.id, entry.source || null);
+        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null, joined ? null : entry.id, joined ? null : entry.source || null);
         completionApplied = true;
         followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
         completionReason = applied?.follow_end_reason || null;
@@ -1001,6 +1083,13 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
         i--;
         continue;
       }
+      const finalMidTurnOutcome = applyNativeUnacceptedReceipt(thread, target, entry, finalized, { retired: helpers.retired });
+      if (finalMidTurnOutcome) {
+        changed ||= finalMidTurnOutcome.changed;
+        if (queue[i] !== entry) i--;
+        if (entry._lead_input) { unresolved = true; break; }
+        continue;
+      }
       const finalDisp = finalized?.disposition;
       if (finalDisp === 'unsent') {
         if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
@@ -1021,11 +1110,12 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
         break;
       }
       if (finalDisp === 'accepted') {
+        const joined = joinsOriginalTurn(target, entry, finalized.turn_id);
         let completionApplied = false;
         let followEndAccepted = false;
         let completionReason = null;
         if (finalized.completion && helpers.applyCompletion) {
-          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null, entry.id, entry.source || null);
+          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null, joined ? null : entry.id, joined ? null : entry.source || null);
           completionApplied = true;
           followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
           completionReason = applied?.follow_end_reason || null;
@@ -1725,6 +1815,11 @@ module.exports = {
   hasRecordedSent,
   hasRecordedSentWithSpill,
   recordTranscriptCoordinate,
+  reserveReport,
+  isNativeMidTurn,
+  joinsOriginalTurn,
+  canRepeatMidTurn,
+  applyNativeUnacceptedReceipt,
   settleAcceptedEntry,
   clearCompletionHold,
   matchesTrackedTurn,

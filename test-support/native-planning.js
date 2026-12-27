@@ -17,17 +17,41 @@ const threadId = require('node:crypto').randomUUID();
 const path = require('node:path'), fs = require('node:fs');
 const marker = name => path.join(${JSON.stringify(bin)}, name);
 const recovering = fs.existsSync(marker('recover-verifier'));
+const recording = fs.existsSync(marker('record-turns'));
 let turn, report, readOnly, round, predecessor, stops = 0;
 function invoke(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
     tool: 'wheelchair_planning_' + id, arguments: args } });
 }
-let draft, worker, builder, aliases;
+let draft, worker, builder, lead, aliases;
 function call(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id + (id === 'session_stop' ? ++stops : ''),
     tool: 'wheelchair_' + id, arguments: args } });
 }
-const end = () => send({ method: 'turn/completed', params: { threadId, turn: { ...turn, status: 'completed' } } });
+function record(method, fields = {}) {
+  if (recording) fs.appendFileSync(marker('codex-turns'), JSON.stringify({
+    role: builder ? 'builder' : lead ? 'lead' : 'helper', method, turnId: turn.id, ...fields
+  }) + '\\n');
+}
+const verified = text => {
+  if (builder && text.includes('Verified pinned fixture')) fs.appendFileSync(marker('verified'), '1');
+};
+const end = () => {
+  send({ method: 'turn/completed', params: { threadId, turn: { ...turn, status: 'completed' } } });
+  record('turn/completed');
+};
+function waitForMarker(name, next) {
+  const deadline = Date.now() + 20000;
+  const gate = setInterval(() => {
+    if (fs.existsSync(marker(name))) {
+      clearInterval(gate);
+      next();
+    } else if (Date.now() >= deadline) {
+      clearInterval(gate);
+      fs.writeFileSync(marker('refused'), 'missing ' + name);
+    }
+  }, 30);
+}
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const { method, id, params, result } = JSON.parse(line);
   const reply = result => send({ id, result });
@@ -37,6 +61,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (method === 'hooks/list') reply({ data: [] });
   if (method === 'thread/start') {
     const tools = params.dynamicTools.map(t => t.name);
+    lead = tools.includes('wheelchair_planning_start');
     const unrestricted = params.sandbox === 'danger-full-access';
     readOnly = (params.sandbox === 'read-only' || unrestricted) && !process.env.WHEELCHAIR_SESSION_TOKEN &&
       tools.every(name => name === 'wheelchair_ack_context');
@@ -57,8 +82,16 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         tools.some(name => !['wheelchair_ack_context','wheelchair_session_list','wheelchair_read_attachment','wheelchair_planning_result'].includes(name)))) process.exit(2);
     reply({ thread: { id: threadId }, model: params.model });
   }
+  if (method === 'turn/steer') {
+    const text = params.input[0].text;
+    record(method, { text, expectedTurnId: params.expectedTurnId });
+    verified(text);
+    return reply({ turnId: params.expectedTurnId });
+  }
   if (method === 'turn/start') {
     turn = { id: require('node:crypto').randomUUID() };
+    const text = params.input[0].text;
+    record(method, { text });
     send({ method: 'turn/started', params: { threadId, turn } });
     reply({ turn });
     if (params.input[0].text.includes('complete verification report as your final answer')) {
@@ -74,9 +107,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         fs.writeFileSync(marker('missing-verdict'), '');
         return;
       }
-      message(turn.id, 'final_answer', 'Verified pinned fixture');
-      message('stale', 'final_answer', 'wrong report');
-      return end();
+      const finish = () => {
+        message(turn.id, 'final_answer', 'Verified pinned fixture');
+        message('stale', 'final_answer', 'wrong report');
+        end();
+      };
+      return fs.existsSync(marker('hold-builder')) ? waitForMarker('release-verifier', finish) : finish();
     }
     if (!builder && params.input[0].text.includes('retire-builder-fixture')) {
       predecessor = fs.readFileSync(marker('stop-builder'), 'utf8');
@@ -86,9 +122,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const image = fs.readFileSync(marker('capture-test'), 'utf8');
       return image ? call('image', { path: image, title: 'Prior capture' }) : end();
     }
-    if (builder && params.input[0].text.includes('Verified pinned fixture')) fs.appendFileSync(marker('verified'), '1');
-    if (builder && recovering && params.input[0].text.includes('wheelchair_build_progress'))
-      return call('verification_open', { attempt: 'missing-report', pass: 1, slots: 1 });
+    verified(text);
+    if (builder && (recovering || fs.existsSync(marker('hold-builder'))) && text.includes('wheelchair_build_progress'))
+      return call('verification_open', { attempt: recovering ? 'missing-report' : 'pinned-round', pass: 1, slots: 1 });
     if ((!builder && params.input[0].text.startsWith('document-fixture')) ||
         (builder && fs.existsSync(marker('implement-plan')) && params.input[0].text.includes('wheelchair_build_progress'))) {
       if (process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(11);
@@ -101,7 +137,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       return call('git_commit', { ...(aliases && { repo: 'main' }), paths: ['task-report.md'], message: 'Task report' });
     }
     if (!draft) {
-      const text = params.input[0].text;
+      if (lead && text.startsWith('report-nudge-fixture'))
+        return waitForMarker('probe-lead-tool', () => call('read_document', { file: 'docs/plans/no-origin/PLAN.md' }));
       // A lead told of a round decision starts it with its own tool, then writes that round's idea.
       const round = fs.existsSync(marker('next-idea')) && text.match(/round start --record '?(wcft-[\\w-]+)'? --proof '?([\\w-]+)'?/);
       if (round) return call('round', { record: round[1], proof: round[2], title: 'Search filters', work: 'plan' });
@@ -127,6 +164,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (id === 'round') {
       fs.writeFileSync(marker('round'), result.contentItems[0].text);
       return call('read_document', { file: 'docs/plans/second/IDEA.md' });
+    }
+    if (id === 'read_document' && lead && fs.existsSync(marker('probe-lead-tool'))) {
+      fs.writeFileSync(marker('lead-tool-result'), JSON.stringify(result));
+      return waitForMarker('release-lead', end);
     }
     if (id === 'read_document' && fs.existsSync(marker('next-idea'))) {
       const { file, base } = JSON.parse(result.contentItems[0].text);
@@ -178,6 +219,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         call('verification_reconcile', { round, slot: 1, attempt: 'approved-verifier' });
       }, 30);
       return;
+    }
+    if (id === 'verifier_start' && fs.existsSync(marker('hold-builder'))) {
+      fs.writeFileSync(marker('verifier-started'), result.contentItems[0].text);
+      return waitForMarker('release-builder', end);
     }
     if (id === 'verification_reconcile') {
       const state = JSON.parse(result.contentItems[0].text);
@@ -234,6 +279,7 @@ if (!lead && !coordinator && !isolated && (!names.includes('wheelchair_snapshot'
 ].includes(name)))) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
 const read = async file => JSON.parse((await client.execute('wheelchair_snapshot', { file, page: 0 })).content[0].text);
+let coordinatorOpen = false;
 require('node:readline').createInterface({input:process.stdin}).on('line', async line => {
   const row = JSON.parse(line);
   if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
@@ -299,9 +345,17 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
     const marker = name => require('node:path').join(${JSON.stringify(bin)}, name);
     const wait = async name => { while (!fs.existsSync(marker(name))) await new Promise(resolve => setTimeout(resolve, 30)); };
     const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
-    const end = () => send({ type: 'result', subtype: 'success', result: 'done' });
+    const end = () => {
+      coordinatorOpen = false;
+      send({ type: 'result', subtype: 'success', result: 'done' });
+    };
     if (JSON.stringify(row).includes('Verified pinned fixture')) fs.appendFileSync(marker('verified'), '1');
+    if (coordinatorOpen) {
+      fs.appendFileSync(marker('claude-steers'), JSON.stringify(row) + '\\n');
+      return;
+    }
     if (!JSON.stringify(row).includes('wheelchair_build_progress')) return end();
+    coordinatorOpen = true;
     const file = 'docs/plans/no-origin/PLAN.md';
     const { base, content } = await call('read_document', { file });
     const saved = await call('document', { file, base, message: 'Begin task', content: content.replace('status: approved', 'status: implementing') });

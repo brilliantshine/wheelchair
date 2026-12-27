@@ -6,13 +6,13 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:23`, `viewer/pages/new.html:25`, `viewer/pages/new.html:44`, `viewer/app/settings.js:102`, `protocol/app/lead.md:355`, `viewer/pages/new.js:461-467`
+Source: `viewer/pages/new.html:23`, `viewer/pages/new.html:25`, `viewer/pages/new.html:44`, `viewer/app/settings.js:102`, `protocol/app/lead.md:356`, `viewer/pages/new.js:461-467`
 
 ### How do I turn a big idea into a feature?
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:378`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:499`, `protocol/app/lead.md:509`, `protocol/app/lead.md:955-957`
+Source: `protocol/app/lead.md:379`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:500`, `protocol/app/lead.md:510`, `protocol/app/lead.md:956-958`
 
 ### How do I work on two things at once in the same project?
 
@@ -54,7 +54,7 @@ Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1600`, `protocol/app/cards-lead.md:414`, `protocol/app/cards-lead.md:427`, `protocol/app/cards-lead.md:433`
+Source: `protocol/app/lead.md:1601`, `protocol/app/cards-lead.md:414`, `protocol/app/cards-lead.md:427`, `protocol/app/cards-lead.md:433`
 
 ### How do I try the engineering pilot on a feature?
 
@@ -64,4 +64,4 @@ For stronger evidence, ask: “Use the engineering pilot for this feature and sa
 
 The [thread history search pilot](../plans/thread-history-search/COMPLETION.md#engineering-pilot) and [message start confirmation pilot](../plans/confirm-agent-message-start/COMPLETION.md#engineering-pilot) each passed find it, change it and check it. Only the implemented designs were exercised; the initial designs were estimates, and neither pilot established time savings.
 
-Source: `protocol/app/lead.md:548-559`, `protocol/app/lead.md:605-609`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:139-145`, `docs/plans/confirm-agent-message-start/COMPLETION.md:130-136`
+Source: `protocol/app/lead.md:549-560`, `protocol/app/lead.md:606-610`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:139-145`, `docs/plans/confirm-agent-message-start/COMPLETION.md:130-136`

@@ -108,6 +108,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   }
   if (method === 'turn/steer') {
     fs.appendFileSync('calls', method + '\\n');
+    if (process.env.MODE === 'steer-errors') {
+      const text = params.input[0].text;
+      if (text === 'silent') return;
+      if (text === 'invalid' || text === 'internal')
+        return send({ id, error: { code: text === 'invalid' ? -32600 : -32603, message: 'fixture' } });
+    }
     reply({ turnId: params.expectedTurnId });
   }
   if (method === 'turn/interrupt') {
@@ -647,7 +653,7 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
       ...(role === 'worker' ? { task: 'T1' } : { round: 'round', slot: 1 }),
     }));
     assert.deepEqual(result.session, { name: 'builder', ...wait });
-    assert.match(result.delivery, /End your turn/);
+    assert.equal(result.delivery, 'The report arrives as a new message, during this turn or after it. Carry on with other work; if none is left, end your turn. Do not poll.');
   }
   const { available } = require('../lib/native/tools');
   for (const mode of ['lead', 'planning-lead-docs', 'sub-lead', 'build-integrator-docs', 'messaging', 'project-lead']) {
@@ -1908,7 +1914,7 @@ test('native retries join a slow role and a recovered launch waits for its own r
       assert.equal(request.turn, 'first');
       return { type: 'settled', turn: 'first' };
     }
-    assert.deepEqual(request, { op: 'receipt', id: 'role-one' });
+    assert.deepEqual(request, { op: 'receipt', id: 'role-one', detail: true });
     return accepted ? { outcome: 'accepted', turn: 'first' } : null;
   };
   owners.relay = async () => { relays++; };
@@ -4179,4 +4185,505 @@ test('a fresh legacy runner without a provider clock publishes neither timestamp
     assert.equal(service.sessionList()[0].running, true);
     assertRosterTime(service, undefined);
   }
+});
+
+function reportRuntime(t, context = null) {
+  const journal = new Journal(makeTempSync('native-report-'), identity);
+  t.after(() => journal.close());
+  const writes = [];
+  const runtime = new Runtime(journal, { capabilities: ['submit', 'steer'], encode: value => value },
+    value => writes.push(value), context);
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  const start = follow => {
+    if (follow) runtime.command({ op: 'submit', id: 'follow', text: 'follow', follow });
+    runtime.observe({ type: 'started', turn: 'active' });
+    if (follow) runtime.observe({ type: 'receipt', submit: 'follow', turn: 'active', outcome: 'accepted' });
+  };
+  return { runtime, writes, start };
+}
+
+const reportSteer = { op: 'steer', id: 'report', turn: 'active', text: 'Verifier finished', report: true };
+
+test('report steer is journalled once and its flag participates in the payload hash', t => {
+  const { runtime, writes, start } = reportRuntime(t);
+  start();
+  assert.equal(runtime.command(reportSteer).report, true);
+  runtime.observe({ type: 'receipt', submit: 'report', turn: 'active', outcome: 'accepted' });
+  const row = runtime.command(reportSteer);
+  assert.equal(row.outcome, 'accepted');
+  assert.equal(row.report, true);
+  assert.deepEqual(row, runtime.command({ op: 'receipt', id: 'report' }));
+  assert.throws(() => runtime.command({ ...reportSteer, report: false }), /conflicting submit ID/);
+  assert.equal(writes.length, 1);
+});
+
+test('report steer respects stale turn, handoff, permission and follow gates before writes', t => {
+  const context = { pending: null, observe: event => event };
+  const { runtime, writes, start } = reportRuntime(t, context);
+  start();
+  assert.throws(() => runtime.command({ ...reportSteer, turn: 'stale' }), /stale turn/);
+  context.pending = { turn: 'active', confirmed: false };
+  assert.throws(() => runtime.command(reportSteer), /input pending/);
+  context.pending.confirmed = true;
+  runtime.observe({ type: 'permission', turn: 'active', permission: 'review' });
+  assert.throws(() => runtime.command(reportSteer), /input pending/);
+  assert.deepEqual(writes, []);
+  const follow = reportRuntime(t);
+  follow.start('read-only');
+  assert.throws(() => follow.runtime.command(reportSteer), /turn unavailable/);
+  assert.deepEqual(follow.writes.map(packet => packet.op), ['submit']);
+  runtime.observe({ type: 'withdrawn', turn: 'active', permission: 'review' });
+  assert.equal(runtime.command(reportSteer).report, true);
+});
+
+test('lead admits non-user steering only with report true', async t => {
+  const { runtime, writes, start } = reportRuntime(t);
+  start();
+  const handle = { launch: identity, account: 'fixture', cli: 'codex' };
+  const owners = { command: async (_launch, request) => runtime.command(request) };
+  const { submit } = require('../lib/native/lead');
+  const input = { id: 'notice', kind: 'helper_exit_notice', text: 'Helper stopped', intent: 'send_now',
+    turn_id: 'active', account: 'fixture', session_instance: identity.instance, pane_generation: identity.generation };
+  await assert.rejects(submit(owners, handle, input, 0), { status: 409, message: 'invalid steering target' });
+  assert.equal(writes.length, 0);
+  assert.equal((await submit(owners, handle, { ...input, report: true }, 0)).disposition, 'pending');
+  assert.equal(runtime.command({ op: 'receipt', id: input.id }).report, true);
+  assert.equal(writes.length, 1);
+});
+
+test('an accepted report leaves the user reminder and its current count alone', t => {
+  const { runtime, start } = reportRuntime(t);
+  const due = require('../lib/native/reply-due').create(true);
+  start();
+  const accept = input => {
+    runtime.command(input);
+    const event = runtime.observe({ type: 'receipt', submit: input.id, turn: input.turn, outcome: 'accepted' });
+    due.steered(event.turn, event.report);
+  };
+  accept(reportSteer);
+  assert.deepEqual(due.start('active').reminders, []);
+  accept({ op: 'steer', id: 'user', turn: 'active', text: 'User question' });
+  assert.equal(due.start('active').reminders.length, 1);
+  accept({ ...reportSteer, id: 'second-report' });
+  assert.equal(due.start('active').reminders.length, 1);
+  assert.equal(due.start('active').reminders.length, 1);
+  assert.deepEqual(due.start('active').reminders, []);
+});
+
+async function localServer(t, handler) {
+  const server = require('node:http').createServer(handler);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return 'http://127.0.0.1:' + server.address().port;
+}
+
+async function streamReportRunner(t, cli) {
+  const { root, config } = prepare('normal');
+  const { randomUUID } = require('node:crypto');
+  const conversation = randomUUID();
+  const executable = path.join(root, cli);
+  const roleFile = path.join(root, 'role.md');
+  fs.writeFileSync(roleFile, 'Fixture role');
+  fs.writeFileSync(executable, `#!${process.execPath}
+const fs = require('node:fs');
+const send = frame => console.log(JSON.stringify(frame));
+let prompt;
+let streaming = false;
+const settlePi = () => {
+  streaming = false;
+  send({ type: 'agent_settled' });
+};
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  const { id, method, type } = msg;
+  const result = value => send({ id, result: value });
+  const pi = (success, disposition) => send({ id, type: 'response', success, data: { disposition } });
+  if (method === 'initialize') result({ protocolVersion: 1 });
+  if (method === 'session/new') result({ sessionId: 'fixture' });
+  if (method === 'session/prompt') {
+    prompt = id;
+    send({ method: 'session/update', params: { sessionId: 'fixture',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'working' } } } });
+  }
+  if (method === 'session/cancel') send({ id: prompt, result: { stopReason: 'end_turn' } });
+  if (type === 'get_state') send({ id, type: 'response', success: true, data: {
+    sessionId: ${JSON.stringify(conversation)}, model: { provider: 'openrouter', id: 'test-model' } } });
+  if (type === 'prompt') {
+    if (msg.message === 'silent') return;
+    if (msg.message === 'refuse') return pi(false);
+    if (msg.streamingBehavior === 'steer') {
+      if (msg.message === 'late-queued') {
+        settlePi();
+        return pi(true, 'queued');
+      }
+      if (msg.message !== 'late-started') return pi(true, 'queued');
+      settlePi();
+      const watcher = fs.watch('.', () => {
+        if (!fs.existsSync('settle-pi')) return;
+        watcher.close();
+        settlePi();
+      });
+      watcher.unref();
+    }
+    if (streaming) return pi(false);
+    streaming = true;
+    pi(true, 'started');
+  }
+});
+`, { mode: 0o700 });
+  const origin = await localServer(t, (req, res) => {
+    let data = '';
+    req.on('data', part => { data += part; });
+    req.on('end', () => {
+      const body = JSON.parse(data);
+      res.setHeader('content-type', 'application/json');
+      if (body.operation === 'authorize-coordinator-shell') res.end(JSON.stringify({ instance: config.instance, cwd: root }));
+      else if (body.action === 'history') { res.statusCode = 500; res.end('{}'); }
+      else res.end('{"sessions":[]}');
+    });
+  });
+  Object.assign(config, { cli, executable, conversation, provider: 'openrouter', roleFile, role: 'lead', agentTools: 'lead',
+    coordinatorShell: true, permissionMode: 'bypass', versionString: cli === 'pi' ? '1.10.0' : '1.6.4', effort: undefined,
+    env: { PATH: '/usr/bin:/bin', WHEELCHAIR_MACHINE_ORIGIN: origin, WHEELCHAIR_SESSION_TOKEN: 'secret' } });
+  if (cli === 'agy') {
+    delete config.conversation;
+    delete config.model;
+  }
+  const handle = launch(root, config);
+  t.after(async () => {
+    await call(handle, { op: 'stop' }).catch(() => {});
+    await until(() => recover(handle.directory, config).process === 'stopped');
+  });
+  const state = await ready(handle);
+  const tool = require('../lib/native/tool-client').connect(path.join(path.dirname(handle.socket), 'tools.json'));
+  const command = request => call(handle, request);
+  const begin = async id => {
+    await command({ op: 'submit', id, text: 'begin' });
+    return (await receipt(handle, id)).turn;
+  };
+  return { root, config, handle, tool, command, begin, state };
+}
+
+function shellJob(t, { root, handle, config, tool }) {
+  const releaseFile = path.join(root, 'release');
+  const readyFile = path.join(root, 'job-open');
+  const decode = promise => promise.then(result => {
+    const text = result.content[0].text;
+    const [json, ...lines] = text.split('\n\n');
+    return { ...JSON.parse(json), lines };
+  });
+  const opened = decode(tool.execute('wheelchair_shell', { command:
+    'touch job-open; while [ ! -f release ]; do sleep .02; done; printf finished' }, 'shell-start'));
+  // Attach rejection handlers immediately, including when an assertion fails
+  // before a test reaches the corresponding await.
+  opened.catch(() => {});
+  const poll = (job, id) => {
+    const pending = decode(tool.execute('wheelchair_shell_wait', { job }, id));
+    pending.catch(() => {});
+    return pending;
+  };
+  const waiting = async count => until(() => recover(handle.directory, config).events
+    .filter(row => row.type === 'tool_reserved').length >= count);
+  const release = () => fs.writeFileSync(releaseFile, '');
+  t.after(release);
+  return { opened, poll, waiting, release, started: () => until(() => fs.existsSync(readyFile)) };
+}
+
+async function returnsSoon(promise) {
+  const controller = new AbortController();
+  try {
+    return await Promise.race([promise, delay(1000, undefined, { signal: controller.signal })
+      .then(() => assert.fail('shell poll did not wake within one second'))]);
+  } finally { controller.abort(); }
+}
+
+test('a steer write wakes the first shell poll and every open wait while the job runs on', async t => {
+  const runner = await streamReportRunner(t, 'pi');
+  const turn = await runner.begin('begin');
+  const shell = shellJob(t, runner);
+  const steer = { op: 'steer', id: 'first-steer', turn, text: 'user correction' };
+  await shell.started();
+  await runner.command(steer);
+  const started = await returnsSoon(shell.opened);
+  assert.equal(started.running, true);
+  await receipt(runner.handle, steer.id);
+
+  const first = shell.poll(started.job, 'wait-one');
+  const second = shell.poll(started.job, 'wait-two');
+  await shell.waiting(3);
+  await runner.command(steer);
+  const early = Promise.all([first, second]).then(() => true);
+  assert.equal(await Promise.race([early, delay(35, false)]), false);
+  await runner.command({ op: 'steer', id: 'second-steer', turn, text: 'silent', report: true });
+  const results = await returnsSoon(Promise.all([first, second]));
+  assert.deepEqual(results.map(row => row.running), [true, true]);
+  assert.equal((await runner.command({ op: 'receipt', id: 'second-steer' })).outcome, 'uncertain');
+  assert.equal((await runner.command({ op: 'inspect' })).job.count, 1);
+  const final = shell.poll(started.job, 'wait-final');
+  await shell.waiting(4);
+  shell.release();
+  const finished = await returnsSoon(final);
+  assert.equal(finished.running, false);
+  assert.equal(finished.exit, 0);
+  assert.equal(finished.output, 'finished');
+});
+
+test('a latched shell wake is consumed once and cleared at turn settlement', async t => {
+  const stop = new AbortController();
+  const cwd = makeTempSync('native-shell-latch-');
+  const shell = require('../lib/native/shell').create({ cwd,
+    env: { PATH: '/usr/bin:/bin', WHEELCHAIR_SESSION_TOKEN: 'secret' } }, stop.signal, () => stop.signal);
+  t.after(() => stop.abort());
+  const run = turn => shell(turn, { command: 'while [ ! -f release ]; do sleep .02; done' }).then(JSON.parse);
+  shell.wake('turn');
+  const first = await returnsSoon(run('turn'));
+  assert.equal(first.running, true);
+  const second = shell('turn', { job: first.job }).then(JSON.parse);
+  shell.wake('ended');
+  shell.settled('ended');
+  const afterSettlement = run('ended');
+  const next = run('next');
+  fs.writeFileSync(path.join(cwd, 'release'), '');
+  for (const result of await Promise.all([second, afterSettlement, next])) assert.equal(result.running, false);
+});
+
+test('stopping a shell job whose group Darwin refuses to signal does not crash the runner', async t => {
+  const cwd = makeTempSync('native-shell-eperm-');
+  const stop = new AbortController();
+  const shell = require('../lib/native/shell').create({ cwd,
+    env: { PATH: '/usr/bin:/bin', WHEELCHAIR_SESSION_TOKEN: 'secret' } }, stop.signal, () => stop.signal);
+  const release = () => fs.writeFileSync(path.join(cwd, 'release'), '');
+  t.after(release);
+  shell.wake('turn');
+  const job = JSON.parse(await shell('turn', { command: 'while [ ! -f release ]; do sleep .02; done' }));
+  assert.equal(job.running, true);
+  const uncaught = [];
+  const capture = error => uncaught.push(error);
+  process.on('uncaughtException', capture);
+  t.after(() => process.off('uncaughtException', capture));
+  const sent = [];
+  t.mock.method(process, 'kill', (pid, sig) => {
+    sent.push([Math.sign(pid), sig]);
+    throw Object.assign(Error('kill EPERM'), { code: 'EPERM' });
+  });
+  stop.abort();
+  await delay(20);
+  assert.deepEqual(sent, [[-1, 'SIGTERM']]);
+  assert.deepEqual(uncaught, []);
+  release();
+  await until(() => shell.activity('turn') === null);
+});
+
+const waitingLine = '[wc:reply-due] News from a helper is waiting. It reaches you when this turn ends. Finish what you are doing and any command you still need, give the user any answer you owe, then end your turn.';
+
+test('repeated report notice keys do not wake again and new keys do', async t => {
+  const runner = await streamReportRunner(t, 'agy');
+  const turn = await runner.begin('begin');
+  const shell = shellJob(t, runner);
+  const notice = key => runner.command({ op: 'report-notice', turn, key });
+  await shell.started();
+  await notice('card:first');
+  const first = await returnsSoon(shell.opened);
+  const waiting = shell.poll(first.job, 'wait-one');
+  await shell.waiting(2);
+  await notice('card:first');
+  shell.release();
+  assert.equal((await returnsSoon(waiting)).running, false);
+
+  // With no open poll, a new key latches the next first poll.
+  await notice('card:second');
+  fs.unlinkSync(path.join(runner.root, 'release'));
+  const next = runner.tool.execute('wheelchair_shell', { command: 'while [ ! -f release ]; do sleep .02; done' });
+  next.catch(() => {});
+  assert.equal(JSON.parse((await returnsSoon(next)).content[0].text.split('\n\n')[0]).running, true);
+  shell.release();
+});
+
+test('a report notice arriving during an open shell wait appears in that result', async t => {
+  const runner = await streamReportRunner(t, 'pi');
+  const turn = await runner.begin('begin');
+  const shell = shellJob(t, runner);
+  await shell.started();
+  await runner.command({ op: 'steer', id: 'report', turn, text: 'fixture', report: true });
+  const job = await returnsSoon(shell.opened);
+  assert.deepEqual(job.lines, []);
+  const waiting = shell.poll(job.job, 'wait-one');
+  await shell.waiting(2);
+  await runner.command({ op: 'report-notice', turn, key: 'card:first' });
+  const woke = await returnsSoon(waiting);
+  assert.equal(woke.running, true);
+  assert.deepEqual(woke.lines, [waitingLine]);
+});
+
+test('report waiting line also works without reportsText and clears after settlement', async t => {
+  const runner = await streamReportRunner(t, 'agy');
+  const turn = await runner.begin('begin');
+  const list = () => runner.tool.execute('wheelchair_session_list', {}).then(result => result.content[0].text);
+  await runner.command({ op: 'report-notice', turn, key: 'card:private-fixture-key' });
+  for (let n = 0; n < 4; n++) assert.equal(await list(), '{"sessions":[]}\n\n' + waitingLine);
+  await assert.rejects(runner.tool.execute('wheelchair_session_history', {}), { message: 'tool unavailable' });
+  await runner.command({ op: 'interrupt', id: 'end', turn });
+  await until(async () => (await runner.command({ op: 'inspect' })).work === 'settled');
+  await runner.begin('next');
+  assert.equal(await list(), '{"sessions":[]}');
+});
+
+test('Codex invalid-request steer refusal clears inflight and other failures stay uncertain', async t => {
+  const { handle, root } = fixture(t, 'steer-errors');
+  await ready(handle);
+  await call(handle, { op: 'submit', id: 'begin', text: 'begin' });
+  const { turn } = await receipt(handle, 'begin');
+  const steer = text => call(handle, { op: 'steer', id: text, turn, text });
+  const row = id => call(handle, { op: 'receipt', id });
+  const inspect = () => call(handle, { op: 'inspect', detail: true });
+  await steer('invalid');
+  await until(async () => (await row('invalid')).type === 'receipt');
+  assert.equal((await row('invalid')).outcome, 'refused');
+  assert.equal((await inspect()).activity.inputPending, false);
+  await steer('works');
+  await receipt(handle, 'works');
+  await steer('internal');
+  await until(async () => (await row('internal')).type === 'receipt');
+  assert.equal((await row('internal')).outcome, 'uncertain');
+  assert.equal((await inspect()).activity.inputPending, true);
+  await assert.rejects(steer('blocked'), /input pending/);
+
+  const silent = fixture(t, 'steer-errors');
+  await ready(silent.handle);
+  await call(silent.handle, { op: 'submit', id: 'begin', text: 'begin' });
+  await receipt(silent.handle, 'begin');
+  await call(silent.handle, { op: 'steer', id: 'silent', turn, text: 'silent' });
+  await until(() => fs.readFileSync(path.join(silent.root, 'calls'), 'utf8').includes('turn/steer'));
+  assert.equal((await call(silent.handle, { op: 'receipt', id: 'silent' })).outcome, 'uncertain');
+  assert.equal((await call(silent.handle, { op: 'inspect', detail: true })).activity.inputPending, true);
+  assert.equal(fs.readFileSync(path.join(root, 'calls'), 'utf8').match(/turn\/steer/g).length, 3);
+});
+
+async function reportService(t) {
+  const { root, config } = prepare('normal');
+  config.account = 'fixture';
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const handle = owners.owner(config);
+  const session = service.sessions[config.name] = { name: config.name, thread_id: config.thread, role: 'lead',
+    transport: 'native', status: 'ready', account: config.account, session_instance: config.instance, pane_generation: config.generation };
+  const scope = { account: session.account, session_instance: session.session_instance, pane_generation: session.pane_generation };
+  const control = request => owners.command(handle.launch, request);
+  await control({ op: 'submit', id: 'begin', text: 'begin' });
+  const { turn } = await receipt(handle, 'begin');
+  return { service, owners, handle, scope, turn, control };
+}
+
+test('lead receipt distinguishes live missing rows from old runner and saved journal answers', async t => {
+  const { owners, handle, scope, turn, control } = await reportService(t);
+  const lead = require('../lib/native/lead');
+  const pending = response => {
+    assert.equal(response.disposition, 'pending');
+    return response;
+  };
+  const missing = await lead.receipt(owners, handle, 'unknown');
+  assert.equal(pending(missing).recorded, false);
+  assert.equal(missing.current_turn_id, turn);
+  assert.equal(await control({ op: 'receipt', id: 'unknown' }), null);
+
+  const oldRunner = { command: (launch, { detail, ...request }) => owners.command(launch, request),
+    saved: handle => owners.saved(handle) };
+  assert.ok(!Object.hasOwn(pending(await lead.receipt(oldRunner, handle, 'unknown')), 'recorded'));
+  const socket = handle.socket;
+  handle.socket += '.missing';
+  try {
+    assert.ok(!Object.hasOwn(pending(await lead.receipt(owners, handle, 'unknown')), 'recorded'));
+  } finally { handle.socket = socket; }
+
+  // Model a lost submit before the runner receives it, with receipt lookup
+  // still going through the real live owner and runner.
+  const lostSubmit = { command: (launch, command) => command.op === 'steer' ? undefined : owners.command(launch, command) };
+  const submitted = await lead.submit(lostSubmit, handle, { ...scope, id: 'unknown', kind: 'user',
+    intent: 'send_now', turn_id: turn, text: 'queued message' }, 0);
+  assert.deepEqual(submitted, missing);
+  await control({ op: 'interrupt', id: 'end', turn });
+  await until(async () => (await owners.inspect(handle.launch)).work === 'settled');
+  const ended = pending(await lead.receipt(owners, handle, 'unknown'));
+  assert.equal(ended.recorded, false);
+  assert.equal(ended.current_turn_id, null);
+});
+
+test('Pi steer that starts a new run opens and settles a new runner turn', async t => {
+  const runner = await streamReportRunner(t, 'pi');
+  const turn = await runner.begin('begin');
+  await runner.command({ op: 'steer', id: 'late', turn, text: 'late-started', report: true });
+  const late = await receipt(runner.handle, 'late');
+  assert.notEqual(late.turn, turn);
+  const active = await runner.command({ op: 'inspect' });
+  assert.equal(active.work, 'active');
+  assert.equal(active.turn, late.turn);
+  const result = await runner.tool.execute('wheelchair_session_list', {});
+  assert.equal(result.content[0].text, '{"sessions":[]}');
+
+  fs.writeFileSync(path.join(runner.root, 'settle-pi'), '');
+  await until(async () => (await runner.command({ op: 'inspect' })).work === 'settled');
+  const { events } = await runner.command({ op: 'replay', after: 0 });
+  assert.ok(events.some(event => event.type === 'settled' && event.turn === late.turn && event.status === 'completed'));
+  assert.notEqual(await runner.begin('next'), late.turn);
+});
+
+test('Pi steer whose queued reply arrives late is accepted on the settled turn', async t => {
+  const runner = await streamReportRunner(t, 'pi');
+  const turn = await runner.begin('begin');
+  await runner.command({ op: 'steer', id: 'late', turn, text: 'late-queued', report: true });
+  const late = await receipt(runner.handle, 'late');
+  assert.equal(late.turn, turn);
+  assert.equal((await runner.command({ op: 'inspect' })).work, 'settled');
+  assert.notEqual(await runner.begin('next'), turn);
+});
+
+test('Pi failed steer is refused on the active turn', async t => {
+  const runner = await streamReportRunner(t, 'pi');
+  const turn = await runner.begin('begin');
+  await runner.command({ op: 'steer', id: 'failed', turn, text: 'refuse' });
+  const refused = await until(async () => {
+    const row = await runner.command({ op: 'receipt', id: 'failed' });
+    return row.type === 'receipt' && row;
+  });
+  assert.equal(refused.outcome, 'refused');
+  assert.equal(refused.turn, turn);
+  const active = await runner.command({ op: 'inspect' });
+  assert.equal(active.work, 'active');
+  assert.equal(active.turn, turn);
+});
+
+test('report notice HTTP route requires hub authorization and exact launch and turn', async t => {
+  const { service, owners, handle, scope, turn } = await reportService(t);
+  service.secret = async () => 'hub-fixture';
+  const origin = await localServer(t, (req, res) => service.handle(req, res));
+  const body = { ...scope, turn_id: turn, key: 'card:fixture' };
+  const url = origin + '/v1/lead-input/' + handle.launch.name + '/report-notice';
+  const post = (changes = {}, authorized = true) => fetch(url, { method: 'POST',
+    headers: { 'content-type': 'application/json',
+      ...(authorized ? { 'x-wheelchair-machine-secret': 'hub-fixture' } : { 'x-wheelchair-session-token': 'agent-fixture' }) },
+    body: JSON.stringify({ ...body, ...changes }) });
+  const before = (await owners.inspect(handle.launch)).latest;
+  const ok = await post();
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { noted: true });
+  assert.equal((await post({ turn_id: 'old-turn' })).status, 409);
+  assert.equal((await post({ pane_generation: 2 })).status, 409);
+  assert.equal((await post({ key: '' })).status, 400);
+  assert.equal((await post({ key: 'a'.repeat(201) })).status, 400);
+  assert.equal((await post({}, false)).status, 401);
+  assert.equal((await owners.inspect(handle.launch)).latest, before);
+});
+
+test('runner capabilities advertise notices for all adapters and report steering only with steer', async t => {
+  const { handle } = fixture(t);
+  const codex = await ready(handle);
+  const agy = await streamReportRunner(t, 'agy');
+  assert.ok(codex.capabilities.includes('steer'));
+  assert.ok(codex.capabilities.includes('report_steer'));
+  assert.ok(codex.capabilities.includes('report_notice'));
+  assert.ok(!agy.state.capabilities.includes('steer'));
+  assert.ok(!agy.state.capabilities.includes('report_steer'));
+  assert.ok(agy.state.capabilities.includes('report_notice'));
 });

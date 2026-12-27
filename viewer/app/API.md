@@ -330,6 +330,24 @@ The active lead in the chat projection can include `delivery: {state, retry_toke
 
 - **Inherited permissions.** An older Hub may leave a permission card whose opening prompt cannot be verified. A delayed clear from a receipt-capable machine can be staged without releasing that card, enrollment, or queue. Release requires a positively settled prompt or a confirmed original stop followed by replacement. Existing applied and superseded acknowledgments remain valid and leave any newer permission intact.
 
+### Helper reports in native turns
+
+A native non-lead with `report_steer` can receive queued helper results and notices in
+its open turn, including its first role turn. The hub submits each report separately
+to the machine with `intent: 'send_now'`, the saved `turn_id`, its own queue source as
+`kind`, and `report: true`. Acceptance into that turn leaves its reply debt and
+original completion binding in place. A receipt with `recorded: false` allows the hub
+to repeat the same reservation through normal admission while that turn is open. If
+the saved turn has ended, the entry becomes eligible for a fresh ordinary submit.
+An uncertain journal record remains reserved for reconciliation.
+
+An eligible native lead or a native starter without `report_steer` gets a nudge if it
+advertises `report_notice`. The hub calls `POST /v1/lead-input/:name/report-notice` with
+`{account, session_instance, pane_generation, turn_id, key}`, where `key` is the stable queue
+entry key. The report stays queued for ordinary delivery after the turn. Quiet starter
+reminders and active follow updates do not trigger a nudge. Compaction, permissions,
+and open prompts hold delivery and nudges.
+
 ### Agent activity and context
 
 While a native tool is running, `activity.current` can include `native: true` with a generated label and start time. The hub reads machine roster updates every ten seconds and discards stale observations after 45 seconds. Command text and output stay off this status feed. New output can resolve a busy queue warning. Reading the same shell status again leaves the inactivity clock unchanged. Activity never confirms delivery or a turn ending.

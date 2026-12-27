@@ -26,8 +26,8 @@ to the lead if an answer would unblock you. Never end your work silently.
 
 Never end a turn to wait on your own background work (a command, subagent or monitor);
 wait in the foreground, because the app reads an ended turn with no report as stopped.
-Sessions you started through `wc.js session start` are not background work: the app sees
-them.
+For helpers started through Wheelchair, follow
+[What reaches a session, and the markers](cards.md#what-reaches-a-session-and-the-markers).
 
 Never end a turn on a status `message` while work remains: only a `result`, or a `message`
 with `asks: true`, tells your starter you are waiting. After a plain status update, keep
