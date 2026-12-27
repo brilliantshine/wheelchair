@@ -440,6 +440,7 @@ Filled by Stage 3. One row per worker brief.
 | T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | done |
 | T9 | Verification 1, G1: the Antigravity approval test proves each rule on its own | `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-34 | `native-providers`, `project-mcp-agy`; each rule broken once | in_progress |
 | T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | in_progress |
+| T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | none yet | R5.2 with Codex 0.180.0 | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -490,3 +491,4 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — Choice: T8, checks: Windows Node for both fixtures; the restart is made in process against the same state, with a private tmux socket holding one unrelated session; READY is read from the scratch transcript.
 - 2026-12-27 — All tasks accepted; verification attempt 1 starts.
 - 2026-12-27 — Verification attempt 1 (verifier-8, Claude) on `84f6c47e0`: FAIL, two test gaps, no product fault. Neither is a rare path. Tasks T9 and T10; see `REMEDIATION-1.md`.
+- 2026-12-27 — The lead reports that Codex 0.180.0 is now installed on the Windows machine (`~/.local/bin/codex`; the npm 0.171.0 stays). T11 adds native Codex to R5. It changes no code, so it runs beside T9 and T10.
