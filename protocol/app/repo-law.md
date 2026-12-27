@@ -131,7 +131,7 @@ query.
   cannot hide a code change. No plan-file, docs or merge commit is covered without the query.
 - **Without one.** A commit with a passing full run is covered, and so is any descendant Y of
   a covered commit X when the picker selects nothing for X..Y; plan-file commits stay
-  covered. Every other push, including a conflict-free merge of the default branch, gets a
+  covered. Every other push, including a conflict-free merge of the thread's base branch, gets a
   full run. The rest of this section's reuse steps do not apply.
 
 **Reuse evidence.** Reuse needs the summary of an actual full run that is complete for the

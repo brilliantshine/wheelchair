@@ -16,6 +16,25 @@ async function serverFor(m) {
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) };
 }
 
+test('branch creation waits for the repository queue', async () => {
+  const m = machine(), web = await serverFor(m), repo = makeTempSync('branch-queue-');
+  const branches = require('../lib/branches'), original = branches.create;
+  let release, entered = false;
+  const held = m.inRepoQueue(repo, () => new Promise(resolve => { release = resolve; }));
+  const queue = m.inRepoQueue.bind(m);
+  let queued; const arrived = new Promise(resolve => { queued = resolve; });
+  m.inRepoQueue = (...args) => { const result = queue(...args); queued(); return result; };
+  branches.create = async () => { entered = true; return { outcome: 'created' }; };
+  try {
+    const request = fetch(`${web.url}/v1/branches/create`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: repo, name: 'dev' }) });
+    await Promise.race([arrived, request]);
+    assert.equal(entered, false);
+    release(); await held;
+    assert.equal((await request).status, 200);
+    assert.equal(entered, true);
+  } finally { branches.create = original; await web.close(); }
+});
+
 test('unknown cli reports the registry choices', async () => {
   const m = machine();
   const message = 'cli must be claude, codex, agy, kimi or pi';
@@ -294,4 +313,110 @@ test('uncontended start reserves synchronously and waits for a held thread lock'
   const next = m.start({ ...input, name: 'wc-round-worker-2' });
   fs.writeFileSync(journal, JSON.stringify({ state: 'working' })); unlock(); await held;
   await assert.rejects(next, { status: 409, message: 'a new round is starting' });
+});
+
+const { execFileSync } = require('node:child_process');
+const run = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+function remoteWithDev() {
+  const root = makeTempSync('base-'), bare = path.join(root, 'origin.git'), other = path.join(root, 'other'), repo = path.join(root, 'repo');
+  execFileSync('git', ['init', '--bare', '--initial-branch=main', bare], { stdio: 'ignore' });
+  execFileSync('git', ['clone', bare, other], { stdio: 'ignore' });
+  run(other, 'config', 'user.name', 'Test'); run(other, 'config', 'user.email', 'test@example.com');
+  const commit = message => { run(other, 'commit', '--allow-empty', '-m', message); return run(other, 'rev-parse', 'HEAD'); };
+  commit('base'); run(other, 'push', 'origin', 'HEAD:main'); run(other, 'push', 'origin', 'HEAD:dev');
+  execFileSync('git', ['clone', bare, repo], { stdio: 'ignore' });
+  const m = machine();
+  const start = (thread, extra = {}, name = `wc-${thread}-lead`) => m.createWorktree({ role: 'lead', thread_id: thread, project: 'p', project_dir: repo, ...extra }, name);
+  return { m, bare, repo, other, commit, start };
+}
+
+test('a chosen base starts at its latest commit and no choice starts from the default', async () => {
+  const f = remoteWithDev(), latest = f.commit('moved'); run(f.other, 'push', 'origin', 'HEAD:dev');
+  const chosen = await f.start('one', { base_branch: 'dev' });
+  assert.equal(run(chosen.worktree, 'rev-parse', 'HEAD'), latest);
+  assert.deepEqual([chosen.defaultBranch, chosen.repository_default], ['dev', 'main']);
+  const plain = await f.start('two');
+  assert.equal(run(plain.worktree, 'rev-parse', 'HEAD'), run(f.repo, 'rev-parse', 'origin/main'));
+  assert.deepEqual([plain.defaultBranch, plain.repository_default], ['main', 'main']);
+});
+
+test('a deleted base is missing despite a stale copy, and an unreachable remote is not', async () => {
+  const f = remoteWithDev();
+  run(f.other, 'push', 'origin', ':dev');
+  run(f.repo, 'rev-parse', 'origin/dev');
+  await assert.rejects(f.start('one', { base_branch: 'dev' }), { code: 'base_missing', branch: 'dev', message: 'dev no longer exists on GitHub. Pick another branch or create it again.' });
+  assert.equal(run(f.repo, 'branch', '--list', 'wc/one'), '');
+  assert.equal(fs.existsSync(path.join(f.m.stateDir, 'worktrees', 'p', 'wc', 'one')), false);
+  run(f.repo, 'remote', 'set-url', 'origin', path.join(f.repo, 'nowhere'));
+  await assert.rejects(f.start('two', { base_branch: 'main' }), { code: 'unreachable' });
+});
+
+test('every return path reports the recorded base after the default changes', async () => {
+  const f = remoteWithDev();
+  const lead = await f.start('one', { default_branch: 'dev' });
+  run(f.other, 'push', 'origin', 'HEAD:trunk'); run(f.repo, 'fetch', 'origin'); run(f.repo, 'remote', 'set-head', 'origin', 'trunk');
+  run(f.bare, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+  const head = run(lead.worktree, 'rev-parse', 'HEAD');
+  run(f.repo, 'push', 'origin', 'origin/dev:refs/heads/wc/123456789abc');
+  const results = {
+    existing: await f.start('one', { default_branch: 'dev', worktree: lead.worktree }),
+    planning: await f.start('one', { default_branch: 'dev', role: 'sub-lead', purpose: 'planning', input_commit: head, input_members: {}, attempt_id: 'a1' }, 'wc-one-sub-lead'),
+    imported: await f.start('123456789abc', { default_branch: 'dev', from_remote_branch: { sha: run(f.repo, 'rev-parse', 'origin/dev') } }),
+    verifier: await f.start('one', { default_branch: 'dev', role: 'verifier', verify_ref: head }, 'wc-one-verifier'),
+    worker: await f.start('one', { default_branch: 'dev', role: 'worker', base: head }, 'wc-one-worker'),
+  };
+  for (const [kind, result] of Object.entries(results)) assert.deepEqual([result.defaultBranch, result.repository_default], ['dev', 'trunk'], kind);
+});
+
+// The default renamed on GitHub after the clone was made: the clone's origin/HEAD keeps the old name.
+function renamedDefault() {
+  const f = remoteWithDev(), tip = f.commit('on dev');
+  run(f.other, 'push', 'origin', 'HEAD:dev');
+  run(f.bare, 'symbolic-ref', 'HEAD', 'refs/heads/dev');
+  assert.equal(run(f.repo, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main');
+  return { ...f, tip };
+}
+
+test('a lead start with the new default picked by name reports it as the repository default', async () => {
+  const f = renamedDefault();
+  const lead = await f.start('one', { base_branch: 'dev' });
+  assert.deepEqual([lead.defaultBranch, lead.repository_default], ['dev', 'dev']);
+});
+
+test('a lead continuing a published branch reports the default GitHub has now', async () => {
+  const f = renamedDefault();
+  run(f.other, 'push', 'origin', 'HEAD:refs/heads/wc/123456789abc');
+  const lead = await f.start('123456789abc', { from_remote_branch: { sha: f.tip } });
+  assert.deepEqual([lead.defaultBranch, lead.repository_default], ['dev', 'dev']);
+});
+
+test('workers, verifiers, planning and a reused checkout read the clone default and never list the remote', async (t) => {
+  const f = renamedDefault();
+  const lead = await f.start('one');
+  const head = run(lead.worktree, 'rev-parse', 'HEAD');
+  const trace = path.join(makeTempSync('trace-'), 'git.log'), before = process.env.GIT_TRACE;
+  t.after(() => { if (before === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = before; });
+  process.env.GIT_TRACE = trace;
+  const results = [
+    await f.start('one', { default_branch: 'dev', role: 'worker', base: head }, 'wc-one-worker'),
+    await f.start('one', { default_branch: 'dev', role: 'verifier', verify_ref: head }, 'wc-one-verifier'),
+    await f.start('one', { default_branch: 'dev', role: 'sub-lead', purpose: 'planning', input_commit: head, input_members: {}, attempt_id: 'a1' }, 'wc-one-sub-lead'),
+    await f.start('one', { default_branch: 'dev', worktree: lead.worktree }),
+  ];
+  assert.deepEqual(results.map(result => result.repository_default), ['main', 'main', 'main', 'main']);
+  assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /ls-remote/);
+  await f.start('two');
+  assert.match(fs.readFileSync(trace, 'utf8'), /ls-remote/, 'the trace records a listing when one is made');
+});
+
+test('the clone default is used when GitHub names none, and an unreachable remote still fails the start', async () => {
+  const f = renamedDefault();
+  run(f.bare, 'symbolic-ref', 'HEAD', 'refs/heads/nothing');
+  run(f.repo, 'fetch', 'origin');
+  run(f.repo, 'remote', 'set-head', 'origin', 'dev');
+  const lead = await f.start('one');
+  assert.deepEqual([lead.defaultBranch, lead.repository_default], ['dev', 'dev']);
+  assert.equal(run(lead.worktree, 'rev-parse', 'HEAD'), f.tip);
+  run(f.repo, 'remote', 'set-url', 'origin', path.join(f.repo, 'nowhere'));
+  await assert.rejects(f.start('two'), { message: /does not appear to be a git repository/ });
 });

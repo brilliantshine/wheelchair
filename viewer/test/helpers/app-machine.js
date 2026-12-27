@@ -83,6 +83,9 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   let sessionsAvailable = true;
   let projects = { found: [], folder_error: undefined, bad: {} };
   let projectsAvailable = true;
+  let branchAnswer = null;
+  let repositoryDefault = null;
+  let startFailure = null;
   let preview = { ok: true, text: 'Previewed message.' };
   // Opt-in double of the confirmed Archive entry point (`startMachine(secret, { archiveConfirmed: true })`).
   // The receipt is the agreed one: {protocol:1, thread_id, operation_id, incarnation, revision, legacy_drained,
@@ -237,17 +240,19 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         if (input.expected_version !== status.version) return send(response, 409, { error: 'comparison launch version mismatch' });
       }
 
+      const failure = startFailure?.(input);
+      if (failure) return send(response, failure.status, failure.body);
       if (!startOk) return send(response, 503, { error: 'start refused' });
       if (pendingRole) {
-        startSession(null, sessions, input, identityRoles);
+        startSession(null, sessions, input, identityRoles, repositoryDefault);
         return send(response, 503, { code: 'native_role_pending', error: 'waiting for role' });
       }
       if (dropNextStart > 0) {
         dropNextStart -= 1;
-        startSession(null, sessions, input, identityRoles);
+        startSession(null, sessions, input, identityRoles, repositoryDefault);
         return response.socket.destroy();
       }
-      return startSession(response, sessions, input, identityRoles);
+      return startSession(response, sessions, input, identityRoles, repositoryDefault);
     }
     if (request.method === 'POST' && url.pathname === '/v1/preview') {
       return send(response, preview.ok ? 200 : 503, preview.ok ? { text: preview.text } : { error: preview.error || 'preview unavailable' });
@@ -355,6 +360,10 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     if (request.method === 'POST' && url.pathname === '/v1/archive') {
       return archive(response, sessions, input.thread_id, archiveKept, uploadsRemoved, keptUploads);
     }
+    if (request.method === 'POST' && ['/v1/branches', '/v1/branches/create'].includes(url.pathname) && branchAnswer) {
+      const reply = await branchAnswer(url.pathname, input);
+      return send(response, reply.status, reply.body);
+    }
     if (request.method === 'GET' && url.pathname === '/v1/projects') {
       if (!projectsAvailable) return send(response, 404, { error: 'not found' });
       return projectsReply(response, url, projects);
@@ -422,6 +431,10 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set sessionsAvailable(value) { sessionsAvailable = Boolean(value); },
     get projects() { return projects; },
     set projects(value) { projects = { ...projects, ...value }; },
+    set repositoryDefault(value) { repositoryDefault = value; },
+    set startFailure(value) { startFailure = value; },
+    get branchAnswer() { return branchAnswer; },
+    set branchAnswer(value) { branchAnswer = value; },
     get projectsAvailable() { return projectsAvailable; },
     set projectsAvailable(value) { projectsAvailable = Boolean(value); },
     get preview() { return preview; },
@@ -436,7 +449,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; statusOverride = null; startOk = true;
       stopOk = true; pendingRole = false; dropNextStart = 0; submitOk = true; archiveKept = [];
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
-      projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true;
+      projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true; branchAnswer = null; repositoryDefault = null; startFailure = null;
       preview = { ok: true, text: 'Previewed message.' };
       archiveConfirmed.calls.length = 0; archiveConfirmed.revisions.clear(); archiveConfirmed.override = null; archiveConfirmed.enabled = options.archiveConfirmed === true; archiveConfirmed.ownershipPending = false;
     },
@@ -471,7 +484,7 @@ function startProjection(session) {
 }
 
 // Like the real service, a start of a name it already runs answers with that session.
-function startSession(response, sessions, input, identityRoles) {
+function startSession(response, sessions, input, identityRoles, repositoryDefault) {
   if (sessions.has(input.name)) return response && send(response, 201, startProjection(sessions.get(input.name)));
   const session = {
     ...input,
@@ -482,6 +495,11 @@ function startSession(response, sessions, input, identityRoles) {
     worktree: input.worktree || (input.project_lead ? `/tmp/project-lead-${input.thread_id}` : `/tmp/${input.name}`),
     default_branch: input.default_branch || 'main',
   };
+  // Opt-in: answer bases as the real service does, for a repository default of this name.
+  if (repositoryDefault) {
+    session.default_branch = input.base_branch || repositoryDefault;
+    session.repository_default = repositoryDefault;
+  }
   sessions.set(input.name, session);
   // Succession fixtures supply the later ready event independently. A
   // valid launch receipt cannot substitute for that event's identity.

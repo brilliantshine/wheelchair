@@ -1,5 +1,8 @@
 'use strict';
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { test, expect } = require('@playwright/test');
+const { api } = require('./helpers/app.js');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -54,4 +57,34 @@ test('6 archived draft recovery', async ({ page }) => {
 test('7 package and opened stubs cannot be edited', async ({ page }) => {
   const t = await setup(page); await ctx.patch(t.id, x => { x.package_of = 'coordinator'; }); await expect(edit(page)).toHaveCount(0, { timeout: 10000 });
   await ctx.patch(t.id, x => { x.package_of = null; }); await expect(edit(page)).toBeVisible({ timeout: 10000 }); await card(page).getByRole('button', { name: 'Open and start' }).click(); await expect(edit(page)).toHaveCount(0);
+});
+test('8 the branch: the fallback is its own option; a pick is saved, cleared again, and untouched sends nothing', async ({ page }) => {
+  ctx.machine.branchAnswer = () => ({ status: 200, body: { default: 'main', branches: ['main', 'dev', 'release'] } });
+  const setting = (branch) => api(ctx, '/settings/project-base-branch', { method: 'PUT', body: { project: '/tmp/project', branch } });
+  expect((await setting('dev')).status).toBe(200);
+  const t = await setup(page);
+  const record = async () => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${t.id}.json`), 'utf8'));
+  const from = card(page).getByRole('button', { name: /^Start from/ });
+  const option = (name) => card(page).getByRole('option').filter({ hasText: name });
+  const sent = async () => {
+    const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/stub'));
+    await save(page).click();
+    const body = (await request).postDataJSON();
+    await expect(edit(page)).toBeVisible();
+    return body;
+  };
+  await edit(page).click(); await expect(from).toHaveText('Project default (dev)');
+  expect(await sent()).not.toHaveProperty('base_choice');
+  await edit(page).click(); await from.click(); await option('release').click();
+  expect((await sent()).base_choice).toEqual({ primary: 'release' });
+  expect((await record()).base_choice).toEqual({ primary: 'release' });
+  await edit(page).click(); await expect(from).toHaveText('release');
+  expect(await sent()).not.toHaveProperty('base_choice');
+  await edit(page).click(); await from.click(); await option('Project default (dev)').click();
+  expect((await sent()).base_choice).toBeNull();
+  expect(await record()).not.toHaveProperty('base_choice');
+  // With no setting the fallback is the repository default.
+  expect((await setting(null)).status).toBe(200);
+  await page.reload(); await edit(page).click();
+  await expect(from).toHaveText('Repository default (main)');
 });

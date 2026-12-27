@@ -398,3 +398,106 @@ test('multi-repo starts use named base and ID-only fallback', async () => {
     }
   } finally { await f.close(); }
 });
+
+// Gives a fixture repository a `dev` branch one commit ahead of main, on the remote.
+function addDev(dir) {
+  git(dir, 'switch', '-c', 'dev'); git(dir, 'commit', '--allow-empty', '-m', 'dev');
+  git(dir, 'push', 'origin', 'dev'); git(dir, 'switch', 'main');
+  return git(dir, 'rev-parse', 'dev');
+}
+const chosen = (f, extra) => ({ multi_repo: { ...f.multi, repos: [{ ...f.multi.repos[0], ...extra }, f.multi.repos[1]] } });
+
+test('members start from their own base and the records keep it', async () => {
+  const f = await fixture();
+  try {
+    const dev = addDev(f.a);
+    const lead = await f.start('lead', 'wc-test-lead', chosen(f, { base_branch: 'dev' }));
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    assert.equal(git(lead.body.repos.a.worktree, 'rev-parse', 'HEAD'), dev);
+    assert.equal(git(lead.body.repos.b.worktree, 'rev-parse', 'HEAD'), git(f.b, 'rev-parse', 'origin/main'));
+    assert.deepEqual([lead.body.default_branch, lead.body.repos.a.default_branch, lead.body.repos.b.default_branch, lead.body.repos.a.repository_default], ['dev', 'dev', 'main', 'main']);
+    assert.deepEqual(lead.body.multi_repo.repos.map(r => r.default_branch), ['dev', 'main']);
+    for (const dir of [f.a, f.b]) { git(dir, 'push', 'origin', 'main:trunk'); git(dir, 'fetch', 'origin'); git(dir, 'remote', 'set-head', 'origin', 'trunk'); }
+    const again = await f.start('lead', 'wc-test-lead-2', { multi_repo: lead.body.multi_repo, worktree: lead.body.worktree, branch: lead.body.branch });
+    assert.equal(again.status, 201, JSON.stringify(again.body));
+    assert.deepEqual([again.body.repos.a.default_branch, again.body.repos.b.default_branch, again.body.repos.b.repository_default], ['dev', 'main', 'trunk']);
+    assert.deepEqual(again.body.multi_repo, lead.body.multi_repo);
+  } finally { await f.close(); }
+});
+
+test('a missing base fails the start by name and leaves nothing behind', async () => {
+  const f = await fixture();
+  try {
+    const multi = await f.start('lead', 'wc-test-lead', { multi_repo: { ...f.multi, repos: [f.multi.repos[0], { ...f.multi.repos[1], base_branch: 'gone' }] } });
+    assert.equal(multi.status, 422);
+    assert.deepEqual(multi.body, { code: 'base_missing', branch: 'gone', alias: 'b', error: 'b: gone no longer exists on GitHub. Pick another branch or create it again.' });
+    const single = await f.call('/v1/sessions', { name: 'wc-single-lead', role: 'lead', cli: 'claude', thread_id: 'single', token: 's', project: 'a', project_dir: f.a, base_branch: 'gone' });
+    assert.deepEqual([single.status, single.body.code, single.body.branch], [422, 'base_missing', 'gone']);
+    assert.equal(fs.existsSync(path.join(f.root, 'state', 'workspaces', '123456789abc')), false);
+    assert.equal(fs.existsSync(path.join(f.root, 'state', 'worktrees', 'a', 'wc', 'single')), false);
+    assert.throws(() => git(f.a, 'show-ref', '--verify', 'refs/heads/wc/123456789abc'));
+    assert.throws(() => git(f.a, 'show-ref', '--verify', 'refs/heads/wc/single'));
+    assert.deepEqual(Object.keys(f.machine.sessions), []);
+  } finally { await f.close(); }
+});
+
+test('git pr aims at the base, refuses another, and fetch reports a missing base', async () => {
+  const f = await fixture();
+  try {
+    addDev(f.a);
+    const log = path.join(f.root, 'gh.log');
+    fs.writeFileSync(path.join(f.root, 'bin', 'gh'), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${log}\n`, { mode: 0o755 });
+    assert.equal((await f.start('lead', 'wc-test-lead', chosen(f, { base_branch: 'dev' }))).status, 201);
+    const ag = body => f.call('/v1/agent/git', body, 'wc-test-lead');
+    const pr = (repo, ...args) => ag({ operation: 'pr', repo, args });
+    for (const args of [[], ['--base', 'dev'], ['--base=dev'], ['-B', 'dev'], ['-Bdev'], ['-dBdev']]) assert.equal((await pr('a', '--title', 't', ...args)).body.ok, true);
+    assert.equal((await pr('b')).body.ok, true);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), [...Array(5).fill('pr create --base dev --title t'), 'pr create --base dev --title t -d', 'pr create --base main']);
+    for (const args of [['--base', 'main'], ['--base=main'], ['-B', 'main'], ['-Bmain']]) {
+      const refused = await pr('a', ...args);
+      assert.equal(refused.status, 400, args.join(' ')); assert.match(refused.body.error, /go to dev/);
+    }
+    const other = path.join(f.root, 'other'); execFileSync('git', ['clone', path.join(f.root, 'a.git'), other], { stdio: 'ignore' });
+    git(other, 'push', 'origin', 'origin/main:refs/heads/fresh', ':dev');
+    const fetched = await ag({ operation: 'fetch', repo: 'a' });
+    assert.equal(fetched.body.ok, false); assert.match(fetched.body.stderr, /a: dev no longer exists on GitHub/);
+    assert.ok(git(f.a, 'rev-parse', 'origin/fresh'), 'the ordinary fetch still ran');
+    const blocked = await pr('a');
+    assert.equal(blocked.body.ok, false); assert.match(blocked.body.stderr, /a: dev no longer exists/);
+    assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 7);
+  } finally { await f.close(); }
+});
+
+// The remote's default becomes dev; the clone's origin/HEAD, written at clone time, still says main.
+function renameDefault(f, alias) {
+  git(f[alias], 'remote', 'set-head', 'origin', 'main');
+  const dev = addDev(f[alias]);
+  git(path.join(f.root, `${alias}.git`), 'symbolic-ref', 'HEAD', 'refs/heads/dev');
+  assert.equal(git(f[alias], 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main');
+  assert.notEqual(dev, git(f[alias], 'rev-parse', 'main'));
+  return dev;
+}
+
+test('a lead start with no base is cut from the default the remote has now', async () => {
+  const f = await fixture();
+  try {
+    const dev = renameDefault(f, 'a');
+    const lead = await f.call('/v1/sessions', { name: 'wc-single-lead', role: 'lead', cli: 'claude', thread_id: 'single', token: 's', project: 'a', project_dir: f.a });
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    assert.equal(git(lead.body.worktree, 'rev-parse', 'HEAD'), dev);
+    assert.deepEqual([lead.body.default_branch, lead.body.repository_default], ['dev', 'dev']);
+  } finally { await f.close(); }
+});
+
+test('each member of a multi-repo lead start follows its own remote default', async () => {
+  const f = await fixture();
+  try {
+    const dev = renameDefault(f, 'a');
+    const lead = await f.start('lead', 'wc-test-lead');
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    const { a, b } = lead.body.repos;
+    assert.equal(git(a.worktree, 'rev-parse', 'HEAD'), dev);
+    assert.equal(git(b.worktree, 'rev-parse', 'HEAD'), git(f.b, 'rev-parse', 'main'));
+    assert.deepEqual([a.default_branch, a.repository_default, b.default_branch, b.repository_default], ['dev', 'dev', 'main', 'main']);
+  } finally { await f.close(); }
+});

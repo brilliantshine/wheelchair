@@ -238,6 +238,31 @@ async function handle(hub, request, response, url, machineAuthenticated) {
       return send(response, 504, { error: error.message === 'machine timeout' ? 'machine timeout' : error.message === 'machine returned invalid JSON' ? error.message : 'machine unavailable' });
     }
   }
+  if (bits.length === 1 && bits[0] === 'branches' && ['GET', 'POST'].includes(request.method)) {
+    const machine = await pickerMachineName(hub, request.method === 'GET' ? url.searchParams.get('machine') || 'hub' : body.machine || 'hub');
+    const raw = request.method === 'GET' ? url.searchParams.get('project') : body.project;
+    if (typeof raw !== 'string' || !raw || !raw.startsWith('/')) throw appError(400, 'invalid project path');
+    const project = normalizeProjectPath(raw), listed = await newThread(hub, machine), value = await settings.load(hub);
+    const canonical = await settings.canonicalMachine(hub, machine);
+    const groups = [];
+    for (const group of value.multi_repo_projects) if (await settings.canonicalMachine(hub, group.machine) === canonical) groups.push(...group.repos.map(repo => repo.path));
+    const paths = [...listed.found.map(item => item.path), ...listed.saved.map(item => item.path), ...listed.previous, ...groups];
+    if (!paths.some(path => normalizeProjectPath(path) === project) || settings.isDisconnected(value, canonical, project)) throw appError(404, 'project not found');
+    const input = request.method === 'GET' ? { project } : { project, name: body.name, from: body.from };
+    if (request.method === 'POST') {
+      const created = await hub.client.passThrough(machine, '/v1/branches/create', 'POST', input, 120000);
+      return send(response, created.status, created.body);
+    }
+    // The picker names the setting even when the list fails, so every answer carries it.
+    const setting = settings.projectBaseBranchFor(value, project);
+    let result;
+    try { result = await hub.client.passThrough(machine, '/v1/branches', 'POST', input, 120000); }
+    catch (error) {
+      // The body is the server's own for a thrown route error, plus the setting.
+      return send(response, error.status || 500, { error: error.status ? 'app-error' : 'internal', detail: error.message || 'App route failed.', setting });
+    }
+    return send(response, result.status, { ...result.body, setting });
+  }
   if (bits[0] === 'multi-repo-projects') {
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, { multi_repo_projects: await settings.listMultiRepoProjects(hub) });
     if (bits[1] === 'scan' && bits.length === 2 && request.method === 'POST') {
@@ -648,6 +673,19 @@ async function dismissEmptyLeadNotice(hub, value) {
 }
 async function handleSettings(hub, request, response, url, bits, body) {
   const retryPlacement = () => { if (typeof hub?.allThreads === 'function') setImmediate(() => retryWaiting(hub).catch(() => {})); };
+  if (bits[1] === 'project-base-branch' && bits.length === 2 && request.method === 'PUT') {
+    const project = normalizeProjectPath(body?.project), branch = body?.branch;
+    if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
+    if (branch !== null) {
+      const problem = require('../../machine/lib/branches.js').nameProblem(branch);
+      if (problem) throw appError(400, problem.message);
+    }
+    const value = await settings.update(hub, current => {
+      if (branch === null) delete current.project_base_branch[project];
+      else Object.defineProperty(current.project_base_branch, project, { value: branch, writable: true, enumerable: true, configurable: true });
+    });
+    return send(response, 200, { project, branch, project_base_branch: value.project_base_branch });
+  }
   if (bits[1] === 'project-repo-law' && bits.length === 2 && request.method === 'PUT') {
     const project = normalizeProjectPath(body?.project), parsed = settings.normalizeRepoLawPath(body?.path);
     if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
@@ -711,10 +749,10 @@ async function handleSettings(hub, request, response, url, bits, body) {
   if (bits[1] === 'projects' && bits.length === 2 && request.method === 'GET') {
     const settings_revision = hub.settingsRevisions().settings;
     const value = settings.normalize(await hub.state.settings(null));
-    const { multi_repo_projects, project_verification, project_repo_law, project_pr_ci_wait,
+    const { multi_repo_projects, project_verification, project_repo_law, project_base_branch, project_pr_ci_wait,
       project_ci_seen, default_project_folder, saved_dirs, disconnected_projects } = value;
     return send(response, 200, { settings_revision, multi_repo_projects, project_verification,
-      project_repo_law, project_pr_ci_wait, project_ci_seen, default_project_folder, saved_dirs,
+      project_repo_law, project_base_branch, project_pr_ci_wait, project_ci_seen, default_project_folder, saved_dirs,
       disconnected_projects });
   }
   if (bits.length === 1 && request.method === 'GET') {
@@ -1183,7 +1221,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       const machine = await hub.client.authenticatedMachine(request);
       if (!machine || machine !== thread.machine) throw appError(403, 'thread machine authority required');
       return send(response, 200, await require('./round-start.js').start(hub, thread.id, body.calling_session,
-        { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list }));
+        { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list, base: body.base }));
     } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
@@ -1295,6 +1333,8 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.rounds;
       delete thread.round;
       delete thread._round_start;
+      delete thread._base_switch;
+      delete thread._base_switch_last;
       delete thread._round_choice;
       delete thread._round_newest;
       delete thread.next_round;
@@ -1311,6 +1351,7 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread._project_follow_recovery;
       delete thread._proposal;
       delete thread.local_run_id;
+      await threadsModule.publishBases(hub, thread);
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
@@ -1350,7 +1391,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'POST') {
     const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
-    return send(response, 201, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) });
+    return send(response, 201, await threadsModule.publishBases(hub, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) }));
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
@@ -1659,6 +1700,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
       else if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       const attachments = thread.project_lead ? await require('./project-lead-attachments.js').resolve(hub, thread, body.attachment_refs) : undefined;
+      if (thread.base_problem) return threadsModule.holdForBase(hub, thread, messageText, remember);
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
       const followRecovery = require('./project-follow-recovery.js');
       const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
@@ -1761,27 +1803,30 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const result = await hub.updateStub(id, body);
     return send(response, result.conflict ? 409 : 200, result);
   }
+  const clean = async (thread) => {
+    const copy = { ...thread, ...withoutSentRefs(thread), ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
+    delete copy._assistant_notices;
+    delete copy._assistant_notice_episodes;
+    delete copy._live_restart;
+    delete copy._live_restart_history;
+    delete copy._ended_restart_identities;
+    delete copy._project_follow_recovery;
+    delete copy.local_run_id;
+    delete copy.private_secret_admissions;
+    delete copy.private_secret_admissions_by_delivery;
+    delete copy.private_secret_notice_keys;
+    for (const field of privateCompletionFields) delete copy[field];
+    for (const field of require('./packages.js').privateFields) delete copy[field];
+    for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete copy[field];
+    return threadsModule.publishBases(hub, require('./chat-comparisons.js').publicSnapshot(copy));
+  };
+  if (request.method === 'POST' && bits.length === 3 && bits[2] === 'base') {
+    return send(response, 200, await clean(await hub.withThread(id, async () => threadsModule.retryBase(hub, id, body))));
+  }
   if (request.method === 'POST' && bits[2] === 'open') {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
-    const clean = (thread) => {
-      const copy = { ...thread, ...withoutSentRefs(thread), ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
-      delete copy._assistant_notices;
-      delete copy._assistant_notice_episodes;
-      delete copy._live_restart;
-      delete copy._live_restart_history;
-      delete copy._ended_restart_identities;
-      delete copy._project_follow_recovery;
-      delete copy.local_run_id;
-      delete copy.private_secret_admissions;
-      delete copy.private_secret_admissions_by_delivery;
-      delete copy.private_secret_notice_keys;
-      for (const field of privateCompletionFields) delete copy[field];
-      for (const field of require('./packages.js').privateFields) delete copy[field];
-      for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete copy[field];
-      return require('./chat-comparisons.js').publicSnapshot(copy);
-    };
-    return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
+    return send(response, 200, result.waiting ? { ...result, thread: await clean(result.thread) } : await clean(result));
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));

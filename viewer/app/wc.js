@@ -110,6 +110,7 @@ function sessionRequest(operation, tail) {
     }
     return { path: '/session', body: { action: 'recovery-settle', name, ...Object.fromEntries(fields.map(field => [field, parsed[field]])) } };
   }
+  if (operation === 'switch-base' || operation === 'create-branch') return baseRequest(operation, tail);
   if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede', 'verification-open', 'verification-omit', 'verification-reconcile', 'verification-report', 'verification-settle'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
@@ -165,6 +166,24 @@ function sessionRequest(operation, tail) {
       replaces: parsed.replaces,
     },
   };
+}
+
+function baseRequest(operation, tail) {
+  const { repo, rest } = takeRepo(tail, 'invalid --repo');
+  const usage = operation === 'create-branch' ? 'usage: wc.js session create-branch <name> [--from <branch>] [--repo <alias>]'
+    : 'usage: wc.js session switch-base <branch>|--continue|--abort|--finish <commit> [--repo <alias>]';
+  const word = value => typeof value === 'string' && value && !value.startsWith('-');
+  const body = { action: operation, ...(repo === undefined ? {} : { repo }) };
+  const [first, second, third] = rest;
+  if (operation === 'create-branch' && word(first) && (rest.length === 1 || (rest.length === 3 && second === '--from' && word(third)))) {
+    return { path: '/session', body: { ...body, name: first, ...(third ? { from: third } : {}) } };
+  }
+  if (operation === 'switch-base') {
+    if (rest.length === 1 && word(first)) return { path: '/session', body: { ...body, branch: first } };
+    if (rest.length === 1 && ['--continue', '--abort'].includes(first)) return { path: '/session', body: { ...body, step: first.slice(2) } };
+    if (rest.length === 2 && first === '--finish' && word(second)) return { path: '/session', body: { ...body, step: 'finish', commit: second } };
+  }
+  throw new Error(usage);
 }
 
 function assistantRequest(operation, tail, projectLead = false) {
@@ -286,6 +305,15 @@ function assistantRequest(operation, tail, projectLead = false) {
     if (parsed.title !== undefined) body.title = parsed.title;
     if (projectLead && parsed.verification !== undefined) body.verification = parsed.verification;
     if (projectLead && parsed.group !== undefined) body.group = parsed.group;
+  }
+  if (['start', 'save-idea'].includes(operation)) {
+    const base = [];
+    for (let index = 0; index < tail.length; index += 1) {
+      if (tail[index] !== '--base') continue;
+      if (tail[index + 1] === undefined || tail[index + 1].startsWith('--')) throw new Error('--base requires a value');
+      base.push(tail[index += 1]);
+    }
+    if (base.length) body.base = base;
   }
   if (operation === 'board-group') {
     const [op, group] = parsed._;
@@ -422,13 +450,15 @@ async function postSessionWithRetry(url, token, body, launch = false) {
 }
 
 function roundRequest(operation, args) {
-  const usage = 'usage: wc.js round start --record <id> --proof <proof> --title <title> --work fix|plan [--list <card id>]';
+  const usage = 'usage: wc.js round start --record <id> --proof <proof> --title <title> --work fix|plan [--list <card id>] [--base <branch>|<alias>:<branch>]...';
   if (operation !== 'start') throw new Error(usage);
   const body = { action: 'start' };
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i], value = args[i + 1];
-    if (!['--record', '--proof', '--title', '--work', '--list'].includes(flag) || !value || value.startsWith('--') || Object.hasOwn(body, flag.slice(2))) throw new Error(usage);
-    body[flag.slice(2)] = value;
+    const repeats = flag === '--base';
+    if (!['--record', '--proof', '--title', '--work', '--list', '--base'].includes(flag) || !value || value.startsWith('--') || (!repeats && Object.hasOwn(body, flag.slice(2)))) throw new Error(usage);
+    if (repeats) (body.base ||= []).push(value);
+    else body[flag.slice(2)] = value;
   }
   if (!body.record || !body.proof || !body.title || !['fix', 'plan'].includes(body.work)) throw new Error(usage);
   return { path: '/round', body };
@@ -459,7 +489,7 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|leads [--all-projects]>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
+  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|switch-base|create-branch|leads [--all-projects]>|screen|win <info|sync|editor [--status|--close|--prepare-merge|--for-worker <session>]|…> …');
   const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
   const result = (group === 'round' || group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'] : [])].includes(operation)))
@@ -497,7 +527,7 @@ async function main(argv) {
   if (group === 'session' && !full && ['start', 'list'].includes(operation)) {
     const response = JSON.parse(result.output);
     const output = operation === 'list'
-      ? { sessions: response.sessions.map(compact), review_families: response.review_families, verification: response.verification, pr_ci_wait: response.pr_ci_wait, comparison_mode: response.comparison_mode }
+      ? { sessions: response.sessions.map(compact), review_families: response.review_families, verification: response.verification, pr_ci_wait: response.pr_ci_wait, comparison_mode: response.comparison_mode, base_branch: response.base_branch, base_switch: response.base_switch }
       : { session: compact(response.session), ...(Object.hasOwn(response, 'note') ? { note: response.note } : {}) };
     process.stdout.write(`${JSON.stringify(output)}\n`);
   } else process.stdout.write(`${result.output}\n`);

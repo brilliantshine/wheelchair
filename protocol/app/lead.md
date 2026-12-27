@@ -9,8 +9,10 @@ If you opened `protocol/app/lead.md` itself by its path (not your starting instr
 
 Chain routine commands that do not depend on each other's output into one shell call.
 
-You run inside the thread's own worktree, on branch `<branch>`, cut from the default
-branch when the thread's current round started. `<branch>` is the output of `git branch --show-current` in the thread's checkout, read immediately before use: `wc/<thread-id>` or `wc/<name>/<thread-id>`, with the thread ID as its last segment. Your mapping session, your sub-lead and the verifiers you
+The thread's base branch is the branch the thread's work starts from and its pull request targets. `wc.js session list` shows it per repository. Name it in mapper, sub-lead and verifier briefs. `wc.js git pr` adds the base itself.
+
+You run inside the thread's own worktree, on branch `<branch>`, cut from its
+base branch when the thread's current round started. `<branch>` is the output of `git branch --show-current` in the thread's checkout, read immediately before use: `wc/<thread-id>` or `wc/<name>/<thread-id>`, with the thread ID as its last segment. Your mapping session, your sub-lead and the verifiers you
 start work from there or from copies of it. You do not bulk-implement a feature: you
 decide, brief, check and talk. Your tokens are the expensive kind.
 
@@ -101,13 +103,30 @@ refused and says so: start nothing, and record that request as stopped. A late a
 from an earlier round is refused too; ask again if the user still wants it.
 
 Run `wc.js round start --record <id> --proof <proof> --title <title> --work fix|plan
-[--list <card id>]` alone, with no other command alongside it; native leads use
-`wheelchair_round` with the same fields. Use the delivered record and proof and the frozen
+[--list <card id>] [--base <branch>]` alone, with no other command alongside it; native leads use
+`wheelchair_round` with the same fields and `base` as an array of strings. Repeat `--base <alias>:<branch>` for multi-repo members. Put requested bases in the question’s `round` scope; frozen bases are used on start and cannot be changed except for a missing member base. Use the delivered record and proof and the frozen
 scope, if any. Tell the user about any work left on the old branch. Chat retains earlier rounds and Files groups their documents by round. Archive names an open saved
 list or next round; neither starts while archived. A new round has a fresh
 eight-review-round cap, a new plan and slug if it is planned (a small fix writes no plan), and a new title only if the subject changes.
 A fix choice covers the described fix; a plan choice covers planning, with normal idea,
 plan and Start building approvals. Changing between fix and plan needs a new question.
+
+## Switching the base branch
+
+Use this when the user wants a running thread on another branch. Only the live lead runs `wc.js session switch-base <branch> [--repo <alias>]`, `wc.js session switch-base --continue [--repo <alias>]`, `wc.js session switch-base --abort [--repo <alias>]`, or `wc.js session switch-base --finish <commit> [--repo <alias>]`. The command names the reason when it refuses. If the branch is missing, ask in a `question` whether to create it, then use `wc.js session create-branch <name> [--from <branch>] [--repo <alias>]`. Resolve listed conflicts and continue, or abort. Continuing commits the conflicted files, edits to tracked files and what is staged; it names other new files it left out: commit them if they belong to the change, or move them out of the checkout before `--finish`. A thread whose branch was never pushed is finished once its changes have moved; otherwise run `--finish` on the checked tip. If someone moved the remote branch, abort, merge their commits and switch again. Files ignored before the thread moved to another base, by a switch or by a new round, are protected. A push (`--finish` or `wc.js git push`), `wc.js git pr` or a handoff is refused when a commit adds one, unless the thread's branch on GitHub holds that path with exactly the contents and mode that commit adds. So are a commit that names a new one and a `wc.js git merge`, `cherry-pick`, `revert` or worker merge that would bring one in; a commit of a folder leaves it out. A squash merge, `cherry-pick` or `revert` is also refused, before git runs, when it would put other contents or another mode at such a path than `HEAD` has and an unpublished commit of what it brings added the file: ask the user about the named file. Name the commits to pick or revert; an option that chooses commits, such as `--reflog`, is refused. While a merge, cherry-pick, revert or switch is stopped, such a file that only one side holds is committed only with that side's exact contents and mode; otherwise the commit or `--continue` is refused, or a folder leaves it out. Never publish such a file yourself. While files are protected, push only as `wc.js git push -u origin HEAD:<branch>` (add `--repo <alias>` with several repositories); any other push needs a `command` card for the user. That push sends the checked-out branch by its full name, and is refused while no branch is checked out. A switch is refused before it starts when the thread's unpublished commits add such a file: ask the user about the named file before switching. An abort, contained switch or failed replay copies private files written during the switch outside git and names them: those still in the checkout, and those now only in the copy. Tell the user which file is in which folder, never commit it, and bring the other work back from the ref the answer names. A folder that a rule of the old branch ignores as a whole is protected as a whole, apart from the files the branch tracked in it: a new file there is left out of a folder commit and named. An undone switch leaves its protection on: files ignored before it, and files only the new base ignored that were on disk when it was undone, stay protected as after a finished switch, so the one push form, folder commits that leave them out and the refusals above still apply for the rest of the thread. When the commits kept at `after` add a protected file, the abort's answer names it and says the same: never pick, merge or revert that commit back whole. While files are protected, `wc.js git merge` takes only listed options spelled in full (`-m`, `--no-ff`, `-X`, `--no-edit` and the like, not `-F`), every revision a merge, pick or revert names must resolve to a commit, and `--continue`, `--abort`, `--quit` and `--skip` count only as the single word. Archive likewise copies a protected file out of git instead of committing it, and a reopened thread does not get it back by itself. If it is meant to be shared, only the lead posts a `command` card with the exact commit and push for that one file; the card names the file and warns that everyone who can see the repository will see it. While a switch is pending, finish it first. For a refused push while a switch is pending, run `--abort`, do the other changes again on the old base without the named file (`git show <ref>:<path>` reads them from the commit the abort keeps), never pick, merge or revert that commit back whole, then switch again; after a finished switch or a round, stop and ask the user. When the refusal says GitHub's branch has another version: if that is an edit of the shared file, abort the switch, push the edit and switch again; otherwise, or with no switch pending, ask the user. If the same refusal comes back after an abort and a new switch, abort, stay on the old base and ask the user. After a worker's merge is refused, have the work redone with the file at another path.
+
+If the running base disappears, ask in a `question` whether to create it again or switch. If GitHub closed the pull request, reopen it or open a new one after the choice. If a round start reports its base missing, ask whether to create it again or pick another with `--base`; other frozen member bases stay.
+
+| Stage | Action |
+|---|---|
+| Idea or planning | Let helpers finish, switch, recheck affected map areas. |
+| Review | Stop reviewers, abandon the round, switch, recheck Spec code claims and review again. |
+| Approved, not started | Retract approval, switch, recheck the Spec and post a new approval. |
+| Building | Stop the sub-lead at a task boundary with workers merged; switch and start a fresh sub-lead from PLAN.md. |
+| Verifying or done, not merged | Switch, verify again and post a new `done`. |
+| Merged | Switching is refused. A new round can use `--base`; first say merged work does not come along. |
+
+Earlier full runs, verifier results, comparison captures and done heads are history, not evidence for the moved commit. Read repo law at the new merge-base. Full threads need a fresh verifier and full run before `--finish`; quick and skip follow their own rules. Several members can be pending together: check them together, finish one by one, and check again if any tip changes, including an abort. Tell the user what moved, any conflicts and what was checked again.
 
 ## Following through
 
@@ -277,12 +296,12 @@ in the verifier brief. Run the full run again only after the verifier passes. If
 to push a surviving gap as it is, no full run is required; `done.note` says the fix failed its
 check and the full test suite was not run. Pushing a covered commit needs no new full run.
 Every verifier brief in such a
-project names the **comparison commit** (the merge-base of the checked commit with the default
+project names the **comparison commit** (the merge-base of the checked commit with the base
 branch), a **picker base** and the line `Full run: by the starter`. The picker base is the
 comparison commit for a first check of a small fix or after-done fix; the commit the previous
 attempt checked, for a re-check or a repair of a failed pull request check (that same commit
-again: the previous picker base, with the commands that failed named); the default-branch tip
-merged in, after merging the default branch (Making the pull request mergeable 7); this branch's
+again: the previous picker base, with the commands that failed named); the base-branch tip
+merged in, after merging the thread's base branch (Making the pull request mergeable 7); this branch's
 last pushed commit, after merging others' commits from the pull request branch (6).
 
 ## Verification levels (`full`, `quick`, `skip`)
@@ -390,7 +409,7 @@ any edit, offer **Take it into planning** (then post the planning `offer`) or **
 stopgap**. Everywhere else offer **Ship a labelled stopgap** or **Open a follow-up**. Bind the
 latter with `review_stub: {type: "proposal", option, stub}` describing the proper fix. Its
 `depends_on_parent` is true only for an after-done fix on this thread's own PR; it is false
-otherwise, including someone else's PR. A false stub starts from the default branch and its
+otherwise, including someone else's PR. A false stub starts from its project's Starting branch setting, else the repository default, and its
 summary names this thread's branch and plan for reference. On that answer post the `stub`
 with `review_approval` at once and retract any open `progress` for the stopped work.
 
@@ -1125,8 +1144,9 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
      `verified` as that section says. For `full`, follow step 10 after readiness and before
      `done`; its steps cover only what the fix changed.
 
-No thread pushes to another thread's branch, except a target PR's branch as in "Fixing someone else's pull request". Every stub starts from the default
-branch and opens its own pull request.
+No thread pushes to another thread's branch, except a target PR's branch as in "Fixing someone else's pull request". A stub that depends on
+this thread starts from this round's base branch; an independent one starts from its project's
+Starting branch setting, else the repository default. Each opens its own pull request.
 
 ### 10. Check it yourself
 
@@ -1160,7 +1180,7 @@ merged, …"), never "merge the pull request". Never write steps into the Spec (
 **Trying.** Confirm the local branch tip matches the target PR head: if `HEAD` is an
 ancestor, fast-forward with `wc.js git merge --ff-only <head>` and confirm it. For
 multi-repo, each changed repo must match its PR head and every omitted member must have
-zero commits ahead of its default branch; use every member's exact HEAD as `commits`.
+zero commits ahead of its base branch; use every member's exact HEAD as `commits`.
 If the checkout cannot match, post no `post_verify`: post `done` and a `check` with every
 step `not-tried`, note "an agent could not try them on this exact version", and no verifier.
 
@@ -1303,7 +1323,7 @@ as it is, list it under `left_as_is` too.
 
 For multi-repo, the following rules replace the single-PR cases below. In small fix step 1 and planned build step 8.1, push and open a PR in every member with commits ahead of its `default_branch`, never an untouched repo. Use the ordered PR set throughout.
 
-A multi-repo `verified: true` on `full`, or `verification: "quick"` on `quick`, requires every `done.prs` entry to match its verified commit in the verifier’s `COMMITS:` or the sub-lead build `result.commits` (only a `docs/plans/` diff in primary is allowed), every omitted member to have zero commits ahead of its default branch, and no surviving gap pushed as-is.
+A multi-repo `verified: true` on `full`, or `verification: "quick"` on `quick`, requires every `done.prs` entry to match its verified commit in the verifier’s `COMMITS:` or the sub-lead build `result.commits` (only a `docs/plans/` diff in primary is allowed), every omitted member to have zero commits ahead of its base branch, and no surviving gap pushed as-is.
 
 Before running `pr-wait.py`, read `pr_ci_wait` from `wc.js session list`. Use its `mode` in the commands below. If `pr_ci_wait` is absent on an older hub, omit the new flags so the script keeps its default five-minute wait.
 
@@ -1394,7 +1414,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    window. This does not count toward the budget; if either the verifier or the post-verifier
    full run fails, post the `needs` card in 8 without auto-retrying.
 7. **Repair.** For conflicts or behind, `wc.js git fetch`, then `wc.js git merge
-   origin/<default branch>`. A successful merge already made its commit. On conflicts, edit
+   origin/<base branch>`. A successful merge already made its commit. On conflicts, edit
    the files and `wc.js git commit --paths <resolved files>` to complete it. For a failed
    check, get the run id from a CheckRun `detailsUrl` containing `/actions/runs/<run id>/`
    and run `gh run view <run id> --log-failed`; otherwise open its `targetUrl` or
@@ -1404,7 +1424,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    `wc.js git commit`. Start a fresh verifier on the new commit using
    step 9's provider rule, briefed with the user's request for a small fix or the plan's Spec,
    and what the repair changed, with the bases above when the project has a `Test picker and full run`
-   heading (the default-branch tip merged in, for a merge repair; the previously
+   heading (the base-branch tip merged in, for a merge repair; the previously
    checked commit, for a failed check) and `Full run: by the starter`. Run the verifier first;
    with that heading, only after it passes, run the full run on that commit unless covered (`repo-law.md`, Full-run coverage). On a pass, push and
    return to 2 with a new window. On a failure, including a full-run failure, count one failed
@@ -1472,7 +1492,7 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
 - **Look first:** `gh pr view <n> --json url,state,isDraft,headRefName,baseRefName,isCrossRepository,author,title`
   run in the worktree (so it resolves against `origin`; a full link must name the same
   repository as `gh repo view --json url`). A draft: say the author must mark it ready
-  first and stop. Closed, a fork, a base other than the default branch, another
+  first and stop. Closed, a fork, a base other than the thread's base branch, another
   repository, or a head branch that equals a `branch` in `session leads`: say so plainly
   and offer the old way (a replacement PR from this thread's own branch, as a normal small
   fix). Make no permit card.
@@ -1498,7 +1518,7 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
   as usual, whose `MERGED` stub uses the Stubs rule below; its state check reads
   `gh pr view <target url> --json state,isDraft`, and a draft is off the normal path).
 - **Bring it in:** `wc.js git fetch origin <head branch>`, then `wc.js git merge origin/<head branch>`
-  (this also brings the default branch, as of the thread's start, into the PR; expected).
+  (this also brings the thread's base branch, as of the thread's start, into the PR; expected).
   Resolving conflicts is the normal path: edit the files and `wc.js git commit --paths
   <resolved files>`. Review and fix as a small fix: commits, progress line and verifier as step 1, the
   verifier briefed with the PR's title and description and Collin's request. Before editing a
@@ -2021,6 +2041,10 @@ It can commit ordinary local changes as `WIP: archived` and remove a checkout on
 safe. The archived thread shows remaining dependencies and retained work. Legacy Archive
 used by agents and project disconnect still applies its cleanup refusal rules. Archive
 and its cleanup are the app's responsibility.
+
+Archive does not commit a file that is protected after a change of base: it copies it to a
+private folder outside git. A reopened thread does not get it back by itself: tell the user
+which file is in which folder, and never commit it.
 
 When Wheelchair sends a private helper-recovery notice or lists pending helpers in
 restart context, follow [Stopped helper recovery](cards.md#stopped-helper-recovery). If a sub-lead ignored the recovery notice and reminder, message it once. If it does not act, stop it and start a new sub-lead, which replaces the helper from the plan’s task table with `--replaces`. Read the helper’s record and put what matters in the new brief.

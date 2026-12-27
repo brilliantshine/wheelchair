@@ -16,6 +16,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `server.js` | The whole server, with no runtime dependencies: routes, token and remember-cookie auth, graph validation, the layout pass, the app-hub glue, the agent-write contract, the lock and registry kept under the cache root. Its header comment is the route and error-code list |
 | `app/rounds.js` | Round boundaries, current cards and sessions, earlier rounds and frozen facts. |
 | `app/round-start.js` | Round admission, saved next rounds and lists, activation and finishing. |
+| `app/base-switch.js` | The hub half of switching a running thread to another base: the pending switch, the pull request's base, refusals and saving the new base. |
 | `app/branch-name.js` | Decides and settles a new thread’s branch name and keeps its naming state private. |
 | `app/tool-cli.js` | Agent CLI commands to create, list, check and run folder tools. |
 | `app/multi-repo.js` | Shared multi-repo identities, validation and primary-repo helpers. |
@@ -65,6 +66,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/background.js` | Shared appearance metadata, bounded authenticated image requests, immutable image storage, revision checks and cleanup, both through the settings file queue; one hub writer per state directory. |
 | `app/theme.js` | Shared theme settings (`mode`, `preset`, `accent`, `custom` themes, `revision`), strict validation, revision-checked updates and `GET`/`PUT /settings/theme` routes through the settings file queue. |
 | `pages/background-format.js` | Pure bounded image-container validation and GIF loop normalization shared by hub and local previews. |
+| `pages/branch-picker.js`, `pages/branch-picker.css` | The branch list and create form shared by New thread, Projects settings and the thread page. |
 | `pages/message-send.js` | Shared thread and popup message receipts. Reuses the unresolved send's ID across retries, including reload in secure contexts with tab storage. |
 | `pages/project-lead-draft.js` | Revisioned IndexedDB project-lead draft store shared by browser views, with serialized edits, files, send captures and take-back recovery. |
 | `app/report-filter.js`, `test/report-filter.test.js` | Report text filtering and its focused tests. |

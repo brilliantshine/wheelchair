@@ -5,6 +5,32 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const p = require('../lib/projects');
+const { execFileSync } = require('node:child_process');
+
+const gitText = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
+// A bare remote and a clone of it with one commit on main, built once and copied for each test.
+let branchTemplate;
+async function buildBranchTemplate() {
+  const root = await makeTemp('branch-template-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  gitText('init', '--bare', '--initial-branch=main', remote);
+  gitText('init', '--initial-branch=main', repo);
+  gitText('-C', repo, 'config', 'user.email', 'test@example.com');
+  gitText('-C', repo, 'config', 'user.name', 'Test');
+  gitText('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
+  gitText('-C', repo, 'remote', 'add', 'origin', remote);
+  gitText('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  return root;
+}
+async function branchRepository(prefix) {
+  const source = await (branchTemplate ||= buildBranchTemplate());
+  const root = await makeTemp(prefix);
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  await fs.cp(path.join(source, 'remote.git'), remote, { recursive: true });
+  await fs.cp(path.join(source, 'repo'), repo, { recursive: true });
+  gitText('-C', repo, 'remote', 'set-url', 'origin', remote);
+  return { root, remote, repo, git: gitText };
+}
 
 test('GitHub parsing and containment', () => {
   assert.deepEqual(p.parseGitHubRepo(' git@github.com:Owner/Repo.git '), {
@@ -532,4 +558,87 @@ test('clone prunes created parents and refuses an occupied different repository'
     p.setup({ url: 'a/b', folder: occupied }, 'clone', runner),
     (e) => e.status === 409,
   );
+});
+
+test('branch listing reads default and hides wheelchair branches', async () => {
+  const branches = require('../lib/branches');
+  const { repo, git } = await branchRepository('branches-');
+  for (const name of ['main', 'dev', 'wc/thread', 'wc-tools/keys', 'wc-abc123-w2']) git('-C', repo, 'push', 'origin', `HEAD:refs/heads/${name}`);
+  assert.deepEqual(await branches.list(repo), { default: 'main', branches: ['dev', 'main'] });
+  assert.equal(branches.hiddenPrefix('wc/thread'), 'wc/');
+  assert.equal(branches.hiddenPrefix('wc-tools/keys'), 'wc-tools/');
+  assert.equal(branches.hiddenPrefix('wc-abc123-w2'), 'wc-abc123-w2');
+  assert.equal(branches.hiddenPrefix('ordinary'), null);
+});
+
+test('fetchBase refreshes a branch and distinguishes deletion from offline', async () => {
+  const { fetchBase } = require('../lib/branches');
+  const { root, repo, git } = await branchRepository('fetch-base-');
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/dev');
+  await fetchBase(repo, 'dev');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'second');
+  const commit = git('-C', repo, 'rev-parse', 'HEAD');
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/dev');
+  assert.deepEqual(await fetchBase(repo, 'dev'), { ok: true, commit });
+  git('-C', repo, 'push', 'origin', ':refs/heads/dev');
+  assert.equal((await fetchBase(repo, 'dev')).code, 'base_missing');
+  git('-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'absent.git'));
+  assert.equal((await fetchBase(repo, 'dev')).code, 'unreachable');
+});
+
+test('create branches from default and selected source and reports refusals', async () => {
+  const { create } = require('../lib/branches');
+  const { root, remote, repo, git } = await branchRepository('create-branch-');
+  const first = git('-C', repo, 'rev-parse', 'HEAD');
+  // A local annotated tag on the source commit stays local.
+  git('-C', repo, 'config', 'push.followTags', 'true');
+  git('-C', repo, 'tag', '-a', 'local-note', '-m', 'note');
+  assert.deepEqual(await create(repo, { name: 'dev' }), { outcome: 'created', name: 'dev', commit: first });
+  assert.equal(git('-C', remote, 'for-each-ref', 'refs/tags'), '');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'second');
+  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/other');
+  const second = git('-C', repo, 'rev-parse', 'HEAD');
+  assert.deepEqual(await create(repo, { name: 'new', from: 'other' }), { outcome: 'created', name: 'new', commit: second });
+  assert.equal((await create(repo, { name: 'bad name' })).code, 'invalid');
+  assert.equal((await create(repo, { name: 'wc/test' })).code, 'hidden');
+  assert.equal((await create(repo, { name: 'dev' })).code, 'exists');
+  assert.equal((await create(repo, { name: 'test', from: 'gone' })).code, 'source_missing');
+  await fs.writeFile(path.join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho rule-denied >&2\nexit 1\n', { mode: 0o755 });
+  const rule = await create(repo, { name: 'blocked' });
+  assert.equal(rule.code, 'rule');
+  assert.match(rule.reason, /rule-denied/);
+  await fs.writeFile(path.join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho permission denied >&2\nexit 1\n', { mode: 0o755 });
+  assert.equal((await create(repo, { name: 'no-rights' })).code, 'no_push');
+  await fs.writeFile(path.join(remote, 'hooks', 'pre-receive'), '#!/bin/sh\necho "ERROR: Permission to owner/repo.git denied to someone." >&2\nexit 1\n', { mode: 0o755 });
+  assert.equal((await create(repo, { name: 'ssh-denied' })).code, 'no_push');
+  git('-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'absent.git'));
+  assert.equal((await create(repo, { name: 'offline' })).code, 'unreachable');
+});
+
+test('create reads back a push whose reply was lost', async () => {
+  const { create } = require('../lib/branches');
+  const { root, repo, git } = await branchRepository('lost-reply-');
+  const bin = path.join(root, 'bin');
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  const commit = git('-C', repo, 'rev-parse', 'HEAD');
+  await fs.mkdir(bin);
+  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\n"${realGit}" "$@"\nstatus=$?\nif [ "$3" = push ] && [ "$status" = 0 ]; then exit 1; fi\nexit "$status"\n`, { mode: 0o755 });
+  const previous = process.env.PATH;
+  try {
+    process.env.PATH = `${bin}:${previous}`;
+    assert.deepEqual(await create(repo, { name: 'lost' }), { outcome: 'created', name: 'lost', commit });
+  } finally { process.env.PATH = previous; }
+});
+
+test('branch routes require hub authorization and serve the repository', async () => {
+  const { service, temp, api, hubHeader } = require('./helpers/service-fixture');
+  const { repo } = await branchRepository('branch-routes-');
+  const env = await service(await temp(), { realGit: true });
+  try {
+    assert.equal((await api(env, 'POST', '/v1/branches', { project: repo })).status, 401);
+    assert.equal((await api(env, 'POST', '/v1/branches/create', { project: repo, name: 'dev' })).status, 401);
+    assert.deepEqual((await api(env, 'POST', '/v1/branches', { project: repo }, hubHeader)).body, { default: 'main', branches: ['main'] });
+    assert.equal((await api(env, 'POST', '/v1/branches/create', { project: repo, name: 'dev' }, hubHeader)).body.outcome, 'created');
+    assert.equal((await api(env, 'POST', '/v1/branches', { project: 'relative' }, hubHeader)).status, 400);
+  } finally { await env.close(); }
 });

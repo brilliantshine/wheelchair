@@ -492,6 +492,7 @@ class Hub {
         return sessions.sessionRequest(this, payload);
       });
     }
+    if (['switch-base', 'create-branch'].includes(payload.action)) return sessions.sessionRequest(this, payload);
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }
   pollDead() { return sessions.pollDead(this); }
@@ -638,6 +639,7 @@ class Hub {
   async archive(id, by) {
     const confirmed = require('./archive-confirmed.js');
     await require('./round-start.js').settleForArchive(this, id);
+    await require('./base-switch.js').settleForArchive(this, id);
     const running = this.withCoordinatedThread(id, () => threads.archive(this, id, by));
     confirmed.trackLegacy(this, id, running);
     const result = await running;

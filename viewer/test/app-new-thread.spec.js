@@ -481,3 +481,246 @@ for (const save of [false, true]) {
     });
   }
 }
+
+// ---- Start from: the branch picker ----------------------------------------------------------
+
+const ALPHA = '/home/fake/code/alpha';
+const BRANCHES = ['main', 'dev', 'release', 'staging', 'testing', 'feature/search'];
+// The machine's two branch answers (machine/lib/branches.js list and create).
+function serveBranches({ branches = BRANCHES, create } = {}) {
+  ctx.machine.branchAnswer = (route, input) => (route === '/v1/branches'
+    ? { status: 200, body: { default: 'main', branches: [...branches] } }
+    : { status: 200, body: create(input) });
+}
+const saveSetting = (branch) => api(ctx, '/settings/project-base-branch', { method: 'PUT', body: { project: ALPHA, branch } });
+const startFrom = (page) => page.getByRole('button', { name: /^Start from/ });
+const found = (page) => page.getByRole('combobox', { name: 'Find a branch' });
+const branchOptions = (page) => page.getByRole('listbox', { name: 'Branches' }).getByRole('option');
+// The picker takes the setting from GET /branches alone; this records any read of the settings.
+function settingsReads(page) {
+  const reads = [];
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/wheelchair/api/settings') reads.push(r.url()); });
+  return reads;
+}
+const posted = (page) => page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/threads'));
+async function pickBranch(page, name) {
+  await startFrom(page).click();
+  await found(page).fill(name);
+  await branchOptions(page).filter({ hasText: name }).click();
+}
+
+test('a branch found by search beyond the cut list is sent with Start', async ({ page }) => {
+  serveBranches();
+  await saveSetting('dev');
+  await open(page);
+  await expect(startFrom(page)).toContainText('Project default (dev)');
+  await startFrom(page).click();
+  await expect(branchOptions(page)).toHaveText(['Project default (dev)', 'main', 'release', 'staging', 'testing']);
+  await expect(page.locator('.branch-count')).toHaveText('Showing 5 of 6 branches · Search to find more');
+  // Only the selected row has a mark, and other names start where it does.
+  await expect(page.locator('.branch-mark')).toHaveCount(1);
+  await expect(startFrom(page).locator('svg.branch-chevron')).toHaveCount(1);
+  const mark = await branchOptions(page).first().locator('svg.branch-check').boundingBox();
+  const other = await branchOptions(page).nth(1).locator('.branch-name').boundingBox();
+  expect(other.x).toBeCloseTo(mark.x, 0);
+  await found(page).fill('search');
+  await expect(branchOptions(page)).toHaveText(['feature/search']);
+  await expect(page.locator('.branch-count')).toHaveText('1 result');
+  await branchOptions(page).click();
+  await expect(startFrom(page)).toContainText('feature/search');
+  await page.locator('#nt-message').fill('hello lead');
+  const request = posted(page);
+  await page.locator('#nt-go').click();
+  expect((await request).postDataJSON()).toEqual({ project: ALPHA, machine: 'hub', message: 'hello lead', base_choice: { primary: 'feature/search' } });
+});
+
+test('Save for later carries the picked branch', async ({ page }) => {
+  serveBranches();
+  await open(page);
+  await expect(startFrom(page)).toContainText('Repository default (main)');
+  await pickBranch(page, 'release');
+  await page.locator('#nt-message').fill('later');
+  const request = posted(page);
+  await page.locator('#nt-save').click();
+  expect((await request).postDataJSON()).toEqual({ project: ALPHA, machine: 'hub', stub: true, message: 'later', base_choice: { primary: 'release' } });
+});
+
+test('opening the picker without picking sends no choice', async ({ page }) => {
+  serveBranches();
+  await saveSetting('dev');
+  await open(page);
+  await expect(startFrom(page)).toContainText('Project default (dev)');
+  await startFrom(page).click();
+  await expect(found(page)).toBeFocused();
+  await page.getByRole('heading', { name: 'New thread' }).click();
+  await expect(found(page)).toBeHidden();
+  await expect(startFrom(page)).not.toBeFocused();
+  const request = posted(page);
+  await page.locator('#nt-go').click();
+  expect((await request).postDataJSON()).toEqual({ project: ALPHA, machine: 'hub' });
+});
+
+test('a created branch is selected and sent', async ({ page }) => {
+  const inputs = [];
+  serveBranches({ create: (input) => { inputs.push(input); return { outcome: 'created', name: input.name, commit: 'a'.repeat(40) }; } });
+  await open(page);
+  await startFrom(page).click();
+  await page.getByRole('button', { name: 'Create a branch…' }).click();
+  await expect(page.getByLabel('Create from')).toHaveValue('main');
+  await expect(page.getByLabel('Create from').locator('option').first()).toHaveText('Repository default (main)');
+  await page.getByLabel('Create from').selectOption('dev');
+  await page.getByLabel('Branch name').fill('next');
+  // Enter creates the branch; it must not submit the New thread form around it.
+  await page.getByLabel('Branch name').press('Enter');
+  await expect(startFrom(page)).toHaveText('next');
+  await expect(startFrom(page)).toBeFocused();
+  await expect(page).toHaveURL(/\/app\/new$/);
+  expect(inputs).toEqual([{ project: ALPHA, name: 'next', from: 'dev' }]);
+  const request = posted(page);
+  await page.locator('#nt-go').click();
+  expect((await request).postDataJSON()).toMatchObject({ base_choice: { primary: 'next' } });
+});
+
+test('a branch that already exists can be used', async ({ page }) => {
+  // Made on GitHub after the list was read.
+  serveBranches({ create: (input) => ({ outcome: 'refused', code: 'exists', message: `${input.name} already exists.` }) });
+  await open(page);
+  await startFrom(page).click();
+  await page.getByRole('button', { name: 'Create a branch…' }).click();
+  await page.getByLabel('Branch name').fill('hotfix');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.branch-error')).toContainText('hotfix already exists.');
+  await page.getByRole('button', { name: 'Use it' }).click();
+  await expect(startFrom(page)).toHaveText('hotfix');
+});
+
+test('a refused branch shows GitHub’s reason and selects nothing', async ({ page }) => {
+  serveBranches({ create: () => ({ outcome: 'refused', code: 'rule', message: "GitHub's rules don't allow creating locked.", reason: 'remote: error: GH013: protected ref' }) });
+  await open(page);
+  await startFrom(page).click();
+  await page.getByRole('button', { name: 'Create a branch…' }).click();
+  await page.getByLabel('Branch name').fill('locked');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.branch-error')).toContainText("GitHub's rules don't allow creating locked. remote: error: GH013: protected ref");
+  await expect(page.getByRole('button', { name: 'Use it' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(startFrom(page)).toContainText('Repository default (main)');
+});
+
+test('changing project reads the choice again', async ({ page }) => {
+  ctx.machine.projects = { found: [{ name: 'alpha', path: ALPHA }, { name: 'beta', path: '/home/fake/code/beta' }] };
+  ctx.machine.branchAnswer = (route, input) => ({ status: 200, body: input.project === ALPHA
+    ? { default: 'main', branches: [...BRANCHES] } : { default: 'trunk', branches: ['trunk', 'next'] } });
+  await saveSetting('dev');
+  await open(page);
+  await expect(startFrom(page)).toContainText('Project default (dev)');
+  await pickBranch(page, 'release');
+  await page.locator('#nt-project').selectOption('/home/fake/code/beta');
+  await expect(startFrom(page)).toHaveText('Repository default (trunk)');
+  await page.locator('#nt-project').selectOption(ALPHA);
+  await expect(startFrom(page)).toHaveText('Project default (dev)');
+  const request = posted(page);
+  await page.locator('#nt-go').click();
+  expect((await request).postDataJSON()).not.toHaveProperty('base_choice');
+});
+
+test('a multi-repository project has one field each and sends only the picked one', async ({ page }) => {
+  const group = { id: 'suite', name: 'Product suite', machine: 'hub', primary: 'app', repos: [{ alias: 'app', path: '/srv/app' }, { alias: 'api', path: '/srv/api' }] };
+  await page.route('**/api/new-thread?machine=*', (route) => route.fulfill({ json: answer('hub') }));
+  await page.route('**/api/multi-repo-projects', (route) => route.fulfill({ json: { multi_repo_projects: [group] } }));
+  await page.route('**/api/branches?*', (route) => route.fulfill({ json: {
+    default: 'main', branches: ['main', 'dev', 'release'], setting: new URL(route.request().url()).searchParams.get('project') === '/srv/app' ? 'dev' : null,
+  } }));
+  await page.route('**/api/threads', (route) => route.fulfill({ status: 500, json: { error: 'stop' } }));
+  await open(page);
+  const app = page.getByRole('button', { name: /^Start from app/ });
+  const other = page.getByRole('button', { name: /^Start from api/ });
+  await expect(app).toHaveText('Project default (dev)');
+  await expect(other).toHaveText('Repository default (main)');
+  await expect(page.getByText('Choose where each repository starts and where its work will merge.')).toBeVisible();
+  await other.click();
+  await branchOptions(page).filter({ hasText: 'release' }).click();
+  const request = posted(page);
+  await page.locator('#nt-go').click();
+  expect((await request).postDataJSON().base_choice).toEqual({ api: 'release' });
+});
+
+test('the picker works by keyboard', async ({ page }) => {
+  serveBranches();
+  await saveSetting('dev');
+  await open(page);
+  await expect(startFrom(page)).toContainText('Project default (dev)');
+  await startFrom(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(found(page)).toBeFocused();
+  await page.keyboard.type('stag');
+  await expect(branchOptions(page)).toHaveText(['staging']);
+  await page.keyboard.press('Enter');
+  await expect(startFrom(page)).toHaveText('staging');
+  await expect(startFrom(page)).toBeFocused();
+  await expect(page).toHaveURL(/\/app\/new$/);
+  // Reopened on the picked branch; one arrow down is the next one.
+  await page.keyboard.press('Enter');
+  await expect(found(page)).toHaveAttribute('aria-activedescendant', /-option-1$/);
+  await page.keyboard.press('ArrowDown');
+  await expect(found(page)).toHaveAttribute('aria-activedescendant', /-option-2$/);
+  await page.keyboard.press('Enter');
+  await expect(startFrom(page)).toHaveText('main');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(found(page)).toBeHidden();
+  await expect(startFrom(page)).toBeFocused();
+  await expect(startFrom(page)).toHaveText('main');
+});
+
+test('long branch names do not scroll the phone screen sideways', async ({ page }) => {
+  const long = 'feature/' + 'x'.repeat(120);
+  serveBranches({ branches: ['main', long] });
+  await saveSetting(long);
+  await open(page);
+  await expect(startFrom(page)).toContainText(long);
+  await startFrom(page).click();
+  await expect(branchOptions(page).first()).toContainText(long);
+  await noSideScroll(page);
+  await page.getByRole('button', { name: 'Create a branch…' }).click();
+  await noSideScroll(page);
+});
+
+test('an unreadable list keeps the default usable and Try again loads it', async ({ page }) => {
+  ctx.machine.branchAnswer = () => ({ status: 502, body: { error: 'ls-remote failed' } });
+  await saveSetting('dev');
+  const reads = settingsReads(page);
+  await open(page);
+  await expect(page.getByText('Other branches couldn’t be loaded. The branch will be checked when you start.')).toBeVisible();
+  await expect(startFrom(page)).toHaveText('Project default (dev)');
+  expect(reads).toEqual([]);
+  await expect(page.locator('#nt-go')).toBeEnabled();
+  serveBranches();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeHidden();
+  await startFrom(page).click();
+  await expect(branchOptions(page)).toContainText(['Project default (dev)', 'main']);
+});
+
+test('Start works while the list is unreadable', async ({ page }) => {
+  ctx.machine.branchAnswer = () => ({ status: 502, body: { error: 'ls-remote failed' } });
+  await saveSetting('dev');
+  const reads = settingsReads(page);
+  await open(page);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(startFrom(page)).toHaveText('Project default (dev)');
+  expect(reads).toEqual([]);
+  const request = posted(page);
+  await page.locator('#nt-go').click();
+  expect((await request).postDataJSON()).toEqual({ project: ALPHA, machine: 'hub' });
+  await expect(page).toHaveURL(/\/app\/thread\?id=[0-9a-f]+/);
+});
+
+test('a saved branch that is gone from GitHub is marked', async ({ page }) => {
+  serveBranches();
+  await saveSetting('old-dev');
+  await open(page);
+  await expect(startFrom(page)).toHaveText('Project default (old-dev) — no longer on GitHub');
+  await startFrom(page).click();
+  await expect(branchOptions(page).first()).toHaveText('Project default (old-dev) — no longer on GitHub');
+});

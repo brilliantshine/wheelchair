@@ -365,7 +365,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    In a lighter mode its brief also names the mode and includes the Deferred table. Every
    verifier brief includes the plan's Accepted Risks and Check Once Built tables.
    In an opted-in project the brief also names the **comparison commit** (the merge-base of the
-   checked commit with the default branch), the **picker base** and the line `Full run: by the starter`.
+   checked commit with the thread's base branch), the **picker base** and the line `Full run: by the starter`.
    The picker base is the comparison commit for the first attempt; for a re-check
    after remediation, the commit the previous attempt checked; for a re-check of that same
    commit, the previous picker base, with the commands that failed last time named so they are
@@ -541,3 +541,5 @@ paths and handles out of public chat and diagnostics.
 
 When Wheelchair sends a private helper-recovery notice, follow
 [Stopped helper recovery](cards.md#stopped-helper-recovery).
+
+For switching a running thread’s base, see the lead’s **Switching the base branch** procedure in `lead.md`.

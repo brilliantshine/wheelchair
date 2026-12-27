@@ -22,6 +22,8 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       || !Number.isSafeInteger(input.n) || input.n < 2 || typeof input.project !== 'string'
       || (input.multi_repo ? input.project !== `multi:${input.multi_repo.id}` : !path.isAbsolute(input.project))
       || !input.heads || typeof input.heads !== 'object' || Array.isArray(input.heads)
+      || !(input.bases === undefined || (input.bases && typeof input.bases === 'object' && !Array.isArray(input.bases)
+        && Object.values(input.bases).every(base => typeof base === 'string' && base && !base.startsWith('-'))))
       || !(input.slug === null || typeof input.slug === 'string')) {
     throw Object.assign(new Error('invalid round request'), { status: 400 });
   }
@@ -113,17 +115,35 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
         }
         return outcome(undone ? 'refused' : 'incomplete', reason);
       };
+      // Every base is fetched by name before any member moves, so all the missing ones are named together.
+      const missing = [], gone = [];
+      for (const m of members) {
+        if (journal.members[m.alias]) continue;
+        const fetched = await remote(m.path, 'fetch', 'origin');
+        if (!fetched.ok) return refuse('fetch failed');
+        if (!input.bases?.[m.alias]) continue;
+        const problem = await service.baseProblem(m.path, input.bases[m.alias], input.multi_repo ? m.alias : undefined);
+        if (!problem) continue;
+        if (problem.code !== 'base_missing') return refuse(problem.message);
+        missing.push(m.alias); gone.push(problem.message);
+      }
+      if (missing.length) {
+        // Nothing of this try is recorded yet; what an earlier try saved stays known.
+        if (fresh) journal.members = previous;
+        return { ...refuse(gone.join(' ')), code: 'base_missing', missing };
+      }
       for (const m of members) {
         if (!journal.members[m.alias]) {
-          const fetched = await remote(m.path, 'fetch', 'origin');
-          if (!fetched.ok) return refuse('fetch failed');
-          const defaultBranch = await service.defaultBranch(m.path);
-          const base = git(m.worktree, 'rev-parse', '--verify', `refs/remotes/origin/${defaultBranch}^{commit}`);
-          if (!base.ok) return refuse('default branch unavailable');
+          const named = input.bases?.[m.alias];
+          const baseBranch = named || await service.startDefault(m.path);
+          const base = git(m.worktree, 'rev-parse', '--verify', `refs/remotes/origin/${baseBranch}^{commit}`);
+          if (!base.ok) return refuse(named ? 'base branch unavailable' : 'default branch unavailable');
           const tip = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
           // Work an earlier, refused try already saved.
           const kept = (previous[m.alias]?.kept || []).filter(sha => git(m.worktree, 'merge-base', '--is-ancestor', sha, tip).ok);
-          journal.members[m.alias] = { base: base.stdout.trim(), tip, kept, step: 'base' };
+          // Compared with the base recorded for the member; with none recorded it counts as another.
+          const moves = baseBranch !== (lead.repos ? lead.repos[m.alias].default_branch : lead.default_branch);
+          journal.members[m.alias] = { base: base.stdout.trim(), tip, kept, step: 'base', ...(moves ? { moved_to: baseBranch } : {}) };
           write(`base:${m.alias}`);
         }
       }
@@ -143,7 +163,10 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
               || git(m.worktree, 'rev-parse', `HEAD~${commits.length}`).stdout.trim() !== rec.tip) return outcome('incomplete', 'old branch changed');
           for (const commit of commits) keep(commit.sha);
         }
-        const status = git(m.worktree, 'status', '--porcelain', '--untracked-files=all');
+        // What a base switch keeps out is not unsaved work.
+        const saving = require('./base-switch').savingGit(service, input.thread_id, m.alias, m.worktree, { command });
+        if (!saving.ok) return refuse('status failed');
+        const status = await saving.git(['status', '--porcelain', '--untracked-files=all']);
         if (!status.ok) return refuse('status failed');
         if (status.stdout.trim()) {
           const args = [];
@@ -151,8 +174,8 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           if (!git(m.worktree, 'config', 'user.email').stdout.trim()) args.push('-c', 'user.email=wheelchair@localhost');
           const commit = message => git(m.worktree, ...args, 'commit', '--no-verify', '-m', message).ok;
           // `add -A` replaces the index, so a staged version that differs from the file on disk is committed first.
-          const lists = [['diff', '--no-renames', '--name-only', '-z', '--cached', '--diff-filter=u'], ['diff', '--no-renames', '--name-only', '-z'], ['ls-files', '-z', '--others', '--exclude-standard']]
-            .map(list => git(m.worktree, ...list));
+          const lists = [git(m.worktree, 'diff', '--no-renames', '--name-only', '-z', '--cached', '--diff-filter=u'), git(m.worktree, 'diff', '--no-renames', '--name-only', '-z'),
+            await saving.git(['ls-files', '-z', '--others', '--exclude-standard'])];
           if (lists.some(list => !list.ok)) return refuse('status failed');
           const [staged, changed, untracked] = lists.map(list => list.stdout.split('\0').filter(Boolean));
           const onDisk = new Set([...changed, ...untracked]);
@@ -160,7 +183,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
             if (!commit(stagedSubject)) return refuse('save failed');
             keep(head()); write(`staged:${m.alias}`);
           }
-          if (!git(m.worktree, 'add', '-A').ok || !commit(subject)) return refuse('save failed');
+          if (!(await saving.git(['add', '-A'])).ok || !commit(subject)) return refuse('save failed');
           keep(head());
         }
         if (head() !== rec.tip) delete rec.left_over;
@@ -188,6 +211,12 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           rec.step = 'removing'; write(`removing:${m.alias}`);
           if (!git(m.worktree, 'branch', '-D', input.to).ok) return outcome('incomplete', 'cannot remove new branch');
         }
+        // Listed while the old base is still checked out, and after the save, which used the earlier list.
+        if (rec.moved_to) {
+          const listed = await require('./base-switch').saveIgnored(commandAsync, service, input.thread_id, m.alias, { worktree: m.worktree }, 'round', { timeout: 120000 });
+          if (!listed.ok) return refuse('status failed');
+          write(`listed:${m.alias}`);
+        }
         rec.step = 'switching'; write(`checkout:${m.alias}`);
         const moved = git(m.worktree, 'checkout', '--no-overwrite-ignore', '--no-track', '-b', input.to, rec.base);
         if (!moved.ok) {
@@ -202,6 +231,19 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       lead.branch = input.to;
       delete lead.branch_unnamed; delete lead.branch_wanted;
       for (const repo of Object.values(lead.repos || {})) repo.branch = input.to;
+      for (const m of members) {
+        // A base named for the member, or the default it moved to.
+        const base = input.bases?.[m.alias] || journal.members[m.alias].moved_to;
+        if (!base) continue;
+        if (!lead.repos) { lead.default_branch = base; continue; }
+        lead.repos[m.alias].default_branch = base;
+        for (const saved of lead.multi_repo?.repos || []) {
+          if (saved.alias !== m.alias) continue;
+          saved.default_branch = base;
+          if (saved.base_branch) saved.base_branch = base;
+        }
+        if (m.alias === input.multi_repo?.primary) lead.default_branch = base;
+      }
       await service.persistSessions();
       journal.receipt = { operation: input.operation, n: input.n, from: input.from, to: input.to,
         members: members.map(({ alias }) => { const { base, tip, saved, left_over, unknown_head } = journal.members[alias]; return { alias, base, tip, saved, left_over, ...(unknown_head ? { unknown_head: true } : {}) }; }) };

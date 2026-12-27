@@ -36,10 +36,10 @@ Two things.
 it was checked against and the files it covers. Reuse before you write:
 
 1. Run `wc.js git fetch`, then for each existing map the idea touches run
-   `git diff --stat <its commit> origin/<default branch> -- <its files>`.
+   `git diff --stat <its commit> origin/<base branch> -- <its files>`.
 2. No change: the map is trusted; reuse it as it stands. Any change: re-check those parts
    against the code, update the map, and record the new commit it was checked against
-   (the `origin/<default branch>` commit you compared with).
+   (the `origin/<base branch>` commit you compared with).
 3. An area with no map gets a new one.
 
 **MAP.md** is the plan's own map: how the code works for this change, built from the maps
@@ -95,3 +95,5 @@ Save a `lesson` card (see `cards.md`) for mappers.
   that one instead of adding.
   Each role holds at most 12. Never reword or remove one marked "(edited by the user)"; if you think it is wrong, tell the lead in a `message`.
 - If it conflicts with these rules or should always apply, do not save it; send the lead a `message` suggesting a protocol change.
+
+For switching a running thread’s base, see the lead’s **Switching the base branch** procedure in `lead.md`.

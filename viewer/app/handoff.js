@@ -19,12 +19,13 @@ function validateHandoffFile(bytesOrString) {
   try { file = JSON.parse(bytes.toString('utf8')); } catch { return { ok: false, what: 'invalid JSON' }; }
   const fail = (what) => ({ ok: false, what });
   if (!keys(file, ['format', 'version', 'exported_at', 'thread', 'repository', 'branch', 'head', 'stage', 'history'], ['pr_url', ...(file?.version >= 3 ? ['lessons'] : []), ...(file?.version >= 4 ? ['package', 'package_of', 'gallery'] : [])])) return fail('invalid fields');
-  if (file.format !== 'wheelchair-handoff' || ![1, 2, 3, 4, 5].includes(file.version)) return fail('unknown format or version');
+  if (file.format !== 'wheelchair-handoff' || ![1, 2, 3, 4, 5, 6].includes(file.version)) return fail('unknown format or version');
   if (Object.hasOwn(file, 'lessons') && !Array.isArray(file.lessons)) return fail('invalid lessons');
   if (!iso(file.exported_at)) return fail('invalid export time');
-  if (!keys(file.thread, ['id', 'title', 'slug'], ['verification']) || typeof file.thread.id !== 'string' || !/^[0-9a-f]{12}$/.test(file.thread.id)
+  if (!keys(file.thread, ['id', 'title', 'slug'], ['verification', ...(file.version >= 6 ? ['base_branch'] : [])]) || typeof file.thread.id !== 'string' || !/^[0-9a-f]{12}$/.test(file.thread.id)
     || (file.thread.verification != null && !['full', 'quick', 'skip'].includes(file.thread.verification))
     || typeof file.thread.title !== 'string' || file.thread.title.length > 120 || !(file.version >= 4 && file.stage === 'package' && file.thread.slug === null) && (typeof file.thread.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(file.thread.slug))) return fail('invalid thread');
+  if (file.version >= 6 && require('../../machine/lib/branches.js').nameProblem(file.thread.base_branch)) return fail('invalid base branch');
   if (typeof file.repository !== 'string' || !/^github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(file.repository)) return fail('invalid repository');
   if (!matches(file.branch, file.thread.id)) return fail('invalid branch');
   if (typeof file.head !== 'string' || !/^[0-9a-f]{40}$/.test(file.head)) return fail('invalid head');
@@ -48,7 +49,7 @@ function validateHandoffFile(bytesOrString) {
     const link = file.package_of;
     if (!keys(link, ['id', 'title', 'item', 'item_title', 'scope']) || !str(link.id) || !/^[0-9a-f]{12}$/.test(link.id) || !str(link.item) || !link.item || !str(link.title) || !str(link.item_title) || !str(link.scope)) return fail('invalid package link');
   }
-  if (file.version >= 5 && !Object.hasOwn(file, 'gallery')) return fail('invalid fields');
+  if (file.version === 5 && !Object.hasOwn(file, 'gallery')) return fail('invalid fields');
   if (Object.hasOwn(file, 'gallery')) {
     const g = file.gallery, ids = new Set(), versions = new Set();
     const validSlug = require('./documents.js').validSlug;
@@ -156,6 +157,11 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   if (file.gallery && (groups || require('./handoff-groups.js').upgrades(file.gallery.versions))) {
     file.version = 5; file.gallery.groups = groups || require('./handoff-groups.js').empty();
   }
+  // A chosen base travels under a version older hubs refuse; a file without one keeps its shape.
+  if (thread.base_branch) {
+    file.version = 6; file.thread.base_branch = thread.base_branch;
+    if (file.gallery) file.gallery.groups = groups || require('./handoff-groups.js').empty();
+  }
   const packages = require('./packages.js');
   if (thread.package) {
     file.package = structuredClone(thread.package);
@@ -182,7 +188,7 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   // An id stays only on the user row a retained reply targets; any other message id would be proof, not history.
   const targets = new Set((groups?.replies || []).map(r => r.reply_to).filter(Boolean));
   for (const entry of history) if (!(file.version >= 5 && targets.has(entry.id))) delete entry.id;
-  if (file.version >= 5) {
+  if (file.version >= 5 && file.gallery) {
     const checked = validateHandoffFile(Buffer.from(JSON.stringify(file)));
     if (!checked.ok) throw require('./state.js').appError(422, `The mockup history is too large or invalid to hand off: ${checked.what}`);
   }
@@ -362,6 +368,7 @@ function stageFor(thread, status) {
 }
 function exportReason(hub, thread, status, { pressed = false } = {}) {
   if (require('./round-start.js').pending(thread)) return 'a new round is starting';
+  if (require('./base-switch.js').pendingAny(thread)) return require('./base-switch.js').refusal(thread);
   if (special(thread)) return thread.project_lead ? "a project lead can't be handed off or exported" : "the assistant can't be handed off or exported";
   const starting = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'starting');
   if (starting) return `The saved list "${starting.bullets.length} things" is starting: wait for its round`;

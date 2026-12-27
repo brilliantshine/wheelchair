@@ -1985,3 +1985,34 @@ test('thread-overview 33. a proved transcript read after a failure advances the 
   assert.deepEqual(refreshed.recent.map((item) => item.text), ['first message', 'second message']);
   assert.deepEqual(refreshed.history, { status: 'partial', source: 'compact', reason: 'as-of', as_of: '2026-12-01T10:00:08.000Z' });
 });
+
+test('17. project lead start and save-idea carry --base to the thread, and nothing without it', async (t) => {
+  const msgFile = path.join(await makeDir('start-base-cli-'), 'msg.txt');
+  await fs.writeFile(msgFile, 'Work');
+  for (const operation of ['start', 'save-idea']) {
+    assert.deepEqual(wc.assistantRequest(operation, ['--message-file', msgFile, '--base', 'dev'], true).body.base, ['dev']);
+    assert.equal(Object.hasOwn(wc.assistantRequest(operation, ['--message-file', msgFile], true).body, 'base'), false);
+  }
+
+  const c = await setup();
+  t.after(() => close(c));
+  await seedThread(c, { title: 'Seed' });
+  const pl = await createProjectLead(c);
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  await hub.updateThread(pl, (doc) => addReadyLead(doc, 'wc-pl-17'));
+  hub.call = async (_m, p) => p === '/v1/sessions/start'
+    ? { name: 'wc-new-lead', status: 'running', live: true }
+    : { checked: { ok: true, path: PROJECT }, ok: true };
+  const act = (action, extra) => projectLeadActions.dispatch(hub, { action, message: 'Work', calling_session: 'wc-pl-17', ...extra }, 'hub');
+
+  for (const action of ['start', 'save-idea']) {
+    const chosen = await hub.thread((await act(action, { base: ['dev'] })).thread);
+    assert.deepEqual(chosen.base_choice, { primary: 'dev' }, action);
+    if (action === 'start') assert.equal(chosen.base_branch, 'dev');
+    const plain = await hub.thread((await act(action, {})).thread);
+    assert.equal(plain.base_choice, undefined, action);
+    assert.equal(plain.base_branch, undefined, action);
+    await assert.rejects(act(action, { base: ['wc/x'] }), { status: 400 });
+  }
+});

@@ -78,7 +78,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
 | `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up`, `round` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
-| `round` | `{option, when, title, work, summary, list?}` | no | Binds the `round` option to its frozen scope: `when` is `now` or `after-merge`, `work` is `fix` or `plan`, and `list` is an optional saved-list card id. A fix covers the described fix; a plan covers planning and still needs normal approvals. Changing work needs a new question. |
+| `round` | `{option, when, title, work, summary, list?, base?}` | no | Binds the `round` option to its frozen scope: `when` is `now` or `after-merge`, `work` is `fix` or `plan`, `list` is an optional saved-list card id, and `base` is an optional array of branch strings (`<branch>` or `<alias>:<branch>`). A fix covers the described fix; a plan covers planning and still needs normal approvals. Changing work needs a new question. |
 | `follow_up` | `{option, open \| repeat \| add}` | no | Required with a consent option mapped to `follow-up`: bind exactly one operation and its scope as described below. |
 | `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative choice or classified text-box answer. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
@@ -542,7 +542,7 @@ The hub looks the pull request up with `gh` and refuses it at post time (422), i
 3. `that pull request is closed`.
 4. `that pull request comes from a fork; pushing to forks isn't supported yet`.
 4a. `that pull request is a draft; ask the author to mark it ready first`.
-5. `that pull request targets <base>, not <default branch>`.
+5. `that pull request targets <base>, not <base branch>`.
 6. `that is this thread's own branch`.
 7. `that branch belongs to the thread "<title>" on this hub` (another thread that is not archived has that branch, or has already been allowed that head branch).
 8. `this thread already has an OK for <target url>`.

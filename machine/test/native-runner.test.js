@@ -3988,6 +3988,34 @@ test('lead document instructions describe the round slug lifetime', () => {
   assert.match(fs.readFileSync(require.resolve('../lib/native/lead'), 'utf8'), /until this round of work ends; a new round needs a new slug/);
 });
 
+test('native agents see the base branch in the session list and send bases like shell commands', async t => {
+  const tools = require('../lib/native/tools');
+  const journal = new Journal(makeTempSync('base-tool-'), identity);
+  t.after(() => journal.close());
+  let answer = { sessions: [] };
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json(answer));
+  const env = { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'test' };
+  const make = agentTools => tools.create({ agentTools, env }, journal, new AbortController().signal);
+  const lead = make('lead');
+  let calls = 0;
+  for (const base_branch of ['dev', { main: 'dev', other: 'release' }, undefined]) {
+    answer = { sessions: [], ...(base_branch ? { base_branch } : {}) };
+    assert.deepEqual(JSON.parse(await lead('turn', 'list' + ++calls, 'wheelchair_session_list', {})).base_branch, base_branch);
+  }
+  answer = { ok: true };
+  const sends = [
+    ['assistant', 'wheelchair_assistant_start', { machine: 'hub', project: '/p', message: 'Go', base: ['dev'] }, 'assistant'],
+    ['project-lead', 'wheelchair_project_lead_start', { message: 'Go', base: ['main:dev'] }, 'project-lead'],
+    ['project-lead', 'wheelchair_project_lead_save_idea', { message: 'Later', base: ['dev'] }, 'project-lead'],
+  ];
+  for (const [mode, name, args, route] of sends) {
+    await make(mode)('turn', 'send' + ++calls, name, args);
+    const [url, options] = fetch.mock.calls.at(-1).arguments;
+    assert.equal(url, 'http://localhost/v1/agent/' + route);
+    assert.deepEqual(JSON.parse(options.body).base, args.base, name);
+  }
+});
+
 const providerVersions = { codex: '0.178.0', claude: '2.1.348', pi: '1.10.0', kimi: '2.10.1', agy: '1.5.31' };
 
 function activityService(root, config) {

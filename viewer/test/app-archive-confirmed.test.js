@@ -1015,3 +1015,40 @@ for (const [path_, run] of [
     assert.equal(archiveCalls(f.machine).length, 0);
   });
 }
+
+test('private copies are saved with the finished Archive, shown with their folder and named to a reopened lead', async (t) => {
+  const f = await fixture(t);
+  const folder = '/state/base-switches/copies/arch-t1/archive/wc-arch-lead-0123456789ab';
+  const files = ['.env', ...Array.from({ length: 60 }, (_, n) => `out/private-${n}.log`)];
+  f.machine.archiveConfirmed.override = (input) => ({ status: 200, body: {
+    protocol: 1, thread_id: ID, operation_id: input.operation_id, incarnation: input.incarnation, revision: input.step === 'preserve' ? 2 : 1,
+    legacy_drained: true, stopped: true, complete: input.step === 'preserve', pending: [], attention: [], stopped_sessions: ['wc-arch-lead'],
+    kept_files: [], worktrees: [], ...(input.step === 'preserve' ? { copies: [{ folder, files }] } : {}),
+  } });
+  assert.equal((await f.confirm()).status, 202);
+  for (let i = 0; i < 10 && !(await f.thread())._archive_operation.complete; i++) await archive.advance(f.hub, ID, { force: true });
+  const saved = await f.thread();
+  assert.equal(saved._archive_operation.complete, true);
+  assert.deepEqual(saved.archive.copies, [{ folder, files }]);
+  const status = archive.publicStatus(saved);
+  assert.equal(status.phase, 'complete');
+  assert.equal(status.attention.length, 1);
+  const [shown] = status.attention;
+  assert.equal(shown.location, folder);
+  assert.ok(shown.message.length <= 300, shown.message);
+  assert.match(shown.message, /^Private copies outside git, not saved on the branch: \.env, out\/private-0\.log, .* and \d+ more\.$/);
+  const named = shown.message.split(': ')[1].split(', ').length;
+  assert.equal(named + Number(/ and (\d+) more/.exec(shown.message)[1]), files.length);
+  // A legacy Archive keeps them on the thread only.
+  assert.deepEqual(archive.publicStatus({ archived: true, archive: { copies: [{ folder, files: ['.env'] }] } }).attention.map(item => item.location), [folder]);
+  assert.equal(archive.publicStatus({ archived: false, archive: { copies: [{ folder, files: ['.env'] }] } }), null);
+
+  await f.hub.updateThread(ID, (thread) => { archive.reopen(thread); thread.archived = false; delete thread.archived_at; });
+  const reopened = await f.thread();
+  assert.equal(reopened.archived, false);
+  const context = require('../app/threads.js').buildRestartContext(reopened);
+  const told = JSON.parse(context.slice(context.indexOf('\n') + 1)).archived_private_copies;
+  assert.equal(told.checkouts[0].folder, folder);
+  assert.match(told.checkouts[0].files, /^\.env, out\/private-0\.log, /);
+  assert.match(told.note, /nothing was put back in the checkout\. Tell the user the files and their folder\. Never commit them\./);
+});

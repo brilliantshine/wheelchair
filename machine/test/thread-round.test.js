@@ -29,7 +29,7 @@ function fixture() {
     withThreadLock: async (_, fn) => fn(), inRepoQueue: async (_, fn) => fn(), archiveFenced: () => false,
     archivingThreads: new Set(), archivedThreads: new Set(), closingThreads: new Set(), startingNames: new Map(),
     liveTmux: () => new Set(), isAgentLive: () => true, pushesDrained: async () => ({ clear: true }), gitBusy: () => false,
-    defaultBranch: async () => 'main', persistSessions: async () => {} };
+    startDefault: async () => 'main', persistSessions: async () => {} };
   const input = { operation: 'op', thread_id: id, n: 2, from, to, project: repo, slug: null, heads: { primary: head } };
   return { root, repo, origin, run, base, head, service, input, start: opts => startRound(service, input, { command, commandAsync, ...opts }) };
 }
@@ -296,7 +296,7 @@ test('ordinary failures refuse and roll back any earlier checkout', async () => 
     a.service.sessions.lead.repos = { a: { path: a.repo, worktree: a.repo }, b: { path: b.repo, worktree: b.repo } };
     Object.assign(a.input, { project: 'multi:group', multi_repo: { id: 'group', primary: 'a' }, heads: { a: a.head, b: b.head } });
     fs.writeFileSync(path.join(b.repo, 'new'), 'work');
-    if (kind === 'default') a.service.defaultBranch = async p => p === b.repo ? 'missing' : 'main';
+    if (kind === 'default') a.service.startDefault = async p => p === b.repo ? 'missing' : 'main';
     const fail = (bin, args, opts) => {
       if (args[1] === b.repo && ((kind === 'status' && args.includes('status')) || (kind === 'add' && args.includes('add')) || (kind === 'history' && args.includes('rev-list')))) return { ok: false, stdout: '', stderr: 'failed', status: 1 };
       return command(bin, args, opts);
@@ -305,7 +305,7 @@ test('ordinary failures refuse and roll back any earlier checkout', async () => 
     assert.equal((await startRound(a.service, a.input, { command: fail, commandAsync: remote })).outcome, 'refused', kind);
     assert.equal(a.run('branch', '--show-current'), from); assert.equal(b.run('branch', '--show-current'), from);
     assert.equal(pending(a.service, id), false);
-    a.service.defaultBranch = async () => 'main';
+    a.service.startDefault = async () => 'main';
     assert.equal((await a.start()).outcome, 'finished');
   }
 });
@@ -497,4 +497,18 @@ test('edits made after a refused or stopped try stay on the old branch', async (
     assert.deepEqual(member.left_over.map(sha => f.run('show', `${sha}:file`)), ['first edit', 'second edit'], stop);
     assert.equal(member.tip, f.run('rev-parse', from));
   }
+});
+
+test('a round with no named base starts from the default the remote has now', async () => {
+  const { MachineService } = require('../service');
+  const f = fixture();
+  f.run('checkout', '-b', 'dev', 'main'); f.run('commit', '--allow-empty', '-m', 'on dev'); f.run('push', 'origin', 'dev');
+  const dev = f.run('rev-parse', 'HEAD'); f.run('checkout', from);
+  assert.equal(command('git', ['-C', f.origin, 'symbolic-ref', 'HEAD', 'refs/heads/dev']).status, 0);
+  assert.equal(f.run('symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main');
+  f.service.startDefault = MachineService.prototype.startDefault;
+  f.service.defaultBranch = MachineService.prototype.defaultBranch;
+  const result = await f.start();
+  assert.equal(result.outcome, 'finished', JSON.stringify(result));
+  assert.equal(f.run('rev-parse', 'HEAD'), dev);
 });
