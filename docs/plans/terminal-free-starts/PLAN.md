@@ -51,6 +51,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D8 | When another AI starts, the user gets a note, not a card | D3 says one card only when none can start | defaulted |
 | D9 | A new thread whose first lead fails opens with the message kept, also in projects that still use terminals | It is the same lost message there, and one behavior is simpler | defaulted |
 | D10 | Restart lead moves to the next AI when the thread's own AI cannot start, with a note, as limit handover already does. The thread then keeps the AI that started (card d7ab251a-7336-e6f3-2d1f-a4d68d9c992e) | It matches D3, and threads do not wait on the user | user |
+| D11 | Wheelchair skips an AI only for a problem it can see before launching: program missing, too old or unsupported, not enabled, or signed out. It does not switch AI after a launch was sent. A crash or a refused model ends that start as today, with the reason and a next step. This drops the proof journal, name reuse, saved problems and re-entry of D7 | Those are the causes card 1bfeba8b asked about. Nearly every blocking review finding came from switching after a launch, which D5 does not justify | review-round-1 |
 
 ## Evidence
 
@@ -337,14 +338,45 @@ a round's reports for a reopened plan.
 
 ### Round 1 — 2026-12-27
 
-**Lanes:** pending.
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `2252b5e2d784d13e472427bf908c95989977ae83`. **State:** reserved.
+**Input:** `2252b5e2d784d13e472427bf908c95989977ae83`. **Outcome:** unclean.
 
 **Changed since Round N-1:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | F1: skipping an AI for a known problem leaves no note | upheld | Placement builds the note |
+| intent | major | F2: recorded problems leak into terminal projects | upheld | No recorded problems; checked only where the start would be without a terminal |
+| intent | major | F3: one crash blocks an AI machine-wide for 30 minutes | upheld | Cut (D11): no memory of failures |
+| intent | major | F4: no card when one AI is broken and another is out of quota | upheld | Card whenever nothing can start and one problem is fixable |
+| intent | major | F5: not-enabled never clears and has no next step | upheld | Read live from machine status; card names the setting |
+| intent | major | F6: machine refusals still hidden for session starts | upheld | Machine marks its fixed refusals as safe to pass |
+| intent | minor | F7: waiting line contradicts the card | upheld | Own waiting reason |
+| intent | minor | F8: opening a saved idea is not covered | upheld | Named in the start table |
+| intent | minor | F9: sub-lead, mapper and designer missing from the table | upheld | Named |
+| intent | minor | F10: dismissed card returns every 30 minutes | upheld | Problems no longer expire |
+| mechanics | blocking | F11: releasing a name loses the proof for its dispatch | upheld | Cut (D11): no second try after a launch, so this state no longer exists |
+| mechanics | blocking | F12: unknown outcomes on first send and replay | upheld | Second-try part cut (D11); Restart lead checks an unanswered lead first |
+| mechanics | blocking | F13: guarded build stuck before proof | upheld | Cut (D11): no second try after a launch, so this state no longer exists |
+| mechanics | blocking | F14: waiting re-entry confuses logical and physical attempts | upheld | Cut (D11): no second try after a launch, so this state no longer exists |
+| mechanics | major | F15: crash window between saves | upheld | Cut (D11): no second try after a launch, so this state no longer exists |
+| mechanics | major | F16: Antigravity pool still pins a restarted lead | upheld | User-asked pool told apart from an inherited one |
+| mechanics | major | F17: eligibility applied too late in placement | upheld | Applied before the order is narrowed |
+| mechanics | major | F18: problem memory lacks scope | upheld | Cut (D11): no memory |
+| mechanics | major | F19: no answer for when the next AI must start without a terminal | upheld | Machine status says so per project and AI |
+| mechanics | major | F20: planning drafter transition unspecified | upheld | Cut (D11): no second try after a launch, so this state no longer exists |
+| mechanics | major | F21: live restart and succession lack owners | upheld | Same check before the old lead stops; files assigned |
+| mechanics | major | F22: Try again can deadlock | upheld | Retry runs after the locked card save |
+| mechanics | major | F23: update request has no consumption rule | upheld | One press, one install attempt |
+| mechanics | major | F24: daily updates can install an unsupported major version | downgraded | Minor: the AI is skipped, the next one works, and the card or Settings says to update Wheelchair. Vendor installers offer no version choice |
+| mechanics | major | F25: held first message needs one drain rule | upheld | Drained wherever a lead becomes live |
+| mechanics | major | F26: a 4xx alone does not prove nothing happened | upheld | Refusal needs an explicit marker |
+| mechanics | major | F27: reason filter can leak a cut-off credential | upheld | Checked before shortening; only marked text passes |
+| mechanics | major | F28: a refused Kimi steer repeats in the same turn | upheld | One steer per report per turn |
+| mechanics | minor | F29: result envelopes per AI | upheld | Specified |
+| mechanics | minor | F30: start note is dropped by the start tool | upheld | Assigned |
+| mechanics | minor | F31: tests can miss the real refusal | upheld | Stale-status case added |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
