@@ -831,3 +831,32 @@ test('stopped native group lead refuses an absent or changed saved workspace bef
     });
   } finally { await f.close(); }
 });
+
+test('shell authority follows the saved grant and each group checkout', async () => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const { sub, worker } = await workerLaunch(f, 51, true, 'standalone');
+    const child = await started(worker('shell'));
+    const session = f.machine.sessions[child.name];
+    const owner = f.machine.nativeOwners.owners.get(child.name);
+    Object.assign(owner, { commandAccess: 'full', coordinatorShell: true });
+    const authorize = () => require('../lib/native/shell').authorize(f.machine, session);
+    assert.equal((await authorize()).cwd, child.worktree);
+    recordStopped(f.machine, f.machine.sessions[sub.name]);
+    assert.equal((await authorize()).cwd, child.worktree);
+    git(child.repos.b.worktree, 'switch', '-c', 'wrong-branch');
+    await assert.rejects(authorize(), /coordinator shell unavailable/);
+    git(child.repos.b.worktree, 'switch', child.branch);
+    delete owner.commandAccess;
+    assert.equal((await authorize()).cwd, child.worktree);
+    delete owner.coordinatorShell;
+    await assert.rejects(authorize(), /coordinator shell unavailable/);
+    owner.commandAccess = 'full';
+    session.comparison_launch = 'starting';
+    await assert.rejects(authorize(), /coordinator shell unavailable/);
+    session.comparison_launch = 'started';
+    f.machine.options.nativeShellProjects = [];
+    await assert.rejects(authorize(), /coordinator shell unavailable/);
+  } finally { await f.close(); }
+});

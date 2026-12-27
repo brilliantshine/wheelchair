@@ -27,17 +27,46 @@ function eligible(options, session) {
 }
 
 async function authorize(service, session) {
+  const selection = require('./selection');
   const owners = service.nativeOwners;
   const owner = owners.owners.get(session.name);
-  const current = () => session.transport === 'native' && eligible(service.options, session)
-    && session.status === 'ready' && service.sessions[session.name] === session && owners.matches(owner, session)
+  const current = () => session.transport === 'native'
+    && (owner?.commandAccess === 'full' || (owner?.commandAccess === undefined && owner?.coordinatorShell === true))
+    && selection.commandAccess(service.options, { ...session, project: session.native_project }) === 'full'
+    && selection.groupBinding(service.options, session)
+    && session.status === 'ready' && !session.stopped_at && service.sessions[session.name] === session && owners.matches(owner, session)
     && !owner.stopped && !session.archived_pending && !service.archiveFenced(session.thread_id)
-    && (session.role === 'lead' ? owner.restartProject === session.native_project
-      : owner.buildBinding && owner.buildBinding === require('./build').binding(session) && session.comparison_launch === 'started');
+    && (session.role !== 'lead' || owner.restartProject === session.native_project)
+    && (!session.comparison_build || (owner.buildBinding && owner.buildBinding === require('./build').binding(session)
+      && session.comparison_launch === 'started'));
   const deny = () => { throw Object.assign(Error('coordinator shell unavailable'), { status: 403 }); };
   if (!current()) deny();
-  if (!await require('./selection').matchesCheckout(session.native_project, session.worktree, session.branch) || !current()) deny();
-  return { instance: session.session_instance, cwd: session.worktree };
+  const detached = session.role === 'verifier' || session.purpose === 'planning';
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  const realpath = require('node:fs/promises').realpath;
+  const git = async (cwd, ...args) => (await exec('git', args, { cwd, timeout: 3000 })).stdout.trim();
+  const check = async (project, cwd, branch) => {
+    const [root, actualBranch, common, source, head] = await Promise.all([
+      git(cwd, 'rev-parse', '--show-toplevel'), git(cwd, 'branch', '--show-current'),
+      git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'),
+      git(project, 'rev-parse', '--path-format=absolute', '--git-common-dir'), git(cwd, 'rev-parse', 'HEAD'),
+    ]);
+    if ((!detached && (!branch || actualBranch !== branch)) || await realpath(root) !== await realpath(cwd)
+        || await realpath(common) !== await realpath(source)) deny();
+    return head;
+  };
+  let head;
+  try {
+    if (session.multi_repo) {
+      head = Object.fromEntries(await Promise.all(session.multi_repo.repos.map(async ({ alias }) => {
+        const member = session.repos[alias];
+        return [alias, await check(member.path, member.worktree, member.branch || session.branch)];
+      })));
+    } else head = await check(session.native_project, session.worktree, session.branch);
+  } catch { deny(); }
+  if (!current()) deny();
+  return { instance: session.session_instance, cwd: session.worktree,
+    ...(session.native_pin !== undefined ? { pin: session.native_pin, head } : {}) };
 }
 
 function create(config, signal, turnSignal) {
