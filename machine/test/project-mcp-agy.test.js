@@ -110,4 +110,8 @@ test('native Antigravity translates project servers and filters removed names', 
   assert.deepEqual(result.names, ['project_wheelchair', 'web']);
   assert.deepEqual(result.servers, [{ name: 'project_wheelchair', command: 'demo', args: [], env: [] }, { type: 'http', name: 'web', url: 'https://example.test', headers: [{ name: 'X', value: 'literal' }] }]);
   assert.match(result.warnings[0].text, /GEMINI_KEY/);
+  const collision = { tools: true, mcp: { names: ['wheelchair', 'project_wheelchair'], servers: { wheelchair: { command: 'tool' }, project_wheelchair: { command: 'other' } } } };
+  const aliases = adapter.nativeServers({}, collision, { version: '1.6.4' });
+  assert.deepEqual(aliases.names, ['project_wheelchair_2', 'project_wheelchair']);
+  assert.deepEqual(aliases.loaded.map(row => row.name), ['wheelchair', 'project_wheelchair']);
 });
