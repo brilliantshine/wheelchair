@@ -430,6 +430,11 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky: move tool preparation into one module, terminal launch fixture first; `heldNativeNames()` and the ready-file sweep; native version on warning rows | `machine/service.js`, `machine/lib/tool-preparation.js`; tests `folder-tools-launch`, `project-tools-service`, `win-tool-sweep`; launch fixture | standard | pending | Spec Validation lines 1 and 3; Spec tests 1, 4, 8, 10, 11 (parts) | pending |
+| T2 | `nativeServers`, delivery formats, names, approval, refusal label, resource tools, version floors, sign-in names, registry | `connectors/**` except `README.md`; tests `project-mcp*`, `native-providers`, `connectors-contract` | standard | pending | Spec Validation line 2; Spec tests 2, 5-7, 14 (parts) | pending |
+| T3 | Windows bridge counts native agents as live; `timeoutMs` for `beforeLaunch` | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | standard | pending | Spec Validation line 4; Spec test 10 (parts) | pending |
+| T4 | tricky: native launch, environment, instructions, unnamed file for Claude, startup limit | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service`, `viewer/test/app-native-pilot` | standard | pending | Spec Validation lines 1-5; Spec tests 2-16 | pending |
+| T5 | Documents, then real checks R1-R5 and C1 | docs named in the Spec, `connectors/README.md` | standard | pending | R1-R5, C1, guide `Source:` check | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -438,3 +443,6 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - Planning: map gaps. Codex resume is settled by W1. Pi's own server file is D12. Kimi's handling of extra servers is not relied on, because Kimi gets none. Real Windows behaviour is R5.
 - Planning: a second look at other threads found no new overlap.
 - Ready check 2026-12-27: hub and machine service running; Claude 2.1.358, Codex 0.180.0, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed; Codex preflight passed. Planning was delegated, so build acceptance is recorded in IDEA.md.
+- 2026-12-27 — Build started. Interfaces shared by T1-T4 are fixed in every brief: one connector `context`; `nativeServers` returns sendable `servers` (null when none) with `names[i]` naming `loaded[i]`; connectors list `signInEnv` prefixes; the Claude adapter exposes `serverFile` and the runner puts it on fd 3.
+- 2026-12-27 — An outdated AI program warns only when a project or folder server is left out, not when only Wheelchair's own private server would have loaded.
+- 2026-12-27 — C1 and R1-R5 are owned by T5.
