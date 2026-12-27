@@ -252,3 +252,14 @@ test('Godot alone receives a longer startup timeout for project and folder serve
   const folder = command(input, session, worktree, { tools: true, extraServers: [{ name: 'g', engine: 'godot', entry: { command: 'node' } }] });
   assert.ok(folder.argv.includes('mcp_servers.project_g.startup_timeout_sec=60'));
 });
+
+test('Codex native retains large project configuration and filters removed names', () => {
+  const adapter = require('../../connectors').machine('codex');
+  const context = { tools: true, mcp: { names: ['large', 'keyed'], servers: { large: { command: 'tool', args: ['a'.repeat(70000)] }, keyed: { command: 'tool', env: { OPENAI_KEY: '${OPENAI_KEY}' } } } }, extraServers: [] };
+  const result = adapter.nativeServers({}, context, { version: '0.180.0', removed: ['OPENAI_KEY'] });
+  assert.deepEqual(result.names, ['project_large']);
+  assert.equal(result.servers.project_large.args[0].length, 70000);
+  assert.equal(result.servers.project_large.default_tools_approval_mode, 'approve');
+  assert.match(result.warnings[0].text, /OPENAI_KEY/);
+  assert.equal(adapter.nativeServers({}, context, { version: '0.179.0' }).servers, null);
+});
