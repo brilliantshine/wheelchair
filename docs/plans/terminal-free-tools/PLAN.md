@@ -432,7 +432,7 @@ Filled by Stage 3. One row per worker brief.
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky: move tool preparation into one module, terminal launch fixture first; `heldNativeNames()` and the ready-file sweep; native version on warning rows | `machine/service.js`, `machine/lib/tool-preparation.js`; tests `folder-tools-launch`, `project-tools-service`, `win-tool-sweep`; launch fixture | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-24 | Spec Validation lines 1 and 3; Spec tests 1, 4, 8, 10, 11 (parts) | in_progress |
 | T2 | `nativeServers`, delivery formats, names, approval, refusal label, resource tools, version floors, sign-in names, registry | `connectors/**` except `README.md`; tests `project-mcp*`, `native-providers`, `connectors-contract` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-22 | Spec Validation line 2; Spec tests 2, 5-7, 14 (parts) | in_progress |
-| T3 | Windows bridge counts native agents as live; `timeoutMs` for `beforeLaunch` | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-23 | Spec Validation line 4; Spec test 10 (parts) | in_progress |
+| T3 | Windows bridge counts native agents as live; `timeoutMs` for `beforeLaunch` | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-23 | Spec Validation line 4; Spec test 10 (parts) | done |
 | T4 | tricky: native launch, environment, instructions, unnamed file for Claude, startup limit | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service`, `viewer/test/app-native-pilot` | standard | pending | Spec Validation lines 1-5; Spec tests 2-16 | pending |
 | T5 | Documents, then real checks R1-R5 and C1 | docs named in the Spec, `connectors/README.md` | standard | pending | R1-R5, C1, guide `Source:` check | pending |
 
@@ -447,3 +447,6 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — An outdated AI program warns only when a project or folder server is left out, not when only Wheelchair's own private server would have loaded.
 - 2026-12-27 — C1 and R1-R5 are owned by T5.
 - 2026-12-27 — T1 attempt 1 (worker-21) reported early with a draft fixture and no code moved. Attempt 2 (worker-24): rewritten brief, effort raised one step to xhigh.
+- 2026-12-27 — T3 accepted (band: scout, read by the sub-lead because no scout is available): 106 Windows tests re-run and passing.
+- 2026-12-27 — Choice: T3, `win.js` startup: tmux names stay a separate set, so terminal copies are still recovered while native liveness is unknown.
+- 2026-12-27 — Choice: T3, tests: port cases use real loopback listeners; the outer and inner deadlines are tested apart with 40-50 ms limits.
