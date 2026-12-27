@@ -1643,6 +1643,22 @@ test('start availability and preflight share settings across roles and grants', 
     assert.equal(availability({ ...base, nativePilotChildren: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
   for (const kind of ['worker:comparison', 'worker:standalone'])
     assert.equal(availability({ ...base, nativePilotWorkerWrites: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
+  for (const [kind, flag] of [['planning', 'nativePilotPlanning'], ['assistant', 'nativePilotSpecial'],
+    ['project-lead', 'nativePilotSpecial'], ['project-lead-helper', 'nativePilotSpecial'],
+    ['sub-lead:comparison', 'nativePilotBuilds'], ['sub-lead:standalone', 'nativePilotBuilds'],
+    ['worker:comparison', 'nativePilotBuilds'], ['worker:standalone', 'nativePilotBuilds'],
+    ['verifier:comparison', 'nativePilotBuilds'], ['verifier:standalone', 'nativePilotBuilds']]) {
+    assert.equal(availability({ ...base, [flag]: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
+  }
+  assert.equal(availability({ ...base, nativePilotProviders: [] }, { project: '/one', kind: 'lead', cli: 'claude' }), false);
+  assert.equal(availability({ ...base, nativePilotBuildMerges: false }, { project: '/one', kind: 'sub-lead:comparison', cli: 'claude' }), false);
+  assert.equal(availability({ ...base, nativeShellProjects: [] }, { project: '/one', kind: 'sub-lead:standalone', cli: 'claude' }), false);
+  for (const role of ['sub-lead', 'worker', 'verifier']) {
+    const input = { role, cli: 'claude', project_dir: '/one', permission_mode: 'auto', required_native_protocol: 1,
+      comparison_build: { mode: 'standalone' }, comparison_report: role === 'worker' ? { task: 't', acceptance_id: 'a' } : { revision: 'r' } };
+    assert.equal(availability(base, { project: '/one', kind: `${role}:standalone`, cli: 'claude' }), true);
+    assert.throws(() => preflight({ options: base, sessions: {} }, input, connectors.machine('claude')), { status: 409 });
+  }
   if (process.platform === 'linux') for (const kind of ['worker:comparison', 'verifier:comparison']) {
     const restricted = { ...base, nativeShellProjects: [] };
     assert.equal(availability(restricted, { project: '/one', kind, cli: 'claude' }), true, kind);

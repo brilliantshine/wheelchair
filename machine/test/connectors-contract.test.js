@@ -219,6 +219,9 @@ test('native server contract validates adapters, environment prefixes and versio
 test('native program versions distinguish definite problems from unreadable observations', () => {
   const { nativeProgram } = require('../../connectors/common');
   for (const manifest of require('../../connectors').list()) {
+    const missing = structuredClone(manifest);
+    delete missing.nativeMinVersion;
+    assert.throws(() => contract.validate(missing, 'machine', connectors.machine(manifest.cli)), /nativeMinVersion/);
     const minimum = manifest.nativeMinVersion;
     const [major, minor, patch] = minimum.split('.').map(Number);
     const below = patch ? `${major}.${minor}.${patch - 1}` : `${major}.${minor - 1}.999`;
