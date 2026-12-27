@@ -353,6 +353,16 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 | H7 | mechanics | minor | The Antigravity recovery check could pass without the real path | upheld | Check 17 |
 | H8 | mechanics | minor | Nothing checks that posting images stays narrow | upheld | Check 12 |
 
+### Round 4 — 2026-12-26
+
+**Input:** `c8c6009a0302c9d5e764f2d5d19b59e0e03a8b0e`. **State:** reserved
+
+**Changed since Round 3:** `git diff 9f479ee83 c8c6009a0 -- docs/plans/terminal-free-gaps/`
+- The grant, Existing flags: the profile with `build_merges` off.
+- Admission: which children carry a build; when a replacement worker takes over its checkout.
+- Profiles: comparison sub-lead and Lead rows.
+- Checks 11, 12, 17 and 19.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
