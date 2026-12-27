@@ -673,7 +673,8 @@ test('special restarts require the marked kind and project of an exact native so
   delete service.sessions.other;
   options.nativeReadOnlyTools = true;
   assert.equal(pick(assistant), null);
-  assert.deepEqual(discovery(service), { native_runtime_protocol: 1 });
+  assert.equal(discovery(service).native_runtime_protocol, 1);
+  assert.ok(discovery(service).native_starts);
   delete options.nativeReadOnlyTools;
   options.nativePilotSpecial = false;
   assert.equal(pick(assistant), null);
@@ -1598,4 +1599,19 @@ test('Kimi keeps its existing refusal label for ACP calls', () => {
   receive({ id: 100, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'call_mcp_tool', args: { ServerName: 'demo', ToolName: 'find' } } } });
   receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
   assert.equal(events.find(e => e.type === 'settled').refusal.tool, 'call_mcp_tool');
+});
+
+test('native start discovery follows project enrollment and provider grants', () => {
+  const { starts, availability, preflight } = require('../lib/native/selection');
+  const options = { nativeRequired: true, nativePilotProject: ['/one', '/two'], nativePilotChildren: true,
+    nativePilotProviders: ['claude'], nativePilotPlanning: true, nativePilotSpecial: true };
+  const service = { options, sessions: {} };
+  const report = starts(service).native_starts;
+  assert.deepEqual(Object.keys(report.projects), ['/one', '/two']);
+  assert.equal(report.projects['/one'].lead.required, true);
+  assert.ok(report.projects['/one'].lead.clis.includes('claude'));
+  assert.equal(report.assistant.required, true);
+  assert.equal(availability(options, { project: '/missing', kind: 'lead', cli: 'codex' }), false);
+  assert.throws(() => preflight(service, { cli: 'codex', role: 'lead', project_dir: '/missing', required_native_protocol: 1 }, connectors.machine('codex')), { status: 409 });
+  assert.deepEqual(starts({ options: {}, sessions: {} }), {});
 });

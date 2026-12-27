@@ -1,7 +1,7 @@
 'use strict';
 
 module.exports = function native(config) {
-  const run = require('../native-stream')(config, '1.10.0');
+  const run = require('../native-stream')(config, require('./manifest'));
   if (config.roleFile) config = { ...config, provider: 'openrouter' };
   if (!config.provider || !config.model) throw Error('missing Pi profile');
   const ownTools = module.exports.ownTools(config.commandAccess);

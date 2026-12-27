@@ -1,6 +1,7 @@
 {
   "tools": [
     {
+      "nativeMinVersion": "2.1.348",
       "serverMinVersion": "2.1.358",
       "steeredTurns": true,
       "stylePreview": true,
@@ -208,6 +209,7 @@
       }
     },
     {
+      "nativeMinVersion": "0.178.0",
       "serverMinVersion": "0.180.0",
       "login": {
         "isolatedNamedCredentials": true
@@ -393,6 +395,7 @@
       "recoverFallback": false
     },
     {
+      "nativeMinVersion": "1.5.31",
       "serverMinVersion": "1.6.4",
       "usage": {
         "probeWhileLive": true,
@@ -549,6 +552,7 @@
       "recoverFallback": false
     },
     {
+      "nativeMinVersion": "2.10.1",
       "usage": {
         "probeWhileLive": true,
         "tryEveryMachine": true,
@@ -680,6 +684,7 @@
       "recoverFallback": false
     },
     {
+      "nativeMinVersion": "1.10.0",
       "usage": {
         "showWarning": true
       },

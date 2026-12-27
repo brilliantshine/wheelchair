@@ -3559,7 +3559,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       project_dir: repo, token: 'tok-1', required_native_protocol: 1,
     }, hubHeader);
     assert.equal(first.status, 422);
-    assert.match(first.body.error, /Unsupported native configuration for claude 99\.99\.99/);
+    assert.match(first.body.error, /Wheelchair does not support Claude Code 99\.99\.99 yet\. Update Wheelchair/);
     assert.ok(allocated, 'failure must occur after branch and worktree allocation');
     assert.equal(spawnSync('git', ['-C', repo, 'rev-parse', '--verify', 'refs/heads/wc/aabbccddeeff']).status !== 0, true);
     assert.equal(fsSync.existsSync(failedWorktree), false);

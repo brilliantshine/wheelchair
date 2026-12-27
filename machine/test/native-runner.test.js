@@ -1273,7 +1273,7 @@ for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
     const start = role => require('../lib/native/lead').start(service, session, input, adapter, '/unreadable', role, 'read');
     await assert.rejects(start(''), /missing native role/);
     service.cliStatus = () => ({ version: '99.99.99' });
-    await assert.rejects(start('Read the assignment.'), { status: 422, message: 'Unsupported native configuration for ' + cli + ' 99.99.99' });
+    await assert.rejects(start('Read the assignment.'), { status: 422, message: `Wheelchair does not support ${require('../../connectors').manifest(cli).displayName} 99.99.99 yet. Update Wheelchair` });
     assert.equal(service.sessions[session.name], undefined);
     service.cliStatus = () => ({ version });
     assert.equal(service.nativeOwners.reserved(session.name), false);

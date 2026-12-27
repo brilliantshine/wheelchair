@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "nativeMinVersion": "2.1.348",
   "serverMinVersion": "2.1.358",
   "steeredTurns": true,
   "stylePreview": true,

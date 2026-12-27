@@ -1,12 +1,12 @@
 'use strict';
 
 const { randomUUID, createHash } = require('node:crypto');
-const { nativeVersionSupported } = require('./common');
+const { nativeProgramSupported } = require('./common');
 
 // One logical run may contain multiple user inputs. Never use their text as
 // correlation evidence. Only the connector can recognize a terminal result.
-module.exports = function stream(config, minVersion) {
-  if (!nativeVersionSupported(config.versionString, minVersion) || !config.cwd || config.sandbox !== 'read-only'
+module.exports = function stream(config, manifest) {
+  if (!nativeProgramSupported(manifest, config.versionString) || !config.cwd || config.sandbox !== 'read-only'
       || (config.agentTools && !require('../machine/lib/native/tools').streamProfile(config)) || config.reviewCommands) throw Error('unsupported native configuration');
   let turn = null, finalAnswer;
   const tools = config.toolFile ? require('../machine/lib/native/tools').available(config.agentTools, config.buildRepos, config.coordinatorShell, config.commandAccess).map(tool => tool.name) : [];

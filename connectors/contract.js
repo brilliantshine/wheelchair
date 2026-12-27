@@ -28,6 +28,7 @@ function validate(manifest, half, mod) {
   if (half === 'machine' && 'native' in mod && typeof mod.nativeServers !== 'function') fail('nativeServers');
   if (half === 'machine' && 'signInEnv' in mod && (!Array.isArray(mod.signInEnv) || !mod.signInEnv.every(value => typeof value === 'string' && value.trim().length))) fail('signInEnv');
   if (half === 'machine' && 'terminalAccess' in mod && typeof mod.terminalAccess !== 'function') fail('terminalAccess');
+  if (half === 'machine' && mod.native && !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(manifest.nativeMinVersion || '')) fail('nativeMinVersion');
   if (half === 'machine' && mod.native && 'ownTools' in mod.native && typeof mod.native.ownTools !== 'function') fail('native.ownTools');
   if (half === 'machine' && 'native' in mod && (typeof mod.native !== 'function' || typeof mod.nativeIdentity !== 'function')) fail('native');
   if (half === 'machine' && ('submitBaseline' in mod || 'submitCheck' in mod) && (typeof mod.submitBaseline !== 'function' || typeof mod.submitCheck !== 'function')) fail('submitBaseline/submitCheck');

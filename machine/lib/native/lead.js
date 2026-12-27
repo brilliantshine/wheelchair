@@ -343,7 +343,9 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   const launchEnv = Object.fromEntries(service.launchEnv(session, adapter, null, tmp));
   launchEnv.WHEELCHAIR_SESSION_TOKEN = session.token;
   Object.assign(env, launchEnv);
-  const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
+  const manifest = require('../../../connectors').manifest(cli);
+  const program = require('../../../connectors/common').nativeProgram(manifest, service.cliStatus(cli, {}).version);
+  const versionString = program.version;
   const unrestrictedCodex = Boolean(adapter.native.pilotLead && session.codex_mode === 'unrestricted');
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
     planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
@@ -368,7 +370,6 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (session.repos) config.buildRepos = Object.keys(session.repos);
   }
   let windowsTools = false;
-  const manifest = require('../../../connectors').manifest(cli);
   if (config.commandAccess === 'full' && require('../project-mcp').TOOL_ROLES.has(input.role)) {
     const preparation = require('../tool-preparation');
     const prepared = await preparation.prepare(service, { input: { ...input, cli, thread_id: session.thread_id }, session, adapter, worktree, promptPath, rolePrompt });
@@ -552,15 +553,28 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   }
   // Reject incompatible CLI configurations before a durable launch reservation.
   // Once published, a missing runner cannot prove the command never ran.
+  const { refusal, machineName } = require('./owners');
+  if (program.problem) {
+    const text = program.problem === 'too_old'
+      ? `${manifest.displayName} on ${machineName()} is ${program.version}. Agents need ${program.minimum} or newer.`
+      : `Wheelchair does not support ${manifest.displayName} ${program.version} yet. Update Wheelchair`;
+    throw refusal(422, text, 'native_program');
+  }
   try { adapter.native(config); }
-  catch { throw refuse(422, `Unsupported native configuration for ${cli} ${versionString || '(unknown version)'}`); }
+  catch { throw refusal(422, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`); }
   if (config.buildBinding) {
     Object.assign(session, { transport: 'native', native_runtime: { version: 1, ...policy }, comparison_launch: 'starting' });
     service.sessions[name] = session;
     await service.persistSessions();
     if (config.verifierGate) await service.verifierReplacement().enter(service.verifierLaunchIdentity(session));
   }
-  const state = await owners.start(config, session);
+  let state;
+  try { state = await owners.start(config, session); }
+  catch (error) {
+    if (config.buildBinding && error.agent_reason === true && error.status === 422)
+      await require('./build').cancelStart(service, session);
+    throw error;
+  }
   const handle = owners.owner(config);
   if (service.cancelledStarts.has(name) || service.archiveFenced(thread)
       || (config.buildBinding && (state.buildBinding !== config.buildBinding || service.sessions[name] !== session

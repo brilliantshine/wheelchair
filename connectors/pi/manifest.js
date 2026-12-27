@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "nativeMinVersion": "1.10.0",
   "usage": { "showWarning": true },
   "login": { "killTarget": "pane", "isolatedNamedCredentials": true },
   "cli": "pi",
