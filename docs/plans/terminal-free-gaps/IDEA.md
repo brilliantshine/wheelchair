@@ -45,6 +45,9 @@ or weaken some of them:
 - What happens when an agent cannot start without a terminal, "update this program" messages,
   and Kimi getting a report mid-turn. That is round 3 (split off on card
   ee29da49-b66d-0d68-8389-4de9b04f0001).
+- Tool servers a person set up only for themselves, on AIs that do not load them on their own,
+  and the AIs' built-in helper agents. Settled before round 4 (card
+  4a951034-9e90-df79-7e09-e4d8b16cce41).
 - Turning it on for more projects, new projects or new installs, or moving running threads
   over. That is round 4.
 - Removing the terminal from account sign-in.

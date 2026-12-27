@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-gaps
-status: planning
+status: ready-for-review
 created: 2026-12-26
 ---
 
@@ -11,15 +11,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-### Q1: May two extras stay out of this round?
-- **Context:** Native Claude is started with only the servers Wheelchair names
-  (`connectors/claude/native.js:11-14`), so tool servers a person set up for themselves are not
-  loaded. Providers' own helper agents, which leads use for cheap code lookups, are not available
-  either. IDEA.md promises the same tools as a terminal, so leaving them out needs Collin's OK. On
-  hearth the only personal servers found are Linear, in Codex's user config and in Claude's entry
-  for the home folder, which does not apply to project folders.
-- **Options:** leave both out and settle them before the switch in round 4; or include them now.
-- **Recommendation:** leave them out.
+None.
 
 ## Watch List
 
@@ -28,7 +20,7 @@ the north star this plan serves. Goal and Constraints live there, not here.
 | W1 | A lead that saves its first IDEA.md with a plain commit cannot start any helper and gets no hint why (`machine/lib/native/documents.js:185`); it cost this thread two failed mapper starts | A message at that check naming the missing step | no | Moved to round 3 with the other cannot-start messages (D5) |
 | W2 | A native mapper had no session token, so `wc.js git fetch` failed and it stopped with its map unfinished | Role instructions must match the tools each native profile has (earlier design, section 3) | no | Spec, Behaviour 3 and 8 |
 | W3 | Kimi and Pi do not load `.mcp.json` in a terminal either (MAP.md, MCP and trust by provider), so IDEA.md's "same tools" does not promise it for them | State the promise per provider in the Spec | no | Spec, Behaviour 6 |
-| W4 | Whether a provider loads the user's own MCP servers, or acts without asking permission, is not established from source (MAP.md, Not checked) | Settle for each provider the Spec relies on | no | The Spec relies on neither: Wheelchair approves only named servers, and user-level servers are Q1 |
+| W4 | Whether a provider loads the user's own MCP servers, or acts without asking permission, is not established from source (MAP.md, Not checked) | Settle for each provider the Spec relies on | no | The Spec relies on neither: Wheelchair approves only named servers, and user-level servers wait (D13) |
 
 ## Decision Log
 
@@ -48,6 +40,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D10 | One module prepares project tools for terminal and native launches. Alternative: a parser in each connector | Key, Windows and failure rules stay in one place. The risk is changing terminal launches, held by byte-identical fixtures | defaulted |
 | D11 | Native Claude gets Claude's own web search and fetch. The draft left them out | IDEA.md promises the same tools, researchers need search, and the CLI takes a list of built-in tools (`claude --help`, `--tools`) | defaulted |
 | D12 | The assistant and project leads keep today's scoped tools | They already run natively wherever `special` is on, and this round is about project work | defaulted |
+| D13 | User-level tool servers and provider helper agents stay out of this round and are settled before round 4 (card 4a951034-9e90-df79-7e09-e4d8b16cce41). IDEA.md, Not doing, says so | On hearth the only personal server found is Linear, which Claude does not load in project folders today | idea-change |
 
 ## Spec
 
