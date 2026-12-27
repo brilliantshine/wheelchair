@@ -1,5 +1,8 @@
 # Map: machine session lifecycle and listeners
 
+> Terminal-free launch, tools and access paths were rechecked at worktree `67e9d155ef18c1473734953baa72fa16e867e0b7`; see [terminal-free-gaps MAP](../plans/terminal-free-gaps/MAP.md). This is a focused recheck, not a refresh of the other historical claims below.
+
+
 ## Current follow-up: start join rechecked
 
 Checked against: `fa073ec815d6dca839bf80b7d9cdac625a4e2d44` (origin/main). Files rechecked: `machine/service.js` (start path only).
