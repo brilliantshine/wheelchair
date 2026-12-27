@@ -191,6 +191,6 @@ remapped by following each referenced line into the merged file.
   The checker's log cut off which `switch-http` test failed, so that one is matched by file and cause,
   not by name. Its `port()` helper picks a free port, releases it, then listens on it, so another
   process can take the port in between. This branch does not change that file.
-- `` "multi-repo url change refuses Check before working" (`202 !== 422`):
+- Viewer Node test "multi-repo url change refuses Check before working" (`202 !== 422`):
   the checker reproduced it on both commits.
 - Full run on 5ebd6bba3: every suite exited 0. It reuses recorded passes for unchanged inputs.
