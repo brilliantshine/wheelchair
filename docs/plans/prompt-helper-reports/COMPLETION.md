@@ -2,7 +2,10 @@
 slug: prompt-helper-reports
 date: 2026-12-26
 implemented-by: heavy (gpt-6.2-sol), four workers; sub-lead claude
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude (top tier), PASS on 3cc85a05f
+    checks: gpt-6.2-sol
 ---
 
 # Completion Report — A finished helper's report arrives promptly
@@ -79,20 +82,75 @@ outside the repository.
 | C2, Codex 0.180.0 | Passed. 30 steers aimed at the end of short turns: 21 joined, 6 stopped by the runner as `stale turn`, 3 refused by Codex (`-32600`). Refused ones went out as ordinary input with a new id. Each report was answered exactly once and every later input was accepted |
 | C3, Antigravity 1.6.4 | Passed. Nudge at 61.2 s, waiting line once in the transcript, turn ended at 64.3 s, report once in the next turn |
 
+### Independent check, attempt 1
+
+PASS on 3cc85a05f, no gaps. With joins and nudges switched off in a throwaway copy, the required proof
+test failed at the steer poll, as it should. The verifier's checkout had no comparison commit and no
+working `bwrap`, so it could not do the following. The sub-lead covered them in the full checkout;
+these are the builder side's checks, not independent ones:
+
+- Three `bwrap` tests in `native-runner.test.js` (lines 2103, 2262, 3441) could not start there. They
+  passed in the full run below.
+- It could not read the diff against main. Sub-lead's check: every changed file outside `docs/` is in a task's
+  ownership list, the removed lines are ones this change replaces, and nothing breaks CONTRIBUTING.md
+  as it stands at the comparison commit.
+- C1's Codex session ran on 2c4b5f442. Outside docs and tests, only the three role files changed after it.
+- `app-native-pilot` and `app-comparison-delivery` had no result there. Both suites are in the full run.
+
 ### Full run and later checks
 
-Not run yet: it follows the independent check.
+Full run on 3cc85a05f, first pass (`summary.txt`, unedited):
+
+```
+commit 3cc85a05f2609a8e4a8421b933a53d9107dcff7a
+suite viewer-browser exit 0 seconds 760
+suite viewer-node exit 1 seconds 327
+suite machine exit 1 seconds 259
+suite test-support exit 0 seconds 83
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 1
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+```
+
+One test failed in each of two files. The runner's log cuts off the start of a failing file's output,
+so the names come from repeating each file 40 times, ten at once, on 3cc85a05f and on the comparison
+commit a09eb0b3c. In each file only one test ever failed, with the same error on both commits:
+
+| Test | Error | 3cc85a05f | a09eb0b3c |
+|---|---|---|---|
+| `app-quiet.test.js:1190` "replayed result delivery leaves a later stall untouched" | `undefined !== 'new'` | 2 of 40 | 4 of 40 |
+| `commands.test.js:301` "cancel kills the process group once and retains truncated partial output" | `ESRCH: no such process, read` | 4 of 40 | 3 of 40 |
+
+The same command again on 3cc85a05f, which reuses recorded passes and repeats what failed
+(`summary.txt`, unedited):
+
+```
+commit 3cc85a05f2609a8e4a8421b933a53d9107dcff7a
+suite viewer-browser exit 0 seconds 0
+suite viewer-node exit 0 seconds 16
+suite machine exit 0 seconds 15
+suite test-support exit 0 seconds 52
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+```
+
+Focused checks on later commits: None. Later commits change only this plan's folder.
 
 ## Known gaps / residual risks
 
 - `viewer/test/app-quiet.test.js:1190` ("replayed result delivery leaves a later stall untouched") is
   unreliable under load with or without this change: 22 of 80 runs failed on the old hub code, 21 of
-  80 with it.
+  80 with it. `machine/test/commands.test.js:301` is unreliable in the same way (figures above).
 - Four branch-renaming and round-route cases in `machine/test/service.test.js` failed in one wide
   parallel run and passed 177 of 177 alone. They passed in the sub-lead's own wide machine run on
   the merged code (2,262 tests, 2,259 passed, 1 failed). The one failure there was
   `machine/test/screen.test.js:266`, a 5-second limit missed under load. This change does not touch
-  that file, and it passed on every completed run alone. The full run covers both files again.
+  that file, and it passed on every completed run alone. Both files passed in the full run.
 - A session started before the update keeps the old delivery until it is restarted (Spec 7).
 
 ## Remediation rounds
