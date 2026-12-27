@@ -387,8 +387,7 @@ function schemaValueValid(prop, value) {
   return true;
 }
 
-class InvalidToolArguments extends Error {}
-function invalidArguments(reason) { return new InvalidToolArguments(reason); }
+function invalidArguments(reason) { return require('./owners').refusal(400, reason); }
 
 function request(config, name, args, key) {
   const { agentTools: mode, buildRepos: repos } = config;
@@ -891,7 +890,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     const key = digest([journal.identity, turn, callId]);
     let parsed;
     try { parsed = request(config, name, args, key); } catch (error) {
-      return refusal(error instanceof InvalidToolArguments ? error.message : 'Invalid tool arguments.');
+      return refusal(error?.agent_reason === true ? error.message : 'Invalid tool arguments.');
     }
     const { route, body, read, shape } = parsed;
     if (route === 'snapshot') return require('./snapshot').read(config, body).catch(() => refusal('The read could not be completed.'));

@@ -2,6 +2,7 @@
 
 // Fixed agent endpoints with a closed schema per operation. The machine and
 // hub still authenticate the session and enforce follow and project scope.
+const { refusal } = require('./owners');
 const string = { type: 'string' };
 const bool = { type: 'boolean' };
 const nonNegInt = { type: 'integer', minimum: 0 };
@@ -121,22 +122,22 @@ function request(mode, name, args, key) {
       const hasThread = typeof args.thread === 'string';
       const hasTarget = typeof args.machine === 'string' && typeof args.project === 'string';
       const partialTarget = (args.machine !== undefined) !== (args.project !== undefined);
-      if (partialTarget || hasThread === hasTarget) throw Error('consult requires thread or machine and project');
+      if (partialTarget || hasThread === hasTarget) throw refusal(400, 'consult requires thread or machine and project');
     }
     if (mode === 'project-lead' && action === 'message') {
       const hasKey = args.operation_key !== undefined;
       const hasRefs = args.attachment_refs !== undefined;
       if (hasKey !== hasRefs || (hasRefs && (!Array.isArray(args.attachment_refs) || !args.attachment_refs.length))) {
-        throw Error('handoff requires both operation_key and non-empty attachment_refs');
+        throw refusal(400, 'handoff requires both operation_key and non-empty attachment_refs');
       }
     }
     if (mode === 'project-lead' && action === 'board-group') {
-      if (args.op !== 'create' && !args.group) throw Error('board-group requires group');
-      if (args.op !== 'delete' && !args.name) throw Error('board-group requires name');
+      if (args.op !== 'create' && !args.group) throw refusal(400, 'board-group requires group');
+      if (args.op !== 'delete' && !args.name) throw refusal(400, 'board-group requires name');
     }
     if (mode === 'project-lead' && action === 'board-move') {
       if (!Array.isArray(args.moves) || !args.moves.length || args.moves.some(m => !m || typeof m !== 'object' || Array.isArray(m) || typeof m.thread !== 'string' || !m.thread.trim())) {
-        throw Error('board-move requires non-empty moves array');
+        throw refusal(400, 'board-move requires non-empty moves array');
       }
     }
   }

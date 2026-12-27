@@ -3044,7 +3044,7 @@ test('native project-lead and assistant tools cover full wc.js action and parame
 
   await pl('t', 'c1', 'wheelchair_project_lead_board_group', { op: 'create', name: 'Backend' });
   assert.deepEqual(calls.at(-1)[1], { action: 'board-group', op: 'create', name: 'Backend' });
-  await assertToolFailure(pl('t', 'c1b', 'wheelchair_project_lead_board_group', { op: 'rename', name: 'X' }), 'refused', /Invalid tool arguments/);
+  await assertToolFailure(pl('t', 'c1b', 'wheelchair_project_lead_board_group', { op: 'rename', name: 'X' }), 'refused', /board-group requires group/);
 
   await pl('t', 'c2', 'wheelchair_project_lead_board_move', { moves: [{ thread: 'abc123456789', group: null, lane: 'later' }] });
   assert.deepEqual(calls.at(-1)[1], { action: 'board-move', moves: [{ thread: 'abc123456789', group: null, lane: 'later' }] });
@@ -3054,7 +3054,7 @@ test('native project-lead and assistant tools cover full wc.js action and parame
 
   await pl('t', 'c4', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Here is the file', operation_key: 'op-1', attachment_refs: ['ref-1'] });
   assert.deepEqual(calls.at(-1)[1].attachment_refs, ['ref-1']);
-  await assertToolFailure(pl('t', 'c4b', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Bad', attachment_refs: ['ref-1'] }), 'refused', /Invalid tool arguments/);
+  await assertToolFailure(pl('t', 'c4b', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Bad', attachment_refs: ['ref-1'] }), 'refused', /handoff requires both operation_key and non-empty attachment_refs/);
 
   const conflict = JSON.parse(await pl('t', 'c5', 'wheelchair_project_lead_edit_stub', { thread: 'abc123456789', title: 'New', context: '', expected_title: 'stale' }));
   assert.equal(conflict.ok, false);
@@ -3065,7 +3065,35 @@ test('native project-lead and assistant tools cover full wc.js action and parame
   assert.deepEqual(calls.at(-1)[1], { action: 'settings', include_history: true });
   await asst('t', 'a2', 'wheelchair_assistant_consult', { machine: 'hub', project: '/repo', text: 'Check status' });
   assert.deepEqual(calls.at(-1)[1], { action: 'consult', machine: 'hub', project: '/repo', text: 'Check status' });
-  await assertToolFailure(asst('t', 'a2b', 'wheelchair_assistant_consult', { text: 'Missing target' }), 'refused', /Invalid tool arguments/);
+  await assertToolFailure(asst('t', 'a2b', 'wheelchair_assistant_consult', { text: 'Missing target' }), 'refused', /consult requires thread or machine and project/);
+});
+
+test('special tool validation passes fixed reasons without reserving a call', async t => {
+  const journal = new Journal(makeTempSync('native-special-refusal-'), identity);
+  t.after(() => journal.close());
+  const { create } = require('../lib/native/tools');
+  const env = { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture' };
+  const assistant = create({ agentTools: 'assistant', env }, journal, new AbortController().signal);
+  const project = create({ agentTools: 'project-lead', env }, journal, new AbortController().signal);
+  let requests = 0;
+  t.mock.method(global, 'fetch', async () => { requests++; return Response.json({ ok: true }); });
+  const cases = [
+    [assistant, 'wheelchair_assistant_consult', { text: 'planted-value' }, 'consult requires thread or machine and project'],
+    [project, 'wheelchair_project_lead_message', { thread: 'thread', text: 'planted-value', operation_key: 'op' }, 'handoff requires both operation_key and non-empty attachment_refs'],
+    [project, 'wheelchair_project_lead_board_group', { op: 'rename', name: 'planted-value' }, 'board-group requires group'],
+    [project, 'wheelchair_project_lead_board_group', { op: 'create' }, 'board-group requires name'],
+    [project, 'wheelchair_project_lead_board_move', { moves: [] }, 'board-move requires non-empty moves array'],
+  ];
+  for (const [run, name, args, reason] of cases) {
+    const result = JSON.parse(await run('turn', name, name, args));
+    assert.deepEqual(result, { ok: false, status: 'refused', reason });
+    assert.doesNotMatch(result.reason, /planted-value/);
+  }
+  assert.equal(requests, 0);
+  assert.equal(journal.pending.some(event => event.type === 'tool_reserved'), false);
+  t.mock.method(require('../lib/native/special'), 'request', () => { throw Error('unexpected planted-value'); });
+  const unexpected = JSON.parse(await assistant('turn', 'unexpected', 'wheelchair_assistant_consult', { text: 'text' }));
+  assert.deepEqual(unexpected, { ok: false, status: 'refused', reason: 'Invalid tool arguments.' });
 });
 
 test('native card, gallery recovery, lesson and comparison tools enforce card.js validation and role scope', async t => {
