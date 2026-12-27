@@ -5799,21 +5799,31 @@ test('uncertain input receipt reports its own settled turn from the saved journa
   const ended = await receipt(owners, handle, 'report');
   assert.equal(ended.uncertain, true);
   assert.equal(ended.turn_state, 'ended');
-  const saved = recover(directory, identity);
-  const offline = { command: async (_launch, command) => command.op === 'receipt' ? saved.receipts.get(command.id)
-    : saved.events.findLast(event => event.turn === command.turn && ['started', 'settled'].includes(event.type)) };
-  assert.deepEqual(await receipt(offline, handle, 'report'), ended);
+  const { MachineService } = require('../service');
+  const restarted = new MachineService({ stateDir: directory });
+  const offline = { ...handle, directory, socket: path.join(directory, 'disconnected'), thread: 'fixture' };
+  restarted.nativeOwners.owners.set(identity.name, offline);
+  assert.deepEqual(await receipt(restarted.nativeOwners, offline, 'report'), ended);
 });
 
 test('a silent Codex steer cannot block the prompt after that turn settles', async t => {
   const { handle } = fixture(t, 'steer-errors');
-  await ready(handle);
+  const wait = async read => {
+    const deadline = Date.now() + 900;
+    while (Date.now() < deadline) {
+      const value = await read().catch(() => null);
+      if (value) return value;
+      await delay(20);
+    }
+    assert.fail('timed out waiting for Codex');
+  };
+  await wait(async () => (await call(handle, { op: 'inspect' })).work === 'idle');
   await call(handle, { op: 'submit', id: 'first', text: 'start' });
-  const first = await receipt(handle, 'first');
+  const first = await wait(async () => { const row = await call(handle, { op: 'receipt', id: 'first' }); return row?.outcome === 'accepted' && row; });
   await call(handle, { op: 'steer', id: 'silent', turn: first.turn, text: 'silent' });
   assert.equal((await call(handle, { op: 'receipt', id: 'silent' })).outcome, 'uncertain');
   await call(handle, { op: 'interrupt', id: 'end', turn: first.turn });
-  await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+  await wait(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
   await call(handle, { op: 'submit', id: 'next', text: 'next' });
-  assert.equal((await receipt(handle, 'next')).outcome, 'accepted');
+  assert.ok(await wait(async () => (await call(handle, { op: 'receipt', id: 'next' }))?.outcome === 'accepted')); 
 });
