@@ -5,14 +5,19 @@ const { randomUUID } = require('node:crypto');
 module.exports = function native(config) {
   const run = require('../native-stream')(config, '2.1.348');
   const ownTools = module.exports.ownTools(config.commandAccess);
+  const names = config.projectServerNames || [];
+  const resources = names.length ? ['ListMcpResourcesTool', 'ReadMcpResourceTool'] : [];
+  const serverFile = config.projectServers ? JSON.stringify({ mcpServers: config.projectServers }) : undefined;
   const pending = new Map();
   let interrupt, failure, accepted = false;
   return {
+    serverFile,
     versionString: run.versionString, reportsText: true, capabilities: ['submit', 'steer', 'interrupt'],
     argv: ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
-      '--replay-user-messages', '--include-partial-messages', '--tools', ownTools.join(','), '--strict-mcp-config',
+      '--replay-user-messages', '--include-partial-messages', '--tools', [...ownTools, ...resources].join(','), '--strict-mcp-config',
       ...(run.server ? ['--mcp-config', JSON.stringify({ mcpServers: { wheelchair: run.server } })] : []),
-      ...(run.server || ownTools.length ? ['--allowedTools', [...run.tools.map(name => 'mcp__wheelchair__' + name), ...ownTools].join(',')] : []),
+      ...(serverFile ? ['--mcp-config', '/dev/fd/3'] : []),
+      ...(run.server || ownTools.length || names.length ? ['--allowedTools', [...run.tools.map(name => 'mcp__wheelchair__' + name), ...ownTools, ...resources, ...names.map(name => 'mcp__' + name.replace(/[^A-Za-z0-9_-]/g, '_') + '__*')].join(',')] : []),
       ...(config.roleFile ? ['--append-system-prompt-file', config.roleFile] : []),
       ...(config.effort ? ['--effort', config.effort] : []),
       ...(config.model ? ['--model', config.model] : []), config.conversation ? '--resume' : '--session-id', run.conversation],

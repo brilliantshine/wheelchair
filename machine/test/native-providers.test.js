@@ -1490,3 +1490,29 @@ for (const cli of ['kimi', 'agy']) {
     assert.equal(f.adapter.review(permission.permission).command, 'Tool ' + (cli === 'kimi' ? 'Write' : 'write_file') + '()');
   });
 }
+
+test('Claude sends project servers by descriptor and grants their resources', () => {
+  const servers = { 'project.name': { command: 'sentinel-command' } };
+  const adapter = connectors.machine('claude').native({ cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture', projectServers: servers, projectServerNames: ['project.name'] });
+  assert.deepEqual(JSON.parse(adapter.serverFile), { mcpServers: servers });
+  assert.ok(adapter.argv.includes('/dev/fd/3'));
+  assert.doesNotMatch(JSON.stringify(adapter.argv), /sentinel-command/);
+  assert.match(adapter.argv[adapter.argv.indexOf('--tools') + 1], /ListMcpResourcesTool/);
+  assert.match(adapter.argv[adapter.argv.indexOf('--allowedTools') + 1], /mcp__project_name__\*/);
+  const empty = connectors.machine('claude').native({ cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture' });
+  assert.equal(empty.serverFile, undefined);
+  assert.doesNotMatch(JSON.stringify(empty.argv), /McpResource/);
+});
+
+test('Codex includes project servers in both start and resume configuration', () => {
+  const servers = { project_demo: { command: 'sentinel-command' } };
+  for (const conversation of [undefined, 'thread']) {
+    const adapter = connectors.machine('codex').native({ cli: 'codex', versionString: '0.180.0', cwd: '/fixture', model: 'model', sandbox: 'read-only', conversation, projectServers: servers });
+    const packets = []; const send = p => packets.push(p);
+    adapter.start(send);
+    adapter.receive({ id: packets[0].id, result: {} }, send, () => {});
+    assert.equal(packets.at(-1).method, conversation ? 'thread/resume' : 'thread/start');
+    assert.deepEqual(packets.at(-1).params.config.mcp_servers, servers);
+    assert.doesNotMatch(JSON.stringify(adapter.argv), /sentinel-command/);
+  }
+});
