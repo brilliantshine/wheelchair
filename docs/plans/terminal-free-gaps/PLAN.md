@@ -453,3 +453,4 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - 2026-12-26 — Choice: T5, `selection.js`: `matchesCheckout` takes a `detached` option that skips the branch; other callers are unchanged.
 - 2026-12-26 — Choice: T5, `sessions.js`: malformed `wheelchair_` names are dropped, not shown as the program's own tools.
 - 2026-12-26 — Choice: T5, tests: the comparison variants keep their "sandbox" names though they now run on the shell profiles.
+- 2026-12-26: `selection.configured` drops `members`, which two test helpers still read. The lead gave `group()` in `test-support/native-planning.js` to T5. The sub-lead fixed `test-support/smoke/native-provider-thread-live.js`, which no running task owns: its refusal check now uses a list that differs from the saved group. The grouped live runs wait until T5 and T8 are both merged.

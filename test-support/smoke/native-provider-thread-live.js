@@ -608,7 +608,8 @@ async function smoke() {
         await fs.writeFile(path.join(repo.worktree, 'uncommitted'), alias, { flag: 'wx' });
       const members = service.options.nativePilotMembers;
       const restart = () => request(route + '/restart', { expected_lead: lead.name, attempt_id: randomUUID() });
-      service.options.nativePilotMembers = members.slice(0, 1);
+      // The configured machine sets no list, so refuse with one that differs from the saved group.
+      service.options.nativePilotMembers = first.multi_repo.repos.slice(0, 1);
       assert.equal((await restart()).status, 409);
       assert.equal(first.status, 'ready');
       service.options.nativePilotMembers = members;
