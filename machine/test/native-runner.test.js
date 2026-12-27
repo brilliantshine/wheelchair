@@ -5100,7 +5100,12 @@ test('native Codex resends the same project servers after manual control', {
   const service = projectToolService(root);
   service.launchEnv = () => [['PATH', root], ['MODE', 'servers-manual']];
   const session = projectToolSession(root);
-  const handle = await startProjectTools(t, service, root, session);
+  await startProjectTools(t, service, root, session);
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { changed: { command: 'other' } } }));
+  const replacement = projectToolService(root);
+  replacement.nativeOwners.load();
+  const handle = replacement.nativeOwners.owner(identity);
+  assert.equal((await replacement.nativeOwners.inspect(identity)).work, 'idle');
   await call(handle, { op: 'submit', id: 'init', text: 'Fixture role.', initialize: true });
   await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
   await require('../../test-support/smoke/native-takeover')(handle, 'recalled');
