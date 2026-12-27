@@ -5019,11 +5019,11 @@ test('a refused report waits for the turn to end despite queue retries', async t
     return true;
   };
   await reportCard(h, worker, 'refused-report');
-  await waitFor(async () => (await reportAgent(h, starter)).queue[0]?.report_refused_turn, { label: 'refusal saved' });
+  await waitFor(async () => (await reportAgent(h, starter)).queue[0]?.report_refused_turn, { timeoutMs: 900, label: 'refusal saved' });
   for (let i = 0; i < 3; i++) await h.hub.retryQueues();
   assert.equal(reportAttempts(h, starter).length, 1);
   await endReportTurn(h, starter, 'refused-turn-ended');
-  await waitFor(() => reportWrites(h, starter).length === 1, { label: 'ordinary report' });
+  await waitFor(() => reportWrites(h, starter).length === 1, { timeoutMs: 900, label: 'ordinary report' });
   assert.deepEqual(reportAttempts(h, starter).map(x => x.intent), ['send_now', 'ordinary']);
   assert.doesNotMatch(reportWrites(h, starter)[0].text, /^You may already have seen this report\./);
 });
@@ -5037,16 +5037,73 @@ test('an uncertain report is replaced after its ended receipt survives a hub res
     return true;
   };
   await reportCard(h, worker, 'uncertain-replay');
-  const old = await waitFor(() => reportAttempts(h, starter)[0], { label: 'uncertain submit' });
-  await waitFor(async () => (await reportAgent(h, starter)).queue[0]?._lead_input?.state === 'pending', { label: 'reservation saved' });
+  const old = await waitFor(() => reportAttempts(h, starter)[0], { timeoutMs: 900, label: 'uncertain submit' });
+  await waitFor(async () => (await reportAgent(h, starter)).queue[0]?._lead_input?.state === 'pending', { timeoutMs: 900, label: 'reservation saved' });
   await h.restartHub();
   await endReportTurn(h, starter, 'uncertain-turn-ended');
   h.machineState.receiptsBySession.get(starter).set(old.id, { id: old.id, disposition: 'pending', uncertain: true, turn_state: 'ended' });
   await h.hub.retryQueues();
-  await waitFor(() => reportWrites(h, starter).length === 1, { label: 'replayed report' });
+  await waitFor(() => reportWrites(h, starter).length === 1, { timeoutMs: 900, label: 'replayed report' });
   const replay = reportAttempts(h, starter).at(-1);
   assert.notEqual(replay.id, old.id);
   assert.match(replay.text, /^You may already have seen this report\./);
   assert.equal(replay.intent, 'ordinary');
   assert.equal(reportAttempts(h, starter).filter(x => x.id === old.id).length, 1);
+});
+
+test('a Kimi unanswered report crosses the real runner receipt and the hub queue', async t => {
+  const { launch, call } = require('../../machine/lib/native/runner');
+  const nativeLead = require('../../machine/lib/native/lead');
+  const { h, starter, worker } = await reportFixture(t, ['report_steer']);
+  const root = path.join(h.root, 'kimi-runner');
+  fs.mkdirSync(root);
+  const executable = path.join(root, 'kimi');
+  fs.writeFileSync(executable, `#!${process.execPath}\nconst fs = require('node:fs');\nconst send = x => console.log(JSON.stringify(x));\nlet prompts = 0;\nrequire('node:readline').createInterface({ input: process.stdin }).on('line', line => {\n const p = JSON.parse(line);\n if (p.method === 'initialize') send({id:p.id,result:{protocolVersion:1,_meta:{steering:{supported:true}}}});\n if (p.method === 'session/new') send({id:p.id,result:{sessionId:'sid'}});\n if (p.method === 'session/prompt') {\n  fs.appendFileSync('inputs', JSON.stringify(p.params.prompt[0].text)+'\\n');\n  send({method:'session/update',params:{sessionId:'sid',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'working'}}}});\n  if (++prompts === 1) { const timer = setInterval(() => { if (fs.existsSync('finish')) { clearInterval(timer); send({id:p.id,result:{stopReason:'end_turn'}}); } }, 20); }\n  else send({id:p.id,result:{stopReason:'end_turn'}});\n }\n if (p.method === '_session/steering') fs.writeFileSync('steered','yes');\n});\n`, { mode: 0o700 });
+  const initial = await reportAgent(h, starter);
+  const config = { version: 1, name: starter, instance: initial.session_instance, generation: initial.pane_generation,
+    thread: h.threadId, account: initial.account, cwd: root, cli: 'kimi', executable, env: { PATH: process.env.PATH },
+    versionString: '2.11.0', sandbox: 'read-only' };
+  const handle = launch(root, config);
+  t.after(async () => { await call(handle, { op: 'stop' }).catch(() => {}); });
+  const status = await waitFor(async () => { const s = await call(handle, { op: 'inspect' }).catch(() => null); return s?.work === 'idle' && s; }, { timeoutMs: 900, label: 'Kimi ready' });
+  assert.ok(status.capabilities.includes('report_steer'));
+  await call(handle, { op: 'submit', id: 'initial-input', text: 'initial' });
+  const running = await waitFor(async () => { const s = await call(handle, { op: 'inspect' }); return s.work === 'active' && s; }, { timeoutMs: 900, label: 'Kimi turn' });
+  await editReports(h, thread => {
+    const target = thread.sessions.find(s => s.name === starter);
+    target.active_completion_hold.turn_id = running.turn;
+    h.machineState.statusBySession.get(starter).turn_id = running.turn;
+  });
+  const owners = { command: (_launch, command) => call(handle, command) };
+  const originalCall = h.hub.call.bind(h.hub);
+  const base = `/v1/lead-input/${encodeURIComponent(starter)}`;
+  const attempts = [];
+  h.hub.call = async (...args) => {
+    if (args[1] === base + '/submit' && args[2] === 'POST') {
+      attempts.push(args[3]);
+      return nativeLead.submit(owners, handle, args[3], 25);
+    }
+    if (args[1].startsWith(base + '/receipts/') && args[2] === 'GET') {
+      return nativeLead.receipt(owners, handle, decodeURIComponent(args[1].slice((base + '/receipts/').length)));
+    }
+    return originalCall(...args);
+  };
+  await reportCard(h, worker, 'real-kimi-uncertain');
+  await waitFor(() => fs.existsSync(path.join(root, 'steered')), { timeoutMs: 900, label: 'steering request' });
+  await waitFor(async () => (await reportAgent(h, starter)).queue[0]?._lead_input?.state === 'pending', { timeoutMs: 900, label: 'uncertain reservation' });
+  fs.writeFileSync(path.join(root, 'finish'), 'yes');
+  await waitFor(async () => (await call(handle, { op: 'inspect' })).work === 'settled', { timeoutMs: 900, label: 'Kimi turn ended' });
+  await endReportTurn(h, starter, 'kimi-turn-ended');
+  await h.hub.retryQueues();
+  await waitFor(() => attempts.length >= 2, { timeoutMs: 900, label: 'report replay' });
+  assert.notEqual(attempts[0].id, attempts[1].id);
+  assert.match(attempts[1].text, /^You may already have seen this report\./);
+  await waitFor(async () => (await reportAgent(h, starter)).queue.length === 0, { timeoutMs: 900, label: 'report accepted' });
+  await endReportTurn(h, starter, 'kimi-replay-ended');
+  await editReports(h, thread => h.hub.enqueue(thread, starter, 'unrelated next prompt', 'session', false, { save: false, deliver: false }));
+  await h.hub.retryQueues();
+  await waitFor(() => attempts.length === 3, { timeoutMs: 900, label: 'next prompt' });
+  const inputs = fs.readFileSync(path.join(root, 'inputs'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(inputs.length, 3);
+  assert.equal(inputs[2], 'unrelated next prompt');
 });
