@@ -440,7 +440,7 @@ Filled by Stage 3. One row per worker brief.
 | T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | done |
 | T9 | Verification 1, G1: the Antigravity approval test proves each rule on its own | `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-34 | `native-providers`, `project-mcp-agy`; each rule broken once | done |
 | T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | done |
-| T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-36 | R5.2 with Codex 0.180.0 | in_progress |
+| T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-36 | R5.2 with Codex 0.180.0 | done |
 | T12 | Real check R5: one native Unity call through the fixture's own editor, if no setting has to change | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-37 | R5.3 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -500,3 +500,6 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — Choice: T10, `app-native-pilot.test.js`: the fake program sends the valid call first and the changed one after its answer; decisions are checked before the follow-up; the private-server-off run was made in a scratch copy by setting the platform to a Mac.
 - 2026-12-27 — T12 accepted (report only, read by the sub-lead): a native Unity call is not possible within the limits, so it stays untested; COMPLETION.md has the reasons. Unity was not opened. The transport setting read as Stdio, so T8's explanation of the failed `windows-live.sh` step (setting not on Stdio) is not proved; the step still fails the same way at the merge-base.
 - 2026-12-27 — Choice: T12, evidence: the server version was read from the existing Windows cache and the public index instead of running `uvx`.
+- 2026-12-27 — T11 accepted (report only, read by the sub-lead): on the Windows machine a native Codex 0.180.0 agent called a Windows server and a forwarded HTTP server before and after a service restart with no tmux agents.
+- 2026-12-27 — Choice: T11, checks: one Windows Node program serves both transports and logs each call; the service is replaced inside the harness process against the same state and port.
+- 2026-12-27 — The lead has asked Collin whether a fixture Unity project may be opened with their settings backed up and restored. Unity stays closed until the answer; the build result waits for it. Verification attempt 2 starts now.
