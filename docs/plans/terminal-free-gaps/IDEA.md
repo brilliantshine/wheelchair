@@ -16,8 +16,9 @@ Wheelchair can run agents without terminals, but only in some projects, for some
 on some machines. This round removes those limits, so any project can run all its agents that
 way once it is turned on.
 
-It is round 2 of three. Round 1 made a finished helper's report arrive promptly (PR #446).
-Round 3 makes running without terminals the default everywhere.
+It is round 2 of four. Round 1 made a finished helper's report arrive promptly (PR #446).
+Round 3 covers agents that cannot start and Kimi's mid-turn reports. Round 4 makes running
+without terminals the default everywhere.
 
 ## Why — the problem
 
@@ -30,9 +31,6 @@ or weaken some of them:
   lose them.
 - Agents that write or check code do not get the project's own tools, and no terminal-free
   agent gets the tools listed in the project's `.mcp.json`.
-- When an agent cannot run without a terminal, it is refused and nothing else is tried.
-- A Codex program that is too old fails without saying plainly that it needs an update.
-- Kimi agents are only told that a report is waiting; they get it when their turn ends.
 
 ## What good looks like
 
@@ -40,15 +38,15 @@ or weaken some of them:
   terminal, whether the project is one repo or several.
 - It works on Linux, Macs and Windows through WSL.
 - Agents have the same tools and the same access they have in a terminal today.
-- An agent that cannot run without a terminal does not leave the work stopped, and any
-  message about it says what to do, such as updating Codex.
-- A Kimi agent gets a helper's report in the middle of its turn, exactly once.
 - Projects where terminal-free agents are not turned on behave as they do today.
 
 ## Not doing
 
+- What happens when an agent cannot start without a terminal, "update this program" messages,
+  and Kimi getting a report mid-turn. That is round 3 (split off on card
+  ee29da49-b66d-0d68-8389-4de9b04f0001).
 - Turning it on for more projects, new projects or new installs, or moving running threads
-  over. That is round 3.
+  over. That is round 4.
 - Removing the terminal from account sign-in.
 - Reports in the middle of an Antigravity turn: its current program does not offer it.
 

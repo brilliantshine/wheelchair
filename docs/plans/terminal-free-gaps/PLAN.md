@@ -11,27 +11,13 @@ the north star this plan serves. Goal and Constraints live there, not here.
 
 ## Open Questions
 
-### Q1: One pull request or several?
-- **Context:** MAP.md, Focused checks and planning size, puts the whole list at roughly 25 to
-  50 production files and says it is too broad for one reviewable pull request. Kimi reports
-  and version messages are independent of the rest. What happens when an agent cannot start
-  matters mostly once the default changes.
-- **Options:** (a) this round does groups, every role and tools, and the next round does Kimi
-  reports, too-old messages and what happens when an agent cannot start; (b) all of it now.
-- **Recommendation:** (a).
-
-### Q2: What happens when an agent cannot start without a terminal?
-- **Context:** IDEA.md says the work must not stop. The earlier design's D6 refused any
-  terminal fallback; MAP.md, Launch refusal, retry and transport, shows a terminal fallback
-  creates threads holding both kinds and touches restart, succession and queues.
-- **Options:** another AI that can start, with a plain message; or the same agent in a terminal.
-- **Recommendation:** another AI plus the message. Asked only if Q1 keeps it in this round.
+None open. The design draft may raise some.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | A lead that saves its first IDEA.md with a plain commit cannot start any helper and gets no hint why (`machine/lib/native/documents.js:185`); it cost this thread two failed mapper starts | A message at that check naming the missing step | no | |
+| W1 | A lead that saves its first IDEA.md with a plain commit cannot start any helper and gets no hint why (`machine/lib/native/documents.js:185`); it cost this thread two failed mapper starts | A message at that check naming the missing step | no | Moved to round 3 with the other cannot-start messages (D5) |
 | W2 | A native mapper had no session token, so `wc.js git fetch` failed and it stopped with its map unfinished | Role instructions must match the tools each native profile has (earlier design, section 3) | no | |
 | W3 | Kimi and Pi do not load `.mcp.json` in a terminal either (MAP.md, MCP and trust by provider), so IDEA.md's "same tools" does not promise it for them | State the promise per provider in the Spec | no | |
 | W4 | Whether a provider loads the user's own MCP servers, or acts without asking permission, is not established from source (MAP.md, Not checked) | Settle for each provider the Spec relies on | no | |
@@ -46,6 +32,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D2 | The idea is confirmed (card e085e9a3-c5a0-33ce-9a78-6ab24b1d0f00) | | user |
 | D3 | Terminal-free agents keep the access terminal agents have today; a narrower mode stays narrower. Carried from the earlier design's D2 | Collin chose it when the switch was first planned, and IDEA.md, Constraints, repeats it | user |
 | D4 | The live thread fe85c7628f70 (splitting large files) was already asked about in round 1, and the answer was to keep the plan as it is. It has no plan yet, so nothing has changed | An overlap already asked is not asked again | defaulted |
+| D5 | Round 2 is split in two (card ee29da49-b66d-0d68-8389-4de9b04f0001). This round: multi-repo groups, every role in every kind of build, and project tools. Round 3: agents that cannot start (including whether another AI or a terminal takes over, version messages and W1) and Kimi mid-turn reports. Round 4: the switch. IDEA.md is changed to match | One pull request for all of it is too broad to check (MAP.md, planning size), and this half decides what agents can access | idea-change |
 
 ## Spec
 
