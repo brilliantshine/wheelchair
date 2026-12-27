@@ -442,7 +442,7 @@ Filled by Stage 3. One row per worker brief.
 | T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | done |
 | T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-36 | R5.2 with Codex 0.180.0 | done |
 | T12 | Real check R5: one native Unity call through the fixture's own editor, if no setting has to change | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-37 | R5.3 | done |
-| T13 | Real check R5: one native Unity call in a fixture project, with Collin's Unity settings backed up and restored | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-39 | R5.3 | in_progress |
+| T13 | Real check R5: one native Unity call in a fixture project, with Collin's Unity settings backed up and restored | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-39 | R5.3 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -508,3 +508,5 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — T13 attempt 1 (worker-38) stopped before opening Unity: its own script could not read the registry values back. Nothing was changed and no Unity attempt was used. Attempt 2: rewritten brief (`reg.exe` exports compared with each other, and a rehearsal on a scratch key), effort raised one step to xhigh.
 - 2026-12-27 — Verification attempt 2 (verifier-9, Claude) on `9a62c4f8c`: PASS, no gaps. It names the native Unity call as still open. The full run follows.
 - 2026-12-27 — Full run on `5c035091b`: all nine suites passed (COMPLETION.md).
+- 2026-12-27 — T13 accepted (report only, read by the sub-lead): with Collin's approval, a native Codex agent listed exactly one Unity instance, the fixture's, and read its active scene. One of two attempts used. The MCP for Unity settings are restored; three of Unity's own project path values still point at the deleted fixture copy, because the lead's instruction to put them back did not reach the worker and the backup is gone. Raised with the lead.
+- 2026-12-27 — Choice: T13, checks: a text parser over `reg.exe` exports; the Claude cache and the Unity server log were left as they were, as the lead said; Codex used the account already signed in there.

@@ -1,7 +1,7 @@
 ---
 slug: terminal-free-tools
 date: 2026-12-27
-implemented-by: standard (gpt-6.1-terra) for T2-T12; heavy (gpt-6.2-sol) for T1's last attempt; sub-lead claude
+implemented-by: standard (gpt-6.1-terra) for T2-T13; heavy (gpt-6.2-sol) for T1's last attempt; sub-lead claude
 verified-by:
   - round: 1
     lane: top tier, claude
@@ -45,7 +45,7 @@ Every row's origin is **this run**; the plan had no Prior Work.
 | Groups: the primary's servers only | `machine/lib/tool-preparation.js:20` | `machine/test/multi-repo-workspace.test.js` `native group loads only the primary repository servers from its checkout` (test 11) |
 | Documents | `machine/AGENTS.md`, `machine/API.md`, `connectors/README.md`, `protocol/tools.md`, `docs/guide/` | guide reference check, `reports/T5.md` |
 | Real checks R1-R4 | — | `reports/T6.md` |
-| Real checks R5 | — | `reports/T8.md`, `reports/T11.md`, `reports/T12.md` |
+| Real checks R5 | — | `reports/T8.md`, `reports/T11.md`, `reports/T12.md`, `reports/T13.md` |
 
 ## Check Once Built
 
@@ -55,7 +55,7 @@ Every row's origin is **this run**; the plan had no Prior Work.
 
 ## Deviations from plan
 
-- The Spec's T5 became T5 (documents), T6 (R1-R4, C1) and T8, T11 and T12 (R5); Spec tests 10, 15 and 16 moved from T4 to T7.
+- The Spec's T5 became T5 (documents), T6 (R1-R4, C1) and T8 and T11-T13 (R5); Spec tests 10, 15 and 16 moved from T4 to T7.
 - The version warning uses the program's full name, so Claude's reads "Claude Code 2.1.358 or newer".
 - `machine/lib/project-keys.js` was edited, though it is not in the Spec's file table: its `${NAME}` pattern became one shared helper instead of a second copy.
 - `reports/T6.md` marks Antigravity's keyed `.mcp.json` server as failed because it got no key. The Spec's table gives those keys to Claude and Codex only, and an Antigravity terminal does not get them either (`connectors/agy/manifest.js`, `injectProjectKeys: false`), so this is not a deviation.
@@ -90,7 +90,7 @@ The picker selects all nine suites. They passed on T5's branch, which held T1-T4
 | R4 Antigravity HTTP, slow start, 65 s bridge script, 185 s script through the shell | Passed | `reports/T6.md` |
 | R5 `windows-live.sh` | Bridge, Unity import, Unity test and editor launch passed. The Unity MCP instance step **failed**, exit 1, with the same error at the merge-base | `reports/T8.md` |
 | R5 native agent, Windows server and forwarded HTTP server, before and after a service restart with no `wc-` tmux session | Passed with Antigravity 1.6.4 and Codex 0.180.0 | `reports/T8.md`, `reports/T11.md` |
-| R5 native Unity instances and call | **Not tested**: no route stays inside the fixture; see Known gaps | `reports/T12.md` |
+| R5 native Unity instances and call | Passed with Codex 0.180.0 and Unity 6000.5.0f1: exactly one instance listed, at the fixture's path, then one read of the active scene. One of the two allowed attempts used | `reports/T13.md` |
 
 ### Full run and later checks
 
@@ -113,8 +113,9 @@ Focused checks on later commits: None.
 
 ## Known gaps / residual risks
 
-- No native agent has called Unity. The limit was to change nothing outside the fixture and to use no port or editor already in use. From reading MCP for Unity 10.4.0 (`reports/T12.md`): opening an editor with that package can run a migration that rewrites user-wide settings; its HTTP bridge saves its registration in the user's Unity settings and takes its address from there; and its Stdio bridge can only be given a private port by writing to the Windows user profile. Unity was not opened for this check.
-- `windows-live.sh` fails at its Unity instance step on this build and at the merge-base. Its message says to set the transport to Stdio, and `reports/T8.md` repeats that as the cause. A later read of the setting found it already on Stdio (`reports/T12.md`), so the cause is **not known**.
+- The Unity check ran with Collin's approval, with their settings backed up first. Every MCP for Unity setting was restored. **Not restored:** Unity's own `kProjectBasePath`, `kWorkspacePath` and `LastUsedProjectPath`. They point at the check's deleted fixture copy, and the backup was deleted before this was noticed. Unity also updated its own session count and session id. An added usage log (`UnityMCP/Logs/unity_mcp_server.log`) was left as it is.
+- The first Codex check on Windows (T11) left two trust entries for its deleted scratch folder in `~/.codex/config.toml` there. They have been removed, with T13's own.
+- `windows-live.sh` fails at its Unity instance step on this build and at the merge-base. Its message says to set the transport to Stdio, and `reports/T8.md` repeats that as the cause, but the setting was already on Stdio (`reports/T12.md`) and a native agent found the fixture's editor with it (`reports/T13.md`). The cause is **not known**.
 - On Windows, Antigravity and Codex were checked with the real programs. Claude was not.
 - The machine service restart in R5 was made inside an isolated harness (old service closed, new one started on the same state), not by restarting a systemd service.
 - No Mac was available. Mac coverage is GitHub's Mac checks after the push; the fd 3 tests do not use `/proc`.
