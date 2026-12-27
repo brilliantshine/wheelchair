@@ -17,6 +17,10 @@ An authenticated hub launch carries the project and group; the machine still mak
 
 PR #445 already made document bindings omit base-branch metadata (`machine/lib/native/documents.js:13-24`), so the old design's blanket claim that these digests still include the whole based object is stale. Its ideas of using ordered repository identity and retaining checkout binding remain relevant, but its proposed global default and ignored existing opt-in policy are round 3, and its explicit no-terminal-fallback decision contradicts this round's IDEA. Its shell and MCP proposals need a fresh access comparison before adoption.
 
+### Hub group launch
+
+The hub snapshots the selected group on the thread (`viewer/app/threads.js:279`); `sessionProject` sends primary `project_dir` and `multi_repo: {id, primary, repos:[{alias,path,base_branch?}]}` in member order (`viewer/app/sessions.js:850-856`). `buildStartBody` adds role, CLI, account, thread, token, logical or physical attempt, starter, native-parent pin and permissions (`sessions.js:1013-1043,1053-1064`). Bound builds also send the build, expected machine version, and worker/verifier binding (`sessions.js:1322-1355`). The hub gates machine version and guarded-build capability; it does **not** compare the group to the machine's native pilot list (`sessions.js:1250-1259`). Restart compares saved source identity with the thread group before sending a replacement (`viewer/app/live-restart.js:1269-1281`). Machine worktree creation saves member checkouts, primary checkout and group on the session (`machine/service.js:2577-2578,2633`); selection and document/edit rechecks described above are the enforcement of the local list.
+
 ## Terminal versus native access by provider and role
 
 The comparisons below describe the arguments and Wheelchair tool grants on Linux and macOS, for ordinary single-repo sessions. “Narrower” means the native configuration removes a terminal capability; it does not assert a complete OS security boundary. “Mixed” means each has an access the other lacks. On macOS the same adapter arguments are used, but Bubblewrap check is unavailable and Linux screen execution is unavailable. `auto/bypass` defaults to bypass and Codex defaults to unrestricted (`machine/service.js:502-510`).
@@ -111,4 +115,4 @@ Preliminary only: multi-repo 4–8 production files plus tests; admission and ac
 
 ## Not checked
 
-This is incomplete: complete test coverage and focused commands; all old-plan claims; complete map refresh and exact covered-file diffs; detailed hub multi-repo launch and version update feature. The prescribed fetch failed because this native mapper has no `WHEELCHAIR_SESSION_TOKEN`; `origin/main` is the locally available ref, not a freshly fetched one. No tests were run.
+This is incomplete: complete test coverage and focused commands; all old-plan claims; complete map refresh and exact covered-file diffs; version display details. The prescribed fetch failed because this native mapper has no `WHEELCHAIR_SESSION_TOKEN`; `origin/main` is the locally available ref, not a freshly fetched one. No tests were run.
