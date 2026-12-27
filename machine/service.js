@@ -66,7 +66,7 @@ const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connector
 function machineKeyedTools(session) {
   const adapter = adapters[session.cli];
   return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper
-    && ((session.transport === 'native' && ['lead', 'sub-lead'].includes(session.role))
+    && ((session.transport === 'native')
       || (adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session))));
 }
 const { limitedUntil } = require('./lib/limits');
@@ -9100,7 +9100,7 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/win') { const agent = await this.authorize(request, 'agent'); if (agent.repos) return send(response, 422, { error: 'Windows bridge is not supported on multi-repo threads yet' }); return send(response, 200, await this.win.handle(agent, await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/screen') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.screens.handle(agent, await bodyOf(request))); }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/tools') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); return send(response, 200, { worktree: (agent.primary_worktree || agent.worktree), shared_copy: agent.shared_tools?.copy || null, keyed_unavailable: adapters[agent.cli].keyedToolsReason?.(agent) || null, keyed_run: machineKeyedTools(agent) ? 'machine' : 'local' }); }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/tools') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); return send(response, 200, { worktree: (agent.primary_worktree || agent.worktree), shared_copy: agent.shared_tools?.copy || null, keyed_unavailable: machineKeyedTools(agent) ? null : adapters[agent.cli].keyedToolsReason?.(agent) || null, keyed_run: machineKeyedTools(agent) ? 'machine' : 'local' }); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/private-tool') {
         const agent = await this.authorize(request, 'agent');
         if (agent.role !== 'lead' || agent.project_lead || agent.assistant) throw Object.assign(new Error('only a thread lead may use private tools'), { status: 403 });

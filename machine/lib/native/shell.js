@@ -73,8 +73,7 @@ function create(config, signal, turnSignal) {
   const jobs = new Map();
   const polls = new Map();
   const wakes = new Set();
-  const env = { ...config.env, WHEELCHAIR_PROGRESS: '1' };
-  delete env.WHEELCHAIR_TOOL_FILE;
+  const env = { ...config.env };
   const stop = job => {
     if (job.finished || !job.child.pid) return;
     signalGroup(job.child.pid, 'SIGTERM');
@@ -147,7 +146,7 @@ function create(config, signal, turnSignal) {
       abort.removeEventListener('abort', cancel);
       for (const finish of job.waiting) finish();
     });
-    return poll(job, 20000);
+    return poll(job, config.initialWaitMs ?? 20000);
   };
   run.wake = turn => {
     const waiting = polls.get(turn);
