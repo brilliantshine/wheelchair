@@ -435,7 +435,7 @@ a round's reports for a reopened plan.
 
 ### Round 3 — 2026-12-27
 
-**Lanes:** pending.
+**Lanes:** intent (Claude, opus), mechanics (GPT, gpt-6.2-sol); cross-family: yes.
 
 **Input:** `9221540864486b1f1013ba065ec50fd2ff0f14c5`. **State:** reserved.
 
