@@ -8,6 +8,7 @@ const { makeTempSync } = require('../../test-support/run-dir');
 const { MachineService } = require('../service');
 const { createWinEnv } = require('../lib/win-env');
 const { PROXY } = require('../lib/win-tool-wrap');
+require('./fixtures/win/wslpath-standin');
 function write(p, data, mode) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data, { mode }); }
 function fixture() {
   const root = makeTempSync('ready-service-'), bin = path.join(root, 'bin'), mount = path.join(root, 'mnt'), state = path.join(root, 'state'), procRoot = path.join(root, 'proc'), etcRoot = path.join(root, 'etc');
@@ -253,6 +254,37 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     await service.nativeOwners.stopThread('test');
     await Promise.allSettled([...service.win.readying.values()].map(v => v.task || v));
     await new Promise(resolve => http.close(resolve));
+    f.restore();
+  }
+});
+
+test('native Windows copy finishing after launch timeout publishes ready', async () => {
+  const f = fixture(), service = f.machine;
+  const executable = path.join(f.worktree, 'claude');
+  write(executable, `#!${process.execPath}
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+});
+`, 0o755);
+  Object.assign(service.options, { nativePilotProject: f.worktree, nativeShellProjects: [f.worktree], nativePilotProviders: ['claude'] });
+  service.cliStatus = () => ({ version: '2.1.358' });
+  service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`]];
+  const before = service.win.beforeLaunch.bind(service.win);
+  service.win.beforeLaunch = (session, options) => before(session, { ...options, timeoutMs: 50 });
+  const session = { name: f.name, role: 'lead', cli: 'claude', model: 'test', account: 'fixture', thread_id: 'test', token: 'fixture-token', worktree: f.worktree, native_project: f.worktree, permission_mode: 'bypass', session_instance: 'native-instance', pane_generation: 1 };
+  try {
+    await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: f.worktree, idle_start: true },
+      { ...require('../../connectors').machine('claude'), resolveCli: () => executable }, '/unreadable', 'Fixture role.', 'lead');
+    assert.equal(JSON.parse(fs.readFileSync(f.ready)).state, 'waiting');
+    assert.ok(service.win.readying.size);
+    f.release();
+    await until(() => JSON.parse(fs.readFileSync(f.ready)).state === 'ready');
+    assert.ok(JSON.parse(fs.readFileSync(f.ready)).copy);
+  } finally {
+    f.release();
+    await Promise.allSettled([...service.win.readying.values()].map(v => v.task || v));
+    await service.nativeOwners.stopThread('test');
     f.restore();
   }
 });
