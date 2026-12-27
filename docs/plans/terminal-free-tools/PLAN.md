@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-tools
-status: verifying
+status: done
 created: 2026-12-27
 ---
 
