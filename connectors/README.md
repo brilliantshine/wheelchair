@@ -120,6 +120,8 @@ These are called only when present; they need no flag in the manifest.
 | `redact` | `redact(value)` | The tool's own redaction of transcript lines, events and aside output (Pi). The shared output scrub in `common.js` applies to every tool regardless. |
 | `stylePreviewArgv` | `stylePreviewArgv(model)` returns argv | The tool that runs the writing-style preview. Required when `stylePreview: true` (one manifest at most); forbidden otherwise. |
 | `disableProjectServers` | `disableProjectServers(built, dropped)` | Record project tools that were dropped into the built launch settings. |
+| `nativeServers` | `nativeServers(session, context, {version, removed})` returns `{servers, names, loaded, warnings}` | Required on each machine half with `native`. The context is the service-owned command context without `launchExtras`; `version` is a string or undefined and `removed` is an iterable of removed environment names. `servers` is null or ready to send: Claude name-to-entry object, Codex object keyed `project_<name>`, Antigravity ACP array. `loaded` uses command's row shape, order and original names; corresponding `names` are agent-visible names. `warnings` is always an array of `{names, text}`. Translation shares terminal skips, adds the version floor and skips references to removed names; Claude and Antigravity alias a project `wheelchair` server. Kimi and Pi return no servers and unsupported warnings. |
+| `signInEnv` | optional array of nonempty name prefixes | Claude removes `ANTHROPIC_`, `CLAUDE_`; Codex `CODEX_`, `OPENAI_`; Antigravity `GEMINI_`, `GOOGLE_`, `ANTIGRAVITY_`. Kimi and Pi omit it. |
 | `launchContext` | `async launchContext(service, input, session)` returns an object | Returned keys reach `command` except service-owned keys (`stateDir`, `promptPath`, `rolePrompt`, `mcp`, `tools`, `accountDir`, `wsl`, `mount`, `replaceEntries`, `engines`, `extraServers`, `resume`), whose service values override them. |
 | `launchPath` | `launchPath(service)` | Kimi's resolution of its launch executable and version. |
 | `recordLaunch` | `recordLaunch(session, status)` | Store the version check result on the session at launch (Pi). |
@@ -330,6 +332,7 @@ general fallback.
 
 | Field | Type | Meaning |
 |---|---|---|
+| `serverMinVersion` | optional strict `x.y.z` string | Old native versions start without project servers and receive a warning. Floors: Claude 2.1.358, Codex 0.180.0, Antigravity 1.6.4. |
 | `stylePreview` | boolean | This tool runs the style preview. At most one manifest; it requires the machine half to export `stylePreviewArgv` as a function, and other halves must not export it. |
 | `wrapProjectTools` | boolean | Launch wraps Windows project tools for WSL sessions. |
 | `injectProjectKeys` | boolean | Stored project keys are injected into tool-role launches. |
@@ -400,6 +403,8 @@ tag before their own script.
 Behaviour that no existing member or field explains is not a reason to put a name check
 outside `connectors/`: add a capability or optional member, list it in `contract.js`, and
 document it here.
+
+Native runner config carries `projectServers` when servers exist and `projectServerNames` for their visible names. Claude's native adapter returns `serverFile`, JSON text with `mcpServers`, or undefined; the runner creates an unnamed file, passes it on fd 3 and Claude receives `/dev/fd/3` as a second `--mcp-config`. Claude allows each server's tools by name and enables resource tools. Codex sends `mcp_servers` in app-server thread start and resume config with per-server approval. Antigravity sends ACP `mcpServers` at session setup and approves a server call only for a loaded name with the matching call and permission checks; it also permits resource operations. Kimi and Pi receive no project servers and use `wc.js tool` for scripts.
 
 Machine adapters may define `terminalAccess(role)` returning `read` when the role's
 terminal has only read access. Native adapters may define `native.ownTools(access)`,

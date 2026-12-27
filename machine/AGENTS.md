@@ -6,7 +6,7 @@ agents own neither tmux nor the machine secret.
 
 | File | Role |
 |---|---|
-| `service.js` | Dependency-free Node HTTP service, session registry, tmux/git boundary, worktrees (each new one links the clone's installed `node_modules` and lists the links in git's exclude file; `from_remote_branch` builds one at an exact pushed commit), `/v1/agent/{assistant,project-lead,package,board,gallery}` relays, role prompt composition including the package coordinator layer, the hub-only `/v1/handoff` actions (claims, branch inspection, kill/running) and durable archive markers, readiness, staged legacy submission and private attempt custody after Stop, serialized transcript copies and append-proven range reads, durable spools, and lead succession (idle candidate starts, the per-attempt fence/release/activate/abort route, and Archive cancellation of gated launches). |
+| `service.js` | Dependency-free Node HTTP service, session registry, `heldNativeNames()` for native launch liveness and sweeps, tmux/git boundary, worktrees (each new one links the clone's installed `node_modules` and lists the links in git's exclude file; `from_remote_branch` builds one at an exact pushed commit), `/v1/agent/{assistant,project-lead,package,board,gallery}` relays, role prompt composition including the package coordinator layer, the hub-only `/v1/handoff` actions (claims, branch inspection, kill/running) and durable archive markers, readiness, staged legacy submission and private attempt custody after Stop, serialized transcript copies and append-proven range reads, durable spools, and lead succession (idle candidate starts, the per-attempt fence/release/activate/abort route, and Archive cancellation of gated launches). |
 | `lib/branches.js` | Lists and creates remote branches and fetches a named base. |
 | `lib/thread-branch.js` | The single owner of thread branch format and identity. |
 | `lib/branch-rename.js` | Checked rename of every member checkout. |
@@ -41,7 +41,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |
 | `lib/native/reply-due.js` | In-memory per-turn reply reminders and text matching for native agent tools. |
-| `lib/native/tools.js` | Native tool profiles and launch descriptions, including shell grants, image reading, role-scoped calls and results. Uses fixed machine agent routes, bounds output and deduplicates effects within a turn. |
+| `lib/native/tools.js` | Native tool profiles and launch descriptions, including loaded server names, long Antigravity scripts, shell grants, image reading, role-scoped calls and results. Uses fixed machine agent routes, bounds output and deduplicates effects within a turn. |
 | `lib/native/edit.js` | Authenticates a live sandbox worker and its builder, checks a clean branch and base, and commits a single named file before report acceptance. |
 | `lib/native/shell.js` | Authorizes every shell command against the saved and current grant, session, group, build and checkout bindings; returns verifier and drafter pins and HEADs. Runs Bash jobs, waits and cancellation per turn. |
 | `lib/native/check.js` | Validates the pinned checkouts, exports one Git revision per repository into a disposable Linux Bubblewrap environment, and bounds command lifetime and output. |
@@ -51,13 +51,13 @@ agents own neither tmux nor the machine secret.
 | `lib/native/build.js` | Recovers role receipts for ordinary and approved launches. Binds approved builds to their runner and verifies live comparison authority. Reads the original verifier turn and its settled report for recovery. |
 | `lib/native/selection.js` | Installed machine.json enrollment and startup validation; owns commandAccess grants and groupBinding for admission, command authorization and workspace identity on restart. |
 | `lib/native/lifecycle.js` | Native restart inspection, retirement and idle checks for lead succession. |
-| `lib/native/lead.js` | Scratch lead and child launch, provider role input, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |
-| `lib/native/owners.js`, `lib/native/runner.js` | Internal native pilot. Private launch ownership, detached CLI process, socket controls, provider activity timestamps, replay cursor, archive fencing and exit evidence. |
+| `lib/native/lead.js` | Scratch lead and child launch, native tool eligibility, prepared server environment and instructions, provider role input, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |
+| `lib/native/owners.js`, `lib/native/runner.js` | Private launch ownership and detached CLI process, socket controls, provider activity timestamps, replay cursor, archive fencing and exit evidence. Both use the launch startup limit; the runner holds server settings in memory and passes Claude an unnamed file on fd 3. |
 | `lib/native/protocol.js`, `lib/native/journal.js` | Native control and event state, durable reservations, receipts and ordered replay. `test/native-runner.test.js` exercises them with a fake CLI. |
 | `lib/aside-turns.js` | Durable headless aside turns, CLI spawning, parsing and restart recovery. |
 | `lib/sudo.js` | Durable sudo request registration, polling, outcome delivery and cancellation. |
 | `lib/commands.js` | Run a command card: hub-started user commands in their own process group, durable tracking, restart cleanup and outcome delivery. Owns `signalGroup`, which native runners and shell jobs also use. |
-| `lib/win.js` | Windows bridge lifecycle, session routing, readying, merge readiness and copy retirement gates for Unity and Godot, final sync and native checkout ownership, Windows tool tracking across restarts, cached bridge health (background probe), and the per-session ready file (`win-ready/<session>`) the Windows tool go-between polls. |
+| `lib/win.js` | Windows bridge lifecycle, session routing, readying, merge readiness and copy retirement gates for Unity and Godot, final sync and native checkout ownership, Windows tool tracking across restarts using `service.heldNativeNames()` alongside tmux liveness, cached bridge health (background probe), and the per-session ready file (`win-ready/<session>`) the Windows tool go-between polls. |
 | `lib/win-env.js` | WSL detection (kernel, enabled interop), Windows paths, interop and PowerShell environment, the health probe. |
 | `lib/win-disk.js` | `win info` disk report: cached background copy-size walks, Git object size, conflict ref count, Windows free space and warnings. |
 | `lib/win-prompt.js` | Pure builder for the bridge-broken, MCP for Unity and Godot AI lines added to a tool-role session's prompt file. |
@@ -80,6 +80,7 @@ agents own neither tmux nor the machine secret.
 | `lib/screen-args.js` | Pure validation of `wc.js screen` arguments (fixed key list, limits) and `xwininfo` output parsing. |
 | `lib/agy-sign-in.js` | Durable nonsecret Antigravity sign-in generation and login challenge evidence. |
 | `lib/usage-probe.js` | Asynchronous, timed CLI usage probe runner. |
+| `lib/tool-preparation.js` | Shared terminal and native tool preparation, shared-copy pin, key selection, recording and Windows readiness. |
 | `lib/folder-tools.js` | Discovers and validates folder tools and builds MCP entries. |
 | `lib/tool-run.js` | Runs script tools and manages their process groups. |
 | `lib/mcp-stdio.js` | Standalone stdio MCP server and handshake helper. |

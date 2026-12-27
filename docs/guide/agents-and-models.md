@@ -24,7 +24,7 @@ Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `vie
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides Gemini and supported third-party Claude and GPT models through one sign-in. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
 
-Source: `connectors/claude/manifest.js:7`, `connectors/codex/manifest.js:7`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3447`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
+Source: `connectors/claude/manifest.js:8`, `connectors/codex/manifest.js:8`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3447`, `connectors/agy/manifest.js:6`, `connectors/agy/manifest.js:7`, `viewer/app/providers.js:4`
 
 ### How does Antigravity use models and quotas?
 
@@ -42,7 +42,7 @@ For a native agent at a usage limit, Wheelchair waits silently and resumes at th
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/sessions.js:1884-1917`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1720-1745`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
+Source: `viewer/app/sessions.js:1884-1917`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1720-1745`, `connectors/codex/machine.js:539-579`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
 
 ### What happens when a lead account nears its limit?
 
@@ -81,7 +81,7 @@ Typing pauses queued chat. If Wheelchair has already pasted an unedited message 
 Wheelchair trusts the repository you work on by itself, so agents in terminals get past their trust screen without you. If Claude Code asks to trust more than that, such as your home folder, the choice is yours: open the terminal, turn on **Typing** and answer it.
 
 Wheelchair closes a recognised Codex rate-limit model picker for you when nobody is typing.
-Source: `connectors/codex/machine.js:687-690`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1852`, `viewer/pages/thread.js:1855`, `viewer/pages/thread.js:5787`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3440-3453`
+Source: `connectors/codex/machine.js:707-710`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1852`, `viewer/pages/thread.js:1855`, `viewer/pages/thread.js:5787`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3440-3453`
 
 ### How do I read an agent's report?
 
@@ -101,7 +101,7 @@ Open **Agents** and select a lead to see its tree. Wheelchair shows native subag
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to include finished Internal agents. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:404`, `connectors/codex/machine.js:230`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:151`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:312`, `viewer/pages/agents.js:326`, `viewer/pages/agents.js:487`
+Source: `connectors/claude/machine.js:426`, `connectors/codex/machine.js:222`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:151`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:312`, `viewer/pages/agents.js:326`, `viewer/pages/agents.js:487`
 
 ### Where can I see archived packages?
 
@@ -113,4 +113,4 @@ Source: `viewer/app/agents.js:186`, `viewer/pages/agents.js:6`, `viewer/pages/ag
 
 Wheelchair keeps the agent programs it installed current, along with Codex installed with its own installer, checking once a day when their agents are idle. This does not switch your model. In **Settings → Models**, choose Claude's **Latest <family>** or enter its exact name in **Other**. For GPT, Kimi and OpenRouter, choose a listed model or enter one in **Other**. Antigravity can use only models its catalog lists; updating its program alone does not add a model to that catalog.
 
-Source: `viewer/app/harness-update.js:43-55`, `viewer/pages/settings.js:574-578`, `viewer/pages/settings.js:705-723`, `connectors/claude/manifest.js:41`, `viewer/app/agy-catalog.js:44-95`
+Source: `viewer/app/harness-update.js:43-55`, `viewer/pages/settings.js:574-578`, `viewer/pages/settings.js:705-723`, `connectors/claude/manifest.js:42`, `viewer/app/agy-catalog.js:44-95`

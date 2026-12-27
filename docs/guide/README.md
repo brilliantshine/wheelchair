@@ -4,7 +4,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Threads
 
-- [Can my lead run the full test suite or open a pull request?](threads.md#can-my-lead-run-the-full-test-suite-or-open-a-pull-request) Includes commands and project tools for agents running without terminals.
+- [Can my lead run the full test suite or open a pull request?](threads.md#can-my-lead-run-the-full-test-suite-or-open-a-pull-request) Includes commands and links to project and shared tools for agents running without terminals.
 
 - [How do I talk to a thread instead of typing?](threads.md#how-do-i-talk-to-a-thread-instead-of-typing)
 - [Can replies be read aloud?](threads.md#can-replies-be-read-aloud)
