@@ -438,8 +438,8 @@ Filled by Stage 3. One row per worker brief.
 | T6 | Real checks R1-R4 and C1 | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-31 | R1-R4, C1 | done |
 | T7 | Tests for Windows, a refused server call and a slow start (Spec tests 10, 15, 16) | tests `win-tool-service`, `app-native-pilot`; small cause fixes in `machine/lib/native/` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-30 | Spec Validation lines 3-5 | done |
 | T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | done |
-| T9 | Verification 1, G1: the Antigravity approval test proves each rule on its own | `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | | `native-providers`, `project-mcp-agy`; each rule broken once | pending |
-| T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | | `app-native-pilot`; each rule broken once | pending |
+| T9 | Verification 1, G1: the Antigravity approval test proves each rule on its own | `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-34 | `native-providers`, `project-mcp-agy`; each rule broken once | in_progress |
+| T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
