@@ -571,7 +571,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   let state;
   try { state = await owners.start(config, session); }
   catch (error) {
-    if (config.buildBinding && error.agent_reason === true && error.status === 422) {
+    // A replacement verifier's receipt is settled by its own gate.
+    if (config.buildBinding && !session.recovery_replaces && error.agent_reason === true && error.status === 422) {
       await require('./build').cancelStart(service, session);
       if (session.comparison_launch !== 'cancelled') throw Error('native startup unconfirmed');
     }
