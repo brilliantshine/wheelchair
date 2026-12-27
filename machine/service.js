@@ -325,6 +325,7 @@ function publicSession(record) {
   delete copy.follow_update_recovery_stop;
   if (copy.native_initial_pending && copy.status === 'ready') copy.status = 'starting';
   delete copy.native_initial_pending;
+  delete copy.replaced_checkout_from;
   for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'legacy_submit_attempts', 'protected_submit', 'protected_submits', 'follow_updates', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
@@ -1787,7 +1788,7 @@ class MachineService {
     if (!await this.removePlanningCheckout(name)) return pending('cleanup');
     return { ok: true, state: 'retired' };
   }
-  async createWorktree(input, sessionName) {
+  async createWorktree(input, sessionName, existingOnly = false) {
     if (planning.isPlanning(input)) return this.createPlanningWorktree(input, sessionName);
     if (input.project_lead_helper === true) {
       const id = threadName(input.thread_id);
@@ -1796,7 +1797,7 @@ class MachineService {
         : await this.projectLead().run(input.project_dir, id, false);
       return { worktree: borrowed.worktree, branch: null, defaultBranch: null, created_worktree: false };
     }
-    if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName);
+    if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName, existingOnly);
     if (input.project_lead === true) return input.multi_repo ? this.projectLead().runMulti(input.multi_repo, threadName(input.thread_id), true) : this.projectLead().run(input.project_dir, threadName(input.thread_id), true);
     if (input.assistant === true) {
       const worktree = path.join(this.stateDir, 'assistant');
@@ -1898,7 +1899,7 @@ class MachineService {
     // A failed start never reaches startNamed's release, so it lets its branch name go here.
     return queued.catch((error) => { if (input.role === 'worker') this.startingBranches.delete(branch); throw error; });
   }
-  async createMultiWorktree(input, name) {
+  async createMultiWorktree(input, name, existingOnly = false) {
     const spec = input.multi_repo;
     const validated = await multiRepo.validate(spec, commandAsync);
     if (!multiRepo.validAlias(spec.primary) || !validated.repos.some(r => r.alias === spec.primary)) die('invalid primary repository');
@@ -1919,7 +1920,7 @@ class MachineService {
     const transaction = { worktree, made: [], branches: [], branch, repos: Object.create(null) };
     // The caller owns rollback even if creation fails partway through.
     input._multiTransaction = transaction;
-    await fsp.mkdir(worktree, { recursive: true });
+    if (!existingOnly) await fsp.mkdir(worktree, { recursive: true });
     for (const repo of validated.repos) {
       const target = path.join(worktree, repo.alias);
       await this.inRepoQueue(repo.path, async () => {
@@ -1934,8 +1935,8 @@ class MachineService {
           if (!detached && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
           if (pinned && (await run('-C', target, 'branch', '--show-current') || await run('-C', target, 'rev-parse', 'HEAD') !== pinned[repo.alias])) die('unexpected comparison verification checkout');
         } else {
-          if (input.restart_attempt && input.required_native_protocol === 1)
-            throw Object.assign(Error('native restart checkout missing'), { status: 409 });
+          if (existingOnly || (input.restart_attempt && input.required_native_protocol === 1))
+            throw Object.assign(Error(existingOnly ? 'saved native checkout missing' : 'native restart checkout missing'), { status: 409 });
           const local = detached ? null : await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
           if (sent && local && !local.ok && input.role !== 'worker' && !input.base) await this.requireBase(repo.path, sent, repo.alias);
           // A planning snapshot names commits this clone already holds, so it needs no fetch.
@@ -2179,13 +2180,47 @@ class MachineService {
     return !session.comparison_launch || session.comparison_launch === 'started'
       || (session.comparison_launch === 'starting' && this.comparisonPaneMatches(session));
   }
+  replacementWorker(session) {
+    const { sameRepositories } = require('./lib/native/selection');
+    const members = Object.entries(session.repos || {});
+    return Object.values(this.sessions).find(s => s !== session && s.role === 'worker' && s.thread_id === session.thread_id
+      && s.status === 'stopped' && s.created_worktree && !s.worktree_removed && s.worktree === session.worktree
+      && session.branch && s.branch === session.branch && sameRepositories(s.multi_repo, session.multi_repo)
+      && (!session.replaced_checkout_from || session.replaced_checkout_from === s.name)
+      && Object.keys(s.repos || {}).length === members.length
+      && members.every(([alias, member]) => {
+        const saved = s.repos?.[alias];
+        return saved && !saved.worktree_removed && saved.path === member.path
+          && saved.worktree === member.worktree && saved.branch === member.branch;
+      }));
+  }
+  async checkReplacementWorker(input, worktree) {
+    const selection = require('./lib/native/selection');
+    const group = input.multi_repo;
+    if (group && (!Array.isArray(group.repos) || !group.repos.length
+        || group.repos.some(repo => !multiRepo.validAlias(repo?.alias) || typeof repo.path !== 'string'))) return null;
+    const repos = group && Object.fromEntries(group.repos.map(({ alias, path: source }) =>
+      [alias, { path: source, worktree: path.join(worktree, alias), branch: input.branch }]));
+    const checkout = { thread_id: input.thread_id, worktree, branch: input.branch, multi_repo: group, repos };
+    const predecessor = this.replacementWorker(checkout);
+    if (!predecessor) return null;
+    const members = repos ? Object.values(repos) : [{ path: input.project_dir, worktree, branch: input.branch }];
+    const valid = await Promise.all(members.map(member =>
+      selection.matchesCheckout(member.path, member.worktree, member.branch).catch(() => false)));
+    return valid.every(Boolean) && this.replacementWorker(checkout) === predecessor ? predecessor : null;
+  }
   transferWorkerWorktree(session) {
-    const replaced = Object.values(this.sessions).find(s => s !== session && s.role === 'worker' && s.thread_id === session.thread_id && s.created_worktree && s.worktree === session.worktree);
+    const replaced = session.transport === 'native' ? this.replacementWorker(session) :
+      Object.values(this.sessions).find(s => s !== session && s.role === 'worker' && s.thread_id === session.thread_id && s.created_worktree && s.worktree === session.worktree);
     if (replaced) { replaced.created_worktree = false; session.created_worktree = true; }
   }
   confirmComparisonLaunch(session) {
     session.comparison_launch = 'started';
     if (session.repos && session.role === 'worker' && !session.created_worktree) this.transferWorkerWorktree(session);
+  }
+  confirmNativeLaunch(session) {
+    if (session.comparison_launch) session.comparison_launch = 'started';
+    if (session.role === 'worker' && session.replaced_checkout === true && !session.created_worktree) this.transferWorkerWorktree(session);
   }
   verifierLaunchIdentity(record) {
     const binding = verifierReportBinding(record);
@@ -2539,19 +2574,21 @@ class MachineService {
     if (this.nativeOwners?.reserved(name)) die('name belongs to a native session');
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
-    require('./lib/native/selection').preflight(this, { ...input, ...startOptions(input) }, adapter);
+    const selection = require('./lib/native/selection');
+    const options = startOptions(input);
+    selection.preflight(this, { ...input, ...options }, adapter);
+    const nativeRequired = input.required_native_protocol === 1 || selection.required(this, input);
+    let stoppedGroupLead = false;
+    if (nativeRequired && input.role === 'lead' && input.multi_repo && input.worktree && !restartAttempt && !input.started_by
+        && !input.assistant && !input.project_lead && !input.project_lead_helper) {
+      const saved = Object.values(this.sessions).find(s => s.role === 'lead' && s.thread_id === input.thread_id
+        && s.worktree === input.worktree && s.branch === input.branch);
+      stoppedGroupLead = Boolean(saved && await selection.stoppedLeadRestart(this, input, saved));
+      if (!stoppedGroupLead) throw Object.assign(new Error('saved group lead workspace unavailable or changed'), { status: 409 });
+    }
     await this.versionGate(input.cli);
     const account = input.account || { id: defaultAccount(input.cli), dir: null };
     if (!account || typeof account.id !== 'string') die('invalid account');
-    const dir = accountDir(account.dir, account.id);
-    if (!dir && account.id !== defaultAccount(input.cli)) die('invalid default account');
-    if (dir) adapter.seed(dir, account.id);
-    await adapter.prepare?.(dir);
-    await this.admitSplit(input, dir, input.cli);
-    if (this.isRetiredStart(name, input.thread_id, restartAttempt || input.dispatch_attempt_id || input.attempt_id)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
-    if (this.archiveFenced(input.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
-    if (this.cancelledStarts.has(name)) die('session start was cancelled');
-    const options = startOptions(input);
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
     const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
     const workerWorktree = prepared?.worktree || input.worktree;
@@ -2559,6 +2596,25 @@ class MachineService {
     if (reserved) this.refuseSharedWorktree(reserved, name);
     let created = null;
     try {
+      let predecessor = null;
+      if (input.role === 'worker' && input.worktree && adapter.native && !prepared && selection.enrolled(this.options, input.project_dir)) {
+        predecessor = await this.checkReplacementWorker(input, path.resolve(input.worktree));
+        const { role, cli, assistant, project_lead, project_lead_helper } = input;
+        const { permission_mode, codex_mode } = options;
+        const grant = selection.commandAccess(this.options, {
+          role, cli, permission_mode, codex_mode, assistant, project_lead, project_lead_helper, project: input.project_dir,
+        });
+        if (!predecessor && (grant || (nativeRequired && input.comparison_build)))
+          throw Object.assign(new Error('replacement worker checkout unavailable or changed'), { status: 409 });
+      }
+      const dir = accountDir(account.dir, account.id);
+      if (!dir && account.id !== defaultAccount(input.cli)) die('invalid default account');
+      if (dir) adapter.seed(dir, account.id);
+      await adapter.prepare?.(dir);
+      await this.admitSplit(input, dir, input.cli);
+      if (this.isRetiredStart(name, input.thread_id, restartAttempt || input.dispatch_attempt_id || input.attempt_id)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      if (this.archiveFenced(input.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      if (this.cancelledStarts.has(name)) die('session start was cancelled');
       const projectLeadFolder = (input.project_lead || input.project_lead_helper)
         ? (input.multi_repo ? this.projectLead().multiFolder(input.multi_repo, input.thread_id) : this.projectLead().folder(input.project_dir, input.thread_id))
         : undefined;
@@ -2572,13 +2628,13 @@ class MachineService {
         }
         const { worktree, branch, default_branch: defaultBranch, repository_default: repositoryDefault, repos, primary_worktree } = prepared;
         created = { worktree, branch, defaultBranch, repository_default: repositoryDefault, repos, primary_worktree };
-      } else created = await this.createWorktree(input, name);
+      } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor));
       // Later starts are sent each member's base, so the saved group carries it from the first.
       if (created.repos && input.multi_repo && !input.project_lead && !input.project_lead_helper) {
         input.multi_repo = { ...input.multi_repo, repos: input.multi_repo.repos.map(member => created.repos[member.alias]?.default_branch
           ? { ...member, default_branch: created.repos[member.alias].default_branch } : member) };
       }
-      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared);
+      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared, stoppedGroupLead, predecessor?.name);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
       if (createdWorktree && created?.worktree && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
@@ -2612,7 +2668,7 @@ class MachineService {
     }
     return env;
   }
-  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null, prepared = null) {
+  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null, prepared = null, stoppedGroupLead = false, predecessor = null) {
     const worktree = created.worktree;
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const captureGrant = prepared ? (prepared.comparison_capture_grant ? { grant: prepared.comparison_capture_grant, sources: prepared.comparison_capture_sources } : null) : this.validateCaptureGrant(input, worktree);
@@ -2662,9 +2718,15 @@ class MachineService {
     await this.admitSplit(input, dir, input.cli);
     checkCancelledOrRetired();
     const selection = require('./lib/native/selection');
+    if (predecessor) {
+      session.replaced_checkout_from = predecessor;
+      if (!this.replacementWorker(session))
+        throw Object.assign(new Error('replacement worker checkout unavailable or changed'), { status: 409 });
+      session.replaced_checkout = true;
+    }
     const profile = !prepared && selection.select(this, { ...input, permission_mode: options.permission_mode, codex_mode: options.codex_mode }, adapter, session, {
       guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
-      stoppedRestart: await selection.stoppedLeadRestart(this, input, session),
+      stoppedRestart: input.multi_repo ? stoppedGroupLead : await selection.stoppedLeadRestart(this, input, session),
     });
     if ((input.required_native_protocol !== undefined && input.required_native_protocol !== 1)
         || (!profile && (input.required_native_protocol === 1 || selection.required(this, input)))) {
@@ -2673,6 +2735,8 @@ class MachineService {
     if (profile) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt, profile);
     }
+    delete session.replaced_checkout;
+    delete session.replaced_checkout_from;
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
     if (recovery) await this.verifierReplacement().prepare(recovery);
     const launch = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
