@@ -17,7 +17,8 @@ on some machines. This round removes those limits, so any project can run all it
 way once it is turned on.
 
 It is round 2 of four. Round 1 made a finished helper's report arrive promptly (PR #446).
-Round 3 covers agents that cannot start and Kimi's mid-turn reports. Round 4 makes running
+Round 3 covers project tool servers, the Windows setup, agents that
+cannot start and Kimi's mid-turn reports. Round 4 makes running
 without terminals the default everywhere.
 
 ## Why — the problem
@@ -29,19 +30,22 @@ or weaken some of them:
 - Agents that write code, and agents that check it, run without terminals only in one kind of
   build, and most AIs also need a Linux-only sandbox program. Macs and some Linux machines
   lose them.
-- Agents that write or check code do not get the project's own tools, and no terminal-free
-  agent gets the tools listed in the project's `.mcp.json`.
+- Agents that write or check code do not get the script tools in the project's tools folder.
 
 ## What good looks like
 
 - In a project where terminal-free agents are turned on, every agent role runs without a
   terminal, whether the project is one repo or several.
 - It works on Linux, Macs and Windows through WSL.
-- Agents have the same tools and the same access they have in a terminal today.
+- Agents have the same command line and file access they have in a terminal today, and the same
+  script tools from the project's tools folder.
 - Projects where terminal-free agents are not turned on behave as they do today.
 
 ## Not doing
 
+- Tool servers, from a project's `.mcp.json` or its tools folder, and the Windows setup such as
+  Unity tools. That is round 3 (card 596927b6-2500-fe75-5fd2-b54a5aa13b48). Agents on WSL still
+  run in this round.
 - What happens when an agent cannot start without a terminal, "update this program" messages,
   and Kimi getting a report mid-turn. That is round 3 (split off on card
   ee29da49-b66d-0d68-8389-4de9b04f0001).

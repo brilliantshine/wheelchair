@@ -41,6 +41,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D11 | Native Claude gets Claude's own web search and fetch. The draft left them out | IDEA.md promises the same tools, researchers need search, and the CLI takes a list of built-in tools (`claude --help`, `--tools`) | defaulted |
 | D12 | The assistant and project leads keep today's scoped tools | They already run natively wherever `special` is on, and this round is about project work | defaulted |
 | D13 | User-level tool servers and provider helper agents stay out of this round and are settled before round 4 (card 4a951034-9e90-df79-7e09-e4d8b16cce41). IDEA.md, Not doing, says so | On hearth the only personal server found is Linear, which Claude does not load in project folders today | idea-change |
+| D14 | Project tool servers (`.mcp.json` and folder servers) and the Windows half of a launch move to round 3 (card 596927b6-2500-fe75-5fd2-b54a5aa13b48). D10 moves with them. Script tools from the tools folder stay. IDEA.md is changed to match | Review round 1: this half and the command line are separate jobs, and passing servers their keys safely needs its own design | idea-change |
+| D15 | Claude and Pi skills are treated like the extras in D13: out of this round, settled before round 4, and Collin is told at approval. Kimi and Antigravity web access is checked in the build and approved by exact tool name where the program asks | F6. Same kind of provider extra as D13 | review-round-1 |
 
 ## Spec
 
@@ -249,14 +251,14 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 |---|------|----------|---------|--------------|------------|
 | F1 | both | blocking | `wheelchair_file` already posts a file card, so the new file tool needs another name | upheld | |
 | F2 | intent | major | Workers, verifiers, designers and reviewers off Codex cannot open an image their role rules require | upheld | |
-| F3 | both | major, blocking | Keyed `.mcp.json` servers get their keys through the CLI environment in terminals; the Spec forbids that and names no other way | upheld | |
-| F4 | both | major | Native launches skip the Windows preparation, environment and prompt lines, and the shared preparation contract leaves out provider filtering, the group's primary folder and readiness | upheld | |
+| F3 | both | major, blocking | Keyed `.mcp.json` servers get their keys through the CLI environment in terminals; the Spec forbids that and names no other way | upheld | Moved to round 3 (D14) |
+| F4 | both | major | Native launches skip the Windows preparation, environment and prompt lines, and the shared preparation contract leaves out provider filtering, the group's primary folder and readiness | upheld | Moved to round 3 (D14) |
 | F5 | both | major, blocking | A standalone build has no stated profile, launch text, result route or merge route; today's text points at comparison-only tools | upheld | |
 | F6 | intent | major | Web access on Kimi and Antigravity, and skills on Claude and Pi, are lost without the plan saying so | upheld | |
 | F7 | both | major | Validation proves selection, not a standalone or group build working end to end, and has no WSL row | upheld | |
 | F8 | both | minor, major | Existing launch text, delayed initialization and Antigravity recovery would contradict the new instructions section | upheld | |
 | F9 | intent | minor | A Pi reviewer also loses search | upheld | |
-| F10 | intent | minor | The private-tools server that terminals add on Linux is not named | upheld | |
+| F10 | intent | minor | The private-tools server that terminals add on Linux is not named | upheld | Moved to round 3 (D14) |
 | F11 | mechanics | blocking | The machine's git route refuses researchers before shell authorization runs (`machine/service.js:7485-7488`), and no task owns it | upheld | |
 | F12 | mechanics | blocking | Runner profiles for shell workers, verifiers and standalone builders are undefined, including final-report capture | upheld | |
 | F13 | mechanics | blocking | Group admission does not say which roles share the starter's checkout and which have their own | upheld | |
@@ -266,14 +268,13 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 | F17 | mechanics | major | File tool limits ignore the 128 KiB request cap and the refusal of empty strings | upheld | |
 | F18 | mechanics | major | The machine refuses keyed tool runs from native workers and researchers | upheld | |
 | F19 | mechanics | major | The keyed-tool time limit is set in several places | upheld | |
-| F20 | mechanics | major | Approval by server name leaves name collisions, provider-visible names and resume open | upheld | |
+| F20 | mechanics | major | Approval by server name leaves name collisions, provider-visible names and resume open | upheld | Moved to round 3 (D14) |
 | F21 | mechanics | major | The 4,096 cap that fills up is in `tools.create` and spans turns | upheld | |
 | F22 | mechanics | major | A `sandbox` path in a Mac's config stops the service before it can be ignored | upheld | |
-| F23 | mechanics | major | Nobody owns the private server config file across resume, stop and service restart | upheld | |
+| F23 | mechanics | major | Nobody owns the private server config file across resume, stop and service restart | upheld | Moved to round 3 (D14) |
 | F24 | mechanics | minor | Pi's adapter answer needs its connector contract and router in T1 | upheld | |
 
-**Pending decision (round 1):** move project servers (`.mcp.json` and folder servers) and the
-Windows half of the launch (F3, F4, F10, F20, F23, and Tasks T3 and most of T4 and T5) to round 3.
+**Decision (round 1):** moved, D14 (card 596927b6-2500-fe75-5fd2-b54a5aa13b48).
 
 ## Implementation Tasks
 
