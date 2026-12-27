@@ -313,7 +313,9 @@ test('an operation claim needs proof only while pending and never activates by i
   await f.say('Check the log');
   const proof = receipt(f.submits[0]);
   await f.change((thread) => {
-    assert.throws(() => follow.claim(thread, LEAD, { id: proof.id }), /not confirmed/);
+    const before = structuredClone(thread);
+    assert.throws(() => follow.claim(thread, LEAD, { id: proof.id }), error => error.agent_reason === true && /not confirmed/.test(error.message));
+    assert.deepEqual(thread, before);
     assert.throws(() => follow.claim(thread, `${LEAD}-2`, proof), /does not hold/);
     const record = follow.claim(thread, LEAD, proof);
     assert.equal(record.state, 'pending');

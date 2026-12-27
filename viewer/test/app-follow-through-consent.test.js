@@ -314,7 +314,9 @@ test('legacy chat consent cannot revive workflow after recovery', () => run([
 }));
 
 test('a record handed to a replacement lead has no effect without a fresh receipt', () => run([record('r1', { kind: 'card', awaiting_recovery: true, proof: undefined })], async (f) => {
-  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' }), { status: 409 });
+  const before = structuredClone(await f.read());
+  await assert.rejects(f.post({ kind: 'disposition', id: 'r1', outcome: 'working', action: 'fix' }), { status: 409, agent_reason: true });
+  assert.deepEqual(await f.read(), before);
   await assert.rejects(f.post(question('r1')), { status: 409 });
   assert.equal((await f.records()).r1.workflow, undefined);
   await f.post({ kind: 'disposition', id: 'r1', outcome: 'stopped' });
@@ -1093,7 +1095,9 @@ test('round 1 Done cannot prove the round 2 fix', () => run([], async f => {
   thread.sessions = (await f.read()).sessions;
   const answer = record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } });
   thread.follow_through = [answer]; thread.round.work = 'fix';
-  await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: 'done' }), /decision-linked card/);
+  const before = structuredClone(await f.read());
+  await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: 'done' }), error => error.agent_reason === true && /decision-linked card/.test(error.message));
+  assert.deepEqual(await f.read(), before);
   assert.notEqual(answer.outcome, 'done');
 }));
 
@@ -1171,4 +1175,15 @@ test('a round base is checked on its question, delivered, and replaced only when
   assert.throws(() => decide(['main']), /different round scope/);
   answer.round_missing = ['primary'];
   assert.deepEqual(decide(['main']), { primary: 'main' });
+}));
+
+test('invalid and unauthorized cards are refused before saving', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  thread.sessions.push({ name: 'reviewer', role: 'reviewer', live: true, status: 'ready', queue: [] });
+  await f.hub.save(thread);
+  const before = structuredClone(await f.read());
+  await assert.rejects(f.post({ kind: 'question', question: 'Incomplete' }), error => error.status === 422 && error.agent_reason === true);
+  assert.deepEqual(await f.read(), before);
+  await assert.rejects(f.post({ kind: 'lesson', action: 'add', for: 'worker', text: 'A lesson', why: 'A reason' }, 'reviewer'), error => error.status === 422 && error.agent_reason === true);
+  assert.deepEqual(await f.read(), before);
 }));

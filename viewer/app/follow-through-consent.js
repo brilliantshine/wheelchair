@@ -4,7 +4,7 @@
 // to a request, and the informational restart view. follow-through.js owns the records, their
 // delivery proof and the scheduling; this module adds `offers`, `consent` and `workflow` to them.
 // Everything runs under the thread lock inside the caller's save, so a throw writes nothing.
-const { appError } = require('./state.js');
+const { appError, refusal } = require('./state.js');
 const crypto = require('node:crypto');
 const followThrough = require('./follow-through.js');
 const rounds = require('./rounds.js');
@@ -746,7 +746,7 @@ async function completed(hub, thread, record, input) {
   const consent = consentOf(thread, record);
   roundWorkflow(thread, record);
   if (record.workflow) {
-    if (record.workflow.action === 'round' && (!input.card || !found(thread, record.workflow).some(card => card.id === input.card))) throw appError(422, 'this round needs its decision-linked card');
+    if (record.workflow.action === 'round' && (!input.card || !found(thread, record.workflow).some(card => card.id === input.card))) throw (input.consent === undefined ? refusal : appError)(422, 'this round needs its decision-linked card');
     if (record.check_done) {
       if (!input.card || !found(thread, record.workflow).some((card) => card.id === input.card)) throw appError(422, 'this check fix needs its decision-linked Done card');
     } else assertWorkflowConsent(thread, record, record.workflow.action);

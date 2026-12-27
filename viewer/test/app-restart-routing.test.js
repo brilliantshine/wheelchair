@@ -787,3 +787,30 @@ for (const kind of ['assistant', 'project_lead']) {
     assert.deepEqual(await specialRestartApi(hub, '/threads/t1/messages', { text: 'hold through swap', client_id: 'held-through-swap' }), message);
   });
 }
+
+test('roster reconciliation retains first messages and settles an interrupted lead start', async () => {
+  const { waitForHubEffect } = require('./helpers/app.js');
+  const sessions = require('../app/sessions.js');
+  for (const listed of [true, false]) {
+    const { hub, thread } = await fixture();
+    const message = { id: 'first', text: 'hello', source: 'user', at: new Date().toISOString() };
+    thread.sessions = [{ name: 'lead-starting', role: 'lead', live: true, ready: false, status: 'starting', start_unconfirmed: true, queue: [message] }];
+    await hub.save(thread);
+    await hub.close();
+    const restarted = new Hub({ stateDir: hub.state.dir });
+    await restarted.state.init();
+    restarted.call = async (_machine, route) => route === '/v1/sessions' && listed ? [{ name: 'lead-starting', managed: true, running: true }] : [];
+    try {
+      const saved = await waitForHubEffect(async () => {
+        await sessions.pollDead(restarted);
+        const current = await restarted.state.thread(thread.id);
+        const lead = current.sessions[0];
+        return (listed ? lead.launch_confirmed : !lead.live) && current;
+      }, 'interrupted lead roster reconciliation');
+      const lead = saved.sessions[0];
+      assert.equal(lead.live, listed);
+      assert.equal(lead.start_unconfirmed, listed ? undefined : true);
+      assert.deepEqual(lead.queue, [message]);
+    } finally { await restarted.close(); }
+  }
+});

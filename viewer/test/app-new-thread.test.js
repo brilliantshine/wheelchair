@@ -683,3 +683,61 @@ test('through the real hub and machine, a renamed default is what a new thread r
   assert.equal(worker.repository_default, 'main', 'the worker reports the clone value');
   assert.deepEqual(bases(await read()), ['dev', 'dev']);
 });
+
+test('lead start saves its message and uncertainty before dispatch and clears on a definite result', async () => {
+  const fs = require('node:fs/promises');
+  const { appError, refusal } = require('../app/state');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  for (const outcome of ['success', 'refusal', 'lost', 'server', 'base']) {
+    const hub = new Hub({ stateDir: await makeTemp('lead-start-record-'), codeVersion: 'v1' });
+    await hub.state.init();
+    hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.allThreads = async () => [];
+    let attempts = 0;
+    let originalRequest;
+    const first = { id: 'first', text: 'hello', source: 'user', at: new Date().toISOString() };
+    const thread = { id: `lead-${outcome}`, cli: 'claude', provider: 'claude', machine: 'hub', project: '/tmp/project', sessions: [], cards: [], queues: {}, sent: [] };
+    await hub.save(thread);
+    hub.call = async (_machine, route, _method, body) => {
+      if (route === '/v1/status') return { version: 'v1', claude: { installed: true }, accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }] };
+      if (route !== '/v1/sessions') return {};
+      attempts++;
+      if (originalRequest) { assert.equal(body.name === originalRequest.name, true); assert.equal(body.token === originalRequest.token, true); }
+      else originalRequest = { name: body.name, token: body.token };
+      const saved = JSON.parse(await fs.readFile(hub.state.threadPath(thread.id), 'utf8'));
+      assert.equal(saved.sessions[0].start_unconfirmed, true);
+      assert.deepEqual(saved.sessions[0].queue, [first]);
+      assert.equal(Object.hasOwn(body, '_first_message'), false);
+      if (outcome === 'lost') throw Error('lost reply');
+      if (outcome === 'server') throw appError(500, 'failed');
+      if (outcome === 'refusal') throw refusal(422, 'refused');
+      if (outcome === 'base') throw Object.assign(appError(422, 'missing branch'), { code: 'base_missing' });
+      return { name: body.name, status: 'ready' };
+    };
+    try {
+      const start = sessions.startSession(hub, thread, { role: 'lead', _first_message: first });
+      if (outcome === 'success') await start; else await assert.rejects(start);
+      const saved = JSON.parse(await fs.readFile(hub.state.threadPath(thread.id), 'utf8'));
+      assert.equal(saved.sessions[0].start_unconfirmed, ['lost', 'server'].includes(outcome) ? true : undefined, outcome);
+      assert.equal(attempts, outcome === 'lost' ? 2 : 1, outcome);
+    } finally { await hub.close(); }
+  }
+});
+
+test('a start rejected before launch does not save a session', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const fs = require('node:fs/promises');
+  const hub = new Hub({ stateDir: await makeTemp('start-refusal-'), codeVersion: 'v1' });
+  await hub.state.init();
+  const thread = { id: 'invalid-start', cli: 'claude', provider: 'claude', machine: 'hub', project: '/tmp/project', sessions: [], cards: [], queues: {}, sent: [] };
+  await hub.save(thread);
+  const before = await fs.readFile(hub.state.threadPath(thread.id), 'utf8');
+  try {
+    await assert.rejects(sessions.startSession(hub, thread, { role: 'invalid' }), error => error.status === 400 && error.agent_reason === true);
+    assert.equal(await fs.readFile(hub.state.threadPath(thread.id), 'utf8'), before);
+  } finally { await hub.close(); }
+});

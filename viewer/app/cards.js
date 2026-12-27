@@ -9,7 +9,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { execFile } = require('node:child_process');
 const execFileAsync = require('node:util').promisify(execFile);
-const { appError } = require('./state.js');
+const { appError, refusal } = require('./state.js');
 const { special } = require('./assistant.js');
 const { resolvable, retractable, truncateTitle, validate, reviewOptionMatches, reviewStubDetails } = require('./card.js');
 const { DESIGNER_FEEDBACK_MARKER, resolveLeadRecipient, isEligibleDesignerFeedback, currentLiveLead } = require('./lead-recipient.js');
@@ -352,10 +352,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     if (comparisonWorker) delete input.comparison;
     if (payload.kind === 'lesson' && typeof input.for === 'string' && !['lead', 'sub-lead', 'worker', 'mapper'].includes(session.role)) {
-      throw appError(422, `a ${session.role} may not save lessons for ${input.for}s`);
+      throw refusal(422, `a ${session.role} may not save lessons for ${input.for}s`);
     }
     const checked = validate(payload.kind, input, session.role, { machine: true });
-    if (!checked.ok) throw appError(payload.kind === 'lesson' ? 400 : 422, checked.reason);
+    if (!checked.ok) throw refusal(payload.kind === 'lesson' ? 400 : 422, checked.reason);
     let comparisonReservation;
     if (comparisonWorker) {
       if (!authenticatedMachine || payload.delivery_id !== authenticatedMachine.id) throw appError(409, 'comparison result identity rejected');
@@ -376,7 +376,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     const planning = require('./planning.js');
     if (planning.is(session)) {
-      if (checked.card.kind !== 'result') throw appError(422, `a planning assignment may not post ${checked.card.kind}; it posts only its planning result`);
+      if (checked.card.kind !== 'result') throw refusal(422, `a planning assignment may not post ${checked.card.kind}; it posts only its planning result`);
       const accepted = planning.acceptResult(hub, thread, session, checked.card, payload.delivery_id);
       if (accepted.card) require('./quiet.js').clear(thread, session, 'result', hub);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
