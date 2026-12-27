@@ -288,3 +288,82 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     f.restore();
   }
 });
+
+for (const starting of [false, true]) test(`native ${starting ? 'starting' : 'saved'} Windows runner keeps ready file and ports across machine restart`, async () => {
+  const f = fixture(), service = f.machine, root = path.dirname(f.worktree), state = service.stateDir;
+  const net = require('node:net'), servers = [], originalServer = net.createServer;
+  net.createServer = (...args) => { const server = originalServer(...args); servers.push(server); return server; };
+  const executable = path.join(f.worktree, 'claude'), release = path.join(root, 'release-cli');
+  write(executable, `#!${process.execPath}
+const fs = require('node:fs');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type !== 'control_request') return;
+  const reply = () => console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+  if (!${starting}) return reply();
+  fs.writeFileSync(${JSON.stringify(path.join(root, 'cli-waiting'))}, 'yes');
+  const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); reply(); } }, 10);
+});
+`, 0o755);
+  const cfg = JSON.parse(fs.readFileSync(path.join(f.worktree, '.mcp.json')));
+  cfg.mcpServers.forward = { type: 'http', url: 'http://localhost:12345/mcp' };
+  cfg.wheelchair = { windows: ['forward'] };
+  write(path.join(f.worktree, '.mcp.json'), JSON.stringify(cfg));
+  Object.assign(service.options, { nativePilotProject: f.worktree, nativeShellProjects: [f.worktree], nativePilotProviders: ['claude'] });
+  service.persistSessions = MachineService.prototype.persistSessions.bind(service);
+  service.cliStatus = () => ({ version: '2.1.358' });
+  service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`]];
+  const session = { name: f.name, role: 'lead', cli: 'claude', model: 'test', account: 'fixture', thread_id: 'test', token: 'fixture-token', worktree: f.worktree, native_project: f.worktree, permission_mode: 'bypass', session_instance: 'native-instance', pane_generation: 1 };
+  let replacement, launch;
+  try {
+    f.release();
+    launch = require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: f.worktree, idle_start: true },
+      { ...require('../../connectors').machine('claude'), resolveCli: () => executable }, '/unreadable', 'Fixture role.', 'lead');
+    if (starting) await until(() => fs.existsSync(path.join(root, 'cli-waiting'))); else await launch;
+    const owner = service.nativeOwners.owners.get(f.name);
+    assert.ok(owner);
+    const saved = fs.existsSync(path.join(state, 'sessions.json')) ? JSON.parse(fs.readFileSync(path.join(state, 'sessions.json'))) : {};
+    assert.equal(Boolean(saved[f.name]), !starting);
+    const forward = JSON.parse(fs.readFileSync(path.join(state, 'win/forwards.json'))).forwards[0];
+    assert.equal(forward.tool_port, 12345);
+    const old = new Date(Date.now() - 120000); fs.utimesSync(f.ready, old, old);
+    await Promise.all(servers.filter(s => s.listening).map(s => new Promise(resolve => s.close(resolve))));
+    const mount = path.join(root, 'mnt'), procRoot = path.join(root, 'proc'), etcRoot = path.join(root, 'etc');
+    const winEnv = createWinEnv({ mount, env: { ...process.env } });
+    replacement = new MachineService({ stateDir: state, win: { procRoot, etcRoot, winEnv } });
+    replacement.liveTmux = () => new Set();
+    replacement.checkVersion = () => {};
+    await replacement.init();
+    replacement.sweepAgyTools();
+    assert.ok(fs.existsSync(f.ready));
+    assert.ok(replacement.heldNativeNames().has(f.name));
+    const socket = net.connect(forward.private_port, '127.0.0.1');
+    await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); }); socket.destroy();
+    const journal = path.join(owner.directory, 'events.jsonl'), moved = journal + '.held';
+    fs.renameSync(journal, moved);
+    try {
+      assert.doesNotThrow(() => replacement.sweepAgyTools()); assert.ok(replacement.heldNativeNames().has(f.name)); assert.ok(fs.existsSync(f.ready));
+      write(journal, '{changing');
+      assert.doesNotThrow(() => replacement.sweepAgyTools()); assert.ok(replacement.heldNativeNames().has(f.name)); assert.ok(fs.existsSync(f.ready));
+    } finally { fs.rmSync(journal, { force: true }); fs.renameSync(moved, journal); }
+    if (starting) { write(release, 'go'); await launch; }
+    await service.nativeOwners.stop(owner.launch);
+    await until(() => service.nativeOwners.saved(owner).process === 'stopped');
+    await Promise.all(servers.filter(s => s.listening).map(s => new Promise(resolve => s.close(resolve))));
+    const stopped = new MachineService({ stateDir: state, win: { procRoot, etcRoot, winEnv } });
+    stopped.liveTmux = () => new Set(); stopped.nativeOwners.load();
+    await stopped.win.forwards.restore(stopped.heldNativeNames());
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'win/forwards.json'))).forwards, []);
+  } finally {
+    write(release, 'go');
+    if (launch) await launch.catch(() => {});
+    await service.nativeOwners.stopThread('test');
+    if (replacement) {
+      for (const key of ['pollTimer', 'stepsTimer', 'nativeTimer', 'kimiTimer', 'trustTimer', 'agyToolsTimer', 'winTimer', 'screenTimer', 'copyHashesTimer', 'tmpCleanupTimer']) clearInterval(replacement[key]);
+      clearInterval(replacement.win.healthTimer);
+    }
+    await Promise.all(servers.filter(s => s.listening).map(s => new Promise(resolve => s.close(resolve))));
+    net.createServer = originalServer;
+    f.restore();
+  }
+});
