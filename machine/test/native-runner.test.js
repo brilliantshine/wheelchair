@@ -5574,6 +5574,44 @@ test('a definite build startup failure settles its saved receipt', async () => {
   assert.equal(session.comparison_launch, 'starting');
 });
 
+for (const retired of [true, false]) {
+  test(`a replacement verifier stopped while starting keeps its ${retired ? 'retired' : 'starting'} receipt`, async () => {
+    const { refusal } = require('../lib/native/owners');
+    const { gatePath, claimGate } = require('../lib/verifier-launch-gate');
+    const root = makeTempSync('native-replacement-start-');
+    const service = new MachineService({ stateDir: root, nativePilotProject: root });
+    service.cliStatus = () => ({ version: '0.180.0' });
+    service.launchEnv = () => [['PATH', root]];
+    service.persistSessions = async () => {};
+    service.finalizeConfirmedStop = async session => { session.status = 'stopped'; };
+    const session = projectToolSession(root, 'codex', { role: 'verifier', permission_mode: 'auto', codex_mode: 'sandboxed',
+      comparison_launch: 'prepared', comparison_instance: 'comparison',
+      comparison_build: { mode: 'comparison', run_id: 'run', approval_id: 'approval' },
+      comparison_report: { round_id: 'round', slot: 1, pass: 1, revision: 'revision' },
+      recovery_replaces: { binding: { reporter: 'previous' } }, attempt_id: 'attempt', started_by: 'wc-example-sub-lead', started_by_instance: 'parent' });
+    const parent = projectToolSession(root, 'codex', { name: session.started_by, role: 'sub-lead', session_instance: 'parent',
+      comparison_instance: 'parent-comparison', comparison_build: session.comparison_build, comparison_launch: 'started', status: 'ready', transport: 'native' });
+    const parentBinding = require('../lib/native/build').binding(parent);
+    service.sessions[parent.name] = parent;
+    service.nativeOwners.owners.set(parent.name, { launch: { name: parent.name, instance: 'parent', generation: parent.pane_generation },
+      thread: parent.thread_id, account: parent.account, buildBinding: parentBinding });
+    service.nativeOwners.inspect = async () => ({ process: 'running', buildBinding: parentBinding });
+    service.nativeOwners.start = async config => {
+      service.nativeOwners.owners.set(session.name, { launch: config, thread: session.thread_id, account: session.account, buildBinding: config.buildBinding });
+      if (retired) assert.equal(claimGate(gatePath(root, session), 'retired').claimed, true);
+      throw refusal(422, 'stopped while starting');
+    };
+    service.nativeOwners.stop = async () => true;
+    await assert.rejects(() => require('../lib/native/lead').start(service, session,
+      { role: 'verifier', project_dir: root, comparison_build: session.comparison_build },
+      require('../../connectors').machine('codex'), '/unused', 'Fixture role.', 'verifier'),
+    { status: 422, agent_reason: true, message: 'stopped while starting' });
+    assert.equal(session.comparison_launch, 'starting');
+    assert.equal(service.comparisonReceipt(session.name, session.thread_id, session.role, 'attempt', session.token).state,
+      retired ? 'retired' : 'starting');
+  });
+}
+
 test('native tool reasons are filtered before truncation and uncertain writes are stable', async t => {
   const journal = new Journal(makeTempSync('native-reasons-'), identity);
   t.after(() => journal.close());
