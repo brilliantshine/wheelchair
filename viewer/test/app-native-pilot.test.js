@@ -1117,13 +1117,15 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
       thread_id: 't1', session: helper.name, type: 'turn-ended', delivery_id: 'del-1',
       session_instance: helper.session_instance, pane_generation: 1, account: 'default-gemini',
       native_outcome: 'completed', receipt_turn_id: 'turn-orig-1',
-      native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_snapshot', 'wheelchair_planning_result', 'wheelchair_read_context'] },
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_snapshot', 'wheelchair_planning_result', 'wheelchair_read_context', 'read_file', 'search_web', 'run_command', 'bad name'] },
     };
     await hub.withThread('t1', () => sessions.event(hub, ev));
     assert.equal(submits.length, 1);
     assert.equal(submits[0].name, helper.name);
     assert.match(submits[0].text, /^\[wc:from app\] run_command is not available/);
     assert.match(submits[0].text, /wheelchair_snapshot, wheelchair_planning_result/);
+    assert.match(submits[0].text, /Available program's own tools: read_file, search_web\./);
+    assert.doesNotMatch(submits[0].text, /bad name|tools: [^.]*run_command/);
     assert.doesNotMatch(submits[0].text, /wheelchair_shell|wheelchair_read_context/);
     assert.match(submits[0].text, /stop and report through your role's normal path/);
 
