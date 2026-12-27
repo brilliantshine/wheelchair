@@ -168,7 +168,7 @@ test('native version floors, defaults and group directories', () => {
   }
 });
 
-test('native and terminal translations agree on loaded rows and skips', () => {
+test('native and terminal translations agree on loaded rows and skips', async () => {
   const servers = { plain: { command: 'tool' }, web: { type: 'http', url: 'https://example.test', headers: { X: '${KEY}' } }, stream: { type: 'sse', url: 'https://example.test' }, expansion: { command: '${OTHER}' }, 'bad name': { command: 'tool' }, replace: { command: 'old' }, omit: { command: 'old' } };
   servers.duplicate = { type: 'http', url: 'https://example.test', headers: { X: 'a', x: 'b' } };
   servers.duplicate[require('../lib/project-mcp').DUPLICATE_HEADERS] = true;
@@ -180,5 +180,13 @@ test('native and terminal translations agree on loaded rows and skips', () => {
     assert.deepEqual(native.loaded, terminal.loaded, cli);
     assert.deepEqual(native.warnings, terminal.warnings || [], cli);
     if (cli !== 'claude') assert.ok(native.warnings.some(warning => warning.names.includes('duplicate')), cli);
+  }
+  context.stateDir = await makeTemp('native-parity-');
+  for (const cli of ['kimi', 'pi']) {
+    const adapter = require('../../connectors').machine(cli), session = { name: 'wc-test', cli_session_id: 'id' };
+    const terminal = adapter.command({ role: 'worker' }, session, '/fixture', context);
+    const native = adapter.nativeServers(session, context, {});
+    assert.deepEqual(native.loaded, terminal.loaded, cli);
+    assert.deepEqual(native.warnings, terminal.warnings || [], cli);
   }
 });
