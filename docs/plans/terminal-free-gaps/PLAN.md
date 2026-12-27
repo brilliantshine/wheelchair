@@ -395,7 +395,7 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 | T2 | Give each AI its own file and web tools | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`, `native-providers.test.js` | GPT Standard (gpt-6.1-terra), effort high | wc-c2933bae8877-worker-10 | Spec tests 15 (ACP), 16 | in_progress |
 | T3 | Check each command, open images, run keyed tools | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes), 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 8, 9, 12, 13 | pending |
 | T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`, 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 15, 17, 18, 19 | pending |
-| T6 | Hand a stopped worker's checkout to its replacement, restart a stopped group lead | `machine/service.js` (start, checkout), `selection.js` `stoppedLeadRestart`, one call each in `lead.js` `start` and `build.js` `recoverRole`, 2 test files | GPT Standard (gpt-6.1-terra), effort high | wc-c2933bae8877-worker-9 | Spec test 11 (replacement, group lead) | in_progress |
+| T6 | Hand a stopped worker's checkout to its replacement, restart a stopped group lead | `machine/service.js` (start, checkout), `selection.js` `stoppedLeadRestart`, one call each in `lead.js` `start` and `build.js` `recoverRole`, 2 test files | GPT Standard (gpt-6.1-terra), effort xhigh | wc-c2933bae8877-worker-11 | Spec test 11 (replacement, group lead) | in_progress |
 | T5 | End-to-end builds, Antigravity recovery text, docs | `viewer/app/sessions.js` (recovery text), 2 viewer test files, `test-support/native-planning.js`, `machine/{AGENTS,API}.md`, `docs/guide/` | GPT Standard (gpt-6.1-terra) | | Spec End to end, 17 | pending |
 
 ## Log
@@ -411,3 +411,4 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - 2026-12-26 — Choice: T1, `configured()`: `coordinator_shell_projects` needs only strings, no longer paths that are enrolled.
 - 2026-12-26 — Choice: T1, tests: group admission cases share one fixture test.
 - 2026-12-26 — Choice (sub-lead): all remaining workers run at effort high, because medium stopped early twice.
+- 2026-12-26: T6 attempt 1 (worker-9) stopped with no edits. Attempt 2 is wc-c2933bae8877-worker-11: step-by-step brief, effort raised from high to xhigh.
