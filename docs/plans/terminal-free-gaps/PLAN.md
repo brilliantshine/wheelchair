@@ -325,6 +325,19 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 | G21 | mechanics | minor | The starter sentence is broader than the hub allows | upheld | Admission |
 | G22 | mechanics | minor | Waiting on a command across a service restart | check-once-built | C4 |
 
+### Round 3 — 2026-12-26
+
+**Input:** `9f479ee8375d8f19e87530d5f5bcedae5bf11f7c`. **State:** reserved
+
+**Changed since Round 2:** `git diff f12caa057 9f479ee83 -- docs/plans/terminal-free-gaps/`
+- The grant: handles saved before the update; existing flags.
+- Admission: who starts whom, replacement workers, stopped group lead.
+- Authority: pin and HEAD, visiting another commit, drafter route.
+- Profiles: `streamProfile`, standalone sub-lead tools, group result, mapper and lead rows, shell
+  environment.
+- Launch text: script tools, helper agents, Antigravity recovery in the hub.
+- Behaviour 4: commands run without asking, image reading. Tasks, Validation and C4 to match.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
