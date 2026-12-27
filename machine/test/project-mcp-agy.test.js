@@ -102,3 +102,12 @@ test('launch fix-up supplies argv and falls back on failure, timeout and malform
     assert.deepEqual(fallback.argv.slice(4), ['--model', 'raw', '--effort', 'low']);
   } finally { for (const key of Object.keys(process.env)) if (!(key in old)) delete process.env[key]; Object.assign(process.env, old); }
 });
+
+test('native Antigravity translates project servers and filters removed names', () => {
+  const adapter = require('../../connectors').machine('agy');
+  const context = { tools: true, mcp: { names: ['wheelchair', 'web', 'removed'], servers: { wheelchair: { command: 'demo', args: [], env: {} }, web: { type: 'http', url: 'https://example.test', headers: { X: 'literal' } }, removed: { command: 'demo', args: [], env: { GEMINI_KEY: '${GEMINI_KEY}' } } } }, extraServers: [] };
+  const result = adapter.nativeServers({}, context, { version: '1.6.4', removed: ['GEMINI_KEY'] });
+  assert.deepEqual(result.names, ['project_wheelchair', 'web']);
+  assert.deepEqual(result.servers, [{ name: 'project_wheelchair', command: 'demo', args: [], env: [] }, { type: 'http', name: 'web', url: 'https://example.test', headers: [{ name: 'X', value: 'literal' }] }]);
+  assert.match(result.warnings[0].text, /GEMINI_KEY/);
+});
