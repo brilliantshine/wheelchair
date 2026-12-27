@@ -770,7 +770,10 @@ test('first message waits with the account and is delivered once after the start
       const machineSession = await waitForHubEffect(() => c.machine.sessions.get(waiting.name), 'waiting lead start', 1000);
       await waitForHubEffect(() => machineSession.submits?.includes(first.text), 'first message delivery', 1000);
       assert.equal(machineSession.submits.filter(text => text === first.text).length, 1);
-      saved = await hub.thread(record.id);
+      saved = await waitForHubEffect(async () => {
+        const current = await hub.thread(record.id);
+        return current.sessions[0].queue.some(entry => entry.id === first.id) ? null : current;
+      }, 'first message queue drain', 1000);
       assert.equal(saved.sessions[0].queue.filter(entry => entry.id === first.id).length, 0);
       const post = c.machine.calls.find(call => call.path === '/v1/sessions' && call.body?.name === waiting.name);
       assert.equal(Object.hasOwn(post.body, '_first_message'), false);
