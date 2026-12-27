@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-tools
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-27
 ---
 
@@ -60,6 +60,24 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 Checked at `7f700d70f`. "Probed" means run against the installed programs. `service.js` alone means `machine/service.js`. "Native" means an agent without a terminal.
 
+```mermaid
+flowchart TD
+  A[Native launch] --> B{Tool role and full command grant?}
+  B -- no --> Z[Start as today]
+  B -- yes --> C[prepare: find servers, shared tools, scripts, Windows ports]
+  C --> D[Build environment and list removed sign-in names]
+  D --> E[nativeServers: apply this AI's skips and version floor]
+  E --> F[record: names and warnings of surviving servers]
+  F --> G[keyEnv: stored keys for surviving servers]
+  G --> H[ready: Windows copy, up to 30 s]
+  H --> I{Which AI?}
+  I -- Claude --> J[Unnamed open file, fd 3]
+  I -- Codex --> K[thread start and resume settings]
+  I -- Antigravity --> L[ACP session setup]
+  I -- Kimi, Pi --> M[No servers; scripts through wc.js tool]
+  J & K & L & M --> N[Agent starts and is told its server names]
+```
+
 ### Behaviour
 
 Native sessions with the full command grant (`commandAccess`, `machine/lib/native/selection.js:16-24`) and a role in `TOOL_ROLES` (`machine/lib/project-mcp.js:9`) get their terminal's tools.
@@ -83,7 +101,7 @@ Native sessions with the full command grant (`commandAccess`, `machine/lib/nativ
 
 1. `prepare(service, {input, session, adapter, worktree, promptPath, rolePrompt, resume, launchExtras})`: lines 3173-3325, except the `launchContext` call at 3186. Reads `.mcp.json`, pins shared tools, discovers folder tools, checks keys, adds the bridge and private server, wraps Windows commands, opens HTTP forwards and applies group rules. Returns the lists used below, the two prompt values, and the full connector `context`: everything `commandFor` assembles today (`service.js:2014-2018`), including `mcp`, `tools`, `accountDir`, `stateDir` and `extraServers`. `commandFor` passes it to `command`, and native passes the same object to `nativeServers`.
 2. `record(service, prepared, built)`: lines 3327-3332. Sets `session.editor_tools` and `session.project_tools`, logs warnings by name, and returns `{loaded, windowsTools, wrappedTools}`. It passes `promptPath` and `rolePrompt` on to `updateProjectTools`.
-3. `keyEnv(service, prepared, names)`: the lookup in 3361-3367 and 3375. Returns an in-memory map. Native passes the `.mcp.json` names that survived `nativeServers`, and only their references are looked up. The terminal passes none and looks up all, as today. Only the terminal caller writes it to `session-env`.
+3. `keyEnv(service, prepared, names)`: the lookup in 3361-3367 and 3375. Returns an in-memory map. Native passes the `.mcp.json` names that survived `nativeServers`, and only their references are injected. The check that holds a key back because some entry puts it in a command, argument or URL still scans every raw entry, as in a terminal (`project-keys.js:96-99`). The terminal passes none and looks up all, as today. Only the terminal caller writes it to `session-env`.
 4. `ready(service, prepared, loaded, {baseEnv, timeoutMs})`: lines 3380-3395. Returns `{env, lines}`. Only the terminal caller appends the lines to the prompt file.
 
 Terminal-only work stays in `prepareLaunch`: calling `launchContext` (Codex stop hooks, Antigravity model choice) and passing its result as `launchExtras`, `disableProjectServers`, and every settings, plugin, key and prompt file write. Native passes no `launchExtras`.
@@ -230,7 +248,7 @@ Tests to add. Only files named in Tasks are edited; the other files listed above
 5. A sentinel key and a sentinel literal are absent from argv, `owner.json`, the journal, `sessions.json`, logs and shell output; a fake Claude reads its servers from fd 3 while no file with that content exists by name, including after the runner is killed.
 6. Codex sends the same `mcp_servers` on start and on resume after manual control.
 7. A server named `wheelchair` loads under its alias and Wheelchair's tools still work. Antigravity refuses an unknown server, changed arguments and a second use, and a project tool named `wheelchair_shell` is not treated as Wheelchair's.
-8. Environment: ordinary variables arrive with servers, and the session token and the AI's own sign-in names do not. The chosen account's folder survives. A server that references a removed name is left out with a warning, and is absent from the record, the instructions and Windows copy preparation, and its stored keys are not injected. (A port already opened for it in `prepare` may stay until normal cleanup; nothing uses it.) One that references an unset name with a default loads. With only the private server the environment is unchanged.
+8. Environment: ordinary variables arrive with servers, and the session token and the AI's own sign-in names do not. The chosen account's folder survives. A server that references a removed name is left out with a warning, and is absent from the record, the instructions and Windows copy preparation, and its stored keys are not injected. A key that one server uses in a header and a skipped server uses in an argument is held back, as in a terminal. (A port already opened for it in `prepare` may stay until normal cleanup; nothing uses it.) One that references an unset name with a default loads. With only the private server the environment is unchanged.
 9. Kimi and Pi send no project servers, keep their "aren't supported" warnings and the full folder-tools line, and `wc.js tool list` shows a shared script.
 10. Windows: waiting file before the CLI starts, Windows values in both environments, `afterLaunch` once, a late copy published. A native ready file over 60 seconds old survives the sweep, and ports survive a restart with no tmux session, including when the only native agent is still starting and not yet saved. When every saved native agent has stopped, old ports are not reopened. A missing or changing journal counts as held and raises nothing.
 11. A group loads only the primary's servers, run from the primary checkout.
@@ -372,7 +390,9 @@ a round's reports for a reopened plan.
 
 ### Round 4 — 2026-12-27
 
-**Input:** the Spec at the commit that adds this entry. **State:** reserved.
+**Lanes:** claude / opus (intent, no findings); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Input:** `a6bf64637`. **Outcome:** clean.
 
 **Changed since Round 3:** (diff from `17865e622`)
 - `keyEnv` takes the surviving server names on native launches.
@@ -382,6 +402,7 @@ a round's reports for a reopened plan.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | blocking | F33: filtering by surviving server skips the terminal's key holdback | downgraded | Minor: the server that would expose the key is never started, so nothing leaks. Fixed anyway: the holdback check scans every entry, as in a terminal (`project-keys.js:96-99`); test 8 |
 
 ## Prior Work
 
@@ -416,3 +437,4 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 - Planning: map gaps. Codex resume is settled by W1. Pi's own server file is D12. Kimi's handling of extra servers is not relied on, because Kimi gets none. Real Windows behaviour is R5.
 - Planning: a second look at other threads found no new overlap.
+- Ready check 2026-12-27: hub and machine service running; Claude 2.1.358, Codex 0.180.0, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed; Codex preflight passed. Planning was delegated, so build acceptance is recorded in IDEA.md.
