@@ -3234,7 +3234,8 @@ class MachineService {
     }
     const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name);
     const env = this.launchEnv(session, adapter, codexHome, sessionTmpDir, input.pane_generation);
-    const ready = await toolPreparation.ready(this, prepared, loaded, { baseEnv: env });
+    const ready = await toolPreparation.ready(this, prepared, loaded, { baseEnv: Object.fromEntries(env) });
+    env.push(...Object.entries(ready.env));
     if (!resume && ready.lines.length) await atomicWrite(promptPath, rolePrompt + "\n\n" + ready.lines.join("\n"));
     env.splice(adapter.sessionNameEnv ? 3 : 2, 0, ['WHEELCHAIR_SESSION_TOKEN', session.token]);
     const commandText = ['env', ...env.map(([key, value]) => `${key}=${value}`), ...Object.entries(built.env || {}).map(([key, value]) => `${key}=${value}`), ...wrapper, ...built.argv].map(shellQuote).join(' ');

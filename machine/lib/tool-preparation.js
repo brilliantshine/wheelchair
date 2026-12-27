@@ -206,28 +206,26 @@ async function keyEnv(service, prepared, names) {
   } catch { console.error("the key store on this machine can't be read"); return {}; }
 }
 
-async function ready(service, prepared, loaded, { baseEnv, timeoutMs } = {}) {
+async function ready(service, prepared, loaded, { baseEnv = {}, timeoutMs } = {}) {
   const { input, session, adapter, worktree, resume, mcp, tools, wsl, mount, hasValidScript, validScripts } = prepared;
-  const env = baseEnv;
-  if (!tools) return { env, lines: [] };
+  if (!tools) return { env: {}, lines: [] };
   const windowsTools = loaded.some(entry => entry.windows), wrappedTools = loaded.some(entry => entry.wrapped);
       const started = Date.now();
       await service.win?.beforeLaunch(session, { windowsTools, wrappedTools, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
       let timer;
       const remaining = Math.max(0, (timeoutMs ?? service.win?.readyTimeoutMs ?? 45000) - (Date.now() - started));
       const extra = await Promise.race([
-        service.win?.sessionEnv(session, { ...process.env, ...Object.fromEntries(env) }) || {},
+        service.win?.sessionEnv(session, { ...process.env, ...baseEnv }) || {},
         new Promise(resolve => { timer = setTimeout(() => resolve({}), remaining); })
       ]);
       clearTimeout(timer);
-      env.push(...Object.entries(extra));
       const unityProject = fs.existsSync(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'));
       let version;
       try { version = (await fsp.readFile(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'), 'utf8')).match(/^m_EditorVersion:\s*(\S+)/m)?.[1]; } catch {}
       const unityExists = !!version && fs.existsSync(path.join(mount, 'c/Program Files/Unity/Hub/Editor', version, 'Editor/Unity.exe'));
       const lines = require('./win-prompt').promptLines({ health: service.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists, worktree });
       if (!resume && hasValidScript && adapter.shellToolsOnly?.(session)) lines.push(`Folder tools: this session can't call them through MCP. Run \`node ${ROOT}/viewer/app/wc.js tool list\` to see them and \`node ${ROOT}/viewer/app/wc.js tool run <name> --input '<json>'\` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s).${(adapter.shellToolsOnly?.(session) && adapter.keyedToolsByMachine?.(session)) ? ' `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result.' : validScripts.some(row => row.tool.keys.length) && adapter.keyedToolsReason?.(session) ? ` Tools that need keys aren't available in this session (${adapter.keyedToolsReason(session)}).` : ''}`);
-      return { env, lines };
+      return { env: extra, lines };
  }
 
 function removedNames(adapter, env = process.env) {

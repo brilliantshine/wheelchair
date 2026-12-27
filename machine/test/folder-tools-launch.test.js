@@ -1167,13 +1167,21 @@ test('ready shares the explicit or default deadline with Windows preparation', a
   const p = { input: { role: 'worker' }, session: { cli: 'claude' }, adapter: connectors.machine('claude'), worktree: f.worktree, resume: false, mcp: null, tools: true, wsl: false, mount: '/mnt', hasValidScript: false, validScripts: [] };
   for (const timeoutMs of [10, undefined]) {
     const start = Date.now();
-    assert.deepEqual((await preparation.ready(f.machine, p, [{ windows: true, wrapped: true }], { baseEnv: [], timeoutMs })).env, []);
+    assert.deepEqual((await preparation.ready(f.machine, p, [{ windows: true, wrapped: true }], { baseEnv: {}, timeoutMs })).env, {});
     const elapsed = Date.now() - start;
     assert.ok(elapsed >= (timeoutMs ?? 15) - 4, `deadline returned early after ${elapsed} ms`);
     assert.ok(elapsed < 1000);
   }
   assert.deepEqual(observed.map(value => value.timeoutMs), [10, undefined]);
   assert.ok(observed.every(value => value.windowsTools && value.wrappedTools));
+  const baseEnv = Object.freeze({ PATH: '/launch/bin', WSLENV: 'BASE' });
+  const windowsEnv = { WHEELCHAIR_WINDOWS_PROJECT: 'C:/copy', WSLENV: 'BASE:WHEELCHAIR_WINDOWS_PROJECT' };
+  f.machine.win.sessionEnv = async (session, env) => {
+    assert.deepEqual(env, { ...process.env, ...baseEnv });
+    return windowsEnv;
+  };
+  assert.deepEqual((await preparation.ready(f.machine, p, [], { baseEnv })).env, windowsEnv);
+  assert.deepEqual(baseEnv, { PATH: '/launch/bin', WSLENV: 'BASE' });
 });
 
 test('group preparation reads only the primary repository servers', async t => {
