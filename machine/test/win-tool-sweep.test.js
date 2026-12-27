@@ -25,3 +25,18 @@ test('sweep keeps dead session ready and MCP files younger than 60 seconds', () 
   assert.equal(f.calls(), 1);
   for (const p of files) assert.ok(fs.existsSync(p), p);
 });
+
+test('native owners hold exact ready names until saved stop, and unknown journals retain files', () => {
+  const f = fixture(); f.machine.liveTmux = () => new Set();
+  const held = file(f.state, 'win-ready/wc-native'), starting = file(f.state, 'win-ready/wc-starting'), other = file(f.state, 'win-ready/wc-old');
+  const owners = new Map([['wc-native', { launch: { name: 'wc-native' } }], ['wc-starting', { launch: { name: 'wc-starting' } }]]);
+  const states = new Map([['wc-native', 'running'], ['wc-starting', 'running']]);
+  f.machine.nativeOwners = { owners, invalid: new Set(), matches: () => true, saved: owner => { const state = states.get(owner.launch.name); if (state === 'missing') throw Error('journal'); return { process: state }; } };
+  f.machine.sessions['wc-native'] = { name: 'wc-native', transport: 'native', status: 'ready' };
+  f.machine.sweepAgyTools(); assert.ok(fs.existsSync(held)); assert.ok(fs.existsSync(starting)); assert.ok(!fs.existsSync(other));
+  states.set('wc-native', 'stopped'); states.set('wc-starting', 'missing');
+  f.machine.sweepAgyTools(); assert.ok(!fs.existsSync(held)); assert.ok(fs.existsSync(starting));
+  states.set('wc-starting', 'stopped'); f.machine.nativeOwners.invalid.add('invalid');
+  f.machine.sweepAgyTools(); assert.ok(fs.existsSync(starting));
+  f.machine.nativeOwners.invalid.clear(); f.machine.sweepAgyTools(); assert.ok(!fs.existsSync(starting));
+});

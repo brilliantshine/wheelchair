@@ -792,6 +792,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     name: brief,
     cwd: process.cwd(),
     tools: client.tools.map(tool => tool.name),
+    projectServers: args.includes('/dev/fd/3') ? Object.keys(JSON.parse(fs.readFileSync(3, 'utf8')).mcpServers) : [],
     shortProviderEnv: !process.env.WC_FIXTURE_SERVICE_ONLY && !process.env.WHEELCHAIR_SESSION_TOKEN,
     privateArgv: !args.some(arg => arg.includes('fixture-service-only-value') || arg.includes('fixture-runner-shell-token'))
   };
@@ -932,6 +933,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     assert.doesNotMatch(autoWorker.text, /Commands and tools in this session/);
     assert.deepEqual(sandboxCalls, ['wc-auto-verifier', 'wc-auto-worker']);
   }
+  machine.cliStatus = () => ({ version: '2.1.358' });
+  await write(path.join(repo, '.mcp.json'), JSON.stringify({ mcpServers: { project_example: { command: 'example' } } }));
+  const toolsBuilder = await run('comparison-tools', 'sub-lead', 'sub-lead', { mode: 'comparison' });
+  assert.ok(toolsBuilder.received.projectServers.includes('project_example'));
+  assert.match(toolsBuilder.text, /Project servers: .*project_example/);
   for (const file of await fs.readdir(stateDir, { recursive: true, withFileTypes: true })) {
     if (!file.isFile()) continue;
     const name = path.join(file.parentPath, file.name);

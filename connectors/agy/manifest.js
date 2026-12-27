@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "serverMinVersion": "1.6.4",
   "usage": { "probeWhileLive": true, "splitQuotas": true, "pools": ["gemini", "third-party"] },
   "cli": "agy",
   "provider": "gemini",

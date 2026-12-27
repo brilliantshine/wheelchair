@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "serverMinVersion": "2.1.358",
   "steeredTurns": true,
   "stylePreview": true,
   "cli": "claude",

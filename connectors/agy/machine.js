@@ -329,8 +329,60 @@ function compactRows(session, baseline) {
     return { readable: true, rows };
   } catch { return { readable: false, rows: [] }; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
+function projectServers(session, context) {
+    const servers = {}, warnings = [];
+    const extras = context.tools ? context.extraServers || [] : [];
+    if (context.tools && (context.mcp || extras.length)) {
+      for (const [name, original] of [...Object.entries(context.mcp?.servers || {}), ...extras.map(({ name, entry }) => [name, entry])]) {
+        const entry = Object.hasOwn(context.replaceEntries || {}, name) ? context.replaceEntries[name] : original;
+        if (entry === null) continue;
+        let reason, translated;
+        if (!/^[A-Za-z0-9_-]+$/.test(name)) reason = 'its name must use only letters, digits, _ and -';
+        else if (entry.type === 'sse') reason = 'uses sse, which Antigravity does not support here';
+        else if (entry.type === 'http') {
+          const headers = entry.headers || {}, names = Object.keys(headers);
+          if (entry[DUPLICATE_HEADERS] || new Set(names.map(key => key.toLowerCase())).size !== names.length) reason = 'has the same header twice';
+          else if ([entry.url, ...names, ...Object.values(headers)].some(value => value.includes('${'))) reason = 'uses ${...} that Antigravity cannot pass through';
+          else translated = { type: 'http', url: entry.url, headers };
+        } else {
+          const env = {}, fields = [entry.command, ...(entry.args || [])];
+          for (const [key, value] of Object.entries(entry.env || {})) {
+            if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && value === '${' + key + '}') continue;
+            fields.push(key, value);
+            Object.defineProperty(env, key, { value, enumerable: true, writable: true, configurable: true });
+          }
+          if (fields.some(value => value.includes('${'))) reason = 'uses ${...} that Antigravity cannot pass through';
+          else translated = session.primary_worktree ? { command: 'sh', args: ['-c', 'cd "$1" && shift && exec "$@"', 'wheelchair-mcp', session.primary_worktree, entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(session.primary_worktree, entry.command) : entry.command, ...(entry.args || [])], env } : { command: entry.command, args: entry.args || [], env };
+        }
+        if (!reason && name === 'wheelchair-tools' && extras.some(extra => extra.name === name && extra.folder === 'bridge')) translated.timeoutSeconds = 260;
+        if (reason) warnings.push({ names: [name], text: `${serverLabel(name)}: skipped on Antigravity: ${reason}` });
+        else Object.defineProperty(servers, name, { value: translated, enumerable: true, writable: true, configurable: true });
+      }
+    }
+    return { servers, warnings, extras };
+}
 module.exports = {
   native: require('./native'),
+  signInEnv: ['GEMINI_', 'GOOGLE_', 'ANTIGRAVITY_'],
+  nativeServers(session, context, { version, removed } = {}) {
+    const initial = projectServers(session, context);
+    const loadedRows = result => [...c.loadedTools(Object.keys(result.servers).filter(name => !result.extras.some(extra => extra.name === name)), context.mcp, context.mount, context.replaceEntries), ...result.extras.filter(extra => Object.hasOwn(result.servers, extra.name)).map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))];
+    const floor = c.nativeServerFloor(loadedRows(initial), version, manifest);
+    if (floor) return floor;
+    const replacements = { ...context.replaceEntries }, warnings = [];
+    for (const [name, original] of [...Object.entries(context.mcp?.servers || {}), ...initial.extras.map(extra => [extra.name, extra.entry])]) {
+      const entry = Object.hasOwn(replacements, name) ? replacements[name] : original;
+      const variable = c.removedServerName(entry, removed);
+      if (variable) { replacements[name] = null; warnings.push({ names: [name], text: `tool ${name}: left out because it references removed environment variable ${variable}` }); }
+    }
+    const result = projectServers(session, { ...context, replaceEntries: replacements });
+    const loaded = loadedRows(result), names = c.nativeServerAliases(loaded.map(row => row.name));
+    const servers = loaded.map((row, i) => {
+      const entry = result.servers[row.name];
+      return entry.type === 'http' ? { type: 'http', name: names[i], url: entry.url, headers: Object.entries(entry.headers || {}).map(([name, value]) => ({ name, value })) } : { name: names[i], command: entry.command, args: entry.args || [], env: Object.entries(entry.env || {}).map(([name, value]) => ({ name, value })) };
+    });
+    return { servers: servers.length ? servers : null, names, loaded, warnings: [...result.warnings, ...warnings] };
+  },
   nativeIdentity: conversation => ({ agy_conversation_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   splitQuotas: { defaultPool: manifest.provider, pools: manifest.usage.pools },
@@ -403,35 +455,7 @@ module.exports = {
     const model = context.agyLaunchModel ?? input.model;
     const effort = context.agyLaunchEffort ?? session.effort;
     const settingsPath = path.join(context.stateDir, 'settings', `${session.name}.json`);
-    const servers = {}, warnings = [];
-    const extras = context.tools ? context.extraServers || [] : [];
-    if (context.tools && (context.mcp || extras.length)) {
-      for (const [name, original] of [...Object.entries(context.mcp?.servers || {}), ...extras.map(({ name, entry }) => [name, entry])]) {
-        const entry = Object.hasOwn(context.replaceEntries || {}, name) ? context.replaceEntries[name] : original;
-        if (entry === null) continue;
-        let reason, translated;
-        if (!/^[A-Za-z0-9_-]+$/.test(name)) reason = 'its name must use only letters, digits, _ and -';
-        else if (entry.type === 'sse') reason = 'uses sse, which Antigravity does not support here';
-        else if (entry.type === 'http') {
-          const headers = entry.headers || {}, names = Object.keys(headers);
-          if (entry[DUPLICATE_HEADERS] || new Set(names.map(key => key.toLowerCase())).size !== names.length) reason = 'has the same header twice';
-          else if ([entry.url, ...names, ...Object.values(headers)].some(value => value.includes('${'))) reason = 'uses ${...} that Antigravity cannot pass through';
-          else translated = { type: 'http', url: entry.url, headers };
-        } else {
-          const env = {}, fields = [entry.command, ...(entry.args || [])];
-          for (const [key, value] of Object.entries(entry.env || {})) {
-            if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && value === '${' + key + '}') continue;
-            fields.push(key, value);
-            Object.defineProperty(env, key, { value, enumerable: true, writable: true, configurable: true });
-          }
-          if (fields.some(value => value.includes('${'))) reason = 'uses ${...} that Antigravity cannot pass through';
-          else translated = session.primary_worktree ? { command: 'sh', args: ['-c', 'cd "$1" && shift && exec "$@"', 'wheelchair-mcp', session.primary_worktree, entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(session.primary_worktree, entry.command) : entry.command, ...(entry.args || [])], env } : { command: entry.command, args: entry.args || [], env };
-        }
-        if (!reason && name === 'wheelchair-tools' && extras.some(extra => extra.name === name && extra.folder === 'bridge')) translated.timeoutSeconds = 260;
-        if (reason) warnings.push({ names: [name], text: `${serverLabel(name)}: skipped on Antigravity: ${reason}` });
-        else Object.defineProperty(servers, name, { value: translated, enumerable: true, writable: true, configurable: true });
-      }
-    }
+    const { servers, warnings, extras } = projectServers(session, context);
     let toolFiles;
     if (Object.keys(servers).length) {
       const dir = path.join(context.stateDir, 'agy-tools', encodeURIComponent(session.name));

@@ -4,10 +4,10 @@ const shellInstructions = '\n\nOn this trusted checkout use wheelchair_shell for
   + 'Use the existing wc.js and card.js commands for role operations without a dedicated tool. '
   + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting. A wait may return early with the job still running because a message or report arrived. Act on it, then wait again with the same job. Answer a user message in visible text before your next tool call (one quick read-only check to get the status may come first).';
 
-const { isContextTool, describeSession } = require('./tools');
+const { PROJECT_SERVER_TOOLS, isContextTool, describeSession } = require('./tools');
 function nativeToolSteering(toolNames, displayName = 'Antigravity') {
   const list = [...new Set((Array.isArray(toolNames) ? toolNames : [])
-    .filter(name => typeof name === 'string' && /^wheelchair_[a-z0-9_]+$/.test(name) && !isContextTool(name)))];
+    .filter(name => typeof name === 'string' && (/^wheelchair_[a-z0-9_]+$/.test(name) || PROJECT_SERVER_TOOLS.includes(name)) && !isContextTool(name)))];
   const has = name => list.includes(name);
   const parts = [];
   if (has('wheelchair_shell')) {
@@ -367,6 +367,41 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (!adapter.native.pilotLead) config.sandbox = 'read-only';
     if (session.repos) config.buildRepos = Object.keys(session.repos);
   }
+  let windowsTools = false;
+  const manifest = require('../../../connectors').manifest(cli);
+  if (config.commandAccess === 'full' && require('../project-mcp').TOOL_ROLES.has(input.role)) {
+    const preparation = require('../tool-preparation');
+    const prepared = await preparation.prepare(service, { input: { ...input, cli, thread_id: session.thread_id }, session, adapter, worktree, promptPath, rolePrompt });
+    const removed = preparation.removedNames(adapter);
+    const built = adapter.nativeServers(session, prepared.context, { version: versionString, removed });
+    const recorded = preparation.record(service, prepared, { ...built, native: { version: versionString || null } });
+    windowsTools = recorded.windowsTools;
+    const projectNames = built.loaded.filter(row => Object.hasOwn(prepared.mcp?.servers || {}, row.name)).map(row => row.name);
+    const keys = await preparation.keyEnv(service, prepared, projectNames);
+    const hasProject = built.loaded.some(row => row.name !== require('../private-secret').PRIVATE_TOOLS_RESERVED);
+    let baseEnv = { ...env };
+    if (hasProject) {
+      const inherited = { ...process.env };
+      for (const name of removed) delete inherited[name];
+      if (removed.length) console.error(`${session.name}: project tools: removed environment names: ${removed.join(', ')}`);
+      baseEnv = { ...inherited, ...env, ...keys };
+    }
+    const ready = await preparation.ready(service, prepared, recorded.loaded, { baseEnv, timeoutMs: 30000 });
+    config.env = { ...baseEnv, ...ready.env };
+    Object.assign(config.shellEnv, ready.env);
+    config.projectToolLines = ready.lines;
+    if (built.servers) {
+      config.projectServers = built.servers;
+      config.projectServerNames = built.names;
+      config.projectServerOriginalNames = built.loaded.map(row => row.name);
+      if (manifest.nativeAcp) config.startupMs = 25000;
+      const bridgeName = require('../folder-tools').RESERVED;
+      if (manifest.nativeRefusalRecovery && prepared.projectExtraServers.some(row => row.name === bridgeName)
+          && built.loaded.some(row => row.name === bridgeName)) {
+        config.longProjectScripts = prepared.scriptRows.filter(row => row.tool.timeout_seconds > 170).map(row => row.name);
+      }
+    }
+  }
   if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
   if (!adapter.native.pilotLead) {
@@ -507,7 +542,6 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
         .map(async ([alias, member]) => [alias, await head(member.worktree)])))
       : await head(worktree);
   }
-  const manifest = require('../../../connectors').manifest(cli);
   if (config.commandAccess) {
     config.sessionInstructions = describeSession(config);
     if (first) first += config.sessionInstructions;
@@ -535,6 +569,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     await owners.stop(handle.launch);
     throw refuse(409, 'launch cancelled');
   }
+  if (windowsTools) service.win?.afterLaunch(session);
   Object.assign(session, { status: 'ready', transport: 'native', native_runtime: {
     version: state.version, capabilities: state.capabilities, versionString, ...policy,
   }, ...adapter.nativeIdentity(state.conversation) });

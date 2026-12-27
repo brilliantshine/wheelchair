@@ -85,7 +85,8 @@ function launch(root, config, forkRunner = fork) {
   catch (error) { fs.rmdirSync(staging); throw error; }
   const agyTools = connectors.manifest(config.cli)?.nativeRefusalRecovery && config.agentTools
     ? [...require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell, config.commandAccess).map(t => t.name),
-      ...(factory.ownTools?.(config.commandAccess) || [])] : undefined;
+      ...(factory.ownTools?.(config.commandAccess) || []),
+      ...(config.projectServers ? require('./tools').PROJECT_SERVER_TOOLS : [])] : undefined;
   const handle = { launch, documentBinding: config.documentBinding, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
     coordinatorShell: config.coordinatorShell, commandAccess: config.commandAccess, sessionInstructions: config.sessionInstructions, ...(agyTools ? { agyTools } : {}), restartProject: config.restartProject, restartSpecial: config.restartSpecial, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
@@ -418,10 +419,20 @@ function serve({ handle, config }) {
     // Scoped tool calls authenticate in this process. Never pass the parent
     // session token to a CLI that only needs the tool descriptor.
     if (config.coordinatorShell || config.toolFile || config.buildBinding || config.agentTools === 'worker-write' || config.documentBinding || config.planningAttempt) delete env.WHEELCHAIR_SESSION_TOKEN;
-    child = spawn(adapter.argv[0], adapter.argv.slice(1), {
-      cwd: config.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
-    });
-    startup = setTimeout(() => { if (runtime.work === 'starting') fail(); }, runtime.conversation ? 100000 : 10000);
+    let serverFd;
+    try {
+      if (adapter.serverFile !== undefined) {
+        const filename = path.join(handle.directory, `servers-${crypto.randomBytes(16).toString('hex')}`);
+        serverFd = fs.openSync(filename, 'wx+', 0o600);
+        fs.unlinkSync(filename);
+        const bytes = Buffer.from(adapter.serverFile);
+        for (let offset = 0; offset < bytes.length;) offset += fs.writeSync(serverFd, bytes, offset, bytes.length - offset, offset);
+      }
+      child = spawn(adapter.argv[0], adapter.argv.slice(1), {
+        cwd: config.cwd, env, detached: true, stdio: serverFd === undefined ? ['pipe', 'pipe', 'ignore'] : ['pipe', 'pipe', 'ignore', serverFd],
+      });
+    } finally { if (serverFd !== undefined) fs.closeSync(serverFd); }
+    startup = setTimeout(() => { if (runtime.work === 'starting') fail(); }, runtime.conversation ? 100000 : (config.startupMs || 10000));
     startup.unref();
     child.stdin.on('drain', flushOutbound);
     child.stdin.on('error', fail);

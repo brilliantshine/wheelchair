@@ -8,6 +8,7 @@ const { makeTempSync } = require('../../test-support/run-dir');
 const { MachineService } = require('../service');
 const { createWinEnv } = require('../lib/win-env');
 const { PROXY } = require('../lib/win-tool-wrap');
+require('./fixtures/win/wslpath-standin');
 function write(p, data, mode) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data, { mode }); }
 function fixture() {
   const root = makeTempSync('ready-service-'), bin = path.join(root, 'bin'), mount = path.join(root, 'mnt'), state = path.join(root, 'state'), procRoot = path.join(root, 'proc'), etcRoot = path.join(root, 'etc');
@@ -203,4 +204,165 @@ test('HTTP entries with stray args do not acquire Godot behavior', async () => {
     assert.ok(!Object.hasOwn(config.mcpServers, 'text'));
     await f.machine.stop(f.name);
   } finally { f.release(); f.restore(); }
+});
+
+test('native Windows launch writes waiting and passes values to CLI and shell before role', async t => {
+  const f = fixture();
+  const http = require('node:http').createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ instance: service.sessions[f.name].session_instance, cwd: f.worktree }));
+  });
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  const executable = path.join(f.worktree, 'claude');
+  write(executable, `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync('cli-env', JSON.stringify({ project: process.env.WHEELCHAIR_WINDOWS_PROJECT, wslenv: process.env.WSLENV, argv: process.argv.slice(2) }));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+  if (input.type === 'user') { fs.writeFileSync('role-seen', 'yes'); console.log(JSON.stringify({ ...input, isReplay: true })); }
+});
+`, 0o755);
+  const service = f.machine;
+  Object.assign(service.options, { nativePilotProject: f.worktree, nativeShellProjects: [f.worktree], nativePilotProviders: ['claude'] });
+  service.cliStatus = () => ({ version: '2.1.358' });
+  service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`], ['WHEELCHAIR_MACHINE_ORIGIN', `http://127.0.0.1:${http.address().port}`]];
+  const input = { name: f.name, role: 'lead', cli: 'claude', model: 'test', thread_id: 'test', token: 'fixture-token', project_dir: f.worktree, permission_mode: 'bypass' };
+  const after = service.win.afterLaunch.bind(service.win);
+  let calls = 0;
+  service.win.afterLaunch = s => { calls++; assert.equal(fs.existsSync(path.join(f.worktree, 'role-seen')), false); return after(s); };
+  try {
+    const starting = service.start(input);
+    await until(() => fs.existsSync(f.ready));
+    assert.equal(JSON.parse(fs.readFileSync(f.ready)).state, 'waiting');
+    assert.equal(fs.existsSync(path.join(f.worktree, 'cli-env')), false);
+    f.release();
+    await starting;
+    await until(() => fs.existsSync(path.join(f.worktree, 'role-seen')));
+    assert.equal(calls, 1);
+    const capture = JSON.parse(fs.readFileSync(path.join(f.worktree, 'cli-env')));
+    assert.ok(capture.project);
+    assert.match(capture.wslenv, /WHEELCHAIR_WINDOWS_PROJECT/);
+    const own = JSON.parse(capture.argv[capture.argv.indexOf('--mcp-config') + 1]);
+    const descriptor = JSON.parse(fs.readFileSync(own.mcpServers.wheelchair.args.at(-1)));
+    const owner = service.nativeOwners.owners.get(f.name);
+    const result = await require('../lib/native/runner').call({ ...owner, key: descriptor.key }, { op: 'agent', id: 'shell-env', name: 'wheelchair_shell', args: { command: 'printf "%s\\n%s" "$WHEELCHAIR_WINDOWS_PROJECT" "$WSLENV"' } });
+    assert.equal(JSON.parse(result).output, `${capture.project}\n${capture.wslenv}`);
+  } finally {
+    f.release();
+    await service.nativeOwners.stopThread('test');
+    await Promise.allSettled([...service.win.readying.values()].map(v => v.task || v));
+    await new Promise(resolve => http.close(resolve));
+    f.restore();
+  }
+});
+
+test('native Windows copy finishing after launch timeout publishes ready', async () => {
+  const f = fixture(), service = f.machine;
+  const executable = path.join(f.worktree, 'claude');
+  write(executable, `#!${process.execPath}
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+  if (input.type === 'user') console.log(JSON.stringify({ ...input, isReplay: true }));
+});
+`, 0o755);
+  Object.assign(service.options, { nativePilotProject: f.worktree, nativeShellProjects: [f.worktree], nativePilotProviders: ['claude'] });
+  service.cliStatus = () => ({ version: '2.1.358' });
+  service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`]];
+  const before = service.win.beforeLaunch.bind(service.win);
+  service.win.beforeLaunch = (session, options) => before(session, { ...options, timeoutMs: 50 });
+  const input = { name: f.name, role: 'lead', cli: 'claude', model: 'test', thread_id: 'test', token: 'fixture-token', project_dir: f.worktree, permission_mode: 'bypass' };
+  try {
+    await service.start(input);
+    assert.equal(JSON.parse(fs.readFileSync(f.ready)).state, 'waiting');
+    assert.ok(service.win.readying.size);
+    f.release();
+    await until(() => JSON.parse(fs.readFileSync(f.ready)).state === 'ready');
+    assert.ok(JSON.parse(fs.readFileSync(f.ready)).copy);
+  } finally {
+    f.release();
+    await Promise.allSettled([...service.win.readying.values()].map(v => v.task || v));
+    await service.nativeOwners.stopThread('test');
+    f.restore();
+  }
+});
+
+for (const starting of [false, true]) test(`native ${starting ? 'starting' : 'saved'} Windows runner keeps ready file and ports across machine restart`, async () => {
+  const f = fixture(), service = f.machine, root = path.dirname(f.worktree), state = service.stateDir;
+  const net = require('node:net'), servers = [], originalServer = net.createServer;
+  net.createServer = (...args) => { const server = originalServer(...args); servers.push(server); return server; };
+  const executable = path.join(f.worktree, 'claude'), release = path.join(root, 'release-cli');
+  write(executable, `#!${process.execPath}
+const fs = require('node:fs');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'user') return console.log(JSON.stringify({ ...input, isReplay: true }));
+  if (input.type !== 'control_request') return;
+  const reply = () => console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+  if (!${starting}) return reply();
+  fs.writeFileSync(${JSON.stringify(path.join(root, 'cli-waiting'))}, 'yes');
+  const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); reply(); } }, 10);
+});
+`, 0o755);
+  const cfg = JSON.parse(fs.readFileSync(path.join(f.worktree, '.mcp.json')));
+  cfg.mcpServers.forward = { type: 'http', url: 'http://localhost:12345/mcp' };
+  cfg.wheelchair = { windows: ['forward'] };
+  write(path.join(f.worktree, '.mcp.json'), JSON.stringify(cfg));
+  Object.assign(service.options, { nativePilotProject: f.worktree, nativeShellProjects: [f.worktree], nativePilotProviders: ['claude'] });
+  service.persistSessions = MachineService.prototype.persistSessions.bind(service);
+  service.cliStatus = () => ({ version: '2.1.358' });
+  service.launchEnv = () => [['PATH', `${f.worktree}:${process.env.PATH}`]];
+  const input = { name: f.name, role: 'lead', cli: 'claude', model: 'test', thread_id: 'test', token: 'fixture-token', project_dir: f.worktree, permission_mode: 'bypass' };
+  let replacement, launch;
+  try {
+    f.release();
+    launch = service.start(input);
+    if (starting) await until(() => fs.existsSync(path.join(root, 'cli-waiting'))); else await launch;
+    const owner = service.nativeOwners.owners.get(f.name);
+    assert.ok(owner);
+    const saved = fs.existsSync(path.join(state, 'sessions.json')) ? JSON.parse(fs.readFileSync(path.join(state, 'sessions.json'))) : {};
+    assert.equal(Boolean(saved[f.name]), !starting);
+    const forward = JSON.parse(fs.readFileSync(path.join(state, 'win/forwards.json'))).forwards[0];
+    assert.equal(forward.tool_port, 12345);
+    const old = new Date(Date.now() - 120000); fs.utimesSync(f.ready, old, old);
+    await Promise.all(servers.filter(s => s.listening).map(s => new Promise(resolve => s.close(resolve))));
+    const mount = path.join(root, 'mnt'), procRoot = path.join(root, 'proc'), etcRoot = path.join(root, 'etc');
+    const winEnv = createWinEnv({ mount, env: { ...process.env } });
+    replacement = new MachineService({ stateDir: state, win: { procRoot, etcRoot, winEnv } });
+    replacement.liveTmux = () => new Set();
+    replacement.checkVersion = () => {};
+    await replacement.init();
+    replacement.sweepAgyTools();
+    assert.ok(fs.existsSync(f.ready));
+    assert.ok(replacement.heldNativeNames().has(f.name));
+    const socket = net.connect(forward.private_port, '127.0.0.1');
+    await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('error', reject); }); socket.destroy();
+    const journal = path.join(owner.directory, 'events.jsonl'), moved = journal + '.held';
+    fs.renameSync(journal, moved);
+    try {
+      assert.doesNotThrow(() => replacement.sweepAgyTools()); assert.ok(replacement.heldNativeNames().has(f.name)); assert.ok(fs.existsSync(f.ready));
+      write(journal, '{changing');
+      assert.doesNotThrow(() => replacement.sweepAgyTools()); assert.ok(replacement.heldNativeNames().has(f.name)); assert.ok(fs.existsSync(f.ready));
+    } finally { fs.rmSync(journal, { force: true }); fs.renameSync(moved, journal); }
+    if (starting) { write(release, 'go'); await launch; }
+    await service.nativeOwners.stop(owner.launch);
+    await until(() => service.nativeOwners.saved(owner).process === 'stopped');
+    await Promise.all(servers.filter(s => s.listening).map(s => new Promise(resolve => s.close(resolve))));
+    const stopped = new MachineService({ stateDir: state, win: { procRoot, etcRoot, winEnv } });
+    stopped.liveTmux = () => new Set(); stopped.nativeOwners.load();
+    await stopped.win.forwards.restore(stopped.heldNativeNames());
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'win/forwards.json'))).forwards, []);
+  } finally {
+    write(release, 'go');
+    if (launch) await launch.catch(() => {});
+    await service.nativeOwners.stopThread('test');
+    if (replacement) {
+      for (const key of ['pollTimer', 'stepsTimer', 'nativeTimer', 'kimiTimer', 'trustTimer', 'agyToolsTimer', 'winTimer', 'screenTimer', 'copyHashesTimer', 'tmpCleanupTimer']) clearInterval(replacement[key]);
+      clearInterval(replacement.win.healthTimer);
+    }
+    await Promise.all(servers.filter(s => s.listening).map(s => new Promise(resolve => s.close(resolve))));
+    net.createServer = originalServer;
+    f.restore();
+  }
 });

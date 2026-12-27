@@ -64,7 +64,7 @@ class NativeOwners {
       fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
       const handle = runner.launch(this.root, config);
       this.owners.set(config.name, handle);
-      const deadline = Date.now() + 10000;
+      const deadline = Date.now() + (config.startupMs || 10000);
       do {
         if (service.archiveFenced(config.thread)) throw Error('thread is archiving');
         const state = await this.inspect(handle.launch);

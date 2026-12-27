@@ -61,14 +61,15 @@ async function writable(dir) {
   for (const entry of entries) if (entry.isDirectory()) await writable(path.join(dir, entry.name));
 }
 async function remove(dir) { await writable(dir); await fsp.rm(dir, { recursive: true, force: true }); }
-async function readonly(dir, deadline, limitMs) {
+// Locks everything inside dir. The caller locks dir itself after renaming it into
+// place: macOS refuses to rename a directory its owner cannot write.
+async function readonlyContents(dir, deadline, limitMs) {
   if (Date.now() >= deadline) throw new Error(`copy build timed out after ${Number((limitMs / 1000).toFixed(3))} s`);
   for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) await readonly(file, deadline, limitMs);
+    if (entry.isDirectory()) { await readonlyContents(file, deadline, limitMs); await fsp.chmod(file, 0o555); }
     else if (entry.isFile()) { const mode = (await fsp.stat(file)).mode; await fsp.chmod(file, mode & 0o111 ? 0o555 : 0o444); }
   }
-  await fsp.chmod(dir, 0o555);
 }
 async function atomic(file, data) {
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
@@ -155,10 +156,12 @@ async function refreshShared({ stateDir, projectPath, deadlineMs = 20000 }) {
           const archive = await git('archive', commit, '.wheelchair/tools');
           await command('tar', ['-x', '-C', temp], deadline, archive, deadlineMs);
         }
-        await readonly(temp, deadline, deadlineMs);
+        await readonlyContents(temp, deadline, deadlineMs);
         if (Date.now() >= deadline) throw new Error(`copy build timed out after ${Number((deadlineMs / 1000).toFixed(3))} s`);
         await fsp.rename(temp, copy); building.delete(temp); temp = null;
       }
+      // Also covers a copy left unlocked by a stop between the rename and this line.
+      await fsp.chmod(copy, 0o555);
       if (Date.now() >= deadline) throw new Error(`copy build timed out after ${Number((deadlineMs / 1000).toFixed(3))} s`);
       step = 'copy publication';
       await atomic(path.join(root, 'current'), `${commit}\n`);

@@ -19,12 +19,18 @@ const prefixes = ['LD_', 'DYLD_', 'LC_', 'XDG_', 'TMUX', 'SSH_', 'DBUS_', 'GIT_'
 function reservedNames() { return { exact: [...new Set([...exact, ...Object.values(adapters).flatMap(a => Object.keys(a.loginEnv('x')))])], prefixes: [...prefixes] }; }
 function isReserved(name) { const rules = reservedNames(); return rules.exact.some(key => key.toUpperCase() === name.toUpperCase()) || rules.prefixes.some(prefix => name.startsWith(prefix)); }
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+function referenceNames(value, { closed = false } = {}) {
+  if (typeof value !== 'string') return [];
+  return Array.from(value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}?/g))
+    .filter(match => !closed || match[0].endsWith('}'))
+    .map(match => match[1]);
+}
 function keyReferences(mcpServers) {
   const references = Object.create(null), heldBack = Object.create(null);
   const add = (map, name, value) => { if (!Object.hasOwn(map, name)) Object.defineProperty(map, name, { value: [], enumerable: true }); if (!map[name].some(item => JSON.stringify(item) === JSON.stringify(value))) map[name].push(value); };
   const scan = (value, tool, field) => {
     if (typeof value !== 'string') return;
-    const names = text => { for (const match of text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)) add(heldBack, match[1], { tool, field }); };
+    const names = text => { for (const name of referenceNames(text)) add(heldBack, name, { tool, field }); };
     for (let i = 0; i < value.length; i++) {
       if (value[i] !== '$' || value[i + 1] !== '{') continue;
       const start = i; let depth = 1; i += 2;
@@ -41,8 +47,15 @@ function keyReferences(mcpServers) {
     if (!object(entry)) continue;
     scan(entry.command, tool, 'command'); if (Array.isArray(entry.args)) for (const arg of entry.args) scan(arg, tool, 'args'); scan(entry.url, tool, 'url');
     const eligible = value => { if (KEY_NAME.test(value) && !isReserved(value)) add(references, value, tool); };
-    if ((entry.type === undefined || entry.type === 'stdio') && object(entry.env)) for (const value of Object.values(entry.env)) { if (typeof value !== 'string') continue; const match = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value); if (match) eligible(match[1]); }
-    if ((entry.type === 'http' || entry.type === 'sse') && object(entry.headers)) for (const value of Object.values(entry.headers)) { if (typeof value !== 'string') continue; for (const match of value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) eligible(match[1]); }
+    if ((entry.type === undefined || entry.type === 'stdio') && object(entry.env)) {
+      for (const value of Object.values(entry.env)) {
+        const [name] = referenceNames(value, { closed: true });
+        if (name && value === '${' + name + '}') eligible(name);
+      }
+    }
+    if ((entry.type === 'http' || entry.type === 'sse') && object(entry.headers)) {
+      for (const value of Object.values(entry.headers)) for (const name of referenceNames(value, { closed: true })) eligible(name);
+    }
   }
   return { references, heldBack };
 }
@@ -98,4 +111,4 @@ function launchKeys(mcpServers, store) {
   for (const name of Object.keys(references)) if (!Object.hasOwn(heldBack, name) && Object.hasOwn(store.keys, name)) Object.defineProperty(env, name, { value: store.keys[name], enumerable: true });
   return { env, heldBack: Object.keys(references).filter(name => Object.hasOwn(heldBack, name) && Object.hasOwn(store.keys, name)) };
 }
-module.exports = { USABLE_KEY_CHAR, usableReason, object, storeError, KEY_NAME, reservedNames, isReserved, keyReferences, projectIdentity, readKeyStore, listKeyValues, writeKeyStore, launchKeys };
+module.exports = { USABLE_KEY_CHAR, usableReason, object, storeError, KEY_NAME, reservedNames, isReserved, referenceNames, keyReferences, projectIdentity, readKeyStore, listKeyValues, writeKeyStore, launchKeys };

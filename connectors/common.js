@@ -3,12 +3,40 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
+const { PRIVATE_TOOLS_RESERVED } = require('../machine/lib/private-secret');
 exports.strictSemver = value => typeof value === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value);
 exports.nativeVersionSupported = (actual, min) => {
   if (typeof actual !== 'string' || typeof min !== 'string') return false;
   if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(actual) || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(min)) return false;
   const a = actual.split('.').map(Number), b = min.split('.').map(Number);
   return a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] >= b[2]));
+};
+// Names removed from the native environment must not be referenced by a server.
+exports.removedServerName = (entry, removed) => {
+  const { referenceNames } = require('../machine/lib/project-keys');
+  const names = new Set(removed || []);
+  const scan = value => {
+    if (typeof value === 'string') {
+      for (const name of referenceNames(value)) if (names.has(name)) return name;
+    } else if (value && typeof value === 'object') {
+      for (const [key, part] of Object.entries(value)) { const found = scan(key) || scan(part); if (found) return found; }
+    }
+  };
+  return scan(entry);
+};
+exports.nativeServerFloor = (loaded, version, { serverMinVersion, displayName }) => {
+  if (exports.nativeVersionSupported(version, serverMinVersion)) return null;
+  const names = loaded.map(row => row.name).filter(name => name !== PRIVATE_TOOLS_RESERVED);
+  return { servers: null, names: [], loaded: [], warnings: names.length ? [{ names, text: `project tool servers need ${displayName} ${serverMinVersion} or newer` }] : [] };
+};
+exports.nativeServerAliases = names => {
+  const taken = new Set(names.filter(name => name !== 'wheelchair'));
+  return names.map(name => {
+    if (name !== 'wheelchair') return name;
+    let alias = 'project_wheelchair', i = 2;
+    while (taken.has(alias)) alias = `project_wheelchair_${i++}`;
+    taken.add(alias); return alias;
+  });
 };
 exports.root = path.resolve(__dirname, '..');
 exports.quote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;

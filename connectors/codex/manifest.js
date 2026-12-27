@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "serverMinVersion": "0.180.0",
   "login": { "isolatedNamedCredentials": true },
   "cli": "codex",
   "provider": "gpt",

@@ -25,9 +25,10 @@ module.exports = function native(config) {
   function openThread() {
     return rpc(conversation ? 'thread/resume' : 'thread/start', {
       ...(tools.length && !conversation ? { dynamicTools: tools } : {}),
-      ...(writable ? { config: { sandbox_workspace_write: {
-        network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true, writable_roots: [],
-      } } } : {}),
+      ...(writable || config.projectServers ? { config: {
+        ...(writable ? { sandbox_workspace_write: { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true, writable_roots: [] } } : {}),
+        ...(config.projectServers ? { mcp_servers: config.projectServers } : {}),
+      } } : {}),
       cwd, model, sandbox: config.sandbox, approvalPolicy: config.reviewCommands ? 'on-request' : 'never',
       ...(conversation ? { threadId: conversation } : {}),
     });
