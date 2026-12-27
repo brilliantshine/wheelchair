@@ -442,7 +442,7 @@ Filled by Stage 3. One row per worker brief.
 | T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | done |
 | T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-36 | R5.2 with Codex 0.180.0 | done |
 | T12 | Real check R5: one native Unity call through the fixture's own editor, if no setting has to change | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-37 | R5.3 | done |
-| T13 | Real check R5: one native Unity call in a fixture project, with Collin's Unity settings backed up and restored | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-38 | R5.3 | in_progress |
+| T13 | Real check R5: one native Unity call in a fixture project, with Collin's Unity settings backed up and restored | report only | standard / gpt-6.1-terra, effort xhigh | next session | R5.3 | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -505,3 +505,5 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — Choice: T11, checks: one Windows Node program serves both transports and logs each call; the service is replaced inside the harness process against the same state and port.
 - 2026-12-27 — The lead has asked Collin whether a fixture Unity project may be opened with their settings backed up and restored. Unity stays closed until the answer; the build result waits for it. Verification attempt 2 starts now.
 - 2026-12-27 — Collin approved the native Unity check (card 6ddfc98b-4586-689d-7ce3-97109a20c0de): only with no Unity editor or Hub install running, settings backed up first and restored after, the fixture project only, two attempts at most. T13 does it beside verification attempt 2; it changes no code.
+- 2026-12-27 — T13 attempt 1 (worker-38) stopped before opening Unity: its own script could not read the registry values back. Nothing was changed and no Unity attempt was used. Attempt 2: rewritten brief (`reg.exe` exports compared with each other, and a rehearsal on a scratch key), effort raised one step to xhigh.
+- 2026-12-27 — Verification attempt 2 (verifier-9, Claude) on `9a62c4f8c`: PASS, no gaps. It names the native Unity call as still open. The full run follows.
