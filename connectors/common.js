@@ -10,6 +10,32 @@ exports.nativeVersionSupported = (actual, min) => {
   const a = actual.split('.').map(Number), b = min.split('.').map(Number);
   return a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] >= b[2]));
 };
+// Names removed from the native environment must not be referenced by a server.
+exports.removedServerName = (entry, removed) => {
+  const names = new Set(removed || []);
+  const scan = value => {
+    if (typeof value === 'string') {
+      for (const match of value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)) if (names.has(match[1])) return match[1];
+    } else if (value && typeof value === 'object') {
+      for (const part of Object.values(value)) { const found = scan(part); if (found) return found; }
+    }
+  };
+  return scan(entry);
+};
+exports.nativeServerFloor = (loaded, version, floor, display) => {
+  if (exports.nativeVersionSupported(version, floor)) return null;
+  const names = loaded.map(row => row.name).filter(name => name !== 'wheelchair-private-tools');
+  return { servers: null, names: [], loaded: [], warnings: names.length ? [{ names, text: `project tool servers need ${display} ${floor} or newer` }] : [] };
+};
+exports.nativeServerAliases = names => {
+  const taken = new Set(names.filter(name => name !== 'wheelchair'));
+  return names.map(name => {
+    if (name !== 'wheelchair') return name;
+    let alias = 'project_wheelchair', i = 2;
+    while (taken.has(alias)) alias = `project_wheelchair_${i++}`;
+    taken.add(alias); return alias;
+  });
+};
 exports.root = path.resolve(__dirname, '..');
 exports.quote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
 exports.iso = value => { const date = new Date(typeof value === 'number' ? value * 1000 : value); return value != null && !Number.isNaN(date.getTime()) ? date.toISOString() : null; };
