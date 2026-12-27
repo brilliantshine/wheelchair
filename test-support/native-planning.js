@@ -23,7 +23,7 @@ function invoke(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
     tool: 'wheelchair_planning_' + id, arguments: args } });
 }
-let draft, worker, builder, lead, aliases;
+let draft, worker, builder, lead, aliases, firstIdea;
 function call(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id + (id === 'session_stop' ? ++stops : ''),
     tool: 'wheelchair_' + id, arguments: args } });
@@ -145,6 +145,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       // A lead told of a round decision starts it with its own tool, then writes that round's idea.
       const round = fs.existsSync(marker('next-idea')) && text.match(/round start --record '?(wcft-[\\w-]+)'? --proof '?([\\w-]+)'?/);
       if (round) return call('round', { record: round[1], proof: round[2], title: 'Search filters', work: 'plan' });
+      if (lead && text.startsWith('first-idea-fixture')) {
+        firstIdea = true;
+        return call('read_document', { file: 'docs/plans/no-origin/IDEA.md' });
+      }
       if (lead && text.includes('Standalone build verified')) fs.writeFileSync(marker('standalone-build-delivered'), text);
       if (text.includes('pinned-source-report')) fs.appendFileSync(marker('review-delivery'), text);
       if (text.startsWith('approval-fixture')) return call('approval', { objections: [], ready: true, missing: [] });
@@ -176,6 +180,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (id === 'read_document' && fs.existsSync(marker('next-idea'))) {
       const { file, base } = JSON.parse(result.contentItems[0].text);
       return call('document', { file, base, message: 'Start the second idea', content: fs.readFileSync(marker('next-idea'), 'utf8') });
+    }
+    if (id === 'read_document' && firstIdea) {
+      const { file, base, content } = JSON.parse(result.contentItems[0].text);
+      if (content !== null) process.exit(25);
+      return call('document', { file, base, message: 'Save the first idea',
+        content: '---\\nslug: no-origin\\nstatus: confirmed\\n---\\n\\n# First idea from the document tool\\n' });
+    }
+    if (id === 'document' && firstIdea) {
+      firstIdea = false;
+      fs.writeFileSync(marker('first-idea-written'), result.contentItems[0].text);
+      return call('session_start', { role: 'mapper', attempt: 'first-idea-mapper',
+        brief: 'Map the first idea fixture.', title: 'Map the first idea' });
     }
     if (id === 'read_document') {
       const { file, base, content } = JSON.parse(result.contentItems[0].text);
@@ -407,6 +423,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
       require('node:fs').writeFileSync(marker('standalone-error'), error.stack);
       return send({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Standalone fixture failed' });
     }
+  }
+  if (shell && row.message.content.includes('Map the first idea fixture.')) {
+    const fs = require('node:fs');
+    try {
+      const reading = await client.execute('wheelchair_read_document', { file: 'docs/plans/no-origin/IDEA.md' });
+      const { content } = JSON.parse(reading.content[0].text);
+      if (!content?.includes('First idea from the document tool')) throw Error(reading.content[0].text);
+      fs.writeFileSync(marker('first-idea-mapped'), content);
+    } catch (error) {
+      fs.writeFileSync(marker('first-idea-error'), error.stack);
+    }
+    return send({ type: 'result', subtype: 'success', result: 'Done' });
   }
   if (shell && !coordinator) {
     const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);

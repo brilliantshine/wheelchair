@@ -12,21 +12,26 @@ const { api, machinePost, thread } = require('./helpers/app.js');
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false, fullShell = false) {
-  const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
-    if (!native) return;
-    require('../../test-support/native-planning')(t, path.join(root, 'bin'));
-    if (drafter === 'claude' || leadCli === 'claude') {
-      instance.options.nativePilotProviders = ['claude'];
-      await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
-    }
-    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
-    if (fullShell) instance.options.nativeShellProjects = [project];
-    if (reportProof) {
-      await fs.writeFile(path.join(root, 'bin', 'record-turns'), '');
-      return { env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
-    }
-  } });
+async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false, { fullShell = false, firstIdea = false } = {}) {
+  const context = await setupRealMachine({
+    machineConfig: firstIdea ? ({ project }) => ({ native_runtime: {
+      protocol: 1, projects: [project], additional_clis: ['claude'], documents: '@thread', children: true, planning: true,
+    } }) : undefined,
+    async beforeViewerStart({ instance, project, root }) {
+      if (!native) return;
+      require('../../test-support/native-planning')(t, path.join(root, 'bin'));
+      if (drafter === 'claude' || leadCli === 'claude') {
+        if (!firstIdea) instance.options.nativePilotProviders = ['claude'];
+        await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
+      }
+      if (!firstIdea) Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
+      if (fullShell && !firstIdea) instance.options.nativeShellProjects = [project];
+      if (reportProof) {
+        await fs.writeFile(path.join(root, 'bin', 'record-turns'), '');
+        return { env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
+      }
+    },
+  });
   t.after(async () => {
     try {
       const owners = context.instance.nativeOwners;
@@ -48,7 +53,7 @@ async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCl
   await fs.writeFile(registry, JSON.stringify(machines));
   if (native) assert.equal((await api(context, '/settings/preferences', { method: 'PUT',
     body: { provider_orders: { 'sub-lead': [drafter] } } })).status, 200);
-  const project = multi ? await require('../../test-support/native-planning').group(context, 'far', { enrollMembers: !fullShell }) : context.project;
+  const project = multi ? await require('../../test-support/native-planning').group(context, 'far', { enrollMembers: !fullShell && !firstIdea }) : context.project;
   const made = await thread(context, { project, cli: native ? leadCli : 'claude', machine: 'far' });
   if (native) assert.equal(made.sessions?.[0]?.transport, 'native', made.error);
   const f = { context, id: made.id, lead: made.sessions[0].name, worktree: made.sessions[0].worktree };
@@ -473,7 +478,7 @@ const timer = setInterval(() => {
 
 for (const multi of [false, true]) test('a standalone native build commits, merges, verifies and reports through its sessions' +
   (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
-  const f = await fixture(t, true, multi, 'claude', 'codex', false, true);
+  const f = await fixture(t, true, multi, 'claude', 'codex', false, { fullShell: true });
   const { context: ctx } = f;
   const service = ctx.instance;
   Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
@@ -554,6 +559,53 @@ for (const multi of [false, true]) test('a standalone native build commits, merg
     const keyed = JSON.parse(output);
     assert.match(keyed.listing, /demo.*FIXTURE_KEY set/);
     assert.equal(keyed.output, 'keyed fixture passed');
+  }
+});
+
+for (const multi of [false, true]) test('a native lead saves its first IDEA.md and starts a mapper' +
+  (multi ? ' across repositories' : ''), { timeout: 30000 }, async t => {
+  const f = await fixture(t, true, multi, 'claude', 'codex', false, { firstIdea: true });
+  const { context: ctx } = f;
+  const { instance: service } = ctx;
+  const lead = service.sessions[f.lead];
+  const base = f.git('rev-parse', 'HEAD');
+  const file = 'docs/plans/no-origin/IDEA.md';
+  const secondary = multi && lead.repos.other.worktree;
+  const secondHead = multi && execFileSync('git', ['-C', secondary, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  await assert.rejects(fs.stat(path.join(f.worktree, file)), { code: 'ENOENT' });
+  assert.equal(lead.native_plan, '@thread');
+  assert.equal(service.options.nativePilotMembers, undefined);
+  assert.deepEqual(service.options.nativeShellProjects, [ctx.project]);
+  assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
+    body: { provider_orders: { mapper: ['claude'] } } })).status, 200);
+  assert.equal((await api(ctx, '/threads/' + f.id + '/messages', { method: 'POST',
+    body: { text: 'first-idea-fixture', client_id: 'write-first-idea' } })).status, 202);
+  const marker = name => path.join(ctx.root, 'bin', name);
+  const read = name => fs.readFile(marker(name), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const receipt = name => until('missing ' + name, async () => {
+    assert.equal(await read('refused-why'), '', await read('refused'));
+    assert.equal(await read('first-idea-error'), '');
+    return read(name);
+  });
+  const written = JSON.parse(await receipt('first-idea-written'));
+  const { session: mapper } = JSON.parse(await receipt('session_start'));
+  const saved = await receipt('first-idea-mapped');
+  const helper = service.sessions[mapper.name];
+  assert.equal(helper.transport, 'native');
+  assert.equal(helper.cli, 'claude');
+  assert.equal(helper.started_by, f.lead);
+  assert.equal(helper.worktree, lead.worktree);
+  assert.equal(helper.native_plan, slug);
+  assert.equal(f.git('rev-parse', 'HEAD^'), base);
+  assert.equal(written.commit, f.git('rev-parse', 'HEAD'));
+  assert.match(f.git('show', 'HEAD:' + file), /First idea from the document tool/);
+  assert.equal(saved.trim(), f.git('show', 'HEAD:' + file));
+  if (multi) {
+    assert.equal(execFileSync('git', ['-C', secondary, 'rev-parse', 'HEAD'], { encoding: 'utf8' }), secondHead);
+    await assert.rejects(fs.stat(path.join(secondary, file)), { code: 'ENOENT' });
   }
 });
 
