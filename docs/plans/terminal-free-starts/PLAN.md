@@ -16,9 +16,9 @@ Ordered by leverage; discussed one at a time. A settled question moves to the De
 Log and is deleted from here.
 
 ### Q1: What happens when an agent cannot start without a terminal?
-- **Context:** Today the start is refused and nothing else is tried.
-- **Options:** another AI, a terminal, or stop with one clear message. Waiting for research on what each start type allows.
-- **Recommendation:** after the research.
+- **Context:** Today the start is refused and nothing else is tried. Asked on card 1bfeba8b-a547-6ee1-9d9c-4444845076c5.
+- **Options:** the next AI in the user's order, the same AI in a terminal, or stop and tell the user.
+- **Recommendation:** the next AI, then one card saying what to fix.
 
 ## Watch List
 
@@ -34,6 +34,9 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 | W1 | A new thread whose first lead fails is saved without the user's first message, and the form does not link to it | Decide in the Spec what the thread shows and where the message goes | no | Open |
 | W2 | The Ready check and Settings do not know the minimum program versions for starting without a terminal | One owner for the minimums | no | Open |
 | W3 | `wheelchair_disposition` hides even a definite refusal, which this lead hit on 2026-12-27 | Pass the reason on safely | no | Open |
+| W4 | An ordinary helper or worker that is refused leaves the user no message anywhere; only its starter hears | One card, not one per helper | no | Open |
+| W5 | A start whose outcome is unknown may have started an agent. It must be reconciled or retired before another try | State it as a hard rule in the Spec | no | Open |
+| W6 | Model faults, dead runners and missing role receipts are different failures from a missing, old or signed-out program | Decide which ones try again | no | Open |
 
 ## Decision Log
 
@@ -43,6 +46,16 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | D1 | The plan is thorough (card 77f03a35-95c7-28e9-b589-c568f6c4d287) | This is the safety net before every project switches over | user |
 | D2 | No designer is used unless a decision adds a new screen (planned visible parts are messages and buttons on existing cards) | The look is already set | defaulted |
+
+## Evidence
+
+Checked at `6679d1135` by research and a probe, beyond MAP.md. Line numbers are from that commit.
+
+- **Proves nothing started:** a machine 422 for the program version or configuration comes before the launch is reserved (`machine/lib/native/lead.js:548-556`), as do pre-admission 4xx refusals. No status, a 5xx, a runner that never became idle and a missing role receipt prove nothing (`viewer/app/sessions.js:730-795,1416-1459`).
+- **Choosing an AI:** `viewer/app/balancer.js:43-69,201-331` holds the orders, pins and reviewer family rules. The only existing second try is after a failed Codex preflight, before the launch request (`viewer/app/sessions.js:948-977`).
+- **Terminals:** a child of a parent whose `native_runtime.required` is true cannot be a terminal (`machine/lib/native/selection.js:289-330`).
+- **What agents see:** Claude, Antigravity and Kimi get `Wheelchair tool unavailable` for every thrown failure (`machine/lib/native/tool-client.js:35-40`, after `runner.js:246-256` flattens it). Codex gets its own fixed text (`connectors/codex/native.js:78-92`). Many 4xx refusals already return as `{ok:false,status:"refused",reason}`; `wheelchair_disposition` and local validation do not (`machine/lib/native/tools.js:769-836`).
+- **Kimi:** version 2.11.0 answers `initialize` with `_meta.steering.supported: true` (probed 2026-12-27, no prompt sent). `_session/steering` returns `injected` or `promptRequired`/`noRunningTurn`. A lost reply may still have been injected, so it must never be resent blindly.
 
 ## Spec
 
