@@ -12,7 +12,7 @@ const { api, machinePost, thread } = require('./helpers/app.js');
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false) {
+async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false, fullShell = false) {
   const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
@@ -21,6 +21,7 @@ async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCl
       await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
     }
     Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
+    if (fullShell) instance.options.nativeShellProjects = [project];
     if (reportProof) {
       await fs.writeFile(path.join(root, 'bin', 'record-turns'), '');
       return { env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
@@ -435,6 +436,62 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   assert.equal((await service.start(winner)).session_instance, admitted.session_instance);
   await assert.rejects(service.start(candidate(4)), /invalid comparison verification replacement/);
   await hub.close();
+});
+
+test('a standalone native build commits, merges, verifies and reports through its sessions', { timeout: 45000 }, async t => {
+  const f = await fixture(t, true, false, 'claude', 'codex', false, true);
+  const { context: ctx } = f;
+  const service = ctx.instance;
+  Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
+  assert.equal(service.options.nativePilotMembers, undefined);
+  const base = await f.save('approved');
+  f.git('remote', 'add', 'origin', f.origin);
+  const marker = name => path.join(ctx.root, 'bin', name);
+  const read = name => fs.readFile(marker(name), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const evidence = name => until('missing ' + name, async () => {
+    assert.equal(await read('standalone-error'), '');
+    assert.equal(await read('refused-why'), '');
+    return read(name);
+  });
+  await fs.writeFile(marker('standalone'), '');
+  await fs.writeFile(marker('ask-approval'), '');
+  assert.equal((await api(ctx, '/threads/' + f.id + '/messages', { method: 'POST',
+    body: { text: 'approval-fixture', client_id: 'request-approval' } })).status, 202);
+  const { id: card } = JSON.parse(await evidence('approval'));
+  const status = service.status;
+  service.status = function (...args) {
+    const { comparison_launch, ...legacy } = status.apply(this, args);
+    return legacy;
+  };
+  try {
+    const pressed = await f.press(card);
+    assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
+    assert.equal(pressed.body.queued, true);
+  } finally {
+    service.status = status;
+  }
+  const { session: builder } = JSON.parse(await evidence('session_start'));
+  assert.equal(service.sessions[builder.name].transport, 'native');
+  assert.equal(service.sessions[builder.name].comparison_build.mode, 'standalone');
+  const worker = JSON.parse(await evidence('standalone-worker'));
+  const verifier = JSON.parse(await evidence('standalone-verifier'));
+  const revisions = JSON.parse(await evidence('standalone-merged'));
+  assert.equal(service.sessions[worker.name].transport, 'native');
+  assert.equal(service.sessions[verifier.name].transport, 'native');
+  assert.equal(service.sessions[worker.name].started_by, builder.name);
+  assert.equal(service.sessions[verifier.name].started_by, builder.name);
+  assert.equal(f.git('rev-parse', 'HEAD^'), base);
+  assert.equal(f.git('rev-parse', 'HEAD'), revisions['']);
+  assert.equal(f.git('show', 'HEAD:standalone-main.md'), 'Built in main');
+  assert.equal(service.sessions[worker.name].worktree_removed, true);
+  await assert.rejects(fs.stat(service.sessions[worker.name].worktree), { code: 'ENOENT' });
+  assert.ok(JSON.parse(await evidence('standalone-verdict-delivered')).startsWith('[wc:from ' + verifier.name + ']'));
+  assert.ok((await evidence('standalone-build-delivered')).startsWith('[wc:from ' + builder.name + ']'));
+  assert.ok(JSON.parse(await evidence('standalone-worker-result')).id);
+  assert.ok(JSON.parse(await evidence('standalone-build-result')).id);
 });
 
 const verdict = 'Verified pinned fixture';
