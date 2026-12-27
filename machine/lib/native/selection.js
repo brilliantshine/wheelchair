@@ -316,7 +316,7 @@ function preflight(service, input, adapter) {
       || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
         || (input.role === 'worker' && !options.nativePilotWorkerWrites)
         || (!direct && !(selected && (canCoordinate(options, input) || canCheck(options, input)
-          || (['worker', 'verifier'].includes(input.role) && commandAccess(options, commandFacts(input)))))))) {
+          || (['worker', 'verifier'].includes(input.role) && commandAccess(options, commandFacts(input))))))))) {
     throw Object.assign(Error('required native launch unavailable'), { status: 409 });
   }
 }
