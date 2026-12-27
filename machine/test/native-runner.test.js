@@ -5782,3 +5782,25 @@ test('an unanswered steer releases its slot when its turn settles', t => {
   assert.equal(runtime.inflight, 'next');
   assert.equal(journal.receipts.get('report').outcome, 'accepted');
 });
+
+test('uncertain input receipt reports its own settled turn from the saved journal', async t => {
+  const directory = makeTempSync('native-ended-receipt-');
+  const journal = new Journal(directory, identity);
+  t.after(() => journal.close());
+  const runtime = new Runtime(journal, { capabilities: ['report_steer'], encode: x => x }, () => {});
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  runtime.observe({ type: 'started', turn: 'first' });
+  runtime.command({ op: 'steer', id: 'report', turn: 'first', text: 'report', report: true });
+  const { receipt } = require('../lib/native/lead');
+  const handle = { launch: identity, account: 'fixture' };
+  const owners = { command: async (_launch, command) => runtime.command(command) };
+  assert.equal((await receipt(owners, handle, 'report')).uncertain, undefined);
+  runtime.observe({ type: 'settled', turn: 'first', status: 'completed' });
+  const ended = await receipt(owners, handle, 'report');
+  assert.equal(ended.uncertain, true);
+  assert.equal(ended.turn_state, 'ended');
+  const saved = recover(directory, identity);
+  const offline = { command: async (_launch, command) => command.op === 'receipt' ? saved.receipts.get(command.id)
+    : saved.events.findLast(event => event.turn === command.turn && ['started', 'settled'].includes(event.type)) };
+  assert.deepEqual(await receipt(offline, handle, 'report'), ended);
+});

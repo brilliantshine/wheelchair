@@ -5010,3 +5010,43 @@ test('pending restart takes precedence over uncertain project follow recovery', 
   assert.equal(h.machineState.terminalWrites.length, 0);
   assert.equal(h.machineState.legacySubmits.length, 0);
 });
+
+test('a refused report waits for the turn to end despite queue retries', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  h.machineState.onSubmitHook = ({ name, body, send }) => {
+    if (name !== starter || body.intent !== 'send_now') return false;
+    send(200, { id: body.id, disposition: 'no_effect' });
+    return true;
+  };
+  await reportCard(h, worker, 'refused-report');
+  await waitFor(async () => (await reportAgent(h, starter)).queue[0]?.report_refused_turn, { label: 'refusal saved' });
+  for (let i = 0; i < 3; i++) await h.hub.retryQueues();
+  assert.equal(reportAttempts(h, starter).length, 1);
+  await endReportTurn(h, starter, 'refused-turn-ended');
+  await waitFor(() => reportWrites(h, starter).length === 1, { label: 'ordinary report' });
+  assert.deepEqual(reportAttempts(h, starter).map(x => x.intent), ['send_now', 'ordinary']);
+  assert.doesNotMatch(reportWrites(h, starter)[0].text, /^You may already have seen this report\./);
+});
+
+test('an uncertain report is replaced after its ended receipt survives a hub restart', async t => {
+  const { h, starter, worker } = await reportFixture(t);
+  h.machineState.onSubmitHook = ({ name, body, receipts, send }) => {
+    if (name !== starter || body.intent !== 'send_now') return false;
+    receipts.set(body.id, { id: body.id, disposition: 'pending' });
+    send(200, { id: body.id, disposition: 'pending' });
+    return true;
+  };
+  await reportCard(h, worker, 'uncertain-replay');
+  const old = await waitFor(() => reportAttempts(h, starter)[0], { label: 'uncertain submit' });
+  await waitFor(async () => (await reportAgent(h, starter)).queue[0]?._lead_input?.state === 'pending', { label: 'reservation saved' });
+  await h.restartHub();
+  await endReportTurn(h, starter, 'uncertain-turn-ended');
+  h.machineState.receiptsBySession.get(starter).set(old.id, { id: old.id, disposition: 'pending', uncertain: true, turn_state: 'ended' });
+  await h.hub.retryQueues();
+  await waitFor(() => reportWrites(h, starter).length === 1, { label: 'replayed report' });
+  const replay = reportAttempts(h, starter).at(-1);
+  assert.notEqual(replay.id, old.id);
+  assert.match(replay.text, /^You may already have seen this report\./);
+  assert.equal(replay.intent, 'ordinary');
+  assert.equal(reportAttempts(h, starter).filter(x => x.id === old.id).length, 1);
+});
