@@ -145,11 +145,11 @@ test('Claude native servers preserve names, filter removed references and enforc
   assert.deepEqual(result.loaded.map(row => row.name), ['wheelchair', 'project_wheelchair']);
   assert.match(result.warnings[0].text, /CLAUDE_TOKEN/);
   assert.doesNotMatch(JSON.stringify(result.warnings), /sentinel-secret-value/);
-  assert.deepEqual(adapter.nativeServers({}, context, { version: '2.1.357' }).warnings, [{ names: ['wheelchair', 'project_wheelchair', 'blocked'], text: 'project tool servers need Claude 2.1.358 or newer' }]);
+  assert.deepEqual(adapter.nativeServers({}, context, { version: '2.1.357' }).warnings, [{ names: ['wheelchair', 'project_wheelchair', 'blocked'], text: 'project tool servers need Claude Code 2.1.358 or newer' }]);
 });
 
 test('native version floors, defaults and group directories', () => {
-  for (const [cli, floor, below, above, display] of [['claude', '2.1.358', '2.1.357', '2.1.359', 'Claude'], ['codex', '0.180.0', '0.179.0', '0.181.0', 'Codex'], ['agy', '1.6.4', '1.6.3', '1.6.5', 'Antigravity']]) {
+  for (const [cli, floor, below, above, display] of [['claude', '2.1.358', '2.1.357', '2.1.359', 'Claude Code'], ['codex', '0.180.0', '0.179.0', '0.181.0', 'Codex'], ['agy', '1.6.4', '1.6.3', '1.6.5', 'Antigravity']]) {
     const adapter = require('../../connectors').machine(cli);
     const entry = { command: './run', args: [], env: cli === 'claude' ? { ROOT: '${CLAUDE_PROJECT_DIR:-.}' } : {} };
     const context = { tools: true, mcp: { names: ['demo'], servers: { demo: entry } }, extraServers: [] };

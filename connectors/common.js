@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
+const { PRIVATE_TOOLS_RESERVED } = require('../machine/lib/private-secret');
 exports.strictSemver = value => typeof value === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value);
 exports.nativeVersionSupported = (actual, min) => {
   if (typeof actual !== 'string' || typeof min !== 'string') return false;
@@ -23,10 +24,10 @@ exports.removedServerName = (entry, removed) => {
   };
   return scan(entry);
 };
-exports.nativeServerFloor = (loaded, version, floor, display) => {
-  if (exports.nativeVersionSupported(version, floor)) return null;
-  const names = loaded.map(row => row.name).filter(name => name !== 'wheelchair-private-tools');
-  return { servers: null, names: [], loaded: [], warnings: names.length ? [{ names, text: `project tool servers need ${display} ${floor} or newer` }] : [] };
+exports.nativeServerFloor = (loaded, version, { serverMinVersion, displayName }) => {
+  if (exports.nativeVersionSupported(version, serverMinVersion)) return null;
+  const names = loaded.map(row => row.name).filter(name => name !== PRIVATE_TOOLS_RESERVED);
+  return { servers: null, names: [], loaded: [], warnings: names.length ? [{ names, text: `project tool servers need ${displayName} ${serverMinVersion} or newer` }] : [] };
 };
 exports.nativeServerAliases = names => {
   const taken = new Set(names.filter(name => name !== 'wheelchair'));

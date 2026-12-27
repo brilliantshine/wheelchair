@@ -370,7 +370,7 @@ module.exports = {
     const all = projectServers(session, context);
     const entries = all.entries;
     const rows = [...c.loadedTools(all.loadedNames, context.mcp, context.mount, all.replacements), ...all.extras.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))];
-    const floor = c.nativeServerFloor(rows, version, require('./manifest').serverMinVersion, 'Claude');
+    const floor = c.nativeServerFloor(rows, version, require('./manifest'));
     if (floor) return floor;
     const warnings = [], accepted = [], loaded = [];
     entries.forEach(([name, entry], i) => {
