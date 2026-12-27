@@ -6,11 +6,6 @@ const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { signalGroup } = require('../commands');
 
-// Kept only for the existing lead.js launch call until that caller saves the grant.
-function eligible(options, session) {
-  return require('./selection').commandAccess(options, { ...session, project: session.native_project }) === 'full';
-}
-
 async function authorize(service, session) {
   const selection = require('./selection');
   const owners = service.nativeOwners;
@@ -28,16 +23,13 @@ async function authorize(service, session) {
   if (!current()) deny();
   const detached = session.role === 'verifier' || session.purpose === 'planning';
   const exec = require('node:util').promisify(require('node:child_process').execFile);
-  const realpath = require('node:fs/promises').realpath;
   const git = async (cwd, ...args) => (await exec('git', args, { cwd, timeout: 3000 })).stdout.trim();
   const check = async (project, cwd, branch) => {
-    const [root, actualBranch, common, source, head] = await Promise.all([
-      git(cwd, 'rev-parse', '--show-toplevel'), git(cwd, 'branch', '--show-current'),
-      git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'),
-      git(project, 'rev-parse', '--path-format=absolute', '--git-common-dir'), git(cwd, 'rev-parse', 'HEAD'),
+    if (!detached && !branch) deny();
+    const [matches, head] = await Promise.all([
+      selection.matchesCheckout(project, cwd, branch, { detached }), git(cwd, 'rev-parse', 'HEAD'),
     ]);
-    if ((!detached && (!branch || actualBranch !== branch)) || await realpath(root) !== await realpath(cwd)
-        || await realpath(common) !== await realpath(source)) deny();
+    if (!matches) deny();
     return head;
   };
   let head;
@@ -151,4 +143,4 @@ function create(config, signal, turnSignal) {
   return run;
 }
 
-module.exports = { eligible, authorize, create };
+module.exports = { authorize, create };

@@ -132,14 +132,15 @@ function canCoordinate(options, input) {
     && options.nativePilotWorkerWrites === true && options.nativePilotBuildMerges === true;
 }
 
-async function matchesCheckout(project, cwd, expectedBranch) {
+async function matchesCheckout(project, cwd, expectedBranch, { detached = false } = {}) {
   const exec = require('node:util').promisify(require('node:child_process').execFile);
   const { realpath } = require('node:fs/promises');
   const git = async (cwd, ...args) => (await exec('git', args, { cwd, timeout: 3000 })).stdout.trim();
   const common = async dir => realpath(await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
   const [root, branch, repo, source] = await Promise.all([git(cwd, 'rev-parse', '--show-toplevel'),
     git(cwd, 'branch', '--show-current'), common(cwd), common(project)]);
-  return branch === expectedBranch && repo === source && root === await realpath(cwd);
+  return (detached || branch === expectedBranch)
+    && repo === source && await realpath(root) === await realpath(cwd);
 }
 
 // A dead lead restarts through the ordinary session API. There is no live
