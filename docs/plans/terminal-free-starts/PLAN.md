@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-starts
-status: ready-for-review
+status: approved
 created: 2026-12-27
 ---
 
@@ -530,3 +530,6 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
+
+- Review closed clean at round 5 on 2026-12-27.
+- Ready check 2026-12-27: hub and machine service active on main `ec1e92439`; Claude 2.1.358, Codex 0.180.0, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed; Codex preflight passed. Planning was delegated, so build acceptance is recorded in IDEA.md.
