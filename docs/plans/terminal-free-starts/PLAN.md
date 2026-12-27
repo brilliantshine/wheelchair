@@ -15,10 +15,10 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: What happens when an agent cannot start without a terminal?
-- **Context:** Today the start is refused and nothing else is tried. Asked on card 1bfeba8b-a547-6ee1-9d9c-4444845076c5.
-- **Options:** the next AI in the user's order, the same AI in a terminal, or stop and tell the user.
-- **Recommendation:** the next AI, then one card saying what to fix.
+### Q2: What does the card do when no AI can start, or a program is too old?
+- **Context:** Wheelchair already updates programs it installed, once a day. Programs installed another way are left alone.
+- **Options:** a button on the card that updates and tries again, or words that say what to do in Settings.
+- **Recommendation:** the button where Wheelchair can do the update, words otherwise.
 
 ## Watch List
 
@@ -46,6 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | D1 | The plan is thorough (card 77f03a35-95c7-28e9-b589-c568f6c4d287) | This is the safety net before every project switches over | user |
 | D2 | No designer is used unless a decision adds a new screen (planned visible parts are messages and buttons on existing cards) | The look is already set | defaulted |
+| D3 | When an agent cannot start without a terminal, Wheelchair tries the next AI in the user's order for that kind of agent and notes what it skipped and why. When none can start, the user gets one card saying what to fix. No terminal is opened as a fallback (card 1bfeba8b-a547-6ee1-9d9c-4444845076c5) | Work keeps moving, and it also covers a missing or signed-out program | user |
 
 ## Evidence
 
