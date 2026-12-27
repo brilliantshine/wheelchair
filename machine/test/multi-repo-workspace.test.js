@@ -985,3 +985,34 @@ test('two threads on one group authorize only their own workspace', async () => 
     assert.equal((await authorize(sa)).cwd, a.worktree);
   } finally { await f.close(); }
 });
+
+test('native group loads only the primary repository servers from its checkout', async t => {
+  const f = await fixture();
+  t.after(() => f.close());
+  fs.writeFileSync(path.join(f.a, '.mcp.json'), JSON.stringify({ mcpServers: { primary: { command: 'example' } } }));
+  fs.writeFileSync(path.join(f.b, '.mcp.json'), JSON.stringify({ mcpServers: { secondary: { command: 'example' } } }));
+  fs.writeFileSync(path.join(f.root, 'bin', 'codex'), `#!${process.execPath}
+const fs = require('node:fs');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'fixture' } }));
+  if (method === 'thread/start') {
+    fs.writeFileSync('group-servers', JSON.stringify(params.config.mcp_servers));
+    console.log(JSON.stringify({ id, result: { thread: { id: 'thread-1' }, model: params.model } }));
+  }
+});
+`, { mode: 0o700 });
+  Object.assign(f.machine.options, { nativePilotProject: f.a, nativeShellProjects: [f.a], nativePilotProviders: ['codex'] });
+  f.machine.cliStatus = () => ({ version: '0.180.0' });
+  f.machine.launchEnv = () => [['PATH', path.join(f.root, 'bin')]];
+  const session = { name: 'wc-group-lead', role: 'lead', cli: 'codex', model: 'test', account: 'fixture', thread_id: 'group', token: 'fixture-token',
+    worktree: f.root, primary_worktree: f.a, repos: { a: { worktree: f.a }, b: { worktree: f.b } }, multi_repo: f.multi,
+    permission_mode: 'bypass', codex_mode: 'unrestricted', session_instance: 'one', pane_generation: 1 };
+  t.after(() => f.machine.nativeOwners.stopThread('group'));
+  await require('../lib/native/lead').start(f.machine, session, { role: 'lead', project_dir: f.a, idle_start: true, multi_repo: f.multi },
+    require('../../connectors').machine('codex'), '/unreadable', 'Fixture role.', 'lead');
+  const servers = JSON.parse(fs.readFileSync(path.join(f.root, 'group-servers')));
+  assert.ok(servers.project_primary);
+  assert.equal(servers.project_secondary, undefined);
+  assert.match(JSON.stringify(servers.project_primary), new RegExp(f.a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
