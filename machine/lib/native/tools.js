@@ -286,6 +286,8 @@ function profileTools(mode, repos) {
   return [];
 }
 
+const PROJECT_SERVER_TOOLS = Object.freeze(['call_mcp_tool', 'read_resource', 'list_resources']);
+
 function describeSession(config) {
   const { cli, role, agentTools, commandAccess, buildRepos, cwd, documentPlan } = config;
   const connectors = require('../../../connectors');
@@ -297,6 +299,12 @@ function describeSession(config) {
   const lines = ['Commands and tools in this session', 'Wheelchair tools: ' + [...new Set(names)].join(', ') + '.'];
   if (ownTools.length) lines.push('Provider tools: ' + ownTools.join(', ') + '.');
   const manifest = connectors.manifest(cli);
+  if (config.projectServerNames?.length) {
+    lines.push('Project servers: ' + config.projectServerNames.map((name, i) => name === config.projectServerOriginalNames?.[i] ? name : `${name} (renamed from ${config.projectServerOriginalNames?.[i]})`).join(', ') + '.');
+    if (manifest.nativeRefusalRecovery) lines.push(`Use ${PROJECT_SERVER_TOOLS[0]}, ${PROJECT_SERVER_TOOLS[1]} and ${PROJECT_SERVER_TOOLS[2]} with the named servers.`);
+  }
+  if (config.longProjectScripts?.length) lines.push('Run these scripts with wc.js tool run, because a direct call is cancelled after 3 minutes: ' + config.longProjectScripts.join(', ') + '.');
+  if (config.projectToolLines?.length) lines.push(...config.projectToolLines);
   if (manifest.nativeRefusalRecovery) {
     lines.push('Use the exact tool names listed above. A request for any other tool ends the turn. '
       + 'If the listed tools cannot perform a required action, report the limitation through your normal reporting path.');
@@ -304,7 +312,7 @@ function describeSession(config) {
   }
   if (has('shell')) {
     lines.push('Commands run in ' + (buildRepos ? 'the group workspace root ' : 'your checkout ') + cwd + '. Run wc.js and card.js only inside wheelchair_shell.',
-      'Use wc.js tool list to see project script tools and wc.js tool run to run one. '
+      (config.projectToolLines?.some(line => line.startsWith('Folder tools:')) ? '' : 'Use wc.js tool list to see project script tools and wc.js tool run to run one. ')
       + 'If a job is still running, keep the turn open and use wheelchair_shell_wait with the same job ID until exit. '
       + 'A wait can return early when input arrives. Act on it and then resume waiting for the same job. '
       + 'Answer a user message in visible text before your next tool call, after one quick read-only status check if needed.');
@@ -998,4 +1006,4 @@ function automaticTool(name, mode) {
   return !!name && (mode === 'bypass' || routine.has(name));
 }
 
-module.exports = { available, describeSession, isContextTool, create, streamProfile, toolTimeout, automaticTool };
+module.exports = { PROJECT_SERVER_TOOLS, available, describeSession, isContextTool, create, streamProfile, toolTimeout, automaticTool };

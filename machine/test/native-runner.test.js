@@ -89,6 +89,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     reply({ userAgent: 'fixture' });
   }
   if (method === 'thread/start' || method === 'thread/resume') {
+    if (process.env.MODE === 'servers') {
+      fs.writeFileSync('server-capture', JSON.stringify({ servers: params.config.mcp_servers, env: { ordinary: process.env.WC_ORDINARY, signIn: process.env.CODEX_FIXTURE_SIGNIN, token: process.env.WHEELCHAIR_SESSION_TOKEN } }));
+      return reply({ thread: { id: 'thread-1' }, model: params.model });
+    }
     if (process.env.MODE === 'private-shell') {
       if (process.env.WHEELCHAIR_SESSION_TOKEN || process.env.WC_FIXTURE_CODEX_SERVICE_ONLY
           || process.argv.some(arg => arg.includes('fixture-codex-token'))) process.exit(4);
@@ -4903,4 +4907,64 @@ test('runner capabilities advertise notices for all adapters and report steering
   assert.ok(!agy.state.capabilities.includes('steer'));
   assert.ok(!agy.state.capabilities.includes('report_steer'));
   assert.ok(agy.state.capabilities.includes('report_notice'));
+});
+
+function projectToolSession(root, cli = 'codex', overrides = {}) {
+  return { name: identity.name, role: 'lead', cli, model: 'test', account: 'fixture', thread_id: 'example',
+    token: 'fixture-token', worktree: root, permission_mode: 'bypass', codex_mode: 'unrestricted',
+    session_instance: identity.instance, pane_generation: identity.generation, ...overrides };
+}
+
+test('native launch prepares project servers and filters their inherited environment', async t => {
+  const { root } = prepare('servers');
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
+  const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root] });
+  service.cliStatus = () => ({ version: '0.180.0' });
+  service.launchEnv = () => [['PATH', root], ['MODE', 'servers']];
+  const oldOrdinary = process.env.WC_ORDINARY, oldSignIn = process.env.CODEX_FIXTURE_SIGNIN;
+  process.env.WC_ORDINARY = 'ordinary'; process.env.CODEX_FIXTURE_SIGNIN = 'private';
+  t.after(() => {
+    if (oldOrdinary === undefined) delete process.env.WC_ORDINARY; else process.env.WC_ORDINARY = oldOrdinary;
+    if (oldSignIn === undefined) delete process.env.CODEX_FIXTURE_SIGNIN; else process.env.CODEX_FIXTURE_SIGNIN = oldSignIn;
+  });
+  const session = projectToolSession(root);
+  t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
+  await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true },
+    require('../../connectors').machine('codex'), '/unreadable', 'Fixture role.', 'lead');
+  const captured = JSON.parse(fs.readFileSync(path.join(root, 'server-capture')));
+  assert.equal(captured.servers.project_sample.command, 'example');
+  assert.deepEqual(captured.env, { ordinary: 'ordinary' });
+  assert.match(service.nativeOwners.owner(identity).sessionInstructions, /project_sample/);
+});
+
+test('native Claude receives project servers on an unlinked descriptor', async t => {
+  const { root } = prepare('unused');
+  const literal = 'fixture-server-literal-4829';
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example', args: [literal] } } }));
+  fs.writeFileSync(path.join(root, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const config = JSON.parse(fs.readFileSync(3, 'utf8'));
+fs.writeFileSync('fd-evidence', JSON.stringify({ value: config.mcpServers.sample.args[0], argv: args }));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+});
+`, { mode: 0o700 });
+  const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root], nativePilotProviders: ['claude'] });
+  service.cliStatus = () => ({ version: '2.1.358' });
+  service.launchEnv = () => [['PATH', root]];
+  const session = projectToolSession(root, 'claude');
+  t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
+  await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true },
+    require('../../connectors').machine('claude'), '/unreadable', 'Fixture role.', 'lead');
+  const evidence = JSON.parse(fs.readFileSync(path.join(root, 'fd-evidence')));
+  assert.equal(evidence.value, literal);
+  assert.ok(evidence.argv.includes('/dev/fd/3'));
+  assert.ok(!JSON.stringify(evidence.argv).includes(literal));
+  const handle = service.nativeOwners.owner(identity);
+  for (const file of fs.readdirSync(handle.directory)) {
+    const filename = path.join(handle.directory, file);
+    if (fs.statSync(filename).isFile()) assert.ok(!fs.readFileSync(filename, 'utf8').includes(literal));
+  }
 });
