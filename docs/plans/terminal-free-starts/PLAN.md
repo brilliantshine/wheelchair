@@ -54,6 +54,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D11 | Wheelchair skips an AI only for a problem it can see before launching: program missing, too old or unsupported, not enabled, or signed out. It does not switch AI after a launch was sent. A crash or a refused model ends that start as today, with the reason and a next step. This drops the proof journal, name reuse, saved problems and re-entry of D7 | Those are the causes card 1bfeba8b asked about. Nearly every blocking review finding came from switching after a launch, which D5 does not justify | review-round-1 |
 | D12 | Adopted the shorter design: problems are read from live status each time, and a failed lead's own message queue holds the first message. When no AI can start, Restart on a live lead is refused and the old lead keeps running | It needs no new saved state, and stopping a working lead first would leave the user with none | adopted |
 | D13 | A helper's report whose mid-turn delivery cannot be confirmed is sent once more after that turn, marked as possibly seen | Dropping it could leave a lead waiting for a finished helper; a repeat is harmless | review-round-3 |
+| D14 | Keep reviewing after round 3: run round 4 on the latest fixes (card 6963f2bc-c196-52eb-a6d6-020f9c562e5b) | The user pressed Keep going; the check-in interval restarts, the eight-round cap does not | user |
 
 ## Evidence
 
@@ -441,8 +442,6 @@ a round's reports for a reopened plan.
 **Lanes:** intent (Claude, opus), mechanics (GPT, gpt-6.2-sol); cross-family: yes.
 
 **Input:** `9221540864486b1f1013ba065ec50fd2ff0f14c5`. **State:** triaged. **Outcome:** unclean (F54, F61, F62).
-
-**Pending review decision:** soft check-in after three unclean rounds (1-3): keep going with round 4, or talk about it. Card: 6963f2bc-c196-52eb-a6d6-020f9c562e5b.
 
 **Changed since Round 2:** availability answers from settings only; uncertain readings are not problems; the check also runs before the lead reserve; the saved AI goes back after a definite failure; the card's owner and closing; unconfirmed lead starts are settled by one machine route instead of being replayed; restarts of a stopped lead stay pending with the card; `lead_start_error` dropped; composer and uploads; refusal producers listed; an uncertain steer frees its slot; tasks and validation 4, 9, 11-14.
 
