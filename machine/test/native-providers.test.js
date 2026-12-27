@@ -346,11 +346,11 @@ test('multi-repository planning requires the complete local group and matching n
   const draft = { ...lead, role: 'sub-lead', purpose: 'planning', started_by: 'parent' };
   const profile = (input, opts = {}) => select(service, input, connectors.machine(input.cli),
     { created_worktree: true }, { planning: input.purpose === 'planning', ...opts });
-  assert.equal(profile(lead), null);
+  assert.equal(profile(lead), 'lead');
   service.options = startup({ ...flags, nativePilotMembers: JSON.stringify(repos) });
   assert.equal(profile(lead), 'lead');
   assert.equal(profile(draft), 'planning');
-  const shared = { worktree: '/group', branch: 'wc/t', repos: Object.fromEntries(repos.map(r =>
+  const shared = { worktree: '/group', primary_worktree: '/group/primary', branch: 'wc/t', repos: Object.fromEntries(repos.map(r =>
     [r.alias, { path: r.path, worktree: '/group/' + r.alias }])) };
   Object.assign(parent, shared, { session_instance: 'parent-launch' });
   for (const role of ['designer', 'mapper', 'researcher', 'reviewer']) {
@@ -1013,7 +1013,7 @@ test('a group that differs only in its bases keeps native lead, helper, worker a
     nativePilotPlanning: 'true', nativePilotMembers: JSON.stringify(repos) }), sessions: {} };
   const paths = root => Object.fromEntries(repos.map(r =>
     [r.alias, { path: r.path, worktree: root + '/' + r.alias, branch: 'wc/t' }]));
-  const shared = { worktree: '/group', branch: 'wc/t', repos: paths('/group') };
+  const shared = { worktree: '/group', primary_worktree: '/group/primary', branch: 'wc/t', repos: paths('/group') };
   const lead = { role: 'lead', thread_id: 't', cli: 'codex', project_dir: '/one', multi_repo: group };
   const start = (input, session = {}, over = {}) => select(service, input, connectors.machine(input.cli), session, over);
   assert.equal(start(lead), 'lead');
@@ -1039,7 +1039,7 @@ test('a group that differs only in its bases keeps native lead, helper, worker a
   Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotSandbox: '/usr/bin/bwrap' });
   const comparison_build = { mode: 'comparison' };
   Object.assign(parent, { role: 'sub-lead', comparison_launch: 'started', comparison_build });
-  const child = { worktree: '/child', branch: 'wc/t', repos: paths('/child'), started_by_instance: 'p', created_worktree: true };
+  const child = { worktree: '/child', primary_worktree: '/child/primary', branch: 'wc/t', repos: paths('/child'), started_by_instance: 'p', created_worktree: true };
   for (const [role, comparison_report, profile] of [['verifier', { revision: { primary: 'a'.repeat(40) } }, 'verifier'],
     ['worker', { task: 'one', acceptance_id: 'accepted' }, 'build-worker']]) {
     const input = { ...lead, cli: 'pi', role, started_by: 'parent', comparison_build, comparison_report, required_native_protocol: 1 };
@@ -1074,14 +1074,15 @@ test('the worker edit tool accepts a group that differs only in its bases and no
   let base = git('rev-parse', 'HEAD');
   const common = { status: 'ready', thread_id: 'thread', comparison_launch: 'started', comparison_instance: 'fixture',
     comparison_build: { mode: 'comparison' } };
-  const parent = { ...common, role: 'sub-lead', name: 'builder', session_instance: 'b', worktree: root };
+  const parent = { ...common, role: 'sub-lead', name: 'builder', session_instance: 'b', worktree: root,
+    primary_worktree: path.join(root, 'primary'), repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: path.join(root, r.alias) }])) };
   const worker = { ...common, role: 'worker', name: 'worker', cli: 'pi', session_instance: 'w', worktree: checkout,
-    started_by: 'builder', started_by_instance: 'b', branch: 'work', multi_repo: group,
+    started_by: 'builder', started_by_instance: 'b', branch: 'work', multi_repo: group, primary_worktree: cwd,
     repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: path.join(checkout, r.alias), branch: 'work' }])),
-    native_edit_base: { primary: base }, native_edit_project: root, created_worktree: true,
+    native_edit_base: { primary: base }, native_edit_project: '/one', created_worktree: true,
     comparison_report: { task: 'task', acceptance_id: 'accept' } };
   const owners = new Map();
-  const service = { options: { nativePilotProject: root, nativePilotSandbox: '/usr/bin/bwrap', nativePilotProviders: ['pi'],
+  const service = { options: { nativePilotProject: '/one', nativePilotSandbox: '/usr/bin/bwrap', nativePilotProviders: ['pi'],
     nativePilotWorkerWrites: true, nativePilotBuilds: true, nativePilotChildren: true, nativePilotPlanning: true },
     sessions: { builder: parent, worker }, archiveFenced: () => false,
     nativeOwners: { owners, matches: (owner, s) => owner.launch === s.name,
@@ -1133,7 +1134,7 @@ test('a live multi-repository lead keeps its documents when a base changes, and 
     JSON.stringify({ checkout: digest([worktree, identity('work', 't'), cwd, recorded]), slug: 'plan' }));
   const owner = { restartProject: '/one', documentBinding: binding(session) };
   const service = { stateDir: root, options: { nativePilotProject: '/one', nativePilotChildren: true, nativePilotPlanning: true,
-    nativePilotDocuments: '@thread', nativePilotMembers: repos }, sessions: { lead: session },
+    nativePilotDocuments: '@thread' }, sessions: { lead: session },
     nativeOwners: { owners: new Map([['lead', owner]]), matches: () => true }, archiveFenced: () => false };
   const run = async (bin, args, options) => exec(bin, args, options).then(result => ({ ok: true, ...result }),
     error => ({ ok: false, status: error.code }));
@@ -1154,6 +1155,9 @@ test('a live multi-repository lead keeps its documents when a base changes, and 
   await assert.rejects(read(), /plan assignment changed/);
   session.multi_repo = withBase('dev');
   assert.deepEqual(await read(), expected);
+  delete service.options.nativePilotMembers;
+  const written = await document(service, session, { file, base: expected.base, content: 'Group idea', message: 'Save idea' }, run, () => []);
+  assert.equal(git('show', written.commit + ':' + file), 'Group idea');
 });
 
 test('command access follows enrollment, modes, and terminal access', () => {
@@ -1168,4 +1172,131 @@ test('command access follows enrollment, modes, and terminal access', () => {
     assert.equal(commandAccess(options, { ...facts, cli: 'codex', ...changed }), null);
   assert.equal(commandAccess({ ...options, nativeReadOnlyTools: true }, { ...facts, cli: 'codex' }), null);
   assert.equal(commandAccess({ nativePilotProject: ['/project'] }, { ...facts, cli: 'codex' }), null);
+});
+
+test('enrolled groups admit granted builds and bind each checkout to the parent', () => {
+  const { select, preflight } = require('../lib/native/selection');
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const multi_repo = { id: 'group', primary: 'primary', repos };
+  const record = (worktree, branch = 'work') => ({ worktree, branch, primary_worktree: worktree + '/primary', multi_repo,
+    repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: worktree + '/' + r.alias, branch }])) });
+  const options = { nativePilotProject: ['/one'], nativeShellProjects: ['/one'], nativePilotChildren: true,
+    nativePilotPlanning: true, nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true,
+    nativePilotDocuments: '@thread', nativePilotProviders: ['claude'] };
+  const lead = { ...record('/lead'), role: 'lead', thread_id: 'thread', native_project: '/one', session_instance: 'lead', transport: 'native', status: 'ready' };
+  const service = { options, sessions: { lead } };
+  const input = { project_dir: '/one', cli: 'claude', permission_mode: 'bypass', codex_mode: 'unrestricted',
+    thread_id: 'thread', multi_repo, required_native_protocol: 1 };
+  const start = (request, session, guarded = false) => select(service, request, connectors.machine(request.cli), session, { guarded });
+  assert.equal(start({ ...input, role: 'lead' }, lead), 'lead');
+  const build = { mode: 'standalone', id: 'one' };
+  const sub = { ...lead, role: 'sub-lead', session_instance: 'sub', started_by_instance: 'lead', comparison_build: build, comparison_launch: 'started' };
+  const subInput = { ...input, role: 'sub-lead', started_by: 'lead', comparison_build: build };
+  assert.equal(start(subInput, sub, true), 'sub-lead');
+  assert.doesNotThrow(() => preflight(service, subInput, connectors.machine('claude')));
+  service.sessions.sub = sub;
+  const child = { ...record('/child', 'child-branch'), created_worktree: true, started_by_instance: 'sub' };
+  for (const role of ['worker', 'verifier']) {
+    const unbound = { ...input, role, started_by: 'lead', branch: 'child-branch' };
+    assert.equal(start(unbound, { ...child, started_by_instance: 'lead' }), role);
+    const request = { ...input, role, started_by: 'sub', comparison_build: build, branch: 'child-branch' };
+    assert.equal(start(request, child, true), role);
+    assert.doesNotThrow(() => preflight(service, request, connectors.machine('claude')));
+    assert.equal(start({ ...request, comparison_report: { task: 'wrong' } }, child, true), null);
+    assert.equal(start({ ...request, comparison_build: { ...build, id: 'other' } }, child, true), null);
+    assert.equal(start(request, { ...child, worktree: sub.worktree }, true), null);
+    sub.status = 'stopped'; assert.equal(start(request, child, true), null); sub.status = 'ready';
+    const changed = { ...multi_repo, repos: [repos[0], { ...repos[1], path: '/three' }] };
+    assert.equal(start({ ...request, multi_repo: changed }, child, true), null);
+    assert.equal(start(request, { ...child, repos: { ...child.repos, other: { ...child.repos.other, worktree: '/wrong' } } }, true), null);
+    if (role === 'worker') {
+      assert.equal(start(request, { ...child, created_worktree: false, replaced_checkout: true }, true), 'worker');
+      assert.equal(start(request, { ...child, created_worktree: false }, true), null);
+      assert.equal(start(request, { ...child, branch: 'different' }, true), null);
+    }
+    const comparison_build = { mode: 'comparison', id: 'two' };
+    sub.comparison_build = comparison_build;
+    const comparison_report = role === 'worker' ? { task: 'task', acceptance_id: 'id' } : { revision: 'a' };
+    assert.equal(start({ ...request, comparison_build, comparison_report }, child, true), role === 'worker' ? 'build-worker' : 'verifier');
+    sub.comparison_build = build;
+  }
+  const researcher = { ...sub, started_by_instance: 'sub' };
+  assert.equal(start({ ...input, role: 'researcher', started_by: 'sub' }, researcher), 'researcher-reader');
+  options.nativePilotMembers = [repos[0], { ...repos[1], path: '/three' }];
+  assert.equal(start({ ...input, role: 'lead' }, lead), null);
+});
+
+test('machine runtime ignores legacy group and shell lists and handles platform sandbox', () => {
+  const { configured, startup } = require('../lib/native/selection');
+  const base = { host: 'localhost' };
+  assert.equal(configured(undefined, base), base);
+  const members = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const policy = { protocol: 1, projects: ['/one/.', '/other'], children: true, planning: true,
+    members, coordinator_shell_projects: ['/unused'], sandbox: '/missing/bwrap' };
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  try {
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    const options = configured(policy, base);
+    assert.deepEqual(options.nativeShellProjects, ['/one', '/other']);
+    assert.equal(options.nativePilotMembers, undefined);
+    assert.equal(options.nativePilotSandbox, undefined);
+    assert.throws(() => startup({ nativePilotProject: '/one', nativePilotSandbox: '/missing/bwrap' }));
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    assert.throws(() => configured(policy, base));
+    assert.throws(() => startup({ nativePilotProject: '/one', nativePilotSandbox: '/missing/bwrap' }));
+  } finally { Object.defineProperty(process, 'platform', platform); }
+  assert.throws(() => configured({ ...policy, sandbox: 1 }, base));
+  assert.throws(() => configured({ ...policy, members: [{}] }, base));
+  const { sandbox, ...withoutSandbox } = policy;
+  assert.throws(() => configured({ ...withoutSandbox, planning: false }, base), /members require native planning/);
+});
+
+test('registered group leads remain discoverable without a member list', () => {
+  const { discovery, workspace } = require('../lib/native/selection');
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const multi_repo = { id: 'group', primary: 'primary', repos };
+  const session = { name: 'lead', cli: 'claude', role: 'lead', native_project: '/one', status: 'ready',
+    permission_mode: 'bypass', codex_mode: 'unrestricted', thread_id: 'thread', session_instance: 'i',
+    worktree: '/group', branch: 'branch', primary_worktree: '/group/primary', multi_repo,
+    repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: '/group/' + r.alias, branch: 'branch' }])) };
+  const owner = { launch: { name: 'lead' }, restartProject: '/one', restartWorkspace: workspace(session) };
+  const service = { options: { nativePilotProject: ['/one'], nativeShellProjects: ['/one'], nativePilotPlanning: true,
+    nativePilotChildren: true, nativePilotProviders: ['claude'] }, sessions: { lead: session },
+    nativeOwners: { owners: new Map([['lead', owner]]), matches: () => true } };
+  assert.deepEqual(discovery(service).native_restart_sessions, [{ name: 'lead', instance: 'i' }]);
+  session.repos.other.worktree = '/wrong';
+  assert.deepEqual(discovery(service).native_restart_sessions, []);
+});
+
+test('disabling build merges preserves comparison sub-lead admission by provider', () => {
+  const { select, preflight } = require('../lib/native/selection');
+  const options = { nativePilotProject: '/one', nativeShellProjects: ['/one'], nativePilotChildren: true,
+    nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: false,
+    nativePilotDocuments: '@thread', nativePilotProviders: ['claude'] };
+  const parent = { role: 'lead', thread_id: 't', session_instance: 'p', transport: 'native', worktree: '/lead', branch: 'branch' };
+  const service = { options, sessions: { parent } };
+  for (const cli of ['codex', 'claude']) {
+    const input = { role: 'sub-lead', cli, project_dir: '/one', thread_id: 't', started_by: 'parent',
+      permission_mode: 'bypass', codex_mode: 'unrestricted', comparison_build: { mode: 'comparison' }, required_native_protocol: 1 };
+    const result = select(service, input, connectors.machine(cli), { worktree: '/lead', branch: 'branch', started_by_instance: 'p' }, { guarded: true });
+    assert.equal(result, cli === 'codex' ? 'sub-lead' : null);
+    if (cli === 'codex') assert.doesNotThrow(() => preflight(service, input, connectors.machine(cli)));
+    else assert.throws(() => preflight(service, input, connectors.machine(cli)), /required native launch unavailable/);
+  }
+});
+
+test('Pi terminal reviewer arguments remain unchanged without native runtime', () => {
+  const path = require('node:path');
+  const fs = require('node:fs');
+  const root = require('../../test-support/run-dir').makeTempSync('pi-terminal-');
+  const adapter = connectors.machine('pi');
+  const context = { stateDir: root, promptPath: path.join(root, 'prompt') };
+  const session = { name: 'fixture', cli_session_id: 'conversation' };
+  const reviewer = adapter.command({ role: 'reviewer' }, session, root, context).argv;
+  assert.deepEqual(reviewer.slice(1), ['--provider', 'openrouter', '--model', 'openrouter/auto', '--session-id', 'conversation',
+    '--approve', '-e', path.join(root, 'settings', 'fixture-pi.js'), '--append-system-prompt', context.promptPath,
+    '--tools', 'read,grep,find,ls']);
+  const worker = adapter.command({ role: 'worker' }, session, root, context).argv;
+  assert.deepEqual(worker, reviewer.slice(0, -2));
+  assert.equal(fs.existsSync(path.join(root, 'settings', 'fixture-pi.js')), true);
 });

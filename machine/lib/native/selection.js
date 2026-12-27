@@ -170,13 +170,20 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   const project = enrolled(options, input.project_dir);
   const parent = service.sessions[input.started_by];
   const child = options.nativePilotChildren === true && children.includes(role) && parent?.transport === 'native'
-    && parent.thread_id === input.thread_id && parent.status !== 'stopped';
+    && parent.thread_id === input.thread_id;
   if (changedProject(service, input)) return null;
   const direct = adapter.native.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
   const grant = commandAccess(options, { ...input, project: input.project_dir });
+  if (grant && child && parent.status === 'stopped') return null;
   const isolated = guarded && selected && canCheck(options, input);
   const coordinator = guarded && selected && canCoordinate(options, input);
+  if (grant && child && !planning && !guarded) {
+    if (!session.started_by_instance || session.started_by_instance !== parent.session_instance) return null;
+    if (['worker', 'verifier'].includes(role) && parent.role === 'sub-lead' && parent.comparison_build) return null;
+    if (['sub-lead', 'mapper', 'designer', 'reviewer', 'researcher'].includes(role)
+        && (session.worktree !== parent.worktree || session.branch !== parent.branch)) return null;
+  }
   const readerMode = require('./snapshot').modes.get(role);
   const reader = !direct && selected && project && child && !guarded && !planning && !options.nativeReadOnlyTools
     && options.nativePilotPlanning === true && readerMode
@@ -188,9 +195,10 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     && session.started_by_instance === parent.session_instance;
   if (input.multi_repo) {
     const { primary, repos } = input.multi_repo;
-    const helper = child && ['mapper', 'designer', ...reporters].includes(role)
+    const helper = child && ['mapper', 'designer', 'reviewer', 'researcher'].includes(role)
       && session.worktree === parent.worktree && session.branch === parent.branch
       && session.started_by_instance && session.started_by_instance === parent.session_instance;
+    if (child && !guarded && ['mapper', 'designer', 'reviewer', 'researcher'].includes(role) && !helper) return null;
     const streamLead = role === 'lead' && selected && !guarded && !planning && !options.nativeReadOnlyTools
       && !input.started_by && session.worktree && session.branch && session.multi_repo
       && groupBinding(options, session)
@@ -217,12 +225,12 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
       return 'verifier';
     if (role === 'worker' && options.nativePilotWorkerWrites === true && (session.created_worktree || session.replaced_checkout === true)
         && session.worktree !== parent.worktree
-        && session.branch && (!input.branch || session.branch === input.branch)
+        && (!grant || (session.branch && (!input.branch || session.branch === input.branch)))
         && parent.role === 'sub-lead' && parent.comparison_launch === 'started'
         && (input.comparison_build.mode === 'comparison' ? input.comparison_report?.task && input.comparison_report.acceptance_id : input.comparison_build.mode === 'standalone' && !input.comparison_report && grant)
         && require('node:util').isDeepStrictEqual(input.comparison_build, parent.comparison_build)) return input.comparison_build.mode === 'comparison' ? 'build-worker' : 'worker';
     return role === 'sub-lead' && parent.role === 'lead' && !parent.assistant && !parent.project_lead
-      && session.worktree === parent.worktree && session.branch === parent.branch && !input.comparison_report
+      && session.worktree === parent.worktree && (!grant || session.branch === parent.branch) && !input.comparison_report
       && (input.comparison_build.mode !== 'standalone' || grant) ? role : null;
   }
   if (planning) {
