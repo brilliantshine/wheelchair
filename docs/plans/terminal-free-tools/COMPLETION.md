@@ -84,7 +84,7 @@ The picker selects all nine suites. They passed on T5's branch, which held T1-T4
 | R4 Antigravity HTTP, slow start, 65 s bridge script, 185 s script through the shell | Passed | `reports/T6.md` |
 | R5 `windows-live.sh` | Bridge, Unity import, Unity test and editor launch passed. The Unity MCP instance step **failed**, exit 1, with the same error at the merge-base | `reports/T8.md` |
 | R5 native agent, Windows server and forwarded HTTP server, before and after a service restart with no `wc-` tmux session | Passed with Antigravity 1.6.4 | `reports/T8.md` |
-| R5 native Unity instances and call | **Not tested** | `reports/T8.md` |
+| R5 native Unity instances and call | **Not tested**: no route stays inside the fixture; see Known gaps | `reports/T12.md` |
 
 ### Full run and later checks
 
@@ -94,7 +94,8 @@ Focused checks on later commits: None.
 
 ## Known gaps / residual risks
 
-- No native agent has called Unity. The Unity plugin on that machine is not set to Stdio, which is one setting for the whole Windows user, and it was left alone. `windows-live.sh` stops at the same step before this change.
+- No native agent has called Unity. The limit was to change nothing outside the fixture and to use no port or editor already in use. From reading MCP for Unity 10.4.0 (`reports/T12.md`): opening an editor with that package can run a migration that rewrites user-wide settings; its HTTP bridge saves its registration in the user's Unity settings and takes its address from there; and its Stdio bridge can only be given a private port by writing to the Windows user profile. Unity was not opened for this check.
+- `windows-live.sh` fails at its Unity instance step on this build and at the merge-base. Its message says to set the transport to Stdio, and `reports/T8.md` repeats that as the cause. A later read of the setting found it already on Stdio (`reports/T12.md`), so the cause is **not known**.
 - On Windows only Antigravity was checked with a real program. Codex there is 0.171.0, below the version floor.
 - The machine service restart in R5 was made inside an isolated harness (old service closed, new one started on the same state), not by restarting a systemd service.
 - No Mac was available. Mac coverage is GitHub's Mac checks after the push; the fd 3 tests do not use `/proc`.

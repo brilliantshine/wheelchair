@@ -441,7 +441,7 @@ Filled by Stage 3. One row per worker brief.
 | T9 | Verification 1, G1: the Antigravity approval test proves each rule on its own | `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-34 | `native-providers`, `project-mcp-agy`; each rule broken once | done |
 | T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-35 | `app-native-pilot`; each rule broken once | done |
 | T11 | Real check R5 with native Codex on the Windows (WSL) machine | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-36 | R5.2 with Codex 0.180.0 | in_progress |
-| T12 | Real check R5: one native Unity call through the fixture's own editor, if no setting has to change | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-37 | R5.3 | in_progress |
+| T12 | Real check R5: one native Unity call through the fixture's own editor, if no setting has to change | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-37 | R5.3 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -498,3 +498,5 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — Choice: T9, `native-providers.test.js`: small record and ask helpers with a label per case; the valid call runs first; a request with no `allow_once` option is also refused by a second guard, so only the two-option case proves the count.
 - 2026-12-27 — T10 accepted (band: scout, read by the sub-lead because no scout is available): 36 tests re-run and passing. The server now loads, a matching call to it is approved and a changed one is refused in the same turn.
 - 2026-12-27 — Choice: T10, `app-native-pilot.test.js`: the fake program sends the valid call first and the changed one after its answer; decisions are checked before the follow-up; the private-server-off run was made in a scratch copy by setting the platform to a Mac.
+- 2026-12-27 — T12 accepted (report only, read by the sub-lead): a native Unity call is not possible within the limits, so it stays untested; COMPLETION.md has the reasons. Unity was not opened. The transport setting read as Stdio, so T8's explanation of the failed `windows-live.sh` step (setting not on Stdio) is not proved; the step still fails the same way at the merge-base.
+- 2026-12-27 — Choice: T12, evidence: the server version was read from the existing Windows cache and the public index instead of running `uvx`.
