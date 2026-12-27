@@ -9,7 +9,7 @@ module.exports = function stream(config, minVersion) {
   if (!nativeVersionSupported(config.versionString, minVersion) || !config.cwd || config.sandbox !== 'read-only'
       || (config.agentTools && !require('../machine/lib/native/tools').streamProfile(config)) || config.reviewCommands) throw Error('unsupported native configuration');
   let turn = null, finalAnswer;
-  const tools = config.toolFile ? require('../machine/lib/native/tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(tool => tool.name) : [];
+  const tools = config.toolFile ? require('../machine/lib/native/tools').available(config.agentTools, config.buildRepos, config.commandAccess ?? config.coordinatorShell).map(tool => tool.name) : [];
   const conversation = config.conversation || randomUUID();
   return {
     versionString: config.versionString, conversation, tools,

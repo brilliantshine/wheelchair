@@ -350,6 +350,17 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     sandbox: unrestrictedCodex ? 'danger-full-access' : (['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only'),
     reviewCommands: Boolean(adapter.native.pilotLead && !unrestrictedCodex && input.role === 'lead'), agentTools,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
+  config.commandAccess = require('./selection').commandAccess(service.options, {
+    role: session.role, cli, permission_mode: session.permission_mode, codex_mode: session.codex_mode,
+    assistant: session.assistant, project_lead: session.project_lead, project_lead_helper: session.project_lead_helper,
+    project: session.native_project,
+  }) || undefined;
+  config.coordinatorShell = config.commandAccess === 'full';
+  if (config.coordinatorShell) {
+    config.reviewCommands = false;
+    if (!adapter.native.pilotLead) config.sandbox = 'read-only';
+    if (session.repos) config.buildRepos = Object.keys(session.repos);
+  }
   if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
   if (!adapter.native.pilotLead) {
@@ -360,7 +371,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       if (service.sessions[session.started_by] !== parent || parent.session_instance !== session.started_by_instance
           || parent.worktree !== session.worktree || parent.branch !== session.branch) throw refuse(409, 'reader parent changed');
     }
-    if (config.planningAttempt) {
+    if (config.planningAttempt && !config.coordinatorShell) {
       config.agentTools = 'planning-reader';
       config.planningRevision = session.input_commit;
       if (session.multi_repo) config.planningMembers = session.input_members;
@@ -390,7 +401,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (config.agentTools === 'planning-reader') first += '\n\nRead the saved revision with wheelchair_snapshot. Read paths named in the assignment directly, starting on page 0. In a group, prefix paths with the repository alias.';
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   if (documents
-      && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
+      && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch
+        && (!config.coordinatorShell || session.comparison_build.mode === 'comparison')))) {
     session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
     if (agentTools === 'lead') config.agentTools += '-docs';
     if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread until this round of work ends; a new round needs a new slug. Read each document for its current base before writing.';
@@ -401,7 +413,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (session.comparison_launch) {
     if (!first || input.idle_start || session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
       throw refuse(409, 'build launch changed');
-    if (['build-worker', 'verifier'].includes(agentTools) && !adapter.native.pilotLead) {
+    if (['build-worker', 'verifier'].includes(agentTools) && !adapter.native.pilotLead && !config.coordinatorShell) {
       config.agentTools = 'sandbox-' + session.role;
       config.sandbox = 'read-only';
       config.check = await require('./check').prepare(session, session.native_project,
@@ -434,7 +446,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
           'Use wheelchair_result only if blocked.';
       } else first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
     }
-    if (agentTools === 'sub-lead') {
+    if (agentTools === 'sub-lead' && (!config.coordinatorShell || session.comparison_build.mode === 'comparison')) {
       config.agentTools = 'build-lead';
       if (service.options.nativePilotBuildMerges === true && session.comparison_build.mode === 'comparison') {
         config.agentTools = 'build-integrator';
@@ -444,7 +456,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       if (session.native_plan) config.agentTools += '-docs';
       first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start. Use wheelchair_verification_open to pin the revision, then wheelchair_verifier_start for each selected slot.';
     }
-    if (service.options.nativePilotBuildMerges === true && ['worker', 'sub-lead'].includes(session.role))
+    if (session.comparison_build.mode === 'comparison' && service.options.nativePilotBuildMerges === true && ['worker', 'sub-lead'].includes(session.role))
       session.native_merge_branch = session.branch;
     config.buildBinding = require('./build').binding(session);
     if (!config.buildBinding) throw refuse(409, 'missing build binding');
@@ -453,7 +465,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       session.verifier_replacement = { launch: 'prepared', stop: null };
     }
   }
-  if (!session.comparison_launch && agentTools === 'verifier' && !adapter.native.pilotLead
+  if (!session.comparison_launch && agentTools === 'verifier' && !adapter.native.pilotLead && !config.coordinatorShell
       && session.created_worktree && require('./check').enabled(service.options.nativePilotSandbox)) {
     config.agentTools = 'sandbox-verifier';
     config.standaloneVerifier = true;
@@ -472,10 +484,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     config.documentBinding = require('./documents').binding(session);
     if (session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
   }
-  if (require('./shell').eligible(service.options, session)
-      && (agentTools === 'lead' || (agentTools === 'sub-lead' && config.buildBinding))) {
-    config.coordinatorShell = true;
-    config.reviewCommands = false;
+  if (config.coordinatorShell) {
     if (first) first += shellInstructions;
   }
   const manifest = require('../../../connectors').manifest(cli);

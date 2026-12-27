@@ -2392,42 +2392,20 @@ test('legacy unconfirmed launches need matching instance and durable refusal evi
   assert.equal(await saved({}, { child: {} }), false);
 });
 
-test('coordinator shells require local enrollment, Bypass, correct role, owner and checkout', async () => {
+test('enrolled ordinary bypass sessions save a full or read command grant', () => {
   const cwd = makeTempSync('trusted-shell-');
-  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd });
-  git('init', '-q', '-b', 'wc/abcdef123456');
-  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
-  const shell = require('../lib/native/shell');
-  const { configured } = require('../lib/native/selection');
-  const policy = { protocol: 1, projects: [cwd], coordinator_shell_projects: [cwd], children: true, builds: true };
-  const options = configured(policy, {});
-  assert.throws(() => configured({ ...policy, coordinator_shell_projects: ['/other'] }, {}));
-  const lead = { name: identity.name, thread_id: 'abcdef123456', transport: 'native', role: 'lead', status: 'ready',
-    cli: 'agy', worktree: cwd, native_project: cwd, branch: 'wc/abcdef123456', permission_mode: 'bypass', session_instance: identity.instance };
-  const owner = { restartProject: cwd, launch: identity };
-  const service = { sessions: { [lead.name]: lead }, options, archiveFenced: () => false,
-    nativeOwners: { owners: new Map([[lead.name, owner]]), matches: (s, t) => s === owner && t === lead } };
-  assert.deepEqual(await shell.authorize(service, lead), { instance: identity.instance, cwd });
-  for (const override of [{ assistant: true }, { project_lead: true }, { role: 'worker' }, { role: 'verifier' },
-    { role: 'sub-lead' }, { cli: 'codex', codex_mode: 'sandboxed' }, { permission_mode: 'auto' }, { multi_repo: {} }])
-    assert.equal(shell.eligible(options, { ...lead, ...override }), false);
-  assert.equal(shell.eligible({ ...options, nativeShellProjects: [] }, lead), false);
-  assert.equal(shell.eligible(options, { ...lead, role: 'sub-lead', comparison_instance: 'two',
-    comparison_build: { mode: 'comparison' }, native_plan: 'test' }), true);
-  const replacement = { ...lead, role: 'sub-lead', comparison_instance: 'three', native_plan: 'test',
-    comparison_build: { mode: 'comparison', run_id: 'run' },
-    comparison_capture_grant: { thread_id: 'abcdef123456', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
-  assert.equal(shell.eligible(options, replacement), false);
-  replacement.comparison_capture_sources = [{ name: 'wc-old', session_instance: 'old' }];
-  assert.equal(shell.eligible(options, replacement), true);
-  assert.equal(shell.eligible(options, { ...replacement, permission_mode: 'auto' }), false);
-  assert.equal(shell.eligible(options, { ...replacement, role: 'worker' }), false);
-  assert.equal(shell.eligible(options, { ...replacement, comparison_build: { mode: 'comparison', run_id: 'other' } }), false);
-  owner.stopped = true;
-  await assert.rejects(shell.authorize(service, lead), /unavailable/);
-  owner.stopped = false;
-  git('checkout', '-qb', 'unrelated');
-  await assert.rejects(shell.authorize(service, lead), /unavailable/);
+  const { commandAccess, configured } = require('../lib/native/selection');
+  const options = configured({ protocol: 1, projects: [cwd], coordinator_shell_projects: ['/ignored'] }, {});
+  const facts = { project: cwd, permission_mode: 'bypass', codex_mode: 'unrestricted', role: 'lead' };
+  for (const cli of ['claude', 'pi', 'kimi', 'agy', 'codex'])
+    assert.equal(commandAccess(options, { ...facts, cli }), 'full');
+  for (const role of ['sub-lead', 'worker', 'verifier', 'reviewer', 'researcher', 'mapper', 'designer'])
+    assert.equal(commandAccess(options, { ...facts, role, cli: 'claude' }), 'full');
+  assert.equal(commandAccess(options, { ...facts, cli: 'pi', role: 'reviewer' }), 'read');
+  for (const override of [{ assistant: true }, { project_lead: true }, { project_lead_helper: true },
+    { codex_mode: 'sandboxed' }, { permission_mode: 'auto' }, { project: '/ignored' }])
+    assert.equal(commandAccess(options, { ...facts, cli: 'codex', ...override }), null);
+  assert.equal(commandAccess({ ...options, nativeShellProjects: [] }, { ...facts, cli: 'codex' }), null);
 });
 
 test('trusted shell runs once in the assigned checkout, bounds output, waits and cancels', async t => {

@@ -69,8 +69,22 @@ const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
 function available(mode, repos, shell = false) {
-  if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
-    return [...available(mode, repos).filter(t => t.name !== 'wheelchair_round'),
+  const legacyShell = shell === true && !repos
+    && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode);
+  if (shell === 'read' || shell === 'full' || legacyShell) {
+    const removed = new Set(['wheelchair_round']);
+    if (!legacyShell) {
+      for (const name of ['wheelchair_edit', 'wheelchair_check', 'wheelchair_project_tools']) removed.add(name);
+      if (mode === 'sub-lead') {
+        for (const name of ['wheelchair_result', 'wheelchair_worker_start', 'wheelchair_comparison_status',
+          'wheelchair_intake_comparisons', 'wheelchair_publish_comparisons']) removed.add(name);
+      }
+      if (mode === 'worker') removed.add('wheelchair_result');
+    }
+    const base = available(mode, repos).filter(t => !removed.has(t.name));
+    if (!base.some(t => t.name === readAttachment.name)) base.push(readAttachment);
+    if (shell === 'read') return base;
+    return [...base,
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. The first wait can return early if a message or report arrives. If the job is still running, act on the input and use shell_wait with the same job until exit.', { command: string }),
       tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. A wait may return early with the job still running because a message or report arrived. Act on it, then wait again with the same job. Answer user messages in visible text before your next tool call.', { job: string })];
   }
@@ -285,7 +299,7 @@ function request(config, name, args, key) {
   // A project lead posts only these kinds. Refuse any other before the schema check or a network call.
   if (mode === 'project-lead' && name === 'wheelchair_card' && !projectLeadCardKinds.includes(args?.kind))
     throw Error('a project lead may only post question, needs, resolve or retract cards');
-  const schema = available(mode, repos, config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
+  const schema = available(mode, repos, (config.commandAccess ?? config.coordinatorShell)).find(spec => spec.name === name)?.inputSchema;
   const allowEmptyString = (field) => (name === 'wheelchair_edit' && field === 'content')
     || (name === 'wheelchair_project_lead_edit_stub' && ['context', 'expected_text'].includes(field));
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
@@ -623,7 +637,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
   const partial = new Set();
   const merging = new Map();
   let checking = false;
-  const shell = config.coordinatorShell && require('./shell').create(config, signal, checkSignal);
+  const shell = config.coordinatorShell ? require('./shell').create(config, signal, checkSignal) : null;
   async function dispatch(route, body, turn, shape) {
     if (shape === 'project-lead-card') return projectLeadCardDelivery(body, signal, () => relay(route, body, turn, shape));
     return relay(route, body, turn, shape);
@@ -759,7 +773,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
 
   const dispatchCall = async (turn, callId, name, args, current) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
-    if (!available(config.agentTools, config.buildRepos, config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
+    if (!available(config.agentTools, config.buildRepos, (config.commandAccess ?? config.coordinatorShell)).some(spec => spec.name === name)) throw Error('tool unavailable');
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
@@ -832,6 +846,12 @@ function streamProfile(config) {
   const mode = config.agentTools;
   if (config.specialRole) return config.role === 'lead' && !!config.roleFile
     && mode === config.specialRole && special.entries(mode).length > 0;
+  if (config.commandAccess === 'full') {
+    if (mode === 'planning') return config.role === 'sub-lead' && !!config.roleFile && !!config.planningAttempt;
+    if (mode === 'build-worker') return config.role === 'worker' && !!config.roleFile && !!config.buildBinding;
+    if (/^build-(integrator|lead)(-docs)?$/.test(mode)) return config.role === 'sub-lead' && !!config.roleFile
+      && !!config.buildBinding && (!mode.endsWith('-docs') || !!config.documentBinding);
+  }
   if (mode === 'build-integrator-docs') return config.role === 'sub-lead' && !!config.roleFile
     && !!config.buildBinding && !!config.documentBinding && config.sandbox === 'read-only'
     && (config.buildRepos === undefined || (Array.isArray(config.buildRepos) && config.buildRepos.length > 0
