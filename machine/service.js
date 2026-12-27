@@ -2539,7 +2539,7 @@ class MachineService {
     if (this.nativeOwners?.reserved(name)) die('name belongs to a native session');
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
-    require('./lib/native/selection').preflight(this, input, adapter);
+    require('./lib/native/selection').preflight(this, { ...input, ...startOptions(input) }, adapter);
     await this.versionGate(input.cli);
     const account = input.account || { id: defaultAccount(input.cli), dir: null };
     if (!account || typeof account.id !== 'string') die('invalid account');
@@ -2662,7 +2662,7 @@ class MachineService {
     await this.admitSplit(input, dir, input.cli);
     checkCancelledOrRetired();
     const selection = require('./lib/native/selection');
-    const profile = !prepared && selection.select(this, input, adapter, session, {
+    const profile = !prepared && selection.select(this, { ...input, permission_mode: options.permission_mode, codex_mode: options.codex_mode }, adapter, session, {
       guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
       stoppedRestart: await selection.stoppedLeadRestart(this, input, session),
     });

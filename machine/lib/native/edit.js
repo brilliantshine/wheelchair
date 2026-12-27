@@ -36,7 +36,7 @@ async function edit(service, worker, input, run, identity) {
   requireEdit(owner?.workerCheckout);
   const root = multi ? path.join(owner.workerCheckout, repo) : owner.workerCheckout;
   const authorize = async () => {
-    const { enrolled, sameRepositories } = require('./selection');
+    const { enrolled, groupBinding } = require('./selection');
     requireEdit(options.nativePilotBuilds === true && options.nativePilotWorkerWrites === true
       && options.nativePilotChildren === true && !options.nativeReadOnlyTools
       && require('./check').enabled(options.nativePilotSandbox)
@@ -48,11 +48,8 @@ async function edit(service, worker, input, run, identity) {
       && parent?.role === 'sub-lead' && parent.session_instance === worker.started_by_instance
       && parent.thread_id === worker.thread_id && parent.worktree !== worker.worktree
       && owner.workerCheckout === await fs.realpath(worker.worktree) && await fs.realpath(cwd) === root
-      && (!multi || (options.nativePilotPlanning === true
-        && sameRepositories(options.nativePilotMembers, worker.multi_repo.repos)
-        && sameRepositories(parent.multi_repo, worker.multi_repo)
-        && worker.multi_repo.repos.some(m => m.alias === repo && m.path === worker.repos[repo].path)
-        && worker.repos[repo].branch === worker.branch))
+      && groupBinding(options, worker, parent)
+      && (!multi || worker.repos[repo].branch === worker.branch)
       && await alive(service, parent) && await alive(service, worker) && !service.archiveFenced(worker.thread_id));
     const reports = (await service.comparison.journal.status()).reports;
     requireEdit(!reports.some(r => r.kind === 'worker' && r.scope?.reporter_instance === worker.session_instance));

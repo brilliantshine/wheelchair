@@ -189,3 +189,17 @@ test('steeredTurns is an optional boolean', () => {
   m.steeredTurns = true; assert.doesNotThrow(() => contract.validateManifest(m));
   m.steeredTurns = 'true'; assert.throws(() => contract.validateManifest(m), /steeredTurns/);
 });
+
+test('terminal access and native own tools are optional functions', () => {
+  const m = manifests.find(x => x.cli === 'pi');
+  const base = connectors.machine(m.cli);
+  assert.equal(base.terminalAccess('reviewer'), 'read');
+  assert.equal(base.terminalAccess('worker'), undefined);
+  assert.throws(() => contract.validate(m, 'machine', { ...base, terminalAccess: 'read' }), /terminalAccess/);
+  const native = Object.assign(() => {}, { ownTools: 'read' });
+  assert.throws(() => contract.validate(m, 'machine', { ...base, native }), /ownTools/);
+  native.ownTools = () => ['read'];
+  assert.doesNotThrow(() => contract.validate(m, 'machine', { ...base, native }));
+  delete native.ownTools;
+  assert.doesNotThrow(() => contract.validate(m, 'machine', { ...base, native }));
+});
