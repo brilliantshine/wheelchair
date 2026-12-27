@@ -2,12 +2,12 @@
 slug: terminal-free-gaps
 date: 2026-12-26
 implemented-by: GPT Standard (gpt-6.1-terra) and GPT Heavy (gpt-6.2-sol); small integration fixes by the sub-lead (Claude)
-verified-by: []
+verified-by: [Gemini Heavy (gemini-4-neon)]
 ---
 
 # Completion Report — Terminal-free agents, close the gaps
 
-Every row was written in this run unless it says otherwise. Line numbers are for the commit this report is on. Test files: NP = `machine/test/native-providers.test.js`, MR = `machine/test/multi-repo-workspace.test.js`, NR = `machine/test/native-runner.test.js`, CL = `machine/test/comparison-launch.test.js`, TM = `machine/test/tool-machine-run.test.js`, RS = `viewer/test/app-planning-remote-single.test.js`, PI = `viewer/test/app-native-pilot.test.js`.
+The verified commit is a2284ae3d. Every row was written in this run unless it says otherwise. Line numbers are for the commit this report is on. Test files: NP = `machine/test/native-providers.test.js`, MR = `machine/test/multi-repo-workspace.test.js`, NR = `machine/test/native-runner.test.js`, CL = `machine/test/comparison-launch.test.js`, TM = `machine/test/tool-machine-run.test.js`, RS = `viewer/test/app-planning-remote-single.test.js`, PI = `viewer/test/app-native-pilot.test.js`.
 
 ## Spec coverage
 
@@ -41,7 +41,7 @@ Every row was written in this run unless it says otherwise. Line numbers are for
 
 | # | Result | How |
 |---|---|---|
-| C1 | **Passed for real** on Claude, Kimi, Antigravity and Codex, and on Claude in a two-repository group. **Could not run on Pi:** OpenRouter answers 401 "API key expired" for Pi's saved key | `test-support/smoke/native-build-live.js`: isolated hub and machine service, scratch project, real programs. The worker edits with its own tool, runs the test, commits and reports; the verifier opens the committed PNG and runs the test. Pi is covered only by scripted programs |
+| C1 | **Passed for real** on Claude, Kimi, Antigravity, Codex and Pi, and on Claude in a two-repository group. A real Pi reviewer also read a file with its own tool, opened a PNG and named its four colours, and had no command line | `test-support/smoke/native-build-live.js`: isolated hub and machine service, scratch project, real programs. The worker edits with its own tool, runs the test, commits and reports; the verifier opens the committed PNG and runs the test. Pi ran after its expired key was renewed; see the live runs below for its model. The reviewer ran from a throwaway script |
 | C2 | **Passed for real** on Claude (`WebSearch`), Kimi (`WebSearch`) and Antigravity (`search_web`) | A throwaway script started a real native lead in an isolated hub and machine service and asked for one search. Each program's own transcript shows the call |
 | C3 | **Could not run.** No Mac is visible from hearth, the WSL machine refuses SSH (port 22), and the other hosts fail host key verification | The macOS path is covered with a stubbed platform only (NP config test). WSL has no coverage beyond Linux |
 | C4 | **Passed with a scripted program** and a real restart of an isolated service | PI `native shell job survives a machine service restart...`: the old command returns its output and exit 17, and the next command is authorized by the new service |
@@ -70,7 +70,12 @@ Live runs (exit codes, last line of each log):
 --live (Codex)    exit 0  Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive
 --live --claude, WHEELCHAIR_SMOKE_ALL_ROLES=1 WHEELCHAIR_SMOKE_MULTI=1
                   exit 0  Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive
---live --pi       exit 1  Timed out waiting for worker report; Pi transcript: 401 "API key expired."
+--live --pi, qwen/qwen3.5-9b (the script's model)
+                  exit 1  Every step passed and the verifier's hash was right, but the model wrapped it in extra text; the script accepts only the hash
+--live --pi, deepseek/deepseek-v4.1-flash-1017 (throwaway copy of the script, only the model changed)
+                  exit 0  Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive
+Pi reviewer, qwen/qwen3.5-9b (throwaway script)
+                  exit 0  access read; read ok; wheelchair_read_attachment ok image/png; "NO COMMAND LINE"
 native-provider-thread-live.js --live claude --multi-restart
                   exit 0  claude preserved both worktrees, answered after restart and archived
 ```
@@ -107,14 +112,30 @@ $ npm --prefix viewer test -- RS PI
 
 ### Full run and later checks
 
-Pending: the full run starts after the verifiers pass.
+Full run by the sub-lead on a2284ae3d, the commit the verifier passed. The runner reuses passing results for test files whose inputs did not change, so most files came from its cache and only the rest ran again. No failures, so none had to be checked on main.
+
+```text
+commit a2284ae3da022d9be8bc2346d3de5f9b186dd344
+suite viewer-browser exit 0 seconds 93
+suite viewer-node exit 0 seconds 14
+suite machine exit 0 seconds 2
+suite test-support exit 0 seconds 55
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
+
+Verification attempt 1 (Gemini, one verifier): PASS on a2284ae3d with no gaps. Three `native-runner.test.js` tests could not run inside its own sandbox (nested bubblewrap); that file passes here and in the full run.
 
 ## Known gaps / residual risks
 
-- Pi has not run for real in this build (expired key). macOS and WSL have not run at all.
+- macOS and WSL have not run at all.
+- `native-build-live.js --live --pi` can fail on its default small model because the verifier's answer must be only the hash.
 - One rare path from planning is accepted: the machine service stopping in the instant between accepting a no-build replacement worker's launch and saving it (PLAN.md, Accepted Risks).
 - `machine/test/service.test.js` has timing-sensitive tests. `failed and unknown legacy helper stops preserve the original message-start chain` failed twice for one worker and passed in five later runs here. An unchanged copy of the comparison commit failed a different test in that file once in two runs.
 
 ## Remediation rounds
 
-None yet.
+None needed.
