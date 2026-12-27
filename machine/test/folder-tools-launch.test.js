@@ -1118,6 +1118,24 @@ test('terminal launches match the captured preparation fixture', async t => {
   assert.deepEqual(captures, await readJson(fixturePath));
 });
 
+test('terminal launches without the key wrapper when the session-env file cannot be written', async t => {
+  const f = await fixture(t);
+  git(f.worktree, 'init');
+  const keys = require('../lib/project-keys');
+  const value = 'fixture-key-write-sentinel';
+  await keys.writeKeyStore(f.stateDir, await keys.projectIdentity(f.worktree), { set: { TOKEN: value } });
+  await fs.writeFile(path.join(f.worktree, '.mcp.json'), JSON.stringify({ mcpServers: {
+    fixture: { command: process.execPath, env: { TOKEN: '${TOKEN}' } },
+  } }));
+  await fs.writeFile(path.join(f.stateDir, 'session-env'), 'occupied');
+  const logs = [];
+  t.mock.method(console, 'error', (...args) => logs.push(args.join(' ')));
+  await f.start({ cli: 'claude' });
+  assert.doesNotMatch(await f.command(), /env-launch\.js/);
+  assert.ok(logs.includes("the key store on this machine can't be read"));
+  assert.ok(logs.every(line => !line.includes(value)));
+});
+
 test('native preparation bridges keyed Claude scripts but leaves Kimi and Pi shell-only', async t => {
   const f = await fixture(t); git(f.worktree, 'init');
   await keyedTool(f.worktree, 'private-script');

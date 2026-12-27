@@ -3223,14 +3223,16 @@ class MachineService {
     }
     let wrapper = [];
     const keyEnv = await toolPreparation.keyEnv(this, prepared);
-    if (Object.keys(keyEnv).length) {
-      const envDir = path.join(this.stateDir, 'session-env');
-      await mkdir(envDir);
-      const file = path.join(envDir, `${name}.json`);
-      await fsp.writeFile(file, JSON.stringify(keyEnv), { mode: 0o600 });
-      await fsp.chmod(file, 0o600);
-      wrapper = [process.execPath, path.join(__dirname, 'lib', 'env-launch.js'), file];
-    }
+    try {
+      if (Object.keys(keyEnv).length) {
+        const envDir = path.join(this.stateDir, 'session-env');
+        await mkdir(envDir);
+        const file = path.join(envDir, `${name}.json`);
+        await fsp.writeFile(file, JSON.stringify(keyEnv), { mode: 0o600 });
+        await fsp.chmod(file, 0o600);
+        wrapper = [process.execPath, path.join(__dirname, 'lib', 'env-launch.js'), file];
+      }
+    } catch { console.error("the key store on this machine can't be read"); }
     const sessionTmpDir = this.tmpCleanup.ensureSessionDir(session.name);
     const env = this.launchEnv(session, adapter, codexHome, sessionTmpDir, input.pane_generation);
     const ready = await toolPreparation.ready(this, prepared, loaded, { baseEnv: Object.fromEntries(env) });
