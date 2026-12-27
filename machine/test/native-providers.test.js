@@ -1539,3 +1539,17 @@ test('Antigravity delivers and approves only recorded project server calls', () 
     assert.equal(events.some(e => e.type === 'permission'), false);
   }
 });
+
+test('Antigravity labels refused project calls safely', () => {
+  const adapter = connectors.machine('agy').native({ cli: 'agy', versionString: '1.6.4', cwd: '/fixture', sandbox: 'read-only' });
+  const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+  adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+  receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+  for (const [server, tool, label] of [['demo', 'find', 'demo.find'], ['x'.repeat(65), 'find', 'a tool'], ['bad name', 'find', 'a tool'], [undefined, undefined, 'a tool']]) {
+    events.length = 0;
+    const prompt = adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+    receive({ id: 100, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'call_mcp_tool', args: { ServerName: server, ToolName: tool } } } });
+    receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
+    assert.equal(events.find(e => e.type === 'settled').refusal.tool, label);
+  }
+});
