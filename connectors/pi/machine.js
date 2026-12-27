@@ -85,9 +85,17 @@ function readPiUserRows(file, startOffset) {
   const { readable, rows } = readPiRowsWithOffsets(file, startOffset);
   return { readable, rows: rows.map(item => item.row) };
 }
+function unsupportedServerWarnings(context) {
+    const warnings = [];
+    if (context.tools && context.mcp?.names.length) warnings.push({ names: [...context.mcp.names], text: "project tools aren't supported on Pi yet; this agent runs without them" });
+    const serverNames = context.tools ? (context.extraServers || []).filter(extra => extra.folder === 'server').map(extra => extra.name) : [];
+    if (serverNames.length) warnings.push({ names: serverNames, text: `server tools don't work on Pi: ${serverNames.join(', ')}` });
+    return warnings;
+}
 module.exports = {
   terminalAccess(role) { if (role === 'reviewer') return 'read'; },
   native: require('./native'),
+  nativeServers(session, context) { return { servers: null, names: [], loaded: [], warnings: unsupportedServerWarnings(context) }; },
   nativeIdentity: conversation => ({ cli_session_id: conversation }),
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
@@ -217,10 +225,7 @@ module.exports = {
     const extension = template.replace('HOOK_PATH', JSON.stringify(path.join(c.root, 'machine/hook.sh'))).replace('SESSION_NAME', JSON.stringify(session.name));
     fs.mkdirSync(path.dirname(extensionPath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(extensionPath, extension, { mode: 0o600 });
-    const warnings = [];
-    if (context.tools && context.mcp?.names.length) warnings.push({ names: [...context.mcp.names], text: "project tools aren't supported on Pi yet; this agent runs without them" });
-    const serverNames = context.tools ? (context.extraServers || []).filter(extra => extra.folder === 'server').map(extra => extra.name) : [];
-    if (serverNames.length) warnings.push({ names: serverNames, text: `server tools don't work on Pi: ${serverNames.join(', ')}` });
+    const warnings = unsupportedServerWarnings(context);
     return { loaded: [], ...(warnings.length ? { warnings } : {}), argv: [resolveCli(), '--provider', 'openrouter', '--model', input.model || 'openrouter/auto', '--session-id', session.cli_session_id, (session.project_lead === true || session.project_lead_helper === true) ? '--no-approve' : '--approve', ...(session.effort ? ['--thinking', session.effort] : []), '-e', extensionPath, '--append-system-prompt', context.promptPath, ...((module.exports.terminalAccess(input.role) === 'read' || session.project_lead_helper === true) ? ['--tools', 'read,grep,find,ls'] : [])] };
   },
   asideArgv(i, { prompt }) {

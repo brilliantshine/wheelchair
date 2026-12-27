@@ -479,8 +479,16 @@ const poller = {
     } finally { if (!targetName) this.kimiPolling = false; }
   }
 };
+function unsupportedServerWarnings(context) {
+    const warnings = [];
+    if (context.tools && context.mcp?.names.length) warnings.push({ names: [...context.mcp.names], text: "project tools aren't supported on Kimi Code yet; this agent runs without them" });
+    const serverNames = context.tools ? (context.extraServers || []).filter(extra => extra.folder === 'server').map(extra => extra.name) : [];
+    if (serverNames.length) warnings.push({ names: serverNames, text: `server tools don't work on Kimi Code: ${serverNames.join(', ')}` });
+    return warnings;
+}
 module.exports = {
   native: require('./native'),
+  nativeServers(session, context) { return { servers: null, names: [], loaded: [], warnings: unsupportedServerWarnings(context) }; },
   nativeIdentity: conversation => ({ kimi_session_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   internalAgentSource,
@@ -552,10 +560,7 @@ module.exports = {
     if (session?.project_lead_helper === true) {
       throw Object.assign(new Error('project-chat researcher helpers require a provider with enforced read-only mode (codex, claude, or openrouter)'), { status: 400 });
     }
-    const warnings = [];
-    if (context.tools && context.mcp?.names.length) warnings.push({ names: [...context.mcp.names], text: "project tools aren't supported on Kimi Code yet; this agent runs without them" });
-    const serverNames = context.tools ? (context.extraServers || []).filter(extra => extra.folder === 'server').map(extra => extra.name) : [];
-    if (serverNames.length) warnings.push({ names: serverNames, text: `server tools don't work on Kimi Code: ${serverNames.join(', ')}` });
+    const warnings = unsupportedServerWarnings(context);
     return { loaded: [], ...(warnings.length ? { warnings } : {}), argv: [context.kimiExecutable || resolveCli(), session.permission_mode === 'bypass' ? '--auto' : '--yolo', ...(input.model ? ['--model', input.model] : [])] };
   },
   firstMessage(input, promptPath, name) { return `[wc:role] Role: ${input.role}\nSession: ${name}\nRead ${promptPath} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${input.brief || input.first_message || ''}`; },

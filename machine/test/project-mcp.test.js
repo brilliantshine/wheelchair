@@ -124,3 +124,15 @@ test('Kimi and Pi warn only for folder servers when tools are enabled', async ()
     assert.deepEqual(invoke({ tools: false, extraServers }), invoke({ tools: false }));
   }
 });
+
+test('Kimi and Pi native server warnings match terminal warnings', () => {
+  for (const cli of ['kimi', 'pi']) {
+    const adapter = require('../../connectors').machine(cli);
+    const context = { tools: true, mcp: { names: ['demo'], servers: {} }, extraServers: [{ name: 'folder', folder: 'server' }] };
+    const result = adapter.nativeServers({}, context, {});
+    assert.deepEqual(result, { servers: null, names: [], loaded: [], warnings: [
+      { names: ['demo'], text: `project tools aren't supported on ${cli === 'kimi' ? 'Kimi Code' : 'Pi'} yet; this agent runs without them` },
+      { names: ['folder'], text: `server tools don't work on ${cli === 'kimi' ? 'Kimi Code' : 'Pi'}: folder` },
+    ] });
+  }
+});
