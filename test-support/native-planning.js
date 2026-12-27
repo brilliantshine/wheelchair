@@ -278,7 +278,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
 // Serialized into the scripted Claude process. All commands in these turns run
 // through the session's own shell tool.
-async function standaloneTurn(text, { call, marker, send }) {
+async function standaloneTurn(text, { call, marker, send, wc, card }) {
   const assert = require('node:assert/strict');
   const fs = require('node:fs');
   const path = require('node:path');
@@ -286,8 +286,6 @@ async function standaloneTurn(text, { call, marker, send }) {
   const member = (alias, file) => path.join(alias, file);
   const repo = alias => alias ? ' --repo ' + alias : '';
   const git = alias => alias ? 'git -C ' + alias : 'git';
-  const wc = 'node ' + JSON.stringify(require.resolve('../viewer/app/wc.js'));
-  const card = 'node ' + JSON.stringify(require.resolve('../viewer/app/card.js'));
   const end = (result = 'Done') => send({ type: 'result', subtype: 'success', result });
   const receipt = (name, value) => fs.writeFileSync(marker(name), JSON.stringify(value));
   const temp = (name, content) => {
@@ -303,8 +301,8 @@ async function standaloneTurn(text, { call, marker, send }) {
     return result.output.trim();
   };
   const write = (cli, command) => run(cli + ' ' + command).then(JSON.parse);
-  const start = async (role, brief, extra = '') => {
-    const result = await write(wc, 'session start --full --role ' + role + ' --provider claude --attempt standalone-' + role +
+  const start = async (role, brief, extra = '', attempt = role) => {
+    const result = await write(wc, 'session start --full --role ' + role + ' --provider claude --attempt standalone-' + attempt +
       ' --brief-file ' + temp(role + '.txt', brief) + ' --title Fixture' + extra);
     return result.session;
   };
@@ -318,8 +316,20 @@ async function standaloneTurn(text, { call, marker, send }) {
     assert.fail('Worker stop did not settle');
   };
   const report = fields => write(card, 'result ' + temp('result.json', JSON.stringify({ outcome: 'done', ...fields })));
+  const checkout = async () => ({
+    path: await run('git rev-parse --show-toplevel'),
+    branch: await run('git branch --show-current'),
+    head: await run('git rev-parse HEAD'),
+  });
+  const partial = text.match(/^\[wc:from ([\w-]+)\] Standalone partial commit ready/);
   const delivered = text.match(/^\[wc:from ([\w-]+)\] result.*: (Standalone worker complete|Verified standalone fixture)/);
-  if (delivered?.[2] === 'Standalone worker complete') {
+  if (partial) {
+    const name = partial[1];
+    const args = ' --task T1 --replaces ' + name;
+    await assert.rejects(start('worker', 'Finish standalone edits.', args, 'live-replacement'), /replacement must be a dead worker/);
+    await stop(name);
+    receipt('standalone-replacement', await start('worker', 'Finish standalone edits.', args, 'replacement'));
+  } else if (delivered?.[2] === 'Standalone worker complete') {
     const name = delivered[1];
     const revisions = Object.fromEntries(aliases.map(alias => {
       const revision = alias ? text.match(new RegExp(alias + '=([0-9a-f]{40})'))?.[1] : text.match(/commit ([0-9a-f]{40})/)?.[1];
@@ -337,8 +347,20 @@ async function standaloneTurn(text, { call, marker, send }) {
     receipt('standalone-verdict-delivered', text);
     receipt('standalone-build-result', await report({ task: 'build', summary: 'Standalone build verified' }));
   } else if (text.includes('Build the approved plan.')) {
-    receipt('standalone-worker', await start('worker', 'Make standalone edits.', ' --task T1'));
-  } else if (text.includes('Make standalone edits.')) {
+    const brief = fs.existsSync(marker('replacement')) ? 'Make a partial standalone commit.' : 'Make standalone edits.';
+    receipt('standalone-worker', await start('worker', brief, ' --task T1'));
+  } else if (text.includes('Make a partial standalone commit.')) {
+    fs.writeFileSync('standalone-partial.md', 'Partial work from the first worker');
+    assert.equal((await write(wc, 'git commit --paths standalone-partial.md --message Partial')).ok, true);
+    receipt('standalone-partial-tip', await checkout());
+    const { sessions } = await write(wc, 'session list --full');
+    const builder = sessions.find(session => session.role === 'sub-lead' && session.live);
+    await write(card, 'message ' + temp('partial.json', JSON.stringify({ to: builder.name, text: 'Standalone partial commit ready' })));
+  } else if (text.includes('Make standalone edits.') || text.includes('Finish standalone edits.')) {
+    if (text.includes('Finish standalone edits.')) {
+      assert.equal(await run('cat standalone-partial.md'), 'Partial work from the first worker');
+      receipt('standalone-replacement-tip', await checkout());
+    }
     if (fs.existsSync(marker('keyed'))) {
       const listing = await run('test -z "${FIXTURE_KEY+set}" && ' + wc + ' tool list');
       const output = await run(wc + ' tool run demo', initial => {
@@ -372,8 +394,8 @@ async function standaloneTurn(text, { call, marker, send }) {
   return end();
 }
 
-// The stream fixture runs without shell tools. It has to retrieve the
-// pinned document and its listing through the same scoped client as the CLI.
+// Script Claude through its scoped tool client. Reader profiles retrieve the
+// pinned documents and their listings with the same tools offered to the CLI.
 module.exports.stream = async function stream(bin) {
   await require('node:fs/promises').writeFile(require('node:path').join(bin, 'claude'), `#!${process.execPath}
 const argv = process.argv;
@@ -398,8 +420,9 @@ if (!lead && !coordinator && !isolated && !shell && (!names.includes('wheelchair
 ].includes(name)))) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
 const marker = name => require('node:path').join(${JSON.stringify(bin)}, name);
-const standalone = ${standaloneTurn.toString().replace("require.resolve('../viewer/app/wc.js')", JSON.stringify(require.resolve('../viewer/app/wc.js')))
-  .replace("require.resolve('../viewer/app/card.js')", JSON.stringify(require.resolve('../viewer/app/card.js')))};
+const standalone = ${standaloneTurn.toString()};
+const wc = ${JSON.stringify('node ' + JSON.stringify(require.resolve('../viewer/app/wc.js')))};
+const card = ${JSON.stringify('node ' + JSON.stringify(require.resolve('../viewer/app/card.js')))};
 const read = async file => JSON.parse((await client.execute('wheelchair_snapshot', { file, page: 0 })).content[0].text);
 let coordinatorOpen = false;
 require('node:readline').createInterface({input:process.stdin}).on('line', async line => {
@@ -418,7 +441,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
     try {
       if (!shell || coordinator) throw Error('Missing standalone shell profile: ' + names.join(', '));
       const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
-      return await standalone(row.message.content, { call, marker, send });
+      return await standalone(row.message.content, { call, marker, send, wc, card });
     } catch (error) {
       require('node:fs').writeFileSync(marker('standalone-error'), error.stack);
       return send({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'Standalone fixture failed' });

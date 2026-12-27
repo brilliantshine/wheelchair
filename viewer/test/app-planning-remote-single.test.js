@@ -476,8 +476,10 @@ const timer = setInterval(() => {
   return key;
 }
 
-for (const multi of [false, true]) test('a standalone native build commits, merges, verifies and reports through its sessions' +
-  (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
+for (const [multi, replacement] of [[false, false], [true, false], [false, true]]) test(replacement
+  ? 'a standalone native replacement continues on the stopped worker checkout and removes it'
+  : 'a standalone native build commits, merges, verifies and reports through its sessions' +
+      (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
   const f = await fixture(t, true, multi, 'claude', 'codex', false, { fullShell: true });
   const { context: ctx } = f;
   const service = ctx.instance;
@@ -486,7 +488,7 @@ for (const multi of [false, true]) test('a standalone native build commits, merg
   await f.save('approved');
   if (!multi) f.git('remote', 'add', 'origin', f.origin);
   const marker = name => path.join(ctx.root, 'bin', name);
-  const key = multi ? null : await seedKeyedScript(t, f, marker);
+  const key = multi || replacement ? null : await seedKeyedScript(t, f, marker);
   const members = multi ? service.sessions[f.lead].repos : { '': { worktree: f.worktree, path: ctx.project } };
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -504,6 +506,7 @@ for (const multi of [false, true]) test('a standalone native build commits, merg
   });
   await fs.writeFile(marker('standalone'), '');
   await fs.writeFile(marker('ask-approval'), '');
+  if (replacement) await fs.writeFile(marker('replacement'), '');
   assert.equal((await api(ctx, '/threads/' + f.id + '/messages', { method: 'POST',
     body: { text: 'approval-fixture', client_id: 'request-approval' } })).status, 202);
   const { id: card } = JSON.parse(await evidence('approval'));
@@ -522,7 +525,8 @@ for (const multi of [false, true]) test('a standalone native build commits, merg
   const { session: builder } = JSON.parse(await evidence('session_start'));
   assert.equal(service.sessions[builder.name].transport, 'native');
   assert.equal(service.sessions[builder.name].comparison_build.mode, 'standalone');
-  const worker = JSON.parse(await evidence('standalone-worker'));
+  const firstWorker = JSON.parse(await evidence('standalone-worker'));
+  const worker = replacement ? JSON.parse(await evidence('standalone-replacement')) : firstWorker;
   const verifier = JSON.parse(await evidence('standalone-verifier'));
   const revisions = JSON.parse(await evidence('standalone-merged'));
   assert.equal(service.sessions[worker.name].transport, 'native');
@@ -532,10 +536,11 @@ for (const multi of [false, true]) test('a standalone native build commits, merg
   assert.deepEqual(Object.keys(revisions).sort(), Object.keys(members).sort());
   for (const [alias, member] of Object.entries(members)) {
     const label = alias || 'main';
-    assert.equal(git(member.worktree, 'rev-parse', 'HEAD^'), bases[alias].build);
+    assert.equal(git(member.worktree, 'rev-parse', replacement ? 'HEAD~2' : 'HEAD^'), bases[alias].build);
     assert.equal(git(member.worktree, 'rev-parse', 'HEAD'), revisions[alias]);
     assert.equal(git(member.worktree, 'show', 'HEAD:standalone-' + label + '.md'), 'Built in ' + label);
-    assert.equal(git(member.worktree, 'diff', '--name-only', bases[alias].build, 'HEAD'), 'standalone-' + label + '.md');
+    assert.deepEqual(git(member.worktree, 'diff', '--name-only', bases[alias].build, 'HEAD').split('\n'),
+      ['standalone-' + label + '.md', ...(replacement ? ['standalone-partial.md'] : [])]);
     assert.equal(git(member.path, 'rev-parse', 'HEAD'), bases[alias].project);
   }
   assert.equal(service.sessions[worker.name].worktree_removed, true);
@@ -549,6 +554,19 @@ for (const multi of [false, true]) test('a standalone native build commits, merg
   if (multi) assert.deepEqual(result.commits, revisions);
   else assert.equal(result.commit, revisions['']);
   assert.ok(JSON.parse(await evidence('standalone-build-result')).id);
+  if (replacement) {
+    assert.notEqual(worker.name, firstWorker.name);
+    const prior = service.sessions[firstWorker.name];
+    const successor = service.sessions[worker.name];
+    assert.equal(prior.status, 'stopped');
+    assert.equal(prior.created_worktree, false);
+    assert.equal(prior.worktree, successor.worktree);
+    assert.equal(prior.branch, successor.branch);
+    const partial = JSON.parse(await evidence('standalone-partial-tip'));
+    assert.deepEqual(JSON.parse(await evidence('standalone-replacement-tip')), partial);
+    assert.equal(partial.head, f.git('rev-parse', 'HEAD^'));
+    assert.equal(f.git('show', 'HEAD:standalone-partial.md'), 'Partial work from the first worker');
+  }
   if (key) {
     const output = await evidence('keyed-result');
     const owner = service.nativeOwners.owners.get(worker.name);
