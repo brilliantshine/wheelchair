@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-starts
-status: planning
+status: ready-for-review
 created: 2026-12-27
 ---
 
@@ -15,11 +15,7 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: Restart when the thread's own AI cannot start
-- **Context:** A thread keeps the AI its first lead started on. Limit handover may already move it to another AI (`viewer/app/succession-policy.js:98`); Restart lead does not.
-- **Options:** move to the next AI, or wait on the card for the thread's own AI.
-- **Recommendation:** move to the next AI. It is what D3 says, and a new lead already works from the plan and cards.
-
+None open.
 
 ## Watch List
 
@@ -54,6 +50,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D7 | Adopted the drafted design: the hub's `finishStart` owns the second try through existing placement, and a session no AI can start waits on one card. Rejected: each caller retrying (seven copies, new attempt IDs) and the machine retrying (it has no orders, pins or family rules). Checked against source | Waiting sessions already survive a hub restart, hold messages and retry every minute | adopted |
 | D8 | When another AI starts, the user gets a note, not a card | D3 says one card only when none can start | defaulted |
 | D9 | A new thread whose first lead fails opens with the message kept, also in projects that still use terminals | It is the same lost message there, and one behavior is simpler | defaulted |
+| D10 | Restart lead moves to the next AI when the thread's own AI cannot start, with a note, as limit handover already does. The thread then keeps the AI that started (card d7ab251a-7336-e6f3-2d1f-a4d68d9c992e) | It matches D3, and threads do not wait on the user | user |
 
 ## Evidence
 
@@ -124,7 +121,8 @@ Name, token, attempt ID, caller, queue, task, report binding, document assignmen
 
 **Placement:** `choose()` treats an AI with an open problem as having no usable account on that machine, as a failed Codex preflight does today (`sessions.js:958`). So:
 
-- A **pinned lead** or explicit quota pool waits, and the card names that AI.
+- A **lead's saved AI** (`thread.provider`) is kept while it has no problem. When it has one, placement ignores that pin for this start and uses the lead order. The AI that starts becomes the thread's saved AI, in the save that records the started lead; if none starts, the saved AI is unchanged.
+- An explicit quota pool named in the request waits, and the card names that AI.
 - A worker asked for on a blocked AI uses the worker order, with today's "Could not use X" note.
 - Reviewers set to one family use another, with today's note. "Avoid this AI" returns to it only when nothing else is left, as today.
 - `settings` and `model` problems block only that tier and, for Antigravity, that quota pool.
@@ -154,7 +152,7 @@ A start with no status, a 5xx or `native_role_pending` may have started an agent
 | Start | Second try | When none can start |
 |---|---|---|
 | First lead | yes, not pinned yet | waits; the thread opens with its message queued |
-| Restart lead | only the thread's own AI (pinned) | waits; card |
+| Restart lead | yes: the thread's own AI first, then the lead order (D10). The Antigravity pool check in `restartLead` runs only while Antigravity is still the choice | waits; card |
 | Limit handover, live restart | known problems are left out before the old lead stops; a refusal after launch fails as today and is recorded | today's Restart lead card, naming the cause; pressing it follows the row above |
 | Helper, worker, reviewer, verifier, researcher | yes | waits; the starter sees `waiting` and the reason; card in the thread |
 | Planning drafter | yes, in the loop in `planning.js` `launch`, which sends its own requests | waits; card |
@@ -245,7 +243,7 @@ Placement, version checks and fallback are unchanged where native is off. Three 
 
 ### Non-goals
 
-A terminal as fallback; moving a pinned thread to another AI; new screens; updates without a press beyond the daily ones; second tries for replacement verifiers (`recovery_replaces`); general steering for Kimi; Antigravity mid-turn reports; round 5.
+A terminal as fallback; moving a thread to another AI for any reason other than a proven failed start (or today's limit handover); new screens; updates without a press beyond the daily ones; second tries for replacement verifiers (`recovery_replaces`); general steering for Kimi; Antigravity mid-turn reports; round 5.
 
 ### Owners
 
@@ -280,7 +278,7 @@ node test-support/pick-tests.js --base <merge-base>
 3. Real hub and machine: Codex too old, Claude starts. One agent, same name and attempt, note, no card, thread pinned to Claude.
 4. A lost reply followed by Restart lead yields one agent. A 503 keeps the saved request.
 5. All blocked: three helpers and a lead give one card, each AI tried at most once. A fourth helper launches nothing.
-6. A pinned lead, one-family reviewer, "avoid this AI" and an explicit pool follow the rules above. Quota mixed with problems posts no card.
+6. A Restart whose own AI has a problem starts the next AI, notes it and saves that AI; with no problem it keeps its own. A one-family reviewer, "avoid this AI" and an explicit pool follow the rules above. Quota mixed with problems posts no card.
 7. A comparison worker and a sub-lead with a capture grant keep their bindings on the second AI.
 8. Update: busy agents, double press, hub restart, failure, still too old, second machine. Success starts the waiting sessions once.
 9. First message with and without attachments, for a waiting lead and an ordinary refusal, is delivered once.
