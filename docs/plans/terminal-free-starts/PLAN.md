@@ -386,6 +386,17 @@ a round's reports for a reopened plan.
 | mechanics | minor | F30: start note is dropped by the start tool | upheld | Assigned |
 | mechanics | minor | F31: tests can miss the real refusal | upheld | Stale-status case added |
 
+### Round 2 — 2026-12-27
+
+**Lanes:** pending.
+
+**Input:** `cf55cb4558644105c6cb413b76dbd15be147d358`. **State:** reserved.
+
+**Changed since Round 1:** the whole Spec was rewritten under D11 and D12: problems are read before launch only, no second try, no saved problems, new `availability` and `native_starts`, one card, one install per press, marked refusals, first message on the failed lead's queue, checks before a live lead stops. The review covers the whole Spec again.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
