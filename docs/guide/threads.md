@@ -203,7 +203,7 @@ Without a terminal, a busy agent can get a helper's report during its current tu
 
 A Wheelchair command wait can return early while the command keeps running. The wait ends within about a second after Wheelchair sends or announces the report. Other Wheelchair tools can take up to 95 seconds. The agent's current step and commands run through its own tools can add time.
 
-Source: `machine/service.js:3714-3719`, `viewer/app/quiet.js:76-87`, `viewer/app/quiet.js:132-151`, `viewer/app/quiet.js:153-199`, `viewer/app/quiet.js:472-488`, `viewer/app/quiet.js:554-582`, `viewer/app/turn-input.js:16-24`, `viewer/app/turn-input.js:32-56`, `machine/lib/native/reply-due.js:5`, `viewer/app/sessions.js:1824-1828`, `machine/API.md:531`
+Source: `machine/service.js:3714-3719`, `viewer/app/quiet.js:76-87`, `viewer/app/quiet.js:132-151`, `viewer/app/quiet.js:153-199`, `viewer/app/quiet.js:472-488`, `viewer/app/quiet.js:554-582`, `viewer/app/turn-input.js:16-24`, `viewer/app/turn-input.js:32-56`, `machine/lib/native/reply-due.js:5`, `viewer/app/sessions.js:1824-1828`, `machine/API.md:535`
 
 ### What happens to messages when a helper stops?
 
