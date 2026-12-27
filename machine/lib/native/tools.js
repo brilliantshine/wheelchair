@@ -18,6 +18,7 @@ function tool(name, description, properties, required = Object.keys(properties))
     type: 'object', properties, required, additionalProperties: false,
   } };
 }
+const isContextTool = name => name === 'wheelchair_read_context' || name === 'wheelchair_ack_context';
 const recoveryRead = tool('recovery_read', 'Read private recovery for an ended helper you currently supervise.', { name: string });
 const recoverySettle = tool('recovery_settle', 'Settle one private recovery item using its current owner revision. For escalation supply decision. For handoff supply replacement, attempt and context.',
   { name: string, item: string, revision: string,
@@ -98,7 +99,7 @@ function available(mode, repos, shell = false) {
     { command: string })];
   const entries = special.entries(mode);
   if (entries.length) {
-    const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image, readAttachment];
+    const allowed = [...specs.filter(t => isContextTool(t.name)), file, image, readAttachment];
     if (mode === 'project-lead') {
       allowed.push(specs.find(t => t.name === 'wheelchair_session_list'), recoveryRead, recoverySettle, projectLeadCard);
       allowed.push(tool('session_start', 'Start a read-only researcher.',
@@ -271,7 +272,7 @@ function available(mode, repos, shell = false) {
     ...(mode !== 'designer' ? [lessonTool] : []),
     ...specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history')];
   if (require('./report').roles.includes(mode)) return [
-    ...specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name)),
+    ...specs.filter(tool => isContextTool(tool.name)),
     ...(mode === 'researcher' ? [readAttachment] : []),
   ];
   // Selection grants the messaging profile only to leads.
@@ -287,11 +288,10 @@ function describeSession(config) {
   const native = connectors.machine(cli).native;
   const ownTools = native.ownTools?.(commandAccess) || [];
   const names = available(agentTools, buildRepos, commandAccess).map(t => t.name)
-    .filter(name => !native.pilotLead || name !== 'wheelchair_read_context');
+    .filter(name => !isContextTool(name));
   const has = name => names.includes('wheelchair_' + name);
   const lines = ['Commands and tools in this session', 'Wheelchair tools: ' + [...new Set(names)].join(', ') + '.'];
   if (ownTools.length) lines.push('Provider tools: ' + ownTools.join(', ') + '.');
-  if (native.pilotLead) lines.push('Use your own file and web tools as usual.');
   const manifest = connectors.manifest(cli);
   if (manifest.nativeRefusalRecovery) {
     lines.push('Use the exact tool names listed above. A request for any other tool ends the turn. '
@@ -301,7 +301,7 @@ function describeSession(config) {
   if (has('shell')) {
     lines.push('Commands run in ' + (buildRepos ? 'the group workspace root ' : 'your checkout ') + cwd + '. Run wc.js and card.js only inside wheelchair_shell.',
       'Use wc.js tool list to see project script tools and wc.js tool run to run one. '
-      + 'If a job is still running, use wheelchair_shell_wait with the same job ID until exit. '
+      + 'If a job is still running, keep the turn open and use wheelchair_shell_wait with the same job ID until exit. '
       + 'A wait can return early when input arrives. Act on it and then resume waiting for the same job. '
       + 'Answer a user message in visible text before your next tool call, after one quick read-only status check if needed.');
   } else lines.push('This session has no command line.');
@@ -311,7 +311,7 @@ function describeSession(config) {
   if (has('document')) {
     if (role === 'lead' && documentPlan === '@thread') {
       lines.push('Choose a fresh kebab-case plan slug. That slug stays assigned to this thread until this round of work ends. A new round needs a new slug.');
-    }
+    } else if (documentPlan) lines.push('The assigned plan is ' + documentPlan + '.');
     if (role === 'lead') lines.push('Commit a new plan’s first IDEA.md with wheelchair_document. Use wc.js git or wheelchair_document for later commits.');
     lines.push('Use wheelchair_read_document for the current base and contents before each wheelchair_document write.'
       + (buildRepos ? ' Use the primary repository HEAD and relative document paths.' : ''));
@@ -708,8 +708,16 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
   const partial = new Set();
   const merging = new Map();
   let checking = false;
-  const shell = config.coordinatorShell ? require('./shell').create(
-    { ...config, env: config.shellEnv ?? config.env }, signal, checkSignal) : null;
+  let shell = null;
+  if (config.coordinatorShell) {
+    let env = config.shellEnv;
+    if (!env) {
+      // Older runner configs had one environment for the provider and the shell.
+      env = { ...config.env, WHEELCHAIR_PROGRESS: '1' };
+      delete env.WHEELCHAIR_TOOL_FILE;
+    }
+    shell = require('./shell').create({ ...config, env }, signal, checkSignal);
+  }
   const releaseCall = entry => {
     for (const callKey of entry.keys) calls.delete(callKey);
     if (entry.write) writes.delete(entry.write);
@@ -850,7 +858,6 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
 
   const dispatchCall = async (turn, callId, name, args, current) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
-    if (!activeTurn(turn)) throw Error('inactive tool turn');
     if (!available(config.agentTools, config.buildRepos, config.commandAccess ?? config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
@@ -909,6 +916,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     return result;
   };
   const execute = async (turn, callId, name, args) => {
+    if (!activeTurn(turn)) throw Error('inactive tool turn');
     const started = replyDue.start(turn);
     const result = await dispatchCall(turn, callId, name, args, started.state);
     return replyDue.append(result, started.reminders, turn);
@@ -986,4 +994,4 @@ function automaticTool(name, mode) {
   return !!name && (mode === 'bypass' || routine.has(name));
 }
 
-module.exports = { available, describeSession, create, streamProfile, toolTimeout, automaticTool };
+module.exports = { available, describeSession, isContextTool, create, streamProfile, toolTimeout, automaticTool };

@@ -89,6 +89,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     reply({ userAgent: 'fixture' });
   }
   if (method === 'thread/start' || method === 'thread/resume') {
+    if (process.env.MODE === 'private-shell') {
+      if (process.env.WHEELCHAIR_SESSION_TOKEN || process.env.WC_FIXTURE_CODEX_SERVICE_ONLY
+          || process.argv.some(arg => arg.includes('fixture-codex-token'))) process.exit(4);
+      return reply({ thread: { id: 'thread-1' }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
+        sandbox: { type: 'dangerFullAccess' } });
+    }
     const approvalPolicy = process.env.MODE === 'special' ? 'on-request' : 'never';
     if (params.sandbox !== 'read-only' || params.approvalPolicy !== approvalPolicy) process.exit(1);
     reply({ thread: { id: 'thread-1' }, model: process.env.MODE === 'changed-model' ? 'private-model-text' : params.model });
@@ -2408,6 +2414,104 @@ test('enrolled ordinary bypass sessions save a full or read command grant', () =
   assert.equal(commandAccess({ ...options, nativeShellProjects: [] }, { ...facts, cli: 'codex' }), null);
 });
 
+test('native command profiles register the role’s exact Wheelchair and own tools', () => {
+  const connectors = require('../../connectors');
+  const { describeSession, streamProfile } = require('../lib/native/tools');
+  const { connect } = require('../lib/native/tool-client');
+  const toolFile = path.join(makeTempSync('native-command-profiles-'), 'tools.json');
+  const context = 'read_context ack_context';
+  const common = context + ' read_attachment';
+  const report = common + ' session_list result message';
+  const document = ' read_document document';
+  const sublead = 'image lesson screen win recovery_read recovery_settle ' + common + ' session_list message';
+  const comparison = sublead + ' comparison_status intake_comparisons publish_comparisons result worker_start verification_open verifier_start verifier_replace verification_reconcile verification_settle verification_report verification_omit session_stop build_progress';
+  const integrator = comparison + ' worker_report worker_merge worker_cleanup';
+  const lead = 'file image leads reach disposition publish_mockups agree_mockups recover_mockups restore_mockups restore_baseline command sudo private_secret permit card git board package private_tool screen win session_stop recovery_read recovery_settle session_history session_list message session_start approval question ' + common;
+  const planning = lead + ' planning_start planning_read planning_close planning_supersede';
+  const cases = [
+    ['sub-lead', 'build-integrator', integrator],
+    ['sub-lead', 'build-integrator-docs', integrator + document],
+    ['sub-lead', 'build-lead', comparison],
+    ['sub-lead', 'build-lead-docs', comparison + document],
+    ['sub-lead', 'sub-lead', sublead],
+    ['worker', 'build-worker', common + ' lesson session_list message git_commit result build_result'],
+    ['worker', 'worker', common + ' lesson session_list message'],
+    ['verifier', 'verifier', common],
+    ['reviewer', 'reviewer', common],
+    ['reviewer', 'reviewer-reader', common + ' snapshot'],
+    ['researcher', 'researcher', common],
+    ['researcher', 'researcher-reader', common + ' snapshot'],
+    ['mapper', 'mapper', report + ' lesson'],
+    ['mapper', 'mapper-docs', report + document + ' lesson'],
+    ['mapper', 'mapper-docs-reader', report + document + ' lesson snapshot'],
+    ['designer', 'designer', report],
+    ['designer', 'designer-docs', report + document + ' mockups'],
+    ['designer', 'designer-docs-reader', report + document + ' mockups snapshot'],
+    ['sub-lead', 'planning', common + ' session_list planning_result'],
+    ['lead', 'lead', lead],
+    ['lead', 'lead-docs', lead + document],
+    ['lead', 'planning-lead', planning],
+    ['lead', 'planning-lead-docs', planning + document],
+    ['lead', 'messaging', common + ' session_history session_list message recovery_read recovery_settle'],
+  ];
+  const legacyDenied = new Set(['build-integrator', 'build-lead', 'build-lead-docs', 'build-worker', 'planning']);
+  const expectedOwn = {
+    claude: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
+    agy: ['read_file', 'write_file', 'edit_file', 'search_web'],
+    codex: [],
+    pi: ['read', 'grep', 'find', 'ls'],
+  };
+
+  for (const [role, agentTools, words] of cases) {
+    for (const cli of role === 'reviewer' ? ['claude', 'agy', 'codex', 'pi'] : ['claude', 'agy', 'codex']) {
+      const tag = cli + '/' + agentTools;
+      const commandAccess = cli === 'pi' ? 'read' : 'full';
+      const expected = (words + (commandAccess === 'full' ? ' shell shell_wait' : '')).split(' ')
+        .filter(name => cli !== 'codex' || name !== 'read_context').map(name => 'wheelchair_' + name).sort();
+      const config = { cli, role, agentTools, commandAccess, coordinatorShell: commandAccess === 'full', cwd: '/fixture',
+        model: 'test', roleFile: '/role', toolFile, sandbox: 'read-only', buildRepos: ['main', 'other'],
+        documentBinding: 'doc', documentPlan: '@thread', sourceSnapshot: { root: '/fixture', revision: 'a'.repeat(40) },
+        ...(agentTools.startsWith('build-') ? { buildBinding: 'build' } : {}),
+        ...(agentTools === 'planning' ? { planningAttempt: 'draft' } : {}),
+        versionString: { claude: '2.1.348', agy: '1.5.31', codex: '0.178.0', pi: '1.10.0' }[cli] };
+      assert.equal(streamProfile(config), true, tag);
+      assert.equal(streamProfile({ ...config, commandAccess: undefined, coordinatorShell: false }), !legacyDenied.has(agentTools), tag);
+      const factory = connectors.machine(cli).native;
+      const native = factory(cli === 'codex' ? { ...config, sandbox: 'danger-full-access' } : config);
+      let registered;
+      if (cli === 'claude') {
+        const list = native.argv[native.argv.indexOf('--allowedTools') + 1].split(',');
+        assert.deepEqual(list.filter(name => !name.startsWith('mcp__')), expectedOwn.claude, tag);
+        registered = list.filter(name => name.startsWith('mcp__')).map(name => name.slice('mcp__wheelchair__'.length));
+      } else if (cli === 'codex') {
+        const packets = [];
+        const send = packet => packets.push(packet);
+        native.start(send);
+        native.receive({ id: packets[0].id, result: {} }, send, () => {});
+        registered = packets.at(-1).params.dynamicTools.map(tool => tool.name);
+      } else {
+        fs.writeFileSync(toolFile, JSON.stringify({ mode: agentTools, commandAccess, buildRepos: config.buildRepos }));
+        registered = connect(toolFile).tools.map(tool => tool.name);
+        if (cli === 'pi') {
+          const list = native.argv[native.argv.indexOf('--tools') + 1].split(',');
+          assert.deepEqual(list.filter(name => !name.startsWith('wheelchair_')), expectedOwn.pi, tag);
+          assert.deepEqual(list.filter(name => name.startsWith('wheelchair_')).sort(), expected, tag);
+        }
+      }
+      assert.deepEqual([...new Set(registered)].sort(), expected, tag);
+      assert.deepEqual(factory.ownTools?.(commandAccess) || [], expectedOwn[cli], tag);
+      const description = describeSession(config);
+      assert.deepEqual([...new Set(description.match(/wheelchair_[a-z_]+/g))].sort(),
+        expected.filter(name => !['wheelchair_read_context', 'wheelchair_ack_context'].includes(name)), tag);
+      if (commandAccess === 'read') {
+        assert.match(description, /has no command line/);
+        assert.doesNotMatch(description, /wc\.js/);
+      } else assert.match(description, /wc\.js tool list.*wc\.js tool run.*wheelchair_shell_wait/);
+      if (cli !== 'codex') assert.ok(description.includes(expectedOwn[cli].join(', ')), tag);
+    }
+  }
+});
+
 test('trusted shell runs once in the assigned checkout, bounds output, waits and cancels', async t => {
   const { create, available } = require('../lib/native/tools');
   for (const mode of ['worker', 'assistant', 'project-lead', 'planning', 'sub-lead', 'sandbox-verifier', 'researcher', 'designer'])
@@ -2441,6 +2545,30 @@ test('trusted shell runs once in the assigned checkout, bounds output, waits and
   const aborted = await slow;
   assert.equal(aborted.running, false);
   assert.equal(aborted.signal, 'SIGTERM');
+});
+
+test('unrestricted Codex starts with a full shell grant and its short provider environment', async t => {
+  const { root } = prepare('private-shell');
+  const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root] });
+  const adapter = require('../../connectors').machine('codex');
+  service.cliStatus = () => ({ version: '0.178.0' });
+  service.launchEnv = () => [['PATH', root], ['MODE', 'private-shell']];
+  const prior = process.env.WC_FIXTURE_CODEX_SERVICE_ONLY;
+  process.env.WC_FIXTURE_CODEX_SERVICE_ONLY = 'fixture-service';
+  t.after(() => {
+    if (prior === undefined) delete process.env.WC_FIXTURE_CODEX_SERVICE_ONLY;
+    else process.env.WC_FIXTURE_CODEX_SERVICE_ONLY = prior;
+  });
+  const session = { name: identity.name, role: 'lead', cli: 'codex', model: 'test', account: 'fixture', thread_id: 'example',
+    token: 'fixture-codex-token', worktree: root, permission_mode: 'bypass', codex_mode: 'unrestricted',
+    session_instance: identity.instance, pane_generation: identity.generation };
+  t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
+  await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true },
+    adapter, '/unreadable', 'Fixture role.', 'lead');
+  const handle = service.nativeOwners.owner(identity);
+  assert.equal(handle.commandAccess, 'full');
+  assert.match(handle.sessionInstructions, /Commands and tools in this session/);
+  assert.equal((await call(handle, { op: 'inspect' })).work, 'idle');
 });
 
 test('settled tool calls release capacity and pending writes release it when they finish', async t => {
@@ -3259,7 +3387,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 
   // 2. Fresh launch starts at 0, saveReport skips missingReport during recovery, comparison verifier fails at once
   {
-    const { handle, owners } = await spawnAgy('wc-agy-reviewer', { role: 'reviewer', agentTools: 'reviewer' });
+    const { handle, owners } = await spawnAgy('wc-agy-reviewer', { role: 'reviewer', agentTools: 'reviewer',
+      commandAccess: 'full', coordinatorShell: true });
     await call(handle, { op: 'submit', id: 'rev1', text: 'MODE:refuse' });
     await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
     const rec = await lead.receipt(owners, handle, 'rev1');
@@ -3267,6 +3396,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.equal(rec.completion.native_refusal.outcome, 'recoverable');
     assert.equal(rec.completion.native_refusal.attempt, 1);
     assert.equal(rec.completion.error, undefined);
+    assert.equal(rec.completion.native_refusal.tool, 'run_command');
+    assert.deepEqual(rec.completion.native_refusal.tools.filter(name => !name.startsWith('wheelchair_')),
+      ['read_file', 'write_file', 'edit_file', 'search_web']);
+    assert.ok(rec.completion.native_refusal.tools.includes('wheelchair_shell'));
+    assert.ok(!rec.completion.native_refusal.tools.includes('run_command'));
 
     const cmp = await spawnAgy('wc-agy-verifier', { role: 'verifier', agentTools: 'verifier', buildBinding: 'bind-1' });
     await call(cmp.handle, { op: 'submit', id: 'ver1', text: 'MODE:refuse' });
@@ -3851,9 +3985,9 @@ test('native lead retains document, shell and restart access across a branch ren
       ...(multi ? { multi_repo: group, primary_worktree: cwd, repos: { main: { path: project, worktree: cwd, branch: initial } } } : {}) };
     const options = { nativePilotProject: [project], nativePilotProviders: ['agy'], nativePilotDocuments: '@thread', nativePilotChildren: true,
       nativePilotPlanning: true, nativePilotBuilds: true, nativePilotMembers: members, nativeShellProjects: [project] };
-    const owner = { thread: id, role: 'lead', launch: { name: 'lead' }, restartProject: project };
+    const owner = { thread: id, role: 'lead', launch: { name: 'lead' }, restartProject: project, coordinatorShell: true };
     const owners = { owners: new Map([['lead', owner]]), matches: (o, s) => o === owner && s === session };
-    const service = { stateDir: dir, options, sessions: { lead: session }, nativeOwners: owners, archiveFenced: () => false };
+    const service = { stateDir: dir, options, sessions: { lead: session }, nativeOwners: owners, archiveFenced: () => false, archiveInputClosed: () => false };
     owner.documentBinding = docs.binding(session);
     const oldBinding = digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
       session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
@@ -3907,7 +4041,7 @@ test('native lead retains document, shell and restart access across a branch ren
       await assert.rejects(write('docs/plans/test/PLAN.md', 'Wrong checkout'), /checkout changed/);
       await assert.rejects(shell.authorize(service, session), /unavailable/);
       session.branch = 'wc/readable/123456abcdef';
-      assert.equal(shell.eligible(options, session), false);
+      await assert.rejects(shell.authorize(service, session), /unavailable/);
     }
   }
 });

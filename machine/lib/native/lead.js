@@ -4,10 +4,10 @@ const shellInstructions = '\n\nOn this trusted checkout use wheelchair_shell for
   + 'Use the existing wc.js and card.js commands for role operations without a dedicated tool. '
   + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting. A wait may return early with the job still running because a message or report arrived. Act on it, then wait again with the same job. Answer a user message in visible text before your next tool call (one quick read-only check to get the status may come first).';
 
-const CONTEXT_TOOLS = new Set(['wheelchair_read_context', 'wheelchair_ack_context']);
+const { isContextTool, describeSession } = require('./tools');
 function nativeToolSteering(toolNames, displayName = 'Antigravity') {
   const list = [...new Set((Array.isArray(toolNames) ? toolNames : [])
-    .filter(name => typeof name === 'string' && /^wheelchair_[a-z0-9_]+$/.test(name) && !CONTEXT_TOOLS.has(name)))];
+    .filter(name => typeof name === 'string' && /^wheelchair_[a-z0-9_]+$/.test(name) && !isContextTool(name)))];
   const has = name => list.includes(name);
   const parts = [];
   if (has('wheelchair_shell')) {
@@ -509,7 +509,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   }
   const manifest = require('../../../connectors').manifest(cli);
   if (config.commandAccess) {
-    config.sessionInstructions = require('./tools').describeSession(config);
+    config.sessionInstructions = describeSession(config);
     if (first) first += config.sessionInstructions;
   } else if (manifest?.nativeRefusalRecovery && first && !input.idle_start) {
     const agyTools = config.agentTools

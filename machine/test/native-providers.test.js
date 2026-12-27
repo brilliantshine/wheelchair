@@ -1368,7 +1368,15 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
     const oldArgs = factory(withServer).argv;
     const granted = factory({ ...withServer, commandAccess: 'full' }).argv;
     const flag = cli === 'claude' ? '--allowedTools' : '--tools';
-    assert.equal(granted[granted.indexOf(flag) + 1], oldArgs[oldArgs.indexOf(flag) + 1] + ',' + ownToolLists[cli].full.join(','));
+    const addedTools = ['wheelchair_read_attachment', 'wheelchair_shell', 'wheelchair_shell_wait']
+      .map(name => cli === 'claude' ? 'mcp__wheelchair__' + name : name);
+    assert.equal(granted[granted.indexOf(flag) + 1],
+      [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full].join(','));
+    if (cli === 'pi') {
+      const reader = factory({ ...config, role: 'reviewer', agentTools: 'reviewer', commandAccess: 'read', toolFile: withServer.toolFile }).argv;
+      assert.deepEqual(reader[reader.indexOf(flag) + 1].split(','),
+        ['wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_read_attachment', ...ownToolLists.pi.read]);
+    }
   }
 });
 
