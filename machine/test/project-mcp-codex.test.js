@@ -263,3 +263,11 @@ test('Codex native retains large project configuration and filters removed names
   assert.match(result.warnings[0].text, /OPENAI_KEY/);
   assert.equal(adapter.nativeServers({}, context, { version: '0.179.0' }).servers, null);
 });
+
+test('native Codex folder warnings and group cwd match their launch context', () => {
+  const adapter = require('../../connectors').machine('codex');
+  const context = { tools: true, extraServers: [{ name: 'bad name', folder: 'server', entry: { command: 'tool' } }, { name: 'folder', folder: 'server', entry: { command: 'tool' } }] };
+  const native = adapter.nativeServers({ primary_worktree: '/primary' }, context, { version: '0.180.0' });
+  assert.equal(native.servers.project_folder.cwd, '/primary');
+  assert.deepEqual(native.warnings, adapter.command(input, session, worktree, context).warnings);
+});

@@ -433,8 +433,9 @@ module.exports = {
     const combined = { ...project.servers }, warnings = [...project.warnings], acceptedExtras = [];
     for (const extra of extras) {
       const result = codexObjects({ servers: { [extra.name]: extra.entry } });
-      if (result.warnings.length) { warnings.push(...result.warnings); continue; }
+      if (result.warnings.length) { const reason = codexEntryReason(extra.name, extra.entry); warnings.push({ names: [extra.name], text: `tool ${extra.name}: skipped on Codex: ${reason}` }); continue; }
       const entry = result.servers[`project_${extra.name}`];
+      if (session.primary_worktree && entry.command) entry.cwd = session.primary_worktree;
       if (context.wsl && extra.windows && entry.env_vars) entry.env_vars = ['WHEELCHAIR_WINDOWS_PROJECT', 'WSLENV'];
       if (extra.engine === 'godot') entry.startup_timeout_sec = 60;
       if (extra.folder === 'bridge') entry.tool_timeout_sec = 260;
