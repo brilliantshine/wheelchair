@@ -391,8 +391,14 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Decide who gets commands, check groups, admit every role | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (start, checkout), 3 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 6, 7, 10, 11, 14, 19 (selection) | pending |
+| T2 | Give each AI its own file and web tools | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`, `native-providers.test.js` | GPT Standard (gpt-6.1-terra) | | Spec tests 15 (ACP), 16 | pending |
+| T3 | Check each command, open images, run keyed tools | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes), 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 8, 9, 12, 13 | pending |
+| T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`, 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 15, 17, 18, 19 | pending |
+| T5 | End-to-end builds, Antigravity recovery text, docs | `viewer/app/sessions.js` (recovery text), 2 viewer test files, `test-support/native-planning.js`, `machine/{AGENTS,API}.md`, `docs/guide/` | GPT Standard (gpt-6.1-terra) | | Spec End to end, 17 | pending |
 
 ## Log
 
 - 2026-12-26: Review round 4 clean. Ready check on hearth: hub and machine service answer and are active, both at `0a9a4a927` (origin/main); Codex preflight passed; Codex 0.180.0, Claude 2.1.358, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed. Nothing missing.
 - 2026-12-26: Build started by sub-lead-6.
+- 2026-12-26: Decomposed as the Spec's five tasks. C1 to C4 are owned by the sub-lead and run on the integrated build.
