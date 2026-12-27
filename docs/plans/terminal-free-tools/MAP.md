@@ -1,14 +1,14 @@
-# Map: terminal-free tools (incomplete)
+# Map: terminal-free tools
 
-Checked against `6e8bc8e52962489a2d3cfd5d64a0f07e22f0fef2`. This is not a planning-ready map. The partial source trace is in [terminal tool preparation](../../maps/terminal-free-tool-preparation.md); the earlier round's [map](../terminal-free-gaps/MAP.md) is historical and its line references require rechecking.
+Checked against source commit `7f19846cbabc41aacb24b3c46ed25fe347688715`. The three area maps cover the current launch paths:
+
+- [Tool preparation and native providers](../../maps/terminal-free-tool-preparation.md): terminals prepare project, folder, shared and Linux private servers before provider launch; native launches bypass that preparation. Native provider configuration, key paths, approvals, lifetimes and the native shell's missing shared copy are traced there.
+- [Windows native launch](../../maps/windows-native-launch.md): Windows and WSL launch and tool setup.
+- [Native start failures](../../maps/native-start-failures.md): native start failures and their presentation.
 
 ```text
 start -> native selection -> native runner
-                 | terminal -> tool preparation -> provider
+                    -> terminal preparation -> provider
 ```
 
-The native branch returns before the terminal tool-preparation path, so native does not receive that path's project-server or Windows setup (`machine/service.js:2741-2756`). The partial area map records the terminal preparation order and current adapter entry points.
-
-## Not checked
-
-The mapping brief is not complete. Provider-specific terminal arguments, key propagation and sinks, approval and collisions, provider protocol support and lifecycle, shared execution, WSL cleanup and live checks, full launch-failure routing and presentation, CLI installation and updating, Kimi's installed steering capability, and test overlap require further tracing. The area map identifies the source already checked.
+Native selection precedes terminal preparation (`machine/service.js:2741-2756`).
