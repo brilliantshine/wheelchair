@@ -391,7 +391,7 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Decide who gets commands, check groups, admit every role | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (start, checkout), 3 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 6, 7, 10, 11, 14, 19 (selection) | pending |
+| T1 | Decide who gets commands, check groups, admit every role | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (start, checkout), 3 test files | GPT Standard (gpt-6.1-terra) | wc-c2933bae8877-worker-6 | Spec tests 6, 7, 10, 11, 14, 19 (selection) | in_progress |
 | T2 | Give each AI its own file and web tools | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`, `native-providers.test.js` | GPT Standard (gpt-6.1-terra) | | Spec tests 15 (ACP), 16 | pending |
 | T3 | Check each command, open images, run keyed tools | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes), 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 8, 9, 12, 13 | pending |
 | T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`, 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 15, 17, 18, 19 | pending |
