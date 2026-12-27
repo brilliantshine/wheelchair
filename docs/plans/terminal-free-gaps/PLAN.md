@@ -391,11 +391,11 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Decide who gets commands, check groups, admit every role | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (mode arguments), 3 test files | GPT Standard (gpt-6.1-terra), effort high | wc-c2933bae8877-worker-8 | Spec tests 6, 7, 10, 11 (admission), 14, 19 (selection) | in_progress |
-| T2 | Give each AI its own file and web tools | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`, `native-providers.test.js` | GPT Standard (gpt-6.1-terra) | | Spec tests 15 (ACP), 16 | pending |
+| T1 | Decide who gets commands, check groups, admit every role | `machine/lib/native/{selection,documents,edit}.js`, `connectors/{contract.js,README.md}`, `connectors/pi/machine.js`, `machine/service.js` (mode arguments), 3 test files | GPT Standard (gpt-6.1-terra), effort high | wc-c2933bae8877-worker-8 | Spec tests 6, 7, 10, 11 (admission), 14, 19 (selection) | done |
+| T2 | Give each AI its own file and web tools | `connectors/{claude,pi,kimi,agy}/native.js`, `connectors/native-acp.js`, `native-providers.test.js` | GPT Standard (gpt-6.1-terra), effort high | wc-c2933bae8877-worker-10 | Spec tests 15 (ACP), 16 | in_progress |
 | T3 | Check each command, open images, run keyed tools | `machine/lib/native/{shell,attachments}.js`, `machine/service.js` (agent routes), 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 8, 9, 12, 13 | pending |
 | T4 | Tool sets, session instructions, private environment and limits | `machine/lib/native/{tools,lead,runner}.js`, `test-support/native-planning.js`, 2 test files | GPT Standard (gpt-6.1-terra) | | Spec tests 15, 17, 18, 19 | pending |
-| T6 | Hand a stopped worker's checkout to its replacement, restart a stopped group lead | `machine/service.js` (start, checkout), `selection.js` `stoppedLeadRestart`, one call each in `lead.js` `start` and `build.js` `recoverRole`, 2 test files | GPT Standard (gpt-6.1-terra) | | Spec test 11 (replacement, group lead) | pending |
+| T6 | Hand a stopped worker's checkout to its replacement, restart a stopped group lead | `machine/service.js` (start, checkout), `selection.js` `stoppedLeadRestart`, one call each in `lead.js` `start` and `build.js` `recoverRole`, 2 test files | GPT Standard (gpt-6.1-terra), effort high | wc-c2933bae8877-worker-9 | Spec test 11 (replacement, group lead) | in_progress |
 | T5 | End-to-end builds, Antigravity recovery text, docs | `viewer/app/sessions.js` (recovery text), 2 viewer test files, `test-support/native-planning.js`, `machine/{AGENTS,API}.md`, `docs/guide/` | GPT Standard (gpt-6.1-terra) | | Spec End to end, 17 | pending |
 
 ## Log
@@ -406,3 +406,8 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - 2026-12-26: T1 boundary widened by the lead: one service-owned method confirms bound and unbound launches and moves a replaced worker's checkout; `lead.js` `start` and `build.js` `recoverRole` each call it once. The Spec is unchanged.
 - 2026-12-26: T1 attempt 1 (worker-6) stopped blocked on the boundary gap above and left no commits. Attempt 2 is wc-c2933bae8877-worker-7 on a rewritten brief, same tier.
 - 2026-12-26: T1 attempt 2 (worker-7) stopped early with only the grant and adapter contracts done (`b3b1a5270`). Attempt 3 is wc-c2933bae8877-worker-8, starting from those files, effort raised from medium to high. The checkout transfer and stopped group lead moved to a new task T6 so each piece is smaller. Order: T1, then T6 with T2, then T3 with T4 (T6 shares files with both), then T5.
+- 2026-12-26 — T1 accepted (band: bigger-scout, read by the sub-lead because helper agents are unavailable in this session): worker-8, `47f1732b9`. Its three suites pass on a re-run (83 of 83). One existing shell enrollment test in `native-runner.test.js` now fails because the Spec retires `coordinator_shell_projects`; T4 owns it. Three admission differences for sessions without a grant were found at review and are corrected in T6.
+- 2026-12-26 — Choice: T1, `configured()`: a `members` list without `planning` stays refused, as today, although the list is then ignored.
+- 2026-12-26 — Choice: T1, `configured()`: `coordinator_shell_projects` needs only strings, no longer paths that are enrolled.
+- 2026-12-26 — Choice: T1, tests: group admission cases share one fixture test.
+- 2026-12-26 — Choice (sub-lead): all remaining workers run at effort high, because medium stopped early twice.
