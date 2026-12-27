@@ -12,10 +12,11 @@ exports.nativeVersionSupported = (actual, min) => {
 };
 // Names removed from the native environment must not be referenced by a server.
 exports.removedServerName = (entry, removed) => {
+  const { referenceNames } = require('../machine/lib/project-keys');
   const names = new Set(removed || []);
   const scan = value => {
     if (typeof value === 'string') {
-      for (const match of value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)) if (names.has(match[1])) return match[1];
+      for (const name of referenceNames(value)) if (names.has(name)) return name;
     } else if (value && typeof value === 'object') {
       for (const [key, part] of Object.entries(value)) { const found = scan(key) || scan(part); if (found) return found; }
     }
