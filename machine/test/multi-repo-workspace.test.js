@@ -882,3 +882,26 @@ test('researcher and drafter authorize shell without gaining git writes', async 
     assert.equal((await call('commit')).status, 403);
   } finally { await f.close(); }
 });
+
+test('granted sessions read their group images and temporary images without widening card sources', async () => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    const { worker } = await workerLaunch(f, 53, true);
+    const child = await started(worker('image'));
+    const other = await started(worker('other-image'));
+    const agent = f.machine.sessions[child.name];
+    Object.assign(f.machine.nativeOwners.owners.get(child.name), { commandAccess: 'full', coordinatorShell: true });
+    const temp = f.machine.tmpCleanup.ensureSessionDir(child.name);
+    const otherTemp = f.machine.tmpCleanup.ensureSessionDir(other.name);
+    const png = Buffer.from('89504e470d0a1a0a00000000', 'hex');
+    const images = [path.join(child.repos.a.worktree, 'image.png'), path.join(child.repos.b.worktree, 'image.png'), path.join(temp, 'image.png'), path.join(other.repos.a.worktree, 'image.png'), path.join(otherTemp, 'image.png')];
+    for (const image of images) fs.writeFileSync(image, png);
+    const read = file => f.call('/v1/agent/attachment', { path: file }, child.name);
+    for (const file of images.slice(0, 3)) { const result = await read(file); assert.equal(result.status, 200, JSON.stringify(result.body)); assert.equal(result.body.kind, 'image'); }
+    for (const file of images.slice(3)) assert.equal((await read(file)).status, 422);
+    const link = path.join(child.repos.a.worktree, 'outside.png'); fs.symlinkSync(images[3], link);
+    assert.equal((await read(link)).status, 422);
+    await assert.rejects(f.machine.openCardSource(agent, images[2], true), /source refused/);
+  } finally { await f.close(); }
+});

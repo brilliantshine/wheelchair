@@ -1151,6 +1151,18 @@ class MachineService {
       throw Object.assign(new Error(image ? 'source refused' : 'file is inside the wheelchair state folder'), { status: 422 });
     }
   }
+  async openAttachmentSource(agent, sourcePath) {
+    const selection = require('./lib/native/selection');
+    const owner = this.nativeOwners?.owners.get(agent.name);
+    const current = selection.commandAccess(this.options, { ...agent, project: agent.native_project });
+    const saved = owner?.commandAccess ?? (owner?.coordinatorShell ? 'full' : null);
+    if (agent.transport !== 'native' || !current || saved !== current || !this.nativeOwners.matches(owner, agent)
+        || !this.isAgentLive(agent) || !selection.groupBinding(this.options, agent)) return null;
+    const roots = [...(agent.repos ? Object.values(agent.repos).map(r => r.worktree) : [agent.worktree]),
+      this.tmpCleanup.sessionDir(agent.name)].filter(Boolean);
+    return openUploadSource({ sourcePath, stateDir: this.stateDir, image: true, maxBytes: UPLOAD_LIMIT,
+      sessionRoots: roots, allowedRoots: roots, credentialPaths: this.uploadCredentialPaths() });
+  }
   async authorizeSpecialAttachment(agent, targetThreadId, canonicalPath) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
     const relayPath = agent.project_lead ? 'project-lead' : 'assistant';
