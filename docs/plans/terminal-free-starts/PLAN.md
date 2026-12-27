@@ -335,6 +335,17 @@ before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcom
 with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
 a round's reports for a reopened plan.
 
+### Round 1 — 2026-12-27
+
+**Lanes:** pending.
+
+**Input:** `2252b5e2d784d13e472427bf908c95989977ae83`. **State:** reserved.
+
+**Changed since Round N-1:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
