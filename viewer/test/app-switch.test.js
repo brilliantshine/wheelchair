@@ -1194,3 +1194,17 @@ test('subsequent downgrade after machine-confirmed high launch keeps high effort
     assert.equal(secondSwitch.body.effort, 'high', `includeLaunchEffort=${includeLaunchEffort}`);
   }
 });
+
+test('an account switch sends the recorded base, single and multi-repository', async () => {
+  const members = [{ alias: 'one', path: '/tmp/project', default_branch: 'dev', base_branch: 'dev' }, { alias: 'two', path: '/tmp/two', default_branch: 'trunk' }];
+  for (const [record, sent] of [
+    [{ default_branch: 'dev', base_branch: 'dev' }, body => assert.equal(body.base_branch, 'dev')],
+    [{ default_branch: 'dev', multi_repo: { id: 'g', primary: 'one', repos: members } }, body => assert.deepEqual(body.multi_repo.repos.map(repo => repo.base_branch), ['dev', 'trunk'])],
+  ]) {
+    const c = await fixture('claude');
+    await c.hub.save(Object.assign(await c.hub.thread(c.thread.id), record));
+    await sessions.event(c.hub, { thread_id: c.thread.id, session: 'agent', type: 'limit-hit', limited_until: new Date(Date.now() + 60_000).toISOString() });
+    await waitFor(() => c.calls.some(call => call.path.endsWith('/switch')));
+    sent(c.calls.find(call => call.path.endsWith('/switch')).body);
+  }
+});

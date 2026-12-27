@@ -65,7 +65,8 @@ async function report(hub, thread, session, reason, detail) {
 }
 
 async function leadStartFailed(hub, thread, error) {
-  if (error.restartNotNeeded || thread.archived || thread.sessions.some(s => s.role === 'lead' && s.live)) return false;
+  // A first start that waits for another branch has its own card, and no restart can answer it.
+  if (error.restartNotNeeded || thread.base_problem || thread.archived || thread.sessions.some(s => s.role === 'lead' && s.live)) return false;
   const lead = cardLead(thread);
   if (!lead || require('./assistant-notices.js').firstStart(thread, lead)) return false;
   await report(hub, thread, lead, 'startup', { delivery: 'not_sent', error: error.message });

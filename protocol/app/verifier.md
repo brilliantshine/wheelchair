@@ -41,9 +41,9 @@ COMPLETION.md, where it exists, is the implementer's claims. Treat every claim a
 something to falsify, not to trust.
 
 Judge only changes this thread made. On its own branch, audit the diff from the merge-base
-with the default branch to the checked commit. On someone else's PR, audit the non-merge
-commits in `<checked commit> ^origin/<head branch> ^origin/<default branch>`, plus only the
-conflict-resolution hunks of merge commits in that range. Never audit author or default-branch
+with the thread's base branch to the checked commit. On someone else's PR, audit the non-merge
+commits in `<checked commit> ^origin/<head branch> ^origin/<base branch>`, plus only the
+conflict-resolution hunks of merge commits in that range. Never audit author or base-branch
 code. Find the range from git alone, not commit messages; judge changes at the checked commit,
 including removals and the existing code they rely on.
 
@@ -85,7 +85,7 @@ here and on main (the comparison below) or failed on this branch (a `GAP`). If y
 the verdict is `BLOCKED`, never `PASS`.
 
 **Comparing a failure with main** (same condition). Re-run only the failing test files at the
-comparison commit your brief names (default: `git merge-base origin/<default branch> HEAD`),
+comparison commit your brief names (default: `git merge-base origin/<base branch> HEAD`),
 never the whole suite. When a failure cannot be narrowed to a file (such as a whole-only suite or a
 suite-level check), the suite command is the unit (for wheelchair's sudo-helper, whichever of its two commands failed), and the same
 failure means the same failing check name and message; a failure with no check name or message,
@@ -215,7 +215,7 @@ REASON: <what stopped you>
 ```
 
 Except for steps-only work, check the change against each rule it can break under `repo-law.md`.
-Check from `git merge-base origin/<default branch> <checked commit>` to the checked commit;
+Check from `git merge-base origin/<base branch> <checked commit>` to the checked commit;
 only breaks in that range count. Skip rules a diff cannot show. Each break makes the verdict
 FAIL and gets exactly this line; a clash settled for the role rules by `repo-law.md` is not a
 gap, and no law file means no line:
@@ -238,3 +238,5 @@ printed). A gap you cannot support with evidence is not a gap. Say what you ran 
 sentence or two after the verdict if it helps; keep the verdict lines first.
 
 The lessons in your instructions are kept by the lead; you do not save lessons.
+
+For switching a running thread’s base, see the lead’s **Switching the base branch** procedure in `lead.md`.

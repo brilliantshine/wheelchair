@@ -49,7 +49,7 @@ async function allowed(hub, thread) {
   return { ok: true, reason: null, facts: { done_card: completion.identity.startsWith('done:') ? completion.identity.slice(5) : null, prs, heads } };
 }
 
-function refusal(hub, thread) {
+function refusal(hub, thread, { switching = true } = {}) {
   const sessions = thread.sessions || [];
   const lead = require('./lead-recipient.js').currentLiveLead(thread);
   const cards = rounds.currentCards(thread).filter(c => !c.replaced && !c.retracted_at);
@@ -57,6 +57,8 @@ function refusal(hub, thread) {
   if (thread.archived) return 'this thread is archived';
   if (thread.handed_off || require('./handoff.js').frozen(hub, thread)) return 'this thread is handed off';
   if (pending(thread)) return 'a new round is starting';
+  const held = switching && require('./base-switch.js').refusal(thread);
+  if (held) return held;
   if (require('./live-restart.js').isPending(thread)) return 'a lead restart is in progress';
   if (succession.pending(thread) || succession.needsReconcile(thread) || succession.gatedPending(thread)) return 'a lead replacement is in progress';
   if (require('./branch-name.js').waiting(thread) || thread.branch_unsure) return 'branch naming is pending';
@@ -85,7 +87,9 @@ async function check(hub, thread) {
   let status;
   try { status = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000); }
   catch { return { ok: false, reason: `can't reach ${thread.machine}`, facts: null }; }
-  return status?.thread_rounds === 1 ? answer : { ok: false, reason: 'this machine needs updating', facts: null };
+  // An older machine would ignore the bases and cut from the repository default.
+  const current = status?.thread_rounds === 1 && !(await require('./ready.js').outOfDate(hub, status));
+  return current ? answer : { ok: false, reason: 'this machine needs updating', facts: null };
 }
 
 // What the pages and presses may know without asking GitHub or the machine: whether the choice to
@@ -103,7 +107,7 @@ function publicState(hub, thread) {
   return { allowed: true, reason: null, ...(restart ? { restart } : {}) };
 }
 
-async function begin(hub, thread, { id, title, work, list, next }) {
+async function begin(hub, thread, { id, title, work, list, next, named }) {
   if (pending(thread)) {
     if (thread._round_start.id === id) return thread._round_start;
     throw appError(409, 'a new round is starting');
@@ -115,8 +119,11 @@ async function begin(hub, thread, { id, title, work, list, next }) {
   }
   assertList(thread, list);
   const n = rounds.number(thread) + 1;
+  // Saved with the start: each member's effective base, or the one named for it.
+  const bases = { ...rounds.basesOf(thread), ...named };
   thread._round_start = { id, n, from: savedBranch(thread), to: roundName(title, n, thread.id), title, work,
-    slug: thread.slug || null, facts, ...(list ? { list } : {}), ...(next ? { next } : {}), at: new Date().toISOString() };
+    slug: thread.slug || null, facts, ...(Object.keys(bases).length ? { bases } : {}),
+    ...(named && Object.keys(named).length ? { named } : {}), ...(list ? { list } : {}), ...(next ? { next } : {}), at: new Date().toISOString() };
   if (next && thread.next_round?.card === next) delete thread.next_round.waiting;
   syncChoices(thread);
   await hub.save(thread);
@@ -124,12 +131,27 @@ async function begin(hub, thread, { id, title, work, list, next }) {
 }
 
 async function finish(hub, thread, start, receipt) {
+  // Before the thread's base changes: rounds finished without one keep the old base.
+  rounds.keepBases(thread);
   const tips = Object.fromEntries(receipt.members.map(m => [m.alias, m.tip]));
   const entry = rounds.freeze(thread, { title: thread.round?.title || thread.title, done_card: start.facts.done_card,
     prs: start.facts.prs, tips, ended_at: new Date().toISOString() });
   if (thread.round?.work) entry.work = thread.round.work;
   if (thread.round?.decision) entry.decision = thread.round.decision;
   if (thread.round?.receipt) entry.receipt = thread.round.receipt;
+  if (thread.round?.start_bases) entry.start_bases = thread.round.start_bases;
+  const members = thread.multi_repo?.repos || [thread];
+  for (const member of members) {
+    const alias = thread.multi_repo ? member.alias : 'primary';
+    const base = start.bases?.[alias];
+    if (!base) continue;
+    member.default_branch = base;
+    if (start.named?.[alias]) member.base_branch = base;
+  }
+  if (thread.multi_repo) {
+    const primary = members.find(repo => repo.alias === thread.multi_repo.primary);
+    if (primary?.default_branch) thread.default_branch = primary.default_branch;
+  }
   (thread.rounds ||= []).push(entry);
   for (const card of rounds.currentCards(thread)) {
     if (card.answered || card.replaced || card.retracted_at) continue;
@@ -145,13 +167,16 @@ async function finish(hub, thread, start, receipt) {
   for (const key of ['comparison_build', 'checkout_sha', 'pr_states', 'pr_states_head', 'branch_unnamed', 'branch_wanted', 'branch_unsure']) delete thread[key];
   if (thread.gallery) thread.gallery.current = null;
   const card = addCard(thread, { kind: 'round', n: start.n, title: start.title, work: start.work }, { system: true });
-  thread.round = { n: start.n, card: card.id, started_at: card.at, decision: start.id, title: start.title, work: start.work, receipt };
+  thread.round = { n: start.n, card: card.id, started_at: card.at, decision: start.id, title: start.title, work: start.work, receipt,
+    ...(start.bases ? { start_bases: start.bases } : {}) };
   thread.branch = start.to;
   for (const session of thread.sessions || []) {
     if (session.role !== 'lead' || !session.live) continue;
     session.local_run_id = thread.local_run_id;
     if (session.branch === start.from) session.branch = start.to;
     for (const repo of Object.values(session.repos || {})) if (repo.branch === start.from) repo.branch = start.to;
+    if (!thread.multi_repo && start.bases?.primary && session.default_branch) session.default_branch = start.bases.primary;
+    for (const [alias, repo] of Object.entries(session.repos || {})) if (start.bases?.[alias] && repo.default_branch) repo.default_branch = start.bases[alias];
   }
   if (start.list) { const list = thread.cards.find(c => c.id === start.list); if (list) list.saved = 'started'; }
   const next = thread.next_round && thread.cards.find(c => c.id === thread.next_round.card);
@@ -186,7 +211,7 @@ async function start(hub, threadId, sessionName, input) {
     const { record, scope } = require('./follow-through-consent.js').roundDecision(thread, session, input);
     const answer = result(thread, record.id);
     if (answer) return answer;
-    await begin(hub, thread, { id: record.id, title: scope.title, work: scope.work, list: scope.list,
+    await begin(hub, thread, { id: record.id, title: scope.title, work: scope.work, list: scope.list, named: scope.named,
       next: scope.source === 'next_round' ? scope.card : undefined });
     return null;
   });
@@ -208,6 +233,7 @@ async function settleOnce(hub, threadId) {
   if (!snapshot) return null;
   const { start } = snapshot;
   const body = { operation: start.id, thread_id: threadId, project: snapshot.project, n: start.n, from: start.from, to: start.to, slug: start.slug, heads: start.facts.heads };
+  if (start.bases) body.bases = start.bases;
   if (snapshot.multi_repo) body.multi_repo = { id: snapshot.multi_repo.id, primary: snapshot.multi_repo.primary, repos: snapshot.multi_repo.repos.map(({ alias, path }) => ({ alias, path })) };
   let reply;
   try { reply = await hub.call(snapshot.machine, '/v1/thread-round', 'POST', body, 120000); }
@@ -218,6 +244,9 @@ async function settleOnce(hub, threadId) {
     const thread = await hub.thread(threadId);
     if (thread._round_start?.id !== start.id) return { outcome: 'incomplete', reason: 'round start changed' };
     if (reply?.outcome === 'refused') {
+      // A base reported missing may be replaced when this decision is tried again.
+      const record = reply.missing?.length && findRecord(thread, start.id);
+      if (record) record.round_missing = [...new Set([...(record.round_missing || []), ...reply.missing])];
       delete thread._round_start;
       syncChoices(thread);
       await noteRefusal(hub, thread, start.next, reply.reason, { save: false });
@@ -450,14 +479,15 @@ function dropNext(thread) {
 }
 
 // Saves an accepted after-merge choice as the one next round. The caller saves the thread.
-function saveNext(thread, { title, work, summary, list }, at = new Date().toISOString()) {
+function saveNext(thread, { title, work, summary, list, base }, at = new Date().toISOString()) {
   assertOpen(thread, null, list);
   const old = thread.next_round && thread.cards.find(c => c.id === thread.next_round.card);
   dropNext(thread);
   if (old) old.replaced = true;
-  const card = addCard(thread, { kind: 'next_round', title, work, summary, ...(list ? { list } : {}) }, { system: true });
+  const scope = { title, work, summary, ...(list ? { list } : {}), ...(base ? { base } : {}) };
+  const card = addCard(thread, { kind: 'next_round', ...scope }, { system: true });
   (thread._round_newest ||= {})['after-merge'] = at;
-  thread.next_round = { card: card.id, title, work, summary, ...(list ? { list } : {}) };
+  thread.next_round = { card: card.id, ...scope };
   thread.pinned.next_round = card;
   // It never replaces a choice the user made.
   if (thread._round_choice) hold(thread, 'passed');
@@ -521,10 +551,10 @@ async function activate(hub, threadId) {
     if (next.closed && !answer.closed && (answer.ok || answer.unmerged)) { delete next.closed; await hub.save(thread); }
     const reason = !answer.ok ? answer.reason : refusal(hub, thread);
     if (reason) return noteRefusal(hub, thread, next.card, answer.unmerged ? null : reason);
-    const { card, title, work, summary, list } = next;
+    const { card, title, work, summary, list, base } = next;
     const token = require('./follow-through-publication.js').newToken();
     await hub.enqueue(thread, require('./lead-recipient.js').currentLiveLead(thread).name, `[card ${card}] next round: ${title}`, 'card', false,
-      { followThrough: { card_id: card, choice: 'round', round: { source: 'next_round', card, title, work, summary, ...(list ? { list } : {}) } },
+      { followThrough: { card_id: card, choice: 'round', round: { source: 'next_round', card, title, work, summary, ...(list ? { list } : {}), ...(base ? { base } : {}) } },
         onEnqueued: message => { message.follow_id = token; next.record = token; delete next.waiting; choose(thread, message, { list, next: card }); } });
   });
 }
@@ -539,7 +569,7 @@ function wake(hub, threadId) {
 function nextState(hub, thread) {
   const next = thread.next_round;
   if (!next) return null;
-  const say = (state, reason = null) => ({ card: next.card, title: next.title, work: next.work, ...(next.list ? { list: next.list } : {}), state, reason, removable: !pending(thread) });
+  const say = (state, reason = null) => ({ card: next.card, title: next.title, work: next.work, ...(next.list ? { list: next.list } : {}), ...(next.base ? { base: next.base } : {}), state, reason, removable: !pending(thread) });
   if (pending(thread) && thread._round_start.next === next.card) return say('starting');
   const record = next.record && findRecord(thread, next.record);
   if (held(thread)) return say('waiting', `${next.held.why === 'stopped' ? 'it was stopped' : 'another round was chosen first'}; it starts after the next merge`);

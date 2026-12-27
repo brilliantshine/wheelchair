@@ -20,6 +20,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers private reports, inactivity checks and helper replacement.
 - [What happens to messages when a helper stops?](threads.md#what-happens-to-messages-when-a-helper-stops) Covers private recovery of messages and drafts, and the status in Agents.
 - [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers safe Enter retries and private recovery.
+- [Which branch does a thread start from?](threads.md#which-branch-does-a-thread-start-from)
+- [Can I create a branch from the app?](threads.md#can-i-create-a-branch-from-the-app)
+- [What if the branch is gone, or GitHub cannot be reached?](threads.md#what-if-the-branch-is-gone-or-github-cannot-be-reached) Covers failed starts and running threads.
+- [How do I see which branch a thread is on?](threads.md#how-do-i-see-which-branch-a-thread-is-on)
+- [Which branch do saved ideas and follow-ups use?](threads.md#which-branch-do-saved-ideas-and-follow-ups-use)
+- [Can I move a running thread to another branch?](threads.md#can-i-move-a-running-thread-to-another-branch) Covers what moves, conflicts, rechecks and refusals.
+- [Can a new round start from another branch?](threads.md#can-a-new-round-start-from-another-branch)
 - [How do I report a problem?](threads.md#how-do-i-report-a-problem) Includes filtering, preview and saving.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
@@ -120,6 +127,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 - [What is a project?](projects-and-tools.md#what-is-a-project)
 - [What can I see on the Projects page?](projects-and-tools.md#what-can-i-see-on-the-projects-page) Includes the one-row desktop and vertical phone feature pipeline, crowded stage previews, and Show all / Show fewer controls.
+- [How do I choose the branch new threads start from?](projects-and-tools.md#how-do-i-choose-the-branch-new-threads-start-from)
 - [Can I hide the Projects sidebar on desktop?](projects-and-tools.md#can-i-hide-the-projects-sidebar-on-desktop)
 - [How do I use a different file as a project's repo law?](projects-and-tools.md#how-do-i-use-a-different-file-as-a-projects-repo-law)
 - [How do I search and manage the Projects Board?](projects-and-tools.md#how-do-i-search-and-manage-the-projects-board) Includes pinning a thread's group, including from the thread page.
@@ -142,6 +150,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What is a multi-repo project?](multi-repo.md#what-is-a-multi-repo-project)
 - [How do I start work across repositories?](multi-repo.md#how-do-i-start-work-across-repositories)
 - [How many pull requests does a thread make?](multi-repo.md#how-many-pull-requests-does-a-thread-make)
+- [Which branch does each repository start from?](multi-repo.md#which-branch-does-each-repository-start-from)
 - [Can I export a multi-repo thread?](multi-repo.md#can-i-export-a-multi-repo-thread)
 
 ## Stubs and follow-ups
@@ -156,6 +165,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Pull requests
 
 - [How many pull requests does a thread make?](pull-requests.md#how-many-pull-requests-does-a-thread-make)
+- [Which branch does the pull request go to?](pull-requests.md#which-branch-does-the-pull-request-go-to)
 - [How do I turn on automatic merging?](pull-requests.md#how-do-i-turn-on-automatic-merging)
 - [When does the app try to merge?](pull-requests.md#when-does-the-app-try-to-merge) Includes a Check after a confirmed merge.
 - [When does the app tell me it cannot merge automatically?](pull-requests.md#when-does-the-app-tell-me-it-cannot-merge-automatically) Includes how held needs are resolved.

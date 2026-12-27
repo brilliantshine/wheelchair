@@ -2,7 +2,6 @@
 
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
-const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const projectLead = require('./project-lead.js');
 const usage = require('./usage.js');
 const balancer = require('./balancer.js');
@@ -24,18 +23,6 @@ function isProtectedLead(target) {
     && target.model
     && !isDowngradedModel(target, target.model),
   );
-}
-
-function sessionProject(thread) {
-  if (thread.assistant) return { assistant: true };
-  const primary = primaryRepo(thread);
-  const projectDir = primary?.path || thread.project;
-  return {
-    project: projectDir ? require('node:path').basename(projectDir) : undefined,
-    project_dir: projectDir,
-    ...(isMultiRepoThread(thread) ? { multi_repo: { id: thread.multi_repo.id, primary: thread.multi_repo.primary, repos: thread.multi_repo.repos.map(({ alias, path }) => ({ alias, path })) } } : {}),
-    ...(thread.project_lead ? { project_lead: true } : {}),
-  };
 }
 
 function isConfirmedAssignment(target, payload) {
@@ -802,7 +789,7 @@ async function tick(hub, thread, target, helpers = {}) {
       protected: true,
       from: attempt.from,
       source_generation: attempt.source_generation,
-      ...sessionProject(thread),
+      ...require('./sessions.js').sessionProject(thread),
     };
 
     try {

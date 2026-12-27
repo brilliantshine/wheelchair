@@ -412,3 +412,49 @@ test('held active HTTP request is disposed during machine and proxy fixture clos
     }
   });
 });
+
+test('a saved idea keeps its pick, else takes the setting at opening', async () => {
+  await withContext(async (context) => {
+    const setBase = branch => api(context, '/settings/project-base-branch', { method: 'PUT', body: { project: '/tmp/project', branch } });
+    await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    await setBase('old');
+    const picked = (await save(context, { message: 'one', cli: 'codex', base_choice: { primary: 'picked' } })).body;
+    const edited = (await save(context, { message: 'two', cli: 'codex' })).body;
+    const plain = (await save(context, { message: 'three', cli: 'codex' })).body;
+    await api(context, `/threads/${edited.id}/stub`, { method: 'PUT', body: { title: 'two', context: 'two', base_choice: { primary: 'edited' } } });
+    await setBase('new');
+    for (const [saved, expected] of [[picked, 'picked'], [edited, 'edited'], [plain, 'new']]) {
+      const opened = await post(context, `/threads/${saved.id}/open`, {});
+      assert.equal(opened.status, 200);
+      assert.equal(opened.body.base_branch, expected);
+    }
+  });
+});
+
+test('an opened saved idea whose branch is gone keeps its context, and another pick starts it once', async () => {
+  await withContext(async (context) => {
+    await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    context.machine.startFailure = input => input.base_branch === 'gone'
+      && { status: 422, body: { error: 'gone no longer exists on GitHub. Pick another branch or create it again.', code: 'base_missing', branch: 'gone' } };
+    const saved = (await save(context, { message: 'the idea', base_choice: { primary: 'gone' } })).body;
+    const failed = await post(context, `/threads/${saved.id}/open`, {});
+    assert.equal(failed.status, 422);
+    const chat = async () => (await api(context, `/threads/${saved.id}/chat`)).body.thread;
+    const waiting = await chat();
+    assert.deepEqual(waiting.base_problem, { code: 'base_missing', message: failed.body.detail, branch: 'gone' });
+    assert.equal(Object.hasOwn(waiting, '_base_held'), false);
+    const retried = await post(context, `/threads/${saved.id}/base`, { base_choice: { primary: 'dev' } });
+    assert.equal(retried.status, 200);
+    assert.equal(retried.body.id, saved.id);
+    assert.equal(retried.body.base_branch, 'dev');
+    assert.equal((await chat()).base_problem, undefined);
+    const lead = retried.body.sessions.at(-1).name;
+    for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+      await event(context, saved.id, lead, 'turn-ended');
+      const row = (await api(context, '/threads')).body.threads.find(item => item.id === saved.id);
+      if (!row.sessions.find(session => session.name === lead).queue?.length) break;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(context.machine.sessions.get(lead).submits, ['[wc:context stub] (saved from the New thread screen)\nthe idea']);
+  });
+});

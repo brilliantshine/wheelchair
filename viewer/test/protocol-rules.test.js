@@ -375,7 +375,7 @@ test('lead consent policy covers refusal, the card box, inspection and workflow 
   assert.ok(paragraphHas(section, 'authorizes nothing', 'queued messages'));
   assert.match(text, /Give each round of work at most \*\*eight\*\*/);
   assert.match(text, /`MERGED`: offer the choice in \*\*Rounds of work\*\*/);
-  assert.match(read('cards-lead'), /`round` \| `\{option, when, title, work, summary, list\?\}`/);
+  assert.match(read('cards-lead'), /`round` \| `\{option, when, title, work, summary, list\?, base\?\}`/);
 });
 
 
@@ -638,6 +638,51 @@ test('thread branch rules use the current branch and name stub branches', () => 
   assert.match(sub, /`<branch>` \(the output of `git branch --show-current`/);
   assert.ok(read('project-lead').includes("git branch -r --list 'origin/wc/<id>' 'origin/wc/*/<id>'"));
   assert.ok(read('project-lead').includes('<printed-branch>:docs/plans/<slug>/PLAN.md'));
+});
+
+test('lead.md says what a publish refused after a switch or a round allows', () => {
+  const section = read('lead').match(/^## Switching the base branch\n([\s\S]*?)(?=^## )/m)[1];
+  for (const part of ['`--finish` or `wc.js git push`), `wc.js git pr` or a handoff is refused', 'by a switch or by a new round', 'committed only with that side\'s exact contents and mode', 'Never publish such a file yourself',
+    'only the lead posts a `command` card', 'everyone who can see the repository will see it', 'While a switch is pending, finish it first',
+    'run `--abort`, do the other changes again on the old base without the named file', 'never pick, merge or revert that commit back whole', 'after a finished switch or a round, stop and ask the user',
+    'An undone switch leaves its protection on', 'stay protected as after a finished switch', 'takes only listed options spelled in full',
+    'abort, stay on the old base and ask the user', 'have the work redone with the file at another path',
+    'holds that path with exactly the contents and mode that commit adds', 'abort the switch, push the edit and switch again',
+    'otherwise, or with no switch pending, ask the user',
+    'push only as `wc.js git push -u origin HEAD:<branch>` (add `--repo <alias>` with several repositories)', 'any other push needs a `command` card for the user',
+    'refused before it starts when the thread\'s unpublished commits add such a file: ask the user about the named file',
+    'Tell the user which file is in which folder, never commit it',
+    'would put other contents or another mode at such a path than `HEAD` has and an unpublished commit of what it brings added the file: ask the user about the named file',
+    'Name the commits to pick or revert', 'sends the checked-out branch by its full name, and is refused while no branch is checked out']) assert.ok(section.includes(part), part);
+  assert.doesNotMatch(section, /by name/);
+});
+
+test('the switch rules say what an undone switch does with private files and whole folders', () => {
+  const text = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '../..', file), 'utf8').replace(/\s+/g, ' ');
+  for (const part of ['copies private files written during the switch outside git and names them: those still in the checkout, and those now only in the copy',
+    'bring the other work back from the ref the answer names', 'a new file there is left out of a folder commit and named']) assert.ok(text('protocol/app/lead.md').includes(part), part);
+  for (const part of ['`copies.in_checkout`', '`check_failed`', 'A folder a rule names is one entry also when it holds tracked files']) assert.ok(text('machine/API.md').includes(part), part);
+  for (const part of ['Private files written during the switch are not put in the backup', 'also stays in the checkout', 'is left out of commits and named']) assert.ok(text('docs/guide/threads.md').includes(part), part);
+});
+
+test('thread base rules name command syntax and define the base once', () => {
+  const lead = read('lead');
+  assert.equal((lead.match(/The thread's base branch is/g) || []).length, 1);
+  for (const part of ['--base <branch>', '--base <alias>:<branch>', '`wheelchair_round`', '`base` as an array', 'switch-base --continue', 'switch-base --abort', 'switch-base --finish <commit>', 'session create-branch']) assert.ok(lead.includes(part), part);
+  for (const role of ['mapper', 'sub-lead', 'verifier', 'repo-law']) assert.ok(!read(role).includes('default branch'), role);
+  for (const role of ['assistant', 'project-lead']) assert.ok(read(role).includes('[--base <branch>]'), role);
+  assert.ok(read('cards-lead').includes('list?, base?'));
+});
+
+test('the Archive rules say protected files are copied out of git and not put back', () => {
+  const text = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '../..', file), 'utf8').replace(/\s+/g, ' ');
+  const lead = text('protocol/app/lead.md');
+  for (const part of ['Archive does not commit a file that is protected after a change of base: it copies it to a private folder outside git.',
+    'A reopened thread does not get it back by itself: tell the user which file is in which folder, and never commit it.',
+    'Archive likewise copies a protected file out of git instead of committing it']) assert.ok(lead.includes(part), part);
+  const api = text('machine/API.md');
+  for (const part of ['`copies: [{folder, files}]`, one entry per checkout', '`copies` names the protected files copied outside git instead of committed']) assert.ok(api.includes(part), part);
+  assert.ok(text('docs/guide/threads.md').includes("A file protected after a change of base is not committed: it is copied to a private folder in Wheelchair's own state"));
 });
 
 test('lead may stop any helper under the recovery rule', () => {

@@ -6,7 +6,7 @@ A machine is a computer that runs agents, the AI sessions working on your reques
 
 Choose a machine and project on **New thread**. On that screen, choose the machine and a project available on it. The project choices refresh for the selected machine. See [first time setup](../../README.md#first-time) and [installation](../../README.md#install).
 
-Source: `viewer/pages/new.js:539`, `viewer/pages/new.js:546`, `viewer/pages/new.js:604`
+Source: `viewer/pages/new.js:581`, `viewer/pages/new.js:588`, `viewer/pages/new.js:646`
 
 ### What does the Ready check check?
 
@@ -36,13 +36,13 @@ Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:505`, `protocol/a
 
 Yes, through WSL2 (untested; macOS Docker Desktop is not covered here). Turn on **Docker Desktop → Settings → Resources → WSL Integration** for your WSL2 distribution so `docker` and `docker compose` work natively inside WSL2, and keep repositories under your Linux home folder (`~/...`). Because each thread gets its own separate working copy (a git worktree), two threads running at once can collide on hardcoded ports or container names unless your Compose setup isolates them. You do not need the Windows bridge just for Docker Desktop. See [Docker Desktop on Windows](../../README.md#docker-desktop-on-windows).
 
-Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `README.md:131`, `machine/service.js:1695`
+Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `README.md:131`, `machine/service.js:1717`
 
 ### How does wheelchair clean up temporary files?
 
 Each session gets its own temporary folder. Wheelchair checks for ended sessions at startup and periodically, then removes their folders after a grace period; files in live sessions are kept except for stale Claude temporary output. It also sweeps stale (24 hours by default) `/tmp/claude-<uid>`, `wc-*`, `*-verifier*`, and `playwright*` leftovers. `WHEELCHAIR_TMP_ROOT`, `WHEELCHAIR_TMP_SWEEP_MS`, and `WHEELCHAIR_TMP_STALE_MS` configure the root and timing; `WHEELCHAIR_BROWSER_WORKERS_DIR` sets the shared browser worker coordination directory.
 
-Source: `machine/service.js:556`, `machine/service.js:570`, `machine/service.js:1173`, `machine/service.js:2331`, `machine/service.js:2989`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:431`, `machine/lib/tmp-cleanup.js:450`, `test-support/browser-workers.js:49`
+Source: `machine/service.js:578`, `machine/service.js:592`, `machine/service.js:1195`, `machine/service.js:2379`, `machine/service.js:3046`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:431`, `machine/lib/tmp-cleanup.js:450`, `test-support/browser-workers.js:49`
 
 ### What happens to a reusable editor?
 

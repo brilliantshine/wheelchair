@@ -107,3 +107,5 @@ nothing, say so in one line (`No findings.`) after naming what you read. Do not 
 a summary of your reasoning; the lead reads the lines.
 
 The lessons in your instructions are kept by the lead; you do not save lessons.
+
+For switching a running thread’s base, see the lead’s **Switching the base branch** procedure in `lead.md`.

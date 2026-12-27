@@ -83,6 +83,22 @@ function assertWorkflowConsent(thread, record, action) {
   }
 }
 
+// The bases this command names, `{alias: branch}`. A frozen one is replaced only for a member whose
+// base was just refused as missing; a start under way or done is repeated only with its own.
+function roundBases(thread, record, begun, frozen, base) {
+  const { parseBases } = require('./threads.js');
+  const asked = Object.entries(parseBases(thread, base));
+  if (begun) {
+    const saved = begun === thread._round_start ? begun.bases : begun.start_bases;
+    if (asked.some(([alias, branch]) => saved?.[alias] !== branch)) throw appError(422, 'that decision already began a different round scope');
+    return {};
+  }
+  if (!frozen) return Object.fromEntries(asked);
+  const fixed = parseBases(thread, frozen.base);
+  if (asked.some(([alias, branch]) => fixed[alias] !== branch && !record.round_missing?.includes(alias))) throw appError(422, 'that decision approved a different round scope');
+  return { ...fixed, ...Object.fromEntries(asked) };
+}
+
 function roundDecision(thread, session, input) {
   const record = claim(thread, session, input.record, input.proof);
   // The start under way, or the round this decision already began.
@@ -100,7 +116,8 @@ function roundDecision(thread, session, input) {
   if (begun && begun !== thread._round_start && begun !== thread.round) throw appError(409, `that decision already started round ${begun.n}`);
   // A typed request has no frozen title: a repeat must name the round it already began.
   if (source === 'merged' && begun && (input.title !== begun.title || input.work !== begun.work)) throw appError(422, 'that decision already began a different round scope');
-  return { record, scope: { title: source === 'merged' ? input.title : frozen.title, work: source === 'merged' ? input.work : frozen.work, summary: frozen.summary, list: source === 'merged' ? input.list : frozen.list, source, card: offered ? record.card_id : frozen.card }, repeat };
+  const named = roundBases(thread, record, begun, source === 'merged' ? null : frozen, input.base);
+  return { record, scope: { ...(Object.keys(named).length ? { named } : {}), title: source === 'merged' ? input.title : frozen.title, work: source === 'merged' ? input.work : frozen.work, summary: frozen.summary, list: source === 'merged' ? input.list : frozen.list, source, card: offered ? record.card_id : frozen.card }, repeat };
 }
 
 function prUrls(thread) {
@@ -489,7 +506,7 @@ function scopedAnswerContext(thread, record) {
   const contexts = scopes.map(scope => {
     const option = (thread.cards.find(item => item.id === record.card_id)?.options || []).find(item => item.id === scope.option);
     const payload = scope === entry.offer.round
-      ? { operation: 'round', when: scope.when, title: scope.title, work: scope.work, summary: scope.summary, ...(scope.list === undefined ? {} : { list: scope.list }) }
+      ? { operation: 'round', when: scope.when, title: scope.title, work: scope.work, summary: scope.summary, ...(scope.list === undefined ? {} : { list: scope.list }), ...(scope.base ? { base: scope.base } : {}) }
       : scope.op === 'add'
         ? { operation: 'add', adds_to: scope.adds_to, target_title: scope.target_title, text: scope.add_text }
         : { operation: 'open', title: scope.stub.title, summary: scope.stub.summary, depends_on_parent: scope.stub.depends_on_parent, commits: scope.stub.commits, group: scope.stub.group_name };
@@ -520,8 +537,9 @@ function roundInstructions(thread, record) {
   const prefix = `wc.js round start --record ${quote(record.id)} --proof ${quote(record.proof)}`;
   if (scope.source === 'merged') return `${prefix} --title <title> --work <work> or wheelchair_round with the same fields. Choose title and work; post the choice question first if the request is clearly unrelated or too unclear to scope. Run no other command beside it.`;
   const title = String(scope.title).replace(/[\r\n]+/g, ' ');
-  const command = `${prefix} --title ${quote(title)} --work ${quote(scope.work)}${scope.list ? ` --list ${quote(scope.list)}` : ''}`;
-  return `${command} or wheelchair_round with the same fields. Run no other command beside it.\nRound scope (JSON data): ${encodeFollowData({ title: scope.title, work: scope.work })}`;
+  const bases = (scope.base || []).map(base => ` --base ${quote(base)}`).join('');
+  const command = `${prefix} --title ${quote(title)} --work ${quote(scope.work)}${scope.list ? ` --list ${quote(scope.list)}` : ''}${bases}`;
+  return `${command} or wheelchair_round with the same fields. Run no other command beside it.\nRound scope (JSON data): ${encodeFollowData({ title: scope.title, work: scope.work, ...(scope.base ? { base: scope.base } : {}) })}`;
 }
 
 // Called before the question card is stored. Returns the link to apply once it has an id.
@@ -535,6 +553,12 @@ async function prepareConsentCard(hub, thread, session, card) {
   if (Object.values(actions).includes('fix')) refuseInPlaceFix(checkPrs || await lookupPrs(thread));
   if (card.round) await require('./round-start.js').assertOffer(hub, thread, card.round.when);
   if (card.round) require('./round-start.js').assertList(thread, card.round.list);
+  if (card.round?.base) {
+    require('./threads.js').parseBases(thread, card.round.base);
+    // The card shows the base with its round option, on every page and in every copy of the text.
+    const option = card.options.find(item => item.id === card.round.option);
+    option.consequence = `${option.consequence} Starts from ${card.round.base.map(base => `\`${base}\``).join(', ')}.`;
+  }
   // Validated and frozen before anything is stored; a refusal here writes nothing.
   const scope = await freezeOffer(hub, thread, card);
   return (stored) => {
@@ -831,7 +855,7 @@ function restartState(thread) {
 const CONSENT_POLICY = [
   'Disposition card: {"kind":"disposition","id","proof","outcome": answered (plus "reply") | done (plus "card" or "head") | waiting (plus "card" or "agent") | working | stopped}.',
   'To offer a change, post a question card with "consent": {"record": id, "proof", "actions": {option id: plan|fix|follow-up|none}}, including a Leave it option mapped to none. Only a clear yes authorizes that action; a different action needs a new card.',
-  'A round option uses action round and the question carries round: {option, when, title, work, summary, list?}. Carry it out with wc.js round start --record ID --proof PROOF --title TITLE --work fix|plan [--list CARD] (or wheelchair_round), using a saved title and work exactly, instead of working.',
+  'A round option uses action round and the question carries round: {option, when, title, work, summary, list?, base?}. Carry it out with wc.js round start --record ID --proof PROOF --title TITLE --work fix|plan [--list CARD] [--base BRANCH] (or wheelchair_round), using a saved title and work exactly, instead of working.',
   'A follow-up option needs its exact scope on the same card or the app refuses the card: add \"follow_up\": {\"option\": that option id, plus exactly one of \"open\": {title, summary, depends_on_parent, commits?, group?} to open a new thread, \"repeat\": an earlier question id in this thread to confirm the same proposal again, or \"add\": {adds_to, summary} to add exact text to an unopened stub}. Keep the option copy short; the app saves and shows the full brief. Changed scope needs a new card. A typed answer to such a card arrives with a Scoped answer context (JSON data) line holding the exact payload: classify follow-up only if the answer unconditionally accepts exactly that payload, otherwise none. The app refuses a scoped follow-up classification that does not use the receipt delivered with that context.',
   'Regular chat cannot authorize a fix, plan or follow-up, including a separate direct request. Ask on a new consent card for that action. Chat replies cannot authorize an offered action. Direct the user to the exact card when known; otherwise ask which offer they mean. Only an accepted affirmative button or an affirmative answer in that card’s text box authorizes it.',
   'For a review_stub text-box answer, classify follow-up only for a clear unconditional acceptance of the exact displayed child; classify questions, conditions, changed target or scope, and declines as none. Use the delivered notification id and proof. Start working with action follow-up, then post the exact saved child with both review_approval and decision bound to that receipt.',

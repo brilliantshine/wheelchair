@@ -631,7 +631,9 @@ for (const cli of ['codex', 'claude']) test('a native multi-repository lead rest
   assert.equal(replacement.cli, cli);
   assert.equal(replacement.worktree, old.worktree);
   assert.equal(replacement.primary_worktree, old.primary_worktree);
-  assert.deepEqual(replacement.multi_repo, old.multi_repo);
+  // A later start sends each member's recorded base, so the group stays the same and keeps its bases.
+  assert.deepEqual(replacement.multi_repo, { ...old.multi_repo,
+    repos: old.multi_repo.repos.map(repo => ({ ...repo, base_branch: repo.default_branch })) });
   assert.deepEqual(replacement.repos, old.repos);
   if (cli === 'codex') {
     const named = `wc/real-multi-rename/${f.id}`;

@@ -838,7 +838,7 @@ test('an open request holds a new round back, and the same lead can ask again on
     t.mock.method(require('../app/pr-gate.js'), 'readPrView', async () => ({ state: 'MERGED', headRefOid: head }));
     const call = hub.call.bind(hub);
     hub.call = async (machine, route, ...rest) => {
-      if (route === '/v1/status') return { thread_rounds: 1 };
+      if (route === '/v1/status') return { thread_rounds: 1, version: (hub.codeVersion ||= 'v') };
       if (route !== '/v1/thread-round') return call(machine, route, ...rest);
       const b = rest[1];
       return { outcome: 'finished', receipt: { operation: b.operation, n: b.n, from: b.from, to: b.to, members: [{ alias: 'primary', base: head, tip: head, saved: null, left_over: [] }] } };

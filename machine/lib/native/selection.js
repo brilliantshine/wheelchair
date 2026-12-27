@@ -69,6 +69,15 @@ function checkRestart(service, input) {
   }
 }
 
+// Native grants cover a set of repositories, not the branches their work starts
+// from. Compares two member lists, or two whole groups, by that identity only.
+function sameRepositories(a, b) {
+  const members = list => Array.isArray(list) ? list.map(m => [m?.alias, m?.path]) : list;
+  const key = value => value && !Array.isArray(value)
+    ? [value.id, value.primary, members(value.repos)] : members(value);
+  return require('node:util').isDeepStrictEqual(key(a), key(b));
+}
+
 // Only the machine operator can enable execution for a stream or ACP worker or verifier.
 // The complete member list is checked below before a grouped launch.
 function canCheck(options, input) {
@@ -77,7 +86,7 @@ function canCheck(options, input) {
     && !!input.comparison_report?.task && !!input.comparison_report?.acceptance_id;
   return (verifier || worker) && !input.comparison_capture_grant
     && (!input.multi_repo || (options.nativePilotPlanning === true && Array.isArray(options.nativePilotMembers)
-      && require('node:util').isDeepStrictEqual(options.nativePilotMembers, input.multi_repo.repos)))
+      && sameRepositories(options.nativePilotMembers, input.multi_repo.repos)))
     && input.comparison_build?.mode === 'comparison'
     && require('./check').enabled(options.nativePilotSandbox);
 }
@@ -156,14 +165,14 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
       && session.started_by_instance && session.started_by_instance === parent.session_instance;
     const streamLead = role === 'lead' && selected && !guarded && !planning && !options.nativeReadOnlyTools
       && !input.started_by && session.worktree && session.branch && session.multi_repo
-      && require('node:util').isDeepStrictEqual(session.multi_repo, input.multi_repo)
+      && sameRepositories(session.multi_repo, input.multi_repo)
       && typeof session.worktree === 'string' && Array.isArray(repos) && Object.keys(session.repos || {}).length === repos.length
       && require('./documents').workspace(options, session, session);
     if ((!direct && !streamLead && !coordinator && !isolated && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
         || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
-        || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)
-        || (planning || guarded || helper ? !require('node:util').isDeepStrictEqual(parent?.multi_repo, input.multi_repo) : role !== 'lead')) return null;
+        || !sameRepositories(repos, options.nativePilotMembers)
+        || (planning || guarded || helper ? !sameRepositories(parent?.multi_repo, input.multi_repo) : role !== 'lead')) return null;
     if ((guarded || helper) && (!session.repos || !parent.repos || Object.keys(session.repos).length !== repos.length
         || repos.some(({ alias, path: source }) => session.repos[alias]?.path !== source || parent.repos[alias]?.path !== source
           || session.repos[alias].worktree !== path.join(session.worktree, alias)
@@ -387,4 +396,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };
+module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart, sameRepositories };

@@ -83,13 +83,50 @@ function publicQueue(thread) {
   });
 }
 
+// The private copies a machine's Archive made instead of committing files, from its receipt.
+const copyList = (copies) => (Array.isArray(copies) ? copies : [])
+  .filter((entry) => typeof entry?.folder === 'string' && strings(entry.files))
+  .map((entry) => ({ folder: entry.folder, files: [...entry.files] }));
+
+// The names that fit in `limit` characters, then how many more.
+function namesWithin(files, limit) {
+  let count = 0;
+  const text = () => `${files.slice(0, count).join(', ')}${count < files.length ? ` and ${files.length - count} more` : ''}`;
+  for (count = files.length; count > 0; count--) if (text().length <= limit) return text();
+  return `${files.length} file${files.length === 1 ? '' : 's'}`;
+}
+
+const COPIES_TEXT = 'Private copies outside git, not saved on the branch: ';
+function copyItems(copies) {
+  const list = copyList(copies);
+  const shown = list.length > MAX_LIST ? list.slice(0, MAX_LIST - 1) : list;
+  const items = shown.map(({ folder, files }) => ({ code: 'private_copies', message: `${COPIES_TEXT}${namesWithin(files, MAX_TEXT - COPIES_TEXT.length - 1)}.`, location: folder }));
+  if (shown.length < list.length) items.push({ code: 'private_copies', message: `Private copies from ${list.length - shown.length} more checkouts are in other folders beside these.`, location: path.dirname(list[0].folder) });
+  return clip(items);
+}
+
+// What a lead of a reopened thread is told about them.
+function copiesContext(thread) {
+  const list = copyList(thread.archive?.copies);
+  return list.length ? { archived_private_copies: {
+    note: 'Archive did not commit these private files. It copied them outside git, on the machine that archived the thread, and nothing was put back in the checkout. Tell the user the files and their folder. Never commit them.',
+    checkouts: list.map(({ folder, files }) => ({ folder, files: namesWithin(files, 2000) })),
+  } } : {};
+}
+
 function publicStatus(thread) {
   const op = operationOf(thread);
-  if (!op) return null;
+  if (!op) {
+    // A legacy Archive has no operation; its copies are still shown.
+    const items = thread?.archived ? copyItems(thread.archive?.copies) : [];
+    return items.length ? { phase: 'complete', revision: 0, last_confirmed: thread.archived_at || null, pending: [], attention: items } : null;
+  }
   const pending = op.complete ? [] : clip(op.pending);
-  const attention = op.complete ? [] : clip(op.attention);
+  const open = op.complete ? [] : clip(op.attention);
+  // The copies join a finished Archive, or a list that already needs attention: they change no phase.
+  const attention = op.complete || open.length ? [...open, ...copyItems(op.copies)] : open;
   return {
-    phase: op.complete ? 'complete' : attention.length ? 'attention' : 'pending',
+    phase: op.complete ? 'complete' : open.length ? 'attention' : 'pending',
     revision: op.rev,
     last_confirmed: op.last_confirmed || null,
     pending,
@@ -331,6 +368,7 @@ async function confirm(hub, id, body) {
   return withAdmission(hub, id, async () => {
     const roundStart = require('./round-start.js');
     await roundStart.settleForArchive(hub, id);
+    await require('./base-switch.js').settleForArchive(hub, id);
     let replay = false;
     let result = null;
     await hub.updateThread(id, (thread) => {
@@ -346,6 +384,7 @@ async function confirm(hub, id, body) {
       }
       if (thread.archived) throw appError(409, 'this thread is already archived');
       if (roundStart.pending(thread)) throw appError(409, 'a new round is starting');
+      if (require('./base-switch.js').pendingAny(thread)) throw appError(409, require('./base-switch.js').refusal(thread));
       const op = newOperation(hub, thread, confirmationId);
       // A manual mutation already admitted at the machine may have taken custody before
       // its receipt can be read. Preserve every exact outstanding attempt through Archive.
@@ -944,6 +983,8 @@ async function applyReceipt(hub, id, opId, receipt, step, localPending) {
     }
     for (const file of receipt.kept_files) if (!op.kept_files.includes(file)) op.kept_files.push(file);
     op.worktrees = receipt.worktrees;
+    // Absent from an older machine's receipt.
+    if (receipt.copies) op.copies = copyList(receipt.copies);
     op.last_confirmed = iso(hub);
     if (step === 'preserve' && !receipt.complete) op.released = true;
     if (receipt.complete) { op.released = true; op.machine_complete = true; }
@@ -964,7 +1005,7 @@ async function finalize(hub, id, opId) {
     op.pending = [];
     op.attention = [];
     op.last_confirmed = iso(hub);
-    thread.archive = { archived: true, confirmed: true, kept: op.worktrees, kept_uploads: op.kept_files, stopped_sessions: op.stopped_sessions };
+    thread.archive = { archived: true, confirmed: true, kept: op.worktrees, kept_uploads: op.kept_files, stopped_sessions: op.stopped_sessions, ...(op.copies?.length ? { copies: op.copies } : {}) };
     thread.kept_files = op.kept_files.slice();
     thread.pending_cancels = asList(thread.pending_cancels).filter(turn => !op.aside_turn_ids.includes(turn));
     for (const card of thread.cards || []) if (card.kind === 'command' && !card.replaced && card.state === 'starting') card.state = 'declined';
@@ -1130,6 +1171,6 @@ function trackLegacy(hub, id, promise) {
 }
 
 module.exports = {
-  PROTOCOL, advance, checkoutState, closed, closedNow, confirm, dispatchPrepared, freshThread, incarnationOf, lateEvidence, legacyReply, operationOf, protectArchive,
+  PROTOCOL, advance, checkoutState, closed, closedNow, confirm, copiesContext, dispatchPrepared, freshThread, incarnationOf, lateEvidence, legacyReply, operationOf, protectArchive,
   dispatchCleanup, dispatchRestartCleanup, provenUnsent, publicArchive, publicQueue, publicStatus, queuedUserEntries, refuse, reopen, schedule, tick, trackLegacy, unfinished, warnings, whileOpen, withAdmission,
 };

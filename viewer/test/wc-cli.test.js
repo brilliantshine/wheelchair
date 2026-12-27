@@ -221,3 +221,38 @@ test('round command validates arguments, sends exact scope and prints replies', 
     for (const invalid of [['start'], [...args, '--bad', 'x'], [...args, '--work', 'wat'], ['stop']]) { result = await run(invalid); assert.equal(result.code, 1); assert.match(result.err, /usage: wc.js round start/); }
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('session list output keeps the base, compact and full', async () => {
+  const base_branch = { app: 'dev', lib: 'main' };
+  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => res.end(JSON.stringify({ sessions: [], base_branch }))); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const run = args => new Promise((resolve, reject) => { const child = spawn(process.execPath, [cli, 'session', ...args], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } }); let out = ''; child.stdout.on('data', c => out += c); child.on('error', reject); child.on('close', code => code ? reject(new Error(`exit ${code}`)) : resolve(JSON.parse(out))); });
+  try {
+    assert.deepEqual((await run(['list'])).base_branch, base_branch);
+    assert.deepEqual((await run(['list', '--full'])).base_branch, base_branch);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('session list and restart context carry the effective base, single and multi-repo', async (t) => {
+  const { Hub } = require('../app/hub.js');
+  const sessions = require('../app/sessions.js');
+  const threads = require('../app/threads.js');
+  const hub = new Hub({ stateDir: makeTempSync('wc-base-') });
+  await hub.state.init();
+  t.after(() => hub.close());
+  const member = (alias, default_branch, extra = {}) => ({ alias, path: `/tmp/${alias}`, default_branch, ...extra });
+  const cases = [
+    [{ default_branch: 'dev', base_branch: 'dev' }, 'dev'],
+    [{ default_branch: 'main' }, 'main'],
+    [{ default_branch: 'dev', multi_repo: { primary: 'app', repos: [member('app', 'dev', { base_branch: 'dev' }), member('lib', 'main')] } }, { app: 'dev', lib: 'main' }],
+    [{ default_branch: 'main', multi_repo: { primary: 'app', repos: [member('app', 'main'), member('lib', 'trunk')] } }, { app: 'main', lib: 'trunk' }],
+    [{}, undefined],
+  ];
+  for (const [index, [fields, expected]] of cases.entries()) {
+    const name = `wc-base${index}-lead`;
+    const thread = { ...threads.emptyThread({ project: '/tmp/x', machine: 'hub' }), ...fields, sessions: [{ name, role: 'lead', live: true }] };
+    await hub.save(thread);
+    assert.deepEqual((await sessions.sessionRequest(hub, { calling_session: name, action: 'list' })).base_branch, expected);
+    assert.deepEqual(threads.restartContextState(thread).base_branch, expected);
+  }
+});

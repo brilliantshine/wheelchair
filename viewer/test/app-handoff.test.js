@@ -15,7 +15,7 @@ test('handoff validator checks schema, limits and unknown fields', () => {
   assert.equal(valid(file), true);
   assert.equal(validateHandoffFile('{').ok, false);
   for (const edit of [
-    (f) => { f.thread.id = 'bad'; }, (f) => { f.version = 6; }, (f) => { f.extra = 1; },
+    (f) => { f.thread.id = 'bad'; }, (f) => { f.version = 7; }, (f) => { f.extra = 1; },
     (f) => { f.thread.extra = 1; }, (f) => { f.history = [{ at, who: 'lead', kind: 'question', text: 'x', extra: 1 }]; },
     (f) => { f.history = [{ at, who: 'nobody', kind: 'question', text: 'x' }]; },
     (f) => { f.branch = 'wc/other'; }, (f) => { f.pr_url = 'url'; }, (f) => { f.stage = 'done'; },
@@ -429,7 +429,7 @@ test('handoff versions translate v1 and enforce their history labels', () => {
   assert.equal(validateHandoffFile(JSON.stringify(v2)).ok, true);
   const translated = validateHandoffFile(JSON.stringify(old));
   assert.equal(translated.file.history[0].who, 'user');
-  for (const [version, who, what] of [[1, 'user', 'invalid history'], [2, 'collin', 'invalid history'], [6, 'user', 'unknown format or version']]) {
+  for (const [version, who, what] of [[1, 'user', 'invalid history'], [2, 'collin', 'invalid history'], [7, 'user', 'unknown format or version']]) {
     const bad = structuredClone(version === 1 ? old : v2); bad.version = version; bad.history[0].who = who;
     assert.equal(validateHandoffFile(JSON.stringify(bad)).what, what);
   }
@@ -1371,4 +1371,35 @@ test('round two export carries its own stage, branch, slug and PR with earlier h
   const divider = file.history[place('Round 2')];
   assert.deepEqual([divider.who, divider.kind, divider.text], ['app', 'message', `Round 2: ${t.round.title}`]);
   assert.ok(place('first round message') < place('Round 2') && place('Round 2') < place('second round message'));
+});
+
+const baseOptions = { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' };
+
+test('a handoff without a chosen base keeps the earlier version and shape, plain and with a gallery', () => {
+  // The effective base is known, but nobody chose it.
+  const plain = buildHandoffFile({ id, title: 'Title', slug: 'plan', default_branch: 'main', sent: [], cards: [] }, baseOptions);
+  const head = { format: 'wheelchair-handoff', version: 4, exported_at: at };
+  const rest = { repository: baseOptions.repository, branch: `wc/${id}`, head: baseOptions.head, stage: 'approved', history: [], lessons: [] };
+  assert.equal(JSON.stringify({ ...plain, exported_at: at }), JSON.stringify({ ...head, thread: { id, title: 'Title', slug: 'plan' }, ...rest }));
+  const { thread, a, b, version } = galleryFixture();
+  const file = buildHandoffFile({ ...thread, default_branch: 'main' }, baseOptions);
+  const member = ({ id: card, kind, plan, artifact, title, width, height }) => ({ id: card, kind, plan, artifact, title, format: 'mockup', width, height, at });
+  const shown = ['a', 'b'].map(text => ({ at, who: 'lead', kind: 'artifact', text }));
+  assert.equal(JSON.stringify({ ...file, exported_at: at }), JSON.stringify({ ...head, thread: { id, title: 'Gallery', slug: 'plan' }, ...rest, history: shown, gallery: { members: [member(a), member(b)], versions: [version], current: 'A' } }));
+});
+
+test('a chosen base travels in a new handoff version that only that version may carry', () => {
+  const plain = buildHandoffFile({ id, title: 'Title', slug: 'plan', base_branch: 'dev', default_branch: 'dev', sent: [], cards: [] }, baseOptions);
+  assert.equal(plain.version, 6); assert.equal(plain.thread.base_branch, 'dev'); assert.equal(Object.hasOwn(plain, 'gallery'), false); assert.ok(valid(plain));
+  const withGallery = buildHandoffFile({ ...galleryFixture().thread, base_branch: 'dev' }, baseOptions);
+  assert.equal(withGallery.version, 6); assert.ok(withGallery.gallery.groups); assert.ok(valid(withGallery));
+  for (const [change, what] of [
+    [f => { f.version = 4; }, 'invalid thread'],
+    [f => { f.version = 7; }, 'unknown format or version'],
+    [f => { delete f.thread.base_branch; }, 'invalid base branch'],
+    [f => { f.thread.base_branch = 'wc/other'; }, 'invalid base branch'],
+  ]) {
+    const changed = structuredClone(plain); change(changed);
+    assert.equal(validateHandoffFile(JSON.stringify(changed)).what, what);
+  }
 });

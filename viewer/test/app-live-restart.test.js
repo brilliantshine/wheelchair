@@ -3727,6 +3727,47 @@ test('replaying an existing live restart does not settle a later wanted branch',
   await hub.close();
 });
 
+test('a live restart sends the recorded base, single and multi-repository', async () => {
+  const { hub, machine } = await makeFixture();
+  const members = [{ alias: 'one', path: '/tmp/proj', default_branch: 'dev', base_branch: 'dev' }, { alias: 'two', path: '/tmp/two', default_branch: 'trunk' }];
+  const cases = [{ id: 't-single', default_branch: 'dev', base_branch: 'dev' }, { id: 't-multi', default_branch: 'dev', multi_repo: { id: 'g', primary: 'one', repos: members } }];
+  for (const [index, overrides] of cases.entries()) {
+    const name = `wc-${overrides.id}-lead-old`;
+    const seeded = await seedLiveThread(hub, overrides);
+    seeded.sessions[0].name = name;
+    await hub.save(seeded);
+    const response = await api(hub, 'POST', `/threads/${overrides.id}/restart`, { expected_lead: name, attempt_id: `base-${index}` });
+    assert.equal(response.body.state, 'succeeded');
+  }
+  const [single, multi] = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').map(call => call.body);
+  assert.equal(single.base_branch, 'dev');
+  assert.deepEqual(multi.multi_repo.repos.map(repo => repo.base_branch), ['dev', 'trunk']);
+});
+
+test('a live restart accepts a source whose member bases were recorded later, and no other repository', () => {
+  const repos = [{ alias: 'one', path: '/tmp/proj', default_branch: 'dev' }, { alias: 'two', path: '/tmp/two', default_branch: 'main' }];
+  const thread = { id: 't-native', project: '/tmp/proj', worktree: '/w', branch: 'wc/x', multi_repo: { id: 'g', primary: 'one', repos } };
+  const lead = { name: 'l', session_instance: 'i' };
+  const status = paths => ({ native_restart_sessions: [{ name: 'l', instance: 'i' }], sessions: [{ name: 'l', session_instance: 'i', worktree: '/w', branch: 'wc/x',
+    multi_repo: { id: 'g', primary: 'one', repos: paths.map((path, i) => ({ alias: repos[i].alias, path })) } }] });
+  liveRestart.checkNativeSource(status(['/tmp/proj', '/tmp/two']), thread, lead);
+  assert.throws(() => liveRestart.checkNativeSource(status(['/tmp/proj', '/tmp/other']), thread, lead), /workspace changed/);
+});
+
+test('a start that waited for an account and then finds its branch gone keeps the queued message', async () => {
+  const { hub, machine } = await makeFixture();
+  const at = new Date(Date.now() - 1000).toISOString();
+  const queued = { id: 'held-1', text: 'queued words', source: 'user', at };
+  const lead = { name: 'wc-aaaaaaaaaaaa-lead', role: 'lead', token: 't', live: true, ready: false, status: 'waiting', waiting_until: at, created_at: at, queue: [queued], pending_start: { role: 'lead', brief: '', tier: 'top' } };
+  await hub.save({ id: 'aaaaaaaaaaaa', project: '/tmp/proj', machine: 'hub', base_branch: 'gone', default_branch: 'gone', sessions: [lead], cards: [], queues: { [lead.name]: [queued] }, sent: [], pinned: {} });
+  machine.startHandler = () => { throw Object.assign(new Error('gone is gone'), { status: 422, code: 'base_missing', branch: 'gone' }); };
+  await require('../app/sessions.js').retryWaiting(hub);
+  const failed = await hub.thread('aaaaaaaaaaaa');
+  assert.deepEqual(failed.base_problem, { code: 'base_missing', message: 'gone is gone', branch: 'gone' });
+  assert.deepEqual(failed._base_held, [queued]);
+  assert.deepEqual(failed.sessions[0].queue, []);
+});
+
 const quiet = require('../app/quiet.js');
 const restartAction = { action: 'stop-and-restart' };
 

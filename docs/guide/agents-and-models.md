@@ -6,7 +6,7 @@ Agents are AI sessions that work on a thread, the conversation and work for one 
 
 The lead talks with you and guides the work. A sub-lead can draft parts of a plan for the lead, and after you start the build it divides the approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated read-only research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups and Code mapping maps existing code.
 
-Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:454`, `protocol/app/lead.md:455`, `protocol/app/lead.md:456`, `protocol/app/lead.md:457`, `viewer/pages/settings.js:1137`, `viewer/pages/settings.js:1138`
+Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:473`, `protocol/app/lead.md:474`, `protocol/app/lead.md:475`, `protocol/app/lead.md:476`, `viewer/pages/settings.js:1137`, `viewer/pages/settings.js:1138`
 
 ### How do I restart a live lead?
 
@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:639-675`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1210-1224`, `viewer/pages/assistant-popup.js:1275-1305`, `viewer/app/routes.js:1893-1897`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:824-838`, `viewer/app/live-restart.js:922-939`, `viewer/app/API.md:53`, `viewer/app/API.md:321`
+Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:639-675`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1210-1224`, `viewer/pages/assistant-popup.js:1275-1305`, `viewer/app/routes.js:1938-1942`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:824-838`, `viewer/app/live-restart.js:922-939`, `viewer/app/API.md:57`, `viewer/app/API.md:325`
 
 ### Which AI providers can I use?
 
@@ -34,7 +34,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:351-365`, `viewer/app/usage.js:959-1003`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:352-366`, `viewer/app/usage.js:959-1003`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
 
 ### What happens when an account reaches its usage limit?
 
@@ -42,7 +42,7 @@ For a native agent at a usage limit, Wheelchair waits silently and resumes at th
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/sessions.js:1834-1879`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1623-1646`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:127-138`, `viewer/app/lead-recovery.js:241-348`, `viewer/app/lead-recovery.js:620-801`
+Source: `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1623-1646`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`, `viewer/app/sessions.js:1865-1910`, `viewer/app/quiet.js:28-34`
 
 ### What happens when a lead account nears its limit?
 
@@ -60,7 +60,7 @@ Source: `viewer/pages/agents.js:388-406`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:3903-3904`
+Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:3934-3935`
 
 ### How are models chosen?
 
@@ -81,7 +81,7 @@ Typing pauses queued chat. If Wheelchair has already pasted an unedited message 
 Wheelchair trusts the repository you work on by itself, so agents in terminals get past their trust screen without you. If Claude Code asks to trust more than that, such as your home folder, the choice is yours: open the terminal, turn on **Typing** and answer it.
 
 Wheelchair closes a recognised Codex rate-limit model picker for you when nobody is typing.
-Source: `machine/service.js:3734-3747`, `connectors/codex/machine.js:687-690`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1845`, `viewer/pages/thread.js:1848`, `viewer/pages/thread.js:5675`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3333-3346`
+Source: `machine/service.js:3791-3804`, `connectors/codex/machine.js:687-690`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1852`, `viewer/pages/thread.js:1855`, `viewer/pages/thread.js:5787`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3440-3453`
 
 ### How do I read an agent's report?
 
@@ -93,7 +93,7 @@ Source: `viewer/pages/agents.js:562`, `viewer/pages/md.js:80-86`, `viewer/pages/
 
 Yes. On screens 900px and wider when a lead tree is shown, hover over the divider beside the **Leads** list or the **Details** panel to reveal a chevron tab, or reach it with **Tab**, and press it (click, **Enter**, or **Space**) to hide that panel so the tree uses the freed space. Once a panel is hidden, hover at the matching left or right outer edge of the screen (or tab to the edge button) to reveal the chevron tab and show it again. Each panel's state is saved independently in your browser, your current selection stays intact, and narrower screens ignore the saved desktop states and keep the existing Leads, tree and details navigation.
 
-Source: `viewer/pages/agents.html:20-25`, `viewer/pages/agents.html:29-33`, `viewer/pages/agents.js:59-61`, `viewer/pages/nav.js:84-117`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:453-474`, `viewer/pages/views.css:486`
+Source: `viewer/pages/agents.html:20-25`, `viewer/pages/agents.html:29-33`, `viewer/pages/agents.js:59-61`, `viewer/pages/nav.js:84-117`, `viewer/pages/app.css:150-169`, `viewer/pages/views.css:458-479`, `viewer/pages/views.css:491`
 
 ### What are Internal agents on the Agents tree?
 

@@ -49,6 +49,7 @@
   let verification = {};    // path -> level, as last saved or read
   let prCiWait = {};
   let repoLaw = {};
+  let baseBranch = {};      // path -> starting branch, as last saved or read
   const repoLawDrafts = new Map();
   let repoLawDraftSeq = 0;
   let ciSeen = {};
@@ -836,10 +837,115 @@
       status.className = `note${state.bad ? ' bad' : ''}`;
       status.textContent = state.text;
     });
+    renderShared($('repo-law-shared'), catalog, group);
+  }
+
+  // Who else reads a setting that is kept by repository path.
+  function renderShared(node, catalog, group) {
     const others = [...new Set(catalog.list.filter((e) => e.path === selection.path && e.machine !== selection.machine).map((e) => machineName(e.machine)))];
     const hint = group ? "Each repository's setting is shared with its standalone project settings." : (others.length ? `Shared with ${others.join(', ')} (same path).` : '');
-    $('repo-law-shared').hidden = !hint;
-    $('repo-law-shared').textContent = hint;
+    node.hidden = !hint;
+    node.textContent = hint;
+  }
+
+  // ---- starting branch ------------------------------------------------------------------
+
+  const baseBranchSaves = new Map();
+  function baseBranchSaveOf(path) {
+    // pending is undefined when nothing is being saved: null is a save that clears.
+    if (!baseBranchSaves.has(path)) baseBranchSaves.set(path, { queue: Promise.resolve(), ticket: 0, pending: undefined, text: '', bad: false });
+    return baseBranchSaves.get(path);
+  }
+  const savedBaseBranch = (path) => (Object.hasOwn(baseBranch, path) ? baseBranch[path] : null);
+  let baseBranchRows = [];   // one { key, picker, status } per repository shown
+  let baseBranchShown = '';
+
+  function saveBaseBranch(key, branch) {
+    const save = baseBranchSaveOf(key);
+    const ticket = ++save.ticket;
+    save.pending = branch;
+    save.text = '';
+    save.bad = false;
+    renderBaseBranch(buildCatalog(threadIndex()));
+    save.queue = save.queue.then(async () => {
+      if (ticket !== save.ticket) return;
+      inFlightProjectWrites += 1;
+      writeGen += 1;
+      try {
+        const response = await fetch(`${API}/settings/project-base-branch`, {
+          method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: key, branch }),
+        }).catch(() => { throw new Error('Could not reach the hub.'); });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.detail || body.error || body.message || `http ${response.status}`);
+        baseBranch = body.project_base_branch;
+        if (ticket === save.ticket) save.text = 'Saved';
+      } catch (e) {
+        lastSettingsRev = null;
+        if (ticket === save.ticket) { save.text = e.message; save.bad = true; }
+      } finally {
+        writeGen += 1;
+        inFlightProjectWrites -= 1;
+        if (ticket === save.ticket) save.pending = undefined;
+      }
+      refreshView();
+    });
+  }
+
+  function baseBranchRow(repo, index, group) {
+    const key = normPath(repo.path);
+    const row = el('div', 'proj-verify-row base-branch-row');
+    let labelledby = 'base-branch-heading';
+    if (group) {
+      const title = el('div', 'proj-verify-title');
+      const alias = el('strong', '', repo.alias + (repo.alias === group.primary ? ' (primary)' : ''));
+      alias.id = `base-branch-repo-${index}`;
+      labelledby += ` ${alias.id}`;
+      title.append(alias, el('span', 'proj-hint', key));
+      row.append(title);
+    }
+    const fallback = el('p', 'proj-hint base-branch-default');
+    fallback.hidden = true;
+    const picker = window.BranchPicker.create(row, {
+      labelledby,
+      value: savedBaseBranch(key),
+      useSetting: false,
+      onChange: (branch) => saveBaseBranch(key, branch),
+      onLoad: (data) => {
+        fallback.hidden = !data;
+        fallback.textContent = data ? `Repository default: ${data.default}` : '';
+      },
+    });
+    const status = el('span', 'note');
+    status.setAttribute('role', 'status');
+    row.append(fallback, status);
+    $('base-branch-box').append(row);
+    picker.load(selection.machine, key);
+    return { key, picker, status };
+  }
+
+  // The pickers live only while the Settings tab is open, so each visit reads the branches again.
+  function renderBaseBranch(catalog) {
+    const group = selectedGroup();
+    // Which repositories a group has is not known before the settings are.
+    const open = Boolean(selection) && tab === 'settings' && (!MR.isKey(selection.path) || Boolean(group));
+    const repos = !open ? [] : group ? group.repos : [{ path: selection.path }];
+    const shown = open ? JSON.stringify([selection.machine, group?.primary, repos.map((r) => [normPath(r.path), r.alias])]) : '';
+    if (shown !== baseBranchShown) {
+      baseBranchShown = shown;
+      for (const { picker } of baseBranchRows) picker.destroy();
+      $('base-branch-box').replaceChildren();
+      baseBranchRows = repos.map((repo, index) => baseBranchRow(repo, index, group));
+    }
+    if (!open) return;
+    for (const { key, picker, status } of baseBranchRows) {
+      const save = baseBranchSaveOf(key);
+      const value = save.pending === undefined ? savedBaseBranch(key) : save.pending;
+      // Only on a change: setValue repaints an open list, under the user's pointer.
+      if (picker.value !== value) picker.setValue(value);
+      status.className = `note${save.bad ? ' bad' : ''}`;
+      status.textContent = save.text;
+    }
+    renderShared($('base-branch-shared'), catalog, group);
   }
 
   // ---- remove project -------------------------------------------------------------------
@@ -1011,6 +1117,7 @@
     renderWork(byId);
     renderVerification(catalog);
     renderPrCiWait(catalog);
+    renderBaseBranch(catalog);
     renderRepoLaw(catalog);
     renderRemove(catalog);
   }
@@ -1120,6 +1227,7 @@
       verification = next.project_verification || {};
       prCiWait = next.project_pr_ci_wait || {};
       repoLaw = next.project_repo_law || {};
+      baseBranch = next.project_base_branch || {};
       if (next.settings_revision) lastSettingsRev = next.settings_revision;
     }
     ciSeen = next.project_ci_seen || {};

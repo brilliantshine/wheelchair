@@ -766,6 +766,7 @@ test('Projects gets its saved settings without building the full settings respon
     multi_repo_projects: [],
     project_verification: { '/tmp/visible': 'quick' },
     project_repo_law: { '/tmp/visible': 'AGENTS.md' },
+    project_base_branch: { '/tmp/visible': 'dev' },
     project_pr_ci_wait: { '/tmp/visible': 'wait' },
     project_ci_seen: { '/tmp/visible': true },
   };
@@ -1249,4 +1250,58 @@ test('settings description includes harness updates', async () => {
   const c = await setup();
   try { await fs.writeFile(path.join(c.state, 'harness-updates.json'), JSON.stringify({ 'host/gpt': { finished_at: '2026-01-01T00:00:00Z', ok: false } })); const result = await api(c, '/settings'); assert.equal(result.body.harness_updates['host/gpt'].status, 'failed'); }
   finally { await close(c); }
+});
+
+
+test('branch routes accept known projects and pass through machine answers', async () => {
+  await withContext(async context => {
+    const hub = { state: new State(context.state) };
+    await settings.update(hub, value => { value.saved_dirs.push({ machine: 'hub', path: '/tmp/branch-project', name: 'Branch project' }); value.project_base_branch['/tmp/branch-project'] = 'dev'; });
+    const calls = [];
+    context.machine.branchAnswer = (route, input) => { calls.push({ route, input }); return route === '/v1/branches' ? { status: 200, body: { default: 'main', branches: ['main', 'dev'] } } : { status: 200, body: { outcome: 'refused', code: 'exists', message: 'dev already exists.' } }; };
+    const url = '/branches?machine=hub&project=%2Ftmp%2Fbranch-project';
+    assert.deepEqual((await api(context, url)).body, { default: 'main', branches: ['main', 'dev'], setting: 'dev' });
+    assert.deepEqual((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/branch-project', name: 'dev', from: 'main' } })).body, { outcome: 'refused', code: 'exists', message: 'dev already exists.' });
+    assert.equal((await api(context, '/branches?machine=hub&project=%2Ftmp%2Funknown')).status, 404);
+    assert.equal((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/unknown', name: 'dev' } })).status, 404);
+    assert.deepEqual(calls, [{ route: '/v1/branches', input: { project: '/tmp/branch-project' } }, { route: '/v1/branches/create', input: { project: '/tmp/branch-project', name: 'dev', from: 'main' } }]);
+    for (const answer of [
+      { outcome: 'created', name: 'dev', commit: '0123456789012345678901234567890123456789' },
+      { outcome: 'refused', code: 'invalid', message: "That isn't a valid branch name." },
+      { outcome: 'refused', code: 'hidden', message: 'Names starting with wc/ are used by threads. Pick another.' },
+      { outcome: 'refused', code: 'exists', message: 'dev already exists.' },
+      { outcome: 'refused', code: 'source_missing', message: 'main no longer exists on GitHub.' },
+      { outcome: 'refused', code: 'no_push', message: "This machine's GitHub account can't push to this repository." },
+      { outcome: 'refused', code: 'rule', message: "GitHub's rules don't allow creating dev.", reason: 'remote: error: GH013: Repository rule violations found' },
+      { outcome: 'refused', code: 'unreachable', message: "Couldn't reach GitHub. Nothing was created." },
+    ]) {
+      context.machine.branchAnswer = () => ({ status: 200, body: answer });
+      assert.deepEqual((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/branch-project', name: 'dev', from: 'main' } })).body, answer);
+    }
+    context.machine.branchAnswer = () => ({ status: 503, body: { error: 'unavailable' } });
+    assert.deepEqual(await api(context, url), { status: 503, body: { error: 'unavailable', setting: 'dev' } });
+    // A failed list still names the saved setting, found by the normalized path.
+    const slashed = 'project=%2Ftmp%2Fbranch-project%2F';
+    context.machine.branchAnswer = () => ({ status: 502, body: { error: 'ls-remote failed' } });
+    assert.deepEqual(await api(context, `/branches?machine=hub&${slashed}`), { status: 502, body: { error: 'ls-remote failed', setting: 'dev' } });
+    // A machine nobody is listening for: a port that was just released.
+    const released = http.createServer();
+    await new Promise(resolve => released.listen(0, '127.0.0.1', resolve));
+    const { port } = released.address();
+    await new Promise(resolve => released.close(resolve));
+    const machinesPath = path.join(context.state, 'machines.json');
+    const machines = await fs.readFile(machinesPath, 'utf8');
+    try {
+      await fs.writeFile(machinesPath, JSON.stringify({ ...JSON.parse(machines), gone: { name: 'gone', address: '127.0.0.1', port, secret: 'unused' } }));
+      await settings.update(hub, value => { value.saved_dirs.push({ machine: 'gone', path: '/tmp/branch-project', name: 'Branch project' }); });
+      const unreached = await api(context, `/branches?machine=gone&${slashed}`);
+      assert.equal(unreached.status, 500);
+      assert.equal(unreached.body.error, 'internal');
+      assert.match(unreached.body.detail, /ECONNREFUSED/);
+      assert.equal(unreached.body.setting, 'dev');
+      const unknown = await api(context, '/branches?machine=gone&project=%2Ftmp%2Funknown');
+      assert.equal(unknown.status, 404);
+      assert.equal('setting' in unknown.body, false);
+    } finally { await fs.writeFile(machinesPath, machines); }
+  });
 });

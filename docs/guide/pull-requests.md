@@ -6,29 +6,35 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 A round of work normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:74-80`, `protocol/app/lead.md:1303-1309`, `protocol/app/lead.md:1329-1344`, `protocol/app/lead.md:1333`, `protocol/app/lead.md:1337`, `protocol/app/lead.md:1338`, `viewer/pages/projects.html:135-137`
+Source: `protocol/app/lead.md:76-82`, `protocol/app/lead.md:1323-1329`, `protocol/app/lead.md:1349-1364`, `protocol/app/lead.md:1353`, `protocol/app/lead.md:1357`, `protocol/app/lead.md:1358`, `viewer/pages/projects.html:149-151`
 
 If a failed check needs a fix, Done includes **Why it broke:**. When its cause needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. A follow-up stops the thread and asks you to archive it.
 
-Source: `protocol/app/lead.md:380-400`, `protocol/app/lead.md:1297-1300`
+Source: `protocol/app/lead.md:399-419`, `protocol/app/lead.md:1317-1320`
+
+### Which branch does the pull request go to?
+
+The [branch the thread started from](threads.md#which-branch-does-a-thread-start-from). Wheelchair sets it when the lead opens the pull request and refuses a different one. [Moving the thread to another branch](threads.md#can-i-move-a-running-thread-to-another-branch) changes where an open pull request goes. If the branch disappears, the lead asks what to do, and reopens the pull request or opens a new one if GitHub closed it.
+
+Source: `machine/service.js:309-322`, `machine/service.js:7557-7560`, `protocol/app/lead.md:116`, `protocol/app/lead.md:118`, `viewer/app/pr-gate.js:21`
 
 ### How do I turn on automatic merging?
 
 In Settings, turn **Merge pull requests when done** On; it defaults to Off. While it is On, **Delete the branch after merging** appears as a separate choice. It applies to pull requests checked after you turn it on, not earlier checks. A branch is the thread's separate line of changes. If selected, deletion is attempted only after the app merges and only when GitHub identifies the repository holding the branch; the thread keeps its local copy.
 
-Source: `viewer/app/settings.js:416`, `viewer/pages/settings.js:1472`, `viewer/pages/settings.js:1501`, `viewer/pages/settings.js:1502`, `viewer/pages/settings.js:1504`, `viewer/app/auto-merge.js:104`, `viewer/app/auto-merge.js:184`
+Source: `viewer/app/settings.js:423`, `viewer/pages/settings.js:1472`, `viewer/pages/settings.js:1501`, `viewer/pages/settings.js:1502`, `viewer/pages/settings.js:1504`, `viewer/app/auto-merge.js:112`, `viewer/app/auto-merge.js:192`
 
 ### When does the app try to merge?
 
 The app considers merging after a check card, the **Check it yourself** result, for the current done card. It quietly does nothing if the setting is off, the thread is an assistant or project-lead thread, verification is quick or skip, there is no check card or current done card, the check and done name different commits, the pull request is the thread's target pull request (someone else’s proposed change), that commit has already been tried, or a check step is broken. Quick and skip pull requests are left for you to merge. Skipping post-verification also omits the check card, so the app does not auto-merge and leaves merging to you. It also stops quietly if the current completion is already confirmed merged, or GitHub says the pull request is already merged or closed, or if the setting is switched off while it waits.
 
-Source: `viewer/app/auto-merge.js:25-37`, `viewer/app/cards.js:894`, `viewer/app/auto-merge.js:29-37`, `viewer/app/auto-merge.js:71-72`, `viewer/app/auto-merge.js:90`
+Source: `viewer/app/auto-merge.js:31-43`, `viewer/app/cards.js:895`, `viewer/app/auto-merge.js:35-43`, `viewer/app/auto-merge.js:79-80`, `viewer/app/auto-merge.js:98`
 
 ### When does the app tell me it cannot merge automatically?
 
 The app posts **Not merged automatically** if the thread was imported from another machine during the current round, a done card in the current round lacks a recorded passing check (excluding retracted, replaced and pre-import done cards), or no Check it yourself step could be tried by an agent. It also reports GitHub requirements or merge failures. A confirmed merge clears held needs tied to that completion. A later Check for that completion does not create another need. An attempt that finishes after its work has been confirmed merged still records its outcome. The notice says “The pull request is still open; you can merge it on GitHub” when the outcome is known.
 
-Source: `viewer/app/auto-merge.js:20-23`, `viewer/app/auto-merge.js:33`, `viewer/app/auto-merge.js:38-48`, `viewer/app/auto-merge.js:112`, `viewer/app/auto-merge.js:133-148`, `viewer/app/threads.js:1507-1516`
+Source: `viewer/app/auto-merge.js:26-29`, `viewer/app/auto-merge.js:39`, `viewer/app/auto-merge.js:45-55`, `viewer/app/auto-merge.js:120`, `viewer/app/auto-merge.js:141-156`, `viewer/app/threads.js:1686-1695`
 
 ### What does the app wait for on GitHub?
 
@@ -36,7 +42,7 @@ For a single pull request, the app checks GitHub for up to two minutes, polling 
 
 When ready, the app asks GitHub to make a merge commit that combines the changes, pinned to the exact commit on the done card. If the merge request times out after 60 seconds, check GitHub for the outcome.
 
-Source: `viewer/app/auto-merge.js:13`, `viewer/app/auto-merge.js:17`, `viewer/app/auto-merge.js:69`, `viewer/app/auto-merge.js:79`, `viewer/app/auto-merge.js:83`, `viewer/app/auto-merge.js:85`, `viewer/app/auto-merge.js:94`, `viewer/app/auto-merge.js:97`, `viewer/app/pr-gate.js:20`, `viewer/app/pr-gate.js:35`, `viewer/app/pr-gate.js:37`, `viewer/app/pr-gate.js:38`, `viewer/app/auto-merge.js:112`
+Source: `viewer/app/auto-merge.js:13`, `viewer/app/auto-merge.js:23`, `viewer/app/auto-merge.js:77`, `viewer/app/auto-merge.js:87`, `viewer/app/auto-merge.js:91`, `viewer/app/auto-merge.js:93`, `viewer/app/auto-merge.js:102`, `viewer/app/auto-merge.js:105`, `viewer/app/pr-gate.js:20`, `viewer/app/pr-gate.js:35`, `viewer/app/pr-gate.js:37`, `viewer/app/pr-gate.js:38`, `viewer/app/auto-merge.js:120`
 
 ### What happens when a project has several pull requests?
 
@@ -44,7 +50,7 @@ The app reads all pull requests once, without waiting for GitHub to finish its c
 
 Switching the setting off or changing the done card stops further merges; if some already merged, a notice lists the rest. If the app restarts mid-merge, it checks GitHub, records confirmed merges and reports the remaining pull requests rather than resuming them. See [multi-repo projects](multi-repo.md).
 
-Source: `viewer/app/auto-merge.js:131`, `viewer/app/auto-merge.js:156`, `viewer/app/auto-merge.js:163`, `viewer/app/auto-merge.js:166`, `viewer/app/auto-merge.js:169`, `viewer/app/auto-merge.js:173`, `viewer/app/auto-merge.js:184`, `viewer/app/auto-merge.js:191`, `viewer/app/auto-merge.js:197`, `viewer/app/auto-merge.js:199`, `viewer/app/auto-merge.js:202`, `viewer/app/hub.js:160`
+Source: `viewer/app/auto-merge.js:139`, `viewer/app/auto-merge.js:164`, `viewer/app/auto-merge.js:171`, `viewer/app/auto-merge.js:174`, `viewer/app/auto-merge.js:177`, `viewer/app/auto-merge.js:181`, `viewer/app/auto-merge.js:192`, `viewer/app/auto-merge.js:199`, `viewer/app/auto-merge.js:205`, `viewer/app/auto-merge.js:207`, `viewer/app/auto-merge.js:210`, `viewer/app/hub.js:160`
 
 ### What if I find a problem after done?
 
@@ -59,8 +65,8 @@ If an in-place fix misses the merge, the lead saves the fix's commits and offers
 With several repositories, the lead checks which affected pull requests are open, merged
 or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:74-80`, `protocol/app/lead.md:1088-1095`, `protocol/app/lead.md:1362-1376`
+Source: `protocol/app/lead.md:76-82`, `protocol/app/lead.md:1107-1114`, `protocol/app/lead.md:1382-1396`
 
 A fix records its cause in the commit and Done explains **Why it broke:**. If the cause needs its own plan, choose a labelled stopgap or a follow-up; choosing the follow-up drops the in-place fix.
 
-Source: `protocol/app/lead.md:1100-1102`, `protocol/app/lead.md:380-400`, `protocol/app/lead.md:1297-1300`
+Source: `protocol/app/lead.md:1119-1121`, `protocol/app/lead.md:399-419`, `protocol/app/lead.md:1317-1320`

@@ -1369,6 +1369,61 @@ test('assistant notice index streaming startup seed preserves concurrent writes/
   assert.equal(noticeIndex.isReady(), false);
 });
 
+test('assistant start passes a chosen base to the thread and its lead, and none without one', async () => {
+  const c = await setup();
+  try {
+    await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
+    const status = (await api(c, '/assistant')).body;
+    const lead = (await api(c, `/threads/${status.thread}/chat`)).body.thread.sessions[0].name;
+    const start = async (extra) => {
+      const created = await machinePost(c, '/machine/assistant', { calling_session: lead, action: 'start', project: '/tmp/project', machine: 'hub', message: 'Work', ...extra });
+      assert.equal(created.body.ok, true, JSON.stringify(created.body));
+      const saved = JSON.parse(await fs.readFile(path.join(c.state, 'threads', `${created.body.thread}.json`), 'utf8'));
+      const sent = c.machine.calls.find((call) => call.path === '/v1/sessions' && call.body?.thread_id === created.body.thread);
+      return { saved, sent: sent.body };
+    };
+    const chosen = await start({ base: ['dev'] });
+    assert.equal(chosen.saved.base_branch, 'dev'); assert.equal(chosen.sent.base_branch, 'dev');
+    const plain = await start({});
+    assert.equal(Object.hasOwn(plain.saved, 'base_branch'), false); assert.equal(Object.hasOwn(plain.sent, 'base_branch'), false);
+  } finally { await close(c); }
+});
+
+test('assistant start takes alias:branch for several repositories and refuses bad bases before creating anything', async () => {
+  const { Hub } = require('../app/hub.js');
+  const settings = require('../app/settings.js');
+  const { run } = require('../app/assistant-actions.js');
+  const hub = new Hub({ stateDir: await require('./helpers/server.js').makeDir('assistant-base-') });
+  await hub.state.init();
+  await settings.update(hub, (v) => { v.multi_repo_projects.push({ id: 'pair', name: 'Pair', machine: 'hub', primary: 'app', repos: [{ alias: 'app', path: '/tmp/app' }, { alias: 'lib', path: '/tmp/lib' }] }); });
+  const created = [];
+  hub.createThread = async (input) => { created.push(input); return { id: 'new' }; };
+  const start = (project, base) => run(hub, { action: 'start', project, machine: 'hub', message: 'Work', ...(base ? { base } : {}) }, { source: {} });
+  await start('multi:pair', ['app:dev', 'lib:release/2']);
+  assert.deepEqual(created[0].base_choice, { app: 'dev', lib: 'release/2' });
+  await start('multi:pair');
+  assert.equal(Object.hasOwn(created[1], 'base_choice'), false);
+  for (const [project, base, message] of [
+    ['multi:pair', ['nope:dev'], /invalid base repository/],
+    ['multi:pair', ['dev'], /invalid base repository/],
+    ['multi:pair', ['app:wc/x'], /used by threads/],
+    ['/tmp/app', ['wc-tools/x'], /used by threads/],
+    ['/tmp/app', ['lib:dev'], /invalid base repository/],
+    ['/tmp/app', 'dev', /base must be an array/],
+  ]) await assert.rejects(start(project, base), (e) => e.status === 400 && message.test(e.message), String(base));
+  assert.equal(created.length, 2);
+});
+
+test('assistant start sends every --base as an array and refuses one without a value', async () => {
+  const wc = require('../app/wc.js');
+  const file = path.join(await require('./helpers/server.js').makeDir('assistant-base-cli-'), 'message.txt');
+  await fs.writeFile(file, 'Work');
+  const args = ['--project', '/tmp/project', '--machine', 'hub', '--message-file', file];
+  assert.deepEqual(wc.assistantRequest('start', [...args, '--base', 'app:dev', '--base', 'lib:main']).body.base, ['app:dev', 'lib:main']);
+  assert.equal(Object.hasOwn(wc.assistantRequest('start', args).body, 'base'), false);
+  assert.throws(() => wc.assistantRequest('start', [...args, '--base']), /--base requires a value/);
+});
+
 
 test('retired cards are silent and Restart lead remains a notice', () => {
   const { derive } = require('../app/assistant-notices.js');

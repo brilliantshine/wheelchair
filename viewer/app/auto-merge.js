@@ -14,6 +14,12 @@ const timing = { retryMs: 20000, waitMs: 120000, mergeTimeoutMs: 60000 };
 const runsByHub = new WeakMap();
 const allRuns = new Set();
 const multiQueues = new WeakMap();
+const live = new WeakMap();
+function count(hub, id, change) {
+  let map = live.get(hub); if (!map) live.set(hub, map = new Map());
+  map.set(id, (map.get(id) || 0) + change);
+}
+const running = (hub, id) => Boolean(live.get(hub)?.get(id));
 const unavailable = "couldn't reach GitHub to check the pull request; try again in a minute";
 
 function notice(thread, head, reason, outcome) {
@@ -22,7 +28,7 @@ function notice(thread, head, reason, outcome) {
   return addCard(thread, { kind: 'needs', title: 'Not merged automatically', body, auto_merge: true, auto_merge_head: head }, { system: true });
 }
 
-async function attempt(hub, threadId, checkCardId) {
+async function attempt(hub, threadId, checkCardId, state) {
   let context;
   await hub.withThread(threadId, async () => {
     const thread = await hub.thread(threadId);
@@ -35,6 +41,7 @@ async function attempt(hub, threadId, checkCardId) {
     const head = done.head;
     if (thread.auto_merge_attempts?.[head]) return;
     if (check.steps.some(s => s.agent === 'broken')) return;
+    if (require('./base-switch.js').pendingAny(thread)) return;
     // Gates 5–7: retain a reason for a held attempt and notify in the same save.
     let reason;
     if (rounds.imported(thread)) reason = "this thread was handed over from another machine, so its earlier checks can't be confirmed";
@@ -49,6 +56,7 @@ async function attempt(hub, threadId, checkCardId) {
     } else {
       thread.auto_merge_attempts[head] = { at, outcome: 'started', ...(done.prs ? { merged: [], prs: done.prs, completion_identity: completion } : {}) };
       context = { thread, done, head, url: done.pr_url };
+      state.live = true; count(hub, threadId, 1);
     }
     await hub.save(thread);
   });
@@ -169,7 +177,7 @@ async function attemptMulti(hub, id, { thread, done, head }) {
   for (let i = 0; i < pending.length; i++) {
     const { entry, view } = pending[i];
     const fresh = await hub.thread(id);
-    if ((await settings.load(hub)).auto_merge !== 'on' || currentDone(fresh)?.head !== head) {
+    if ((await settings.load(hub)).auto_merge !== 'on' || currentDone(fresh)?.head !== head || require('./base-switch.js').pendingAny(fresh)) {
       return recordMulti(hub, id, head, { outcome: 'held', merged, reason: 'auto-merge switched off or done changed' }, merged.length ? `${mergedText(merged)}Remaining: ${pending.slice(i).map(x => x.entry.repo).join(', ')}.` : null);
     }
     const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)$/.exec(entry.pr_url);
@@ -206,8 +214,9 @@ async function reconcile(hub) {
 function afterCheck(hub, threadId, checkCardId) {
   if (!runsByHub.has(hub)) runsByHub.set(hub, new Set());
   const runs = runsByHub.get(hub);
-  const promise = attempt(hub, threadId, checkCardId).catch(error => console.error('auto-merge:', error)).finally(() => { runs.delete(promise); allRuns.delete(promise); });
+  const state = {};
+  const promise = attempt(hub, threadId, checkCardId, state).catch(error => console.error('auto-merge:', error)).finally(() => { if (state.live) count(hub, threadId, -1); runs.delete(promise); allRuns.delete(promise); });
   runs.add(promise); allRuns.add(promise);
 }
 async function settled(hub) { const runs = hub ? (runsByHub.get(hub) || new Set()) : allRuns; while (runs.size) await Promise.all([...runs]); }
-module.exports = { afterCheck, settled, timing, reconcile };
+module.exports = { afterCheck, settled, timing, reconcile, running };

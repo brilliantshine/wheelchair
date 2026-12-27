@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const test = require('node:test');
-const { api, close, setup, thread } = require('./helpers/app.js');
+const { api, close, event, setup, thread } = require('./helpers/app.js');
 const { startMachine } = require('./helpers/app-machine.js');
 const { freePort } = require('./helpers/server.js');
 
@@ -322,4 +322,364 @@ test('new thread group placement is saved before the lead starts', async () => {
     await assert.rejects(hub.createThread({ ...scope, group: 'missing' }), e => e.status === 404 && e.message === 'group not found');
     assert.equal((await hub.allThreads()).length, before);
   });
+});
+
+
+test('base resolver gives a thread pick precedence over the project setting', async () => {
+  const { resolveThreadBases } = require('../app/threads.js');
+  const hub = { state: { settings: async () => ({ project_base_branch: { '/srv/proj': 'develop' } }) }, save: async () => {} };
+  const selected = { project: '/srv/proj', base_choice: { primary: 'main' } };
+  await resolveThreadBases(hub, selected);
+  assert.equal(selected.base_branch, 'main');
+  assert.equal(selected.default_branch, 'main');
+  const implicit = { project: '/srv/proj' };
+  await resolveThreadBases(hub, implicit);
+  assert.equal(implicit.base_branch, 'develop');
+  const unset = { project: '/srv/other' };
+  await resolveThreadBases(hub, unset);
+  assert.equal(unset.base_branch, undefined);
+});
+
+const setBase = (context, branch) => api(context, '/settings/project-base-branch', { method: 'PUT', body: { project: '/tmp/project', branch } });
+const startBodies = context => context.machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions').map(call => call.body);
+
+test('a start sends the picked branch over the setting, then the setting, then nothing', async () => {
+  await withContext(async (context) => {
+    const unset = await thread(context);
+    assert.equal(startBodies(context).at(-1).base_branch, undefined);
+    assert.equal(unset.base_branch, undefined);
+    await setBase(context, 'develop');
+    const fromSetting = await thread(context);
+    assert.equal(startBodies(context).at(-1).base_branch, 'develop');
+    assert.equal(fromSetting.base_branch, 'develop');
+    await thread(context, { base_choice: { primary: 'release' } });
+    assert.equal(startBodies(context).at(-1).base_branch, 'release');
+    const byName = await thread(context, { base_choice: { primary: 'main' } });
+    assert.equal(startBodies(context).at(-1).base_branch, 'main');
+    assert.equal(byName.base_branch, 'main');
+    await setBase(context, 'other');
+    const later = await api(context, `/threads/${fromSetting.id}/chat`);
+    assert.equal(later.body.thread.base_branch, 'develop');
+  });
+});
+
+test('a later start keeps the recorded base after the repository default is renamed', () => {
+  const { adoptLeadReceipt, sessionProject } = require('../app/sessions.js');
+  const single = { id: 'aaaaaaaaaaaa', project: '/srv/proj', branch: 'wc/x' };
+  adoptLeadReceipt(single, 'lead', { worktree: '/w', default_branch: 'main', repository_default: 'main' });
+  adoptLeadReceipt(single, 'lead', { worktree: '/w', default_branch: 'trunk', repository_default: 'trunk' });
+  assert.equal(single.default_branch, 'main');
+  assert.equal(single.repository_default, 'main');
+  assert.equal(sessionProject(single).base_branch, 'main');
+  const multi = { id: 'bbbbbbbbbbbb', multi_repo: { id: 'g', primary: 'one', repos: [{ alias: 'one', path: '/srv/one' }, { alias: 'two', path: '/srv/two', base_branch: 'dev', default_branch: 'dev' }] } };
+  const receipt = name => ({ worktree: '/w', repos: [{ alias: 'one', worktree: '/w/one', default_branch: name, repository_default: name }, { alias: 'two', worktree: '/w/two', default_branch: name, repository_default: name }] });
+  adoptLeadReceipt(multi, 'lead', receipt('main'));
+  delete multi.worktree;
+  adoptLeadReceipt(multi, 'lead', receipt('trunk'));
+  assert.deepEqual(sessionProject(multi).multi_repo.repos.map(repo => repo.base_branch), ['main', 'dev']);
+  assert.deepEqual(multi.multi_repo.repos.map(repo => repo.repository_default), ['trunk', 'trunk']);
+});
+
+test('a chosen base refuses a start with 503 when machine status cannot be read', async () => {
+  await withContext(async (context) => {
+    await thread(context);
+    context.machine.statusOverride = { status: 500, body: { error: 'down' } };
+    const before = startBodies(context).length;
+    await thread(context);
+    assert.equal(startBodies(context).length, before + 1, 'no status check without a chosen base');
+    const refused = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', cli: 'codex', base_choice: { primary: 'dev' } } });
+    assert.equal(refused.status, 503);
+    assert.equal(startBodies(context).length, before + 1);
+  });
+});
+
+test('follow-ups and package parts take their base from the right row of the table', async () => {
+  const { resolveThreadBases } = require('../app/threads.js');
+  const records = new Map();
+  const hub = { state: { settings: async () => ({ project_base_branch: { '/srv/proj': 'setting', '/srv/new': 'other' } }) }, save: async () => {}, thread: async id => records.get(id) };
+  const resolve = async child => { await resolveThreadBases(hub, child); return child; };
+  records.set('p', { project: '/srv/proj', base_branch: 'dev', default_branch: 'dev', repository_default: 'main' });
+  const follow = () => ({ project: '/srv/proj', parent: 'p', parent_round: 1, depends_on_parent: true });
+  assert.equal((await resolve(follow())).base_branch, 'dev');
+  assert.equal((await resolve({ ...follow(), base_choice: { primary: 'picked' } })).base_branch, 'picked');
+  assert.equal((await resolve({ ...follow(), depends_on_parent: false })).base_branch, 'setting');
+  assert.equal((await resolve({ project: '/srv/proj', package_of: 'p' })).base_branch, 'dev');
+  records.set('p', { project: '/srv/proj', default_branch: 'main', repository_default: 'main' });
+  const plain = await resolve(follow());
+  assert.equal(plain.base_branch, undefined);
+  assert.equal(plain.default_branch, undefined);
+  records.set('p', { project: '/srv/proj', default_branch: 'main' });
+  assert.equal((await resolve(follow())).default_branch, undefined);
+  const members = [{ alias: 'one', path: '/srv/proj', base_branch: 'dev', default_branch: 'dev', repository_default: 'main' }];
+  records.set('p', { multi_repo: { primary: 'one', repos: members }, round: { n: 2 }, rounds: [{ n: 1 }] });
+  const child = await resolve({ parent: 'p', parent_round: 1, depends_on_parent: true, default_branch: 'stale',
+    multi_repo: { primary: 'one', repos: [{ ...members[0], base_branch: 'stale', default_branch: 'stale' }, { alias: 'two', path: '/srv/new', base_branch: 'stale' }] } });
+  assert.deepEqual(child.multi_repo.repos.map(repo => repo.base_branch), ['dev', 'other']);
+  assert.equal(child.default_branch, 'dev');
+});
+
+const missing = (branch, code = 'base_missing', message = `${branch} no longer exists on GitHub. Pick another branch or create it again.`) =>
+  input => input.base_branch === branch && { status: 422, body: { error: message, code, branch } };
+const listed = async (context, id) => (await api(context, '/threads?view=list')).body.threads.find(item => item.id === id);
+// Delivery runs behind the request: end turns until nothing is left queued, up to a deadline.
+async function delivered(context, id, name) {
+  for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+    await event(context, id, name, 'turn-ended');
+    const row = (await api(context, '/threads')).body.threads.find(item => item.id === id);
+    if (!row.sessions.find(session => session.name === name).queue?.length) break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  return context.machine.sessions.get(name).submits;
+}
+
+test('a browser start on a missing branch keeps the thread and message, and another pick delivers it once', async () => {
+  await withContext(async (context) => {
+    await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    context.machine.startFailure = missing('gone');
+    const made = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', message: 'first words', base_choice: { primary: 'gone' } } });
+    assert.equal(made.status, 201);
+    const problem = { code: 'base_missing', message: 'gone no longer exists on GitHub. Pick another branch or create it again.', branch: 'gone' };
+    assert.deepEqual(made.body.base_problem, problem);
+    assert.equal(Object.hasOwn(made.body, '_base_held'), false);
+    const row = await listed(context, made.body.id);
+    assert.deepEqual(row.base_problem, problem);
+    assert.equal(Object.hasOwn(row, '_base_held'), false);
+    const route = `/threads/${made.body.id}`;
+    const post = (suffix, body) => api(context, route + suffix, { method: 'POST', body });
+    assert.equal((await post('/messages', { text: 'second words' })).status, 202);
+    assert.equal((await post('/restart', {})).status, 409);
+    const again = await post('/base', { base_choice: { primary: 'gone' } });
+    assert.equal(again.status, 422);
+    assert.deepEqual((await listed(context, made.body.id)).base_problem, problem);
+    // The branch card is the only way on: a refused restart leaves no stall, which would post a Restart lead card.
+    assert.equal((await post('/restart', {})).status, 409);
+    const saved = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.body.id}.json`), 'utf8'));
+    assert.deepEqual(saved.sessions.map(session => session._stall), [undefined, undefined]);
+    const retried = await post('/base', { base_choice: { primary: 'dev' } });
+    assert.equal(retried.status, 200);
+    assert.equal(retried.body.id, made.body.id);
+    assert.equal(retried.body.base_problem, undefined);
+    assert.equal(retried.body.base_branch, 'dev');
+    assert.equal(Object.hasOwn(retried.body, '_base_held'), false);
+    assert.equal(startBodies(context).at(-1).base_branch, 'dev');
+    const lead = retried.body.sessions.at(-1).name;
+    assert.deepEqual(await delivered(context, made.body.id, lead), ['first words', 'second words']);
+    assert.equal((await post('/base', { base_choice: { primary: 'dev' } })).status, 409);
+  });
+});
+
+test('an unreachable GitHub is kept as its own message, and a retry that fails otherwise stays retryable', async () => {
+  await withContext(async (context) => {
+    await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    context.machine.startFailure = missing('dev', 'unreachable', "Couldn't reach GitHub.");
+    const made = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', message: 'hello', base_choice: { primary: 'dev' } } });
+    assert.deepEqual(made.body.base_problem, { code: 'unreachable', message: "Couldn't reach GitHub.", branch: 'dev' });
+    context.machine.startFailure = () => ({ status: 409, body: { error: 'something else' } });
+    const retry = () => api(context, `/threads/${made.body.id}/base`, { method: 'POST', body: { base_choice: { primary: 'dev' } } });
+    assert.equal((await retry()).status, 409);
+    assert.equal((await listed(context, made.body.id)).base_problem.code, 'unreachable');
+    context.machine.startFailure = null;
+    const retried = await retry();
+    assert.equal(retried.status, 200);
+    const lead = retried.body.sessions.at(-1).name;
+    assert.deepEqual(await delivered(context, made.body.id, lead), ['hello']);
+  });
+});
+
+test('the public thread carries the base, the pick and the fallback so pages never work it out', async () => {
+  await withContext(async (context) => {
+    context.machine.repositoryDefault = 'main';
+    const started = await thread(context, { base_choice: { primary: 'dev' } });
+    const row = await listed(context, started.id);
+    assert.equal(row.default_branch, 'dev');
+    assert.equal(row.repository_default, 'main');
+    assert.equal(Object.hasOwn(row, 'base_fallback'), false);
+    const idea = async body => (await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', stub: true, message: 'idea', ...body } })).body;
+    const plain = await idea({});
+    assert.deepEqual(plain.base_fallback, { primary: null });
+    await setBase(context, 'develop');
+    const picked = await idea({ base_choice: { primary: 'release' } });
+    for (const [saved, choice] of [[plain, undefined], [picked, { primary: 'release' }]]) {
+      const view = await listed(context, saved.id);
+      assert.deepEqual(view.base_fallback, { primary: 'develop' });
+      assert.deepEqual(view.base_choice, choice);
+      assert.equal(view.default_branch, undefined);
+      const chat = (await api(context, `/threads/${saved.id}/chat`)).body.thread;
+      assert.deepEqual(chat.base_fallback, { primary: 'develop' });
+      assert.deepEqual(chat.base_choice, choice);
+    }
+  });
+});
+
+test('a multi-repository saved follow-up shows each fallback and none of the copied bases', async () => {
+  const { publishBases } = require('../app/threads.js');
+  const copied = { alias: 'one', path: '/srv/proj', default_branch: 'stale', base_branch: 'stale', repository_default: 'main' };
+  const parent = { multi_repo: { primary: 'one', repos: [{ ...copied, default_branch: 'dev', base_branch: 'dev' }] } };
+  const hub = { state: { settings: async () => ({ project_base_branch: { '/srv/new': 'other' } }) }, thread: async () => parent };
+  const child = { stub: true, sessions: [], parent: 'p', parent_round: 1, depends_on_parent: true, default_branch: 'stale',
+    multi_repo: { primary: 'one', repos: [copied, { alias: 'two', path: '/srv/new', base_branch: 'stale' }] } };
+  const view = await publishBases(hub, { ...child });
+  assert.deepEqual(view.base_fallback, { one: 'dev', two: 'other' });
+  assert.equal(view.default_branch, undefined);
+  assert.deepEqual(view.multi_repo.repos, [{ alias: 'one', path: '/srv/proj', repository_default: 'main' }, { alias: 'two', path: '/srv/new' }]);
+  assert.equal(child.multi_repo.repos[0].default_branch, 'stale', 'the saved record is not changed');
+});
+
+test('a follow-up of a finished round uses the bases saved with that round', async () => {
+  const { resolveThreadBases } = require('../app/threads.js');
+  const parent = { project: '/srv/proj', base_branch: 'new', default_branch: 'new', repository_default: 'main', round: { n: 2 }, rounds: [{ n: 1, bases: { primary: 'old-dev' } }] };
+  const hub = { state: { settings: async () => ({}) }, save: async () => {}, thread: async () => parent };
+  const child = { project: '/srv/proj', parent: 'p', parent_round: 1, depends_on_parent: true };
+  await resolveThreadBases(hub, child);
+  assert.equal(child.base_branch, 'old-dev');
+});
+
+test('C1: through the real hub and machine, a deleted branch keeps the thread, and another pick starts it with its message once', { timeout: 90000 }, async (t) => {
+  const { execFileSync } = require('node:child_process');
+  const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const context = await require('./helpers/real-machine.js').setupRealMachine();
+  t.after(() => context.close());
+  context.instance.config.hub_url = context.server.url;
+  const project = context.project;
+  for (const name of ['gone', 'dev']) {
+    git(project, 'checkout', '-q', '-b', name, 'main');
+    git(project, 'commit', '-q', '--allow-empty', '-m', name);
+    git(project, 'push', '-q', 'origin', name);
+  }
+  git(project, 'checkout', '-q', 'main');
+  const tip = git(project, 'rev-parse', 'dev');
+  const read = async id => JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${id}.json`), 'utf8'));
+  const post = (route, body) => api(context, route, { method: 'POST', body, timeoutMs: 40000 });
+  const idea = await post('/threads', { project, cli: 'claude', stub: true, message: 'the saved idea', base_choice: { primary: 'gone' } });
+  assert.equal(idea.status, 201, JSON.stringify(idea.body));
+  // Deleted on GitHub while this clone still has its old copy.
+  git(project, 'push', '-q', 'origin', ':gone');
+  git(project, 'update-ref', 'refs/remotes/origin/gone', tip);
+  const made = await post('/threads', { project, cli: 'claude', message: 'the first words', base_choice: { primary: 'gone' } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal((await post(`/threads/${idea.body.id}/open`, {})).status, 422);
+  for (const [id, text] of [[made.body.id, 'the first words'], [idea.body.id, 'the saved idea']]) {
+    const failed = await read(id);
+    assert.deepEqual(failed.base_problem, { code: 'base_missing', message: 'gone no longer exists on GitHub. Pick another branch or create it again.', branch: 'gone' });
+    assert.equal(Object.values(context.instance.sessions).some(session => session.thread_id === id), false);
+    const retried = await post(`/threads/${id}/base`, { base_choice: { primary: 'dev' } });
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    assert.equal(retried.body.id, id);
+    let saved;
+    // This fixture's terminal takes the text but never confirms it, so the entry stays queued once dispatched.
+    const entries = () => [...saved.sent, ...Object.values(saved.queues).flat()].filter(message => message.text.includes(text));
+    for (const deadline = Date.now() + 20000; Date.now() < deadline;) {
+      saved = await read(id);
+      if (entries().some(message => message._lead_input?.dispatched_at)) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.equal(entries().length, 1);
+    assert.ok(entries()[0]._lead_input?.dispatched_at, 'the message never reached the lead');
+    assert.equal(saved._base_held, undefined);
+    assert.deepEqual([saved.base_branch, saved.default_branch, saved.repository_default, saved.base_problem], ['dev', 'dev', 'main', undefined]);
+    const leads = Object.values(context.instance.sessions).filter(session => session.thread_id === id);
+    assert.equal(leads.length, 1);
+    assert.equal(git(leads[0].worktree, 'rev-parse', 'HEAD'), tip);
+  }
+});
+
+test('an open saved idea updates when the project setting or the base of its parent changes', async (t) => {
+  const { Hub } = require('../app/hub.js');
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const { emptyThread } = require('../app/threads.js');
+  const settings = require('../app/settings.js');
+  const hub = new Hub({ stateDir: await require('./helpers/server.js').makeDir('base-fallback-') });
+  await hub.state.init();
+  t.after(() => hub.close());
+  hub.call = async () => ({});
+  const base = { project: '/srv/proj', machine: 'hub' };
+  const parent = { ...emptyThread(base), default_branch: 'dev', base_branch: 'dev', repository_default: 'main' };
+  const alone = { ...emptyThread(base), stub: true };
+  const child = { ...emptyThread(base), stub: true, parent: parent.id, parent_round: 1, depends_on_parent: true };
+  for (const thread of [parent, alone, child]) await hub.save(thread);
+  const cache = new ChatResponseCache();
+  const etags = {};
+  const look = async (id, expected) => {
+    const answer = await conditionalChat(hub, id, { cache, ifNoneMatch: etags[id] });
+    if (expected === undefined) return assert.equal(answer.status, 304);
+    assert.equal(answer.status, 200);
+    etags[id] = answer.etag;
+    assert.deepEqual(JSON.parse(answer.bodyBytes.toString('utf8')).thread.base_fallback, { primary: expected });
+  };
+  await look(alone.id, null);
+  await look(child.id, 'dev');
+  await look(alone.id); await look(child.id);
+  await settings.update(hub, value => { value.project_base_branch = { '/srv/proj': 'develop' }; });
+  await look(alone.id, 'develop');
+  await look(child.id);
+  await hub.updateThread(parent.id, thread => { thread.default_branch = thread.base_branch = 'release'; });
+  await look(child.id, 'release');
+  await look(alone.id);
+});
+
+test('C1: a multi-repository start names the repository whose branch is gone, and only that pick is replaced', { timeout: 90000 }, async (t) => {
+  const { execFileSync } = require('node:child_process');
+  const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const context = await require('./helpers/real-machine.js').setupRealMachine();
+  t.after(() => context.close());
+  context.instance.config.hub_url = context.server.url;
+  const project = await require('../../test-support/native-planning').group(context, 'hub');
+  const repos = { main: context.project, other: path.join(context.root, 'other') };
+  const tips = {};
+  for (const [alias, repo] of Object.entries(repos)) {
+    git(repo, 'config', 'user.name', 'Test'); git(repo, 'config', 'user.email', 'test@example.test');
+    git(repo, 'checkout', '-q', '-b', 'dev', 'main');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', `dev in ${alias}`);
+    git(repo, 'push', '-q', 'origin', 'dev');
+    git(repo, 'checkout', '-q', 'main');
+    tips[alias] = git(repo, 'rev-parse', 'dev');
+  }
+  const post = (route, body) => api(context, route, { method: 'POST', body, timeoutMs: 40000 });
+  const made = await post('/threads', { project, cli: 'claude', message: 'both', base_choice: { main: 'dev', other: 'gone' } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.deepEqual(made.body.base_problem, { code: 'base_missing', message: 'other: gone no longer exists on GitHub. Pick another branch or create it again.', branch: 'gone', alias: 'other' });
+  const retried = await post(`/threads/${made.body.id}/base`, { base_choice: { other: 'dev' } });
+  assert.equal(retried.status, 200, JSON.stringify(retried.body));
+  assert.deepEqual(retried.body.multi_repo.repos.map(repo => [repo.alias, repo.default_branch, repo.repository_default]), [['main', 'dev', 'main'], ['other', 'dev', 'main']]);
+  const lead = Object.values(context.instance.sessions).find(session => session.thread_id === made.body.id);
+  for (const alias of Object.keys(repos)) assert.equal(git(lead.repos[alias].worktree, 'rev-parse', 'HEAD'), tips[alias]);
+});
+
+test('through the real hub and machine, a renamed default is what a new thread records and a worker start keeps', { timeout: 90000 }, async (t) => {
+  const { execFileSync } = require('node:child_process');
+  const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const context = await require('./helpers/real-machine.js').setupRealMachine();
+  t.after(() => context.close());
+  context.instance.config.hub_url = context.server.url;
+  const project = context.project;
+  git(project, 'remote', 'set-head', 'origin', 'main');
+  git(project, 'checkout', '-q', '-b', 'dev', 'main');
+  git(project, 'commit', '-q', '--allow-empty', '-m', 'dev');
+  git(project, 'push', '-q', 'origin', 'dev');
+  git(project, 'checkout', '-q', 'main');
+  git(path.join(context.root, 'origin.git'), 'symbolic-ref', 'HEAD', 'refs/heads/dev');
+  assert.equal(git(project, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main');
+  const made = await api(context, '/threads', { method: 'POST', body: { project, cli: 'claude', message: 'go' }, timeoutMs: 40000 });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const listed = await api(context, `/branches?machine=hub&project=${encodeURIComponent(project)}`, { timeoutMs: 40000 });
+  assert.equal(listed.body.default, 'dev', JSON.stringify(listed.body));
+  const read = async () => JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.body.id}.json`), 'utf8'));
+  const bases = record => [record.default_branch, record.repository_default];
+  assert.deepEqual(bases(await read()), ['dev', 'dev']);
+  const lead = Object.values(context.instance.sessions).find(session => session.thread_id === made.body.id);
+  const start = async (caller, role) => {
+    const response = await fetch(`http://127.0.0.1:${context.machine.port}/v1/agent/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': caller.token },
+      body: JSON.stringify({ action: 'start', role, attempt_id: `${role}-one` }),
+      signal: AbortSignal.timeout(40000),
+    });
+    const answer = await response.json();
+    assert.equal(response.status, 200, `${role}: ${JSON.stringify(answer)}`);
+    return context.instance.sessions[answer.session.name];
+  };
+  const builder = await start(lead, 'sub-lead');
+  const worker = await start(builder, 'worker');
+  assert.equal(worker.repository_default, 'main', 'the worker reports the clone value');
+  assert.deepEqual(bases(await read()), ['dev', 'dev']);
 });

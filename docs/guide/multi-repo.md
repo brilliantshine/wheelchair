@@ -12,16 +12,24 @@ Source: `viewer/app/multi-repo.js:21`, `viewer/app/multi-repo.js:28`, `viewer/ap
 
 Start a thread in a multi-repo project to work across its repositories. Create or choose one on the New thread screen, then start a thread in it. The thread works in a workspace with a checkout, or working copy, of each repository; plan files live in the primary repository. Every repository in a round shares the same branch name; a new round moves all members together.
 
-Source: `viewer/pages/new.html:61`, `viewer/pages/new.js:59`, `viewer/pages/new.js:325`, `protocol/app/lead.md:74-75`
+Source: `viewer/pages/new.html:67`, `viewer/pages/new.js:59`, `viewer/pages/new.js:325`, `protocol/app/lead.md:76-77`
 
 ### How many pull requests does a thread make?
 
-It opens one pull request, a proposed change for review, for each repository with commits, or saved changes, ahead of its default branch. Untouched repositories get none; the pull requests are checked together.
+It opens one pull request, a proposed change for review, for each repository with commits, or saved changes, ahead of its starting branch. Untouched repositories get none; the pull requests are checked together.
 
-Source: `protocol/app/lead.md:1303-1309`
+Source: `protocol/app/lead.md:1323-1329`, `protocol/app/lead.md:1323`, `machine/lib/multi-repo.js:56-68`
+
+### Which branch does each repository start from?
+
+Each repository has its own choice. New thread shows one **Start from** list per repository, and each pull request merges into that repository's branch. **Projects → Settings → Starting branch** has a row per repository, and branches are created one repository at a time. A follow-up matches its parent's branches repository by repository.
+
+If a branch is missing when the thread starts, the message names the repository. A running thread moves one repository at a time: tell the lead which repository and branch. Merged repositories keep their branch. A new round can name a different branch for any repository.
+
+Source: `viewer/pages/new.js:399-415`, `viewer/app/threads.js:97-122`, `viewer/pages/projects.js:894-924`, `machine/lib/branches.js:27-29`, `protocol/app/lead.md:105-107`, `protocol/app/lead.md:116`, `protocol/app/lead.md:129`
 
 ### Can I export a multi-repo thread?
 
 No. Handoff export is not supported for multi-repo threads. A single-repository thread can use [handoffs](handoffs.md) at a suitable stopping point. Multi-repo threads load project tools only from the primary repository.
 
-Source: `viewer/app/handoff.js:395`, `viewer/app/handoff.js:192`, `viewer/pages/project-tools.js:158`
+Source: `viewer/app/handoff.js:402`, `viewer/app/handoff.js:198`, `viewer/pages/project-tools.js:158`

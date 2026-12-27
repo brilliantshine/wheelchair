@@ -90,6 +90,7 @@ class MachineClient {
       if (result.status < 200 || result.status >= 300) {
         const error = appError(result.status || 502, result.body.error || 'machine refused request');
         if (typeof result.body.code === 'string') error.code = result.body.code;
+        for (const key of ['branch', 'alias']) if (typeof result.body[key] === 'string') error[key] = result.body[key];
         throw error;
       }
       // A malformed success may have started a process. Keep it in the

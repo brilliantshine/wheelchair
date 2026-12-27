@@ -1146,3 +1146,29 @@ test('Check receipt instructions distinguish a finished round and a current unme
   completion.record(thread, completion.canonical(thread), [{ pr_url: PR, state: 'MERGED', head: NEW }]);
   assert.match(render(), /pull request is merged.*choice question.*leaning to a round/);
 });
+
+test('a round base is checked on its question, delivered, and replaced only when missing', () => run([], async f => {
+  const { validate } = require('../app/card.js');
+  const scope = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair', base: ['dev'] };
+  const question = round => ({ kind: 'question', fits: 'Next', question: 'Where?', why: 'Close', leaning: 'go', round,
+    options: [{ id: 'go', label: 'Go', consequence: 'Here.' }, { id: 'leave', label: 'Leave', consequence: 'No.' }],
+    consent: { record: 'a', proof: 'b', actions: { go: 'round', leave: 'none' } } });
+  assert.equal(validate('question', question(scope), 'lead').ok, true);
+  for (const base of ['dev', [], [''], [7]]) assert.equal(validate('question', question({ ...scope, base }), 'lead').ok, false, JSON.stringify(base));
+
+  const thread = structuredClone(await f.read());
+  thread.cards.push({ id: 'q', options: [{ id: 'go', label: 'Go' }] });
+  thread.follow_through.push(record('source', { offers: { q: { actions: { go: 'round' }, round: scope, outcome: { via: 'box', value: 'yes', notification: 'notice' } } } }));
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice', receipts: ['proof-answer'] });
+  thread.follow_through.push(answer);
+  assert.match(consent.scopedAnswerContext(thread, answer), /"base":\["dev"\]/);
+  answer.consent = { card: 'q', action: 'round', via: 'box', offer: 'q', option: 'go', digest: consent.scopeDigest(scope) };
+  thread._round_choice = { input: 'notice' };
+  assert.match(consent.roundInstructions(thread, answer), /--base 'dev'/);
+  const input = { record: 'answer', proof: 'proof-answer', title: 'Next', work: 'fix' };
+  const decide = base => consent.roundDecision(thread, thread.sessions[1], { ...input, ...(base ? { base } : {}) }).scope.named;
+  assert.deepEqual(decide(), { primary: 'dev' });
+  assert.throws(() => decide(['main']), /different round scope/);
+  answer.round_missing = ['primary'];
+  assert.deepEqual(decide(['main']), { primary: 'main' });
+}));

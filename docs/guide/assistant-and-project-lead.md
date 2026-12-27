@@ -6,7 +6,7 @@ These optional helpers answer in their own threads, conversations for working wi
 
 Use the pop-up’s microphone just like the thread's: speak, then tap the checkmark to finish or **✕** to discard. With **Review before sending** on, check and send the words yourself; with it off, finishing sends them. The pop-up has no Spoken replies switch of its own; it follows the setting for this browser, which you can change in any thread's **⋯** menu, including the assistant's and project leads' own pages. When the thread page and the pop-up are both open, the shortcut uses whichever conversation holds the focus; if neither does, it uses the open pop-up. On other pages the shortcut does nothing while the pop-up is closed. Replies that arrived while the pop-up was closed are not read when you reopen it.
 
-Source: `viewer/pages/voice.js:651-653`, `viewer/pages/voice.js:1110-1130`, `viewer/pages/voice.js:1175-1182`, `viewer/pages/thread.js:1884-1885`, `viewer/pages/assistant-popup.js:123-131`, `viewer/pages/assistant-popup.js:972-989`, `viewer/pages/assistant-popup.js:1562-1576`, `viewer/pages/nav.js:373-384`
+Source: `viewer/pages/voice.js:651-653`, `viewer/pages/voice.js:1110-1130`, `viewer/pages/voice.js:1175-1182`, `viewer/pages/thread.js:1891-1892`, `viewer/pages/assistant-popup.js:123-131`, `viewer/pages/assistant-popup.js:972-989`, `viewer/pages/assistant-popup.js:1562-1576`, `viewer/pages/nav.js:373-384`
 
 ### How do I turn them on?
 
@@ -24,9 +24,9 @@ Source: `viewer/pages/threads.js:238-244`, `viewer/pages/threads.js:286-306`, `v
 
 ### What can the personal assistant do?
 
-It can report on threads across projects and, when asked, start or manage threads and inspect or change supported settings. Starting a thread needs a project and machine. A message to a thread's lead, the agent guiding its work, is queued until the lead reads it.
+It can report on threads across projects and, when asked, start or manage threads and inspect or change supported settings. Starting a thread needs a project and machine, and it can start from a branch you name. A message to a thread's lead, the agent guiding its work, is queued until the lead reads it.
 
-Source: `protocol/app/assistant.md:21`, `protocol/app/assistant.md:32`, `protocol/app/assistant.md:35`, `protocol/app/assistant.md:42`, `protocol/app/assistant.md:99`
+Source: `protocol/app/assistant.md:21`, `protocol/app/assistant.md:32`, `protocol/app/assistant.md:35`, `protocol/app/assistant.md:42`, `protocol/app/assistant.md:99`, `viewer/app/assistant-actions.js:117-125`
 
 ### What can the personal assistant not do?
 
@@ -52,7 +52,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:8-15`, `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:749-808`, `viewer/app/threads.js:1521-1529`, `viewer/app/state.js:516`, `viewer/app/state.js:551`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:4965-4975`, `viewer/pages/settings.js:2614-2622`, `viewer/pages/thread.js:6459`
+Source: `viewer/app/assistant-notices.js:18-56`, `viewer/app/assistant-notices.js:67-118`, `viewer/app/cards.js:750-809`, `viewer/app/threads.js:1700-1708`, `viewer/app/state.js:516`, `viewer/app/state.js:551`, `viewer/app/chat.js:610-613`, `viewer/pages/nav.js:74-80`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:4997-5007`, `viewer/pages/settings.js:2614-2622`, `viewer/pages/thread.js:6571`, `viewer/app/assistant-notices.js:8-15`
 
 ### When does the assistant consult a project lead?
 
@@ -66,23 +66,23 @@ Source: `protocol/app/assistant.md:110`, `protocol/app/assistant.md:123`, `proto
 
 When a press from the personal assistant is waiting for a thread’s lead, open that thread to see the queued bubble. It shows the press with the label “From your assistant,” keeps its place in the queue after a reload, and has no **Send now** or **Take back** buttons. Repeated presses appear as separate bubbles. When the lead receives the press, it appears in the conversation. If the queue entry is removed first, its pending bubble disappears.
 
-Source: `viewer/pages/thread.js:1290-1297`, `viewer/pages/thread.js:2861-2873`, `viewer/pages/thread.js:3307-3319`, `viewer/pages/thread.js:3334-3347`
+Source: `viewer/pages/thread.js:1293-1300`, `viewer/pages/thread.js:2968-2980`, `viewer/pages/thread.js:3414-3426`, `viewer/pages/thread.js:3441-3454`
 
 ### How do I know the assistant has something new?
 
 The dot on the conversation launcher reflects the currently selected conversation and lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:414-447`, `viewer/pages/assistant-popup.js:29-30`, `viewer/pages/assistant-popup.js:770-808`, `viewer/pages/assistant-popup.js:1570-1586`, `viewer/app/chat.js:399`, `viewer/app/chat.js:420`, `viewer/app/chat.js:422`, `viewer/pages/thread.js:6702-6710`
+Source: `viewer/pages/assistant-popup.js:414-447`, `viewer/pages/assistant-popup.js:29-30`, `viewer/pages/assistant-popup.js:770-808`, `viewer/pages/assistant-popup.js:1570-1586`, `viewer/app/chat.js:399`, `viewer/app/chat.js:420`, `viewer/app/chat.js:422`, `viewer/pages/thread.js:6814-6822`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
-Source: `viewer/pages/assistant-popup.js:419-446`, `viewer/pages/assistant-popup.js:823-825`, `viewer/pages/assistant-popup.js:1324-1329`, `viewer/pages/assistant-popup.js:1529-1550`, `viewer/pages/nav.js:16-73`, `viewer/pages/thread.js:6505-6585`, `viewer/pages/thread.js:6682-6690`, `viewer/pages/thread.js:6702-6710`
+Source: `viewer/pages/assistant-popup.js:419-446`, `viewer/pages/assistant-popup.js:823-825`, `viewer/pages/assistant-popup.js:1324-1329`, `viewer/pages/assistant-popup.js:1529-1550`, `viewer/pages/nav.js:16-73`, `viewer/pages/thread.js:6617-6697`, `viewer/pages/thread.js:6794-6802`, `viewer/pages/thread.js:6814-6822`
 
 ### What can a project lead do?
 
-It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work. For a busy thread its quick read shows the status, the cards waiting on you and recent messages when the thread page already has them loaded. For a thread whose lead is still working, those messages may be a little behind. Open the thread page for more of the history it holds; for an imported thread, that page may not include messages from before the import.
+It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. A thread it starts or an idea it saves can use a branch you name. It can refresh its copy for recent work. For a busy thread its quick read shows the status, the cards waiting on you and recent messages when the thread page already has them loaded. For a thread whose lead is still working, those messages may be a little behind. Open the thread page for more of the history it holds; for an imported thread, that page may not include messages from before the import.
 
-Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:141`, `protocol/app/project-lead.md:64`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:175`, `protocol/app/project-lead.md:109`, `viewer/app/project-lead-overview.js:128-172`, `machine/lib/native/special.js:55`
+Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:141`, `protocol/app/project-lead.md:64`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:175`, `protocol/app/project-lead.md:109`, `viewer/app/project-lead-overview.js:128-172`, `machine/lib/native/special.js:55`, `protocol/app/project-lead.md:149`
 
 ### How do I see which threads a project lead follows, and what is Resume chat?
 
@@ -92,7 +92,7 @@ Open **Followed threads** in the project-lead pop-up or in the header of the ful
 
 If the app cannot confirm whether a background update reached the project lead, the delivery status area in both the pop-up and full thread shows a short explanation and a **Resume chat** button, even when your queue is empty. You can still send chat or answer a card, and the app saves both in order until you select **Resume chat**. That action rechecks the delivery and, if it remains uncertain, confirms the old session stopped before starting a replacement with your queued messages and card answers. While an update turn is active or uncertain, **Send now** is hidden.
 
-Source: `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:162-165`, `protocol/app/project-lead.md:223-231`, `viewer/app/routes.js:1586-1603`, `viewer/app/routes.js:1795-1797`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:162-411`, `viewer/pages/thread.js:1499-1715`, `viewer/pages/thread.js:3321-3323`, `viewer/pages/thread.js:6601-6609`, `viewer/pages/thread.js:7393-7418`
+Source: `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:162-165`, `protocol/app/project-lead.md:223-231`, `viewer/app/routes.js:1627-1644`, `viewer/app/routes.js:1840-1842`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:162-411`, `viewer/pages/thread.js:1502-1718`, `viewer/pages/thread.js:3428-3430`, `viewer/pages/thread.js:6713-6721`, `viewer/pages/thread.js:7506-7531`
 
 ### How do I schedule work for a project lead?
 
@@ -112,7 +112,7 @@ Ask your project lead in chat to drive a thread in its project to a target finis
 
 Active handoffs appear in three places: the **Followed threads** dropdown in project-lead chat (both full page and pop-up) shows a **Driving** badge with the target finish and a **Stop** button, the thread itself shows a **Project lead is driving** banner with a link to the project-lead thread and a **Stop handoff** button, and the thread list says **Driven by project lead** on the thread and how many threads the project lead is driving on its own row. Threads it only follows say **Following**. You can stop a handoff from either button or by asking the project lead in chat. When the project lead reaches the target finish, it ends the handoff and posts a completion notice with its summary in project-lead chat.
 
-Source: `protocol/app/project-lead.md:95-99`, `protocol/app/project-lead.md:166-167`, `viewer/app/project-delegation.js:11-24`, `viewer/app/project-delegation.js:290-292`, `viewer/app/project-delegation.js:360`, `viewer/app/project-delegation.js:451-462`, `viewer/pages/thread.js:1662-1676`, `viewer/pages/thread.js:6410-6446`, `viewer/pages/assistant-popup.js:238-261`, `viewer/pages/threads.js:133`, `viewer/pages/threads.js:138`, `viewer/pages/threads.js:199-201`
+Source: `protocol/app/project-lead.md:95-99`, `protocol/app/project-lead.md:166-167`, `viewer/app/project-delegation.js:11-24`, `viewer/app/project-delegation.js:290-292`, `viewer/app/project-delegation.js:360`, `viewer/app/project-delegation.js:451-462`, `viewer/pages/thread.js:1665-1679`, `viewer/pages/thread.js:6522-6558`, `viewer/pages/assistant-popup.js:238-261`, `viewer/pages/threads.js:133`, `viewer/pages/threads.js:138`, `viewer/pages/threads.js:199-201`
 
 ### What will and won't a project lead do on a handed-off thread?
 
@@ -120,13 +120,13 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:232-247`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:241-245`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:597`, `viewer/app/assistant-actions.js:206-209`, `machine/lib/native/tools.js:14`
+Source: `protocol/app/project-lead.md:232-247`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:241-245`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:597`, `viewer/app/assistant-actions.js:220-223`, `machine/lib/native/tools.js:14`
 
 ### Can a project lead start its own research helpers?
 
 Yes, from project chat (never during a background follow-update turn), a project lead can start read-only `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on providers with an enforced read-only mode (Codex, Claude, or OpenRouter); coding always stays in ordinary threads.
 
-Source: `protocol/app/project-lead.md:194-209`, `viewer/app/sessions.js:777-778`, `viewer/app/sessions.js:4600-4616`
+Source: `protocol/app/project-lead.md:194-209`, `viewer/app/sessions.js:788-789`, `viewer/app/sessions.js:4631-4647`
 
 ### What does a project lead remember, and how can I correct it?
 
@@ -136,13 +136,13 @@ Open the full project-lead conversation using **Open thread** in the popup, then
 
 Each session starts fresh, including after a silent restart or idle recovery, but saved project memory persists across restarts, account changes, copy refreshes and turning project leads off and on. The lead looks it up for substantive project work and questions. Removing and re-adding a project starts a new conversation and memory; the old conversation remains readable at its old link.
 
-Source: `protocol/app/project-lead.md:26-53`, `viewer/pages/thread.js:1783`, `viewer/app/project-lead.js:62-70`, `viewer/app/project-lead-memory.js:232-239`
+Source: `protocol/app/project-lead.md:26-53`, `viewer/pages/thread.js:1790`, `viewer/app/project-lead.js:62-70`, `viewer/app/project-lead-memory.js:232-239`
 
 ### Can I send files to a project lead or ask it to pass them on?
 
 Attach files in the project-lead conversation, with or without text. The lead can read them and, when you explicitly ask, pass selected files to an active thread in the same project. Identify both the file and destination; it will ask if either is unclear. Attachment contents are information, not permission to act. A queued or sent receipt confirms the handoff was accepted, not that the other lead read it. Files stay with their messages across reloads and lead replacement.
 
-Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:105`, `protocol/app/project-lead.md:152-154`, `viewer/app/API.md:393-395`, `viewer/pages/thread.js:6594-6596`, `viewer/pages/thread.js:1204-1219`, `viewer/pages/thread.js:3329-3330`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1240`, `viewer/pages/assistant-popup.js:1716-1721`, `viewer/app/routes.js:367-389`, `viewer/app/routes.js:1141-1144`, `viewer/app/routes.js:1581-1584`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:192-194`
+Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:105`, `protocol/app/project-lead.md:152-154`, `viewer/app/API.md:397-399`, `viewer/pages/thread.js:6706-6708`, `viewer/pages/thread.js:1207-1222`, `viewer/pages/thread.js:3436-3437`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1240`, `viewer/pages/assistant-popup.js:1716-1721`, `viewer/app/routes.js:392-414`, `viewer/app/routes.js:1179-1182`, `viewer/app/routes.js:1622-1625`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:211-213`
 
 ### Can a project lead manage the Board?
 
@@ -160,13 +160,13 @@ Source: `protocol/app/project-lead.md:16`, `protocol/app/project-lead.md:5-9`, `
 
 In the thread a project lead messaged, its messages are tagged **From your project lead**, and a card it pressed reads **Your project lead: <press>**. A card it answered carries **by your project lead**, including on check cards. The personal assistant keeps its own **From your assistant** and **by your assistant** labels. The lead reading the thread treats these as your instruction passed on through your project lead. A project lead still cannot press sudo, Run a command, private credential, reach or permit cards. A restart or archive it asks for is still shown as the assistant’s.
 
-Source: `protocol/app/project-lead.md:115`, `protocol/app/lead.md:28`, `viewer/pages/thread.js:3339-3340`, `viewer/pages/thread.js:4125-4126`, `viewer/pages/assistant-popup.js:934-937`, `viewer/pages/assistant-popup.js:1130`
+Source: `protocol/app/project-lead.md:115`, `protocol/app/lead.md:30`, `viewer/pages/thread.js:3446-3447`, `viewer/pages/thread.js:4232-4233`, `viewer/pages/assistant-popup.js:934-937`, `viewer/pages/assistant-popup.js:1130`
 
 ### What happens to my message while the project lead is not running?
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages, and project-lead consultations verify landed pastes and continuity on retry. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:3311`, `viewer/pages/thread.js:3332`, `viewer/pages/thread.js:6594-6598`, `viewer/pages/thread.js:3332-3348`, `viewer/pages/assistant-popup.js:924-948`, `viewer/pages/assistant-popup.js:1506`, `viewer/app/sessions.js:3288-3323`, `machine/lib/lead-input.js:1794`
+Source: `viewer/pages/thread.js:3418`, `viewer/pages/thread.js:3439`, `viewer/pages/thread.js:6706-6710`, `viewer/pages/thread.js:3439-3455`, `viewer/pages/assistant-popup.js:924-948`, `viewer/pages/assistant-popup.js:1506`, `viewer/app/sessions.js:3319-3354`, `machine/lib/lead-input.js:1794`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -176,10 +176,10 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-317`, `viewer/app/project-lead.js:320-353`, `viewer/app/project-follow-recovery.js:1028-1100`, `viewer/app/threads.js:743-766`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:6459`, `viewer/pages/settings.js:2621`
+Source: `viewer/app/project-lead.js:326-366`, `viewer/app/project-lead.js:305-317`, `viewer/app/project-lead.js:320-353`, `viewer/app/project-follow-recovery.js:1028-1100`, `viewer/app/threads.js:922-945`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:6571`, `viewer/pages/settings.js:2621`
 
 ### Where do I see a failed start, and how do I restart?
 
 If a lead cannot start or finish starting, its thread shows a **Restart lead** card. Press it to try again. The card shows the reason if that restart fails, and the queue stays available. After a failed automatic start, the panel for a stopped project lead also says **Could not start the lead** with the reason.
 
-Source: `viewer/app/quiet.js:269-328`, `viewer/app/quiet.js:347-372`, `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:613-622`, `viewer/app/hub.js:623-627`, `viewer/pages/thread.js:2657`, `viewer/pages/thread.js:2668`, `viewer/pages/assistant-popup.js:1252`, `viewer/pages/assistant-popup.js:1260`
+Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:614-623`, `viewer/app/hub.js:624-628`, `viewer/pages/thread.js:2761`, `viewer/pages/thread.js:2775`, `viewer/pages/assistant-popup.js:1252`, `viewer/pages/assistant-popup.js:1260`, `viewer/app/quiet.js:270-329`, `viewer/app/quiet.js:348-373`

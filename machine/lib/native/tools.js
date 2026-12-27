@@ -176,7 +176,8 @@ function available(mode, repos, shell = false) {
         action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'round', 'none'] } },
       ['id', 'proof', 'outcome']),
     tool('round', 'Start the next round of work in this thread after its pull request merged.',
-      { record: string, proof: string, title: string, work: { ...string, enum: ['fix', 'plan'] }, list: string },
+      { record: string, proof: string, title: string, work: { ...string, enum: ['fix', 'plan'] }, list: string,
+        base: { type: 'array', items: string } },
       ['record', 'proof', 'title', 'work']),
     tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID, caption, and optional reply_to/notes.',
       { result_id: string, caption: string, reply_to: string, notes: { type: 'object' } }, ['result_id', 'caption']),
@@ -744,6 +745,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     }
     if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
+      ...(value.base_branch ? { base_branch: value.base_branch } : {}),
       ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') {
       const result = { session: sessionInfo(value.session) };

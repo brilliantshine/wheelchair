@@ -127,7 +127,7 @@ function etagMatches(headerValue, etag) {
   return tags.some((tag) => stripWeakPrefix(tag) === target);
 }
 
-function settingsSliceKey(settings, thread) {
+function settingsSliceKey(settings, thread, parent) {
   const settingsStore = require('./settings.js');
   return JSON.stringify([
     settings?.tool_steps,
@@ -135,6 +135,8 @@ function settingsSliceKey(settings, thread) {
     thread.project_lead ? settings?.multi_repo_projects : null,
     settingsStore.projectVerificationFor(settings, thread.project),
     settingsStore.effectiveVerification(thread, settings),
+    // Moves with the project's branch setting and with the parent's bases.
+    require('./threads.js').baseFallback(thread, settings, parent),
   ]);
 }
 
@@ -372,7 +374,7 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   const settings = await settingsStore.load(hub);
   const liveRestart = require('./live-restart.js');
   const restartCanQueue = liveRestart.isPending(thread) ? await liveRestart.canAcceptHeldInput(hub, thread) : false;
-  if (settingsSliceKey(settings, thread) !== entry.deps.settingsSlice || restartCanQueue !== entry.deps.restartCanQueue) {
+  if (settingsSliceKey(settings, thread, parent) !== entry.deps.settingsSlice || restartCanQueue !== entry.deps.restartCanQueue) {
     return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings } };
   }
   const board = !entry.deps.isSpecial
@@ -553,7 +555,7 @@ async function conditionalChat(hub, id, {
       isAssistant: Boolean(deps.thread.assistant),
       noticeVersion: deps.noticeVersion,
       parentPrKey: parentPrKey(deps.parent, deps.thread),
-      settingsSlice: settingsSliceKey(deps.settings, deps.thread),
+      settingsSlice: settingsSliceKey(deps.settings, deps.thread, deps.parent),
       restartCanQueue: sample.restartCanQueue,
       isSpecial: deps.isSpecial,
       delegationKey,

@@ -77,6 +77,164 @@ async function checkProject(hub, machine, project) {
   return checked;
 }
 
+function validateBaseChoice(thread, choice) {
+  if (choice == null) return {};
+  if (typeof choice !== 'object' || Array.isArray(choice)) throw appError(400, 'invalid base choice');
+  if (Object.values(choice).some(branch => typeof branch !== 'string')) throw appError(400, 'invalid base choice');
+  return parseBases(thread, Object.entries(choice).map(([alias, branch]) => thread.multi_repo ? `${alias}:${branch}` : alias === 'primary' ? branch : `${alias}:${branch}`));
+}
+
+const baseSourceId = thread => thread.package_of || (thread.depends_on_parent ? thread.parent : null);
+
+async function baseSource(hub, thread) {
+  const id = baseSourceId(thread);
+  if (!id) return null;
+  // A parent that no longer exists has no base to build on.
+  try { return await hub.thread(id); } catch (error) { if (error.status !== 404) throw error; return null; }
+}
+
+// Spec S1's table without a pick for this thread: {alias or 'primary': branch, or null for the repository default}.
+function baseDefaults(thread, settings, source) {
+  const settingsStore = require('./settings.js');
+  if (!baseSourceId(thread)) source = null;
+  let bases = {};
+  if (source) {
+    const rounds = require('./rounds.js');
+    bases = rounds.basesOf(source, thread.package_of ? null : rounds.builtOn(source, thread));
+  }
+  const sourceMembers = !source ? [] : source.multi_repo?.repos || [{ ...source, alias: 'primary', path: source.project }];
+  const defaults = {};
+  for (const member of thread.multi_repo?.repos || [thread]) {
+    const alias = thread.multi_repo ? member.alias : 'primary';
+    const repoPath = thread.multi_repo ? member.path : thread.project;
+    const matched = sourceMembers.find(repo => normalizeProjectPath(repo.path) === normalizeProjectPath(repoPath));
+    const inherited = matched ? bases[matched.alias] : null;
+    let base = (thread.imported && member.base_branch) || null;
+    if (!base && inherited) {
+      // A parent that merely sat on the repository default chose nothing: start as today.
+      const isDefault = matched.repository_default ? inherited === matched.repository_default : !matched.base_branch;
+      if (!isDefault) base = inherited;
+    } else if (!base) base = settingsStore.projectBaseBranchFor(settings, repoPath);
+    defaults[alias] = base || null;
+  }
+  return defaults;
+}
+
+// What an unopened saved idea would start from without a pick; undefined once a thread has started.
+function baseFallback(thread, settings, source) {
+  return thread.stub && !thread.sessions?.length ? baseDefaults(thread, settings, source) : undefined;
+}
+
+// A thread as pages see it: an unopened saved idea carries the fallback the resolver would use,
+// and none of the base values copied from its parent, which its first start ignores.
+function publicBases(copy, settings, source) {
+  delete copy._base_held;
+  delete copy._base_start;
+  const fallback = baseFallback(copy, settings, source);
+  if (!fallback) return copy;
+  copy.base_fallback = fallback;
+  delete copy.default_branch;
+  delete copy.base_branch;
+  if (copy.multi_repo) copy.multi_repo = { ...copy.multi_repo, repos: copy.multi_repo.repos.map(({ default_branch, base_branch, ...repo }) => repo) };
+  return copy;
+}
+
+async function publishBases(hub, copy) {
+  if (!copy.stub || copy.sessions?.length) return publicBases(copy);
+  return publicBases(copy, await require('./settings.js').load(hub), await baseSource(hub, copy));
+}
+
+// Spec S5: what a first start that could not get its branch leaves waiting.
+async function holdFailedStart(hub, thread, error, held, constraints) {
+  if (error.baseProblem) {
+    if (held) (thread._base_held ||= []).push({ id: crypto.randomUUID(), at: new Date().toISOString(), ...held });
+    if (Object.keys(constraints).length) thread._base_start = constraints;
+    await hub.save(thread);
+  }
+  throw error;
+}
+
+// A message written while the start waits for another branch joins the ones already held.
+async function holdForBase(hub, thread, text, remember) {
+  const held = { id: crypto.randomUUID(), text, source: 'user', at: new Date().toISOString() };
+  remember(held);
+  (thread._base_held ||= []).push(held);
+  thread.user_at = held.at;
+  await hub.save(thread);
+  return { queued: true, id: held.id, at: held.at };
+}
+
+// Each entry leaves the held list in the same save that queues it, so it is delivered once.
+async function deliverHeld(hub, thread, lead) {
+  while (thread._base_held?.length) {
+    const held = thread._base_held.shift();
+    if (!thread._base_held.length) delete thread._base_held;
+    await hub.enqueue(thread, lead.name, held.text, held.source, false, {
+      onEnqueued: message => Object.assign(message, held),
+      ...(held.follow ? { followThrough: { first: held.follow.kind === 'first', text: held.follow.text } } : {}),
+    });
+  }
+}
+
+// `POST /threads/:id/base`: save the new pick and run the failed start again.
+async function retryBase(hub, id, input) {
+  const thread = await hub.thread(id);
+  require('./handoff.js').refuseFrozen(hub, thread);
+  if (thread.archived) throw appError(409, 'this thread is archived');
+  if (!thread.base_problem) throw appError(409, 'this thread has no failed start to retry');
+  if (!input || !Object.hasOwn(input, 'base_choice')) throw appError(400, 'base_choice is required');
+  await assertPackageMemberStartAllowed(hub, thread);
+  const picked = validateBaseChoice(thread, input.base_choice);
+  const choice = input.base_choice === null ? {} : { ...thread.base_choice, ...picked };
+  if (Object.keys(choice).length) thread.base_choice = choice;
+  else delete thread.base_choice;
+  const problem = thread.base_problem;
+  delete thread.base_problem;
+  await hub.save(thread);
+  let lead;
+  try {
+    await resolveThreadBases(hub, thread);
+    lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, ...thread._base_start, brief: '', tier: 'top' });
+  } catch (error) {
+    // Any other failure must leave the thread retryable.
+    if (!thread.base_problem) { thread.base_problem = problem; await hub.save(thread); }
+    throw error;
+  }
+  delete thread._base_start;
+  await deliverHeld(hub, thread, lead);
+  await hub.save(thread);
+  return thread;
+}
+
+// Spec S1's table. The one place a thread's base is chosen; runs before its first start.
+async function resolveThreadBases(hub, thread) {
+  if (thread.assistant || thread.project_lead) return;
+  const settings = await require('./settings.js').load(hub);
+  const choice = validateBaseChoice(thread, thread.base_choice);
+  const defaults = baseDefaults(thread, settings, await baseSource(hub, thread));
+  const members = thread.multi_repo?.repos || [thread];
+  for (const member of members) {
+    const alias = thread.multi_repo ? member.alias : 'primary';
+    const base = choice[alias] || defaults[alias];
+    delete member.default_branch;
+    delete member.base_branch;
+    delete member.repository_default;
+    if (base) { member.base_branch = base; member.default_branch = base; }
+  }
+  if (thread.multi_repo) {
+    const primary = members.find(repo => repo.alias === thread.multi_repo.primary) || members[0];
+    if (primary.default_branch) thread.default_branch = primary.default_branch;
+    else delete thread.default_branch;
+  }
+  await hub.save(thread);
+}
+
+function saveBaseChoice(thread, input) {
+  const choice = validateBaseChoice(thread, input);
+  if (Object.keys(choice).length) thread.base_choice = choice;
+  else delete thread.base_choice;
+}
+
 async function createThread(hub, input) {
   if (!input || typeof input.project !== 'string' || !input.project) {
     throw appError(400, 'project is required');
@@ -119,6 +277,7 @@ async function createThread(hub, input) {
   }
   const thread = emptyThread({ ...input, project });
   if (snapshot) thread.multi_repo = snapshot;
+  saveBaseChoice(thread, input.base_choice);
   thread.verification = input.verification || null;
   // `title` names a thread whose first message comes later (the New thread screen sends it
   // after uploading attachments, which need the thread's id first).
@@ -148,17 +307,23 @@ async function createThread(hub, input) {
   let lead;
   try { lead = await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
+    await resolveThreadBases(hub, current);
+    const constraints = antigravityStartConstraints(input);
     const started = await startSession(hub, current, {
       role: 'lead',
       cli: current.cli,
-      ...antigravityStartConstraints(input),
+      ...constraints,
       brief: '',
       tier: 'top',
-    });
+    }).catch(error => holdFailedStart(hub, current, error, input.message ? { text: input.message, source: 'user' } : null, constraints));
     if (input.message) await hub.enqueue(current, started.name, input.message, 'user');
     return started;
   });
-  } catch (error) { if (input._assistant_title !== undefined) error.savedThread = thread.id; throw error; }
+  } catch (error) {
+    if (input._assistant_title !== undefined) { error.savedThread = thread.id; throw error; }
+    // The thread and its message are saved; its page offers another branch.
+    if (!error.baseProblem) throw error;
+  }
   Object.assign(thread, await hub.thread(thread.id));
   return thread;
 }
@@ -327,6 +492,7 @@ async function updateStub(hub, id, input) {
   const attachments = latest.attachments;
   const incomingText = input.context.trim();
   if (!incomingText && !attachments.length && !thread.saving_files) throw appError(400, 'a stub needs a message');
+  if (Object.hasOwn(input, 'base_choice')) saveBaseChoice(thread, input.base_choice);
   thread.title = nextTitle;
   thread.context = joinStubContext(incomingText, attachments);
   thread.stub_attachments = attachments;
@@ -357,15 +523,17 @@ async function openStub(hub, id, input = {}) {
   }
   await require('./boards.js').setThreadLane(hub, thread, input._lane || 'active');
   delete thread.saving_files;
+  await resolveThreadBases(hub, thread);
+  const commits = stubCommits(thread);
+  const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
+  const constraints = antigravityStartConstraints(input);
   const lead = await startSession(hub, thread, {
     role: 'lead',
     cli: thread.cli,
-    ...antigravityStartConstraints(input),
+    ...constraints,
     brief: '',
     tier: 'top',
-  });
-  const commits = stubCommits(thread);
-  const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
+  }).catch(error => holdFailedStart(hub, thread, error, { text: context, source: 'context', follow: { kind: 'first', text: thread.context } }, constraints));
   await hub.enqueue(thread, lead.name, context, 'context', true, { followThrough: { first: true, text: thread.context } });
   return thread;
 }
@@ -378,6 +546,13 @@ function isFirstImport(thread) {
 }
 
 const UNCERTAIN_FIRST = 'Information only, not a request or permission: the app cannot tell whether the lead before you received or acted on this first message. Handle queued messages first. Look read-only at your checkout, the cards and any pull request. If that does not settle the next step, ask with a question card whether to continue, unless the cards or later messages already answer that. Never repeat anything that may already have been done.';
+
+// The effective base as agents are told it: one branch, or one per repository.
+function baseBranchField(thread) {
+  const bases = require('./rounds.js').basesOf(thread);
+  const value = thread.multi_repo ? bases : bases.primary;
+  return value && Object.keys(value).length ? { base_branch: value } : {};
+}
 
 function restartContextState(thread, by, queued = []) {
   const rounds = require('./rounds.js');
@@ -399,6 +574,9 @@ function restartContextState(thread, by, queued = []) {
     ...(thread.project_lead ? { project_lead: true } : { assistant: true }),
   } : {
     slug: thread.slug,
+    ...baseBranchField(thread),
+    ...require('./base-switch.js').contextField(thread),
+    ...require('./archive-confirmed.js').copiesContext(thread),
     ...(thread.round ? { round: thread.round, earlier_rounds: rounds.earlier(thread).map(({n,title,slug,prs}) => ({n,title,slug,prs})) } : {}),
     cards: currentCards.filter((card) => !card.replaced).map(hidePrivateCode),
     pinned: Object.fromEntries(Object.entries(thread.pinned || {}).filter(([, card]) => card && (!thread.round || currentCards.some(c => c.id === card.id))).map(([kind, card]) => [kind, hidePrivateCode(card)])),
@@ -650,6 +828,7 @@ async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
   const { checkGuard, checkGuardNow } = require('./succession.js');
   checkGuard(options.guard, thread);
+  if (thread.base_problem) throw appError(409, thread.base_problem.message);
   await require('./branch-name.js').requireSettled(hub, thread);
   if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
   const liveRestart = require('./live-restart.js');
@@ -1722,7 +1901,34 @@ async function setVerification(hub, id, level) {
   });
 }
 
+function parseBases(threadOrMembers, base) {
+  if (base == null) return {};
+  if (!Array.isArray(base)) throw appError(400, 'base must be an array');
+  const members = Array.isArray(threadOrMembers) ? threadOrMembers : threadOrMembers?.multi_repo?.repos;
+  const result = Object.create(null);
+  for (const item of base) {
+    if (typeof item !== 'string') throw appError(400, 'invalid base');
+    const separator = item.indexOf(':');
+    const alias = separator < 0 ? 'primary' : item.slice(0, separator);
+    const branch = separator < 0 ? item : item.slice(separator + 1);
+    if (members ? separator < 0 || !members.some(member => member.alias === alias) : separator >= 0) throw appError(400, 'invalid base repository');
+    if (Object.hasOwn(result, alias)) throw appError(400, 'duplicate base repository');
+    const problem = require('../../machine/lib/branches.js').nameProblem(branch);
+    if (problem) throw appError(400, problem.message);
+    Object.defineProperty(result, alias, { value: branch, enumerable: true, writable: true, configurable: true });
+  }
+  return { ...result };
+}
+
 module.exports = {
+  baseBranchField,
+  holdForBase,
+  baseFallback,
+  publicBases,
+  publishBases,
+  retryBase,
+  parseBases,
+  resolveThreadBases,
   defaultProjectTools,
   emptyThread,
   archive,

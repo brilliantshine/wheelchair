@@ -4,6 +4,7 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { archiveFixture, RECEIPT_STATUS } = require('./helpers/archive-confirm-fixture');
+const { api } = require('./helpers/app.js');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -1185,4 +1186,184 @@ for (const [name, fields, label] of [
   if (fields.archive_retained_worktree) {
     await slow(note.locator('code')).toHaveText('/work/kept-tree'); await slow(note).not.toContainText('Artifact kept on branch');
   } else await slow(note).not.toContainText('retained checkout');
+});
+
+// ---- the starting branch ---------------------------------------------------------------------
+
+// The machine's refusal of a start whose base it cannot use (machine/service.js).
+const refuses = (branch, code = 'base_missing', message = `${branch} no longer exists on GitHub. Pick another branch or create it again.`) =>
+  (input) => input.base_branch === branch && { status: 422, body: { error: message, code, branch } };
+const baseCard = (page) => page.locator('#base-problem');
+const startFrom = (page) => baseCard(page).getByRole('button', { name: /^Start from/ });
+const go = (page) => baseCard(page).locator('.base-go');
+const startBodies = () => ctx.machine.calls.filter((call) => call.method === 'POST' && call.path === '/v1/sessions').map((call) => call.body);
+async function pick(page, trigger, name) {
+  await trigger.click();
+  await page.getByRole('combobox', { name: 'Find a branch' }).fill(name);
+  await page.getByRole('listbox', { name: 'Branches' }).getByRole('option').filter({ hasText: name }).click();
+}
+async function makeThread(body) {
+  ctx.machine.branchAnswer = () => ({ status: 200, body: { default: 'main', branches: ['main', 'dev', 'release'] } });
+  await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['claude'] } });
+  const made = await api(ctx, '/threads', { method: 'POST', body: { project: '/tmp/project', message: 'first words', ...body } });
+  expect(made.status).toBe(201);
+  return made.body;
+}
+async function failedStart(page) {
+  ctx.machine.startFailure = refuses('gone');
+  const made = await makeThread({ base_choice: { primary: 'gone' } });
+  await open(page, made.id);
+  await expect(baseCard(page)).toBeVisible();
+  return made;
+}
+
+test('a start on a missing branch shows the message and picker; another branch starts the same thread', async ({ page }) => {
+  ctx.machine.repositoryDefault = 'main';
+  const made = await failedStart(page);
+  await expect(baseCard(page).locator('.base-message')).toHaveText('gone no longer exists on GitHub. Pick another branch or create it again.');
+  await expect(startFrom(page)).toHaveText('gone \u2014 no longer on GitHub');
+  await expect(baseCard(page).locator('.base-hint')).toBeHidden();
+  await expect(page.locator('#dead')).toBeHidden();
+  // Messages can still be written: the hub holds them.
+  await page.locator('#msg').fill('second words');
+  const held = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/threads/${made.id}/messages`));
+  await page.locator('#send').click();
+  expect((await held).status()).toBe(202);
+  await pick(page, startFrom(page), 'dev');
+  await go(page).click();
+  await expect(baseCard(page)).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`id=${made.id}`));
+  await expect(page.locator('#head .meta')).toContainText('on dev');
+  expect(startBodies().at(-1).base_branch).toBe('dev');
+});
+
+test('opening a saved idea on a deleted branch offers the picker and then starts', async ({ page }) => {
+  ctx.machine.startFailure = refuses('gone');
+  const made = await makeThread({ stub: true, base_choice: { primary: 'gone' } });
+  await open(page, made.id);
+  await page.locator('#stub-open').getByRole('button', { name: 'Open and start' }).click();
+  await expect(baseCard(page).locator('.base-message')).toContainText('gone no longer exists on GitHub.');
+  await expect(page.locator('#stub-open')).toBeHidden();
+  await expect(page.locator('#error')).toBeHidden();
+  await pick(page, startFrom(page), 'dev');
+  await go(page).click();
+  await expect(baseCard(page)).toBeHidden();
+  expect(startBodies().at(-1).base_branch).toBe('dev');
+});
+
+test('a retry that fails shows the new message and keeps the pick; an unreachable GitHub retries the same branch', async ({ page }) => {
+  await failedStart(page);
+  ctx.machine.startFailure = refuses('dev');
+  await pick(page, startFrom(page), 'dev');
+  await go(page).click();
+  await expect(baseCard(page).locator('.base-message')).toContainText('dev no longer exists on GitHub.');
+  await expect(startFrom(page)).toHaveText('dev');
+  // A failure that is not about the branch is said on the card too.
+  ctx.machine.startFailure = () => ({ status: 422, body: { error: 'the machine refused' } });
+  await go(page).click();
+  await expect(baseCard(page).locator('.card-error')).toHaveText('the machine refused');
+  await expect(startFrom(page)).toHaveText('dev');
+  ctx.machine.startFailure = refuses('dev', 'unreachable', "Couldn't reach GitHub.");
+  await go(page).click();
+  await expect(baseCard(page).locator('.base-message')).toHaveText("Couldn't reach GitHub.");
+  await expect(go(page)).toHaveText('Try again');
+  await expect(baseCard(page).locator('.base-hint')).toBeVisible();
+  ctx.machine.startFailure = null;
+  const request = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/base'));
+  await go(page).click();
+  expect((await request).postDataJSON()).toEqual({ base_choice: {} });
+  await expect(baseCard(page)).toBeHidden();
+  expect(startBodies().at(-1).base_branch).toBe('dev');
+});
+
+test('several repositories have a picker each and send only the changed pick', async ({ page }) => {
+  const made = await seed();
+  await ctx.patch(made.id, (t) => {
+    t.multi_repo = { id: 'g', name: 'Pair', primary: 'web', repos: [
+      { alias: 'web', path: '/tmp/web', base_branch: 'dev', default_branch: 'dev' },
+      { alias: 'api', path: '/tmp/api', base_branch: 'gone', default_branch: 'gone' }] };
+    t.base_problem = { code: 'base_missing', message: 'api: gone no longer exists on GitHub. Pick another branch or create it again.', branch: 'gone', alias: 'api' };
+    Object.assign(t.sessions[0], { status: 'failed', live: false });
+  });
+  await page.route('**/api/branches?*', (route) => route.fulfill({ json: { default: 'main', branches: ['main', 'dev', 'release'], setting: null } }));
+  await open(page, made.id);
+  const web = baseCard(page).getByRole('button', { name: /^Start from web/ });
+  const other = baseCard(page).getByRole('button', { name: /^Start from api/ });
+  await expect(web).toHaveText('dev');
+  await expect(other).toContainText('gone');
+  await expect(baseCard(page).locator('.branch-row.in-trouble')).toContainText('Start from api');
+  await pick(page, other, 'release');
+  const request = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/base'));
+  await go(page).click();
+  expect((await request).postDataJSON()).toEqual({ base_choice: { api: 'release' } });
+});
+
+test('a redraw, also while the retry is out, keeps the open picker and the pick', async ({ page }) => {
+  const made = await failedStart(page);
+  let retrying = false, release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  // While the hub retries, its thread carries no failure.
+  await page.route((url) => isChatPoll(url, made.id), async (route) => { const { response, json } = await fetchUnconditionalChat(route); if (retrying) delete json.thread.base_problem; await fulfillChatJson(route, response, json); });
+  await page.route('**/api/threads/*/base', async (route) => { retrying = true; await gate; retrying = false; await route.continue(); });
+  await startFrom(page).click();
+  const search = page.getByRole('combobox', { name: 'Find a branch' });
+  await expect(search).toBeFocused();
+  await redraw(ctx, made.id, 'Redrawn once');
+  await expect(page.locator('#head h1')).toHaveText('Redrawn once', { timeout: 10000 });
+  await expect(search).toBeFocused();
+  await search.fill('dev');
+  await page.getByRole('option').filter({ hasText: 'dev' }).click();
+  ctx.machine.startFailure = refuses('dev');
+  await go(page).click();
+  await redraw(ctx, made.id, 'Redrawn during the retry');
+  await expect(page.locator('#head h1')).toHaveText('Redrawn during the retry', { timeout: 10000 });
+  await expect(baseCard(page)).toBeVisible();
+  await expect(go(page)).toBeDisabled();
+  await expect(startFrom(page)).toHaveText('dev');
+  release();
+  await expect(baseCard(page).locator('.base-message')).toContainText('dev no longer exists on GitHub.');
+  await expect(startFrom(page)).toHaveText('dev');
+});
+
+test('the header names the branch only where it differs from the repository default', async ({ page }) => {
+  ctx.machine.repositoryDefault = 'main';
+  const meta = page.locator('#head .meta');
+  const differs = await makeThread({ base_choice: { primary: 'dev' } });
+  await open(page, differs.id);
+  await expect(meta).toContainText('on dev');
+  // A phone cuts the end of the line off, so the branch comes before the name there.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(meta).toHaveText(/^on dev \u00b7 project/);
+  // Either value absent: nothing.
+  await ctx.patch(differs.id, (t) => { delete t.repository_default; });
+  await expect(meta).not.toContainText('on dev', { timeout: 10000 });
+  const same = await makeThread({ base_choice: { primary: 'main' } });
+  await open(page, same.id);
+  await expect(meta).toContainText('project');
+  await expect(meta).not.toContainText('on main');
+});
+
+test('the header names each repository whose branch differs', async ({ page }) => {
+  const made = await seed();
+  const repo = (alias, base) => ({ alias, path: '/tmp/' + alias, default_branch: base, repository_default: 'main' });
+  await overrideThread(page, made.id, { multi_repo: { name: 'Trio', primary: 'web', repos: [repo('web', 'dev'), repo('api', 'main'), repo('docs', 'release')] } });
+  await open(page, made.id);
+  await expect(page.locator('#head .meta')).toContainText('web on dev \u00b7 docs on release');
+  await expect(page.locator('#head .meta')).not.toContainText('api on');
+});
+
+test('the pinned next-round card names its base, and says nothing without one', async ({ page }) => {
+  const made = await seed();
+  const next = { card: 'next-1', title: 'Search filters', work: 'plan', summary: 'Filters' };
+  await ctx.patch(made.id, (t) => {
+    t.cards.push({ id: 'next-1', kind: 'next_round', title: next.title, work: next.work, summary: next.summary, at: '2030-01-02T00:00:00.000Z', created_at: '2030-01-02T00:00:00.000Z', session: null, answered: false, system: true });
+    t.pinned = { ...t.pinned, next_round: t.cards.at(-1) };
+    t.next_round = { ...next, base: ['dev'], waiting: 'a helper is still working' };
+  });
+  await open(page, made.id);
+  const pin = page.locator('#pinned .card-next_round');
+  await expect(pin).toContainText('Starts from dev');
+  await ctx.patch(made.id, (t) => { delete t.next_round.base; });
+  await expect(pin).not.toContainText('Starts from', { timeout: 10000 });
+  await expect(pin).toContainText('Search filters');
 });

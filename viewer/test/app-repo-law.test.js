@@ -91,3 +91,19 @@ test('11: size limit considers configured single and multi projects', () => {
   s.style.text = ''; s.multi_repo_projects = [{ id: 'g', repos: Object.keys(s.project_repo_law).map((p, i) => ({ alias: `p${i}`, path: p })) }];
   assert.throws(() => settings.assertFits(s), /12000/);
 });
+
+test('project base setting saves by normalized member path without notices', async () => {
+  const state = new State(await makeTemp('base-setting-'));
+  const hub = { state, allThreads: async () => { throw Error('unexpected notice'); } };
+  {
+    const putBase = body => routes.invokeSettings(hub, 'PUT', '/project-base-branch', body);
+    assert.equal((await putBase({ project: '/a/', branch: 'dev' })).status, 200);
+    const loaded = await settings.load(hub);
+    assert.equal(settings.projectBaseBranchFor(loaded, '/a'), 'dev');
+    loaded.multi_repo_projects = [{ id: 'g', repos: [{ alias: 'member', path: '/a' }, { alias: 'other', path: '/b' }] }];
+    assert.equal(settings.projectBaseBranchFor(loaded, loaded.multi_repo_projects[0].repos[0].path), settings.projectBaseBranchFor(loaded, '/a/'));
+    assert.deepEqual(loaded.project_base_branch, { '/a': 'dev' });
+    for (const branch of ['wc/test', 'bad..name', 'bad name']) await assert.rejects(putBase({ project: '/a', branch }), { status: 400 });
+    assert.deepEqual((await putBase({ project: '/a', branch: null })).body.project_base_branch, {});
+  }
+});

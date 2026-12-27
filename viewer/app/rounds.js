@@ -61,11 +61,19 @@ function forCard(thread, card) {
   }
   return n;
 }
+function presentBases(thread) {
+  if (thread.multi_repo?.repos) return Object.fromEntries(thread.multi_repo.repos.filter(repo => repo.default_branch).map(repo => [repo.alias, repo.default_branch]));
+  return thread.default_branch ? { primary: thread.default_branch } : {};
+}
+function basesOf(thread, round) { return round?.bases ?? presentBases(thread); }
+function keepBases(thread) {
+  for (const round of earlier(thread)) if (round.bases == null) round.bases = presentBases(thread);
+}
 function freeze(thread, { title, done_card, prs, tips, ended_at }) {
   const now = current(thread);
   return { n: now.n, title, started_at: now.started_at, ended_at,
     first_card: thread.round?.card || thread.cards?.[0]?.id || null,
-    slug: now.slug, branch: now.branch, tips, done_card, prs,
+    slug: now.slug, branch: now.branch, tips, done_card, prs, bases: presentBases(thread),
     ...(now.target_pr ? { target_pr: now.target_pr } : {}), last_status: now.last_status,
     local_run_id: now.local_run_id, gallery_current: thread.gallery?.current || null };
 }
@@ -93,4 +101,4 @@ function shipped(thread, n) {
   return { n, title: round.title ?? null, prs: (round.prs || []).map(({ repo, pr_url }) => ({ ...(repo ? { repo } : {}), pr_url })),
     ...(done ? { done: { title: done.title, can_do: done.can_do || [], ...(done.note ? { note: done.note } : {}) } } : {}) };
 }
-module.exports = { ownSlug, ofCard, begunBy, nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };
+module.exports = { basesOf, keepBases, ownSlug, ofCard, begunBy, nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };

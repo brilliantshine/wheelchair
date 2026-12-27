@@ -380,6 +380,47 @@
     if (value === 'none' || loadedBoard.groups.some((g) => g.id === value)) body.group = value;
   }
 
+  // Start from: one branch picker per repository of the picked project (branch-picker.js).
+  let basePickers = [];   // [{ alias, picker }]
+  let baseKey = '';       // the machine and repositories the pickers are for
+
+  // Another machine or project starts the choice again; anything else keeps it.
+  function syncBase(members) {
+    const machine = state && state.machine;
+    const key = machine && members.length ? JSON.stringify([machine, members]) : '';
+    if (key === baseKey) return;
+    baseKey = key;
+    for (const { picker } of basePickers) picker.destroy();
+    basePickers = [];
+    const list = $('nt-base-list');
+    list.textContent = '';
+    $('nt-base-field').hidden = !key;
+    if (!key) return;
+    const multi = Boolean(pickedGroup());
+    $('nt-base-intro').hidden = !multi;
+    basePickers = members.map(({ alias, path }, index) => {
+      let labelledby = 'nt-base-label';
+      let label = $('nt-base-label');
+      if (multi) {
+        label = el('label', '', alias);
+        label.id = 'nt-base-label-' + index;
+        labelledby += ' ' + label.id;
+        list.append(label);
+      }
+      const picker = window.BranchPicker.create(list, { labelledby });
+      label.htmlFor = picker.trigger.id;
+      picker.load(machine, path);
+      return { alias, picker };
+    });
+    if (multi) $('nt-base-label').removeAttribute('for');
+  }
+
+  // Only branches the user picked are sent; the hub resolves the rest.
+  function addBase(body) {
+    const picked = basePickers.filter(({ picker }) => picker.value);
+    if (picked.length) body.base_choice = Object.fromEntries(picked.map(({ alias, picker }) => [alias, picker.value]));
+  }
+
   // Saved, then found in the default folder, then used before; each path once.
   function fillProjects(keep) {
     projectEl.textContent = '';
@@ -443,6 +484,7 @@
     const path = empty || picked ? '' : projectEl.value;
     show($('nt-path'), path);
     syncGroup(picked);
+    syncBase(picked ? picked.repos.map((r) => ({ alias: r.alias, path: r.path })) : path ? [{ alias: 'primary', path }] : []);
     show($('nt-note'), state.default_folder ? 'Only git repositories in ' + state.default_folder + ' are listed.' : '');
     show($('nt-found-error'), state.found_error || '');
     $('nt-no-folder').hidden = !!state.default_folder;
@@ -929,6 +971,7 @@
     if (!state || state.machine !== machineEl.value) return;
     const body = { project: projectEl.value, machine: state.machine };
     addGroup(body);
+    addBase(body);
     if (verifyEl.value) body.verification = verifyEl.value;
     const rawDraft = messageEl.value;
     const message = rawDraft.trim();
@@ -968,6 +1011,7 @@
     const files = attachments.slice();
     const body = { project: projectEl.value, machine: state.machine, stub: true, message };
     addGroup(body);
+    addBase(body);
     if (verifyEl.value) body.verification = verifyEl.value;
     if (files.length) { body.files = files.length; if (!message) body.title = files[0].name; }
     goEl.disabled = true; setSending(true);

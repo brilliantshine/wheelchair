@@ -22,6 +22,7 @@
   const choices = card => card.package ? [['take it on as a package', 'Take it on as a package', 'primary small'], OFFER_CHOICES[1]] : OFFER_CHOICES;
   const $ = (x) => document.getElementById(x);
   const errorEl = $('error'); const headEl = $('head'); const stubEl = $('stub-open');
+  const baseEl = $('base-problem');
   const deadEl = $('dead'); const pinnedEl = $('pinned'); const waitEl = $('lead-wait');
   const delegationBarEl = el('section', 'delegation-bar');
   delegationBarEl.id = 'delegation-bar';
@@ -941,6 +942,8 @@
   let sigs = {};
   let stubEditing = false, stubSaving = false, stubEditError = '', stubEditGen = 0;
   let stubBase = null, stubDraft = null, stubConflict = null, stubRecovery = null;
+  let stubFields = []; // the saved idea form's branch fields
+  let baseCard = null, baseRetrying = false, baseRetryError = ''; // the failed-start card
   let ideaOpen = false;
   let deferredOpen = false;
   const nextAsk = {}; // merged card id -> the "Keep going here" box is open
@@ -1301,7 +1304,7 @@
   // The composer's own test for whether a message can go: the Send button and the spot-comment buttons share it.
   // A project lead can accept a message while its session is stopped or recovering.
   const heldQueueOpen = () => Boolean(thread().restart_can_queue);
-  const leadReachable = () => liveLead() || !!thread().project_lead || heldQueueOpen();
+  const leadReachable = () => liveLead() || !!thread().project_lead || heldQueueOpen() || !!thread().base_problem;
   function canSendNow() { return leadReachable() && !thread().project_lead_retired && !thread().archived && !frozen(); }
   function cantSendWhy() {
     const t = thread();
@@ -1765,12 +1768,16 @@
     block.appendChild(titleLine);
     if (subLine) block.appendChild(subLine);
     const where = slug() ? projectName(t) + ' / ' + slug() : projectName(t);
+    // Named only where both are known and differ; several repositories are named one by one.
+    const onBranches = (isMulti(t) ? t.multi_repo.repos : [t])
+      .filter((r) => r.default_branch && r.repository_default && r.default_branch !== r.repository_default)
+      .map((r) => (isMulti(t) ? r.alias + ' ' : '') + 'on ' + r.default_branch);
     if (t.assistant) block.appendChild(el('div', 'meta', 'Across your projects'));
     else if (t.project_lead) block.appendChild(el('div', 'meta', projectName(t) + ' on ' + t.machine));
     else (subLine || block).appendChild(el('div', 'meta', [
       // First, because a narrow header cuts the end of this line off.
       t.round && compact ? roundName(t.round) : t.round_number ? 'Round ' + t.round_number : '',
-      where, lead ? 'lead' : '', PROVIDER_LABEL[t.provider] || t.cli, lead && lead.model, t.machine,
+      ...(wide ? [where, ...onBranches] : [...onBranches, where]), lead ? 'lead' : '', PROVIDER_LABEL[t.provider] || t.cli, lead && lead.model, t.machine,
     ].filter(Boolean).join(' \u00b7 ')));
     if (isMulti(t)) {
       const chips = el('ul', 'mr-chips');
@@ -2517,6 +2524,89 @@
     return a;
   }
 
+  // ---- the starting branch: the failed-start card, and the fields it shares with the saved idea form ----
+  const machineOf = (t) => t.machine_key || t.machine;
+  // Each repository with the base the hub holds for it; a single repository is `primary`.
+  const baseMembers = (t) => (isMulti(t) ? t.multi_repo.repos : [{ alias: 'primary', path: t.project, default_branch: t.default_branch }])
+    .map((r) => ({ alias: r.alias, path: r.path, base: r.default_branch || null }));
+  function branchFields(into, t, prefix, optionsFor) {
+    const members = baseMembers(t);
+    return members.map((member, i) => {
+      const field = el('div', 'branch-row');
+      const label = el('div', 'branch-label', members.length > 1 ? 'Start from ' + member.alias : 'Start from');
+      label.id = prefix + '-' + i;
+      field.appendChild(label); into.appendChild(field);
+      const row = { alias: member.alias, field, data: null };
+      row.picker = window.BranchPicker.create(field, { labelledby: label.id, ...optionsFor(member), onLoad: (read) => { row.data = read; } });
+      row.picker.load(machineOf(t), member.path);
+      return row;
+    });
+  }
+  const dropFields = (rows) => rows.forEach((row) => row.picker.destroy());
+
+  function buildBaseCard(t, key) {
+    baseEl.appendChild(el('h3', '', 'This thread has not started'));
+    const message = el('p', 'base-message'); message.setAttribute('role', 'alert');
+    const hint = el('p', 'base-hint dim');
+    const fields = el('div', 'branch-rows');
+    const error = el('p', 'card-error'); error.setAttribute('role', 'alert'); error.hidden = true;
+    const actions = el('div', 'actions');
+    const go = button('', 'primary base-go', retryBase);
+    actions.appendChild(go);
+    baseEl.append(message, hint, fields, error, actions);
+    // Each picker opens on the base that was tried.
+    const rows = branchFields(fields, t, 'base-field', (member) => ({ value: member.base }));
+    return { key, message, hint, error, go, rows };
+  }
+  // Built once and updated in place, so a redraw never closes a picker or loses a pick.
+  function renderBaseProblem() {
+    const t = thread();
+    // The hub clears the failure while it retries: the card stays until the answer is in.
+    if (baseRetrying) return;
+    const problem = !t.archived && !frozen() ? t.base_problem : null;
+    baseEl.hidden = !problem;
+    const key = problem ? JSON.stringify([machineOf(t), baseMembers(t).map((m) => [m.alias, m.path])]) : '';
+    if (key !== (baseCard?.key || '')) {
+      if (baseCard) dropFields(baseCard.rows);
+      baseEl.textContent = ''; baseCard = null; baseRetryError = '';
+      if (problem) baseCard = buildBaseCard(t, key);
+    }
+    if (!problem) return;
+    const say = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+    const unreachable = problem.code === 'unreachable';
+    say(baseCard.message, problem.message);
+    // The machine's words for a missing branch already say what to do.
+    say(baseCard.hint, 'Try again with the same branch, or choose another one.'); baseCard.hint.hidden = !unreachable;
+    // A retry that failed on its branch is already the message above.
+    const error = baseRetryError === problem.message ? '' : baseRetryError;
+    say(baseCard.error, error); baseCard.error.hidden = !error;
+    say(baseCard.go, unreachable ? 'Try again' : baseCard.rows.length > 1 ? 'Start on these branches' : 'Start on this branch');
+    baseCard.go.disabled = false;
+    for (const row of baseCard.rows) row.field.classList.toggle('in-trouble', baseCard.rows.length > 1 && row.alias === problem.alias);
+  }
+  async function retryBase() {
+    if (baseRetrying || !baseCard) return;
+    const current = Object.fromEntries(baseMembers(thread()).map((m) => [m.alias, m.base]));
+    const choice = {};
+    for (const row of baseCard.rows) {
+      const value = row.picker.value;
+      if (value === current[row.alias]) continue;
+      // The default entry is sent by name, so it overrides whatever was saved before.
+      const pick = value || row.data?.setting || row.data?.default;
+      if (pick) choice[row.alias] = pick;
+    }
+    baseRetrying = true; baseRetryError = '';
+    baseCard.go.disabled = true; baseCard.go.textContent = 'Starting\u2026'; baseCard.error.hidden = true;
+    try {
+      await post(T + '/base', { base_choice: choice });
+      sigs.stub = null; sigs.head = null;
+      window.dispatchEvent(new Event('wc-threads-refresh'));
+    } catch (e) { baseRetryError = e.message; }
+    await poll(true);
+    baseRetrying = false;
+    renderBaseProblem();
+  }
+
   function canEditStub(t) { return Boolean(t && t.stub && !t.sessions.length && !t.archived && !frozen() && !t.package_of); }
   function stubDirty() { return stubDraft && stubBase && (stubDraft.title !== stubBase.title || stubDraft.text !== stubBase.text); }
   function stubField(form, label, id, value, multiline, readonly) {
@@ -2539,6 +2629,14 @@
     const draft = recovery ? stubRecovery : stubDraft;
     const title = stubField(form, 'Title', 'stub-edit-title', draft.title, false, recovery);
     const text = stubField(form, 'Text', 'stub-edit-text', draft.text, true, recovery);
+    if (!recovery) {
+      const fields = el('div', 'stub-branches'); form.appendChild(fields);
+      const fallback = thread().base_fallback || {};
+      stubFields = branchFields(fields, thread(), 'stub-base', (member) => ({
+        value: stubDraft.base[member.alias], fallback: fallback[member.alias] ?? null,
+        onChange: (value) => { stubDraft.base[member.alias] = value; },
+      }));
+    }
     let alert;
     let stubWarn = null;
     function syncStubGuard() {
@@ -2587,8 +2685,12 @@
         if (error) { stubEditError = error; alert.textContent = error; alert.hidden = false; focus.focus(); return; }
         const reqGen = stubEditGen; stubSaving = true;
         form.querySelectorAll('input, textarea, button').forEach((node) => { node.disabled = true; });
+        // Sent only when a pick changed; the fallback picked again clears the saved one.
+        const picked = Object.entries(stubDraft.base).filter(([, branch]) => branch);
+        const repicked = Object.keys(stubDraft.base).some((alias) => stubDraft.base[alias] !== stubBase.base[alias]);
         try {
-          await put(T + '/stub', { title: rawTitle, context: rawText, expected_title: stubBase.title, expected_text: stubBase.text });
+          await put(T + '/stub', { title: rawTitle, context: rawText, expected_title: stubBase.title, expected_text: stubBase.text,
+            ...(repicked ? { base_choice: picked.length ? Object.fromEntries(picked) : null } : {}) });
           stubEditing = false; stubSaving = false; stubEditError = ''; stubConflict = null; stubRecovery = null; stubBase = null; stubDraft = null;
           sigs.stub = null; sigs.head = null; await poll(true); window.dispatchEvent(new Event('wc-threads-refresh'));
         } catch (e) {
@@ -2598,7 +2700,7 @@
             const count = (value) => (value.match(/(?:^|\n\n)(?:Added from|Also came up in) "/g) || []).length;
             const latest = body.stub_text ?? (body.context || '');
             stubConflict = { title: body.title || '', text: latest, addedByPeer: count(body.stub_text || '') > count(stubBase.text || '') };
-            stubBase = { title: body.title || '', text: latest, attachments: Array.isArray(body.stub_attachments) ? body.stub_attachments.slice() : [] };
+            stubBase = { title: body.title || '', text: latest, attachments: Array.isArray(body.stub_attachments) ? body.stub_attachments.slice() : [], base: stubBase.base };
             stubEditError = ''; renderStub();
           } else if (e.status === 409) {
             stubEditing = false; stubConflict = null;
@@ -2616,6 +2718,7 @@
   function renderStub() {
     const t = thread();
     const unopened = t.stub && !t.sessions.length && !t.archived;
+    dropFields(stubFields); stubFields = [];
     stubEl.hidden = !unopened && !stubRecovery;
     if (stubEl.hidden) return;
     stubEl.textContent = '';
@@ -2654,7 +2757,8 @@
     if (canEditStub(t)) actions.appendChild(button('Edit', '', () => {
       stubEditGen++; stubEditing = true; stubEditError = ''; stubConflict = null; stubRecovery = null;
       stubBase = { title: t.title || '', text: t.stub_text ?? (t.context || ''), attachments: Array.isArray(t.stub_attachments) ? t.stub_attachments.slice() : [] };
-      stubDraft = { title: stubBase.title, text: stubBase.text }; renderStub();
+      stubBase.base = Object.fromEntries(baseMembers(t).map((m) => [m.alias, thread().base_choice?.[m.alias] || null]));
+      stubDraft = { title: stubBase.title, text: stubBase.text, base: { ...stubBase.base } }; renderStub();
     }));
     stubEl.appendChild(actions);
   }
@@ -2663,7 +2767,10 @@
       await post(T + '/open', startNow ? { start_now: true } : {});
       sigs.stub = null;
       await poll();
-    } catch (e) { showError('Could not open: ' + e.message); }
+    } catch (e) {
+      await poll(true);
+      if (!thread().base_problem) showError('Could not open: ' + e.message);
+    }
   }
   function renderDead() {
     const t = thread();
@@ -2674,7 +2781,7 @@
     // reload and wins over this tab's own older one; a failure never published stays local.
     const shownError = (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
-    const dead = !t.archived && !frozen() && !t.restart_pending && !followRecovery
+    const dead = !t.archived && !frozen() && !t.restart_pending && !followRecovery && !t.base_problem && !baseRetrying
       && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;
     if (!dead) return;
@@ -5417,6 +5524,11 @@
         if (!inPinned) { if (!off) box.appendChild(el('span', 'progress-text', 'Saved')); break; }
         if (!off && next && next.card === card.id) {
           box.appendChild(el('span', 'progress-text', nextRoundWords(next)));
+          if (next.base?.length) {
+            const from = el('span', 'progress-text next-base', 'Starts from ');
+            next.base.forEach((branch, i) => { if (i) from.append(', '); from.append(el('code', '', branch)); });
+            box.appendChild(from);
+          }
           box.appendChild(el('span', 'grow'));
           if (next.removable) box.appendChild(button('Remove', 'small', () => press(live(card), 'removed'), pressing[card.id]));
         }
@@ -6546,7 +6658,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.round, t.round_number, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], canSendNow() && activeTurn(), stoppingTurn, stopError, packageSummariesLoaded, Boolean(data.gallery)]);
+    return JSON.stringify([t.status, t.round, t.round_number, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], canSendNow() && activeTurn(), stoppingTurn, stopError, packageSummariesLoaded, Boolean(data.gallery), (t.multi_repo ? t.multi_repo.repos : [t]).map((r) => [r.default_branch, r.repository_default])]);
   }
 
   let noticeOpening = true;
@@ -6648,7 +6760,7 @@
     if (!reviewingLead()) { clearReview(); $('native-status').hidden = true; }
     const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
     document.querySelector('label[for=msg]').textContent = messageLabel;
-    msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
+    msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.base_problem ? 'Message will be held until the thread starts' : t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
   }
   function syncQueuedNote() {
     if (!data) return;
@@ -6715,10 +6827,11 @@
     if (!stubEditing && !(stubRecovery && !stubEl.hidden && stubEl.querySelector('[readonly]'))) {
       sync('stub', [t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)], renderStub);
     }
+    renderBaseProblem();
     sync('wait', [waitingLine(), accountNames], renderWait);
     const followUpdate = followUpdateOf();
     sync('delegation', [t.project_lead, t.assistant, t.project_lead_delegation, delegationStopping, delegationStopError], renderDelegationBar);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.base_problem, baseRetrying, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
     sync('pinned', [openMerged(), t.round, t.round_start, t.next_round, pressing, data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinnedGapDetails, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;

@@ -504,7 +504,9 @@ function adoptLeadReceipt(thread, role, started, startInput = {}) {
   if (thread.project_lead === true) return;
   if (!isMultiRepoThread(thread)) {
     if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) { thread.branch = (matches(started.branch, thread.id) ? started.branch : idOnly(thread.id)); if (fresh) require('./branch-name.js').markFresh(thread); } }
-    if (started.default_branch) thread.default_branch = started.default_branch;
+    // Fill an empty base, never move a recorded one (Spec S1).
+    if (started.default_branch && !thread.default_branch) thread.default_branch = started.default_branch;
+    if (role === 'lead' && started.repository_default && !thread.repository_default) thread.repository_default = started.repository_default;
     return;
   }
   if (role !== 'lead' || thread.worktree || !started.worktree) return;
@@ -514,11 +516,20 @@ function adoptLeadReceipt(thread, role, started, startInput = {}) {
     thread.primary_worktree = started.primary_worktree;
     for (const repo of thread.multi_repo.repos) {
       const received = Array.isArray(started.repos) ? started.repos.find(r => r.alias === repo.alias) : started.repos?.[repo.alias];
-      if (received) for (const key of ['worktree', 'default_branch', 'origin_slug']) repo[key] = received[key] || null;
+      if (!received) continue;
+      for (const key of ['worktree', 'origin_slug']) repo[key] = received[key] || null;
+      repo.default_branch = repo.default_branch || received.default_branch || null;
+      if (received.repository_default) repo.repository_default = received.repository_default;
     }
     thread.default_branch = primaryRepo(thread).default_branch;
-  } else if (started.default_branch) thread.default_branch = started.default_branch;
+  }
 }
+// The recorded base goes to the machine on every start, under its own field.
+function baseField(record) {
+  const base = record.default_branch || record.base_branch;
+  return base ? { base_branch: base } : {};
+}
+const hasChosenBase = thread => Boolean(thread.base_branch || thread.multi_repo?.repos.some(repo => repo.base_branch));
 const hasUnansweredBuild = session => Boolean(session.unanswered_start
   && ((session.role === 'sub-lead' && !planning.is(session))
     || (isBuildChild(session.role) && session.unanswered_start.body?.comparison_build)));
@@ -839,7 +850,7 @@ function sessionProject(thread, { helper = false } = {}) {
   const primary = primaryRepo(thread);
   return {
     project: path.basename(primary.path), project_dir: primary.path,
-    ...(isMultiRepoThread(thread) ? { multi_repo: { id: thread.multi_repo.id, primary: thread.multi_repo.primary, repos: thread.multi_repo.repos.map(({ alias, path }) => ({ alias, path })) } } : {}),
+    ...(isMultiRepoThread(thread) ? { multi_repo: { id: thread.multi_repo.id, primary: thread.multi_repo.primary, repos: thread.multi_repo.repos.map(repo => ({ alias: repo.alias, path: repo.path, ...(thread.project_lead ? {} : baseField(repo)) })) } } : baseField(thread.project_lead ? {} : thread)),
     ...(thread.project_lead && !helper ? { project_lead: true } : {}),
   };
 }
@@ -1108,6 +1119,7 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
 
 async function startSession(hub, thread, input, { backgroundLead = false } = {}) {
   if (input.role !== 'lead' && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
+  if (input.role !== 'lead' && require('./base-switch.js').preparing(thread)) throw appError(409, require('./base-switch.js').refusal(thread));
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
@@ -1237,7 +1249,8 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
   if (current && await outOfDate(hub, current)) throw appError(409, 'machine service out of date');
-  if (binding && !current) {
+  // An older machine ignores base_branch, so a chosen base needs a status to check it by.
+  if ((binding || hasChosenBase(thread)) && !current) {
     throw appError(503, 'machine service status unavailable');
   }
   if (binding && current.comparison_launch !== 1) {
@@ -1402,6 +1415,23 @@ async function finishStart(hub, thread, session, context, { started, error }) {
     if (session._launch_binding) {
       launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
     }
+    // Spec S5: a first start that cannot get its branch is a definite refusal the user can answer.
+    const baseProblem = role === 'lead' && !thread.worktree && !special(thread) && Boolean(error.status)
+      && ['base_missing', 'unreachable'].includes(error.code);
+    if (baseProblem) {
+      Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
+      if (session._launch_binding) session._launch_failure = { status: error.status, message: error.message };
+      delete session.unanswered_start;
+      thread.base_problem = { code: error.code, message: error.message, branch: error.branch, ...(error.alias ? { alias: error.alias } : {}) };
+      // A start that waited for an account already had messages queued on it.
+      const queued = (session.queue || []).filter(message => message.source === 'user' || message.source === 'context');
+      if (queued.length) (thread._base_held ||= []).push(...queued);
+      session.queue = [];
+      if (thread.queues?.[session.name]) thread.queues[session.name] = session.queue;
+      await hub.save(thread);
+      error.baseProblem = true;
+      throw error;
+    }
     if (split && (!error.status || error.status >= 500 || error.status === 409)) {
       // Still open: the waiting retry repeats it, or retires it after a refusal or a change.
       const reason = error.body?.error || error.message;
@@ -1449,6 +1479,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   markIdleIfFresh(session);
   leadInput.adoptNativeLaunch(session, started);
   adoptLeadReceipt(thread, role, started, input);
+  if (role === 'lead') delete thread.base_problem;
   await hub.save(thread);
   if (role === 'lead' && thread.slug && thread.worktree && hub.registerPlan) {
     try { await hub.registerPlan(require('node:path').join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug)); }
@@ -4875,7 +4906,8 @@ async function sessionRequest(hub, payload, options = {}) {
       throw appError(400, 'a project lead researcher helper cannot set that option');
     }
   }
-  if (['start', 'stop', 'planning-close', 'planning-supersede'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['start', 'stop', 'planning-close', 'planning-supersede', 'switch-base', 'create-branch'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['switch-base', 'create-branch'].includes(payload.action)) return require('./base-switch.js').request(hub, thread, caller, payload);
   if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw appError(403, 'a planning assignment cannot start or stop sessions');
   if (payload.action === 'planning-result') return planning.lookup(thread, caller, payload.id);
   if (payload.action === 'planning-close') return planning.closeRequest(hub, thread, caller, payload.id, payload.as);
@@ -4907,7 +4939,7 @@ async function sessionRequest(hub, payload, options = {}) {
       try { verification_recovery = require('./comparison-recovery.js').list(thread, caller); }
       catch { /* A stale or ambiguous build owner cannot read recovery status. */ }
     }
-    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}), ...(verification_recovery?.length ? { verification_recovery } : {}) };
+    return { ...require('./threads.js').baseBranchField(thread), ...require('./base-switch.js').contextField(thread), post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}), ...(verification_recovery?.length ? { verification_recovery } : {}) };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
   if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
@@ -5512,14 +5544,14 @@ async function retryWaiting(hub) {
       const thread = await hub.thread(snapshot.id);
       if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
       for (const target of thread.sessions.filter(awaitingReceipt)) {
-        if (target.role !== 'lead' && require('./round-start.js').pending(thread)) continue;
+        if (target.role !== 'lead' && (require('./round-start.js').pending(thread) || require('./base-switch.js').preparing(thread))) continue;
         await resumeUnanswered(hub, thread, target).catch(() => {});
       }
     }).catch(() => {});
   }
   const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, restart_attempt: s.restart_attempt || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
-    if (item.role !== 'lead' && threads.some(t => t.id === item.thread && require('./round-start.js').pending(t))) continue;
+    if (item.role !== 'lead' && threads.some(t => t.id === item.thread && (require('./round-start.js').pending(t) || require('./base-switch.js').preparing(t)))) continue;
     if (threads.some((t) => t.id === item.thread && t.sessions.some((s) => s.name === item.name && planning.is(s)))) {
       // Not awaited: slow placement must not hold up other waiting starts and queue retries.
       planning.launch(hub, item.thread, item.name).catch(() => {});
