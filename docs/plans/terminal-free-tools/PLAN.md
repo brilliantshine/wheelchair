@@ -434,7 +434,8 @@ Filled by Stage 3. One row per worker brief.
 | T2 | `nativeServers`, delivery formats, names, approval, refusal label, resource tools, version floors, sign-in names, registry | `connectors/**` except `README.md`; tests `project-mcp*`, `native-providers`, `connectors-contract` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-22 | Spec Validation line 2; Spec tests 2, 5-7, 14 (parts) | done |
 | T3 | Windows bridge counts native agents as live; `timeoutMs` for `beforeLaunch` | `machine/lib/win.js`, `win-forward.js`; tests `win-forward*`, `win-service`, `win-tool-ready` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-23 | Spec Validation line 4; Spec test 10 (parts) | done |
 | T4 | tricky: native launch, environment, instructions, unnamed file for Claude, startup limit | `machine/lib/native/{lead,runner,owners,tools}.js`; tests `native-runner`, `comparison-launch`, `multi-repo-workspace`, `win-tool-service`, `viewer/test/app-native-pilot` | standard | pending | Spec Validation lines 1-5; Spec tests 2-16 | pending |
-| T5 | Documents, then real checks R1-R5 and C1 | docs named in the Spec, `connectors/README.md` | standard | pending | R1-R5, C1, guide `Source:` check | pending |
+| T5 | Documents named in the Spec, guide `Source:` remap | docs named in the Spec, `connectors/README.md` | standard | pending | picker, `Source:` check | pending |
+| T6 | Real checks R1-R5 and C1 | report only | standard | pending | R1-R5, C1 | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -457,3 +458,4 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — Choice: T2, `connectors/codex/machine.js`: translated environment and header maps have no prototype, so any valid name stays data.
 - 2026-12-27 — Choice: T2, tests: one shared fixture for the terminal and native comparison, plus focused tests.
 - 2026-12-27 — T1 attempt 2 (worker-24) sent back: it changed a value an unchanged test reads, `ready` changed its input, a failed key file write now failed the launch, and the launch fixture depended on this host. Attempt 3 restores its files and corrects these; one step up, to the heavy tier.
+- 2026-12-27 — The Spec's T5 is split in two so both halves can run at once: T5 writes the documents, T6 runs R1-R5 and C1.
