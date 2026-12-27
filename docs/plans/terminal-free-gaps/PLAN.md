@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-gaps
-status: ready-for-review
+status: approved
 created: 2026-12-26
 ---
 
@@ -70,6 +70,21 @@ This applies only to projects enrolled in `native_runtime`. With no `native_runt
 6. **Instructions.** Every session with the shell, or with Pi's read tools, gets one "Commands and tools in this session" section, made from the grant that registers its tools.
 7. **Long work.** Finished tool calls no longer use up a session's call limits. Existing shell limits stay: 4 commands at once, 16 kept, the last 32 KiB of output, no overall time limit, and SIGTERM then SIGKILL after 3 seconds at turn end, stop or archive.
 
+```mermaid
+flowchart TD
+  A[An agent is about to start] --> B{Is its project turned on for running without terminals?}
+  B -- no --> C[Start it in a terminal, as today]
+  B -- yes --> D{Do its checkout, group and starter match what was saved?}
+  D -- no --> E[Refuse and say why]
+  D -- yes --> F{Does this role have a command line in a terminal?}
+  F -- yes --> G[Give it commands and its AI's own file and web tools]
+  F -- no, a Pi reviewer --> H[Give it reading tools only]
+  G --> I[Tell it exactly what it has]
+  H --> I
+  I --> J[It works, and each command is checked again before it runs]
+  J --> K[It commits and reports to whoever started it]
+```
+
 ### The grant
 
 `commandAccess(options, facts)` in `machine/lib/native/selection.js` answers `full`, `read` or `null`.
@@ -79,7 +94,7 @@ This applies only to projects enrolled in `native_runtime`. With no `native_runt
 - **`read`** replaces `full` when the adapter's optional `terminalAccess(role)` says so. Only Pi defines it, for reviewers.
 - **Config.** `configured()` fills `nativeShellProjects` with every enrolled project, path-resolved. `coordinator_shell_projects` and `members` are type-checked, then ignored. Direct `--native` flags gain nothing. `sandbox` is type-checked, then passed on only on Linux, where a bad path still stops the service as today.
 - **Saved answer.** `lead.start` saves the answer as `commandAccess` on the owner handle and sets the existing `coordinatorShell` when it is `full`. Each command requires the saved grant and the function's current answer. A handle saved before this change has no `commandAccess`. If its `coordinatorShell` is true it keeps its shell under the authority rules below; otherwise it never gains one.
-- **Existing flags.** The grant decides commands only. `children`, `planning`, `builds`, `worker_writes`, `build_merges` and `documents` keep gating admission exactly as today, for both build modes. With `build_merges` off, a build sub-lead that today's gates admit keeps today's `build-lead` or `build-lead-docs` profile, plus the shell.
+- **Existing flags.** The grant decides commands only. `children`, `planning`, `builds`, `worker_writes`, `build_merges` and `documents` keep gating admission exactly as today, for both build modes. With `build_merges` off, a comparison build sub-lead that today's gates admit keeps today's `build-lead` or `build-lead-docs` profile, plus the shell.
 
 ### Admission
 
@@ -231,9 +246,9 @@ npm --prefix viewer test -- test/app-planning-remote-single.test.js test/app-nat
 14. No grant for `auto`, sandboxed Codex, a read-only configuration, the assistant, a project lead or its helper. `read` for a Pi reviewer. `full` once per provider kind.
 15. More than 128 finished ACP calls in one prompt, and more than 4,096 runner calls across turns, still allow the next. A repeated call in one turn returns its first result.
 16. An own tool is approved only by exact name, current session, turn and call; a command tool is refused.
-17. Delayed initialization sends the saved text, every tool it names is registered or an own tool, and it names the `wc.js tool` commands. After a real scripted Antigravity refusal through the machine, the hub's recovery text names the approved own tools and not the refused one.
+17. Delayed initialization sends the saved text, every tool it names is registered or an own tool, and it names the `wc.js tool` commands. After a real scripted Antigravity refusal through the machine, the hub's recovery text lists the approved own tools as allowed, and the refused tool is absent from that list.
 18. A variable set only in the service's environment reaches the shell and not the provider. The token is absent from the provider's environment and arguments, and redacted in shell output.
-19. With no `native_runtime`, terminal launch arguments are unchanged. A session record saved before this change keeps a valid binding, and one with `coordinatorShell` still runs commands. With `build_merges` off, admission is as today and an admitted sub-lead has no merge tools. A lead that saves its first IDEA.md with `wheelchair_document` can start a mapper; without that tool its text does not mention it.
+19. With no `native_runtime`, terminal launch arguments are unchanged. A session record saved before this change keeps a valid binding, and one with `coordinatorShell` still runs commands. With `build_merges` off, admission is as today and an admitted comparison sub-lead has no merge tools. A lead that saves its first IDEA.md with `wheelchair_document` can start a mapper; without that tool its text does not mention it.
 
 ## Accepted Risks
 
@@ -355,7 +370,7 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 
 ### Round 4 — 2026-12-26
 
-**Input:** `c8c6009a0302c9d5e764f2d5d19b59e0e03a8b0e`. **State:** reserved
+**Input:** `c8c6009a0302c9d5e764f2d5d19b59e0e03a8b0e`. **Outcome:** clean
 
 **Changed since Round 3:** `git diff 9f479ee83 c8c6009a0 -- docs/plans/terminal-free-gaps/`
 - The grant, Existing flags: the profile with `build_merges` off.
@@ -363,9 +378,19 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 - Profiles: comparison sub-lead and Lead rows.
 - Checks 11, 12, 17 and 19.
 
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+| # | Lane | Reported | Finding | Lead verdict | Resolution |
+|---|------|----------|---------|--------------|------------|
+| J1 | both | minor, blocking | The `build_merges`-off sentence also seems to cover standalone sub-leads, which the profile table treats differently | downgraded | Minor. A non-default setting, and the profile table's standalone row is the more specific rule. Reworded in Existing flags and check 19 |
+| J2 | mechanics | minor | The service stops between a no-build replacement worker's launch being accepted and that being saved | accepted-risk | Rare path; Accepted Risks |
+| J3 | mechanics | minor | Check 17 forbids naming the refused tool, though the message must explain the refusal | upheld | Check 17 |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-26: Review round 4 clean. Ready check on hearth: hub and machine service answer and are active, both at `0a9a4a927` (origin/main); Codex preflight passed; Codex 0.180.0, Claude 2.1.358, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed. Nothing missing.
