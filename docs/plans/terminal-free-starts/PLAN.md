@@ -52,6 +52,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D9 | A new thread whose first lead fails opens with the message kept, also in projects that still use terminals | It is the same lost message there, and one behavior is simpler | defaulted |
 | D10 | Restart lead moves to the next AI when the thread's own AI cannot start, with a note, as limit handover already does. The thread then keeps the AI that started (card d7ab251a-7336-e6f3-2d1f-a4d68d9c992e) | It matches D3, and threads do not wait on the user | user |
 | D11 | Wheelchair skips an AI only for a problem it can see before launching: program missing, too old or unsupported, not enabled, or signed out. It does not switch AI after a launch was sent. A crash or a refused model ends that start as today, with the reason and a next step. This drops the proof journal, name reuse, saved problems and re-entry of D7 | Those are the causes card 1bfeba8b asked about. Nearly every blocking review finding came from switching after a launch, which D5 does not justify | review-round-1 |
+| D12 | Adopted the shorter design: problems are read from live status each time, and a failed lead's own message queue holds the first message. When no AI can start, Restart on a live lead is refused and the old lead keeps running | It needs no new saved state, and stopping a working lead first would leave the user with none | adopted |
 
 ## Evidence
 
@@ -67,108 +68,70 @@ Checked at `6679d1135` by research and a probe, beyond MAP.md. Line numbers are 
 
 "Native" means an agent without a terminal. Unprefixed files are in `viewer/app/`; `service.js` is `machine/service.js`; `native/` is `machine/lib/native/`.
 
-1. The machine says, with a code, when a native start **proved that no agent ran**. Only that code allows another AI to be tried.
-2. The hub marks that AI as unusable on that machine and runs its normal placement again for the same session. Existing orders, pins and family rules decide what comes next.
-3. When every allowed AI has such a problem, the session **waits**, using today's waiting state, and the thread gets one card. Once the problem clears, the existing 60-second retry starts it.
+1. **Before a launch,** the hub reads live machine status and leaves out every AI that cannot start a native agent there. The existing orders, pins and family rules then choose among the rest.
+2. **If nothing can start** and at least one AI has a problem someone can fix, the session waits and the thread gets one card.
+3. **After a launch there is no second try.** A failure ends that start as today, but with a true reason and a next step.
 
 ```mermaid
 flowchart TD
-  A[Placement leaves out AIs with known problems] --> B{Any AI left?}
-  B -- yes --> C[Machine start]
-  C -- started --> D[Agent works; note names skipped AIs]
-  C -- native_not_started --> E[Record problem] --> A
-  C -- no answer or 5xx --> F[Unknown: check the same request, try nothing else]
-  C -- other refusal --> G[Fails as today]
-  B -- no --> H[Session waits; one card in the thread]
-  H -- fixed or Try again --> A
+  A[Live machine status] --> B[Leave out AIs with a problem]
+  B --> C{Any AI left with quota?}
+  C -- yes --> D[Launch once; note names skipped AIs]
+  C -- no, a problem is fixable --> E[Wait; one card]
+  C -- no, only quota --> F[Wait as today]
+  E -- fixed or Try again --> A
+  D -- refused or stopped --> G[This start ends with its reason]
+  D -- no answer --> H[Check the same request; start nothing else]
 ```
 
-### Machine: proving nothing started
+### What the machine reports (F5, F19)
 
-A definite failure is HTTP 422 with `code: "native_not_started"` and `not_started: {cause, cli, version, minimum}`. The final error handler (`service.js`, from 9140) drops unknown codes today and must pass both fields; `machine-client.js` `prepareCall` copies them onto the error. **The hub never infers this from a status alone:** repeating a start whose runner may be alive gets a plain 400 today, `name belongs to a native session` (`service.js:2605`).
+`native/selection.js` gets one pure function, `availability(options, {project, kind, cli})`, taken out of `preflight` (310-332). `preflight` and `status()` both use it, so they cannot disagree. Status gains `native_starts`: for each enrolled project, the assistant and project leads, and for each start kind, `{required, clis}`. The kinds are lead, helper, planning, build sub-lead, build worker, verifier (with its mode), project lead and project-lead helper.
 
-| Cause | Proof |
+The hub treats a start as native-only when any of these holds, through one helper shared with `buildStartBody` (`sessions.js:1045`):
+
+- the machine says `required` for that project and kind;
+- the session starting it is itself a required native session;
+- it restarts a required native lead.
+
+If the project is no longer enrolled but the parent requires native, every AI is "not enabled". Where native is allowed but not required (scratch setups only), skipping one AI for a native problem leaves only native AIs eligible, so no terminal opens as a fallback.
+
+A helper of a **terminal** lead in an enrolled project is refused today for every AI. That is not an AI problem. It still ends, now with "This thread's lead still runs in a terminal. Restart the lead first."
+
+### What counts as a problem (F2)
+
+`start-problems.js` (new) has one pure function, `startProblem(status, start, provider)`. It returns nothing for a start that may use a terminal, and nothing when the machine is unreachable. Otherwise it returns `{cause, version, minimum}`:
+
+| Cause | Read from |
 |---|---|
-| `missing`, `too_old`, `unsupported` (different major or unreadable version) | program check before a launch is reserved |
-| `not_enabled` | this AI is not in the machine's native list (only that condition in `selection.preflight`) |
-| `settings` | the adapter refuses the model, effort or profile before reservation (`native/lead.js:553-556`) |
-| `model`, `stopped` | the runner's closed journal, below |
+| `missing` | program not installed |
+| `not_enabled` | AI absent from `native_starts` for this kind |
+| `too_old` | version below the native minimum |
+| `unsupported` | higher major version, prerelease or unreadable version |
+| `signed_out` | no signed-in account for that AI on that machine |
 
-- **Program check:** when native is required, it runs in `startNamed` right after `selection.preflight`, before a checkout is made. It runs again in `lead.start`, for projects that allow native without requiring it.
-- **Journal proof:** `owners.start` already accepts a closed journal holding only `launched`, `fault` and `stopped` as proof of a model fault (`native/owners.js:70-79`). Extend it to every startup failure: stop the runner, wait up to 5 seconds for `stopped`, and require no `reserved` (input) event. `ready` is allowed, because an agent given no input did nothing. `exit_unconfirmed` or a missing or unreadable journal is not proof.
-- **After proof:** `owners.release(name)` renames the journal folder so `load()` ignores it, and forgets the owner. For a build it also removes the unstarted `comparison_launch: "starting"` record. Otherwise the name stays reserved, checkout cleanup is skipped and the session cannot be retried.
-- **Without proof:** 503 with `code: "native_start_unconfirmed"`.
-- **A repeated request for a reserved name** with no saved session runs the same proof, after checking thread and role. It answers `native_not_started` (`stopped`) or 503, never 400.
+Nothing is saved: the answer is computed from status each time (cached 15 seconds, as today).
 
-### Hub: the second try
+### Placement (F1, F16, F17)
 
-**Owner: `finishStart` in `sessions.js`, with placement in `balancer.js`.**
+`balancer.choose` works out the blocked AIs right after it loads status, **before** review families are narrowed (221-231), a requested worker AI is dropped (232-236) and the thread's AI is pinned (238-248).
 
-| Option | Verdict |
-|---|---|
-| `finishStart` plus placement | **Chosen.** Ordinary starts all pass through it, and it holds the saved session and its bindings. `resumeSplitStart` already re-places the same session this way (`sessions.js:679-688`) |
-| Each caller | Rejected: seven start types would copy the rule, and agents would need new attempt IDs |
-| The machine | Rejected: it has no orders, pins, family rules or quota |
+- **Thread's own AI blocked:** use the lead order (D10). The AI placement picks becomes the thread's saved AI, saved where placement saves it today (`sessions.js:982`). If none can be picked, the saved AI is unchanged.
+- **Requested worker AI blocked:** use the worker order, with today's "Could not use X" note.
+- **Review families:** a blocked AI does not count as signed in, so a one-family reviewer uses another family with today's note.
+- **Antigravity pool:** a pool the user asked for waits. A pool inherited from the previous lead is marked `inherited_pool` by `restartLead` and live restart, kept in `pending_start`, and dropped when Antigravity is blocked. `restartLead` then also skips that pool's model check (`threads.js`, about 783-825), which would otherwise throw 409.
 
-On `native_not_started`, `finishStart`:
+**The note** is built here for every start type when a blocked AI ranked ahead of the chosen one, was asked for, or was the thread's own: "Codex skipped: 0.170.0 is too old. Using Claude." It is `session.note`. The Agents screen shows it in the agent's details, a lead's also shows as a dim line in the thread, and the start tool returns it to the starting agent (F30).
 
-1. Records the problem in `start-problems.js` and appends `{provider, quota_pool, cause}` to `session.skipped`.
-2. Undoes `thread.provider` and `thread.cli` if this request set them. Placement writes them before the start succeeds (`sessions.js:982`), so a failed first AI would otherwise pin the thread.
-3. Sets `session.pending_start` to the original input, deletes `unanswered_start`, saves, and calls `startSession` with `_waiting: session` and the same `backgroundLead`.
+### Waiting and the card (F4, F7)
 
-Name, token, attempt ID, caller, queue, task, report binding, document assignment and capture grant stay with the session. An Antigravity start first uses its existing retire step at once, then gets a new dispatch ID as today.
+When nothing can start and at least one allowed AI has a problem, the session uses today's waiting state with `waiting_kind: "start_problem"` and its own text, such as "Waiting: Codex on hub is too old". If another AI is only out of quota, the text also gives its reset time. The thread, Agents screen and popups show this text instead of "Waiting for Codex to refill" or "Waiting for an account". When every allowed AI is only out of quota, nothing changes from today.
 
-**It stops** because each failure removes a choice, and entries in `session.skipped` are never picked again in that pass, even if their problem closes meanwhile. The list clears when the session goes to waiting.
+The card is an app-posted `needs` card with `reason: "start_problem"`, owned by `start-problems.js`.
 
-**Placement:** `choose()` treats an AI with an open problem as having no usable account on that machine, as a failed Codex preflight does today (`sessions.js:958`). So:
-
-- A **lead's saved AI** (`thread.provider`) is kept while it has no problem. When it has one, placement ignores that pin for this start and uses the lead order. The AI that starts becomes the thread's saved AI, in the save that records the started lead; if none starts, the saved AI is unchanged.
-- An explicit quota pool named in the request waits, and the card names that AI.
-- A worker asked for on a blocked AI uses the worker order, with today's "Could not use X" note.
-- Reviewers set to one family use another, with today's note. "Avoid this AI" returns to it only when nothing else is left, as today.
-- `settings` and `model` problems block only that tier and, for Antigravity, that quota pool.
-
-**Known problems are skipped before a launch.** Machine status gains `native_starts: {required, special, projects}`. `startProblems.expectsNative(status, thread, startedBy)` is true when the parent session requires native, or native is required for this project or special lead. Only then are version problems read from status.
-
-### Unknown outcomes (hard rule)
-
-A start with no status, a 5xx or `native_role_pending` may have started an agent. No other AI, name or attempt is tried until the same request is adopted or returns `native_not_started`. Two gaps must close:
-
-- `resumeUnanswered` drops the saved request on almost any status (`sessions.js:798`). Keep it for 500 and above.
-- `restartLead` (`threads.js:827`) does not check for an unanswered lead. It must call `resumeUnanswered` for that lead first, and stop if the answer is still unknown.
-
-### Failures
-
-| Failure | What happens | What the user sees |
-|---|---|---|
-| Program missing, too old, unsupported or not enabled; settings or model refused; stopped before ready | next allowed AI | a note on the agent; no card if one starts |
-| Signed out | placement already skips it; if noticed only at launch it is `stopped` | as above |
-| Every allowed AI has a problem | session waits | the card |
-| At least one allowed AI is only out of quota | waits as today | today's waiting text, no card |
-| Unknown outcome | same request checked again | "Couldn't confirm the lead started", with Restart lead |
-| Other refusals (service out of date, missing branch, plan not created) | fail as today; no other AI | today's message |
-
-### Start types
-
-| Start | Second try | When none can start |
-|---|---|---|
-| First lead | yes, not pinned yet | waits; the thread opens with its message queued |
-| Restart lead | yes: the thread's own AI first, then the lead order (D10). The Antigravity pool check in `restartLead` runs only while Antigravity is still the choice | waits; card |
-| Limit handover, live restart | known problems are left out before the old lead stops; a refusal after launch fails as today and is recorded | today's Restart lead card, naming the cause; pressing it follows the row above |
-| Helper, worker, reviewer, verifier, researcher | yes | waits; the starter sees `waiting` and the reason; card in the thread |
-| Planning drafter | yes, in the loop in `planning.js` `launch`, which sends its own requests | waits; card |
-| Assistant, project lead | yes, in their own orders | waits; card in their thread and popup |
-
-**The note** is `session.note`, for example "Codex skipped: 0.170.0 is too old. Using Claude." The Agents screen shows it in the agent's box; a lead's also shows in the thread as a dim line like "Lead restarted". The start tool returns it to the starting agent (`sessionInfo` drops it today).
-
-### The card
-
-An app-posted `needs` card with `reason: "start_problem"`, owned by `start-problems.js`. The app writes it straight to the thread, as it does the sign-in card, so no live lead is needed.
-
-- **At most one open per thread,** covering every session waiting there for this reason. Changes edit it in place.
-- **Title:** "No AI can start the lead" (or "a worker", "agents"). **Items:** one line per AI and machine, such as "Codex on hub is 0.170.0. Agents need 0.178.0 or newer."
-- It is not posted while the sign-in card is open for the same waiting lead.
-- **It closes itself** when no session in the thread waits for this reason.
+- **One open card per thread,** covering all its waiting sessions, recomputed at each start, retry and stop. It closes when no session waits for this reason.
+- **Title:** "No AI can start the lead" (or "a worker", "agents"). **One line per AI and machine:** "Codex on hub is 0.170.0. Agents need 0.178.0 or newer."
+- **It replaces the sign-in card** for these waits and closes an open one. Terminal starts keep the sign-in card.
 - **Dismiss** hides it until the set of problems changes.
 
 | Problem | Action |
@@ -177,117 +140,161 @@ An app-posted `needs` card with `reason: "start_problem"`, owned by `start-probl
 | Too old, installed by the user | "Update Codex on hub yourself, then press Try again" |
 | Missing | "Install it in Settings → AI providers" |
 | Signed out | "Sign in under Settings → AI providers → Accounts" |
-| Unsupported version | "Wheelchair does not support Claude 3.0.0 yet. Update Wheelchair" |
-| Not enabled, settings, model, stopped | the plain cause, with "Check the model for this role in Settings" where it applies |
+| Unsupported | "Wheelchair does not support Claude 3.0.0 yet. Update Wheelchair" |
+| Not enabled | "Codex is not turned on for agents without a terminal on hub. Choose another AI in Settings → Models" |
 
-Every card also has **Try again**. It clears that thread's `settings`, `model` and `stopped` problems, refreshes machine status and runs `retryWaiting`.
+**Try again** is on every card (F22). The press saves under the thread lock and returns. After the lock is released (as `_postLeadRestart` does), the hub clears the status cache and runs `retryWaiting`, which takes thread locks itself.
 
-**Update** calls `harnessUpdate.request(hub, machine, provider)`, which saves `requested_at` in the existing `harness-updates.json` and runs `tick`. A requested entry skips only the daily switch and the 24-hour gap. It still needs a reachable machine, a managed install, no running job and none of that AI's agents busy (`harness-update.js:20-27, 46-59`). The card shows "Waiting for its agents to finish", "Updating…" or the failure text.
+### Update (F23)
+
+**One press makes at most one install request.** The button calls `harnessUpdate.request(hub, machine, provider)` outside the thread lock. It saves `request: {id, at}` in `harness-updates.json`; the existing 60-second `tick` also carries it. A request skips only the daily switch and the 24-hour gap. It still needs a reachable machine, a managed install and none of that AI's agents busy.
+
+Before the POST, the attempt is saved with the machine's current job start time.
 
 | Event | Result |
 |---|---|
-| Double press | finds `requested_at` or the running job and returns the same state |
-| Hub restart | request, problems and waiting sessions are on disk; the timer continues |
-| Update fails, or is still too old | card says so and keeps **Update**; sessions keep waiting |
-| Second machine | problems, jobs and buttons are keyed by machine; only the named one is updated |
-| Stop or Archive while waiting | the session ends as today; a later fix does not start it |
+| Pressed twice | same request, same state |
+| A job is already running | adopted; no POST |
+| Reply lost, or hub restarts after the POST | the next tick reads the machine's job: running or a new start time means adopt it; unchanged means "The update did not start" |
+| Finished, failed or still too old | request consumed; the card shows the result and offers **Update** again if still needed |
+| Success | status cache cleared; waiting starts retried once |
+| Second machine | requests are keyed by machine; only the named one updates |
 
-**Memory:** `start-problems.json` in hub state is keyed by machine, AI and, where needed, tier and pool, so new helpers do not repeat a doomed start. Program problems close when status shows them fixed. `settings`, `model` and `stopped` close on Try again, a changed model setting, a successful start of that AI, or after 30 minutes, when one start may test it again.
+The card shows "Waiting for its agents to finish", "Updating…" or the failure text.
+
+### Failure after a launch
+
+| Failure | Today | Change |
+|---|---|---|
+| Machine finds the version wrong (stale status) | 422 "Unsupported native configuration for…" for every adapter error (`native/lead.js:553-556`) | version sentence with code `native_program`; the hub clears its status cache, so the next start skips that AI |
+| Adapter refuses the model or effort | same text | "Codex could not use these settings. Check the model for this role in Settings." |
+| Model not confirmed | true sentence, 422 | none |
+| Program stops during startup | HTTP 500 "native startup failed"; a helper is left "unanswered" | definite 422: "Codex stopped while starting on hub. Try again. If it repeats, check it in Settings → AI providers." Only where `owners.start` already sees `stopped` |
+| No answer, or startup unconfirmed | kept as unknown for helpers; a lead's saved request is dropped on a 500 | see the next section |
+
+**Where the reason shows:** the start tool's answer for the starting agent; the thread's "Could not start the lead" box, which today ignores the failed session's own `error`; and the agent's details on the Agents screen, which today shows neither `error` nor `note`.
+
+### Unanswered leads (F12)
+
+Today Restart lead can start a second lead while the first may be running: `restartLead` refuses only when a lead is `live`, and an unanswered lead is saved as `live: false`.
+
+- `finishStart` and `resumeUnanswered` keep a lead's saved request on any status of 500 or above, as helpers' starts do.
+- `restartLead` first runs `resumeUnanswered` for an unanswered lead. **Adopted:** that lead is the result, and no other starts. **Definitely refused:** the restart continues. **Still unknown:** it stops with "Couldn't confirm whether the previous lead started. Try again in a minute."
+- A repeated request for a reserved name with no saved session gets a plain 400 today (`service.js:2605`), which would read as a refusal. Instead the machine answers a definite refusal if that runner is known to have stopped. Otherwise it stops the runner and answers 503 until the stop is confirmed.
+
+### Live restart and handover (F21)
+
+The placement check runs **before the old lead is stopped**: in `live-restart.js` `startOrReplay` before the stop intent is saved (2049), in `succession.js` `requestGatedRestart` (1088), and in `succession-policy.js` `chooseSuccessor`, including its same-provider branch (92-95). If no AI can start, the restart is refused with the reasons and the old lead keeps running. Placement after the stop uses the same rule. If status changes in between, the replacement waits with the card. Gated Antigravity restarts never change pool, so they are refused.
+
+### First message (F8, F25)
+
+There is no new held list. When the first start of a thread or saved idea fails after the thread is saved, `createThread` or `openStub`:
+
+1. makes sure a failed lead record exists;
+2. queues the message, or the saved idea's context, on that record;
+3. sets `lead_start_error` and returns the thread instead of an error, so the form opens it.
+
+Until a lead has started, the messages route queues later messages there too, including the one sent after attachments upload. The upload route (`routes.js`, about 407) refuses today without a live lead and must accept this same state. **One drain rule:** `restartLead` already moves ended leads' queued messages to the new lead (`threads.js`, about 940-960). That move drops old restart notes; it must keep a saved idea's own context, which is the user's first message. An adopted lead keeps its own queue. The page adds "Your message is saved and will be sent when a lead starts." The missing-base-branch flow is unchanged. Threads opened by the assistant or project lead keep their error answer, with the message queued. A failure before the thread is saved keeps the draft on the form.
+
+### Start types (F9)
+
+| Start | When its AI is blocked | When none can start |
+|---|---|---|
+| First lead, saved idea, package member, retry after a branch problem | next in the lead order | waits; thread opens; card |
+| Restart lead | next in the lead order, saved on the thread | waits; card |
+| Live restart, limit handover, gated restart | next AI, checked before the stop | refused; the old lead keeps running |
+| Sub-lead, mapper, designer, worker, reviewer, verifier, researcher | next in their own order | waits; starter sees the reason; card |
+| Planning drafter | same, through `planning.place` and `applyPlacement`; its launch loop is unchanged | waits; card |
+| Assistant, project lead and its researcher | next in their own orders | waits; card in their thread and popup |
+| Replacement verifier (`recovery_replaces`) | as today | as today |
+
+### Reasons for agents (F6, F26, F27, F29)
+
+A status code alone never proves that nothing happened. **Only errors made with `refusal(status, text)` carry `agent_reason: true`,** and it is used only where the request had no effect or that start is definitely over. `routes.js`, `machine-client.js` `prepareCall`, `forwardSession` and the final handler in `service.js` carry the marker. Without it, agents get today's generic text.
+
+| Outcome | Result the agent gets |
+|---|---|
+| Success, `conflict`, and refusals already returned today | unchanged |
+| Local check failed before `tool_reserved` is journaled | `{"ok":false,"status":"refused","reason":"…"}` |
+| Marked refusal from the hub or machine, now including `disposition` | same |
+| Anything else after `tool_reserved` | `{"ok":false,"status":"unknown","reason":"This may have happened. Check before repeating it."}` |
+
+For an unknown session start, the reason adds "Repeat the same call with the same attempt to check it."
+
+- **One filter,** `safeReason()` in `native/tools.js`, covers every reason, old and new. It checks the **full** text with `credential-guard.js`, then strips control characters, then cuts to 512. If a credential is found it returns a generic sentence. Local reasons name schema fields, never argument values.
+- **Same result for every AI:** Codex gets it as a normal tool result. MCP and Pi get it through `tool-client.js` `execute`, which gives the unknown text when the runner connection is lost. `runner.js` 246-256 returns a refusal for its own checks instead of "tool unavailable".
+- `replyDue.answered` runs only on `ok: true`.
 
 ### Minimum versions
 
-Each `connectors/<cli>/manifest.js` gets `nativeMinVersion` with today's values: Codex 0.178.0, Claude 2.1.348, Kimi 2.10.1, Antigravity 1.5.31, Pi 1.10.0. The numbers leave the `native.js` files. `connectors/common.js` `nativeProgram(manifest, status)` is the only reader and returns ok or `{cause, version, minimum}`. Ready uses it when `expectsNative`. Where native is on, the Settings row shows "Agents without a terminal need 0.178.0 or newer". `serverMinVersion` and the general Kimi and Pi floors are unchanged.
+Each `connectors/<cli>/manifest.js` gets `nativeMinVersion`: Codex 0.178.0, Claude 2.1.348, Kimi 2.10.1, Antigravity 1.5.31, Pi 1.10.0. The numbers leave the `native.js` files. `connectors/common.js` `nativeProgram(manifest, versionText)` is the only reader. Where native is on, the Settings row shows "Agents without a terminal need 0.178.0 or newer". `serverMinVersion` and the general floors are unchanged.
 
-### First message (D6)
+### Kimi reports (F28)
 
-- When every AI has a problem, the first lead waits, which already counts as a created thread: the message is queued on it, attachments upload and the form opens the thread.
-- For any other failure after the thread is saved, `createThread` stores the message in the existing `_base_held` list, sets `thread.first_start_failed`, publishes `lead_start_error` and returns the thread instead of an error. Attachments and later messages use the existing hold (`threads.js:158`), widened to this flag while no lead is live.
-- `restartLead` calls `deliverHeld` after a lead starts and clears the flag. Each entry leaves the list in the save that queues it, so it is sent once.
-- The page shows the existing "Could not start the lead: …" box with Restart lead, plus "Your message is saved and will be sent when a lead starts."
-- A failure before the thread is saved keeps the draft on the form, as today. Threads opened by the assistant or project lead (`_assistant_title`) keep their error answer; the message is held too.
-
-### Reasons for agents
-
-One wrapper around the function returned by `tools.create` turns every outcome into a normal result, so all five AIs get the same text:
-
-- **Refused, nothing happened:** `{"ok":false,"status":"refused","reason":"…"}`
-- **Unknown:** `{"ok":false,"status":"unknown","reason":"This may have happened. Check before repeating it."}`. For a session start it adds "Repeat the same call with the same attempt to check it."
-
-| Source | Result |
-|---|---|
-| Local checks before `tool_reserved` is journaled (arguments, role, inactive turn, conflicting call, too many calls) | refused, by throwing a `ToolRefusal` |
-| Hub or machine 400, 403, 404, 409, 422, now including `disposition` | refused, with its reason |
-| Timeout, 5xx, bad or oversized reply, `spooled` disposition, anything else after `tool_reserved` | unknown |
-
-**What may pass:** `ToolRefusal` text is a fixed sentence plus schema field names, never argument values. Hub text passes as it does for cards today. For a session start, the hub marks its own errors `reason_safe`; machine text is not passed, except the sentence built from `not_started` and the four approved plan reasons, including "lead must create the plan first" (`native/tools.js:826-832`). Every reason goes through one `safeReason()`: strip control characters, cap at 512 characters, and use a generic sentence if `credential-guard.js` finds a credential. Raw program output, stack traces and unknown exceptions never pass.
-
-- `native/runner.js:246-256` returns the same refusal for its own checks instead of `tool unavailable`.
-- `tool-client.js` `execute` gives the unknown text when the runner connection is lost, covering the MCP bridge and Pi. Codex's fixed text becomes the same sentence.
-- `replyDue.answered` must run only on `{"ok":true}`, so a refused disposition never counts as answered.
-
-### Kimi reports
-
-- After `initialize`, the Kimi adapter advertises `report_steer`, not general `steer`, only when `_meta.steering.supported` is `true`. `native/protocol.js` accepts a `steer` command with `report: true` on that capability alone. User messages to Kimi behave as today.
-- It sends `_session/steering` with `{sessionId, prompt: [{type: "text", text}]}` during the open turn. The hub already chooses this path for non-lead agents (`turn-input.js:42-46`). A Kimi **lead** keeps the notice, like leads on every AI.
+After `initialize`, the Kimi adapter advertises `report_steer` only when `_meta.steering.supported` is `true`. `native/protocol.js` accepts `steer` with `report: true` on that capability alone. It sends `_session/steering` with `{sessionId, prompt: [{type: "text", text}]}`. User messages and Kimi leads behave as today.
 
 | Answer | Receipt | Then |
 |---|---|---|
-| `injected` | `accepted` | the report is marked delivered |
-| `promptRequired` / `noRunningTurn` | `refused`; the hub sees `no_effect` | the reservation clears; the report stays queued for the ordinary route |
-| JSON-RPC -32600, -32601, -32602 | `refused` | same; -32601 also ends steering for this run |
-| other error or malformed answer | `uncertain` | stays reserved; receipt lookup only, never resent |
-| hub loses the machine's reply | unchanged | existing receipt lookup settles it |
+| `injected` | accepted | delivered |
+| `promptRequired`, `noRunningTurn`, -32600, -32601, -32602 | refused | not tried again in that turn; the ordinary route delivers it. -32601 also ends steering for the run |
+| anything else | uncertain | receipt lookup only; never resent |
+
+A refused steer stamps the queued report with that turn's id (`lead-input.js`), and `turn-input.js` `select` skips it until the turn changes.
 
 ### Terminal projects
 
-Placement, version checks and fallback are unchanged where native is off. Three changes apply to both kinds: a first lead that fails after its thread is saved opens the thread and keeps the message; Restart lead checks an unanswered start first; an unanswered start survives any 5xx.
+Placement and start requests are unchanged where native is off. Changes that apply everywhere: the unanswered-lead check, the kept first message, and true reasons.
 
 ### Non-goals
 
-A terminal as fallback; moving a thread to another AI for any reason other than a proven failed start (or today's limit handover); new screens; updates without a press beyond the daily ones; second tries for replacement verifiers (`recovery_replaces`); general steering for Kimi; Antigravity mid-turn reports; round 5.
+Terminal fallback; a second try after a launch; memory of past failures; updates without a press beyond the daily ones; general steering for Kimi; Antigravity mid-turn reports.
 
 ### Owners
 
-| Rule or state | Owner | Callers |
-|---|---|---|
-| Minimum version | `connectors/<cli>/manifest.js`, read by `common.js` `nativeProgram` | adapters, `native/lead.js`, `service.js`, `start-problems.js`, `ready.js`, `harnesses.js` |
-| Proof nothing started, and release | `native/owners.js` | `native/lead.js`, `service.js` |
-| Open problems, `expectsNative`, note and card | `start-problems.js` (new) | `balancer.js`, `sessions.js`, `planning.js`, `threads.js`, `hub.js` timer |
-| Which AI is next | `balancer.js` `choose` | `preparePlacement` |
-| The second try | `sessions.js` `finishStart`; `planning.js` `launch` for drafters | all starts |
-| Update request and job state | `harness-update.js` | card press, timer |
-| Held first message | `threads.js` | create, messages route, restart |
-| Refused or unknown, `safeReason` | `native/tools.js` | runner, bridges |
-| Kimi steering | `connectors/native-acp.js` | runner |
+| Rule or state | Owner |
+|---|---|
+| Native minimum version | `connectors/<cli>/manifest.js`, read by `common.js` `nativeProgram` |
+| Whether a start is native, and which AIs are allowed | `native/selection.js` `availability` |
+| What is wrong with an AI; note, waiting text and card | `start-problems.js` |
+| Which AI is chosen | `balancer.js` `choose` |
+| Unanswered requests | `sessions.js` `resumeUnanswered` |
+| Update request | `harness-update.js` |
+| First message | the lead record's queue; drained by `threads.js` `restartLead` |
+| Marked refusals | `refusal()` in `state.js` (hub) and in `native/owners.js` (machine) |
+| Agent results and `safeReason` | `native/tools.js` |
+| Kimi steering | `connectors/native-acp.js` |
 
 ### Validation
 
-Extend these files; the one new test file is for the new module.
+Extend existing files. The one new test file covers the new module.
 
 ```bash
 node --test machine/test/connectors-contract.test.js machine/test/native-providers.test.js machine/test/native-runner.test.js
-npm --prefix viewer test -- test/start-problems.test.js test/app-balancer.test.js test/app-harnesses.test.js
-npm --prefix viewer test -- test/app-native-pilot.test.js test/app-planning-split.test.js test/app-comparison-launch.test.js
-npm --prefix viewer test -- test/app-new-thread.test.js test/app-restart-routing.test.js test/app-live-restart.test.js
-npm --prefix viewer test -- test/project-lead.test.js test/assistant.test.js test/app-durable-lead-delivery.test.js
+npm --prefix viewer test -- test/start-problems.test.js test/app-balancer.test.js test/app-agy-balancer.test.js test/app-harnesses.test.js
+npm --prefix viewer test -- test/app-native-pilot.test.js test/app-native-special.test.js test/app-planning-split.test.js test/app-signin-diagnosis.test.js
+npm --prefix viewer test -- test/app-new-thread.test.js test/app-new-stub.test.js test/app-restart-routing.test.js test/app-restart-queue.test.js
+npm --prefix viewer test -- test/app-live-restart.test.js test/app-lead-succession.test.js test/app-succession-policy.test.js test/app-durable-lead-delivery.test.js
 npm --prefix viewer run test:browser -- test/app-needs.spec.js test/app-new-thread.spec.js test/app-harnesses.spec.js
 node test-support/pick-tests.js --base <merge-base>
 ```
 
-1. Each AI just below, at, and one major above its minimum: adapter, machine refusal, Ready and Settings agree.
-2. A runner that dies before ready, and one ready but never given input, are proven, released and restartable under the same name. An open journal, `exit_unconfirmed` or a `reserved` event gives 503.
-3. Real hub and machine: Codex too old, Claude starts. One agent, same name and attempt, note, no card, thread pinned to Claude.
-4. A lost reply followed by Restart lead yields one agent. A 503 keeps the saved request.
-5. All blocked: three helpers and a lead give one card, each AI tried at most once. A fourth helper launches nothing.
-6. A Restart whose own AI has a problem starts the next AI, notes it and saves that AI; with no problem it keeps its own. A one-family reviewer, "avoid this AI" and an explicit pool follow the rules above. Quota mixed with problems posts no card.
-7. A comparison worker and a sub-lead with a capture grant keep their bindings on the second AI.
-8. Update: busy agents, double press, hub restart, failure, still too old, second machine. Success starts the waiting sessions once.
-9. First message with and without attachments, for a waiting lead and an ordinary refusal, is delivered once.
-10. Reasons on Codex, MCP and Pi: bad argument, refused disposition, plan reason, timeout. A planted credential and an argument value never appear.
-11. Kimi: each receipt row, capability absent, and a Kimi lead still on the notice.
-12. With native off and an old program present, placement and start requests match today's.
+1. Each AI just below, at and one major above its minimum: adapter, machine refusal, status, Ready and Settings agree.
+2. `availability`: each start kind, an un-enrolled project with a native parent, and a terminal parent. `preflight` and status agree.
+3. **Stale status (F31), real hub and machine:** the cached status says Codex is fine and the machine refuses it. One launch; the true reason reaches the starter, thread and Agents screen; the next start skips Codex.
+4. Codex too old, Claude starts: one agent, a note and no card, for each row of the start-type table.
+5. Blocked own AI on Restart; one-family reviewer; requested worker; asked-for and inherited Antigravity pools.
+6. Three helpers and a lead all blocked: one card, no launch. Quota mixed with a problem posts the card; quota alone does not. The card closes once status is good.
+7. Try again returns, does not deadlock, and starts the waiting sessions once.
+8. Every row of the update table, plus busy agents.
+9. Lost reply, then Restart lead: one lead when adopted, one after a definite refusal, none while unknown. Repeat with a 500.
+10. A runner that stops at startup gives a definite reason. One that never becomes idle stays unknown.
+11. Live restart and handover with no usable AI leave the old lead running.
+12. First message with and without attachments, a saved idea and a later composer message are each delivered once, after Restart and after adoption.
+13. Reasons on Codex, MCP and Pi: bad argument, marked and unmarked 4xx, refused disposition (not counted as answered), timeout, lost runner. A planted credential crossing character 512 never appears.
+14. Each Kimi receipt row, capability absent, a Kimi lead, and one refused steer per turn followed by ordinary delivery.
+15. Native off with an old program: placement and start requests match today's.
 
-**Real checks:** in a scratch enrolled project with a fake old program first on the path, see the note, then the card and Try again. On Kimi, a sub-lead receives a helper's report during its turn. Use Collin's personal Claude account.
+**Real checks:** in a scratch enrolled project with a fake old program first on the path, see the note, then the card and Try again. A real Kimi sub-lead receives a helper's report during its turn. Use Collin's personal Claude account.
 
 ### Documents
 
@@ -295,16 +302,17 @@ node test-support/pick-tests.js --base <merge-base>
 
 ### Tasks
 
+Each task also owns the tests for its files.
+
 | # | Work | Files | After |
 |---|---|---|---|
-| T1 | Minimums, program check, proof and release, codes, `native_starts`, relay of `reason_safe` | `connectors/*/{manifest,native}.js`, `common.js`, registry; `service.js`; `native/{selection,lead,owners}.js`; the three machine tests | none |
-| T2 | Agent reasons | `native/{tools,runner,tool-client}.js`, `connectors/codex/native.js`; `native-runner` test | T1 |
-| T3 | Kimi reports | `connectors/native-acp.js`, `native/{protocol,runner}.js`; tests `native-providers`, `native-runner`, `app-durable-lead-delivery` | T2 |
-| T4 | Problems, placement, second try, unknown outcomes, card, update request, first message, `reason_safe` | `{start-problems,balancer,sessions,planning,threads,routes,hub,harness-update,harnesses,ready,machine-client,usage,agents}.js`; the other viewer Node tests | T1 |
-| T5 | Card buttons, note, saved-message line, Settings row, popups | `viewer/pages/{thread,agents,new,settings,assistant-popup}.js`; the browser specs | T4 |
-| T6 | Documents, then the real checks | docs | T2-T5 |
-
-T4 is the largest. If split, do the first message and `restartLead` as a second step after it.
+| T1 | Minimums, `availability`, status, definite startup failures, reserved names, machine marker | `connectors/*/{manifest,native}.js`, `connectors/{common,contract}.js`, registry; `service.js`; `native/{selection,lead,owners}.js` | none |
+| T2 | Agent reasons | `native/{tools,runner,tool-client}.js`; reject text in `connectors/codex/native.js` | T1 |
+| T3 | Kimi reports | `connectors/native-acp.js`; `native/{protocol,runner}.js`; `turn-input.js`, `lead-input.js` | T2 |
+| T4 | Problems, placement, waiting, card, update, hub marker, unanswered requests | `{start-problems,balancer,sessions,planning,harness-update,harnesses,ready,machine-client,usage,agents,routes,hub,signin-requests,state}.js` | T1 |
+| T5 | Restart, live restart, handover, first message | `{threads,live-restart,succession,succession-policy}.js`; messages route in `routes.js` | T4 |
+| T6 | Pages | `viewer/pages/{thread,agents,new,settings,assistant-popup}.js`; browser specs | T5 |
+| T7 | Documents, then real checks | docs | T2, T3, T6 |
 
 ## Accepted Risks
 
@@ -327,7 +335,7 @@ review rounds and stays as review history.
 | # | What to check | Round |
 |---|---------------|-------|
 | C1 | A real Kimi sub-lead gets a helper's report during its open turn, once, and a report sent as the turn ends arrives by the ordinary route | planning |
-| C2 | Start each AI signed out in an isolated home. It stops before it is ready and the next AI starts, or, if it becomes ready and fails on its first turn, today's sign-in handling applies | planning |
+| C2 | Sign each AI out in an isolated home. Status shows it signed out and placement skips it with a note. If status misses it, that one start ends with a true reason and no other AI is launched | planning |
 
 ## Review Rounds
 
