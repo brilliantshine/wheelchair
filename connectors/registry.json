@@ -1,6 +1,7 @@
 {
   "tools": [
     {
+      "serverMinVersion": "2.1.358",
       "steeredTurns": true,
       "stylePreview": true,
       "cli": "claude",
@@ -207,6 +208,7 @@
       }
     },
     {
+      "serverMinVersion": "0.180.0",
       "login": {
         "isolatedNamedCredentials": true
       },
@@ -391,6 +393,7 @@
       "recoverFallback": false
     },
     {
+      "serverMinVersion": "1.6.4",
       "usage": {
         "probeWhileLive": true,
         "splitQuotas": true,

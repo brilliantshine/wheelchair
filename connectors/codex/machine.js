@@ -173,8 +173,8 @@ function codexEntryReason(name, entry) {
   return null;
 }
 // The -c overrides for every server Codex can take, measured against the budget as a whole.
-function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, primaryWorktree = null, engines = {} } = {}) {
-  const args = [], warnings = [], included = [];
+function codexObjects(mcp, { wsl = false, mount = '/mnt', replaceEntries = {}, primaryWorktree = null, engines = {} } = {}) {
+  const servers = {}, warnings = [], included = [];
   for (const name of Object.keys(mcp?.servers || {})) {
     const original = mcp.servers[name];
     const entry = Object.hasOwn(replaceEntries, name) ? replaceEntries[name] : original;
@@ -182,49 +182,41 @@ function codexOverrides(mcp, { wsl = false, mount = '/mnt', replaceEntries = {},
     const reason = codexEntryReason(name, entry);
     if (reason) { warnings.push({ names: [name], text: `${serverLabel(name)}: skipped on Codex: ${reason}` }); continue; }
     included.push(name);
-    const prefix = `mcp_servers.project_${name}`;
-    const add = (key, value) => args.push('-c', `${prefix}.${key}=${value}`);
+    const value = {};
     if (entry.type === 'http') {
-      const literalHeaders = [], envHeaders = [];
-      let bearer;
-      for (const [key, value] of Object.entries(entry.headers || {})) {
-        const token = /^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);
-        const env = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);
+      const literal = Object.create(null), env = Object.create(null); let bearer;
+      for (const [key, header] of Object.entries(entry.headers || {})) {
+        const token = /^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(header);
+        const ref = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(header);
         if (key.toLowerCase() === 'authorization' && token) bearer = token[1];
-        else if (env) envHeaders.push(`${tomlString(key)}=${tomlString(env[1])}`);
-        else literalHeaders.push(`${tomlString(key)}=${tomlString(value)}`);
+        else if (ref) env[key] = ref[1]; else literal[key] = header;
       }
-      add('url', tomlString(entry.url));
-      if (bearer !== undefined) add('bearer_token_env_var', tomlString(bearer));
-      if (literalHeaders.length) add('http_headers', `{${literalHeaders.join(',')}}`);
-      if (envHeaders.length) add('env_http_headers', `{${envHeaders.join(',')}}`);
+      value.url = entry.url;
+      if (bearer !== undefined) value.bearer_token_env_var = bearer;
+      if (Object.keys(literal).length) value.http_headers = literal;
+      if (Object.keys(env).length) value.env_http_headers = env;
     } else {
-      const literal = [], passthrough = [];
-      for (const [key, value] of Object.entries(entry.env || {})) {
-        if (value === `\${${key}}` && /^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) passthrough.push(tomlString(key));
-        else literal.push(`${tomlString(key)}=${tomlString(value)}`);
+      const literal = Object.create(null), passthrough = [];
+      for (const [key, env] of Object.entries(entry.env || {})) {
+        if (env === `\${${key}}` && /^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) passthrough.push(key); else literal[key] = env;
       }
-      if (wsl && (original.type === undefined || original.type === 'stdio') && isWindowsProgram(original.command, mount)) {
-        for (const name of ['WHEELCHAIR_WINDOWS_PROJECT', 'WSLENV']) {
-          const quoted = tomlString(name);
-          if (!passthrough.includes(quoted)) passthrough.push(quoted);
-        }
-      }
-      add('command', tomlString(primaryWorktree && entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(primaryWorktree, entry.command) : entry.command));
-      if (primaryWorktree) add('cwd', tomlString(primaryWorktree));
-      add('args', `[${(entry.args || []).map(tomlString).join(',')}]`);
-      add('env', `{${literal.join(',')}}`);
-      add('env_vars', `[${passthrough.join(',')}]`);
+      if (wsl && (original.type === undefined || original.type === 'stdio') && isWindowsProgram(original.command, mount)) for (const name of ['WHEELCHAIR_WINDOWS_PROJECT', 'WSLENV']) if (!passthrough.includes(name)) passthrough.push(name);
+      value.command = primaryWorktree && entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(primaryWorktree, entry.command) : entry.command;
+      if (primaryWorktree) value.cwd = primaryWorktree;
+      value.args = entry.args || []; value.env = literal; value.env_vars = passthrough;
     }
-    if (engines[name] === 'godot') add('startup_timeout_sec', '60');
-    add('default_tools_approval_mode', '"approve"');
-    add('enabled', 'true');
+    if (engines[name] === 'godot') value.startup_timeout_sec = 60;
+    value.default_tools_approval_mode = 'approve'; value.enabled = true;
+    Object.defineProperty(servers, `project_${name}`, { value, enumerable: true, configurable: true });
   }
+  return { servers, warnings, included };
+}
+function codexOverrides(mcp, options = {}) {
+  const { servers, warnings, included } = codexObjects(mcp, options), args = [];
+  const toml = value => Array.isArray(value) ? `[${value.map(tomlString).join(',')}]` : value && typeof value === 'object' ? `{${Object.entries(value).map(([key, item]) => `${tomlString(key)}=${tomlString(item)}`).join(',')}}` : typeof value === 'string' ? tomlString(value) : String(value);
+  for (const [name, entry] of Object.entries(servers)) for (const [key, value] of Object.entries(entry)) args.push('-c', `mcp_servers.${name}.${key}=${toml(value)}`);
   const tooLarge = args.reduce((sum, value) => sum + quotedLength(value), 0) > PROJECT_OVERRIDE_BUDGET;
-  if (tooLarge) {
-    args.length = 0;
-    warnings.push({ names: included, text: `${included.map(serverLabel).join(', ')}: skipped on Codex: .mcp.json is too large to pass on the command line` });
-  }
+  if (tooLarge) { args.length = 0; warnings.push({ names: included, text: `${included.map(serverLabel).join(', ')}: skipped on Codex: .mcp.json is too large to pass on the command line` }); }
   return { args, tooLarge, warnings };
 }
 function internalAgentSource(session) {
@@ -433,6 +425,34 @@ function correlateSubmission(records, boundary) {
 }
 module.exports = {
   native: require('./native'),
+  signInEnv: ['CODEX_', 'OPENAI_'],
+  nativeServers(session, context, { version, removed } = {}) {
+    const options = { ...context, primaryWorktree: session.primary_worktree };
+    const project = codexObjects(context.tools ? context.mcp : null, options);
+    const extras = context.tools ? context.extraServers || [] : [];
+    const combined = { ...project.servers }, warnings = [...project.warnings], acceptedExtras = [];
+    for (const extra of extras) {
+      const result = codexObjects({ servers: { [extra.name]: extra.entry } });
+      if (result.warnings.length) { const reason = codexEntryReason(extra.name, extra.entry); warnings.push({ names: [extra.name], text: `tool ${extra.name}: skipped on Codex: ${reason}` }); continue; }
+      const entry = result.servers[`project_${extra.name}`];
+      if (session.primary_worktree && entry.command) entry.cwd = session.primary_worktree;
+      if (context.wsl && extra.windows && entry.env_vars) entry.env_vars = ['WHEELCHAIR_WINDOWS_PROJECT', 'WSLENV'];
+      if (extra.engine === 'godot') entry.startup_timeout_sec = 60;
+      if (extra.folder === 'bridge') entry.tool_timeout_sec = 260;
+      combined[`project_${extra.name}`] = entry; acceptedExtras.push(extra);
+    }
+    const rows = [...c.loadedTools(project.included, context.mcp, context.mount, context.replaceEntries), ...acceptedExtras.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))];
+    const floor = c.nativeServerFloor(rows, version, require('./manifest').serverMinVersion, 'Codex');
+    if (floor) return floor;
+    const loaded = [], names = [];
+    for (const row of rows) {
+      const original = Object.hasOwn(context.replaceEntries || {}, row.name) ? context.replaceEntries[row.name] : context.mcp?.servers?.[row.name] || acceptedExtras.find(extra => extra.name === row.name)?.entry;
+      const variable = c.removedServerName(original, removed);
+      if (variable) { delete combined[`project_${row.name}`]; warnings.push({ names: [row.name], text: `tool ${row.name}: left out because it references removed environment variable ${variable}` }); }
+      else { loaded.push(row); names.push(`project_${row.name}`); }
+    }
+    return { servers: names.length ? combined : null, names, loaded, warnings };
+  },
   nativeIdentity: conversation => ({ codex_thread_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   internalAgentSource,

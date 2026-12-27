@@ -1490,3 +1490,96 @@ for (const cli of ['kimi', 'agy']) {
     assert.equal(f.adapter.review(permission.permission).command, 'Tool ' + (cli === 'kimi' ? 'Write' : 'write_file') + '()');
   });
 }
+
+test('Claude sends project servers by descriptor and grants their resources', () => {
+  const servers = { 'project.name': { command: 'sentinel-command' } };
+  const adapter = connectors.machine('claude').native({ cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture', projectServers: servers, projectServerNames: ['project.name'] });
+  assert.deepEqual(JSON.parse(adapter.serverFile), { mcpServers: servers });
+  assert.ok(adapter.argv.includes('/dev/fd/3'));
+  assert.doesNotMatch(JSON.stringify(adapter.argv), /sentinel-command/);
+  assert.match(adapter.argv[adapter.argv.indexOf('--tools') + 1], /ListMcpResourcesTool/);
+  assert.match(adapter.argv[adapter.argv.indexOf('--allowedTools') + 1], /mcp__project_name__\*/);
+  const empty = connectors.machine('claude').native({ cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture' });
+  assert.equal(empty.serverFile, undefined);
+  assert.doesNotMatch(JSON.stringify(empty.argv), /McpResource/);
+  const privateOnly = connectors.machine('claude').native({ cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture', projectServers: { 'wheelchair-private-tools': { command: 'private-tool' } }, projectServerNames: ['wheelchair-private-tools'] });
+  assert.match(privateOnly.argv[privateOnly.argv.indexOf('--tools') + 1], /ReadMcpResourceTool/);
+  assert.match(privateOnly.argv[privateOnly.argv.indexOf('--allowedTools') + 1], /mcp__wheelchair-private-tools__\*/);
+});
+
+test('Codex includes project servers in both start and resume configuration', () => {
+  const servers = { project_demo: { command: 'sentinel-command' } };
+  for (const conversation of [undefined, 'thread']) {
+    const adapter = connectors.machine('codex').native({ cli: 'codex', versionString: '0.180.0', cwd: '/fixture', model: 'model', sandbox: 'read-only', conversation, projectServers: servers });
+    const packets = []; const send = p => packets.push(p);
+    adapter.start(send);
+    adapter.receive({ id: packets[0].id, result: {} }, send, () => {});
+    assert.equal(packets.at(-1).method, conversation ? 'thread/resume' : 'thread/start');
+    assert.deepEqual(packets.at(-1).params.config.mcp_servers, servers);
+    assert.doesNotMatch(JSON.stringify(adapter.argv), /sentinel-command/);
+  }
+});
+
+test('Antigravity delivers and approves only recorded project server calls', () => {
+  const servers = [{ name: 'demo', command: 'demo', args: [], env: [] }, { type: 'http', name: 'web', url: 'https://example.test', headers: [] }];
+  for (const conversation of [undefined, 'existing']) {
+    const adapter = connectors.machine('agy').native({ cli: 'agy', versionString: '1.6.4', cwd: '/fixture', sandbox: 'read-only', agentTools: 'messaging', toolFile: '/fixture/tools', projectServers: servers, projectServerNames: ['demo', 'web'], conversation });
+    const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+    adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    assert.equal(packets[1].method, conversation ? 'session/load' : 'session/new');
+    assert.deepEqual(packets[1].params.mcpServers.slice(1), servers);
+    const sid = conversation || 'sid';
+    receive({ id: packets[1].id, result: { sessionId: sid } });
+    adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+    const args = { ServerName: 'demo', ToolName: 'wheelchair_shell', Arguments: {} };
+    const tool = { name: 'call_mcp_tool', toolCallId: 'call', args, rawInput: args };
+    receive({ method: 'session/update', params: { sessionId: sid, update: { ...tool, sessionUpdate: 'tool_call' } } });
+    const ask = t => receive({ id: 70, method: 'session/request_permission', params: { sessionId: sid, toolCall: t, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+    const unknown = { ...args, ServerName: 'unknown' };
+    ask({ ...tool, args: unknown, rawInput: unknown });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    const empty = { ...args, ToolName: '' };
+    ask({ ...tool, args: empty, rawInput: empty });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    const changed = { ...args, Arguments: { changed: true } };
+    ask({ ...tool, args: changed, rawInput: changed });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    ask(tool); assert.equal(packets.at(-1).result.outcome.outcome, 'selected');
+    ask(tool); assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    assert.equal(events.some(e => e.type === 'permission'), false);
+  }
+});
+
+test('Antigravity labels refused project calls safely', () => {
+  const adapter = connectors.machine('agy').native({ cli: 'agy', versionString: '1.6.4', cwd: '/fixture', sandbox: 'read-only' });
+  const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+  adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+  receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+  for (const [server, tool, label] of [['demo', 'find', 'demo.find'], ['x'.repeat(65), 'find', 'a tool'], ['bad name', 'find', 'a tool'], [undefined, undefined, 'a tool']]) {
+    events.length = 0;
+    const prompt = adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+    receive({ id: 100, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'call_mcp_tool', args: { ServerName: server, ToolName: tool } } } });
+    receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
+    assert.equal(events.find(e => e.type === 'settled').refusal.tool, label);
+  }
+});
+
+test('Codex merges native project servers with worker sandbox configuration', () => {
+  const servers = { project_demo: { command: 'tool' } };
+  const adapter = connectors.machine('codex').native({ cli: 'codex', versionString: '0.180.0', cwd: '/fixture', model: 'model', sandbox: 'workspace-write', agentTools: 'worker-write', projectServers: servers });
+  const packets = [], send = p => packets.push(p);
+  adapter.start(send); adapter.receive({ id: packets[0].id, result: {} }, send, () => {});
+  assert.deepEqual(packets.at(-1).params.config.mcp_servers, servers);
+  assert.equal(packets.at(-1).params.config.sandbox_workspace_write.network_access, false);
+});
+
+test('Kimi keeps its existing refusal label for ACP calls', () => {
+  const adapter = connectors.machine('kimi').native({ cli: 'kimi', versionString: '2.10.1', cwd: '/fixture', sandbox: 'read-only' });
+  const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+  adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+  receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+  const prompt = adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+  receive({ id: 100, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'call_mcp_tool', args: { ServerName: 'demo', ToolName: 'find' } } } });
+  receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
+  assert.equal(events.find(e => e.type === 'settled').refusal.tool, 'call_mcp_tool');
+});

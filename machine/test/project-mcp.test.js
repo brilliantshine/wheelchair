@@ -124,3 +124,70 @@ test('Kimi and Pi warn only for folder servers when tools are enabled', async ()
     assert.deepEqual(invoke({ tools: false, extraServers }), invoke({ tools: false }));
   }
 });
+
+test('Kimi and Pi native server warnings match terminal warnings', () => {
+  for (const cli of ['kimi', 'pi']) {
+    const adapter = require('../../connectors').machine(cli);
+    const context = { tools: true, mcp: { names: ['demo'], servers: {} }, extraServers: [{ name: 'folder', folder: 'server' }] };
+    const result = adapter.nativeServers({}, context, {});
+    assert.deepEqual(result, { servers: null, names: [], loaded: [], warnings: [
+      { names: ['demo'], text: `project tools aren't supported on ${cli === 'kimi' ? 'Kimi Code' : 'Pi'} yet; this agent runs without them` },
+      { names: ['folder'], text: `server tools don't work on ${cli === 'kimi' ? 'Kimi Code' : 'Pi'}: folder` },
+    ] });
+  }
+});
+
+test('Claude native servers preserve names, filter removed references and enforce version floor', () => {
+  const adapter = require('../../connectors').machine('claude');
+  const context = { tools: true, mcp: { names: ['wheelchair', 'project_wheelchair', 'blocked'], servers: { wheelchair: { command: 'ok' }, project_wheelchair: { command: 'other' }, blocked: { command: '${CLAUDE_TOKEN}', args: ['sentinel-secret-value'] } } }, extraServers: [] };
+  const result = adapter.nativeServers({}, context, { version: '2.1.358', removed: ['CLAUDE_TOKEN'] });
+  assert.deepEqual(result.names, ['project_wheelchair_2', 'project_wheelchair']);
+  assert.deepEqual(result.loaded.map(row => row.name), ['wheelchair', 'project_wheelchair']);
+  assert.match(result.warnings[0].text, /CLAUDE_TOKEN/);
+  assert.doesNotMatch(JSON.stringify(result.warnings), /sentinel-secret-value/);
+  assert.deepEqual(adapter.nativeServers({}, context, { version: '2.1.357' }).warnings, [{ names: ['wheelchair', 'project_wheelchair', 'blocked'], text: 'project tool servers need Claude 2.1.358 or newer' }]);
+});
+
+test('native version floors, defaults and group directories', () => {
+  for (const [cli, floor, below, above, display] of [['claude', '2.1.358', '2.1.357', '2.1.359', 'Claude'], ['codex', '0.180.0', '0.179.0', '0.181.0', 'Codex'], ['agy', '1.6.4', '1.6.3', '1.6.5', 'Antigravity']]) {
+    const adapter = require('../../connectors').machine(cli);
+    const entry = { command: './run', args: [], env: cli === 'claude' ? { ROOT: '${CLAUDE_PROJECT_DIR:-.}' } : {} };
+    const context = { tools: true, mcp: { names: ['demo'], servers: { demo: entry } }, extraServers: [] };
+    for (const version of [floor, above]) {
+      const result = adapter.nativeServers({ primary_worktree: '/primary' }, context, { version, removed: [] });
+      assert.equal(result.loaded[0].name, 'demo');
+      const server = cli === 'agy' ? result.servers[0] : result.servers[cli === 'codex' ? 'project_demo' : 'demo'];
+      if (cli === 'codex') assert.equal(server.cwd, '/primary'); else assert.ok(server.args.includes('/primary'));
+    }
+    for (const version of [below, undefined]) {
+      const result = adapter.nativeServers({}, context, { version, removed: [] });
+      assert.deepEqual(result.warnings, [{ names: ['demo'], text: `project tool servers need ${display} ${floor} or newer` }]);
+      assert.equal(result.servers, null);
+    }
+    const onlyPrivate = { tools: true, extraServers: [{ name: 'wheelchair-private-tools', folder: 'bridge', entry: { command: 'tool' } }] };
+    assert.deepEqual(adapter.nativeServers({}, onlyPrivate, {}).warnings, []);
+  }
+});
+
+test('native and terminal translations agree on loaded rows and skips', async () => {
+  const servers = { plain: { command: 'tool' }, web: { type: 'http', url: 'https://example.test', headers: { X: '${KEY}' } }, stream: { type: 'sse', url: 'https://example.test' }, expansion: { command: '${OTHER}' }, 'bad name': { command: 'tool' }, replace: { command: 'old' }, omit: { command: 'old' } };
+  servers.duplicate = { type: 'http', url: 'https://example.test', headers: { X: 'a', x: 'b' } };
+  servers.duplicate[require('../lib/project-mcp').DUPLICATE_HEADERS] = true;
+  const context = { stateDir: '/state', promptPath: '/prompt', tools: true, mcp: { names: Object.keys(servers), servers }, replaceEntries: { replace: { command: 'new' }, omit: null }, extraServers: [{ name: 'folder', folder: 'server', entry: { command: 'folder' } }, { name: 'wheelchair-tools', folder: 'bridge', entry: { command: 'bridge' } }, { name: 'wheelchair-private-tools', folder: 'bridge', entry: { command: 'private' } }] };
+  for (const [cli, version] of [['claude', '2.1.358'], ['codex', '0.180.0'], ['agy', '1.6.4']]) {
+    const adapter = require('../../connectors').machine(cli), session = { name: 'wc-test', cli_session_id: 'id' };
+    const terminal = adapter.command({ role: 'worker' }, session, '/fixture', context);
+    const native = adapter.nativeServers(session, context, { version, removed: [] });
+    assert.deepEqual(native.loaded, terminal.loaded, cli);
+    assert.deepEqual(native.warnings, terminal.warnings || [], cli);
+    if (cli !== 'claude') assert.ok(native.warnings.some(warning => warning.names.includes('duplicate')), cli);
+  }
+  context.stateDir = await makeTemp('native-parity-');
+  for (const cli of ['kimi', 'pi']) {
+    const adapter = require('../../connectors').machine(cli), session = { name: 'wc-test', cli_session_id: 'id' };
+    const terminal = adapter.command({ role: 'worker' }, session, '/fixture', context);
+    const native = adapter.nativeServers(session, context, {});
+    assert.deepEqual(native.loaded, terminal.loaded, cli);
+    assert.deepEqual(native.warnings, terminal.warnings || [], cli);
+  }
+});

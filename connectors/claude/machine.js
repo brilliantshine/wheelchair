@@ -353,8 +353,36 @@ function claudeTurnEndedInRows(rows, { includeStopSummary = false } = {}) {
   }
   return ended;
 }
+function projectServers(session, context) {
+    const replacements = context.replaceEntries || {};
+    const loadedNames = context.tools && context.mcp ? Object.keys(context.mcp.servers).filter(name => !Object.hasOwn(replacements, name) || replacements[name] !== null) : [];
+    const replacedNames = loadedNames.filter(name => Object.hasOwn(replacements, name) && replacements[name] != null);
+    const extras = context.tools ? context.extraServers || [] : [];
+    const entries = [...loadedNames.map(name => [name, Object.hasOwn(replacements, name) ? replacements[name] : context.mcp.servers[name]]), ...extras.map(({ name, entry }) => [name, entry])];
+    const wrap = ([name, entry]) => [name, session.primary_worktree && entry.command ? { ...entry, command: 'sh', args: ['-c', 'cd "$1" && shift && exec "$@"', 'wheelchair-mcp', session.primary_worktree, entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(session.primary_worktree, entry.command) : entry.command, ...(entry.args || [])] } : entry];
+    const configEntries = session.primary_worktree ? entries.map(wrap) : [...replacedNames.map(name => [name, replacements[name]]), ...extras.map(({ name, entry }) => [name, entry])];
+    return { replacements, loadedNames, extras, entries, wrap, configEntries };
+}
 module.exports = {
   native: require('./native'),
+  signInEnv: ['ANTHROPIC_', 'CLAUDE_'],
+  nativeServers(session, context, { version, removed } = {}) {
+    const all = projectServers(session, context);
+    const entries = all.entries;
+    const rows = [...c.loadedTools(all.loadedNames, context.mcp, context.mount, all.replacements), ...all.extras.map(extra => ({ name: extra.name, windows: !!extra.windows, wrapped: !!extra.wrapped, unity: !!extra.unity }))];
+    const floor = c.nativeServerFloor(rows, version, require('./manifest').serverMinVersion, 'Claude');
+    if (floor) return floor;
+    const warnings = [], accepted = [], loaded = [];
+    entries.forEach(([name, entry], i) => {
+      const variable = c.removedServerName(entry, removed);
+      if (variable) warnings.push({ names: [name], text: `tool ${name}: left out because it references removed environment variable ${variable}` });
+      else { accepted.push([name, entry]); loaded.push(rows[i]); }
+    });
+    const names = c.nativeServerAliases(accepted.map(([name]) => name));
+    const servers = Object.fromEntries(accepted.map((entry, i) => [names[i], all.wrap(entry)[1]]));
+    return { servers: names.length ? servers : null, names, loaded, warnings };
+  },
+
   nativeIdentity: conversation => ({ cli_session_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   tmpEnv(dir) { return dir ? { CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') } : {}; },
@@ -385,13 +413,7 @@ module.exports = {
     const toolEntry = () => [{ matcher: '*', hooks: [{ type: 'command', command: hook, async: true }] }];
     // Stamp start and stop in hook order, even if a spooled event reaches the hub later.
     const settings = { cleanupPeriodDays: 30, promptSuggestionEnabled: false, ...(session.permission_mode === 'bypass' ? { skipDangerousModePermissionPrompt: true } : {}), hooks: { Stop: entry(), Notification: entry(), StopFailure: entry(), PreToolUse: toolEntry(), PostToolUse: toolEntry(), PostToolUseFailure: toolEntry(), SubagentStart: entry(), SubagentStop: entry() }, statusLine: { type: 'command', command: `${c.quote(path.join(c.root, 'machine', 'statusline.sh'))} claude ${c.quote(session.name)}` } };
-    const replacements = context.replaceEntries || {};
-    const loadedNames = context.tools && context.mcp ? Object.keys(context.mcp.servers).filter(name => !Object.hasOwn(replacements, name) || replacements[name] !== null) : [];
-    const replacedNames = loadedNames.filter(name => Object.hasOwn(replacements, name) && replacements[name] != null);
-    const extras = context.tools ? context.extraServers || [] : [];
-    const configEntries = session.primary_worktree
-      ? [...loadedNames.map(name => [name, Object.hasOwn(replacements, name) ? replacements[name] : context.mcp.servers[name]]), ...extras.map(({ name, entry }) => [name, entry])].map(([name, entry]) => [name, entry.command ? { ...entry, command: 'sh', args: ['-c', 'cd "$1" && shift && exec "$@"', 'wheelchair-mcp', session.primary_worktree, entry.command.includes('/') && !path.isAbsolute(entry.command) ? path.resolve(session.primary_worktree, entry.command) : entry.command, ...(entry.args || [])] } : entry])
-      : [...replacedNames.map(name => [name, replacements[name]]), ...extras.map(({ name, entry }) => [name, entry])];
+    const { replacements, loadedNames, extras, configEntries } = projectServers(session, context);
     const mcpPath = path.join(context.stateDir, 'settings', `${session.name}.mcp.json`);
     if (session.primary_worktree && context.mcp?.names.length) settings.disabledMcpjsonServers = context.mcp.names;
     else if (context.mcp?.names.length) {
