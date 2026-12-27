@@ -438,6 +438,8 @@ Filled by Stage 3. One row per worker brief.
 | T6 | Real checks R1-R4 and C1 | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-31 | R1-R4, C1 | done |
 | T7 | Tests for Windows, a refused server call and a slow start (Spec tests 10, 15, 16) | tests `win-tool-service`, `app-native-pilot`; small cause fixes in `machine/lib/native/` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-30 | Spec Validation lines 3-5 | done |
 | T8 | Real checks R5 on the Windows (WSL) machine | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-33 | R5 | done |
+| T9 | Verification 1, G1: the Antigravity approval test proves each rule on its own | `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | | `native-providers`, `project-mcp-agy`; each rule broken once | pending |
+| T10 | Verification 1, G2: the refused server call test uses a server that loads | `viewer/test/app-native-pilot.test.js` | standard / gpt-6.1-terra | | `app-native-pilot`; each rule broken once | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -487,3 +489,4 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-27 — T8 accepted (report only, read by the sub-lead): on the Windows machine a native Antigravity agent called a Windows server and a forwarded HTTP server before and after a service restart with no tmux agents. The Unity instance step of `windows-live.sh` fails the same way at the merge-base, because the Unity plugin's user-wide transport setting is not Stdio; the native Unity call is untested.
 - 2026-12-27 — Choice: T8, checks: Windows Node for both fixtures; the restart is made in process against the same state, with a private tmux socket holding one unrelated session; READY is read from the scratch transcript.
 - 2026-12-27 — All tasks accepted; verification attempt 1 starts.
+- 2026-12-27 — Verification attempt 1 (verifier-8, Claude) on `84f6c47e0`: FAIL, two test gaps, no product fault. Neither is a rare path. Tasks T9 and T10; see `REMEDIATION-1.md`.
