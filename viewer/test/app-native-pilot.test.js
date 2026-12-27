@@ -1732,6 +1732,8 @@ test('slow native Windows copy and server join the hub retry', { timeout: 45000 
       const { WinBridge } = require('../../machine/lib/win');
       const winEnv = createWinEnv({ mount, env: { ...process.env, WC_FAKE_MOUNT: mount, WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe' } });
       instance.win = new WinBridge(instance, { procRoot: proc, etcRoot: etc, winEnv, apps: { killSession: async () => ({ wasRunning: false, copyKeys: [] }) } });
+      const before = instance.win.beforeLaunch.bind(instance.win);
+      instance.win.beforeLaunch = (session, options) => before(session, { ...options, timeoutMs: 5000 });
       const create = instance.win.create.bind(instance.win);
       instance.win.create = async (...args) => { enteredCopy(); await copyGate; return create(...args); };
       const start = instance.start.bind(instance);
