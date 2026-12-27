@@ -1257,6 +1257,94 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   }
 });
 
+test('native Antigravity server refusal names the call and keeps call_mcp_tool', { timeout: 45000 }, async t => {
+  const connector = require('../../connectors').machine('agy');
+  t.mock.method(connector.native, 'roleInput', () => '[wc:role] Acknowledge fixture startup.');
+  const ctx = await setupRealMachine({
+    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: ['agy'] } }),
+    beforeViewerStart: async ({ root, project }) => {
+      await fs.writeFile(path.join(project, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
+      require('node:child_process').execFileSync('git', ['-C', project, 'add', '.mcp.json']);
+      require('node:child_process').execFileSync('git', ['-C', project, 'commit', '-m', 'add fixture server']);
+      const log = JSON.stringify(path.join(root, 'agy-exchange'));
+      await fs.writeFile(path.join(root, 'bin', 'agy'), `#!${process.execPath}
+const fs = require('node:fs');
+const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+const log = entry => fs.appendFileSync(${log}, JSON.stringify(entry) + '\\n');
+const sessionId = 'fixture-agy';
+let prompt;
+switch (process.argv[2]) {
+  case '--version': console.log('Antigravity 1.6.4'); process.exit(0);
+  case 'models': console.log('gemini-4-neon\\tFixture model'); process.exit(0);
+  case 'acp': break;
+  default: process.exit(1);
+}
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params, result } = JSON.parse(line);
+  const reply = result => send({ id, result });
+  if (method === 'initialize') return reply({ protocolVersion: 1 });
+  if (method === 'session/new') return reply({ sessionId, models: { currentModelId: 'gemini-4-neon-low' } });
+  if (id === 100) {
+    log({ decision: result.outcome });
+    return send({ id: prompt, result: { stopReason: 'end_turn' } });
+  }
+  if (method !== 'session/prompt') return;
+  const text = params.prompt[0].text;
+  const firstLine = text.split('\\n')[0];
+  log({ text: firstLine });
+  if (firstLine !== 'Request a command tool') return reply({ stopReason: 'end_turn' });
+  prompt = id;
+  const args = { ServerName: 'sample', ToolName: 'lookup', Arguments: {} }; 
+  const toolCall = { toolCallId: 'command', name: 'call_mcp_tool', args, rawInput: { ...args, ToolName: 'changed' } };
+  send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', ...toolCall } } });
+  send({ id: 100, method: 'session/request_permission', params: { sessionId, toolCall,
+    options: [{ kind: 'allow_once', optionId: 'allow' }] } });
+});
+`, { mode: 0o755 });
+    },
+  });
+  ctx.instance.config.hub_url = ctx.server.url;
+  try {
+    assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
+      body: { provider: 'gemini', slot: 'heavy', model: 'gemini-4-neon', effort: 'low' } })).status, 200);
+    assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { permission_mode: 'bypass' } })).status, 200);
+    const made = await api(ctx, '/threads', { method: 'POST', body: {
+      project: ctx.project, cli: 'agy',
+    } });
+    const lead = made.body.sessions?.[0];
+    assert.equal(lead?.transport, 'native', JSON.stringify(made.body));
+    assert.equal(ctx.instance.nativeOwners.owners.get(lead.name).commandAccess, 'full');
+    const submitted = await api(ctx, '/threads/' + made.body.id + '/messages', { method: 'POST',
+      body: { text: 'Request a command tool', client_id: 'request-command' } });
+    assert.equal(submitted.status, 202, JSON.stringify(submitted.body));
+    let exchange;
+    const followUp = await until(async () => {
+      const log = await fs.readFile(path.join(ctx.root, 'agy-exchange'), 'utf8').catch(error => {
+        if (error.code === 'ENOENT') return '';
+        throw error;
+      });
+      exchange = log.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+      return exchange.find(row => row.text?.startsWith('[wc:from app] sample.lookup is not available'))?.text;
+    }, 'Antigravity received the hub refusal follow-up').catch(error => {
+      assert.fail(error.message + '\nACP exchange: ' + JSON.stringify(exchange));
+    });
+    assert.deepEqual(exchange.find(row => row.decision)?.decision, { outcome: 'cancelled' });
+    const wheelchair = followUp.match(/Available Wheelchair tools: ([^.]+)\./)?.[1].split(', ');
+    const own = followUp.match(/Available program's own tools: ([^.]+)\./)?.[1].split(', ');
+    assert.ok(wheelchair?.includes('wheelchair_shell'), followUp);
+    assert.ok(wheelchair.includes('wheelchair_shell_wait'), followUp);
+    assert.ok(own?.includes('call_mcp_tool'), followUp);
+    assert.ok(!wheelchair.includes('run_command'), followUp);
+  } finally {
+    try {
+      for (const owner of ctx.instance.nativeOwners.owners.values()) {
+        await until(() => ctx.instance.nativeOwners.stop(owner.launch), 'Antigravity exited');
+      }
+    } finally { await ctx.close(); }
+  }
+});
+
+
 test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, exhaustion and exceptions', async () => {
   const { makeDir } = require('./helpers/server');
   const { Hub } = require('../app/hub');
@@ -1612,5 +1700,91 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     const kimiRetry = submits.find(s => s.text.includes('run_command is not available'));
     assert.ok(kimiRetry);
     assert.match(kimiRetry.text, /wheelchair_snapshot/);
+  }
+});
+
+test('slow native Windows copy and server join the hub retry', { timeout: 45000 }, async t => {
+  const connector = require('../../connectors').machine('agy');
+  t.mock.method(connector.native, 'roleInput', () => '[wc:role] Fixture role.');
+  require('../../machine/test/fixtures/win/wslpath-standin');
+  let releaseCopy, enteredCopy, copyWaiting = false;
+  const copyGate = new Promise(resolve => { releaseCopy = resolve; });
+  enteredCopy = () => { copyWaiting = true; };
+  let starts = 0;
+  const ctx = await setupRealMachine({
+    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: ['agy'] } }),
+    beforeViewerStart: async ({ root, project, instance }) => {
+      const mount = path.join(root, 'mnt'), proc = path.join(root, 'proc'), etc = path.join(root, 'etc');
+      const write = async (p, data) => { await fs.mkdir(path.dirname(p), { recursive: true }); await fs.writeFile(p, data); };
+      await write(path.join(proc, 'sys/kernel/osrelease'), 'microsoft');
+      await write(path.join(proc, 'sys/fs/binfmt_misc/WSLInterop'), 'enabled\n');
+      await write(path.join(etc, 'wsl.conf'), `[automount]\nroot = ${mount}\n`);
+      for (const [src, dest] of [['powershell.exe', 'c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'], ['git.exe', 'c/tools/git.exe']]) {
+        const target = path.join(mount, dest); await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.copyFile(path.join(__dirname, '../../machine/test/fixtures/win', src), target); await fs.chmod(target, 0o755);
+      }
+      const exe = path.join(mount, 'c/tools/tool.exe'); await write(exe, ''); await fs.chmod(exe, 0o755);
+      await fs.writeFile(path.join(project, '.mcp.json'), JSON.stringify({ mcpServers: { windows: { command: exe, args: ['serve'] } } }));
+      require('node:child_process').execFileSync('git', ['-C', project, 'add', '.mcp.json']);
+      require('node:child_process').execFileSync('git', ['-C', project, 'commit', '-m', 'add Windows fixture']);
+      require('node:child_process').execFileSync('git', ['-C', project, 'push', 'origin', 'main']);
+      const { createWinEnv } = require('../../machine/lib/win-env');
+      const { WinBridge } = require('../../machine/lib/win');
+      const winEnv = createWinEnv({ mount, env: { ...process.env, WC_FAKE_MOUNT: mount, WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe' } });
+      instance.win = new WinBridge(instance, { procRoot: proc, etcRoot: etc, winEnv, apps: { killSession: async () => ({ wasRunning: false, copyKeys: [] }) } });
+      const before = instance.win.beforeLaunch.bind(instance.win);
+      instance.win.beforeLaunch = (session, options) => before(session, { ...options, timeoutMs: 5000 });
+      const create = instance.win.create.bind(instance.win);
+      instance.win.create = async (...args) => { enteredCopy(); await copyGate; return create(...args); };
+      const start = instance.start.bind(instance);
+      instance.start = (...args) => { starts++; return start(...args); };
+      const acpLog = path.join(root, 'slow-acp');
+      await fs.writeFile(path.join(root, 'bin', 'agy'), `#!${process.execPath}
+const fs = require('node:fs');
+if (process.argv[2] === '--version') { console.log('Antigravity 1.6.4'); process.exit(); }
+if (process.argv[2] === 'models') { console.log('gemini-4-neon\\tFixture model'); process.exit(); }
+if (process.argv[2] !== 'acp') process.exit(1);
+const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+fs.appendFileSync(${JSON.stringify(acpLog)}, 'runner\\n');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line);
+  if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
+  if (method === 'session/new') {
+    fs.appendFileSync(${JSON.stringify(acpLog)}, 'server-wait\\n');
+    const timer = setInterval(() => { if (!fs.existsSync(${JSON.stringify(acpLog + '-release')})) return; clearInterval(timer); send({ id, result: { sessionId: 'fixture', models: { currentModelId: 'gemini-4-neon-low' } } }); }, 10);
+  }
+  if (method === 'session/prompt') { fs.appendFileSync(${JSON.stringify(acpLog)}, 'role\\n'); send({ id, result: { stopReason: 'end_turn' } }); }
+});
+`, { mode: 0o755 });
+      const preload = path.join(root, 'short-start-timeout.js');
+      await fs.writeFile(preload, `const http = require('node:http'); const request = http.request; http.request = function(url, options, ...rest) { if (options?.timeout === 60000) options.timeout = 1500; return request.call(this, url, options, ...rest); };`);
+      return { env: { NODE_OPTIONS: `--require=${preload}` } };
+    },
+  });
+  ctx.instance.config.hub_url = ctx.server.url;
+  try {
+    assert.equal((await api(ctx, '/settings/models', { method: 'PUT', body: { provider: 'gemini', slot: 'heavy', model: 'gemini-4-neon', effort: 'low' } })).status, 200);
+    assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { permission_mode: 'bypass' } })).status, 200);
+    const made = api(ctx, '/threads', { method: 'POST', body: { project: ctx.project, cli: 'agy' } });
+    await until(() => copyWaiting, 'Windows copy started');
+    await delay(800);
+    assert.equal(starts, 1);
+    releaseCopy();
+    const log = path.join(ctx.root, 'slow-acp');
+    await until(async () => (await fs.readFile(log, 'utf8').catch(() => '')).includes('server-wait'), 'server waiting');
+    await until(() => starts === 2, 'hub retry reached machine');
+    await fs.writeFile(log + '-release', '');
+    const response = await made;
+    assert.equal(response.status, 201, JSON.stringify(response.body));
+    assert.equal(response.body.sessions[0].transport, 'native');
+    await until(async () => (await fs.readFile(log, 'utf8')).includes('role'), 'role message');
+    assert.deepEqual((await fs.readFile(log, 'utf8')).trim().split('\n'), ['runner', 'server-wait', 'role']);
+    assert.equal(starts, 2);
+    assert.equal(ctx.instance.nativeOwners.owners.size, 1);
+  } finally {
+    releaseCopy();
+    await fs.writeFile(path.join(ctx.root, 'slow-acp-release'), '');
+    try { for (const owner of ctx.instance.nativeOwners.owners.values()) await until(() => ctx.instance.nativeOwners.stop(owner.launch), 'runner exited'); }
+    finally { await ctx.close(); }
   }
 });
