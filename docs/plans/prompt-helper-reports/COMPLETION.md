@@ -172,3 +172,25 @@ now use `signalGroup` from `machine/lib/commands.js`.
   a09eb0b3c under load, mostly with EADDRINUSE. The exact failure was not matched to main.
 - The same command again on be07c0a40, which reuses recorded passes and repeats what failed: every
   suite exited 0.
+
+### Merging main with the starting-branch feature (5ebd6bba3)
+
+Code merged without conflicts. Conflicts in 14 guide files were almost all `Source:` line references,
+remapped by following each referenced line into the merged file.
+
+- Independent check (gpt-6.2-sol) on 5ebd6bba3: FAIL, on two test failures it could not classify. It
+  found no problem in the merged behaviour, dropped nothing from either parent, and passed the three
+  Spec commands (126, 103 and 28 tests). The lead repeated both failures under load on the comparison
+  commit d805f11ea and judged them already on main:
+
+| Test | Error | 5ebd6bba3 | d805f11ea |
+|---|---|---|---|
+| `app-mockups.spec.js` "comparison treats a missing Mockup as terminal" | `waitForEvent: Test timeout of 30000ms exceeded` | 17 of 60 | 16 of 60 |
+| `switch-http.test.js`, a different test each time | `listen EADDRINUSE` | 3 of 60 | 8 of 60 |
+
+  The checker's log cut off which `switch-http` test failed, so that one is matched by file and cause,
+  not by name. Its `port()` helper picks a free port, releases it, then listens on it, so another
+  process can take the port in between. This branch does not change that file.
+- `` "multi-repo url change refuses Check before working" (`202 !== 422`):
+  the checker reproduced it on both commits.
+- Full run on 5ebd6bba3: every suite exited 0. It reuses recorded passes for unchanged inputs.
