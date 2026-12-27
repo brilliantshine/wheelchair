@@ -63,3 +63,6 @@ module.exports = function native(config) {
     },
   };
 };
+
+module.exports.ownTools = access => access === 'full' ? ['read', 'edit', 'write', 'grep', 'find', 'ls'] :
+  access === 'read' ? ['read', 'grep', 'find', 'ls'] : [];

@@ -14,3 +14,6 @@ module.exports = config => {
   return require('../native-acp')(config, 'agy', '1.5.31');
 };
 module.exports.roleInput = require('../native-acp').roleInput;
+
+module.exports.ownTools = access => access === 'full' ? ['read_file', 'write_file', 'edit_file', 'search_web'] :
+  access === 'read' ? ['read_file'] : [];
