@@ -1502,6 +1502,9 @@ test('Claude sends project servers by descriptor and grants their resources', ()
   const empty = connectors.machine('claude').native({ cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture' });
   assert.equal(empty.serverFile, undefined);
   assert.doesNotMatch(JSON.stringify(empty.argv), /McpResource/);
+  const privateOnly = connectors.machine('claude').native({ cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture', projectServers: { 'wheelchair-private-tools': { command: 'private-tool' } }, projectServerNames: ['wheelchair-private-tools'] });
+  assert.match(privateOnly.argv[privateOnly.argv.indexOf('--tools') + 1], /ReadMcpResourceTool/);
+  assert.match(privateOnly.argv[privateOnly.argv.indexOf('--allowedTools') + 1], /mcp__wheelchair-private-tools__\*/);
 });
 
 test('Codex includes project servers in both start and resume configuration', () => {
