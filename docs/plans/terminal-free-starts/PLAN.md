@@ -179,7 +179,16 @@ The card shows "Waiting for its agents to finish", "Updating…" or the failure 
 
 Today Restart lead can start a second lead while the first may be running: `restartLead` refuses only when a lead is `live`, and a lead whose start got no answer is saved as `live: false`.
 
-Before starting a replacement, `restartLead` runs its existing `confirmOriginalStopped` for every lead of the thread whose start was sent and never confirmed (a failed record from an answer of 500 or above or no answer, or a record still `starting` after a hub restart). Stopped or never existed: the restart continues. Not confirmed: it stops with "Couldn't confirm the previous lead stopped. Try again in a minute." `finishStart` marks such a record `start_unconfirmed`, and the mark is saved before the request is sent and cleared by any definite answer. Nothing is sent again or adopted, and unanswered helper starts keep today's handling.
+`startSession` saves `start_unconfirmed` on a lead's record before the request is sent, and any definite answer clears it. Before starting a replacement, `restartLead` asks the machine to settle each such lead through one new hub-only route, `POST /v1/sessions/<name>/settle-start` with the thread ID. The machine waits for a start still in progress, then:
+
+| Found for that name and thread | Answer |
+|---|---|
+| a saved session | stop it through today's `stop`; `stopped` once confirmed |
+| no saved session, but a readable native owner whose saved launch has that name and thread | stop that exact launch with `owners.stop` (its own instance and generation); `stopped` once confirmed |
+| neither | `absent` |
+| an unreadable owner, a mismatch, or a stop not confirmed | `unknown` |
+
+`stopped` or `absent`: the restart continues. `unknown`, or no answer: it stops with "Couldn't confirm the previous lead stopped. Try again in a minute." Nothing is sent again or adopted, and unanswered helper starts keep today's handling.
 
 ### Live restart and handover (F21)
 
@@ -261,7 +270,7 @@ Terminal fallback; a second try after a launch; memory of past failures; updates
 | Whether a start is native, and which AIs are allowed | `native/selection.js` `availability` |
 | What is wrong with an AI; note, waiting text and card | `start-problems.js` |
 | Which AI is chosen | `balancer.js` `choose` |
-| Unconfirmed lead starts | marked by `sessions.js` `finishStart`; checked by `threads.js` `restartLead` |
+| Unconfirmed lead starts | marked by `sessions.js` `startSession`; settled by `service.js` `settleStart`, called by `threads.js` `restartLead` |
 | Update request | `harness-update.js` |
 | First message | the lead record's queue; drained by `threads.js` `restartLead` |
 | Marked refusals | `refusal()` in `state.js` (hub) and in `native/owners.js` (machine) |
@@ -310,7 +319,7 @@ Each task also owns the tests for its files.
 
 | # | Work | Files | After |
 |---|---|---|---|
-| T1 | Minimums, `availability`, status, definite startup failures, reserved names, machine marker | `connectors/*/{manifest,native}.js`, `connectors/{common,contract}.js`, registry; `service.js`; `native/{selection,lead,owners}.js` | none |
+| T1 | Minimums, `availability`, status, definite startup failures, `settle-start`, machine marker | `connectors/*/{manifest,native}.js`, `connectors/{common,contract}.js`, registry; `service.js`; `native/{selection,lead,owners}.js` | none |
 | T2 | Agent reasons on the machine; its tests use a stub hub reply | `native/{tools,runner,tool-client}.js`; reject text in `connectors/codex/native.js` | T1 |
 | T3 | Kimi reports | `connectors/native-acp.js`; `native/{protocol,runner}.js`; `turn-input.js`, `lead-input.js` | T2 |
 | T4 | Problems, placement, waiting, card, update, hub marker, unanswered requests | `{start-problems,balancer,agy-placement,sessions,planning,harness-update,harnesses,ready,machine-client,usage,agents,routes,hub,signin-requests,state,cards,follow-through,wc}.js` | T1 |
