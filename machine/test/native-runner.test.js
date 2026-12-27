@@ -2103,10 +2103,10 @@ test('native child start distinguishes a confirmed refusal from unanswered deliv
   } }, journal, new AbortController().signal);
   const start = key => run('turn', key, 'wheelchair_session_start',
     { role: 'reviewer', attempt: key, brief: 'Review', title: 'Review' });
-  const responses = [[422, true], [422, false], [503, true], [409, true], [409, false]];
+  const responses = [[422, true, false], [422, false, false], [503, true, false], [409, true, false], [409, false, false], [422, false, true]];
   t.mock.method(global, 'fetch', async () => {
-    const [status, refused] = responses.shift();
-    return Response.json({ error: 'private diagnostic', refused }, { status });
+    const [status, refused, agent_reason] = responses.shift();
+    return Response.json({ error: 'private diagnostic', ...(refused ? { refused } : {}), ...(agent_reason ? { agent_reason } : {}) }, { status });
   });
   const refusal = JSON.parse(await start('refused'));
   assert.equal(refusal.status, 'refused');
@@ -2117,9 +2117,10 @@ test('native child start distinguishes a confirmed refusal from unanswered deliv
   await assertToolFailure(start('ambiguous'), 'unknown', /This may have happened\. Check before repeating it\./);
   await assertToolFailure(start('unavailable'), 'unknown', /This may have happened\. Check before repeating it\./);
   assert.deepEqual(JSON.parse(await start('conflict')), refusal);
-  await assertToolFailure(start('unconfirmed'), 'unknown', /This may have happened\. Check before repeating it\./);
-  assert.equal(journal.pending.filter(e => e.type === 'tool_reserved').length, 5);
-  assert.equal(journal.pending.filter(e => e.type === 'tool_confirmed').length, 2);
+  await assertToolFailure(start('unconfirmed'), 'unknown', /Repeat the same call with the same attempt to check it/);
+  assert.deepEqual(JSON.parse(await start('marked')), { ok: false, status: 'refused', reason: 'private diagnostic' });
+  assert.equal(journal.pending.filter(e => e.type === 'tool_reserved').length, 6);
+  assert.equal(journal.pending.filter(e => e.type === 'tool_confirmed').length, 3);
 });
 
 test('isolated verification requires a pinned detached checkout and a locally enrolled sandbox', async t => {

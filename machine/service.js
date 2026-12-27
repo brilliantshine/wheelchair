@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { refusal } = require('./lib/native/owners');
 const projectLead = require('./lib/project-lead');
 const toolPreparation = require('./lib/tool-preparation');
 const projectSetup = require('./lib/projects');
@@ -2449,7 +2450,6 @@ class MachineService {
     return { state: 'retired' };
   }
   async start(input) {
-    const { refusal } = require('./lib/native/owners');
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw refusal(400, 'invalid start body');
     if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
     if (input.role !== 'lead' && require('./lib/base-switch').preparing(this, input.thread_id)) throw Object.assign(new Error('a base switch is under way'), { status: 409 });
@@ -8827,11 +8827,11 @@ class MachineService {
       }
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
-        if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
-        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+        if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw refusal(403, "a project-lead helper can't do that");
+        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw refusal(403, "a project lead can't do that");
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) {
           if (request.method === 'POST' && url.pathname === '/v1/agent/git') planningGitInput = await bodyOf(request);
-          if (planningGitInput?.operation !== 'authorize-coordinator-shell') throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+          if (planningGitInput?.operation !== 'authorize-coordinator-shell') throw refusal(403, "a planning drafter can't do that");
         }
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {
@@ -9095,11 +9095,11 @@ class MachineService {
         if (url.pathname === '/v1/agent/project-lead') {
           const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
           if (fence.mode === 'read-only' && !['threads', 'thread', 'thread-overview', 'board', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'].includes(input?.action)) {
-            throw Object.assign(new Error('project lead cannot perform state-changing actions during a follow-update turn'), { status: 403 });
+            throw refusal(403, 'project lead cannot perform state-changing actions during a follow-update turn');
           }
           if (fence.mode === 'delegated') {
             if (input?.action === 'consult-reply') {
-              throw Object.assign(new Error('project lead cannot settle consultations during a follow-update turn'), { status: 403 });
+              throw refusal(403, 'project lead cannot settle consultations during a follow-update turn');
             }
             input.follow_update_submit_id = fence.submit_id;
           }
@@ -9165,11 +9165,11 @@ class MachineService {
         const bodyTimer = rawDeadline === undefined ? null : setTimeout(() => request.destroy(), Math.max(0, deadline - Date.now()));
         let input;
         try { input = await bodyOf(request); } finally { if (bodyTimer) clearTimeout(bodyTimer); }
-        if (planning.isPlanning(agent) && input?.action !== 'list') throw Object.assign(new Error("a planning drafter can't start or stop sessions"), { status: 403 });
+        if (planning.isPlanning(agent) && input?.action !== 'list') throw refusal(403, "a planning drafter can't start or stop sessions");
         if (agent.project_lead) {
           const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
           if (fence.mode !== 'none' && input?.action !== 'list') {
-            throw Object.assign(new Error('cannot start or stop helpers during a follow-update turn'), { status: 403 });
+            throw refusal(403, 'cannot start or stop helpers during a follow-update turn');
           }
         }
         const controller = new AbortController();

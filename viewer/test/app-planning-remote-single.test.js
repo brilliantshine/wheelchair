@@ -427,7 +427,11 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
     if (config.name === loser.name) assert.equal((await retire(loser)).state, 'retired');
     return spawn(config, target);
   });
-  await assert.rejects(service.start(loser), /native startup failed/);
+  await assert.rejects(service.start(loser), error => {
+    assert.equal(error.status, 422);
+    assert.equal(error.message, `Codex stopped while starting on ${require('node:os').hostname()}. Try again. If it repeats, check it in Settings → AI providers.`);
+    return true;
+  });
   assert.equal(replacementReceipt(loser).state, 'retired');
   const rejected = service.nativeOwners.owners.get(loser.name);
   assert.ok(!service.nativeOwners.saved(rejected).events.some(event => event.type === 'launched'));
