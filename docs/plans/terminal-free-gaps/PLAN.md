@@ -280,6 +280,16 @@ Verdicts are recorded. The Spec fixes are written after the pending decision bel
 
 **Decision (round 1):** moved, D14 (card 596927b6-2500-fe75-5fd2-b54a5aa13b48).
 
+### Round 2 — 2026-12-26
+
+**Input:** `f12caa0574bd7278425fba262006a5e07570e69e`. **State:** reserved
+
+**Changed since Round 1:** `git diff 962379249 f12caa057 -- docs/plans/terminal-free-gaps/`
+- IDEA.md: tool servers and the Windows setup moved to round 3 (D14).
+- The Spec was rewritten, so all of it is in scope: no new file tool (D16), the grant, Admission,
+  Authority, Profiles, Launch text, Limits, Tasks and Validation.
+- Replacement workers may take over a stopped worker's checkout (D17).
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
