@@ -235,7 +235,11 @@ Also cover:
 
 ## Review Rounds
 
-None yet.
+### Round 1 — 2026-12-26
+
+**Input:** `962379249e5e7624c7848191cfcce3d7e7a2ecb3`. **State:** reserved
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
 
 ## Implementation Tasks
 
