@@ -1669,3 +1669,38 @@ test('start availability and preflight share settings across roles and grants', 
   assert.throws(() => preflight({ options: base, sessions: { parent: { transport: 'terminal', thread_id: 't' } } }, request, connectors.machine('codex')), { status: 409 });
   assert.throws(() => preflight({ options: { ...base, nativePilotProject: '/two' }, sessions: { parent: { transport: 'native', thread_id: 't', native_project: '/one', native_runtime: { required: true } } } }, request, connectors.machine('codex')), { status: 409 });
 });
+
+test('Kimi ACP advertises and maps report steering without ending the prompt', () => {
+  function boot(cli, supported) {
+    const adapter = connectors.machine(cli).native({ cli, versionString: cli === 'kimi' ? '2.11.0' : '1.6.2', cwd: '/fixture', sandbox: 'read-only' });
+    const packets = [], events = [], send = p => packets.push(p), receive = e => adapter.receive(e, send, e => events.push(e));
+    adapter.start(send);
+    receive({ id: packets[0].id, result: { protocolVersion: 1, _meta: { steering: { supported } } } });
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    return { adapter, events, receive };
+  }
+  for (const value of [true, false, undefined, 'true']) {
+    assert.equal(boot('kimi', value).adapter.capabilities.includes('report_steer'), value === true);
+    assert.equal(boot('agy', value).adapter.capabilities.includes('report_steer'), false);
+  }
+  for (const [answer, expected] of [
+    [{ result: { outcome: 'injected' } }, 'accepted'],
+    [{ result: { outcome: 'promptRequired', reason: 'noRunningTurn' } }, 'refused'],
+    ...[-32600, -32601, -32602].map(code => [{ error: { code } }, 'refused']),
+    [{ error: { code: -32000 } }, 'uncertain'], [{ result: {} }, 'uncertain'],
+  ]) {
+    const f = boot('kimi', true);
+    const prompt = f.adapter.encode({ op: 'submit', id: 'input', text: 'work' });
+    f.receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } } } });
+    const turn = f.events.find(e => e.type === 'started').turn;
+    const packet = f.adapter.encode({ op: 'steer', id: 'report', turn, text: 'report text' });
+    assert.deepEqual(packet.params, { sessionId: 'sid', prompt: [{ type: 'text', text: 'report text' }] });
+    assert.equal(packet.method, '_session/steering');
+    f.receive({ id: packet.id, ...answer });
+    assert.equal(f.events.find(e => e.submit === 'report').outcome, expected);
+    if (answer.error?.code === -32601) assert.equal(f.adapter.capabilities.includes('report_steer'), false);
+    f.receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
+    assert.equal(f.events.find(e => e.type === 'settled').turn, turn);
+    assert.ok(f.events.some(e => e.type === 'message' && e.turn === turn));
+  }
+});

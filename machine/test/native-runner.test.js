@@ -5766,3 +5766,19 @@ test('Codex MCP and Pi relay native tool failure text', async t => {
   assert.equal(await mcpCall('wheelchair_message', message), expected);
   assert.equal(await piCall('wheelchair_message', message), expected);
 });
+
+test('an unanswered steer releases its slot when its turn settles', t => {
+  const journal = new Journal(makeTempSync('native-steer-unanswered-'), identity);
+  t.after(() => journal.close());
+  const runtime = new Runtime(journal, { capabilities: ['submit', 'report_steer'], encode: x => x }, () => {});
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  runtime.observe({ type: 'started', turn: 'first' });
+  assert.throws(() => runtime.command({ op: 'steer', id: 'user', turn: 'first', text: 'user' }), /unsupported/);
+  runtime.command({ op: 'steer', id: 'report', turn: 'first', text: 'report', report: true });
+  runtime.observe({ type: 'settled', turn: 'first', status: 'completed' });
+  assert.equal(journal.receipts.get('report').outcome, 'uncertain');
+  assert.equal(runtime.command({ op: 'submit', id: 'next', text: 'next' }).outcome, 'uncertain');
+  runtime.observe({ type: 'receipt', submit: 'report', turn: 'first', outcome: 'accepted' });
+  assert.equal(runtime.inflight, 'next');
+  assert.equal(journal.receipts.get('report').outcome, 'accepted');
+});

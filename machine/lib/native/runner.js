@@ -326,7 +326,7 @@ function serve({ handle, config }) {
           }
           if (cmd.op === 'inspect' && config.buildBinding) value.buildBinding = config.buildBinding;
           if (cmd.op === 'inspect') value.capabilities = [...value.capabilities, 'report_notice',
-            ...(value.capabilities.includes('steer') ? ['report_steer'] : [])];
+            ...(value.capabilities.includes('steer') && !value.capabilities.includes('report_steer') ? ['report_steer'] : [])];
           if (input && awaitingRole) awaitingRole = false;
           if (cmd.op === 'ack' && journal.pending.length <= 2048) setImmediate(resumeOutput);
         }
