@@ -4443,7 +4443,7 @@ async function localServer(t, handler) {
   return 'http://127.0.0.1:' + server.address().port;
 }
 
-async function streamReportRunner(t, cli) {
+async function streamReportRunner(t, cli, profile = {}) {
   const { root, config } = prepare('normal');
   const { randomUUID } = require('node:crypto');
   const conversation = randomUUID();
@@ -4504,13 +4504,15 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       const body = JSON.parse(data);
       res.setHeader('content-type', 'application/json');
       if (body.operation === 'authorize-coordinator-shell') res.end(JSON.stringify({ instance: config.instance, cwd: root }));
-      else if (body.action === 'history') { res.statusCode = 500; res.end('{}'); }
+      else if (req.url === '/v1/agent/attachment' && body.path === '/fixture/review.png') {
+        res.end(JSON.stringify({ kind: 'image', data: 'aW1hZ2U=', mime_type: 'image/png' }));
+      } else if (body.action === 'history') { res.statusCode = 500; res.end('{}'); }
       else res.end('{"sessions":[]}');
     });
   });
   Object.assign(config, { cli, executable, conversation, provider: 'openrouter', roleFile, role: 'lead', agentTools: 'lead',
     coordinatorShell: true, permissionMode: 'bypass', versionString: cli === 'pi' ? '1.10.0' : '1.6.4', effort: undefined,
-    env: { PATH: '/usr/bin:/bin', WHEELCHAIR_MACHINE_ORIGIN: origin, WHEELCHAIR_SESSION_TOKEN: 'secret' } });
+    env: { PATH: '/usr/bin:/bin', WHEELCHAIR_MACHINE_ORIGIN: origin, WHEELCHAIR_SESSION_TOKEN: 'secret' }, ...profile });
   if (cli === 'agy') {
     delete config.conversation;
     delete config.model;
@@ -4545,6 +4547,24 @@ shell.create = (...args) => {
   };
   return { root, config, handle, tool, command, begin, state, pollLog };
 }
+
+test('Pi reviewer reads an attachment through its saved read grant and never receives the shell', async t => {
+  const profile = { role: 'reviewer', agentTools: 'reviewer', coordinatorShell: false };
+  const reader = await streamReportRunner(t, 'pi', { ...profile, commandAccess: 'read' });
+  const names = tool => tool.tools.map(spec => spec.name);
+  const contextTools = ['wheelchair_read_context', 'wheelchair_ack_context'];
+  assert.deepEqual(names(reader.tool), [...contextTools, 'wheelchair_read_attachment']);
+  await reader.begin('open-review');
+  const image = await reader.tool.execute('wheelchair_read_attachment', { path: '/fixture/review.png' });
+  assert.deepEqual(image.content[1], { type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' });
+  await assert.rejects(reader.tool.execute('wheelchair_shell', { command: 'pwd' }), /unavailable/);
+
+  const legacy = await streamReportRunner(t, 'pi', profile);
+  assert.equal(legacy.handle.commandAccess, undefined);
+  assert.deepEqual(names(legacy.tool), contextTools);
+  await legacy.begin('legacy-review');
+  await assert.rejects(legacy.tool.execute('wheelchair_read_attachment', { path: '/fixture/review.png' }), /unavailable/);
+});
 
 function shellJob(t, { root, handle, config, tool, pollLog }) {
   const releaseFile = path.join(root, 'release');

@@ -513,7 +513,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (first) first += config.sessionInstructions;
   } else if (manifest?.nativeRefusalRecovery && first && !input.idle_start) {
     const agyTools = config.agentTools
-      ? require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(t => t.name) : [];
+      ? require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell, config.commandAccess).map(t => t.name) : [];
     first += nativeToolSteering(agyTools, manifest.displayName);
   }
   // Reject incompatible CLI configurations before a durable launch reservation.
