@@ -39,6 +39,7 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 | W1 | Whether Codex applies tool server settings when a thread resumes is unproven | Probe before the Spec relies on it | no | |
 | W2 | A project server named `wheelchair` collides with Wheelchair's own tools | Settle the rule in the Spec | no | |
 | W3 | Nothing owns a terminal-free agent's server settings across resume, stop and restart | Name one owner in the Spec | no | |
+| W4 | A Codex mapper's `wheelchair_result` failed twice with only `could not confirm this operation`; the cause is unknown. `connectors/codex/native.js:90` gives that same text for every failure, including a refused or invalid request | Find the cause and give the agent the real reason. Belongs with the cannot-start messages (Q1 decides which round) | no | |
 
 ## Decision Log
 
