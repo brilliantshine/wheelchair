@@ -42,7 +42,7 @@ For a native agent at a usage limit, Wheelchair waits silently and resumes at th
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/sessions.js:1881-1914`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1720-1745`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
+Source: `viewer/app/sessions.js:1884-1917`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:148-165`, `viewer/app/lead-input.js:1720-1745`, `connectors/codex/machine.js:519-559`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
 
 ### What happens when a lead account nears its limit?
 
@@ -60,7 +60,7 @@ Source: `viewer/pages/agents.js:388-406`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:4031-4035`
+Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:4034-4038`
 
 ### How are models chosen?
 
@@ -81,7 +81,7 @@ Typing pauses queued chat. If Wheelchair has already pasted an unedited message 
 Wheelchair trusts the repository you work on by itself, so agents in terminals get past their trust screen without you. If Claude Code asks to trust more than that, such as your home folder, the choice is yours: open the terminal, turn on **Typing** and answer it.
 
 Wheelchair closes a recognised Codex rate-limit model picker for you when nobody is typing.
-Source: `machine/service.js:3791-3804`, `connectors/codex/machine.js:687-690`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1852`, `viewer/pages/thread.js:1855`, `viewer/pages/thread.js:5787`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3440-3453`
+Source: `connectors/codex/machine.js:687-690`, `viewer/pages/agents.js:296`, `viewer/pages/agents.js:480`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:34`, `viewer/pages/thread.js:1852`, `viewer/pages/thread.js:1855`, `viewer/pages/thread.js:5787`, `viewer/pages/terminal.html:21`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:82-89`, `machine/lib/terminal-typing.js:171-194`, `machine/lib/lead-input.js:405-417`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3440-3453`
 
 ### How do I read an agent's report?
 

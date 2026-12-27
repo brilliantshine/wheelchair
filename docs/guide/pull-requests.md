@@ -16,7 +16,7 @@ Source: `protocol/app/lead.md:400-420`, `protocol/app/lead.md:1318-1321`
 
 The [branch the thread started from](threads.md#which-branch-does-a-thread-start-from). Wheelchair sets it when the lead opens the pull request and refuses a different one. [Moving the thread to another branch](threads.md#can-i-move-a-running-thread-to-another-branch) changes where an open pull request goes. If the branch disappears, the lead asks what to do, and reopens the pull request or opens a new one if GitHub closed it.
 
-Source: `machine/service.js:309-322`, `machine/service.js:7557-7560`, `protocol/app/lead.md:116`, `protocol/app/lead.md:118`, `viewer/app/pr-gate.js:21`
+Source: `machine/service.js:309-322`, `machine/service.js:7635-7638`, `protocol/app/lead.md:116`, `protocol/app/lead.md:118`, `viewer/app/pr-gate.js:21`
 
 ### How do I turn on automatic merging?
 
