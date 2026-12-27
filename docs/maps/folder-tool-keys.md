@@ -1,5 +1,8 @@
 # Map: folder script keys and output
 
+> Terminal-free launch, tools and access paths were rechecked at worktree `67e9d155ef18c1473734953baa72fa16e867e0b7`; see [terminal-free-gaps MAP](../plans/terminal-free-gaps/MAP.md). This is a focused recheck, not a refresh of the other historical claims below.
+
+
 Checked against: `0cfa47421c626c2c34d2f895c4230791cd3856d2` (origin/main). Files covered: `machine/lib/folder-tools.js`, `machine/lib/project-keys.js`, `machine/lib/shared-keys.js`, `machine/lib/shared-keys-page.js`, `machine/lib/tool-bridge.js`, `machine/lib/tool-run.js`, `machine/lib/key-redact.js`, `machine/lib/key-spell.js`, `machine/lib/mcp-stdio.js`, `viewer/app/tool-cli.js`, `machine/test/key-redact.test.js`, `machine/test/folder-tools-run.test.js`, `protocol/tools.md`.
 
 ```text
