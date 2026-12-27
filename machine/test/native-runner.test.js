@@ -4419,6 +4419,33 @@ test('a latched shell wake is consumed once and cleared at turn settlement', asy
   for (const result of await Promise.all([second, afterSettlement, next])) assert.equal(result.running, false);
 });
 
+test('stopping a shell job whose group Darwin refuses to signal does not crash the runner', async t => {
+  const cwd = makeTempSync('native-shell-eperm-');
+  const stop = new AbortController();
+  const shell = require('../lib/native/shell').create({ cwd,
+    env: { PATH: '/usr/bin:/bin', WHEELCHAIR_SESSION_TOKEN: 'secret' } }, stop.signal, () => stop.signal);
+  const release = () => fs.writeFileSync(path.join(cwd, 'release'), '');
+  t.after(release);
+  shell.wake('turn');
+  const job = JSON.parse(await shell('turn', { command: 'while [ ! -f release ]; do sleep .02; done' }));
+  assert.equal(job.running, true);
+  const uncaught = [];
+  const capture = error => uncaught.push(error);
+  process.on('uncaughtException', capture);
+  t.after(() => process.off('uncaughtException', capture));
+  const sent = [];
+  t.mock.method(process, 'kill', (pid, sig) => {
+    sent.push([Math.sign(pid), sig]);
+    throw Object.assign(Error('kill EPERM'), { code: 'EPERM' });
+  });
+  stop.abort();
+  await delay(20);
+  assert.deepEqual(sent, [[-1, 'SIGTERM']]);
+  assert.deepEqual(uncaught, []);
+  release();
+  await until(() => shell.activity('turn') === null);
+});
+
 const waitingLine = '[wc:reply-due] News from a helper is waiting. It reaches you when this turn ends. Finish what you are doing and any command you still need, give the user any answer you owe, then end your turn.';
 
 test('repeated report notice keys do not wake again and new keys do', async t => {

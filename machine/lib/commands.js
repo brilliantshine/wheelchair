@@ -8,6 +8,9 @@ const { spawn } = require('node:child_process');
 
 const resultOf = entry => Object.fromEntries(['state', 'exit_code', 'output', 'truncated', 'reason', 'cancelling'].filter(k => k in entry).map(k => [k, entry[k]]));
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+// False means nothing was signalled. Darwin answers EPERM, not ESRCH, while a
+// group's last members have exited but are not yet reaped. Neither proves the
+// exit: callers that need proof wait for the child's close event.
 function signalGroup(pgid, signal) {
   if (!Number.isSafeInteger(pgid) || pgid <= 0) return false;
   try { process.kill(-pgid, signal); return true; } catch { return false; }

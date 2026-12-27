@@ -6,6 +6,7 @@ const { matches } = require('../thread-branch');
 // grant for a particular repository. Provider preferences alone never grant it.
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { signalGroup } = require('../commands');
 
 function eligible(options, session) {
   const connectors = require('../../../connectors');
@@ -47,11 +48,8 @@ function create(config, signal, turnSignal) {
   delete env.WHEELCHAIR_TOOL_FILE;
   const stop = job => {
     if (job.finished || !job.child.pid) return;
-    const kill = sig => {
-      try { process.kill(-job.child.pid, sig); } catch (e) { if (e.code !== 'ESRCH') throw e; }
-    };
-    kill('SIGTERM');
-    job.timer = setTimeout(() => kill('SIGKILL'), 3000);
+    signalGroup(job.child.pid, 'SIGTERM');
+    job.timer = setTimeout(() => signalGroup(job.child.pid, 'SIGKILL'), 3000);
   };
   async function poll(job, waitMs) {
     if (!wakes.delete(job.turn) && !job.finished) {

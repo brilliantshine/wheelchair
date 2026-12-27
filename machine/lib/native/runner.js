@@ -6,6 +6,7 @@ const net = require('node:net');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { fork, spawn } = require('node:child_process');
+const { signalGroup } = require('../commands');
 const { Journal, identity, digest, version } = require('./journal');
 const { Runtime } = require('./protocol');
 const connectors = require('../../../connectors');
@@ -210,7 +211,7 @@ function serve({ handle, config }) {
   };
   const signal = sig => {
     if (!child?.pid) return;
-    try { process.kill(-child.pid, sig); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    signalGroup(child.pid, sig);
   };
   function stop() {
     if (stopping) return;

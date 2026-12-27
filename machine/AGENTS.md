@@ -54,7 +54,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/protocol.js`, `lib/native/journal.js` | Native control and event state, durable reservations, receipts and ordered replay. `test/native-runner.test.js` exercises them with a fake CLI. |
 | `lib/aside-turns.js` | Durable headless aside turns, CLI spawning, parsing and restart recovery. |
 | `lib/sudo.js` | Durable sudo request registration, polling, outcome delivery and cancellation. |
-| `lib/commands.js` | Run a command card: hub-started user commands in their own process group, durable tracking, restart cleanup and outcome delivery. |
+| `lib/commands.js` | Run a command card: hub-started user commands in their own process group, durable tracking, restart cleanup and outcome delivery. Owns `signalGroup`, which native runners and shell jobs also use. |
 | `lib/win.js` | Windows bridge lifecycle, session routing, readying, merge readiness and copy retirement gates for Unity and Godot, final sync and native checkout ownership, Windows tool tracking across restarts, cached bridge health (background probe), and the per-session ready file (`win-ready/<session>`) the Windows tool go-between polls. |
 | `lib/win-env.js` | WSL detection (kernel, enabled interop), Windows paths, interop and PowerShell environment, the health probe. |
 | `lib/win-disk.js` | `win info` disk report: cached background copy-size walks, Git object size, conflict ref count, Windows free space and warnings. |
