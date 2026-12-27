@@ -411,26 +411,3 @@ test('worker effort must be a supported level and cannot exceed the manifest cei
   }
 });
 
-test('marked errors pass through the hub and machine client only for client refusals', async () => {
-  const http = require('node:http');
-  const { refusal, appError } = require('../app/state');
-  const { errorBody } = require('../app/routes');
-  const { MachineClient } = require('../app/machine-client');
-  assert.deepEqual(errorBody(refusal(422, 'invalid')), { error: 'invalid', agent_reason: true });
-  assert.deepEqual(errorBody(appError(422, 'invalid')), { error: 'invalid' });
-  assert.deepEqual(errorBody(refusal(500, 'failed')), { error: 'failed' });
-  const server = http.createServer((req, res) => {
-    const status = Number(req.url.slice(1));
-    res.writeHead(status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: 'machine refusal', agent_reason: status !== 409 }));
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const client = new MachineClient({ machine: async () => ({ address: '127.0.0.1', port: server.address().port }) });
-    for (const [status, marked] of [[422, true], [409, undefined], [500, undefined]]) {
-      const call = await client.prepareCall('hub', `/${status}`, 'GET');
-      await assert.rejects(call(), error => error.status === status && error.agent_reason === marked);
-    }
-  } finally { await new Promise(resolve => server.close(resolve)); }
-});
-

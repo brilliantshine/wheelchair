@@ -355,7 +355,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       throw refusal(422, `a ${session.role} may not save lessons for ${input.for}s`);
     }
     const checked = validate(payload.kind, input, session.role, { machine: true });
-    if (!checked.ok) throw refusal(payload.kind === 'lesson' ? 400 : 422, checked.reason);
+    if (!checked.ok) throw (payload.kind === 'done' ? appError : refusal)(payload.kind === 'lesson' ? 400 : 422, checked.reason);
     let comparisonReservation;
     if (comparisonWorker) {
       if (!authenticatedMachine || payload.delivery_id !== authenticatedMachine.id) throw appError(409, 'comparison result identity rejected');

@@ -188,7 +188,7 @@ async function activityEvent(hub, thread, s, payload) {
 
 // Spec "How the hub picks a session's model": model cells are per provider and role.
 async function resolveModel(hub, cli, role, requestedTier = 'top', thread = null, resolvedSlot = null) {
-  if (!providerOf(cli)) throw refusal(400, `unknown cli: ${cli}`);
+  if (!providerOf(cli)) throw appError(400, `unknown cli: ${cli}`);
   const slot = resolvedSlot || await slotFor(hub, role, requestedTier, thread);
   const provider = providerOf(cli);
   try {
@@ -197,7 +197,7 @@ async function resolveModel(hub, cli, role, requestedTier = 'top', thread = null
     if (PROVIDERS[provider].effort) effort = (await settingsStore.modelCommand(hub, ['effort', provider, slot])).stdout.trim() || undefined;
     return { model, effort, slot };
   } catch (error) {
-    if (error.code === 3) throw refusal(400, `${provider} is not used at ${slot}; use the other CLI`);
+    if (error.code === 3) throw appError(400, `${provider} is not used at ${slot}; use the other CLI`);
     throw appError(400, (error.stderr || error.message).trim());
   }
 }
@@ -460,12 +460,12 @@ function checkEffort(settings, role, cli, effort) {
   const highest = supported.at(-1);
   const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
   if (!supported.includes(effort)) {
-    if (efforts.indexOf(effort) > efforts.indexOf(highest)) throw refusal(400, `${manifest.label}'s highest effort is ${highest}`);
-    throw refusal(400, `${manifest.label} has no ${effort} effort`);
+    if (efforts.indexOf(effort) > efforts.indexOf(highest)) throw appError(400, `${manifest.label}'s highest effort is ${highest}`);
+    throw appError(400, `${manifest.label} has no ${effort} effort`);
   }
   const ceiling = settings.escalation.max_effort;
   const max = ceiling === 'max' && !supported.includes(ceiling) ? highest : ceiling;
-  if (efforts.indexOf(effort) > efforts.indexOf(max)) throw refusal(400, `effort ${effort} is above the highest effort in Settings (${max})`);
+  if (efforts.indexOf(effort) > efforts.indexOf(max)) throw appError(400, `effort ${effort} is above the highest effort in Settings (${max})`);
 }
 
 // A start creates a worktree and launches a CLI, which can take well over the usual 5 seconds.
@@ -704,7 +704,7 @@ async function resumeSplitStart(hub, thread, session) {
       } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, machine, pending.body));
     } catch (error) {
       const reason = error.body?.error || error.message;
-      if (error.status && error.status < 500 && error.status !== 409) {
+      if (error.machine_response && error.status >= 400 && error.status < 500 && error.status !== 409) {
         Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: reason });
         delete session.start_unconfirmed;
         delete session.unanswered_start; clearWait(session);
@@ -742,7 +742,7 @@ async function resumeUnanswered(hub, thread, session) {
   const repeatStart = async (body) => {
     try { return await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, body)); }
     catch (error) {
-      if (error.status >= 400 && error.status < 500) delete session.start_unconfirmed;
+      if (error.machine_response && error.status >= 400 && error.status < 500) delete session.start_unconfirmed;
       throw error;
     }
   };
@@ -871,12 +871,12 @@ function sessionProject(thread, { helper = false } = {}) {
   };
 }
 
-async function checkWorkerTier(hub, role, tier) {
+async function checkWorkerTier(hub, role, tier, errorFactory = appError) {
   if (role !== 'worker') return;
   const maxTier = (await settingsStore.load(hub)).escalation.max_tier;
   const slot = await slotFor(hub, role, tier);
   if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) {
-    throw refusal(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
+    throw errorFactory(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
   }
 }
 
@@ -1125,7 +1125,7 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
   if (!isBuildChild(session.role) || session.comparison_build?.mode !== 'comparison') return;
   const caller = thread.sessions.find(s => s.name === session.started_by);
   const plan = comparisonPlan(input);
-  if (session._comparison_plan && !isDeepStrictEqual(session._comparison_plan, plan)) throw refusal(409, 'comparison start conflicts');
+  if (session._comparison_plan && !isDeepStrictEqual(session._comparison_plan, plan)) throw appError(409, 'comparison start conflicts');
   const acceptance = session.comparison_report?.acceptance_id || crypto.randomUUID();
   comparisonWorkflow.bind(thread, caller, session, body, plan, {
     activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id, eligible: workerEligible } : undefined,
@@ -1139,6 +1139,7 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
+  const branchMayHaveEffect = input.role !== 'lead' && !input._waiting?.unanswered_start && require('./branch-name.js').waiting(thread);
   if (input.role !== 'lead' && !input._waiting?.unanswered_start) {
     await require('./branch-name.js').requireSettled(hub, thread);
     if (!thread.project_lead && !thread.assistant) {
@@ -1158,19 +1159,19 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
     const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
     if (!card) {
       if (input._waiting) { Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete input._waiting.pending_start; await hub.save(thread); return input._waiting; }
-      throw refusal(422, 'that post-verification card is no longer running');
+      throw (branchMayHaveEffect ? appError : refusal)(422, 'that post-verification card is no longer running');
     }
   }
   // A confirmed Archive closes the thread to every start, including one admitted from an older copy.
-  if (await require('./archive-confirmed.js').closedNow(hub, thread.id) || require('./archive-confirmed.js').closed(thread)) throw refusal(409, 'this thread is archived');
+  if (await require('./archive-confirmed.js').closedNow(hub, thread.id) || require('./archive-confirmed.js').closed(thread)) throw (branchMayHaveEffect ? appError : refusal)(409, 'this thread is archived');
   if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
   const role = input.role;
   const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
-  if (!SESSION_ROLES.has(role)) throw refusal(400, 'unknown role');
+  if (!SESSION_ROLES.has(role)) throw (branchMayHaveEffect ? appError : refusal)(400, 'unknown role');
   // Spec §2: check the highest tier before a provider is chosen or a wait is queued.
-  await checkWorkerTier(hub, role, input.tier);
+  await checkWorkerTier(hub, role, input.tier, branchMayHaveEffect ? appError : refusal);
   thread.local_run_id ||= crypto.randomUUID();
   const reserved = input._waiting;
   if (role === 'sub-lead' && reserved) {

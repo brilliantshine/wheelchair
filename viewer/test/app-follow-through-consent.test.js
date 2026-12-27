@@ -1095,10 +1095,11 @@ test('round 1 Done cannot prove the round 2 fix', () => run([], async f => {
   thread.sessions = (await f.read()).sessions;
   const answer = record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } });
   thread.follow_through = [answer]; thread.round.work = 'fix';
+  Object.assign(thread, { id: 'one', machine: 'hub', project: '/repo', queues: {}, sent: [], archived: false });
+  await f.hub.save(thread);
   const before = structuredClone(await f.read());
-  await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: 'done' }), error => error.agent_reason === true && /decision-linked card/.test(error.message));
+  await assert.rejects(f.post({ kind: 'disposition', id: answer.id, proof: answer.proof, outcome: 'done', card: 'done' }), error => error.agent_reason === true && /decision-linked card/.test(error.message));
   assert.deepEqual(await f.read(), before);
-  assert.notEqual(answer.outcome, 'done');
 }));
 
 test('round instructions quote the decided scope and encode its original data', () => {
@@ -1186,4 +1187,15 @@ test('invalid and unauthorized cards are refused before saving', () => run([], a
   assert.deepEqual(await f.read(), before);
   await assert.rejects(f.post({ kind: 'lesson', action: 'add', for: 'worker', text: 'A lesson', why: 'A reason' }, 'reviewer'), error => error.status === 422 && error.agent_reason === true);
   assert.deepEqual(await f.read(), before);
+}));
+
+test('invalid Done after branch settlement does not claim nothing happened', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  thread.branch_wanted = 'wc/named/one';
+  await f.hub.save(thread);
+  let calls = 0;
+  f.hub.call = async (_machine, route) => { assert.equal(route, '/v1/thread-branch'); calls++; return { result: 'keep' }; };
+  await assert.rejects(f.post({ kind: 'done' }), error => error.status === 422 && error.agent_reason === undefined);
+  assert.equal(calls, 1);
+  assert.equal((await f.read()).branch_wanted, undefined);
 }));

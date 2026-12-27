@@ -203,3 +203,22 @@ test('native-only machine and session pins cannot reach an older terminal launch
   await client.call('hub', '/v1/sessions', 'GET');
   assert.deepEqual(calls.at(-1), ['/v1/sessions', 'GET', null]);
 });
+
+test('machine client carries marked client refusals', async () => {
+  const http = require('node:http');
+  const { MachineClient } = require('../app/machine-client');
+  const server = http.createServer((req, res) => {
+    const status = Number(req.url.slice(1));
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'machine refusal', agent_reason: status !== 409 }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const client = new MachineClient({ machine: async () => ({ address: '127.0.0.1', port: server.address().port }) });
+    for (const [status, marked] of [[422, true], [409, undefined], [500, undefined]]) {
+      const call = await client.prepareCall('hub', `/${status}`, 'GET');
+      await assert.rejects(call(), error => error.status === status && error.agent_reason === marked);
+    }
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
