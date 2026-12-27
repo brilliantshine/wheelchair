@@ -1,5 +1,8 @@
 # Map: comparison repair worker admission
 
+> Terminal-free launch, tools and access paths were rechecked at worktree `67e9d155ef18c1473734953baa72fa16e867e0b7`; see [terminal-free-gaps MAP](../plans/terminal-free-gaps/MAP.md). This is a focused recheck, not a refresh of the other historical claims below.
+
+
 Checked against: `817b2a06172ddcd3dc5cc12c97fcacbe142345cd` (origin/main).
 Files covered: `protocol/app/sub-lead.md`, `viewer/app/sessions.js`, `viewer/app/comparison-workflow.js`, `viewer/app/comparison-results.js`, `viewer/app/card.js`, `viewer/app/cards.js`, `viewer/test/app-comparison-workflow.test.js`, `viewer/test/app-comparison-launch-integration.test.js`.
 
