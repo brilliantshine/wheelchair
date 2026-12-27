@@ -1532,7 +1532,14 @@ test('Antigravity delivers and approves only recorded project server calls', () 
     const tool = { name: 'call_mcp_tool', toolCallId: 'call', args, rawInput: args };
     receive({ method: 'session/update', params: { sessionId: sid, update: { ...tool, sessionUpdate: 'tool_call' } } });
     const ask = t => receive({ id: 70, method: 'session/request_permission', params: { sessionId: sid, toolCall: t, options: [{ kind: 'allow_once', optionId: 'once' }] } });
-    ask({ ...tool, args: { ...args, ServerName: 'unknown' } });
+    const unknown = { ...args, ServerName: 'unknown' };
+    ask({ ...tool, args: unknown, rawInput: unknown });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    const empty = { ...args, ToolName: '' };
+    ask({ ...tool, args: empty, rawInput: empty });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    const changed = { ...args, Arguments: { changed: true } };
+    ask({ ...tool, args: changed, rawInput: changed });
     assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
     ask(tool); assert.equal(packets.at(-1).result.outcome.outcome, 'selected');
     ask(tool); assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
