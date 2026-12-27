@@ -24,6 +24,11 @@ function commandAccess(options, facts) {
   return connectors.machine(facts.cli).terminalAccess?.(facts.role) === 'read' ? 'read' : 'full';
 }
 
+function commandFacts(input) {
+  const { role, cli, permission_mode, codex_mode, assistant, project_lead, project_lead_helper } = input;
+  return { role, cli, permission_mode, codex_mode, assistant, project_lead, project_lead_helper, project: input.project_dir };
+}
+
 // The project this session or its saved owner recorded, never a guess from the options.
 function recordedProject(service, parent) {
   if (parent.native_project) return parent.native_project;
@@ -174,7 +179,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   if (changedProject(service, input)) return null;
   const direct = adapter.native.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
-  const grant = commandAccess(options, { ...input, project: input.project_dir });
+  const grant = commandAccess(options, commandFacts(input));
   if (grant && child && parent.status === 'stopped') return null;
   const isolated = guarded && selected && canCheck(options, input);
   const coordinator = guarded && selected && canCoordinate(options, input);
@@ -311,7 +316,7 @@ function preflight(service, input, adapter) {
       || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
         || (input.role === 'worker' && !options.nativePilotWorkerWrites)
         || (!direct && !(selected && (canCoordinate(options, input) || canCheck(options, input)
-          || (['worker', 'verifier'].includes(input.role) && commandAccess(options, { ...input, project: input.project_dir })))))))) {
+          || (['worker', 'verifier'].includes(input.role) && commandAccess(options, commandFacts(input)))))))) {
     throw Object.assign(Error('required native launch unavailable'), { status: 409 });
   }
 }
