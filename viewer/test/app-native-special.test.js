@@ -228,7 +228,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.ok((await log()).includes(ordinary.id), mode + ' thread visibility');
     await send('correction');
     await until(async () => (await log()).includes('steered correction'), mode + ' correction');
-    await until(async () => (await lead()).turn_ended, mode + ' settled');
+    // The turn can end before the hub has the correction's receipt; it leaves the queue once it is recorded as sent.
+    await until(async () => { const s = await lead(); return s.turn_ended && !s.queue.length; }, mode + ' settled');
     if (cli === 'claude') {
       const echoes = (await fs.readFile(path.join(ctx.root, mode + '.echo'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
       const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.body.thread + '.json'), 'utf8'));
