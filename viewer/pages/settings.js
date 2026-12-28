@@ -3497,10 +3497,9 @@
         : !available ? `Update Wheelchair on ${machine.name} to change this.`
         : on ? `New agents on ${machine.name} run without terminals.`
         : `New agents on ${machine.name} use terminals. A running thread changes when its lead restarts.`;
-      const control = h('button', { type: 'button', role: 'switch', class: 'up-switch',
-        'aria-label': 'Run agents without terminals', 'aria-checked': String(on),
-        disabled: !available || Boolean(hz.transportSaving),
-        onclick: () => setAgentTransport(machine.name, on ? 'terminal' : 'native') });
+      const control = h('label', { class: 'h-switch' }, h('input', { type: 'checkbox', role: 'switch',
+        'aria-label': 'Run agents without terminals', checked: on, disabled: !available || Boolean(hz.transportSaving),
+        onchange: event => { event.target.checked = on; setAgentTransport(machine.name, on ? 'terminal' : 'native'); } }));
       parts.push(h('div', { class: 'row-line' },
         h('div', { class: 'what' }, h('strong', { text: 'Run agents without terminals' }), h('span', { class: 'hint', text: hint }),
           hz.transportErrors[machine.name] && h('span', { class: 'inline-err', role: 'alert', text: hz.transportErrors[machine.name] })),
