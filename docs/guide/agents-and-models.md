@@ -12,7 +12,7 @@ Source: `machine/lib/native/selection.js:11-14`, `machine/lib/native/selection.j
 
 ### Can agents use the AI's own helpers and skills?
 
-Agents with full access can use Claude's, Codex's, Kimi's and Antigravity's built-in helpers. Claude's helper runs in the foreground. Pi, the program behind OpenRouter, has no built-in helper, so it reads code itself. Claude, Codex, Kimi, Antigravity and Pi can use their own skills when the agent has full access; a skill does not grant the agent extra permissions.
+Agents with full access can use Claude's, Codex's, Kimi's and Antigravity's built-in helpers. Claude's helper runs in the foreground. **Stop the lead** ends a Codex agent's current turn and its helpers, but a command Codex already moved to the background can keep running until the agent itself is stopped. Pi, the program behind OpenRouter, has no built-in helper, so it reads code itself. Claude, Codex, Kimi, Antigravity and Pi can use their own skills when the agent has full access; a skill does not grant the agent extra permissions.
 
 Source: `connectors/claude/native.js:89-94`, `connectors/codex/native.js:230`, `connectors/kimi/native.js:6-9`, `connectors/agy/native.js:18-21`, `connectors/pi/native.js:14-16`, `connectors/pi/native.js:73`, `machine/lib/native/selection.js:25-37`
 
