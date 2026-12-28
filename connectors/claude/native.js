@@ -85,5 +85,6 @@ module.exports = function native(config) {
   };
 };
 
-module.exports.ownTools = access => access === 'full' ? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'] :
+module.exports.ownTools = access => access === 'full' ? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Skill'] :
+  access === 'helper' ? ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'] :
   access === 'read' ? ['Read', 'Glob', 'Grep'] : [];
