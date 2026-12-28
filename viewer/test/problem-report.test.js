@@ -752,7 +752,7 @@ test('native failure details allow only fixed reasons, refusal codes, providers 
   for (const value of ['HTTP status: 400', 'HTTP status: unknown', 'start refused: unknown', 'stopped because: oversized line', 'stopped because: unknown', 'exit code: 255', 'exit code: 0', 'exit code: unknown', 'signal: SIGTERM', 'signal: SIGKILL', 'signal: unknown', 'waiting provider: gpt', 'provider: claude', 'cause: missing', 'cause: too_old', 'cause: signed_out', 'cause: unknown']) assert.ok(result.includes(value), value);
 });
 
-test('real machine reports settings refusals for starts and restarts', { timeout: 45000 }, async t => {
+test('real machine reports settings refusals and a runner fault', { timeout: 45000 }, async t => {
   const fs = require('node:fs/promises');
   const path = require('node:path');
   const { setupRealMachine } = require('./helpers/real-machine');
@@ -810,6 +810,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const report = async thread => (await baseReport(hub, { thread }, { ...baseOptions(), hubTokens: ['fixture-token'] })).parts.details;
   assert.match(await report(failed), /start refused: native_settings\n\s*HTTP status: 422/);
   badSettings = false;
+  const faultThread = await makeThread();
+  const faultLead = await sessions.startSession(hub, faultThread, { role: 'lead', cli: 'codex' });
   const liveThread = await makeThread();
   const liveLead = await sessions.startSession(hub, liveThread, { role: 'lead', cli: 'codex' });
   const gatedThread = await makeThread();
@@ -840,4 +842,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const gatedFailed = await waitFailure(gatedThread.id, () => succession.reconcileGated(hub, gatedThread.id));
   assert.match(await report(gatedFailed), /start refused: native_settings\n\s*HTTP status: 422/);
   badSettings = false;
+  const owner = ctx.instance.nativeOwners.owners.get(faultLead.name);
+  await fs.writeFile(path.join(ctx.root, 'fault'), '');
+  await ctx.instance.nativeOwners.command(owner.launch, { op: 'submit', id: 'cause-fault', text: 'fixture' });
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && !ctx.instance.sessionList().find(s => s.name === faultLead.name)?.native_end) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(ctx.instance.sessionList().find(s => s.name === faultLead.name)?.native_end?.reason, 'unavailable');
+  assert.match(await report(await hub.thread(faultThread.id)), /stopped because: unavailable/);
 });
