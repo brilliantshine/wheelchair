@@ -66,10 +66,10 @@ test('ACP carries supported personal transports and names skipped transports wit
       remote: { type: 'http', url: 'https://example.test', headers: { Authorization: 'fixture-secret' } },
       old: { type: 'sse', url: 'https://example.test/fixture-secret' },
     }, warnings: [] }, profile(cli));
-    assert.deepEqual(result.general.local.env, [{ name: 'TOKEN', value: 'fixture-secret' }]);
-    assert.deepEqual(result.general.remote.headers, [{ name: 'Authorization', value: 'fixture-secret' }]);
+    assert.deepEqual(result.general.local, { name: 'local', command: 'server', args: ['one'], env: [{ name: 'TOKEN', value: 'fixture-secret' }] });
+    assert.deepEqual(result.general.remote, { type: 'http', name: 'remote', url: 'https://example.test', headers: [{ name: 'Authorization', value: 'fixture-secret' }] });
     if (cli === 'kimi') {
-      assert.equal(result.general.old.type, 'sse');
+      assert.deepEqual(result.general.old, { type: 'sse', name: 'old', url: 'https://example.test/fixture-secret', headers: [] });
       assert.deepEqual(result.warnings, []);
     } else {
       assert.equal(result.general.old, undefined);
