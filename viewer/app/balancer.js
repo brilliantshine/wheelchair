@@ -211,8 +211,6 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   ]);
   const startProblems = require('./start-problems');
   const start = { ...startProblems.nativeStart(machines[machineName], thread, role, constraints), accounts: settings.accounts };
-  const parent = thread.sessions?.find(session => session.name === constraints.started_by);
-  if (!constraints._recovery && start.required && parent?.role === 'lead' && parent.transport !== 'native') throw refusal(409, "This thread's lead still runs in a terminal. Restart the lead first.");
   const problems = constraints._recovery ? {} : Object.fromEntries(Object.keys(PROVIDERS).map(provider => [provider, startProblems.startProblem(machines[machineName], start, provider)]).filter(([, problem]) => problem));
   const blocked = new Set(Object.keys(problems));
   if (constraints.inherited_pool && blocked.has(PHYSICAL_PROVIDER)) { requestedKey = undefined; provider = undefined; quotaPool = undefined; explicitPool = false; }
