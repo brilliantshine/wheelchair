@@ -416,3 +416,4 @@ None.
 - 2026-12-28: Lead amended S7: `viewer/app/wc.js:500` keeps its key order too, because `wc-cli.test.js` checks the printed JSON.
 - 2026-12-28: Lead read T3's three possible bugs and approved removing them as dead code: `machine/lib/win-sync.js:323` (unused commit object), `viewer/app/project-follow.js:452` (use removed on purpose in dab874337), `draftFilesLoaded` in `viewer/pages/thread.js` (replaced by the `draftReady` check in b36c8bc37).
 - 2026-12-28: T3 attempt 1 (worker-8, band: self) sent back: the check passes, but about a dozen unused values were left as bare statements that do nothing (`state.read;`, `require('node:path');`), against S7. Second attempt from its patch with each one named; step: effort raised to high.
+- 2026-12-28: Lead confirmed the unused lines at `machine/lib/try.js:22` (replaced in b12705bc1) and `viewer/app/settings.js:882` (never used since 1a21f7341) are dead code and may go.
