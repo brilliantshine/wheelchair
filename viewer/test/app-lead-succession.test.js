@@ -1420,6 +1420,40 @@ test('gated pre-stop refusal releases the live lead while an unanswered check re
   });
 });
 
+test('unanswered status before dispatch preserves gated and handover reservations for retry', async t => {
+  for (const mode of ['gated', 'handover']) await t.test(mode, async t => {
+    const f = await fixture(t);
+    const call = f.hub.call.bind(f.hub);
+    let blocked = true, misses = 0;
+    f.hub.call = async (...args) => {
+      if (blocked && args[1] === '/v1/status') {
+        const thread = await f.saved();
+        const op = mode === 'gated' ? thread._gated_restart : thread._succession;
+        if (op?.phase === 'reserved') { misses++; throw new Error('offline'); }
+      }
+      return call(...args);
+    };
+    if (mode === 'gated') await f.change((thread, lead) => {
+      thread.active_lead = lead.name;
+      return succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'status-offline' });
+    });
+    else { await f.low(); await f.message('waiting for handover'); }
+    await until(() => misses > 0);
+    let saved = await f.saved();
+    const op = mode === 'gated' ? saved._gated_restart : saved._succession;
+    assert.equal(op.phase, 'reserved');
+    assert.equal(f.starts.length, 0);
+    assert.ok(saved.sessions.some(session => session.name === (op.name || op.candidate)));
+    blocked = false;
+    if (mode === 'gated') await succession.reconcileGated(f.hub, 't1');
+    else await succession.reconcile(f.hub, 't1', op.attempt_id);
+    await f.waitStart();
+    saved = await f.saved();
+    assert.equal(f.starts.length, 1);
+    assert.equal(f.starts[0].name, op.name || op.candidate);
+  });
+});
+
 test('gated native restart checks eligibility before stopping and refuses a terminal replacement', async t => {
   const f = await fixture(t);
   const native = { transport: 'native', native_runtime: { version: 1 } };
