@@ -42,6 +42,8 @@ async function setupRealMachine({ machineOptions, machineConfig, beforeViewerSta
   git('-C', project, 'update-index', '--refresh');
   const panePrefix = path.join(root, 'tmux-pane-');
   const bufPrefix = path.join(root, 'tmux-buf-');
+  const tmuxSessions = path.join(root, 'tmux-sessions');
+  await fs.mkdir(tmuxSessions);
   const script = `#!/bin/sh
 parse_target() {
   t="default"
@@ -53,8 +55,38 @@ parse_target() {
   t="\${t#=}"
   printf '%s' "\${t%%:*}"
 }
+missing_session() {
+  for session in '${tmuxSessions}'/*; do
+    if [ -d "$session" ]; then printf "can't find session: %s\\n" "$t" >&2; exit 1; fi
+  done
+  printf 'no server running on fixture\\n' >&2
+  exit 1
+}
 case "$(basename "$0"):$1" in
   systemd-run:*) exit 1 ;;
+  tmux:new-session)
+    name=""
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-s" ]; then name="$arg"; break; fi
+      prev="$arg"
+    done
+    [ -n "$name" ] || exit 1
+    mkdir '${tmuxSessions}'/"$name" 2>/dev/null || exit 1 ;;
+  tmux:list-sessions)
+    found=0
+    for session in '${tmuxSessions}'/*; do
+      [ -d "$session" ] || continue
+      found=1
+      printf '%s\\n' "\${session##*/}"
+    done
+    if [ "$found" -eq 0 ]; then printf 'no server running on fixture\\n' >&2; exit 1; fi ;;
+  tmux:has-session)
+    t="$(parse_target "$@")"
+    [ -d '${tmuxSessions}'/"$t" ] || missing_session ;;
+  tmux:kill-session)
+    t="$(parse_target "$@")"
+    rmdir '${tmuxSessions}'/"$t" 2>/dev/null || missing_session ;;
   tmux:capture-pane)
     t="$(parse_target "$@")"
     if [ -f '${panePrefix}'"$t" ]; then cat '${panePrefix}'"$t"; else printf 'bypass permissions on\\n❯ \\n'; fi ;;
