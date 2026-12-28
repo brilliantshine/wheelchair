@@ -1218,3 +1218,39 @@ test('assistant and project lead waits post cards in their own conversations', a
     }
   } finally { await hub.close(); }
 });
+
+test('two retry presses start every waiting session once', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('problem-retry-many-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; s.worker_order = ['gpt']; s.save_for_leads = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  let status = machine.status;
+  const launches = [];
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return status;
+    if (route === '/v1/preflight') return { ok: true };
+    if (route === '/v1/sessions' && method === 'POST') { launches.push(body.name); return { name: body.name, status: 'ready', transport: 'native' }; }
+    throw Error(`Unexpected ${method} ${route}`);
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  const parent = { name: 'parent', role: 'lead', live: true, status: 'ready', transport: 'native', native_runtime: { required: true }, queue: [] };
+  record.sessions.push(parent); await hub.save(record);
+  try {
+    for (const role of ['mapper', 'designer', 'researcher']) await sessions.startSession(hub, record, { role, started_by: parent.name });
+    parent.live = false; parent.status = 'stopped';
+    await sessions.startSession(hub, record, { role: 'lead' });
+    const card = record.cards.find(item => item.reason === 'start_problem' && !item.answered);
+    status = structuredClone(status); status.codex.version = 'codex-cli 0.178.0';
+    await Promise.all([hub.press(record.id, card.id, { action: 'try-again' }), hub.press(record.id, card.id, { action: 'try-again' })]);
+    const deadline = Date.now() + 1500;
+    while (hub._startProblemRetry && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(launches.length, 4); assert.equal(new Set(launches).size, 4);
+    assert.equal((await hub.thread(record.id)).cards.filter(item => item.reason === 'start_problem' && !item.answered).length, 0);
+  } finally { await hub.close(); }
+});
