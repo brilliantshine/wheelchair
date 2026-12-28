@@ -410,15 +410,19 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       }
     }
   }
-  if (config.ownAccess === 'full' && cli === 'claude') {
+  if (config.ownAccess === 'full' && ['claude', 'kimi', 'agy'].includes(cli)) {
     const personalTools = require('../personal-tools');
-    const personal = await personalTools.readPersonalTools({ cli, home: process.env.HOME, accountDir: session.account_dir,
+    let personal = await personalTools.readPersonalTools({ cli, home: process.env.HOME, accountDir: session.account_dir,
+      kimiHome: cli === 'kimi' ? adapter.loginEnv(session.account_dir).KIMI_CODE_HOME : undefined,
       project: input.project_dir, worktree: session.primary_worktree || worktree });
-    const merged = personalTools.mergePersonalTools(personal, config.projectServers || {});
+    if (cli !== 'claude') personal = personalTools.acpPersonalTools(personal, cli);
+    const project = cli === 'claude' ? config.projectServers || {} : Object.fromEntries((config.projectServers || []).map(server => [server.name, server]));
+    const merged = personalTools.mergePersonalTools(personal, project);
     const names = Object.keys(merged.servers);
-    config.projectServers = names.length ? merged.servers : undefined;
+    config.projectServers = names.length ? (cli === 'claude' ? merged.servers : Object.values(merged.servers)) : undefined;
     config.projectServerNames = names;
     config.projectServerOriginalNames = names;
+    if (names.length && manifest.nativeAcp) config.startupMs = 25000;
     for (const warning of merged.warnings) console.error(`${session.name}: project tools: ${warning.text}`);
   }
   Object.assign(config.env, adapter.native.programEnv);

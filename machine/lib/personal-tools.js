@@ -64,4 +64,23 @@ function mergePersonalTools(personal, projectServers = {}) {
   }
   return { servers, warnings };
 }
-module.exports = { readPersonalTools, mergePersonalTools };
+function acpPersonalTools(personal, cli) {
+  const warnings = [...personal.warnings];
+  const convert = entries => {
+    const result = Object.create(null);
+    for (const [name, entry] of Object.entries(entries)) {
+      if (!/^[A-Za-z0-9_-]+$/.test(name) || entry.type === 'sse') {
+        warnings.push({ names: [name], text: `${serverLabel(name)}: skipped: unsupported server name or transport` });
+        continue;
+      }
+      const mapped = entry.type === 'http'
+        ? { type: 'http', name, url: entry.url, headers: Object.entries(entry.headers || {}).map(([name, value]) => ({ name, value })) }
+        : { name, command: entry.command, args: entry.args || [], env: Object.entries(entry.env || {}).map(([name, value]) => ({ name, value })) };
+      Object.defineProperty(result, name, { value: mapped, enumerable: true });
+    }
+    return result;
+  };
+  const project = convert(personal.project), general = convert(personal.general);
+  return { project, general, warnings };
+}
+module.exports = { readPersonalTools, mergePersonalTools, acpPersonalTools };

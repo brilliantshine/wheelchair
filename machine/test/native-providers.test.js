@@ -2017,3 +2017,33 @@ test('Pi reviewer and assistant keep their existing tool profiles', () => {
     assert.ok(argv.includes('--no-extensions'));
   }
 });
+
+test('ACP personal server permissions use passed names and exact doubled suffixes', () => {
+  for (const cli of ['kimi', 'agy']) for (const conversation of [undefined, 'sid']) {
+    const servers = [{ name: 'demo', command: 'server', args: [], env: [] }, { name: 'demo__long', command: 'server', args: [], env: [] }];
+    const adapter = connectors.machine(cli).native({ cli, versionString: cli === 'kimi' ? '2.11.0' : '1.6.4', cwd: '/fixture', sandbox: 'read-only', projectServers: servers, projectServerNames: servers.map(s => s.name), conversation });
+    const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+    adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    assert.equal(packets[1].method, conversation ? 'session/load' : 'session/new');
+    assert.deepEqual(packets[1].params.mcpServers, servers);
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+    let id = 50;
+    function ask(server, expected) {
+      const toolCallId = 'call' + id;
+      const args = { ServerName: server, ToolName: 'find', Arguments: {} };
+      const tool = cli === 'kimi' ? { toolCallId, title: server } : { toolCallId, name: 'call_mcp_tool', args, rawInput: args };
+      receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool, sessionUpdate: 'tool_call' } } });
+      receive({ id: id++, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+      assert.equal(packets.at(-1).result.outcome.outcome, expected, `${cli}: ${server}`);
+    }
+    if (cli === 'kimi') {
+      ask('mcp__demo__long__find', 'selected');
+      ask('mcp__unknown__find', 'cancelled');
+      ask('mcp__demo__', 'cancelled');
+    } else {
+      ask('demo_1234abcd', 'selected');
+      for (const name of ['demo_1234abc', 'demo_1234abcde', 'demo_1234ABCD', 'other_1234abcd', 'wheelchair_1234abcd']) ask(name, 'cancelled');
+    }
+  }
+});
