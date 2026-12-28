@@ -2231,7 +2231,7 @@ async function startServer(config) {
           else requirePutAuth(request, state);
         }
         try { await require('./app/hub.js').handle(state.app, request, response, url, machineAuthenticated); }
-        catch (error) { fail(error.status || 500, error.status ? 'app-error' : 'internal', error.message || 'App route failed.'); }
+        catch (error) { fail(error.status || 500, error.status ? 'app-error' : 'internal', error.message || 'App route failed.', require('./app/routes.js').errorBody(error, {})); }
         return;
       }
       if (request.method === 'GET' && url.pathname.startsWith(`${VIEWER_PREFIX}/assets/`)) { await handleAsset(response, url); return; }

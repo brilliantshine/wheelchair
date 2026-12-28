@@ -312,8 +312,13 @@ test('an operation claim needs proof only while pending and never activates by i
   f.evidence = false;
   await f.say('Check the log');
   const proof = receipt(f.submits[0]);
+  const saved = structuredClone(await f.read());
+  await assert.rejects(f.hub.acceptCard({ thread_id: ID, session: LEAD, kind: 'disposition', id: proof.id, outcome: 'working' }), error => error.agent_reason === true && /not confirmed/.test(error.message));
+  assert.deepEqual(await f.read(), saved);
   await f.change((thread) => {
-    assert.throws(() => follow.claim(thread, LEAD, { id: proof.id }), /not confirmed/);
+    const before = structuredClone(thread);
+    assert.throws(() => follow.claim(thread, LEAD, { id: proof.id }), error => error.agent_reason === true && /not confirmed/.test(error.message));
+    assert.deepEqual(thread, before);
     assert.throws(() => follow.claim(thread, `${LEAD}-2`, proof), /does not hold/);
     const record = follow.claim(thread, LEAD, proof);
     assert.equal(record.state, 'pending');
@@ -581,4 +586,37 @@ test('Codex native mid-turn input retains the shared continuation rule', () => {
   const record = follow.reserve(thread, target, entry, { midTurn: true });
   assert.equal(record.shared, true);
   assert.equal(record.steered, undefined);
+});
+
+test('hub HTTP preserves only marked client refusals through both error handlers', async () => {
+  const { setup, close, thread, machinePost } = require('./helpers/app.js');
+  const { refusal } = require('../app/state.js');
+  const { errorBody } = require('../app/routes.js');
+  const c = await setup();
+  try {
+    const made = await thread(c, { cli: 'claude' });
+    const lead = made.sessions[0].name;
+    const outer = await machinePost(c, '/machine/session', { action: 'start', calling_session: lead, role: 'worker', round: 0 });
+    assert.equal(outer.status, 400);
+    assert.equal(outer.body.agent_reason, true);
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const file = path.join(c.state, 'threads', `${made.id}.json`);
+    const before = await fs.readFile(file, 'utf8');
+    const denied = await machinePost(c, '/machine/session', { action: 'start', calling_session: lead, role: 'worker' });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.agent_reason, true);
+    assert.equal(await fs.readFile(file, 'utf8'), before);
+    const local = await machinePost(c, '/machine/round', { action: 'start', calling_session: lead, record: 'missing', title: 'Next', work: 'plan' });
+    assert.equal(local.status, 409);
+    assert.equal(local.body.agent_reason, true);
+    const unmarked = await machinePost(c, '/machine/round', { action: 'invalid', calling_session: lead });
+    assert.equal(unmarked.status, 400);
+    assert.equal(unmarked.body.agent_reason, undefined);
+    c.machine.startFailure = () => ({ status: 500, body: { error: 'failed', agent_reason: true } });
+    const serverError = await machinePost(c, '/machine/session', { action: 'start', calling_session: lead, role: 'mapper', attempt_id: 'marked-server-error' });
+    assert.equal(serverError.status, 503);
+    assert.equal(serverError.body.agent_reason, undefined);
+    assert.equal(errorBody(refusal(500, 'failed')).agent_reason, undefined);
+  } finally { await close(c); }
 });

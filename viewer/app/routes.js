@@ -7,7 +7,7 @@ const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1)
 const fs = require('node:fs/promises');
 const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
-const { appError, normalizeProjectPath } = require('./state.js');
+const { appError, isAgentRefusal, normalizeProjectPath } = require('./state.js');
 const { publicQueues, publicSession, retryWaiting } = require('./sessions.js');
 const { discoverSlug, findSlug } = require('./views.js');
 const settings = require('./settings.js');
@@ -141,6 +141,10 @@ async function reportRoute(hub, request, response) {
   }
 }
 
+function errorBody(error, body = { error: error.message }) {
+  return { ...body, ...(isAgentRefusal(error) ? { agent_reason: true } : {}) };
+}
+
 async function handle(hub, request, response, url, machineAuthenticated) {
   const suffix = url.pathname.slice('/wheelchair/api/'.length);
   const bits = suffix.split('/').filter(Boolean);
@@ -259,7 +263,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     try { result = await hub.client.passThrough(machine, '/v1/branches', 'POST', input, 120000); }
     catch (error) {
       // The body is the server's own for a thrown route error, plus the setting.
-      return send(response, error.status || 500, { error: error.status ? 'app-error' : 'internal', detail: error.message || 'App route failed.', setting });
+      return send(response, error.status || 500, errorBody(error, { error: error.status ? 'app-error' : 'internal', detail: error.message || 'App route failed.', setting }));
     }
     return send(response, result.status, { ...result.body, setting });
   }
@@ -1182,7 +1186,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
   }
   if (bits[1] === 'assistant' && request.method === 'POST') {
     try { return send(response, 200, body.action === 'consult' ? await require('./consultation.js').consult(hub, body, await hub.client.authenticatedMachine(request)) : await require('./assistant-actions.js').dispatch(hub, body)); }
-    catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
   if (bits[1] === 'project-lead' && request.method === 'POST') {
     try {
@@ -1222,7 +1226,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       if (!machine || machine !== thread.machine) throw appError(403, 'thread machine authority required');
       return send(response, 200, await require('./round-start.js').start(hub, thread.id, body.calling_session,
         { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list, base: body.base }));
-    } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    } catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
     try {
@@ -1235,11 +1239,11 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       if (body.action === 'place') return send(response, 200, { ok: true, ...await boards.placeThreadIfAuto(hub, thread, body.group) });
       const { groups, group, group_explicit } = await boards.getThreadGroup(hub, thread);
       return send(response, 200, { ok: true, groups, group, group_explicit, can_auto_place: groups.length > 0 && group === null && !group_explicit });
-    } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    } catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
   if (bits[1] === 'package' && request.method === 'POST') {
     try { return send(response, 200, await require('./packages.js').dispatch(hub, body)); }
-    catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
   if (bits[1] === 'session' && request.method === 'POST') {
     if (body.action === 'start') {
@@ -2135,4 +2139,4 @@ async function invokeSettings(hub, method, relPath, body = {}) {
   return { status, body: result };
 }
 
-module.exports = { removeProject, handle, readBody, send, newThread, listThreads, invokeSettings, HTML_HEADERS, UPLOAD_LIMIT };
+module.exports = { errorBody, removeProject, handle, readBody, send, newThread, listThreads, invokeSettings, HTML_HEADERS, UPLOAD_LIMIT };

@@ -15,7 +15,7 @@
 
 const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
-const { appError } = require('./state.js');
+const { refusal } = require('./state.js');
 const { appendTrailer, newToken, visibilityOf, inputShow, FOLLOW_PROMPT: CONTEXT } = require('./follow-through-publication.js');
 const connectors = require('../../connectors');
 const { splitFollowTrailer, encodeFollowData } = require('../../connectors/hub-common.js');
@@ -201,7 +201,7 @@ function verifyReceipt(thread, sessionName, { id, proof } = {}) {
 function assertCurrentReceipt(thread, sessionName, record, proof) {
   if (!record?.awaiting_recovery) return;
   if (verifyReceipt(thread, sessionName, { id: record.id, proof }) !== record) {
-    throw appError(409, 'that request was handed over by a restart; wait for its continuation and use the id and proof it carries');
+    throw refusal(409, 'that request was handed over by a restart; wait for its continuation and use the id and proof it carries');
   }
 }
 
@@ -211,9 +211,9 @@ function claim(thread, sessionName, { id, proof } = {}) {
   const lead = liveLead(thread);
   const record = typeof id === 'string' ? find(thread, id) : null;
   if (!record || !lead || lead.name !== sessionName || record.lead !== sessionName || !eligible(thread, lead)) {
-    throw appError(409, 'this lead does not hold that request');
+    throw refusal(409, 'this lead does not hold that request');
   }
-  if (record.state === 'pending' && !verifyReceipt(thread, sessionName, { id, proof })) throw appError(409, 'delivery is not confirmed yet');
+  if (record.state === 'pending' && !verifyReceipt(thread, sessionName, { id, proof })) throw refusal(409, 'delivery is not confirmed yet');
   return record;
 }
 

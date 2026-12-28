@@ -89,7 +89,9 @@ class MachineClient {
       if (native && result.status === 404) throw appError(409, 'machine does not support required native sessions');
       if (result.status < 200 || result.status >= 300) {
         const error = appError(result.status || 502, result.body.error || 'machine refused request');
+        error.machine_response = true;
         if (typeof result.body.code === 'string') error.code = result.body.code;
+        if (result.status >= 400 && result.status < 500 && result.body.agent_reason === true) error.agent_reason = true;
         for (const key of ['branch', 'alias']) if (typeof result.body[key] === 'string') error[key] = result.body[key];
         throw error;
       }
