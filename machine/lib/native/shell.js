@@ -117,12 +117,13 @@ function create(config, signal, turnSignal) {
           if (result.cancelled) return;
           const login = result.env || {};
           for (const key of Object.keys(session)) delete login[key];
-          const env = { ...service, ...login, ...session };
+          const env = { ...service, ...login };
           if (result.env && login.PATH !== undefined) {
             const entries = login.PATH.split(path.delimiter);
             for (const entry of (service.PATH || '').split(path.delimiter)) if (entry && !entries.includes(entry)) entries.push(entry);
             env.PATH = entries.join(path.delimiter);
           }
+          Object.assign(env, session);
           cached = env;
           noticePending = !!result.failed;
         });

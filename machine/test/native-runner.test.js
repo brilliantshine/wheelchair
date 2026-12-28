@@ -6024,3 +6024,9 @@ test('overlapping commands survive a login shell startup output larger than a pi
   const results = await Promise.all([f.run('printf "$LOGIN_VALUE"'), f.run('printf "$LOGIN_VALUE"')]);
   assert.deepEqual(results.map(result => result.output), ['ready', 'ready']);
 });
+
+
+test('session Windows environment overrides the login PATH last', async () => {
+  const f = loginShellFixture('export PATH="$HOME/login-bin"\n', { session: { PATH: '/windows/bin' } });
+  assert.equal((await f.run('printf "%s" "$PATH"')).output, '/windows/bin');
+});
