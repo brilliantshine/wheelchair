@@ -340,14 +340,19 @@ test('runs Codex preflight before a lead start and records its failure as a need
   await withContext(async (context) => {
     await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
     context.machine.preflightOk = false;
-    const result = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', cli: 'codex' } });
-    assert.equal(result.status, 409);
+    const result = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', cli: 'codex', message: 'first preflight message' } });
+    assert.equal(result.status, 201);
     const [stored] = await (new Hub({ stateDir: context.state })).allThreads();
     assert.equal(stored.cards.at(-1).title, 'Codex preflight failed');
     assert.equal(stored.cards.at(-1).waiting_session, undefined);
     assert.equal(stored.cards.at(-1).blocker_type, undefined);
     assert.equal(stored.lead_name, undefined);
-    assert.equal(stored.sessions.length, 0);
+    assert.equal(stored.sessions.length, 1);
+    assert.equal(stored.sessions[0].status, 'failed');
+    assert.match(stored.sessions[0].error, /Codex preflight failed/);
+    assert.deepEqual(stored.sessions[0].queue.map(item => item.text), ['first preflight message']);
+    assert.equal(stored.user_at, stored.sessions[0].queue[0].at);
+    assert.equal(context.machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length, 0);
     assert.ok(context.machine.calls.some((call) => call.path === '/v1/preflight'));
   });
 });
@@ -532,10 +537,15 @@ test('the real viewer keeps its boot commit when its clone moves before the firs
     execFileSync('git', ['-C', clone, 'commit', '--quiet', '-m', 'move HEAD after server boot']);
     machine.status.version = execFileSync('git', ['-C', clone, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     const firstAppRequest = await api({ server }, '/threads', {
-      method: 'POST', body: { project: clone, cli: 'codex' },
+      method: 'POST', body: { project: clone, cli: 'codex', message: 'first version message' },
     });
-    assert.equal(firstAppRequest.status, 409);
-    assert.match(firstAppRequest.body.detail, /out of date/);
+    assert.equal(firstAppRequest.status, 201);
+    const stored = JSON.parse(await fs.readFile(path.join(state, 'threads', `${firstAppRequest.body.id}.json`), 'utf8'));
+    assert.equal(stored.sessions.length, 1);
+    assert.equal(stored.sessions[0].status, 'failed');
+    assert.match(stored.sessions[0].error, /out of date/);
+    assert.deepEqual(stored.sessions[0].queue.map(item => item.text), ['first version message']);
+    assert.equal(machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length, 0);
   } finally {
     await server.stop();
     await machine.stop();

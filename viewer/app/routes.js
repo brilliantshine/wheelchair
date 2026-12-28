@@ -409,7 +409,7 @@ async function upload(hub, request, response, url, id) {
     if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
     if (current.project_lead) await projectLead.guard(hub, current);
     const lead = require('./lead-recipient.js').currentLiveLead(current);
-    if (current.archived || (!current.project_lead && !lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
+    if (current.archived || (!current.project_lead && !lead && !require('./threads.js').isUnopenedStub(hub, current) && !require('./threads.js').firstStartQueueTarget(current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
@@ -1393,7 +1393,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
-    const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
+    const { _assistant_title, _initial_lane, _skip_auto_group, _throw_start_error, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
     return send(response, 201, await threadsModule.publishBases(hub, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) }));
   }
@@ -1724,6 +1724,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
+      if (!lead && !thread.project_lead) lead = threadsModule.firstStartQueueTarget(thread);
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
       if (!lead) {
         startLead = Boolean(key);
@@ -1737,7 +1738,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         let message;
         // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
         await hub.enqueue(thread, lead.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { remember(item); if (attachments) item.attachments = attachments; message = item; } });
-        wakeLead = lead.name;
+        if (lead.live) wakeLead = lead.name;
         return { queued: true, id: message.id, at: message.at };
       };
       if (!thread.project_lead) return queue();

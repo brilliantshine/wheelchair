@@ -5683,8 +5683,16 @@ test('uncertain tool replies and disposition reminders preserve their evidence',
   const dispose = id => run('turn', id, 'wheelchair_disposition', { id, proof: 'proof', outcome: 'answered', reply: 'Answer sentence.' });
   response = () => Response.json({ error: 'No permission', agent_reason: true }, { status: 409 });
   assert.deepEqual(JSON.parse(await dispose('refused')), { ok: false, status: 'refused', reason: 'No permission' });
-  response = () => Response.json({ error: 'No permission' }, { status: 409 });
-  assert.equal(JSON.parse(await dispose('unmarked')).status, 'unknown');
+  response = () => Response.json({ error: 'app-error', detail: 'Unmarked private detail' }, { status: 409 });
+  assert.deepEqual(JSON.parse(await dispose('unmarked')), { ok: false, status: 'unknown', reason: 'This may have happened. Check before repeating it.' });
+  response = () => Response.json({ error: 'app-error', detail: 'This request is not held.', agent_reason: true }, { status: 409 });
+  assert.deepEqual(JSON.parse(await dispose('marked-detail')), { ok: false, status: 'refused', reason: 'This request is not held.' });
+  const planted = 'sk-' + 'Ab3cD4eF5gH6iJ7kL8mN9pQ0rS';
+  response = () => Response.json({ error: 'app-error', detail: 'Secret ' + planted, agent_reason: true }, { status: 409 });
+  assert.deepEqual(JSON.parse(await dispose('secret-detail')), { ok: false, status: 'refused', reason: 'The request was refused.' });
+  response = () => Response.json({ error: 'app-error', detail: 'The work is not ready.' }, { status: 409 });
+  const done = await run('turn', 'done-detail', 'wheelchair_card', { kind: 'done', payload: { title: 'Shipped', can_do: ['Use it'], left_as_is: ['Nothing'], pr_url: 'https://github.com/o/r/pull/2', head: 'a'.repeat(40) } });
+  assert.deepEqual(JSON.parse(done), { ok: false, status: 'refused', reason: 'The work is not ready.' });
   response = () => Response.json({ ok: true, spooled: true });
   assert.equal(JSON.parse(await dispose('queued')).status, 'unknown');
   response = () => new Response('{', { status: 200 });

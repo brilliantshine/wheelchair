@@ -1294,16 +1294,17 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
     if (title) waiting.title = title;
     if (typeof input.brief === 'string') waiting.brief = input.brief;
     const { _waiting, _first_message, ...startInput } = input;
-    if (role === 'lead' && _first_message) {
-      if (!(waiting.queue || []).some(item => item.id === _first_message.id)) (waiting.queue ||= []).push(_first_message);
-      waiting._first_message_id = _first_message.id;
-    }
     Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
     setWaitDetail(waiting, selection.wait);
     if (!input._waiting) thread.sessions.push(waiting);
+    if (!input._waiting && role === 'lead' && !special(thread)) waiting.launch_confirmed ??= false;
     try {
       bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by }, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
+    if (role === 'lead' && _first_message) {
+      await enqueue(hub, thread, waiting.name, _first_message.text, _first_message.source, false, { _entry: _first_message, save: false, deliver: false });
+      waiting._first_message_id = _first_message.id;
+    }
     if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     await require('./start-problems.js').syncCard(hub, thread);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
@@ -1432,10 +1433,13 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
     session.unanswered_start = { body: startBody, first_message: firstMessage };
   }
   if (role === 'lead' && input._first_message) {
-    if (!(session.queue || []).some(item => item.id === input._first_message.id)) (session.queue ||= []).push(input._first_message);
+    await enqueue(hub, thread, session.name, input._first_message.text, input._first_message.source, false, { _entry: input._first_message, save: false, deliver: false });
     session._first_message_id = input._first_message.id;
   }
-  if (role === 'lead' && !special(thread)) session.start_unconfirmed = true;
+  if (role === 'lead' && !special(thread)) {
+    session.launch_confirmed ??= false;
+    session.start_unconfirmed = true;
+  }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
 
@@ -1793,16 +1797,17 @@ function isUnresolvedPinnedEntry(entry) {
   );
 }
 
-async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued, followThrough: tracked } = {}) {
+async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued, followThrough: tracked, _entry } = {}) {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
+  if (_entry && target.queue.some(item => item.id === _entry.id)) return target;
   thread.queues ||= {};
   if (source !== REFUSAL_RECOVERY_SOURCE && source !== EMPTY_TURN_RECOVERY_SOURCE && source !== followThrough.SOURCE && quietTag !== 'agent') {
     dropUnpinnedRefusalFollowUps(thread, target);
     delete target._native_empty_turn_streak;
   }
-  const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
+  const message = _entry || { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
   if (source !== 'follow_update') {
     if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
