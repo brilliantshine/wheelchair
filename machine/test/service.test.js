@@ -3877,7 +3877,7 @@ test('adapter settings refusal returns a definite reason over HTTP before owner 
     assert.equal(result.status, 422);
     assert.equal(result.body.error, 'Codex could not use these settings. Check the model for this role in Settings.');
     assert.equal(result.body.agent_reason, true);
-    assert.equal(result.body.code, undefined);
+    assert.equal(result.body.code, 'native_settings');
     assert.equal(env.instance.nativeOwners.reserved('wc-aabbccddeeff-lead'), false);
     const fixed = await api(env, 'POST', '/v1/sessions', {}, hubHeader);
     assert.equal(fixed.status, 400);
