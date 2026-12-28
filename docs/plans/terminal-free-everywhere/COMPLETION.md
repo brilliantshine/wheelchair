@@ -95,7 +95,8 @@ P6, real accounts on hearth, in `reports/T9.md`:
 - Switch off, restart, switch on, restart: pass on Pi, with the running lead answering in between.
 - Interrupted Codex lead: pass. In all three runs the helper's turn was aborted within 12 ms of the lead's.
 - Antigravity's saved limit, set to 100,000 in Settings: pass, one scratch conversation. It compacted once, in 9.188 seconds. Antigravity's own usage was 126,266 tokens before and 20,247 after the next turn. A message queued meanwhile was delivered once and answered, and the agent still knew an earlier word. The compaction added two transcript rows, `USER_INPUT` and `CHECKPOINT`, and no reply (read from the CLI's transcript by the sub-lead); neither showed in the chat. The hub's `context_tokens` is empty for agents without a terminal, as on main, and is not evidence here (see the Log). `reports/T13.md`
-- P5, the WSL build: **pending**, T8, after the full run.
+- P5, rehearsed on hearth, real Claude account, four roles, in a separate clone: the script first failed because it did not register its plan the way the installed default requires (see the Log). After the fix, three runs out of three passed: "Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive", then "Verified no marked fixture process remains". About 33 seconds and at most 473 MB each.
+- P5, the WSL build: **pending**, T8, last.
 
 ### Integrated runs before verification
 
@@ -149,4 +150,4 @@ The **first run**, on the same commit, was red in three suites, with one failing
 
 ## Remediation rounds
 
-None yet.
+No verifier gap. One fix after attempt 2 passed, found by rehearsing T8: `test-support/smoke/native-build-live.js:170-175` registers the fixture's plan through its lead, and `:65`, `:73` ask for the exact test command.
