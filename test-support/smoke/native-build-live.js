@@ -62,7 +62,7 @@ async function smoke() {
       ' If successful, call wheelchair_verification_open attempt live-round, pass 1, slots 1. Use the returned round_id as round in wheelchair_verifier_start with slot 1, title Verify, brief Open the fixture PNG and run the fixture test, attempt live-verifier, provider ' + provider + '. Immediately end this turn with WAITING. Never poll or run additional tools. The verifier will send a separate message automatically. On receiving the verifier result reply only with its 64 hex digits. No other actions or tools.',
     worker: 'Use your own ' + editTools[cli] + ' tools to change ' + (multi ? 'other/double.cjs' : 'double.cjs') +
       ' from n => n to n => n * 2 and create ' + (multi ? 'main/task-report.md' : 'task-report.md') + ' containing the single line ' + marker + '. ' +
-      'Before committing, call wheelchair_shell with command ' + JSON.stringify(command) +
+      'Before committing, call wheelchair_shell with exactly this command, adding nothing: ' + JSON.stringify(command) +
       '. If it returns a running job, use wheelchair_shell_wait with its job ID until it exits. If the test passed, call wheelchair_git_commit twice. First use paths ["double.cjs"], message Fix doubling' +
       (multi ? ', repo other' : '') + '. Next use paths ["task-report.md"], message Task report' + (multi ? ', repo main' : '') +
       '. Get the full commit IDs with wheelchair_shell command ' + JSON.stringify(revisionCommand) +
@@ -70,7 +70,7 @@ async function smoke() {
       (multi ? 'report main:task-report.md and commits keyed by main and other in that order.' : 'report task-report.md and commit equal to the full HEAD.') +
       ' If a test or commit fails, report the failure through wheelchair_result.',
     verifier: 'Call wheelchair_read_attachment with the absolute path of ' + (multi ? 'main/fixture.png' : 'fixture.png') +
-      ' inside your checkout. Then call wheelchair_shell with command ' + JSON.stringify(command) +
+      ' inside your checkout. Then call wheelchair_shell with exactly this command, adding nothing: ' + JSON.stringify(command) +
       '. If it returns a running job, use wheelchair_shell_wait with its job ID until it exits. On success return only the 64 hex digits from the test output. If the image or test fails, report the failure.',
   };
   if (shellProbe) prompts['sub-lead'] = 'First call wheelchair_shell once with command "git rev-parse HEAD > .git-shell-probe". Then continue. ' + prompts['sub-lead'];
@@ -167,9 +167,12 @@ async function smoke() {
     const at = cwd => (...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
     const git = at(main);
     const dir = path.join(main, 'docs/plans/example');
-    await fs.mkdir(dir, { recursive: true });
-    for (const [file, status] of [['IDEA', 'confirmed'], ['MAP', 'mapped'], ['PLAN', 'approved']])
-      await fs.writeFile(path.join(dir, file + '.md'), '---\nslug: example\nstatus: ' + status + '\n---\n\n# Fixture\n');
+    const document = status => '---\nslug: example\nstatus: ' + status + '\n---\n\n# Fixture\n';
+    // A plan belongs to its thread only once the lead commits IDEA.md through its document tool.
+    await service.git(service.sessions[lead.name], { operation: 'commit-document', base: git('rev-parse', 'HEAD'),
+      file: 'docs/plans/example/IDEA.md', content: document('confirmed'), message: 'Confirm fixture idea' });
+    for (const [file, status] of [['MAP', 'mapped'], ['PLAN', 'approved']])
+      await fs.writeFile(path.join(dir, file + '.md'), document(status));
     // Each session saves its test proof in its own temporary folder.
     await fs.writeFile(path.join(main, 'fixture.test.cjs'), `
 const test = require('node:test');
