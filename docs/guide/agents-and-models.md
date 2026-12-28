@@ -18,7 +18,7 @@ Source: `connectors/claude/native.js:89-94`, `connectors/codex/native.js:230`, `
 
 ### Can agents use my personal tool servers?
 
-Agents with full access can use personal tool servers. Mappers, designers and reviewers can have that access; a Pi reviewer is read-only and gets no personal servers. The assistant, project lead and its helpers never get personal servers. Project tools have their own rules; see [which agents get project tools](projects-and-tools.md#which-agents-get-project-tools).
+Agents with full access can use personal tool servers. Mappers, designers and reviewers can have that access; a Pi reviewer is read-only and gets no personal servers. Wheelchair does not pass personal servers to the assistant, project lead or its helpers. Codex loads its own configuration, and whether its personal servers are unavailable to those roles is still unconfirmed. Project tools have their own rules; see [which agents get project tools](projects-and-tools.md#which-agents-get-project-tools).
 
 - **Claude:** Wheelchair reads `.claude.json` in the session's account folder, or `~/.claude.json` for the default account, including its general and project entries. It carries the server types in that file. Servers connected through Claude's online account or plugins are not carried.
 - **GPT / Codex:** Codex reads its own `config.toml` in its Codex home.
@@ -30,7 +30,7 @@ For the files Wheelchair reads, a server you switched off stays off. A personal 
 
 Sign-ins are never copied. A server that needs sign-in can fail to connect; sign in using that AI's own command.
 
-Source: `machine/lib/native/selection.js:25-37`, `machine/lib/native/lead.js:419-443`, `machine/lib/personal-tools.js:9-14`, `machine/lib/personal-tools.js:22-24`, `machine/lib/personal-tools.js:34-53`, `machine/lib/personal-tools.js:57-67`, `machine/lib/personal-tools.js:72-90`, `machine/lib/folder-tools.js:10`, `machine/lib/private-secret.js:7`, `connectors/claude/native.js:16-20`, `connectors/claude/native.js:96-97`, `connectors/codex/native.js:34-41`, `connectors/codex/machine.js:6-7`, `connectors/kimi/native.js:11-15`, `connectors/agy/native.js:23-27`, `connectors/pi/native.js:7-16`, `viewer/app/sessions.js:238-247`, `viewer/app/sessions.js:268-302`
+Source: `machine/lib/native/selection.js:25-37`, `machine/lib/native/lead.js:419-443`, `machine/lib/personal-tools.js:9-14`, `machine/lib/personal-tools.js:22-24`, `machine/lib/personal-tools.js:34-53`, `machine/lib/personal-tools.js:57-67`, `machine/lib/personal-tools.js:72-90`, `machine/lib/folder-tools.js:10`, `machine/lib/private-secret.js:7`, `connectors/claude/native.js:16-20`, `connectors/claude/native.js:96-97`, `connectors/codex/native.js:34-41`, `connectors/codex/machine.js:6-7`, `viewer/app/sessions.js:1103-1104`, `connectors/kimi/native.js:11-15`, `connectors/agy/native.js:23-27`, `connectors/pi/native.js:7-16`, `viewer/app/sessions.js:238-247`, `viewer/app/sessions.js:268-302`
 
 ### What environment do an agent's commands use?
 
