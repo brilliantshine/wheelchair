@@ -16,13 +16,13 @@ Source: `protocol/app/lead.md:400-420`, `protocol/app/lead.md:1318-1321`
 
 The [branch the thread started from](threads.md#which-branch-does-a-thread-start-from). Wheelchair sets it when the lead opens the pull request and refuses a different one. [Moving the thread to another branch](threads.md#can-i-move-a-running-thread-to-another-branch) changes where an open pull request goes. If the branch disappears, the lead asks what to do, and reopens the pull request or opens a new one if GitHub closed it.
 
-Source: `machine/service.js:311-324`, `machine/service.js:7609-7612`, `protocol/app/lead.md:116`, `protocol/app/lead.md:118`, `viewer/app/pr-gate.js:21`
+Source: `machine/service.js:311-324`, `machine/service.js:7628-7631`, `protocol/app/lead.md:116`, `protocol/app/lead.md:118`, `viewer/app/pr-gate.js:21`
 
 ### How do I turn on automatic merging?
 
 In Settings, turn **Merge pull requests when done** On; it defaults to Off. While it is On, **Delete the branch after merging** appears as a separate choice. It applies to pull requests checked after you turn it on, not earlier checks. A branch is the thread's separate line of changes. If selected, deletion is attempted only after the app merges and only when GitHub identifies the repository holding the branch; the thread keeps its local copy.
 
-Source: `viewer/app/settings.js:423`, `viewer/pages/settings.js:1472`, `viewer/pages/settings.js:1501`, `viewer/pages/settings.js:1502`, `viewer/pages/settings.js:1504`, `viewer/app/auto-merge.js:112`, `viewer/app/auto-merge.js:192`
+Source: `viewer/app/settings.js:427`, `viewer/pages/settings.js:1472`, `viewer/pages/settings.js:1501`, `viewer/pages/settings.js:1502`, `viewer/pages/settings.js:1504`, `viewer/app/auto-merge.js:112`, `viewer/app/auto-merge.js:192`
 
 ### When does the app try to merge?
 

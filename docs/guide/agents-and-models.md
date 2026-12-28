@@ -2,9 +2,45 @@
 
 Agents are AI sessions that work on a thread, the conversation and work for one request. A provider supplies an AI service, and a model is the AI used for a job.
 
+### Do agents need terminals?
+
+By default, agents run without terminals in every project, including new ones, on Claude, GPT, Kimi Code, Antigravity and OpenRouter. Account sign-in still uses a terminal.
+
+To use terminals, choose the machine in **Settings → AI providers** and turn off **Run agents without terminals**. New threads on that machine use terminals. A running lead and its helpers keep their current way of running; helpers started by that lead follow it. The thread changes when the lead restarts, including a restart after a crash or an account handoff. Turning the switch back on works the same way. The switch is per machine; an unreachable machine cannot be changed, and an older machine must be updated first.
+
+Source: `machine/lib/native/selection.js:11-14`, `machine/lib/native/selection.js:336-340`, `machine/lib/native/selection.js:443-454`, `viewer/pages/settings.js:3484-3505`, `viewer/app/start-problems.js:33-35`, `viewer/app/succession.js:1113`
+
+### Can agents use the AI's own helpers and skills?
+
+Agents with full access can use Claude's, Codex's, Kimi's and Antigravity's built-in helpers. Claude's helper runs in the foreground. Pi, the program behind OpenRouter, has no built-in helper, so it reads code itself. Claude, Codex, Kimi, Antigravity and Pi can use their own skills when the agent has full access; a skill does not grant the agent extra permissions.
+
+Source: `connectors/claude/native.js:89-94`, `connectors/codex/native.js:230`, `connectors/kimi/native.js:6-9`, `connectors/agy/native.js:18-21`, `connectors/pi/native.js:14-16`, `connectors/pi/native.js:73`, `machine/lib/native/selection.js:25-37`
+
+### Can agents use my personal tool servers?
+
+Agents with full access can use personal tool servers. Mappers, designers and reviewers can have that access; a Pi reviewer is read-only and gets no personal servers. The assistant, project lead and its helpers never get personal servers. Project tools have their own rules; see [which agents get project tools](projects-and-tools.md#which-agents-get-project-tools).
+
+- **Claude:** Wheelchair reads `.claude.json` in the session's account folder, or `~/.claude.json` for the default account, including its general and project entries. It carries the server types in that file. Servers connected through Claude's online account or plugins are not carried.
+- **GPT / Codex:** Codex reads its own `config.toml` in its Codex home.
+- **Kimi Code:** Wheelchair reads `mcp.json` in `KIMI_CODE_HOME`, or `~/.kimi-code/mcp.json`. Command, HTTP and SSE servers can be carried.
+- **Antigravity:** Wheelchair reads `~/.gemini/config/mcp_config.json`. Command and HTTP servers can be carried; SSE servers are skipped.
+- **OpenRouter / Pi:** Pi loads its own personal servers. Its project server file is also approved for eligible agents.
+
+For the files Wheelchair reads, a server you switched off stays off. A personal project entry wins over a project server of the same name, which wins over a general personal entry. Wheelchair reserves `wheelchair`, `wheelchair-tools` and `wheelchair-private-tools`. Kimi and Antigravity skip and name servers with unsupported names, transports, or settings they cannot carry, such as a working folder, tool limits or special sign-in settings. Invalid entries and unreadable files are also noted. Look for the skipped-server note in the thread's project-tools problems; the agent still starts.
+
+Sign-ins are never copied. A server that needs sign-in can fail to connect; sign in using that AI's own command.
+
+Source: `machine/lib/native/selection.js:25-37`, `machine/lib/native/lead.js:419-443`, `machine/lib/personal-tools.js:9-14`, `machine/lib/personal-tools.js:22-24`, `machine/lib/personal-tools.js:34-53`, `machine/lib/personal-tools.js:57-67`, `machine/lib/personal-tools.js:72-90`, `machine/lib/folder-tools.js:10`, `machine/lib/private-secret.js:7`, `connectors/claude/native.js:16-20`, `connectors/claude/native.js:96-97`, `connectors/codex/native.js:34-41`, `connectors/codex/machine.js:6-7`, `connectors/kimi/native.js:11-15`, `connectors/agy/native.js:23-27`, `connectors/pi/native.js:7-16`, `viewer/app/sessions.js:238-247`, `viewer/app/sessions.js:268-302`
+
+### What environment do an agent's commands use?
+
+On its first command, an agent without a terminal reads your interactive login environment once, so tools set up by your login files are available. Wheelchair keeps its own session settings in place. If the login files fail or take too long, the first command's result says: “Your login files did not load, so tools they set up may be missing.” The agent uses the machine service's environment for that session instead.
+
+Source: `machine/lib/native/shell.js:52-62`, `machine/lib/native/shell.js:73`, `machine/lib/native/shell.js:116-140`, `machine/lib/native/shell.js:188-192`
+
 ### What do the different agents do?
 
-The lead talks with you and guides the work. A sub-lead can draft parts of a plan for the lead, and after you start the build it divides the approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated read-only research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups and Code mapping maps existing code.
+The lead talks with you and guides the work. A sub-lead can draft parts of a plan for the lead, and after you start the build it divides the approved plan into tasks and coordinates workers; a worker carries out an assigned task. A reviewer, called **Plan reviewers** in Settings, examines a plan for problems. The verifier, called **Checker** in Settings, independently checks whether work is done. The mapper, shown as **Code mapping**, explains existing code; the designer, shown as **Mockups**, drafts visual mockups. The dedicated read-only research agent, shown as **Research**, investigates broader questions on its own configured model and provider; Scout handles quick lookups when the AI has a built-in helper, and Code mapping maps existing code.
 
 Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/worker.md:5`, `protocol/app/reviewer.md:5`, `protocol/app/verifier.md:5`, `protocol/app/mapper.md:5`, `protocol/app/designer.md:5`, `protocol/app/researcher.md:5`, `protocol/app/researcher.md:7`, `protocol/app/lead.md:474`, `protocol/app/lead.md:475`, `protocol/app/lead.md:476`, `protocol/app/lead.md:477`, `viewer/pages/settings.js:1137`, `viewer/pages/settings.js:1138`
 
@@ -18,7 +54,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:565-580`, `viewer/pages/agents.js:592-627`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:645-681`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1226-1240`, `viewer/pages/assistant-popup.js:1292-1322`, `viewer/app/routes.js:1943-1947`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:826-840`, `viewer/app/live-restart.js:926-945`, `viewer/app/API.md:57`, `viewer/app/API.md:325`
+Source: `viewer/pages/agents.js:565-580`, `viewer/pages/agents.js:592-627`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:645-681`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1226-1240`, `viewer/pages/assistant-popup.js:1292-1322`, `viewer/app/routes.js:1953-1957`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:829-843`, `viewer/app/live-restart.js:929-948`, `viewer/app/API.md:57`, `viewer/app/API.md:326`
 
 ### Which AI providers can I use?
 
@@ -34,7 +70,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:367-381`, `viewer/app/usage.js:959-1003`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:369-383`, `viewer/app/usage.js:959-1003`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
 
 ### What happens when an account reaches its usage limit?
 
@@ -42,7 +78,7 @@ For a native agent at a usage limit, Wheelchair waits silently and resumes at th
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/sessions.js:1980-2013`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:142-159`, `viewer/app/lead-input.js:1725-1750`, `connectors/codex/machine.js:539-579`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
+Source: `viewer/app/sessions.js:1998-2031`, `viewer/app/quiet.js:28-34`, `viewer/app/balancer.js:143-160`, `viewer/app/lead-input.js:1725-1750`, `connectors/codex/machine.js:539-579`, `viewer/app/lead-recovery.js:114-125`, `viewer/app/lead-recovery.js:228-335`, `viewer/app/lead-recovery.js:607-788`
 
 ### What happens when a lead account nears its limit?
 
@@ -60,13 +96,13 @@ Source: `viewer/pages/agents.js:388-406`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:4130-4134`
+Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:69-78`, `viewer/app/usage.js:185-218`, `viewer/app/usage.js:244-267`, `viewer/app/usage.js:51-54`, `viewer/app/sessions.js:4148-4152`
 
 ### How are models chosen?
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider, except when an account handoff moves the lead to another provider because no account for the current one has room (see the handoff answer above).
 
-Source: `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:30`, `viewer/pages/settings.js:1393`, `viewer/pages/settings.js:1418`, `viewer/app/balancer.js:199`, `viewer/app/balancer.js:253`, `viewer/app/balancer.js:330-338`, `viewer/pages/settings.js:1429`, `viewer/app/settings.js:38`, `viewer/app/balancer.js:330-338`, `viewer/app/succession-policy.js:111`
+Source: `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:30`, `viewer/pages/settings.js:1393`, `viewer/pages/settings.js:1418`, `viewer/app/balancer.js:200`, `viewer/app/balancer.js:252`, `viewer/app/balancer.js:329-337`, `viewer/pages/settings.js:1429`, `viewer/app/settings.js:38`, `viewer/app/balancer.js:329-337`, `viewer/app/succession-policy.js:111`
 
 ### Where can I see agents and their terminals?
 
@@ -117,8 +153,8 @@ Source: `viewer/app/harness-update.js:110-124`, `viewer/pages/settings.js:574-57
 
 ### What if an AI cannot start an agent?
 
-Wheelchair may choose another available AI and show a note explaining which one it skipped. If none can start, a card explains what needs attention. Sign in or install the program in **Settings → AI providers**, or choose another AI in **Settings → Models**. For an outdated program managed by Wheelchair, press **Update** on the card; it waits for that program’s agents to finish. Otherwise update it yourself. Press **Try again** after fixing the problem.
+Wheelchair may choose another available AI and show a note explaining which one it skipped. If none can start, a card explains what needs attention. Sign in or install the program in **Settings → AI providers**, or choose another AI in **Settings → Models**. For an outdated program managed by Wheelchair, press **Update** on the card; it waits for that program’s agents to finish. Otherwise update it yourself. You can also turn off **Run agents without terminals** in **Settings → AI providers** for that machine. Press **Try again** after fixing the problem.
 
 The thread’s helper strip counts agents that cannot start separately. A waiting restart also shows its reason on **Agents**.
 
-Source: `viewer/app/start-problems.js:54-65`, `viewer/app/start-problems.js:102-123`, `viewer/app/harness-update.js:110-134`, `viewer/pages/thread.js:7565-7576`, `viewer/pages/agents.js:592-600`
+Source: `viewer/app/start-problems.js:55-66`, `viewer/app/start-problems.js:103-122`, `viewer/app/harness-update.js:110-134`, `viewer/pages/thread.js:7565-7576`, `viewer/pages/agents.js:592-600`
