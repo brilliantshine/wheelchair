@@ -1476,8 +1476,26 @@ async function reserveGatedLaunch(hub, thread, op) {
 async function performGatedStop(hub, thread, op, target, phase) {
   if (phase === 'stopping' && target.live && !op.cancel_for) {
     const restart = require('./live-restart.js');
-    const status = await restart.checkMachineCompatibility(hub, thread.machine, target);
-    if (require('./start-problems.js').replacementProtocol(status, target)) restart.checkNativeSource(status, thread, target);
+    try {
+      const status = await restart.checkMachineCompatibility(hub, thread.machine, target);
+      if (require('./start-problems.js').replacementProtocol(status, target)) restart.checkNativeSource(status, thread, target);
+    } catch (error) {
+      if (error.status !== 409) return;
+      await hub.withCoordinatedThread(thread.id, async () => {
+        const current = await hub.thread(thread.id);
+        const saved = current._gated_restart;
+        if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id
+            || saved.request?.attempt_id !== op.request?.attempt_id || saved.cancel_for) return;
+        const lead = current.sessions.find(item => item.name === target.name && item.restart_attempt === target.restart_attempt);
+        if (!lead) return;
+        saved.phase = 'cancelled';
+        finishGatedRequest(saved, 'failed', error.message);
+        delete lead.restart_hold;
+        if (lead.init_gate?.stop_decision === 'restart') delete lead.init_gate.stop_decision;
+        await hub.save(current);
+      });
+      return;
+    }
   }
   const result = await retirement(hub, thread, target, { op, phase }).catch(() => null);
   if (!result || !(target.init_gate && target.restart_attempt ? result.state === 'retired' : ['stopped', 'absent'].includes(result.state))) return;

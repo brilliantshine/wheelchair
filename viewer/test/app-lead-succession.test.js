@@ -1368,6 +1368,58 @@ test('gated restart checks the machine version before stopping either kind of le
   });
 });
 
+test('gated pre-stop refusal releases the live lead while an unanswered check retries', async t => {
+  for (const failure of ['version', 'source', 'offline']) await t.test(failure, async t => {
+    const f = await fixture(t);
+    const original = f.hub.call.bind(f.hub);
+    let fail = false;
+    let checks = 0;
+    f.hub.call = async (...args) => {
+      if (args[1] === '/v1/status' && fail) {
+        checks++;
+        if (failure === 'offline') throw new Error('machine offline');
+        const status = await original(...args);
+        return failure === 'version' ? { ...status, version: 'another-version' }
+          : { ...status, native_restart_sessions: [] };
+      }
+      return original(...args);
+    };
+    await f.change(async (thread, lead) => {
+      thread.active_lead = lead.name;
+      if (failure === 'source') {
+        Object.assign(lead, { transport: 'native', native_runtime: { version: 1 } });
+        Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
+          native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });
+      }
+      await succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'pre-stop' });
+      fail = true;
+    });
+    await until(() => checks > 0);
+    if (failure === 'offline') {
+      const waiting = await f.saved();
+      assert.equal(waiting._gated_restart.phase, 'stopping');
+      assert.equal(waiting._gated_restart.request.state, 'pending');
+      assert.equal(waiting.sessions[0].restart_hold, true);
+      assert.deepEqual(f.stopped, []);
+      fail = false;
+      await succession.reconcileGated(f.hub, 't1');
+      await until(() => f.stopped.includes(leadName));
+    } else {
+      const saved = await until(async () => {
+        const thread = await f.saved();
+        return thread._gated_restart.request.state === 'failed' && thread;
+      });
+      assert.match(saved._gated_restart.request.error, failure === 'version' ? /out of date/ : /outside the machine restart pilot/);
+      assert.equal(saved._gated_restart.phase, 'cancelled');
+      assert.equal(saved.sessions[0].live, true);
+      assert.equal(saved.sessions[0].restart_hold, undefined);
+      assert.deepEqual(f.stopped, []);
+      await f.message('still usable');
+      assert.match(f.submits()[0], /^still usable/);
+    }
+  });
+});
+
 test('gated native restart checks eligibility before stopping and refuses a terminal replacement', async t => {
   const f = await fixture(t);
   const native = { transport: 'native', native_runtime: { version: 1 } };
