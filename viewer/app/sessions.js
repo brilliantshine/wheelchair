@@ -985,17 +985,17 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
       }
       if (selection.wait) {
         if (role === 'lead') {
-          addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true });
+          addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true });
           if (saveOnError) await hub.save(thread);
         }
-        throw appError(409, `Codex preflight failed: ${error.body?.output || error.message}`);
+        throw (error.machine_response ? refusal : appError)(409, `Codex preflight failed: ${error.message}`);
       }
       cli = cliOf(selection.provider);
       checkEffort(await settingsStore.load(hub), role, cli, input.effort);
       if (PROVIDERS[selection.provider].preflight) {
         const retryDir = selection.account.id === `default-${selection.provider}` ? null : `~/.wheelchair/accounts/${selection.account.id}`;
         try { await hub.call(thread.machine, '/v1/preflight', 'POST', { dir: retryDir }); }
-        catch (retryError) { throw appError(409, `Codex preflight failed: ${retryError.body?.output || retryError.message}`); }
+        catch (retryError) { throw (retryError.machine_response ? refusal : appError)(409, `Codex preflight failed: ${retryError.message}`); }
       }
     }
   }

@@ -371,6 +371,25 @@ test('preflight retries on the other signed-in GPT account', async () => {
   } finally { await close(c); }
 });
 
+test('a second failed Codex preflight returns the marked reason', async () => {
+  const c = await setup();
+  try {
+    await api(c, '/settings/accounts', { method: 'POST', body: { provider: 'gpt', name: 'Second', plan: 'pro' } });
+    c.machine.status.accounts.push({ id: 'second', cli: 'codex', logged_in: true });
+    const made = (await api(c, '/threads', { method: 'POST', body: { project: '/tmp/retry-failure' } })).body;
+    const sub = (await machinePost(c, '/machine/session', { calling_session: made.sessions[0].name, action: 'start', role: 'sub-lead', attempt_id: 'sub-retry-failure' })).body.session;
+    const usage = require('../app/usage.js');
+    const hub = new (require('../app/hub.js').Hub)({ stateDir: c.state });
+    await usage.record(hub, { account: 'default-gpt', at: new Date().toISOString(), week: { used: 20, resets_at: new Date(Date.now() + 3600000).toISOString() } });
+    c.machine.preflightOk = false;
+    const result = await machinePost(c, '/machine/session', { calling_session: sub.name, action: 'start', role: 'worker', provider: 'gpt', attempt_id: 'retry-failure' });
+    assert.equal(result.status, 409);
+    assert.equal(result.body.detail, 'Codex preflight failed: Codex is signed out. Sign in under Settings → AI providers → Accounts.');
+    assert.equal(result.body.agent_reason, true);
+    assert.deepEqual(c.machine.calls.filter(x => x.path === '/v1/preflight').map(x => x.body.dir), [null, '~/.wheelchair/accounts/second']);
+  } finally { await close(c); }
+});
+
 test('startup promotes a waiting session when room is available', async () => {
   const { Hub } = require('../app/hub.js');
   const c = await setup();

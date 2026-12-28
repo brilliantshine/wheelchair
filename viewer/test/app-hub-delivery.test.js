@@ -344,12 +344,13 @@ test('runs Codex preflight before a lead start and records its failure as a need
     assert.equal(result.status, 201);
     const [stored] = await (new Hub({ stateDir: context.state })).allThreads();
     assert.equal(stored.cards.at(-1).title, 'Codex preflight failed');
+    assert.equal(stored.cards.at(-1).body, 'Codex preflight failed: Codex is signed out. Sign in under Settings → AI providers → Accounts.');
     assert.equal(stored.cards.at(-1).waiting_session, undefined);
     assert.equal(stored.cards.at(-1).blocker_type, undefined);
     assert.equal(stored.lead_name, undefined);
     assert.equal(stored.sessions.length, 1);
     assert.equal(stored.sessions[0].status, 'failed');
-    assert.match(stored.sessions[0].error, /Codex preflight failed/);
+    assert.equal(stored.sessions[0].error, 'Codex preflight failed: Codex is signed out. Sign in under Settings → AI providers → Accounts.');
     assert.deepEqual(stored.sessions[0].queue.map(item => item.text), ['first preflight message']);
     assert.equal(stored.user_at, stored.sessions[0].queue[0].at);
     assert.equal(context.machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length, 0);
@@ -862,7 +863,7 @@ test('agent starts cannot set the inherited pool placement mark', async () => {
   });
 });
 
-test('a helper preflight failure does not expose a definite refusal', async () => {
+test('a helper preflight failure exposes a definite refusal', async () => {
   await withContext(async context => {
     await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'], worker_order: ['gpt'], save_for_leads: false } });
     await api(context, '/settings/preferences', { method: 'PUT', body: { review_families: 'gpt' } });
@@ -872,6 +873,21 @@ test('a helper preflight failure does not expose a definite refusal', async () =
       const result = await machinePost(context, '/machine/session', {
         calling_session: made.sessions[0].name, action: 'start', role: 'reviewer', provider: 'gpt', attempt_id: 'preflight-refusal',
       });
+      assert.equal(result.status, 409);
+      assert.equal(result.body.detail, 'Codex preflight failed: Codex is signed out. Sign in under Settings → AI providers → Accounts.');
+      assert.equal(result.body.agent_reason, true);
+    } finally { context.machine.preflightOk = true; }
+  });
+});
+
+test('an unanswered helper preflight is not marked as a refusal', async () => {
+  await withContext(async context => {
+    await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'], worker_order: ['gpt'], save_for_leads: false } });
+    await api(context, '/settings/preferences', { method: 'PUT', body: { review_families: 'gpt' } });
+    const made = await thread(context);
+    context.machine.preflightOk = () => 'drop';
+    try {
+      const result = await machinePost(context, '/machine/session', { calling_session: made.sessions[0].name, action: 'start', role: 'reviewer', provider: 'gpt', attempt_id: 'preflight-unanswered' });
       assert.equal(result.status, 409);
       assert.match(result.body.detail, /Codex preflight failed/);
       assert.equal(result.body.agent_reason, undefined);
