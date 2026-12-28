@@ -4,6 +4,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Threads
 
+- [What if the first lead cannot start?](threads.md#what-if-the-first-lead-cannot-start)
+
 - [Can my lead run the full test suite or open a pull request?](threads.md#can-my-lead-run-the-full-test-suite-or-open-a-pull-request) Includes commands and links to project and shared tools for agents running without terminals.
 
 - [How do I talk to a thread instead of typing?](threads.md#how-do-i-talk-to-a-thread-instead-of-typing)
@@ -81,6 +83,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do done check and merged cards tell me?](cards.md#what-do-done-check-and-merged-cards-tell-me)
 
 ## Agents and models
+
+- [What if an AI cannot start an agent?](agents-and-models.md#what-if-an-ai-cannot-start-an-agent)
 
 - [How do I use a new model?](agents-and-models.md#how-do-i-use-a-new-model) Covers program updates, including Codex from its own installer, and provider model choices.
 
