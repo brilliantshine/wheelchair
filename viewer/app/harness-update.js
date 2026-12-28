@@ -109,6 +109,10 @@ async function tick(hub, { only = null } = {}) {
     for (const [machine, status] of Object.entries(statuses)) for (const [provider, info] of Object.entries(status.harnesses || {})) {
       const key = `${machine}/${provider}`; if (only && key !== only) continue; seen.add(key); const e = data[key] || {};
       const requested = Boolean(e.request);
+      if (requested && status.reachable && info.managed === false && (!e.last_attempt_at || e.finished_at)) {
+        e.unmanaged = true; e.waiting = false; delete e.request; delete e.manual_attempt;
+        data[key] = e; await save(); bump(); continue;
+      }
       let eligible = (requested || prefs.agent_updates.enabled) && status.reachable && prefs.harnesses[provider] && info.installed && info.recipe === true && (requested || (!manual.has(key) && (!e.last_attempt_at || (e.finished_at && now - Date.parse(e.last_attempt_at) >= 86400000))));
       if (requested && e.last_attempt_at && !e.finished_at) continue;
       let job;

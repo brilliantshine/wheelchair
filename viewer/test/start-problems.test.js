@@ -1102,7 +1102,7 @@ test('requested updates isolate machines, wait offline and consume unmanaged ins
     assert.deepEqual(posts, []);
     await updates.request(hub, 'second', 'gpt');
     assert.deepEqual(posts, ['second']);
-    offline = false; status.first.codex.managed = false;
+    offline = false; status.first.codex.managed = false; status.first.recipes.gpt = false;
     await updates.tick(hub);
     const first = (await updates.describe(hub))['first/gpt'];
     assert.equal(first.request, undefined); assert.equal(first.unmanaged, true);
