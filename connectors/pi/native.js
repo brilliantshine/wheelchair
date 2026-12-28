@@ -11,7 +11,7 @@ module.exports = function native(config) {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: [config.executable || 'pi', '--mode', 'rpc', '--provider', config.provider, '--model', config.model,
       ...(config.effort ? ['--thinking', config.effort] : []), ...(run.server || ownTools.length ? ['--tools', [...run.tools, ...ownTools].join(',')] : ['--no-tools']),
-      '--no-extensions', '--no-skills', ...(config.sessionDir ? ['--session-dir', config.sessionDir] : []),
+      '--no-extensions', ...((config.ownAccess === undefined ? config.commandAccess : config.ownAccess) === 'full' ? [] : ['--no-skills']), ...(config.sessionDir ? ['--session-dir', config.sessionDir] : []),
       ...(config.roleFile ? ['--append-system-prompt', config.roleFile] : []),
       '--session-id', run.conversation, ...(run.server ? ['-e', require.resolve('./native-extension.mjs')] : [])],
     start(send) { send({ type: 'get_state', id: 'init' }); },
