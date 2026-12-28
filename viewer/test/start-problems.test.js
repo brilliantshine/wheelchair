@@ -843,13 +843,14 @@ test('start problem card combines waits and stays dismissed until problems chang
   const { emptyThread } = require('../app/threads');
   const { syncCard, closeForArchive, problemWait } = require('../app/start-problems');
   const { resolveCard } = require('../app/cards');
-  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' }, claude: { installed: false, version: null, tool_observation: 'missing' } }, managed: true });
   const hub = new Hub({ stateDir: await makeTemp('problem-card-') });
   await hub.state.init();
   const record = emptyThread({ project: '/project', machine: 'hub' });
-  const state = { ...machine, harnesses: { gpt: { managed: true } } };
-  const problem = { gpt: { cause: 'too_old', version: '0.170.0', minimum: '0.178.0' } };
-  const wait = problemWait(problem, ['gpt'], 'hub', state);
+  const start = { ...nativeStart(machine, thread(), 'lead'), accounts: accounts(), clis: ['codex', 'claude'] };
+  const problems = { gpt: startProblem(machine, start, 'gpt'), claude: startProblem(machine, start, 'claude') };
+  const wait = problemWait(problems, ['gpt'], 'hub', machine);
+  const extra = problemWait(problems, ['claude'], 'hub', machine).problems;
   record.sessions.push({ live: true, status: 'waiting', role: 'lead', waiting_kind: wait.kind, waiting_problems: wait.problems });
   try {
     await syncCard(hub, record);
@@ -860,7 +861,7 @@ test('start problem card combines waits and stays dismissed until problems chang
     resolveCard(card, 'user', 'Dismissed');
     await syncCard(hub, record);
     assert.equal(record.cards.length, 1);
-    await syncCard(hub, record, { extra: [{ provider: 'claude', machine: 'hub', cause: 'missing' }] });
+    await syncCard(hub, record, { extra });
     card = record.cards.at(-1);
     assert.equal(card.lines.length, 2);
     assert.equal(card.lines[1].text, 'Claude Code on hub is not installed. Install it in Settings → AI providers.');
