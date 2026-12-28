@@ -105,7 +105,7 @@ Short paths: `selection.js`, `lead.js`, `shell.js`, `runner.js`, `owners.js`, `d
 - **Hub setting.** `required_native_protocol` on a machine's record in the hub's `machines.json` is retired the same way: `machine-client.js` no longer reads it, so it cannot override the switch. Hearth has it today. Only a requirement in one start's own body picks `/v1/native/sessions`.
 - **Startup flags** (`--nativePilot…`) stay for tests and smoke scripts, and win over the default and the switch. Smoke scripts that write a block move to these or to the default.
 
-The machine decides, not the hub, so new projects work at once and older hubs work too. It trusts the hub's path, as terminal starts do.
+The machine decides, not the hub, so new projects work at once. It trusts the hub's path, as terminal starts do.
 
 **Test:** `machine/test/native-providers.test.js`: no block; an old block naming another project; a second project without restart; a symlinked path; all five AIs.
 
