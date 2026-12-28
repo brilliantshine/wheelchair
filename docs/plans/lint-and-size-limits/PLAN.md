@@ -309,6 +309,22 @@ small temporary git repositories. Existing `pick-tests.test.js` and `full-run.te
 | mechanics | minor | Missing `espree` in the normal full run | check-once-built | C1 |
 | mechanics | minor | Prove a real failure reaches the picker command and full run | check-once-built | C2 |
 
+### Round 2 — 2026-12-28
+
+**Input:** `986433c954f964642592755a2bf89cdd720a0aff`. **State:** reserved.
+
+**Changed since Round 1** (`git diff 25e8995e2 986433c954f964642592755a2bf89cdd720a0aff -- docs/plans/lint-and-size-limits`):
+
+- S3, S4: sizes are compared with main; no recorded list and no `--update`; new rules for renames,
+  same-named functions, moved functions and approved increases. S11 removed.
+- S2: new untracked files are included.
+- S5: suppression counts are compared with the base.
+- S8: deleted extensionless files, `eslint.config.js`, and the unknown-file fallback.
+- S10: exception to the test-file rule. Owners and Validation follow. IDEA.md wording (D14).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 None.
