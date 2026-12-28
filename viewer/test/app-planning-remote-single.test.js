@@ -1169,8 +1169,17 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   const f = await fixture(t, true);
   const service = f.context.instance;
   const commit = await f.save('planning');
-  service.options.nativePilotPlanning = false;
+  // Give the hub an explicitly stale grant, so this test still reaches machine admission.
+  const status = service.status;
+  let priorStarts;
+  service.status = function (...args) {
+    const current = status.apply(this, args);
+    priorStarts ||= structuredClone(current.native_starts);
+    return { ...current, native_starts: priorStarts };
+  };
   await refreshNativeOptions(f.context);
+  service.options.nativePilotPlanning = false;
+  try { await refreshNativeOptions(f.context); } finally { service.status = status; }
   const create = t.mock.method(service, 'createWorktree');
   const tmux = t.mock.method(service, 'tmux');
   const launch = t.mock.method(service, 'start');
