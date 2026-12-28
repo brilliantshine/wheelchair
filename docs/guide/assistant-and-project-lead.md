@@ -76,7 +76,7 @@ Source: `viewer/pages/assistant-popup.js:417-450`, `viewer/pages/assistant-popup
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
-Source: `viewer/pages/assistant-popup.js:422-449`, `viewer/pages/assistant-popup.js:826-828`, `viewer/pages/assistant-popup.js:1341-1346`, `viewer/pages/assistant-popup.js:1546-1567`, `viewer/pages/nav.js:16-73`, `viewer/pages/thread.js:6698-6715`, `viewer/pages/thread.js:6808-6816`, `viewer/pages/thread.js:6828-6836`
+Source: `viewer/pages/assistant-popup.js:422-449`, `viewer/pages/assistant-popup.js:826-828`, `viewer/pages/assistant-popup.js:1341-1346`, `viewer/pages/assistant-popup.js:1546-1567`, `viewer/pages/nav.js:16-73`, `viewer/pages/thread.js:6734-6754`, `viewer/pages/thread.js:6808-6816`, `viewer/pages/thread.js:6828-6836`
 
 ### What can a project lead do?
 
