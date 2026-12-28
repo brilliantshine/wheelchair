@@ -1910,16 +1910,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
  if (method === 'turn/start') { const turn={id:'turn',status:'inProgress'}; send({method:'turn/started',params:{threadId:'thread',turn}}); send({id,result:{turn}}); turn.status='completed'; send({method:'turn/completed',params:{threadId:'thread',turn}}); }
 });
 `, { mode: 0o755 });
-    // Track tmux's session list so machine-side restart inspection sees terminal launches.
-    const tmux = path.join(root, 'bin', 'tmux');
-    const shim = await fs.readFile(tmux, 'utf8');
-    const liveDir = path.join(root, 'tmux-live');
-    await fs.mkdir(liveDir);
-    await fs.writeFile(tmux, shim.replace('case "$(basename "$0"):$1" in', `case "$(basename "$0"):$1" in
-  tmux:new-session) touch '${liveDir}/'$4 ;;
-  tmux:kill-session) target=\${3#=}; rm -f '${liveDir}/'$target ;;
-  tmux:list-sessions) for entry in '${liveDir}'/*; do [ -f "$entry" ] && basename "$entry"; done; : ;;
-`));
+
   } });
   await ctx.server.stop();
   const { Hub, handle } = require('../app/hub');
