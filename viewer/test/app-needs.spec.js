@@ -404,3 +404,18 @@ test('a stopped lead waits for a gated restart with a start problem', async ({ p
   } finally { await ctx.close(); }
 });
 
+
+test('a quota wait keeps the existing refill text', async ({ page }) => {
+  const ctx = await startWorld({ allowReset: true });
+  try {
+    await signIn(page, ctx);
+    const made = await ctx.make({ cli: 'codex' });
+    await ctx.patch(made.id, thread => Object.assign(thread.sessions[0], {
+      status: 'waiting', live: true, waiting_kind: 'quota', waiting_provider: 'gpt',
+      waiting_until: new Date(Date.now() + 3600000).toISOString(), waiting_reason: 'quota exhausted',
+    }));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('#lead-wait')).toContainText('Waiting for GPT to refill, about');
+    await expect(page.locator('#lead-wait')).not.toContainText('quota exhausted');
+  } finally { await ctx.close(); }
+});
