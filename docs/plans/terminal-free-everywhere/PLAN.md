@@ -11,9 +11,15 @@ the north star this plan serves.
 
 ## Open Questions
 
-Ordered by leverage; discussed one at a time. Waiting for the last two research reports
-(what terminal agents can do that these cannot; installs, Mac, WSL and problem reports)
-before the first is asked.
+Ordered by leverage; discussed one at a time. More follow once the last research report (what
+terminal agents can do that these cannot) is in.
+
+### Q1: How does someone go back to terminals?
+- **Context:** the idea promises Mac users a way back. No control exists today; the setting is a
+  hand-edited block in each machine's `machine.json`, read when the machine service starts.
+- **Options:** a switch per machine in Settings, shown for every machine; the same switch on Macs
+  only; a switch per project.
+- **Recommendation:** per machine, for every machine.
 
 ## Watch List
 
@@ -29,6 +35,12 @@ before the first is asked.
 | W8 | Six machine test files, plus the shared service fixture used by about 165 test bodies, assume terminals when nothing is configured (MAP.md, Tests tied to the current default) | Keep terminal fixtures explicit rather than rewriting each test | no | |
 | W9 | Docs that call this a pilot or tell people to set flags by hand: `machine/API.md:497,523-553`; `docs/guide/threads.md:102,264,268,342,381,397,407-413`; `docs/guide/agents-and-models.md:13,41,71-81,100`; `docs/guide/assistant-and-project-lead.md:175`; `docs/guide/README.md:9,101,128`; `protocol/app/cards.md:266,284`; `protocol/app/cards-lead.md:500`; `protocol/app/lead.md:479`; `protocol/tools.md:131-133` | Update with the change | no | |
 | W10 | An older AI program than the minimum (Codex 0.178.0, Claude 2.1.348, Kimi 2.10.1, Antigravity 1.5.31, Pi 1.10.0) cannot run without a terminal | What a machine with older programs does on update | no | |
+| W11 | A fresh install writes `machine.json` without `native_runtime`, and an update leaves an existing file alone (`install.sh:210-230`), so the default must live in code, not in the installer | Covered by W7's design | no | |
+| W12 | Ordinary native builds do not need bubblewrap; only the old isolated check does (`machine/API.md:533-540`). Nothing installs it | The default must not depend on it | no | |
+| W13 | Updating the hub's machine is not shown to update a second machine such as WSL | A new hub with an older machine, and the reverse, must keep starting agents one way or the other | no | |
+| W14 | Mac checks run only the native unit tests. The closest whole scripted build is `viewer/test/app-planning-remote-single.test.js` with `test-support/native-planning.js`. Intel Mac takes about 10 of its 30 minutes | Add it to the Mac checks, and confirm it passes there | no | |
+| W15 | Problem reports omit the runner's `fault` and `stopped` rows, start errors and the text of start problem cards (`viewer/app/problem-report.js:13-52,339-364`; `machine/lib/native/runner.js:220-238,371-386`). The reasons are fixed labels, but `owner.json` beside them holds a key and paths | Add only the fixed reasons, exit code or signal, and never `owner.json` or an AI program's own output | no | |
+| W16 | No real WSL build without terminals has been run; round 3 tried tools there only | A real build on WSL before the WSL default is on | no | |
 
 ## Decision Log
 
