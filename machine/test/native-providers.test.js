@@ -1,4 +1,5 @@
 'use strict';
+require('../../viewer/test/helpers/isolate-models');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -1495,6 +1496,43 @@ for (const cli of ['kimi', 'agy']) {
   });
 }
 
+test('Claude passes the saved compaction limit for new and resumed conversations', () => {
+  const base = { cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture' };
+  for (const conversation of [undefined, 'existing']) {
+    const without = connectors.machine('claude').native({ ...base, conversation }).argv;
+    const withLimit = connectors.machine('claude').native({ ...base, conversation, compaction_limit: 150000 }).argv;
+    assert.equal(without.includes('--autocompact'), false);
+    assert.equal(withLimit.filter(arg => arg === '--autocompact').length, 1);
+    const index = withLimit.indexOf('--autocompact');
+    assert.equal(withLimit[index + 1], '150000');
+    assert.deepEqual(withLimit.toSpliced(index, 2).slice(0, -1), without.slice(0, -1));
+    assert.equal(withLimit.at(-2), conversation ? '--resume' : '--session-id');
+  }
+});
+
+test('Codex combines compaction with existing thread configuration', () => {
+  const base = { cli: 'codex', versionString: '0.180.0', cwd: '/fixture', model: 'model', sandbox: 'read-only' };
+  const servers = { project_demo: { command: 'tool' } };
+  const worker = { sandbox: 'workspace-write', agentTools: 'worker-write' };
+  const sandbox = { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true, writable_roots: [] };
+  function params(config) {
+    const adapter = connectors.machine('codex').native({ ...base, ...config });
+    const packets = [], send = p => packets.push(p);
+    adapter.start(send); adapter.receive({ id: packets[0].id, result: {} }, send, () => {});
+    assert.equal(packets.at(-1).method, config.conversation ? 'thread/resume' : 'thread/start');
+    return packets.at(-1).params;
+  }
+  for (const conversation of [undefined, 'thread']) {
+    assert.deepEqual(params({ conversation, compaction_limit: 150000 }).config, { model_auto_compact_token_limit: 150000 });
+    assert.equal(Object.hasOwn(params({ conversation }), 'config'), false);
+    assert.deepEqual(params({ conversation, projectServers: servers }).config, { mcp_servers: servers });
+  }
+  assert.deepEqual(params(worker).config, { sandbox_workspace_write: sandbox });
+  assert.deepEqual(params({ ...worker, projectServers: servers }).config, { sandbox_workspace_write: sandbox, mcp_servers: servers });
+  assert.deepEqual(params({ ...worker, projectServers: servers, compaction_limit: 150000 }).config,
+    { sandbox_workspace_write: sandbox, mcp_servers: servers, model_auto_compact_token_limit: 150000 });
+});
+
 test('Claude sends project servers by descriptor and grants their resources', () => {
   const servers = { 'project.name': { command: 'sentinel-command' } };
   const adapter = connectors.machine('claude').native({ cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture', projectServers: servers, projectServerNames: ['project.name'] });
@@ -2085,16 +2123,20 @@ test('native mapper and reviewer launch with personal servers but no project ser
   t.mock.method(env.instance, 'versionGate', async () => ({ installed: true, version: '2.1.358' }));
   t.mock.method(env.instance, 'cliStatus', () => ({ installed: true, logged_in: true, version: '2.1.358' }));
   await fs.writeFile(path.join(env.fake.bin, 'claude'), `#!${process.execPath}\nconst send = x => console.log(JSON.stringify(x));\nrequire('node:readline').createInterface({input:process.stdin}).on('line', line => { const m=JSON.parse(line); if (m.type === 'control_request' && m.request_id === 'init') send({type:'control_response',response:{subtype:'success',request_id:'init'}}); if (m.type === 'user') { send(m); send({type:'result',subtype:'success',session_id:m.session_id}); } });\n`, { mode: 0o755 });
-  const request = { name: `wc-${thread}-lead`, role: 'lead', cli: 'claude', thread_id: thread, token: 'fixture', project_dir: repo, permission_mode: 'bypass' };
+  const request = { name: `wc-${thread}-lead`, role: 'lead', cli: 'claude', thread_id: thread, token: 'fixture', project_dir: repo, permission_mode: 'bypass', compaction_limit: 150000 };
   try {
     const lead = await api(env, 'POST', '/v1/sessions', request, hubHeader);
     assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    assert.equal(env.instance.sessions[request.name].compaction_limit, 150000);
+    assert.equal(captures.at(-1).compaction_limit, 150000);
     await fs.writeFile(path.join(lead.body.worktree, '.mcp.json'), JSON.stringify({ mcpServers: { projectOnly: { command: 'server' } } }));
     env.instance.options.nativePilotDocuments = false;
     for (const role of ['mapper', 'reviewer']) {
-      const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-${role}`, role, started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
+      const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-${role}`, role, compaction_limit: null, started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
       assert.equal(started.status, 201, JSON.stringify(started.body));
       const config = captures.at(-1);
+      assert.equal(env.instance.sessions[started.body.name].compaction_limit, null);
+      assert.equal(Object.hasOwn(config, 'compaction_limit'), false);
       assert.equal(config.ownAccess, 'full');
       assert.ok(config.projectServers.personal); assert.equal(config.projectServers.projectOnly, undefined);
       const cli = connectors.machine('claude').native(config);
