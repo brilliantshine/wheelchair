@@ -408,7 +408,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | T5 | The problem report says why an agent did not start or why it stopped (section 8) | `machine/lib/native/{runner,owners}.js`, `viewer/app/problem-report.js`, the session list line in `service.js`, their tests; after T1b, T2b, T4 | standard | — | problem-report, native-runner, real-machine tests | pending |
 | T3a | Helpers, skills, web access and their instructions per AI (section 6) | `connectors/`, `machine/lib/native/{lead,tools,runner}.js`, `viewer/app/settings.js`, their tests; after T5 | standard | — | native-providers, app-native-special | pending |
 | T3b | Personal tool servers (section 6) | `machine/lib/personal-tools.js`, `connectors/`, `lead.js`, their tests; after T3a | standard | — | personal-tools, native-providers | pending |
-| T6 | Mac build step; smoke scripts test the default (sections 1, 2, 9) | `.github/workflows/ci.yml`, `test-support/`; after T1 | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-70 | the step's command, test-support tests | in_progress |
+| T6 | Mac build step; smoke scripts test the default (sections 1, 2, 9) | `.github/workflows/ci.yml`, `test-support/`; after T1 | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-70 | the step's command, test-support tests | done |
 | T7 | Docs, routers and the guide (section 10) | `docs/guide/`, `protocol/`, `machine/{API,AGENTS}.md`, `viewer/app/API.md`; after all code | standard | — | picker, `Source:` check | pending |
 | T8 | P5: the WSL build | report only; final code commit | standard | — | section 2 | pending |
 | T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard | — | Trials before merge | pending |
@@ -444,3 +444,12 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — Choice: T2, `balancer.js`: which AIs can review is judged as if the current live lead started the verifier.
 - 2026-12-28 — Choice: T2, tests: the machine stand-in offers the switch route only when a test asks; one desktop width for Settings.
 - 2026-12-28 — T2 follow-up merged (`ca497285f`, band: self read): at the lead's direction the terminal-switch advice sits at the end of the last old-program line, so an update's state is no longer hidden. `start-problems` and `app-harnesses` 91/91 after the merge.
+- 2026-12-28 — `service.test.js` expects the forwarded `native_settings` code (`e9972431b`, my fix on the lead's word; reported by worker-69). File 193/193.
+- 2026-12-28 — T6 accepted (band: scout, self read): `e44a09adc`. Rerun by me: the Mac step's command passes and prints its `ok` line; `test-support` 130/130. Real-account runs are T8 and T9; the Mac jobs are the lead's.
+- 2026-12-28 — Choice: T6, native-build-live.js: the login check uses a temporary home's startup files, never the person's own.
+- 2026-12-28 — Choice: T6, native-cli-profile.js: `WHEELCHAIR_SMOKE_CLAUDE_ACCOUNT` names another signed-in account folder; default `personal`.
+- 2026-12-28 — Choice: T6, native-build-live.js: "no process left" reads a unique marker from Linux `/proc` plus the runner PIDs in the journals, so it runs on Linux and WSL only.
+- 2026-12-28 — Choice: T6, native-upgrade.js: one request keeps its explicit protocol pin, to prove an old service refuses it.
+- 2026-12-28 — Choice: T6, native-thread-live.js and native-provider-thread-live.js: `nativeRequired` is set at startup so they cannot fall to a terminal unnoticed.
+- 2026-12-28 — Choice: T6, verifier-pane-cleanup.test.js: selects the terminal switch and a private tmux folder, since it tests a pane.
+- 2026-12-28 — Choice: T6, ci.yml: the output is kept with `tee` and `pipefail`, then checked for the exact `ok` line.
