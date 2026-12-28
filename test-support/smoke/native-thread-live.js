@@ -86,15 +86,14 @@ async function smoke() {
     'padding\n'.repeat(25000) +
     'After calling wheelchair_ack_context, respond only with the project code from the first part. No other actions. Follow the next user message literally.';
   };
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    instance.options.nativePilotProject = project;
-    instance.options.nativeReadOnlyTools = !question;
-    if (documents) Object.assign(instance.options, { nativeRequired: true, nativePilotChildren: true,
-      nativePilotDocuments: 'example' });
+  const nativeOptions = project => ({ nativePilotProject: project, nativeRequired: true,
+    nativeReadOnlyTools: !question, ...((documents || roundtrip) && { nativePilotChildren: true }),
+    ...(documents && { nativePilotDocuments: 'example' }) });
+  const ctx = await setupRealMachine({ machineOptions: ({ project }) => nativeOptions(project),
+    beforeViewerStart: async ({ instance, root }) => {
     const env = instance.launchEnv.bind(instance);
     instance.launchEnv = (...args) => [...env(...args), ['CODEX_HOME', home]];
     if (roundtrip) {
-      instance.options.nativePilotChildren = true;
       const bin = path.join(root, 'scripted');
       checkpoint = path.join(root, 'observed');
       await fs.mkdir(bin);
@@ -272,7 +271,7 @@ async function smoke() {
       await shutdown(service);
       service = new (require('../../machine/service').MachineService)({
         stateDir: ctx.machineState, host: '127.0.0.1', port: ctx.machine.port,
-        hubUrl: ctx.server.url, nativePilotProject: ctx.project,
+        hubUrl: ctx.server.url, ...nativeOptions(ctx.project),
       });
       await service.listen();
       await login?.probe(service);
