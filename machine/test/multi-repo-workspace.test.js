@@ -1067,12 +1067,12 @@ test('terminal assistant and project leads restart with their original special i
     await started(f.start('lead', 'wc-assistant-old', assistant));
     await started(f.start('lead', 'wc-project-old', project));
     enableNative(f);
-    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['codex'] });
+    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['codex'], nativePilotProject: [f.a, f.b] });
     const next = (name, input) => f.start('lead', name, { ...input, cli: 'codex', model: 'gpt-5', restart_attempt: name });
     assert.equal((await started(next('wc-assistant-new', assistant))).transport, 'native');
-    assert.equal((await started(next('wc-project-new', project))).transport, 'native');
     const wrong = await next('wc-project-wrong', { ...project, project_dir: f.b });
     assert.equal(wrong.status, 409, JSON.stringify(wrong.body));
+    assert.equal((await started(next('wc-project-new', project))).transport, 'native');
   } finally { await f.close(); }
 });
 
