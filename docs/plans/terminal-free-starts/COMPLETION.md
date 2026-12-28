@@ -2,7 +2,10 @@
 slug: terminal-free-starts
 date: 2026-12-28
 implemented-by: "standard (gpt-6.1-terra) workers, with small sub-lead (opus) commits listed under Sub-lead commits"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon
+    checks: gpt-6.1-terra
 ---
 
 # Completion Report — Terminal-free agents when one cannot start
@@ -100,4 +103,12 @@ Not run yet.
 
 ## Remediation rounds
 
-None.
+### Remediation 1
+
+Attempt 1 (verifier-12, gemini-4-neon) checked `38119ec07` and found one gap: `viewer/test/app-machines.test.js:74` still expected 503 for a failed first start. The sub-lead then ran the viewer Node suite and found two more old expectations in `viewer/test/app-hub.test.js`; both pass at the comparison commit. R1 (worker-65, `8f3300b45`) updated all three. No product code changed.
+
+```text
+npm --prefix viewer test -- test/app-machines.test.js test/app-hub.test.js            # pass 88  # fail 0  (merged code)
+viewer-node suite at 202002ab8's code, before R1: 187 files passed, 26 cached, 2 failed (app-hub, app-machines)
+browser: app-assistant, app-project-lead, app-thread-header-menu                      197 passed (2.9m)
+```

@@ -538,7 +538,7 @@ Filled by Stage 3. One row per worker brief.
 | T7 | Documents and the guide `Source:` remap | documents named in the Spec | standard / picked by the hub | wc-c2933bae8877-worker-64 | picker, `Source:` check | done |
 | T8 | Real checks, C1 and C2 | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-62 | Spec Real checks, C1, C2 | done |
 | T9 | A true reason when Codex's sign-in check fails | `/v1/preflight` in `machine/service.js`; the preflight block of `startSession` in `sessions.js`; preflight route in `viewer/test/helpers/app-machine.js`; machine and viewer tests | standard / gpt-6.1-terra | wc-c2933bae8877-worker-60 | the commands in the brief; T8 repeats "Codex only, signed out" | done |
-| R1 | Three old test expectations about a failed or fresh first start | `viewer/test/{app-machines,app-hub}.test.js` | standard / gpt-6.1-terra |  | both files | in_progress |
+| R1 | Three old test expectations about a failed or fresh first start | `viewer/test/{app-machines,app-hub}.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-65 | both files | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -701,3 +701,5 @@ anything a future session needs that fits nowhere above.
 - 2026-12-28 — Choice: T8: a stale sign-in was made by changing only the captured signed-in values in a scratch machine's status, never a login file.
 - 2026-12-28 — All tasks done; verification attempt 1 starts.
 - 2026-12-28 — Verification attempt 1 (verifier-12, 38119ec07): one gap, an old test that expects 503. The sub-lead ran the viewer Node files and found two more old expectations in `app-hub.test.js`. All three go to R1 (`REMEDIATION-1.md`).
+- 2026-12-28 — R1 accepted (band: scout; no scout model was available, so the sub-lead read the diff): worker-65, 8f3300b45. Tests only; both files pass on the merged code. The worker showed each test failing by changing what it observed, not the product.
+- 2026-12-28 — Choice: R1, `app-hub.test.js`: counts the machine's sessions after the refused reviewer start and compares again after the new thread.
