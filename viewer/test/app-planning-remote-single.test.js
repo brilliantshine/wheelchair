@@ -429,7 +429,7 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   });
   await assert.rejects(service.start(loser), error => {
     assert.equal(error.status, 422);
-    assert.equal(error.message, `Codex stopped while starting on ${require('node:os').hostname()}. Try again. If it repeats, check it in Settings → AI providers.`);
+    assert.equal(error.message, `${require('../../connectors').manifest(v.cli).displayName} stopped while starting on ${require('node:os').hostname()}. Try again. If it repeats, check it in Settings → AI providers.`);
     return true;
   });
   assert.equal(replacementReceipt(loser).state, 'retired');
