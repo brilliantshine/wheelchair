@@ -413,7 +413,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | T6 | Mac build step; smoke scripts test the default (sections 1, 2, 9) | `.github/workflows/ci.yml`, `test-support/`; after T1 | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-70 | the step's command, test-support tests | done |
 | T7 | Docs, routers and the guide (section 10) | `docs/guide/`, `protocol/`, `machine/{API,AGENTS}.md`, `viewer/app/API.md`; after all code | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-79 | picker, `Source:` check | in_progress |
 | T8 | P5: the WSL build | report only; final code commit | standard | — | section 2 | pending |
-| T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-80 | Trials before merge | in_progress |
+| T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-80 | Trials before merge | pending |
 
 ## Log
 
@@ -515,3 +515,5 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — Choice: T3b, `connectors/*/native.js`: file locations and transports are connector metadata; the transport list is fixed, because entries are prepared before the AI says what it supports.
 - 2026-12-28 — Choice: T3b, tests: the launch test switches off plan-document assignment and injects the unreadable-file error; broad suites ran with an empty home outside `/tmp`.
 - 2026-12-28 — D19 built by me. Sign-in names confirmed in the installed programs: Pi reads `OPENROUTER_API_KEY` and `PI_*`; Kimi reads `KIMI_*` and `MOONSHOT_API_KEY`. `signInEnv` is used only by starts without a terminal, so terminal starts are unchanged. One test covers all five AIs plus a Pi reviewer, Codex without full access and both assistants; it fails when any of the four rules is broken. An older test that required Codex not to see service variables now requires the opposite and still requires the session token to be absent.
+- 2026-12-28 — T9 attempt 1 (worker-80) came back blocked at row 1: the reply never showed. Cause: its trial script ran Pi on a separate profile but did not tell Wheelchair's transcript lookup about it, as `native-cli-profile.js` does. With that one line added I ran row 1 on `02b1ee2bb` and it passes: native start, switch off, the running lead answers, restart in a terminal, switch on, restart native. Attempt 2 starts at row 2 with a rewritten brief: no OAuth sign-in is copied, throwaway servers go in the fixture's own home, and every row is attempted.
+- 2026-12-28 — After `02b1ee2bb`: machine 142/142 files and viewer Node 215/215 files pass (some from the test cache).
