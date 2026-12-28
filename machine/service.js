@@ -2680,7 +2680,7 @@ class MachineService {
     if (choice === 'terminal') this.requireStoppedNativeLeads(input, name);
     selection.preflight(this, { ...input, ...options }, adapter, choice);
     const nativeRequired = input.required_native_protocol === 1 || choice === 'native';
-    if (restartAttempt && choice === 'native' && !input.assistant && !input.project_lead) selection.checkRestart(this, input);
+    if (restartAttempt && nativeRequired && choice !== 'terminal') selection.checkRestart(this, input);
     let stoppedGroupLead = false;
     if (nativeRequired && input.role === 'lead' && input.multi_repo && input.worktree && !restartAttempt && !input.started_by
         && !input.assistant && !input.project_lead && !input.project_lead_helper) {
@@ -2731,7 +2731,7 @@ class MachineService {
         }
         const { worktree, branch, default_branch: defaultBranch, repository_default: repositoryDefault, repos, primary_worktree } = prepared;
         created = { worktree, branch, defaultBranch, repository_default: repositoryDefault, repos, primary_worktree };
-      } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor), Boolean(restartAttempt && choice === 'native'));
+      } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor), Boolean(restartAttempt && nativeRequired && choice !== 'terminal'));
       if (created.reused) {
         const leads = Object.values(this.sessions).filter(session => session.name !== name && session.role === 'lead'
           && session.thread_id === input.thread_id && session.worktree

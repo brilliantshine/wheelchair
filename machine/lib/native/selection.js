@@ -87,6 +87,8 @@ function workspace(input) {
 }
 
 function checkRestart(service, input) {
+  // Special leads use their own project identity checks, not a thread workspace.
+  if (input.assistant || input.project_lead) return;
   const owners = service.nativeOwners;
   const leads = [...owners.owners.values()].filter(owner => owner.thread === input.thread_id
     && owner.role === 'lead' && owner.restartWorkspace);
