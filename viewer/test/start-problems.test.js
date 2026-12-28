@@ -1202,6 +1202,12 @@ test('native problems replace a terminal sign-in card and do not reopen it on re
     usage.clearCache(hub);
     await sessions.startSession(hub, record, { ...waiting.pending_start, _waiting: waiting });
     assert.equal(record.cards.filter(card => card.blocker_type === 'sign_in' && !card.answered).length, 0);
+    const mixed = threads.emptyThread({ project: '/project', machine: 'hub' });
+    const terminalCard = require('../app/cards').addCard(mixed, { kind: 'needs', title: 'Sign in', body: 'Sign in', blocker_type: 'sign_in' }, { system: true });
+    mixed.sessions.push({ name: 'terminal', role: 'lead', live: true, status: 'waiting', sign_in_request: { active: true, card_id: terminalCard.id } });
+    mixed.sessions.push({ name: 'native', role: 'mapper', live: true, status: 'waiting', waiting_kind: waiting.waiting_kind, waiting_problems: structuredClone(waiting.waiting_problems) });
+    await require('../app/start-problems').syncCard(hub, mixed);
+    assert.equal(terminalCard.answered, false);
   } finally { await hub.close(); }
 });
 

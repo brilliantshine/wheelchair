@@ -114,7 +114,7 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
   const card = open.shift() || addCard(thread, { kind: 'needs', reason: 'start_problem', ...fields }, { system: true });
   Object.assign(card, fields);
   for (const duplicate of open) resolveCard(duplicate, 'app', 'Replaced');
-  for (const session of thread.sessions || []) if (session.sign_in_request) require('./signin-requests').closeRequest(thread, session);
+  for (const session of thread.sessions || []) if (session.waiting_kind === 'start_problem' && session.sign_in_request) require('./signin-requests').closeRequest(thread, session);
 }
 
 function press(card, input) {
