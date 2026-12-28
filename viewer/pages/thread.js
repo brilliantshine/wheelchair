@@ -2782,7 +2782,7 @@
     const lastLead = leads().at(-1);
     const shownError = (t.first_start_waiting && !lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
-    const dead = !t.archived && !frozen() && !t.restart_pending && !followRecovery && !t.base_problem && !baseRetrying
+    const dead = !t.archived && !frozen() && !t.restart_pending && !t.restart_start_wait && !followRecovery && !t.base_problem && !baseRetrying
       && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;
     if (!dead) return;
@@ -6620,6 +6620,7 @@
   }
   function waitingLine() {
     const lead = leads().filter((s) => s.live || s.status === 'waiting').pop();
+    if (thread().restart_start_wait) return thread().restart_start_wait;
     if (thread().restart?.state === 'pending' && thread().restart.waiting_kind === 'start_problem') return thread().restart.waiting_reason || '';
     if (!lead) return '';
     if (lead.status === 'waiting' && lead.waiting_kind === 'start_problem') return lead.waiting_reason || '';
@@ -6844,7 +6845,7 @@
     sync('wait', [waitingLine(), accountNames, thread().sessions, thread().first_start_waiting], renderWait);
     const followUpdate = followUpdateOf();
     sync('delegation', [t.project_lead, t.assistant, t.project_lead_delegation, delegationStopping, delegationStopError], renderDelegationBar);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live, s.status, s.error]), t.first_start_waiting, t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.base_problem, baseRetrying, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live, s.status, s.error]), t.first_start_waiting, t.restart_start_wait, t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.base_problem, baseRetrying, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
     sync('pinned', [openMerged(), t.round, t.round_start, t.next_round, pressing, data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinnedGapDetails, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;

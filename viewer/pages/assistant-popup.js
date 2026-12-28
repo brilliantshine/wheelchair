@@ -166,6 +166,7 @@
   }
   function deliveryWait(d) {
     const lead = leadsOf(d).filter((s) => s.live || s.status === 'waiting').pop();
+    if (d?.thread?.restart_start_wait) return d.thread.restart_start_wait;
     if (d?.thread?.restart?.state === 'pending' && d.thread.restart.waiting_kind === 'start_problem') return d.thread.restart.waiting_reason || '';
     if (lead?.status === 'waiting' && lead.waiting_kind === 'start_problem') return lead.waiting_reason || '';
     if (waitingOf(d).some(entry => !entry.terminal_transferred)) {
@@ -1272,7 +1273,7 @@
     const lastLead = leadsOf(c.data).at(-1);
     const startError = (c.data.thread?.first_start_waiting && !lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || c.startError || '';
     const followRecovery = followUpdate?.resume_chat || followUpdate?.state === 'recovering';
-    const dead = !live && !followRecovery && !(c.data.thread?.restart?.state === 'pending' && c.data.thread.restart.waiting_kind === 'start_problem') && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
+    const dead = !live && !followRecovery && !c.data.thread?.restart_start_wait && !(c.data.thread?.restart?.state === 'pending' && c.data.thread.restart.waiting_kind === 'start_problem') && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
     stopped.hidden = !dead;
     if (dead) {
       const what = el('p', '', c.kind === 'lead' ? "The project lead isn't running" : "The assistant isn't running");

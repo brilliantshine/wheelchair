@@ -564,7 +564,7 @@
       if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),window.WCMarkdown.renderReport(selected.result_summary, el('div','agents-report md'), lead.thread_id));
       if (canOpenTerminal) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
       const rs = restartStates.get(lead.thread_id);
-      const pendingRestart = (rs && rs.phase === 'pending') || lead.restart?.state === 'pending';
+      const pendingRestart = Boolean(lead.restart_start_wait) || (rs && rs.phase === 'pending') || lead.restart?.state === 'pending';
       if (selected.name === lead.session.name && selected.live && !lead.archived && lead.restart_eligible === true) {
         const restartBtn = button(pendingRestart ? 'Restarting…' : 'Restart lead', () => {
           if (pendingRestart) return;
@@ -591,6 +591,10 @@
   }
   function renderRestartPanel(side, lead, selected, rs) {
     const active = rs && (!selected || rs.expectedLead === selected.name || rs.selectedReplacement === selected.name);
+    if (lead.restart_start_wait) {
+      const note = el('p', 'agents-restart-status', lead.restart_start_wait);
+      note.setAttribute('role', 'status'); side.append(note); return;
+    }
     if (active && rs.phase === 'confirming' && selected) {
       const box = el('div', 'agents-restart-confirm');
       box.setAttribute('role', 'region');

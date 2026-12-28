@@ -366,3 +366,41 @@ test('updating a blocked AI waits, fails, and succeeds through the hub', async (
     await expect.poll(async () => (await api(ctx, `/threads/${id}/chat`)).body.thread.sessions.find(s => s.role === 'lead')?.status).not.toBe('waiting');
   } finally { await ctx.close(); }
 });
+
+test('a stopped lead waits for a gated restart with a start problem', async ({ page }) => {
+  const ctx = await startWorld({ allowReset: true });
+  try {
+    await signIn(page, ctx);
+    const made = await ctx.make({ cli: 'claude' });
+    const name = made.sessions[0].name;
+    await ctx.patch(made.id, t => {
+      const lead = t.sessions[0];
+      Object.assign(lead, { live: false, status: 'ended', init_gate: { state: 'open', submit_id: 'first-init' } });
+      t.active_lead = name;
+      t.lead_succession = [{ from: 'old-lead', to: name, attempt_id: 'handoff', at: new Date().toISOString() }];
+    });
+    Object.assign(ctx.machine.status, { live_restart: 1, lead_succession: 1, lead_input_protocol: 1 });
+    ctx.machine.status.native_starts = { projects: { '/tmp/project': { lead: { required: true, clis: ['claude'] } } } };
+    ctx.machine.status.claude = { installed: false, logged_in: true, tool_observation: 'missing' };
+    await api(ctx, '/harnesses?fresh=1');
+    const restarted = await api(ctx, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
+    expect(restarted.status).toBe(201);
+    await expect.poll(async () => (await api(ctx, `/threads/${made.id}/chat`)).body.thread.restart_start_wait).toContain('Waiting:');
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('#lead-wait')).toContainText('Waiting:');
+    await expect(page.locator('#dead')).toBeHidden();
+    const card = page.locator('.card-needs', { hasText: 'No AI can start' });
+    await expect(card).toBeVisible();
+    const reason = (await api(ctx, `/threads/${made.id}/chat`)).body.thread.restart_start_wait;
+    const rows = (await api(ctx, '/agents')).body.leads;
+    expect(rows.find(row => row.thread_id === made.id).restart_start_wait).toBe(reason);
+    await page.goto(`${ctx.server.url}/app/agents?lead=${made.id}&agent=${name}`);
+    await expect(page.locator('.agents-side')).toContainText(reason);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    ctx.machine.status.claude = { installed: true, logged_in: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' };
+    await card.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await api(ctx, `/threads/${made.id}/chat`)).body.thread.restart_start_wait).toBeNull();
+    await expect(card).toHaveClass(/is-answered/);
+  } finally { await ctx.close(); }
+});
+
