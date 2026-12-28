@@ -30,7 +30,7 @@ async function request(hub, machine, provider) {
     });
     usage.clearCache(hub);
     await refreshCards(hub);
-    await tick(hub);
+    await tick(hub, { only: key });
   })().finally(() => active.delete(key));
   active.set(key, work);
   return work;
@@ -48,7 +48,7 @@ async function refreshCards(hub) {
   }
 }
 
-async function tick(hub) {
+async function tick(hub, { only = null } = {}) {
   let changed = false, retry = false;
   await hub.state.queued(file(hub), async () => {
     const data = await read(hub), prefs = await settings.load(hub), now = hub.state.now(), stamp = new Date(now).toISOString();
@@ -70,6 +70,7 @@ async function tick(hub) {
     };
     const manual = new Set(Object.entries(data).filter(([, e]) => e.request).map(([key]) => key));
     for (const [key, e] of Object.entries(data)) {
+      if (only && key !== only) continue;
       if (!e.last_attempt_at || e.finished_at) continue;
       const slash = key.lastIndexOf('/'), machine = key.slice(0, slash), provider = key.slice(slash + 1);
       let state;
@@ -106,7 +107,7 @@ async function tick(hub) {
     }
     const seen = new Set();
     for (const [machine, status] of Object.entries(statuses)) for (const [provider, info] of Object.entries(status.harnesses || {})) {
-      const key = `${machine}/${provider}`; seen.add(key); const e = data[key] || {};
+      const key = `${machine}/${provider}`; if (only && key !== only) continue; seen.add(key); const e = data[key] || {};
       const requested = Boolean(e.request);
       let eligible = (requested || prefs.agent_updates.enabled) && status.reachable && prefs.harnesses[provider] && info.installed && info.recipe === true && (requested || (!manual.has(key) && (!e.last_attempt_at || (e.finished_at && now - Date.parse(e.last_attempt_at) >= 86400000))));
       if (requested && e.last_attempt_at && !e.finished_at) continue;
@@ -129,7 +130,7 @@ async function tick(hub) {
       catch (error) { if (!requested) { e.finished_at = stamp; e.ok = false; e.error = `Couldn't start the update: ${error.message}`; } bump(); }
       await save();
     }
-    for (const [key, e] of Object.entries(data)) if (!seen.has(key) && e.waiting && !e.request) { e.waiting = false; await save(); bump(); }
+    for (const [key, e] of Object.entries(data)) if ((!only || key === only) && !seen.has(key) && e.waiting && !e.request) { e.waiting = false; await save(); bump(); }
   });
   if (changed) await refreshCards(hub);
   if (retry) { usage.clearCache(hub); await require('./sessions.js').retryWaiting(hub); }

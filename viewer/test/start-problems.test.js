@@ -1255,3 +1255,24 @@ test('two retry presses start every waiting session once', async () => {
     assert.equal((await hub.thread(record.id)).cards.filter(item => item.reason === 'start_problem' && !item.answered).length, 0);
   } finally { await hub.close(); }
 });
+
+test('one update press does not run daily installs on other machines', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const updates = require('../app/harness-update');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  machine.status.recipes.gpt = true;
+  const hub = new Hub({ stateDir: await makeTemp('problem-one-update-') });
+  await hub.state.init();
+  hub.machines = async () => ({ first: { name: 'first' }, second: { name: 'second' } });
+  hub.call = async () => machine.status;
+  const posts = [];
+  hub.client.passThrough = async (name, _route, method) => {
+    if (method === 'GET') return { status: 200, body: { state: 'idle', started_at: null } };
+    posts.push(name); return { status: 202, body: { state: 'running', started_at: '2030-01-01T00:00:00.000Z' } };
+  };
+  try {
+    await updates.request(hub, 'first', 'gpt');
+    assert.deepEqual(posts, ['first']);
+  } finally { await hub.close(); }
+});
