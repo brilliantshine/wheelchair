@@ -231,6 +231,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     && session.branch && session.branch === parent.branch && session.started_by_instance
     && session.started_by_instance === parent.session_instance;
   if (input.assistant || input.project_lead || input.project_lead_helper) {
+    if (guarded || planning) return null;
     if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected)
         || (!input.assistant && !project)) return null;
     if (input.multi_repo && (input.assistant || !Array.isArray(input.multi_repo.repos)

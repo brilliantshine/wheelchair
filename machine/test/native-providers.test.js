@@ -649,6 +649,16 @@ test('a detached ACP runner can finish a routine request after the machine upgra
   assert.equal(answers.length, 2);
 });
 
+test('special roles do not bypass planning or guarded admission', () => {
+  const { select, INSTALLED } = require('../lib/native/selection');
+  const adapter = connectors.machine('codex');
+  const service = { options: INSTALLED, sessions: {} };
+  const input = { cli: 'codex', role: 'lead', assistant: true };
+  assert.equal(select(service, input, adapter, {}, {}), 'assistant');
+  assert.equal(select(service, input, adapter, {}, { guarded: true }), null);
+  assert.equal(select(service, input, adapter, {}, { planning: true }), null);
+});
+
 test('special restarts require the marked kind and project of an exact native source', () => {
   const { select, discovery, preflight } = require('../lib/native/selection');
   const { NativeOwners } = require('../lib/native/owners');
