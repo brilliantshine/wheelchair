@@ -1108,3 +1108,74 @@ test('crashed terminal group lead restarts only when tmux confirms it absent', a
     assert.equal(next.transport, 'native');
   } finally { await f.close(); }
 });
+
+test('native group restart adopts only a matching terminal lead plan and preserves it across handover', async t => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    Object.assign(f.machine.options, { nativePilotDocuments: '@thread', nativePilotProviders: ['codex'] });
+    let index = 0;
+    const prepare = async (plan = true) => {
+      const thread_id = (++index).toString(16).padStart(12, '0');
+      f.machine.nativeStartupOptions = false;
+      f.machine.config.agent_transport = 'terminal';
+      const old = await started(f.start('lead', `wc-plan-old-${index}`, { thread_id }));
+      const folder = path.join(old.primary_worktree, 'docs', 'plans', 'example');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'IDEA.md'), 'idea\n');
+      if (plan) fs.writeFileSync(path.join(folder, 'PLAN.md'), '---\nslug: example\n---\n');
+      git(old.primary_worktree, 'add', 'docs'); git(old.primary_worktree, 'commit', '-m', 'plan');
+      f.machine.nativeStartupOptions = true;
+      return { old, thread_id, start: (label, extra = {}) => f.start('lead', `wc-plan-${index}-${label}`, {
+        thread_id, cli: 'codex', model: 'gpt-5', worktree: old.worktree, branch: old.branch, ...extra,
+      }) };
+    };
+    await t.test('adopts a committed group plan', async () => {
+      const p = await prepare();
+      const next = await started(p.start('adopt', { restart_attempt: 'adopt', resume_plan: 'example' }));
+      assert.equal(next.native_plan, 'example');
+    });
+    await t.test('adopts an idea without a plan', async () => {
+      const p = await prepare(false);
+      const next = await started(p.start('idea', { restart_attempt: 'idea', resume_plan: 'example' }));
+      assert.equal(next.native_plan, 'example');
+    });
+    await t.test('a live handover passes the plan to its mapper', async () => {
+      const p = await prepare();
+      f.machine.liveTmux = () => new Set([p.old.name]);
+      const next = await started(p.start('handover', { restart_attempt: 'handover', idle_start: true, resume_plan: 'example' }));
+      assert.equal(next.native_plan, 'example');
+      const mapper = await started(f.start('mapper', 'wc-plan-mapper', { thread_id: p.thread_id, cli: 'codex', model: 'gpt-5', worktree: next.worktree, branch: next.branch, started_by: next.name }));
+      assert.equal(mapper.native_plan, 'example');
+      f.machine.liveTmux = () => new Set();
+    });
+    await t.test('a dropped handover leaves its assignment for a later start', async () => {
+      const p = await prepare();
+      f.machine.liveTmux = () => new Set([p.old.name]);
+      const candidate = await started(p.start('dropped', { restart_attempt: 'dropped', idle_start: true, resume_plan: 'example' }));
+      assert.equal(candidate.native_plan, 'example');
+      recordStopped(f.machine, candidate);
+      f.machine.liveTmux = () => new Set();
+      const next = await started(p.start('later', { restart_attempt: 'later' }));
+      assert.equal(next.native_plan, 'example');
+    });
+    await t.test('unadoptable plan logs and does not stop the lead', async () => {
+      const p = await prepare();
+      const messages = [];
+      const original = console.error;
+      console.error = (...args) => messages.push(args.join(' '));
+      try {
+        const next = await started(p.start('bad', { restart_attempt: 'bad', resume_plan: 'not-present' }));
+        assert.equal(next.native_plan, '@thread');
+        assert.ok(messages.some(line => line.includes('existing plan could not be adopted')));
+      } finally { console.error = original; }
+    });
+    await t.test('a live lead gives no plan to a start that is not its handover', async () => {
+      const p = await prepare();
+      f.machine.liveTmux = () => new Set([p.old.name]);
+      const next = await started(p.start('other', { restart_attempt: 'other', resume_plan: 'example' }));
+      assert.equal(next.native_plan, '@thread');
+      f.machine.liveTmux = () => new Set();
+    });
+  } finally { await f.close(); }
+});

@@ -140,12 +140,13 @@ function planSlug(file) {
 // A pre-native thread has no assignment file. Only adopt the hub's saved
 // slug on the original legacy lead's checkout, never a model-supplied path.
 async function resumeAssignment(service, lead, slug) {
-  if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || lead.multi_repo
+  if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(slug)
       || lead.assistant || lead.project_lead || !matches(lead.branch, lead.thread_id)
-      || !Object.values(service.sessions).some(old => old.role === 'lead' && old.status === 'stopped'
+      || !Object.values(service.sessions).some(old => old.role === 'lead' && (require('./selection').isStopped(service, old)
+          || (lead.idle_start && lead.restart_attempt))
         && old.transport !== 'native' && old.thread_id === lead.thread_id && checkout(old) === checkout(lead))) return null;
   const exec = require('node:util').promisify(require('node:child_process').execFile);
-  const cwd = lead.worktree;
+  const cwd = lead.primary_worktree || lead.worktree;
   const project = require('./selection').sessionProject(service, lead);
   const git = async (dir, ...args) => (await exec('git', args, { cwd: dir, timeout: 10000 })).stdout.trim();
   const common = async dir => fs.realpath(await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
@@ -154,10 +155,12 @@ async function resumeAssignment(service, lead, slug) {
   const tree = await git(cwd, 'ls-tree', head, '--', root + 'IDEA.md', root + 'PLAN.md');
   if (!tree) return null;
   const files = tree.split('\n');
-  check(files.length === 2 && files.every(line => line.startsWith('100644 blob '))
+  const idea = files.find(line => line.endsWith('\t' + root + 'IDEA.md'));
+  const plan = files.find(line => line.endsWith('\t' + root + 'PLAN.md'));
+  check(idea && files.every(line => line.startsWith('100644 blob '))
     && await common(cwd) === await common(project) && await git(cwd, 'rev-parse', '--show-toplevel') === await fs.realpath(cwd)
     && await git(cwd, 'branch', '--show-current') === lead.branch
-    && (await git(cwd, 'show', head + ':' + root + 'PLAN.md')).split(/\r?\n/).includes('slug: ' + slug)
+    && (!plan || (await git(cwd, 'show', head + ':' + root + 'PLAN.md')).split(/\r?\n/).includes('slug: ' + slug))
     && await git(cwd, 'rev-parse', 'HEAD') === head, 'existing plan checkout changed');
   try { await assign(service, lead, slug); }
   catch (error) {
@@ -174,9 +177,17 @@ async function launchPlan(service, session, resumePlan) {
   if (!isLead) check(lead?.role === 'lead' && lead.thread_id === session.thread_id
     && lead.session_instance === session.started_by_instance && checkout(lead) === checkout(session),
     'plan starter changed');
-  let slug = await assigned(service, session);
-  if (!slug && resumePlan && (isLead || lead.native_plan === scope))
-    slug = await resumeAssignment(service, lead, resumePlan);
+  let slug;
+  try {
+    slug = await assigned(service, session);
+    if (!slug && resumePlan && (isLead || lead.native_plan === scope)) {
+      slug = await resumeAssignment(service, lead, resumePlan);
+      if (!slug && isLead) console.error('machine: existing plan could not be adopted');
+    }
+  } catch (error) {
+    if (!isLead) throw error;
+    console.error('machine: existing plan could not be adopted');
+  }
   if (isLead) return slug || scope;
   check(slug && ([scope, slug].includes(lead.native_plan) || (await released(service, session)).includes(lead.native_plan)), 'lead must create the plan first');
   return slug;
