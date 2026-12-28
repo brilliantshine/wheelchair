@@ -2391,3 +2391,92 @@ test('handover waits for an uncertain receipt and delivers only the unsent messa
     { route: `/v1/lead-input/${saved.active_lead}/submit`, text: unsent },
   ]);
 });
+
+for (const mode of ['ordinary start', 'live restart', 'gated restart', 'handover']) {
+  test(`${mode} saves the real machine's native settings refusal`, { timeout: 45000 }, async t => {
+    const f = await switchFixture(t);
+    const { ctx, hub } = f;
+    const sessions = require('../app/sessions');
+    const succession = require('../app/succession');
+    const threads = require('../app/threads');
+    let lead;
+    let id;
+    if (mode === 'ordinary start') {
+      const record = threads.emptyThread({ project: ctx.project, machine: 'hub' });
+      Object.assign(record, { cli: 'codex', provider: 'gpt' });
+      await hub.save(record);
+      id = record.id;
+    } else {
+      lead = await switchLead(f, 'terminal');
+      id = lead.thread_id;
+      if (mode === 'handover') await handoverAccount(f);
+      await f.setSwitch('native');
+    }
+
+    // Drop the configured model at the machine's entrance to startNamed. The
+    // real Codex connector rejects that configuration before a runner starts.
+    const startNamed = ctx.instance.startNamed.bind(ctx.instance);
+    const refusals = [];
+    const invalid = t.mock.method(ctx.instance, 'startNamed', async (input, name, ...args) => {
+      try {
+        return await startNamed({ ...input, model: null }, name, ...args);
+      } catch (error) {
+        refusals.push({ name, code: error.code, status: error.status });
+        throw error;
+      }
+    });
+
+    let attempted;
+    if (mode === 'ordinary start') {
+      await assert.rejects(hub.withThread(id, async () => sessions.startSession(hub, await hub.thread(id), {
+        role: 'lead', cli: 'codex',
+      })), { status: 422, code: 'native_settings' });
+      attempted = (await hub.thread(id)).sessions[0].name;
+    } else if (mode === 'live restart') {
+      const outcome = await liveRestartOutcome(hub, lead, 'invalid-live-settings');
+      assert.equal(outcome.state, 'failed', JSON.stringify(outcome));
+      attempted = outcome.replacement;
+    } else if (mode === 'gated restart') {
+      await hub.withCoordinatedThread(id, async () => {
+        const saved = await hub.thread(id);
+        await succession.requestGatedRestart(hub, saved, saved.sessions.find(item => item.name === lead.name), {
+          by: 'user', attemptId: 'invalid-gated-settings',
+        });
+      });
+      attempted = await until(async () => {
+        await succession.reconcileGated(hub, id);
+        const op = (await hub.thread(id))._gated_restart;
+        return op.request.state === 'failed' && op.name;
+      }, 'gated restart did not settle its refusal');
+    } else {
+      const reserved = await reserveHandover(f, lead);
+      attempted = reserved._succession.candidate;
+      await until(async () => {
+        await succession.reconcile(hub, id, reserved._succession.attempt_id);
+        return (await hub.thread(id))._succession.state === 'aborted';
+      }, 'handover did not settle its refusal');
+    }
+    assert.deepEqual(refusals, [{ name: attempted, code: 'native_settings', status: 422 }]);
+    const saved = await hub.thread(id);
+    const failed = saved.sessions.find(item => item.name === attempted);
+    assert.deepEqual(failed?.start_failure, { code: 'native_settings', status: 422 });
+    if (mode === 'handover') {
+      assert.equal(saved.active_lead, lead.name);
+      assert.equal(ctx.instance.liveTmux().has(lead.name), true);
+    }
+
+    invalid.mock.restore();
+    if (mode === 'ordinary start') {
+      // The ordinary start can reuse its saved reservation when called with it.
+      const retried = await hub.withThread(id, async () => {
+        const current = await hub.thread(id);
+        return sessions.startSession(hub, current, {
+          role: 'lead', cli: 'codex', _waiting: current.sessions.find(item => item.name === attempted),
+        });
+      });
+      assert.equal(retried.name, attempted);
+      assert.equal(retried.transport, 'native');
+      assert.equal((await hub.thread(id)).sessions.find(item => item.name === attempted).start_failure, undefined);
+    }
+  });
+}
