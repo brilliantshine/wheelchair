@@ -341,6 +341,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | A start request that reaches the machine only after Restart has already confirmed the name is not running could still start the old lead | Needs a request delayed past its own timeout and a Restart in that window | review-round-2 |
+| When Pi is signed out but the saved status still says signed in, its failed start says "The CLI could not confirm the selected model. Check the model for this role in Settings.", which points at the model and not the sign-in | Needs Pi to be signed out before the saved status catches up. The Spec keeps that sentence unchanged ("Model not confirmed"), there is one refusal, and no other AI is started | lead-check |
 
 ## Check Once Built
 
@@ -676,3 +677,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-28 — How that session reached the shared server is not proven. The test and its fixture (`machine/test/helpers/service-fixture.js`) are the same as on main. The fixture puts a fake tmux on `PATH` and restores `PATH` after waiting only for starts already in `startingNames`; a start still being read when a failed test closes could miss that wait and reach the real tmux. That is a likely path, not a reproduced one. About 60 checkouts share the tmux server, and this branch's known runs of the file passed. Same as main, so logged only.
 - 2026-12-28 — Lead's decision: the stale signed-out Claude start passes C2. There was one launch and no other AI. Claude's first turn failed with `authenticationFailed` within a second, the hub set `native_limit.authentication` on the lead, and the first message stayed queued. The thread page then says "The provider rejected this sign-in. Check the account before resuming." with Resume queue, which main already does. Claude learns this only on its first turn, so its session staying ready is expected. This depends on worker-62 confirming that the chat API carries that field; if it does not, it goes back to the lead.
 - 2026-12-28 — For verification: the verifier brief must name the stale Claude result above as decided, so it is not reported as a gap.
+- 2026-12-28 — Lead's decision: the stale signed-out Pi start passes C2, with its wording recorded in Accepted Risks. No product change. The verifier brief must name it as decided.
