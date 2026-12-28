@@ -536,7 +536,7 @@ Filled by Stage 3. One row per worker brief.
 | T6 | Pages: card, note, waiting text, kept message, Settings row, agent details | `viewer/pages/{thread,agents,new,settings,assistant-popup}.js`; `viewer/app/{hub,chat-cache}.js` (only the public chat field `first_start_waiting`); `viewer/app/agents.js` (only `helpers()`) and `viewer/test/app-thread-helpers.test.js`; browser specs | standard / gpt-6.1-terra | wc-c2933bae8877-worker-58 | Spec Validation line 6 | in_progress |
 | T7 | Documents and the guide `Source:` remap | documents named in the Spec | standard / picked by the hub |  | picker, `Source:` check | pending |
 | T8 | Real checks, C1 and C2 | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-59 | Spec Real checks, C1, C2 | in_progress |
-| T9 | A true reason when Codex's sign-in check fails | `/v1/preflight` in `machine/service.js`; the preflight block of `startSession` in `sessions.js`; preflight route in `viewer/test/helpers/app-machine.js`; machine and viewer tests | standard / picked by the hub |  | the commands in the brief; T8 repeats "Codex only, signed out" | pending |
+| T9 | A true reason when Codex's sign-in check fails | `/v1/preflight` in `machine/service.js`; the preflight block of `startSession` in `sessions.js`; preflight route in `viewer/test/helpers/app-machine.js`; machine and viewer tests | standard / gpt-6.1-terra | wc-c2933bae8877-worker-60 | the commands in the brief; T8 repeats "Codex only, signed out" | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
