@@ -111,7 +111,7 @@ async function syncCard(hub, thread) {
       not_enabled: `${name} is not turned on for agents without a terminal on ${row.machine}. Choose another AI in Settings → Models.`,
     }[row.cause];
     const state = update?.request ? (update.waiting ? 'waiting' : 'updating') : update?.request_result && update?.status === 'failed' ? 'failed' : null;
-    return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, machine: row.machine, text, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail: state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null };
+    return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, cause: row.cause, machine: row.machine, text, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail: state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null };
   });
   const roles = [...waiting.map(s => s.role), ...(gated.length ? ['lead'] : [])];
   const title = roles.length === 1 && roles[0] === 'lead' ? 'No AI can start the lead' : roles.length === 1 && roles[0] === 'worker' ? 'No AI can start a worker' : 'No AI can start agents';
