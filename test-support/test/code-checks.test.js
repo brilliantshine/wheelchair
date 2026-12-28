@@ -172,3 +172,11 @@ test('base read failure is not an absent suppression file', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /lint-suppressions.json/);
 });
+test('pyflakes parse errors on stderr are preserved', () => {
+  const ctx = setup();
+  executable(ctx, 'pyflakes', 'if [ "$1" = "--version" ]; then exit 0; fi\nprintf "script.py:2:3: invalid syntax\\n    bad code\\n    ^\\n" >&2\nexit 1');
+  const r = check(ctx);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /script.py:2 invalid syntax\n    bad code\n    \^/);
+  assert.match(r.stdout, /failed \(pyflakes\)/);
+});
