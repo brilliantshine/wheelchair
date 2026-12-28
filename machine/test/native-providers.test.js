@@ -2114,7 +2114,10 @@ test('native mapper and reviewer launch with personal servers but no project ser
     const file = path.join(root, '.claude.json');
     await fs.writeFile(file, '{' + secret);
     for (const [suffix, problem] of [['bad-json', 'invalid JSON'], ['unreadable', 'could not be read']]) {
-      if (suffix === 'unreadable') { await fs.unlink(file); await fs.mkdir(file); }
+      if (suffix === 'unreadable') {
+        const open = fs.open;
+        t.mock.method(fs, 'open', (...args) => args[0] === file ? Promise.reject(Object.assign(new Error(secret), { code: 'EACCES' })) : open(...args));
+      }
       const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-mapper-${suffix}`, role: 'mapper', started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
       assert.equal(started.status, 201, JSON.stringify(started.body));
       assert.equal(captures.at(-1).projectServers, undefined);
