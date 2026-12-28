@@ -1,6 +1,6 @@
 ---
 slug: lint-and-size-limits
-status: ready-for-review
+status: approved
 created: 2026-12-28
 ---
 
@@ -63,8 +63,9 @@ below on the checkout, prints all findings, and exits 1 if any check fails, 0 ot
 ### S2. Which files
 
 `test-support/code-scope.js` is the only list of what is checked. It reads `git ls-files` and
-uses working-tree contents, skipping tracked files deleted from the tree and adding new files git
-does not know yet and does not ignore, so an agent can check before committing.
+uses working-tree contents, skipping tracked files deleted from the tree. New files git does not
+track yet are not checked; when there are any of a listed kind, one warning says to commit them
+first.
 
 - Kinds: `.js`/`.mjs`/`.cjs` (js), `.py` (python), `.sh` (shell), `.css`, `.html`; an
   extensionless file whose first line is a Python, sh or bash shebang counts as that kind.
@@ -98,18 +99,23 @@ the base (S4):
   Within a file (following a detected rename), take each name's functions as a list of own-line
   counts, longest first, in the base and now. The first now may not exceed the first at the base,
   the second the second, and so on. Position in the file does not matter.
-- **Moved functions:** one that fails the rule above still passes when it matches, one to one, a
-  function of the same name (not `anonymous`) in another changed file, at least as long at the
-  base, which that file no longer has. This is how a split moves an existing giant function.
+- **Renamed functions:** one that fails the rule above still passes when it matches, one to one, a
+  function at least as long at the base in the same file, whose name that file no longer has. This
+  covers giving an unnamed wrapper a name.
+- **Moved functions:** it also passes when it matches, one to one, a function of the same name in
+  another changed file, at least as long at the base, which that file no longer has. Only a
+  function's own or assigned name counts here, never `anonymous` or the name of the function it is
+  passed to, so one `test(...)` callback cannot stand in for another. This is how a split moves an existing giant function.
   A new file over 1,000 lines gets no such allowance.
 - A failure names the item, its size, what it may be, and that code should go in another file or
   function, or be moved out first.
 
 **Approved increases** live in `test-support/size-approvals.json`:
 `{"files": {"<path>": {"lines": n, "reason": "<text>"}}, "functions": {"<path>::<name>": {...}}}`,
-starting empty. An entry lets the item reach `lines`, but only when the entry is new or changed
-against the base; after it lands, main holds the new size and the entry does nothing. `reason` must
-be non-empty. A function entry covers the longest function of that name in that file. Every entry
+starting empty. An entry lets the item reach `lines`, but only when its `reason` is non-empty and
+new or different from the base; after it lands, main holds the new size and the entry does nothing.
+Changing `lines` alone has no effect. A function entry covers every function of that name in that
+file, each up to `lines`. Every entry
 in effect prints a warning, so an increase is never silent.
 
 ### S4. The base to compare with
@@ -248,6 +254,23 @@ Update the lockfile in a scratch copy of the two package files (`npm install
 
 Splitting any file, style rules, editing protocol role files, and any change to app behaviour.
 
+### Flow
+
+```mermaid
+flowchart TD
+  A[Changed code file] --> B[code-checks.js]
+  B --> C[ESLint, pyflakes, ShellCheck]
+  B --> D{Over the failing limit?}
+  D -->|no| P[Pass]
+  D -->|yes| E{No longer than on main,<br/>or moved from there?}
+  E -->|yes| P
+  E -->|no| F{New approval with a reason?}
+  F -->|yes| W[Pass with a warning]
+  F -->|no| X[Fail: move code out or ask]
+  C -->|clean or already recorded| P
+  C -->|new finding| X2[Fail with file and line]
+```
+
 ### Validation
 
 New files `test-support/test/code-size.test.js` and `test-support/test/code-checks.test.js` use
@@ -255,7 +278,7 @@ small temporary git repositories. Existing `pick-tests.test.js` and `full-run.te
 
 | Covers | Command | Must show |
 |---|---|---|
-| S2, S3, S4 | `node --test test-support/test/code-size.test.js` | limits at 500/501 and 1,000/1,001; own-line counting with nested, one-line and wrapper functions; frozen file and function same, smaller, larger; growth already on the base does not fail; a merge larger than current main does; file rename; a small same-named function added before a frozen one, and two reordered; a moved function, and one copied while the original stays; a new file over 1,000 beside a shrunk giant fails; approval new, unchanged and without a reason; no base; no `espree`: file sizes still checked and function cases skipped |
+| S2, S3, S4 | `node --test test-support/test/code-size.test.js` | limits at 500/501 and 1,000/1,001; own-line counting with nested, one-line and wrapper functions; frozen file and function same, smaller, larger; growth already on the base does not fail; a merge larger than current main does; file rename; a small same-named function added before a frozen one, and two reordered; a moved function, one copied while the original stays, and an unrelated `test(...)` callback; an unnamed function given a name; a new file over 1,000 beside a shrunk giant fails; approval new, unchanged, without a reason, and with only `lines` changed; approval for the second of two same-named functions; an untracked file warns and is not checked; no base; no `espree`: file sizes still checked and function cases skipped |
 | S1, S5, S6 | `node --test test-support/test/code-checks.test.js` | skip against `--require-all` for each missing tool; one failure does not stop the rest; a suppressions file with another rule, an app file, a new path or a raised count fails. Cases needing real ESLint skip when it is absent |
 | S8 | `node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js` | selection for a changed app file, test, stylesheet, deleted file, extensionless script, deleted extensionless script and approvals file; `eslint.config.js` alone; none for prose or an unmapped non-code file; ten suites in `--full`; earlier selections unchanged |
 | S5, S6, S7 | `node test-support/code-checks.js --require-all` with the scratch tools | passes on the branch |
@@ -275,6 +298,7 @@ small temporary git repositories. Existing `pick-tests.test.js` and `full-run.te
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Two pull requests that both grow the same frozen file can each pass and merge close together, leaving it longer than either check saw | The worst outcome is a slightly longer file; later pull requests are held to the new size, and making every pull request re-run against the newest main would slow all merges | review-round-2 |
 
 ## Check Once Built
 
@@ -311,7 +335,9 @@ small temporary git repositories. Existing `pick-tests.test.js` and `full-run.te
 
 ### Round 2 — 2026-12-28
 
-**Input:** `986433c954f964642592755a2bf89cdd720a0aff`. **State:** reserved.
+**Input:** `986433c954f964642592755a2bf89cdd720a0aff`. **Outcome:** clean.
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 1** (`git diff 25e8995e2 986433c954f964642592755a2bf89cdd720a0aff -- docs/plans/lint-and-size-limits`):
 
@@ -324,6 +350,14 @@ small temporary git repositories. Existing `pick-tests.test.js` and `full-run.te
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Approval cannot cover the second of two same-named functions | upheld | S3: an entry covers every function of that name |
+| intent | minor | Renaming a long function needs approval | upheld | S3: Renamed functions |
+| intent | minor | Untracked files break rename detection | upheld | S2: tracked files only |
+| mechanics | blocking | One `test(...)` callback can stand in for another in a different file | downgraded (minor) | An equally long one had to disappear, so nothing grows overall. S3 now excludes callback names |
+| mechanics | blocking | Changing `lines` alone reactivates an old approval | downgraded (minor) | A script cannot prove the user agreed either way; the change shows in the diff and prints a warning. S3 now needs a new reason |
+| mechanics | major | Approval cannot cover the second same-named function | downgraded (minor) | No file has two such functions today, and the check fails safe. Same fix as the first row |
+| mechanics | major | Main can move between the check and the merge | accepted-risk | Accepted Risks |
+| mechanics | minor | Untracked scratch files affect the full run | upheld | S2: tracked files only |
 
 ## Prior Work
 
@@ -337,3 +371,4 @@ None.
 ## Log
 
 - 2026-12-28: looks at other threads before planning and before review: no live thread overlaps.
+- 2026-12-28: Ready check: machine service and hub answer, Claude, Codex, gh and npm present, Codex preflight passed.
