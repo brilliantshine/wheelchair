@@ -22,7 +22,7 @@ Every row was built in this run. Prior work is not listed because the plan names
 | 1. Hub's `required_native_protocol` retired | this run | `viewer/app/machine-client.js:79` | `app-machines.test.js` |
 | 1. Inventory asks `selection.js`; fleet follows the switch | this run | `machine/native-inventory.js:270`, `:309` | fleet test in `native-runner.test.js` |
 | 1. Startup flags win over default and switch | this run | `selection.js:452` | `native-providers.test.js` |
-| 2. WSL gate | this run | `test-support/smoke/native-build-live.js:82` | **pending: T8, after the full run** |
+| 2. WSL gate | this run | `test-support/smoke/native-build-live.js:82` | passed once on `f75734a85`, exit 0, four native roles; `reports/T8.md` |
 | 2. Mac gate | this run | `.github/workflows/ci.yml:71` | **pending: the lead's Mac jobs on the pull request** |
 | 3. Switch stored and routed | this run | `machine/service.js:8444` | `native-providers.test.js`: auth, bad value, failed save, unknown keys |
 | 3. Hub route, cache cleared | this run | `viewer/app/routes.js:380` | `app-harnesses.test.js`: cached status, then the next lead start |
@@ -96,7 +96,9 @@ P6, real accounts on hearth, in `reports/T9.md`:
 - Interrupted Codex lead: pass. In all three runs the helper's turn was aborted within 12 ms of the lead's.
 - Antigravity's saved limit, set to 100,000 in Settings: pass, one scratch conversation. It compacted once, in 9.188 seconds. Antigravity's own usage was 126,266 tokens before and 20,247 after the next turn. A message queued meanwhile was delivered once and answered, and the agent still knew an earlier word. The compaction added two transcript rows, `USER_INPUT` and `CHECKPOINT`, and no reply (read from the CLI's transcript by the sub-lead); neither showed in the chat. The hub's `context_tokens` is empty for agents without a terminal, as on main, and is not evidence here (see the Log). `reports/T13.md`
 - P5, rehearsed on hearth, real Claude account, four roles, in a separate clone: the script first failed because it did not register its plan the way the installed default requires (see the Log). After the fix, three runs out of three passed: "Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive", then "Verified no marked fixture process remains". About 33 seconds and at most 473 MB each.
-- P5, the WSL build: **pending**, T8, last.
+- P5, the WSL build (T8, `reports/T8.md`): passed on `f75734a85`, run once, on the installed default with Claude in all four roles. Exit 0, with "Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive" and "Verified no marked fixture process remains".
+  - Limits: `MemoryMax=3G`, `CPUQuota=400%`, `nice -n 19`, `ionice -c3`, `CUDA_VISIBLE_DEVICES` empty. Available memory was 6313 MiB before, 5864 MiB at the lowest one-second sample and 6324 MiB after. All 19 fixture processes sampled were in the capped scope; one shorter than the sampling interval could have been missed.
+  - The machine's own `machine.json` hash, service PID and start time, tmux sessions, session keys and Python processes were identical before and after. The sub-lead confirmed all but the session keys separately, read-only. The scratch folder was removed.
 
 ### Integrated runs before verification
 
