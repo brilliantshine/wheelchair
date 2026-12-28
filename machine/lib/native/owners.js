@@ -131,6 +131,18 @@ class NativeOwners {
     catch { return false; }
   }
 
+  end(session) {
+    const owner = this.owners.get(session.name);
+    if (!this.matches(owner, session)) return null;
+    try {
+      const events = this.saved(owner).events;
+      const last = events.at(-1);
+      if (!last || !['stopped', 'exit_unconfirmed'].includes(last.type)) return null;
+      const fault = events.findLast(event => event.type === 'fault');
+      return { reason: fault?.reason ?? last.reason ?? null, code: last.code ?? null, signal: last.signal ?? null };
+    } catch { return null; }
+  }
+
   running(session) {
     const owner = this.owners.get(session.name);
     if (!this.matches(owner, session)) return {};
