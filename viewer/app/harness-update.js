@@ -65,7 +65,7 @@ async function tick(hub, { only = null } = {}) {
       changed = true; hub.bumpSettingsRevision('settings');
       if (!hub._harnessCardRefresh) {
         hub._harnessCardRefresh = true;
-        setImmediate(() => refreshCards(hub).catch(() => {}).finally(() => { hub._harnessCardRefresh = false; }));
+        setImmediate(() => refreshCards(hub).catch(error => console.error('Update card refresh failed:', error.name)).finally(() => { hub._harnessCardRefresh = false; }));
       }
     };
     const manual = new Set(Object.entries(data).filter(([, e]) => e.request).map(([key]) => key));

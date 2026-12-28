@@ -675,12 +675,12 @@ class Hub {
           this._startProblemRetry = true;
           setImmediate(async () => {
             try { require('./usage.js').clearCache(this); await sessions.retryWaiting(this); }
-            catch { /* The periodic retry will try again. */ }
+            catch (error) { console.error('Start-problem retry failed:', error.name); }
             finally { this._startProblemRetry = false; }
           });
         }
       } else {
-        setImmediate(() => require('./harness-update.js').request(this, problem.machine, problem.provider).catch(() => {}));
+        setImmediate(() => require('./harness-update.js').request(this, problem.machine, problem.provider).catch(error => console.error('Requested update failed:', error.name)));
       }
     }
     const restart = result._postLeadRestart;
