@@ -2493,3 +2493,85 @@ for (const mode of ['ordinary start', 'live restart', 'gated restart', 'handover
     }
   });
 }
+
+test('native Antigravity queues messages through compaction and preserves a reply if the agent dies', { timeout: 90000 }, async t => {
+  for (const mode of ['finish', 'die']) await t.test(mode, { timeout: 45000 }, async t => {
+    const connector = require('../../connectors').machine('agy');
+    t.mock.method(connector.native, 'roleInput', () => '[wc:role] Fixture startup.');
+    let fixtureRoot;
+    t.mock.method(connector, 'findTranscript', session => session.agy_conversation_id
+      ? path.join(fixtureRoot, 'transcripts', session.agy_conversation_id + '.jsonl') : null);
+    const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
+      fixtureRoot = root;
+      await fs.mkdir(path.join(root, 'transcripts'));
+      const log = path.join(root, 'compaction-inputs');
+      await fs.writeFile(path.join(root, 'bin', 'agy'), `#!${process.execPath}
+const fs = require('node:fs'), crypto = require('node:crypto');
+if (process.argv[2] === '--version') { console.log('Antigravity 1.6.4'); process.exit(); }
+if (process.argv[2] === 'models') { console.log('gemini-4-neon\\tFixture model'); process.exit(); }
+if (process.argv[2] !== 'acp') process.exit(1);
+const send = value => console.log(JSON.stringify({ jsonrpc: '2.0', ...value }));
+const sid = crypto.randomUUID(), transcript = ${JSON.stringify(path.join(root, 'transcripts'))} + '/' + sid + '.jsonl';
+const record = (type, content) => fs.appendFileSync(transcript, JSON.stringify({ type, content, timestamp: new Date().toISOString() }) + '\\n');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+ const { id, method, params } = JSON.parse(line);
+ if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
+ if (method === 'session/new') return send({ id, result: { sessionId: sid, models: { currentModelId: 'gemini-4-neon-low' } } });
+ if (method !== 'session/prompt') return;
+ const text = params.prompt[0].text;
+ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ sid, text }) + '\\n');
+ record('USER_INPUT', '<USER_REQUEST>\\n' + text + '\\n</USER_REQUEST>');
+ if (text === '/compact') {
+   record('CHECKPOINT', 'done'); fs.writeFileSync(${JSON.stringify(log + '-compacting')}, 'yes');
+   const timer = setInterval(() => { if (!fs.existsSync(${JSON.stringify(log + '-release')})) return; clearInterval(timer);
+     if (${JSON.stringify(mode)} === 'die') return process.exit(3);
+     send({ id, result: { stopReason: 'end_turn' } }); }, 10);
+   return;
+ }
+ const first = text.startsWith('first input');
+ const answer = first ? 'first reply' : text.startsWith('queued input') ? 'queued reply' : 'ready';
+ record('PLANNER_RESPONSE', answer);
+ send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } } } });
+ if (first) send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'usage_update', used: 100000 } } });
+ else send({ method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'usage_update', used: 10 } } });
+ send({ id, result: { stopReason: 'end_turn' } });
+});
+`, { mode: 0o755 });
+    } });
+    ctx.instance.config.hub_url = ctx.server.url;
+    const chat = async id => (await api(ctx, '/threads/' + id + '/chat')).body;
+    const log = path.join(ctx.root, 'compaction-inputs');
+    const inputs = async () => (await fs.readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
+    try {
+      assert.equal((await api(ctx, '/settings/models', { method: 'PUT', body: { provider: 'gemini', slot: 'heavy', model: 'gemini-4-neon', effort: 'low' } })).status, 200);
+      assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { compaction_limits: { gemini: 100000 } } })).status, 200);
+      const made = await api(ctx, '/threads', { method: 'POST', body: { project: ctx.project, cli: 'agy' } });
+      assert.equal(made.body.sessions?.[0]?.transport, 'native', JSON.stringify(made.body));
+      const id = made.body.id, lead = made.body.sessions[0];
+      await until(async () => (await chat(id)).thread.sessions.find(s => s.name === lead.name)?.turn_ended, 'initial turn');
+      assert.equal((await api(ctx, '/threads/' + id + '/messages', { method: 'POST', body: { text: 'first input', client_id: 'first', intent: 'next' } })).status, 202);
+      await until(() => fs.access(log + '-compacting').then(() => true, () => false), 'compaction started');
+      if (mode === 'finish') {
+        assert.equal((await api(ctx, '/threads/' + id + '/messages', { method: 'POST', body: { text: 'queued input', client_id: 'queued', intent: 'next' } })).status, 202);
+        assert.equal((await inputs()).filter(row => row.text.startsWith('queued input')).length, 0);
+      }
+      await fs.writeFile(log + '-release', '');
+      if (mode === 'finish') {
+        await until(async () => (await chat(id)).items.some(item => item.type === 'assistant' && item.text === 'queued reply'), 'queued answer');
+        assert.equal((await inputs()).filter(row => row.text.startsWith('queued input')).length, 1);
+      } else {
+        await until(() => ctx.instance.nativeOwners.owners.get(lead.name)?.stopped, 'agent death');
+        const before = await until(async () => { const c = await chat(id); return c.items.some(item => item.type === 'assistant' && item.text === 'first reply') && c; }, 'reply after death');
+        assert.ok(before.items.some(item => item.type === 'human' && item.text === 'first input'));
+        await until(async () => !(await chat(id)).thread.sessions.find(s => s.name === lead.name)?.live, 'lead marked stopped');
+        const restarted = await api(ctx, '/threads/' + id + '/restart', { method: 'POST', body: {} });
+        assert.ok([200, 201, 202].includes(restarted.status), JSON.stringify(restarted.body));
+        await until(async () => new Set((await inputs()).map(row => row.sid)).size === 2, 'replacement started');
+        assert.equal((await inputs()).filter(row => row.text.startsWith('first input')).length, 1);
+        assert.ok((await chat(id)).items.some(item => item.type === 'assistant' && item.text === 'first reply'));
+      }
+      const output = await chat(id);
+      assert.ok(!output.items.some(item => String(item.text || '').includes('/compact')));
+    } finally { await fs.writeFile(log + '-release', '').catch(() => {}); await ctx.close(); }
+  });
+});
