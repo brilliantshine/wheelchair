@@ -380,7 +380,7 @@ test('a later start keeps the recorded base after the repository default is rena
   assert.deepEqual(multi.multi_repo.repos.map(repo => repo.repository_default), ['trunk', 'trunk']);
 });
 
-test('a chosen base refuses a start with 503 when machine status cannot be read', async () => {
+test('a chosen base keeps the thread when machine status cannot be read', async () => {
   await withContext(async (context) => {
     await thread(context);
     context.machine.statusOverride = { status: 500, body: { error: 'down' } };
@@ -388,7 +388,8 @@ test('a chosen base refuses a start with 503 when machine status cannot be read'
     await thread(context);
     assert.equal(startBodies(context).length, before + 1, 'no status check without a chosen base');
     const refused = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', cli: 'codex', base_choice: { primary: 'dev' } } });
-    assert.equal(refused.status, 503);
+    assert.equal(refused.status, 201);
+    assert.equal(refused.body.sessions[0].status, 'failed');
     assert.equal(startBodies(context).length, before + 1);
   });
 });
@@ -880,4 +881,21 @@ test('a saved waiting start that may still run does not report a definite refusa
     await assert.rejects(sessions.startSession(hub, thread, { role: 'invalid', _waiting: waiting }), error => error.status === 400 && error.agent_reason === undefined);
     assert.equal((await hub.state.thread(thread.id)).sessions[0].status, 'waiting');
   } finally { await hub.close(); }
+});
+
+test('a failed first lead keeps the first and later messages for restart', async () => {
+  await withContext(async context => {
+    context.machine.startFailure = () => ({ status: 422, body: { error: 'cannot start' } });
+    const created = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', message: 'first message' } });
+    assert.equal(created.status, 201);
+    const id = created.body.id;
+    const stored = () => fs.readFile(path.join(context.state, 'threads', `${id}.json`), 'utf8').then(JSON.parse);
+    let saved = await stored();
+    assert.equal(saved.sessions[0].status, 'failed');
+    assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['first message']);
+    const later = await api(context, `/threads/${id}/messages`, { method: 'POST', body: { text: 'later message' } });
+    assert.equal(later.status, 202);
+    saved = await stored();
+    assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['first message', 'later message']);
+  });
 });
