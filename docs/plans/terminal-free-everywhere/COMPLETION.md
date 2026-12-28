@@ -1,0 +1,103 @@
+---
+slug: terminal-free-everywhere
+date: 2026-12-28
+implemented-by: standard (gpt-6.1-terra, effort xhigh); T2b's last attempt heavy (gpt-6.2-sol); integration fixes by the sub-leads (claude opus)
+verified-by: []
+---
+
+# Completion Report — Agents run without terminals everywhere
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence.
+Short paths are those of the Spec. Each task's own report, with its test-by-test table, is in `reports/`.
+
+## Spec coverage
+
+Every row was built in this run. Prior work is not listed because the plan names none.
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|---|---|---|---|
+| 1. `INSTALLED` default, all kinds, no sandbox | this run | `machine/lib/native/selection.js:443`, `:452` | `native-providers.test.js` (no block, five AIs for every kind) |
+| 1. `nativeEveryProject`, also the shell grant | this run | `selection.js:11`, `:25` | same file: second project without restart, symlinked path |
+| 1. Old `native_runtime` block ignored, one log line | this run | `machine/service.js:1233` | same file: block naming another project, invalid block |
+| 1. Hub's `required_native_protocol` retired | this run | `viewer/app/machine-client.js:79` | `app-machines.test.js` |
+| 1. Inventory asks `selection.js`; fleet follows the switch | this run | `machine/native-inventory.js:270`, `:309` | fleet test in `native-runner.test.js` |
+| 1. Startup flags win over default and switch | this run | `selection.js:452` | `native-providers.test.js` |
+| 2. WSL gate | this run | `test-support/smoke/native-build-live.js:82` | **pending: T8, after the full run** |
+| 2. Mac gate | this run | `.github/workflows/ci.yml:71` | **pending: the lead's Mac jobs on the pull request** |
+| 3. Switch stored and routed | this run | `machine/service.js:8444` | `native-providers.test.js`: auth, bad value, failed save, unknown keys |
+| 3. Hub route, cache cleared | this run | `viewer/app/routes.js:380` | `app-harnesses.test.js`: cached status, then the next lead start |
+| 3. Settings switch, four texts | this run | `viewer/pages/settings.js:3493-3505` | `app-settings.spec.js` |
+| 3. One rule for every start | this run | `selection.js:336`; `machine/service.js` `startNamed` | table test in `native-providers.test.js`, both ways |
+| 3. Hub's view of a start | this run | `viewer/app/start-problems.js:18` | `start-problems.test.js`, `app-harnesses.test.js` |
+| 3. Restart and handover protocol | this run | `start-problems.js:33`; `live-restart.js:1312`, `:1335`, `:1741`; `succession.js:197`, `:978`, `:1113` | `app-native-pilot.test.js`: handover, live and gated restart, both directions |
+| 3. Version check before the stop | this run | `live-restart.js:299`, `:1311`, `:1658` | `app-live-restart.test.js` |
+| 3. Never two leads | this run | `selection.js:165`, `machine/service.js` `startNamed` | `native-providers.test.js`: saved and in-flight starts |
+| 3. An uncertain message is not resent | this run (test only) | no new code, as the Spec says | `app-native-pilot.test.js` |
+| 4. Group lead | this run | `selection.js:89`, `:82` | `multi-repo-workspace.test.js`, `app-native-pilot.test.js` |
+| 4. Assistant, project lead, grouped project lead | this run | `selection.js:72`, `:203` | same files |
+| 4. Crashed terminal lead counts as stopped | this run | `selection.js:165` | `multi-repo-workspace.test.js` |
+| 4. Existing plan adopted | this run | `machine/lib/native/documents.js:142`, `viewer/app/sessions.js:1076` | same files; the new lead starts a mapper |
+| 5. Status fields; per-project map gone | this run | `machine/service.js:7889`, `selection.js:378` | `native-providers.test.js` |
+| 5. A retry keeps its first choice | this run | `machine/service.js` `startNamed` | `native-providers.test.js`: saved and in-flight |
+| 5. Line for an old AI program | this run | `start-problems.js:121` | `start-problems.test.js`, `app-needs.spec.js` |
+| 6. Claude helper and skills, foreground only | this run | `connectors/claude/native.js:89-94` | `native-providers.test.js`, `native-runner.test.js`; T9 |
+| 6. Helper text is never the lead's | this run | `connectors/claude/native.js:44` | `native-providers.test.js`; T9 |
+| 6. Codex helpers stop with the lead | this run | `connectors/codex/native.js:21-27`, `:128-131` | `native-providers.test.js`; T9 row 3 |
+| 6. Kimi and Antigravity helpers by exact name | this run | `connectors/kimi/native.js:6`, `connectors/agy/native.js:18`, `connectors/native-acp.js` | `native-providers.test.js`; T9 |
+| 6. Pi skills | this run | `connectors/pi/native.js:16` | `native-providers.test.js`; T9 |
+| 6. `ownAccess`, web for a project lead's researcher | this run | `selection.js:36` | `app-native-special.test.js` |
+| 6. Instructions per AI | this run | `machine/lib/native/tools.js`, `viewer/app/settings.js` | `native-runner.test.js`, `app-settings.test.js` |
+| 6. Personal tool servers | this run | `machine/lib/personal-tools.js:10`, `:58`, `:74`; `machine/lib/native/lead.js:421-448` | `personal-tools.test.js`, `native-providers.test.js`; T9 |
+| 7. Login environment | this run | `machine/lib/native/shell.js:52-155` | `native-runner.test.js`; zsh on the Mac jobs |
+| 8. Why it did not start or stopped | this run | `runner.js:14`, `owners.js:142`, `machine/service.js:7798`, `:9324`, `viewer/app/sessions.js:487`, `viewer/app/problem-report.js:24-40` | `problem-report.test.js`, `app-native-pilot.test.js` (all four launch paths) |
+| 9. Mac build step; zero matches fail | this run | `.github/workflows/ci.yml:71-81` | command run locally by T6: passing, no-match and failing cases |
+| 10. Terminal fixtures explicit | this run | `machine/test/helpers/service-fixture.js:200`, `viewer/test/helpers/real-machine.js` | the suites below |
+| 10. Docs, routers, guide | this run | files listed in `reports/T7.md` | `Source:` check in `reports/T7.md`: 1,596 references, 0 invalid |
+
+## Deviations from plan
+
+- **D19, D20, D22.** Codex and Pi start with the machine service's environment whenever they may load personal servers. Codex loads the person's own servers in every role and has full access in every role, as on main. The docs say so.
+- **Startup options that do not require native** keep today's "native if it fits, else a terminal" (`selection.js`, answer `auto`).
+- **A gated restart** saves that its stop was sent, so a second version check cannot cancel it after the lead has stopped.
+- **Grouped project leads** use no terminal; section 4's fallback was not needed.
+- Every smaller choice is a `Choice:` line in PLAN.md's Log.
+
+## Routers
+
+- `machine/AGENTS.md`: `lib/personal-tools.js` added. `connectors/README.md`: native adapters described as they are now; `signInEnv` for every AI. No ownership moved.
+
+## Validation evidence
+
+### Check Once Built
+
+| # | Owner | Result |
+|---|---|---|
+| 1 | T9 | pending: T9 is still running |
+| 2 | T9, T3a | pending: T9 is still running |
+| 3 | T9 | pending: T9 is still running |
+| 4 | T9 | pending: T9 is still running |
+| 5 | T4's zsh test, on the Mac jobs | pending; zsh is not installed on hearth |
+
+### Integrated runs before verification
+
+```text
+02b1ee2bb  machine 142/142 files, viewer Node 215/215 files
+44e7ad32d  [cache] viewer-node: 22 passed, 1 failed, 192 cached
+c7ff4edfe  app-native-special.test.js under load: 64 runs, 0 failures (7 of 48 before the fix)
+```
+
+The one failure was a timing fault in the test itself, also on main; see the Log.
+
+### Full run and later checks
+
+Pending.
+
+## Known gaps / residual risks
+
+- PLAN.md, Accepted Risks.
+- `app-codex-missed-turn-end`, `app-project-schedule-e2e` and `branch-name` fail with an empty home folder, on main too.
+- `screen.test.js` sometimes fails under load, on main too.
+
+## Remediation rounds
+
+None yet.
