@@ -285,6 +285,12 @@ small temporary git repositories. Existing `pick-tests.test.js` and `full-run.te
 
 ## Review Rounds
 
+### Round 1 — 2026-12-28
+
+**Input:** `25e8995e263b08cdd67d46b7055f29fed2fd9082`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
 ## Prior Work
 
 None.
