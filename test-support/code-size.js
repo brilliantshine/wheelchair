@@ -67,19 +67,24 @@ function checkFiles({ root, files, base }) {
     const oldSize = old === null ? 0 : lines(old);
     if (base && change && size > oldSize) result.warnings.push({ file, line: 1, message: `file has ${size} lines (${old === null ? 'new file' : `previously ${oldSize}`}; aim for 500)` });
     const allow = approval(ctx, 'files', file);
-    if (base && change && size > 1000 && size > oldSize && !(allow && size <= allow.lines)) result.failures.push({ file, line: 1, message: `file ${file} has ${size} lines; maximum is ${Math.max(1000, oldSize, allow?.lines || 0)}; move code to another file first` });
+    if (base && change && size > 1000 && size > oldSize && !(allow && size <= allow.lines)) result.failures.push({ file, line: 1, message: `file ${file} has ${size} lines; it may have at most ${Math.max(1000, oldSize, allow?.lines || 0)}; put new code in another file, or move code out first` });
   }
   if (count) result.warnings.unshift({ file: null, line: null, message: `${count} files exceed 500 lines` });
   emitApprovals(ctx, 'files', result);
   return result;
 }
+function isParseError(error) { return error instanceof SyntaxError; }
 function parseFunctions(text, espree) {
   let ast;
   const options = { ecmaVersion: 'latest', loc: true, range: true, ecmaFeatures: { globalReturn: true }, allowHashBang: true };
   try { ast = espree.parse(text, { ...options, sourceType: 'script' }); }
   catch (scriptError) {
+    if (!isParseError(scriptError)) throw scriptError;
     try { ast = espree.parse(text, { ...options, sourceType: 'module' }); }
-    catch (moduleError) { throw (scriptError.index >= moduleError.index ? scriptError : moduleError); }
+    catch (moduleError) {
+      if (!isParseError(moduleError)) throw moduleError;
+      throw (scriptError.index >= moduleError.index ? scriptError : moduleError);
+    }
   }
   const functions = [];
   function walk(node, parent, enclosing) {
@@ -115,15 +120,17 @@ function matchSame(now, old) {
   for (const name of names) {
     const n = now.filter(f => f.name === name).sort((a, b) => b.size - a.size);
     const o = old.filter(f => f.name === name).sort((a, b) => b.size - a.size);
-    n.forEach((fn, i) => {
-      fn.baseline = o[i]?.size || 0;
-      if (o[i]) o[i].used = true;
-    });
+    n.forEach((fn, i) => { fn.baseline = o[i]?.size || 0; });
+    for (const fn of n.filter(f => f.size > 200)) {
+      const match = o.filter(f => !f.used && f.size >= fn.size).sort((a, b) => a.size - b.size)[0];
+      if (match) match.used = true;
+    }
   }
 }
 function matchRenamed(candidates) {
   for (const { record, fn } of candidates) {
-    const old = record.old.find(o => !o.used && o.size >= fn.size && !record.now.some(n => n.name === o.name));
+    if (fn.excused) continue;
+    const old = record.old.filter(o => !o.used && o.size >= fn.size && (!o.movable || !record.now.some(n => n.name === o.name))).sort((a, b) => a.size - b.size)[0];
     if (old) {
       old.used = true;
       fn.excused = true;
@@ -133,19 +140,14 @@ function matchRenamed(candidates) {
 function matchMoved(candidates, records) {
   for (const { record, fn } of candidates) {
     if (fn.excused || !fn.movable) continue;
-    for (const source of records) {
-      if (source === record || !source.change || source.now.some(n => n.movable === fn.movable)) continue;
-      const old = source.old.find(o => !o.used && o.movable === fn.movable && o.size >= fn.size);
-      if (old) {
-        old.used = true;
-        fn.excused = true;
-        break;
-      }
-    }
+    const old = records.filter(source => source !== record && source.change && !source.now.some(n => n.movable === fn.movable))
+      .flatMap(source => source.old).filter(o => !o.used && o.movable === fn.movable && o.size >= fn.size)
+      .sort((a, b) => a.size - b.size)[0];
+    if (old) { old.used = true; fn.excused = true; }
   }
 }
 function oldTextLabel(record, fn) {
-  return record.change?.old ? `previously ${fn.baseline}` : 'new file';
+  return fn.baseline ? `previously ${fn.baseline}` : 'new function';
 }
 function checkFunctions({ root, files, base, espree }) {
   const ctx = context(root, base);
@@ -157,6 +159,7 @@ function checkFunctions({ root, files, base, espree }) {
     let now;
     try { now = parseFunctions(fs.readFileSync(path.join(root, file), 'utf8'), espree); }
     catch (e) {
+      if (!isParseError(e)) throw e;
       result.failures.push({ file, line: e.lineNumber || 1, message: `cannot parse JavaScript: ${e.message}` });
       continue;
     }
@@ -166,7 +169,7 @@ function checkFunctions({ root, files, base, espree }) {
     let old = [];
     if (oldText !== null) {
       try { old = parseFunctions(oldText, espree); }
-      catch (_) { /* An invalid base has no comparable functions. */ }
+      catch (e) { if (!isParseError(e)) throw e; }
     }
     matchSame(now, old);
     records.push({ file, change, now, old });
@@ -175,20 +178,21 @@ function checkFunctions({ root, files, base, espree }) {
   for (const [file, change] of ctx.changes) if (change.deleted && kindOf(file, () => ctx.readBase(change.old)?.split('\n', 1)[0]) === 'js') {
     const text = ctx.readBase(change.old);
     if (text === null) continue;
-    try { records.push({ file, change, now: [], old: parseFunctions(text, espree) }); } catch (_) { /* No comparable functions. */ }
+    try { records.push({ file, change, now: [], old: parseFunctions(text, espree) }); } catch (e) { if (!isParseError(e)) throw e; }
   }
   const candidates = [];
-  for (const record of records) for (const fn of record.now) if (record.change && fn.size > 200 && fn.size > fn.baseline) candidates.push({ record, fn });
+  for (const record of records) for (const fn of record.now) if (record.change && fn.size > 100 && fn.size > fn.baseline) candidates.push({ record, fn });
   candidates.sort((a, b) => b.fn.size - a.fn.size);
-  matchRenamed(candidates);
+  // Exact-name moves get first choice before length-only renames.
   matchMoved(candidates, records);
+  matchRenamed(candidates);
   let count = 0;
   for (const record of records) for (const fn of record.now) {
     if (fn.size <= 100) continue;
     count++;
-    if (base && record.change && fn.size > fn.baseline) result.warnings.push({ file: record.file, line: fn.start, message: `function ${fn.name} has ${fn.size} own lines (${oldTextLabel(record, fn)}; aim for 100)` });
+    if (base && record.change && fn.size > fn.baseline && !fn.excused) result.warnings.push({ file: record.file, line: fn.start, message: `function ${fn.name} has ${fn.size} own lines (${oldTextLabel(record, fn)}; aim for 100)` });
     const allow = approval(ctx, 'functions', `${record.file}::${fn.name}`);
-    if (base && record.change && fn.size > 200 && fn.size > fn.baseline && !fn.excused && !(allow && fn.size <= allow.lines)) result.failures.push({ file: record.file, line: fn.start, message: `function ${record.file}::${fn.name} has ${fn.size} own lines; maximum is ${Math.max(200, fn.baseline, allow?.lines || 0)}; move code to another function first` });
+    if (base && record.change && fn.size > 200 && fn.size > fn.baseline && !fn.excused && !(allow && fn.size <= allow.lines)) result.failures.push({ file: record.file, line: fn.start, message: `function ${record.file}::${fn.name} has ${fn.size} own lines; it may have at most ${Math.max(200, fn.baseline, allow?.lines || 0)}; put new code in another function, or move code out first` });
   }
   if (count) result.warnings.unshift({ file: null, line: null, message: `${count} functions exceed 100 own lines` });
   emitApprovals(ctx, 'functions', result);
