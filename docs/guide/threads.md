@@ -143,7 +143,7 @@ If a native Antigravity agent tries a blocked built-in tool (such as `run_comman
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.js:7565-7587`, `viewer/pages/thread.js:7588-7592`, `viewer/app/agents.js:286-312`, `viewer/app/quiet.js:76-87`, `connectors/native-acp.js:98-132`, `viewer/app/sessions.js:4392-4396`, `viewer/app/sessions.js:4441-4480`
+Source: `viewer/pages/thread.js:7565-7587`, `viewer/pages/thread.js:7588-7592`, `viewer/app/agents.js:286-312`, `viewer/app/quiet.js:76-87`, `connectors/native-acp.js:121-156`, `viewer/app/sessions.js:4392-4396`, `viewer/app/sessions.js:4441-4480`
 
 ## How do I try a thread in my own copy?
 

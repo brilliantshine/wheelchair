@@ -434,7 +434,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-81 | Trials before merge | done |
 | T11 | The saved compaction limit reaches Claude and Codex agents without a terminal (section 6, D23) | `connectors/{claude,codex}/native.js`, one config line in `lead.js`, `native-providers.test.js`, `session-compaction.test.js` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-82 | native-providers, session-compaction, native-runner; both real CLIs accept it | done |
 | T12 | Evidence only: can an Antigravity agent without a terminal be compacted, and what would building it take (D23) | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-83 | pasted trial output | done |
-| T13 | tricky: Antigravity compacts at the end of a turn that passes the saved limit (section 6, D23) | `connectors/native-acp.js`, `connectors/agy/`, one line in `viewer/app/sessions.js`, `native-providers.test.js`, `native-runner.test.js`, `app-compaction.test.js`, `app-native-pilot.test.js` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-84 | those suites; one live trial | in_progress |
+| T13 | tricky: Antigravity compacts at the end of a turn that passes the saved limit (section 6, D23) | `connectors/native-acp.js`, `connectors/agy/`, one line in `viewer/app/sessions.js`, `native-providers.test.js`, `native-runner.test.js`, `app-compaction.test.js`, `app-native-pilot.test.js` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-84 | those suites; one live trial | done |
 
 ## Log
 
@@ -563,3 +563,10 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — Asked the lead: build Antigravity's limit in the adapter (compact at the end of the turn that passes it), or correct the Settings text.
 - 2026-12-28 — Decision (source: lead), D23: build Antigravity's limit in the adapter, under the seven rules now in section 6. Verification and the full run follow at once, unless the live trial fails.
 - 2026-12-28 — Decision (source: lead), T13: the proof that a compaction shrank the context is Antigravity's own usage before it and after the next real turn. The hub's `context_tokens` stays null for agents without a terminal, as on main: no page shows it, and its only use is the terminal compaction decision. Not a gap.
+- 2026-12-28 — T13 accepted (band: self): `fe103911a`, merged as `758fd0f82`. Self read: tricky, and no scout available. The compaction took 9.188 seconds; the adapter gives up after 90. The sub-lead read the live transcript: the compaction added `USER_INPUT` and `CHECKPOINT` and no reply.
+- 2026-12-28 — T13, checked: the trial's chat listed the queued question after its answer. The transcript and the chat reader have them in order, and the real-machine test shows them in order with and without a compaction. The trial read the chat every 25 ms, so the likely cause is the existing hold on a message's transcript copy until its delivery is confirmed (`viewer/app/chat-sent.js`). Not caused by T13.
+- 2026-12-28 — Choice: T13, `connectors/registry.json`: regenerated with the exporter, as the lead allowed; only the note changes.
+- 2026-12-28 — Choice: T13, `native-acp.js`: 90 seconds for the compaction, then one second for its cancelled reply.
+- 2026-12-28 — Choice: T13, `native-acp.js`: a turn in which any tool was refused is not compacted, even if the agent carried on afterwards.
+- 2026-12-28 — Choice: T13, tests: the cases that must not compact share one table; timers are mocked; a scripted ACP program exits on the compact prompt; fixture files release the held compaction.
+- 2026-12-28 — Choice: T13, live trial: five random 40 KB files and a synthetic word; it stopped after the third file crossed the limit.

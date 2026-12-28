@@ -49,6 +49,7 @@ Every row was built in this run. Prior work is not listed because the plan names
 | 6. Instructions per AI | this run | `machine/lib/native/tools.js`, `viewer/app/settings.js` | `native-runner.test.js`, `app-settings.test.js` |
 | 6. Personal tool servers | this run | `machine/lib/personal-tools.js:10`, `:58`, `:74`; `machine/lib/native/lead.js:421-448` | `personal-tools.test.js`, `native-providers.test.js`; T9 |
 | 6. Compaction limit, Claude and Codex (D23) | this run | `machine/lib/native/lead.js:365`, `connectors/claude/native.js:23`, `connectors/codex/native.js:37-41` | `native-providers.test.js`: new, resumed, combined, no limit, real start; both installed CLIs accept it and refuse a bad value (`reports/T11.md`) |
+| 6. Antigravity's limit (D23), seven rules | this run | `connectors/native-acp.js:262-277` (when), `:48-57` (the end), `:114-119` (nothing shown), `connectors/agy/native.js:14`, `connectors/agy/manifest.js:43` (note), `viewer/app/sessions.js:1078` | `native-providers.test.js`, `native-runner.test.js` (death mid-compaction), `app-native-pilot.test.js` (queued message; reply kept and message not resent after a death), `app-compaction.test.js`; live trial in `reports/T13.md` |
 | 7. Login environment | this run | `machine/lib/native/shell.js:52-155` | `native-runner.test.js`; zsh on the Mac jobs |
 | 8. Why it did not start or stopped | this run | `runner.js:14`, `owners.js:142`, `machine/service.js:7798`, `:9324`, `viewer/app/sessions.js:487`, `viewer/app/problem-report.js:24-40` | `problem-report.test.js`, `app-native-pilot.test.js` (all four launch paths) |
 | 9. Mac build step; zero matches fail | this run | `.github/workflows/ci.yml:71-81` | command run locally by T6: passing, no-match and failing cases |
@@ -93,6 +94,7 @@ P6, real accounts on hearth, in `reports/T9.md`:
 
 - Switch off, restart, switch on, restart: pass on Pi, with the running lead answering in between.
 - Interrupted Codex lead: pass. In all three runs the helper's turn was aborted within 12 ms of the lead's.
+- Antigravity's saved limit, set to 100,000 in Settings: pass, one scratch conversation. It compacted once, in 9.188 seconds. Antigravity's own usage was 126,266 tokens before and 20,247 after the next turn. A message queued meanwhile was delivered once and answered, and the agent still knew an earlier word. The compaction added two transcript rows, `USER_INPUT` and `CHECKPOINT`, and no reply (read from the CLI's transcript by the sub-lead); neither showed in the chat. The hub's `context_tokens` is empty for agents without a terminal, as on main, and is not evidence here (see the Log). `reports/T13.md`
 - P5, the WSL build: **pending**, T8, after the full run.
 
 ### Integrated runs before verification
@@ -101,6 +103,8 @@ P6, real accounts on hearth, in `reports/T9.md`:
 02b1ee2bb  machine 142/142 files, viewer Node 215/215 files
 44e7ad32d  [cache] viewer-node: 22 passed, 1 failed, 192 cached
 c7ff4edfe  app-native-special.test.js under load: 64 runs, 0 failures (7 of 48 before the fix)
+758fd0f82  machine native-providers, native-runner, session-compaction: 285 passed, 1 skipped (no zsh)
+758fd0f82  viewer app-compaction, app-native-pilot, app-settings, app-live-restart, app-chat, connectors-chat-coords: 370 passed
 ```
 
 The one failure was a timing fault in the test itself, also on main; see the Log.
