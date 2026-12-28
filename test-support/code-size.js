@@ -20,6 +20,12 @@ function resolveBase({ root, base, env = process.env }) {
   const r = spawnSync('git', ['merge-base', 'HEAD', ref], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return r.status === 0 ? r.stdout.trim() : null;
 }
+function readAtBase(root, base, file) {
+  if (!base || !file) return null;
+  const entries = git(root, ['ls-tree', '-z', '--full-tree', base, '--', `:(literal)${file}`]);
+  if (!entries) return null;
+  return git(root, ['show', `${base}:${file}`]);
+}
 function context(root, base) {
   const changes = new Map();
   if (base) {
@@ -31,12 +37,7 @@ function context(root, base) {
       changes.set(now, { old: status[0] === 'A' ? null : old, deleted: status[0] === 'D' });
     }
   }
-  const readBase = file => {
-    if (!base || !file) return null;
-    const entries = git(root, ['ls-tree', '-z', '--full-tree', base, '--', `:(literal)${file}`]);
-    if (!entries) return null;
-    return git(root, ['show', `${base}:${file}`]);
-  };
+  const readBase = file => readAtBase(root, base, file);
   const readApprovals = text => text === null ? { files: {}, functions: {} } : JSON.parse(text);
   const current = readApprovals(fs.existsSync(path.join(root, 'test-support/size-approvals.json')) ? fs.readFileSync(path.join(root, 'test-support/size-approvals.json'), 'utf8') : null);
   const previous = readApprovals(readBase('test-support/size-approvals.json'));
@@ -194,4 +195,4 @@ function checkFunctions({ root, files, base, espree }) {
   emitApprovals(ctx, 'functions', result);
   return result;
 }
-module.exports = { resolveBase, checkFiles, checkFunctions };
+module.exports = { resolveBase, readAtBase, checkFiles, checkFunctions };

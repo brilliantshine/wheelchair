@@ -8,7 +8,10 @@
     "test:browser": "exec node ../test-support/viewer-browser-run.js"
   },
   "devDependencies": {
-    "@playwright/test": "1.62.1"
+    "@playwright/test": "1.62.1",
+    "eslint": "9.39.5",
+    "espree": "10.4.0",
+    "globals": "17.15.1"
   },
   "dependencies": {
     "@fontsource/inter": "5.3.0",
