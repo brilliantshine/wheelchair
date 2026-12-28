@@ -135,7 +135,7 @@ try {
     for (const p of changed) {
       const readFirstLine = file => {
         const ref = files.has(file) ? head : base;
-        try { return git('show', `${ref}:${file}`).split('\n', 1)[0]; } catch { return ''; }
+        return git('show', `${ref}:${file}`).split('\n', 1)[0];
       };
       if (special.has(p) || kindOf(p, readFirstLine)) mark('code-checks', null, 'changed code');
       if (p === 'eslint.config.js') { mark('test-support', null, 'lint configuration'); continue; }
