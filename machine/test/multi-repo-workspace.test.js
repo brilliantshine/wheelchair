@@ -1229,8 +1229,14 @@ test('native group restart adopts only a matching terminal lead plan and preserv
       } finally { console.error = original; }
     });
     await t.test('a saved assignment from another checkout refuses the restart', async () => {
-      const p = await prepare();
+      const other = await prepare();
       const dir = path.join(f.machine.stateDir, 'native-plans');
+      const existing = new Set(fs.readdirSync(dir));
+      await started(other.start('other-assignment', { restart_attempt: 'other-assignment', resume_plan: 'example' }));
+      const otherNames = fs.readdirSync(dir).filter(name => !existing.has(name));
+      assert.equal(otherNames.length, 1);
+      const otherCheckout = JSON.parse(fs.readFileSync(path.join(dir, otherNames[0]), 'utf8')).checkout;
+      const p = await prepare();
       const before = new Set(fs.readdirSync(dir));
       const previous = await started(p.start('assigned', { restart_attempt: 'assigned', resume_plan: 'example' }));
       assert.equal(previous.native_plan, 'example');
@@ -1238,8 +1244,8 @@ test('native group restart adopts only a matching terminal lead plan and preserv
       assert.equal(names.length, 1);
       const file = path.join(dir, names[0]);
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-      assert.notEqual(saved.checkout, '0'.repeat(64));
-      fs.writeFileSync(file, JSON.stringify({ ...saved, checkout: '0'.repeat(64) }));
+      assert.notEqual(saved.checkout, otherCheckout);
+      fs.writeFileSync(file, JSON.stringify({ ...saved, checkout: otherCheckout }));
       const result = await p.start('changed-assignment', { restart_attempt: 'changed-assignment', resume_plan: 'example' });
       assert.equal(result.status, 409);
       assert.match(result.body.error, /plan assignment changed/);
