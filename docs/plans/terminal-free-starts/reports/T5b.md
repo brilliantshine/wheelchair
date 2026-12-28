@@ -1,8 +1,8 @@
 # T5b — first-message custody and refusal reasons
 
-Base: `416fcce15f6e78d558e66077d7da4d65aee77303`. Code and tests: through `95b97d8a2`. The lead granted the narrow changes to `viewer/app/sessions.js` and `machine/lib/native/tools.js`; both correct earlier tasks at their owners, in cause-noted commits `e78025935`, `313b806fe` and `defcded80`. The explicit confirmation field is a follow-up because the enqueue fix had already been committed when its grant arrived. The restored patch is `19dcdf8aa`.
+Base: `416fcce15f6e78d558e66077d7da4d65aee77303`. Code and tests: through `a071920a5`. The lead granted the narrow changes to `viewer/app/sessions.js` and `machine/lib/native/tools.js`; both correct earlier tasks at their owners, in cause-noted commits `e78025935`, `313b806fe` and `defcded80`. The explicit confirmation field is a follow-up because the enqueue fix had already been committed when its grant arrived. The restored patch is `19dcdf8aa`.
 
-The worker's question about whether the new lead instruction excludes records with `first_message` or `worktree` is still open. This report records the current implementation, which uses `launch_confirmed` alone in accordance with the original item 3, and must not be submitted as a result until that question is answered.
+The lead explicitly clarified the current queue-target rule to exclude any lead with a truthy `first_message` or worktree, in addition to requiring `launch_confirmed: false`. This later instruction differs from item 3 of the original brief, which said those fields were not proof of launch; commit `a071920a5` implements the lead's current rule.
 
 ## Work items
 
@@ -10,11 +10,11 @@ The worker's question about whether the new lead instruction excludes records wi
 |---|---|
 | 1 | `viewer/app/threads.js:335` loads and catches the failed start under `hub.withThread`; `:168` queues and `:174` saves the same thread while the lock is held. |
 | 2 | `viewer/app/threads.js:150` deduplicates `_base_held`; `:345` and `:559` do not create an additional failed record on `baseProblem`. `:548` resolves bases before the start try as before: the board lane has moved, but the thread still has `stub: true` and no session at that point. The base-failure attempt itself is the pre-existing failed session, not an extra record from `keepFailedFirst`. |
-| 3 | `viewer/app/sessions.js:1300` and `:1439` initialize false for ordinary leads without overwriting true. `viewer/app/threads.js:180` requires every lead to have exactly false, and `:181` permits any non-live state. Historical missing fields, confirmed leads, and a true value remain ineligible. The worktree/first_message clarification is open as noted above. |
+| 3 | `viewer/app/sessions.js:1300` and `:1439` initialize false for ordinary leads without overwriting true. `viewer/app/threads.js:180` requires every lead to have exactly false, and `:181` permits any non-live state. Historical missing fields, confirmed leads, and records with a truthy `first_message` or worktree remain ineligible, as the lead clarified. |
 | 4 | `viewer/app/sessions.js:1305` and `:1436` enqueue the prepared entry before the corresponding save; `:1804` suppresses duplicates and `:1814`, `:1819`, `:1822` retain continuation, association and `user_at`. The fallback uses the same option at `viewer/app/threads.js:168`. |
 | 5 | `viewer/app/assistant-actions.js:201` and `viewer/app/project-lead-actions.js:514` set `_throw_start_error` internally; `viewer/app/routes.js:1396` drops it from browser creation and `:1833` constructs the open input. Package opens call ordinary `openStub` at `viewer/app/packages.js:683`; its old tests that expected an error or zero records are listed under Validation. |
 | 6 | The existing drain retains `unsentFirst` at `viewer/app/threads.js:683` and drops old restart notes at `:684`; `:876`–`:883` refuse restart before moving queues when stop cannot be confirmed. |
-| 7 | `viewer/test/app-hub-delivery.test.js:339` and `:514` assert saved thread, error, one message and no machine launch; `:865` retains the helper 409. `viewer/test/app-new-thread.test.js:1024` checks a pre-save 409 with no saved thread. |
+| 7 | `viewer/test/app-hub-delivery.test.js:339` and `:514` assert saved thread, error, one message and no machine launch; `:865` retains the helper 409. `viewer/test/app-new-thread.test.js:1027` checks a pre-save 409 with no saved thread. |
 | 8 | `machine/lib/native/tools.js:807` normalizes the marked hub error body once before existing classification and safe filtering. `viewer/test/app-planning-remote-single.test.js:1239` runs actual hub and machine HTTP through Codex adapter, MCP client and Pi extension; it injects an unmarked 409 and 500 at the isolated machine-to-hub link. |
 
 ## Required tests
@@ -22,30 +22,30 @@ The worker's question about whether the new lead instruction excludes records wi
 | # | Evidence |
 |---|---|
 | 1 | `viewer/test/app-new-thread.test.js:911`: first message, failed record/reason, no `lead_start_error`, and exactly-once delivery after Restart. |
-| 2 | `viewer/test/app-new-thread.test.js:949`: upload and attachment message after failure, delivered after Restart. |
+| 2 | `viewer/test/app-new-thread.test.js:952`: upload and attachment message after failure, delivered after Restart. |
 | 3 | `viewer/test/app-new-stub.test.js:467`: prepared saved-idea context and tracking record survive Restart exactly once. |
 | 4 | `viewer/test/app-new-thread.test.js:911`: first and later messages delivered once, in order. |
-| 5 | `viewer/test/app-new-thread.test.js:987`: lost Restart reply, second Restart, settlement and once-only delivery. |
+| 5 | `viewer/test/app-new-thread.test.js:990`: lost Restart reply, second Restart, settlement and once-only delivery. |
 | 6 | `viewer/test/app-restart-routing.test.js:791`: real second Hub on the same state while first start is held, absent lead, later message and both deliveries in order. The lead identified that submitted text has a hidden follow-through block; `:848` strips that block for the assertion. Removing launch state or the first queue item makes the test fail. |
 | 7 | `viewer/test/app-new-thread.test.js:436` and `viewer/test/app-new-stub.test.js:434`: one held entry, no additional failed record, and exactly-once delivery after replacing the missing branch. |
-| 8 | `viewer/test/app-new-thread.test.js:1009` covers a successful first start; `:760` covers account waiting and retry with one entry and tracking record. |
-| 9 | `viewer/test/app-new-thread.test.js:1024`: 400 invalid project and 409 disconnected project both fail before save and leave no thread. |
+| 8 | `viewer/test/app-new-thread.test.js:1012` covers a successful first start; `:760` covers account waiting and retry with one entry and tracking record. |
+| 9 | `viewer/test/app-new-thread.test.js:1027`: 400 invalid project and 409 disconnected project both fail before save and leave no thread. |
 | 10 | `viewer/test/assistant.test.js:295`: error answer with saved thread and queued first message. |
-| 11 | `viewer/test/app-project-delegation.test.js:2383`: failed project-lead idea open keeps context and throws; `viewer/test/app-new-thread.test.js:976` and `viewer/test/app-new-stub.test.js:505` reject browser injection of the internal option. |
-| 12 | `viewer/test/app-new-thread.test.js:949`: upload and message both accepted before first launch and both refused after a launched lead ends. `:939` also checks historical and confirmed records. |
+| 11 | `viewer/test/app-project-delegation.test.js:2383`: failed project-lead idea open keeps context and throws; `viewer/test/app-new-thread.test.js:979` and `viewer/test/app-new-stub.test.js:505` reject browser injection of the internal option. |
+| 12 | `viewer/test/app-new-thread.test.js:952`: upload and message both accepted before first launch and both refused after a launched lead ends. `:939` also checks historical and confirmed records. |
 | 13 | `viewer/test/app-restart-queue.test.js:1599`: unknown old-lead stop preserves the queue and starts no new lead; confirmed stop then moves it once. |
-| 14 | `viewer/test/app-new-thread.test.js:911` and `:1009`: failed and successful starts in the terminal fixture. |
-| 15 | `viewer/test/app-hub-delivery.test.js:339`, `:514`, `:865`; the pre-save 409 is `viewer/test/app-new-thread.test.js:1024`. |
+| 14 | `viewer/test/app-new-thread.test.js:911` and `:1012`: failed and successful starts in the terminal fixture. |
+| 15 | `viewer/test/app-hub-delivery.test.js:339`, `:514`, `:865`; the pre-save 409 is `viewer/test/app-new-thread.test.js:1027`. |
 | 16 | `viewer/test/app-planning-remote-single.test.js:1239`: real hub/machine refusal reaches Codex, MCP and Pi; unmarked 409 and 500 stay unknown. `machine/test/native-runner.test.js:5673` covers an already-refused done card, hidden unmarked detail and credential filtering. |
 
 ## Mutation checks
 
-Each new test's behavior was broken and observed failing before restoration: first-start route admission, idea-context drain, duplicate base holding, browser option filtering, agent error option, lost-restart settlement, pre-save admission, explicit launch state, repeated failed attempts, enqueue timestamp and deduplication, continuation and consent association, and real hub reason forwarding. A separate mutation returned an incorrect redaction sentence without printing the planted credential; its test failed. The reopened-hub gate was initially stopped after two fixture attempts; the lead diagnosed hidden tracking text and explicitly resumed it.
+Each new test's behavior was broken and observed failing before restoration: first-start route admission, idea-context drain, duplicate base holding, browser option filtering, agent error option, lost-restart settlement, pre-save admission, explicit launch state, repeated failed attempts, enqueue timestamp and deduplication, continuation and consent association, real hub reason forwarding, and each clarified queue-target exclusion. A separate mutation returned an incorrect redaction sentence without printing the planted credential; its test failed. The reopened-hub gate was initially stopped after two fixture attempts; the lead diagnosed hidden tracking text and explicitly resumed it.
 
 ## Choices
 
 - `viewer/app/threads.js`: the pre-admission failure creates a synthetic failed lead with an explicit false confirmation and uses the same queue owner as a dispatched start.
-- `viewer/app/threads.js`: `firstStartQueueTarget` accepts false regardless of saved `worktree` or `first_message`; this is the original brief's rule and is pending the lead's clarification of a later conflicting instruction.
+- `viewer/app/threads.js`: the lead resolved the original brief conflict by requiring no truthy `worktree` or `first_message` alongside explicit false; both exclusions have independent mutation checks.
 - `viewer/app/sessions.js`: `_entry` carries an already-prepared queue entry; deduplication occurs before any normal enqueue side effects. This is the lead-granted interface.
 - `viewer/app/assistant-actions.js`, `project-lead-actions.js` and `routes.js`: `_throw_start_error` is the single internal option; both browser routes construct or filter their input.
 - `viewer/test/app-new-thread.test.js`: the pre-save conflict uses a disconnected project; tests of continuation and association seed an existing offer and interrupted request.
@@ -54,7 +54,7 @@ Each new test's behavior was broken and observed failing before restoration: fir
 
 ## Validation
 
-The required checks below ran on `95b97d8a2`, except the planning and native runs on `5334e72dc` (the only later code change adds the pre-save test). The picker-selected viewer run on `95b97d8a2` uses its content cache; 116 files were cached, two passed and three out-of-scope files failed. Earlier on `5334e72dc` the same selection ran 69 files, cached 49 and failed the same three. Each outside file was rerun alone on `5334e72dc`: package 68/72, live restart 130/131, board 13/15. The lead was notified. The package/live-restart and one board expectation require the old error or no lead record, while the new Spec returns a thread and saves a failed lead; the second board failure is the archive visibility assertion and needs the lead's review. The outside files were not changed. No browser suite or full run was run, as directed.
+The required checks below ran on code commit `a071920a5`. The final picker-selected viewer run uses its content cache: eight files passed, three out-of-scope files failed and 110 were cached. Each failing file was rerun alone on the same code commit: package 68/72, live restart 130/131, and board 13/15. The lead was notified. The package/live-restart and one board expectation require the old error or no lead record, while the new Spec returns a thread and saves a failed lead; the second board failure is the archive visibility assertion and needs the lead's review. The outside files were not changed. No browser suite or full run was run, as directed. The tools.js picker-selected machine run was on `defcded80`, before the later queue-eligibility change; the native runner itself was rerun on the final code commit.
 
 `npm --prefix viewer test -- test/app-new-thread.test.js test/app-new-stub.test.js test/app-restart-routing.test.js test/app-restart-queue.test.js test/app-hub-delivery.test.js test/app-project-delegation.test.js test/assistant.test.js`
 
@@ -62,73 +62,73 @@ The required checks below ran on `95b97d8a2`, except the planning and native run
 exit 0
 ok 270 - sign-in notices: (3) initial vs later diagnosis, (12) assistant restart, (13) opt-out and public payload privacy
   ---
-  duration_ms: 112.371702
+  duration_ms: 108.324799
   type: 'test'
   ...
 # Subtest: sign-in notices: a sign-in card and another needs card in one save get their own notices, once
 ok 271 - sign-in notices: a sign-in card and another needs card in one save get their own notices, once
   ---
-  duration_ms: 0.368156
+  duration_ms: 0.367835
   type: 'test'
   ...
 # Subtest: completion notices are scoped, ordered and do not backfill after opt-out
 ok 272 - completion notices are scoped, ordered and do not backfill after opt-out
   ---
-  duration_ms: 0.712046
+  duration_ms: 0.776459
   type: 'test'
   ...
 # Subtest: package finish notices cover new finish, stopped, re-finish, disabled interval, historical startup, closing replay, member notices, and privacy
 ok 273 - package finish notices cover new finish, stopped, re-finish, disabled interval, historical startup, closing replay, member notices, and privacy
   ---
-  duration_ms: 151.501683
+  duration_ms: 149.803318
   type: 'test'
   ...
 # Subtest: assistant notice index avoids archive scans on 304 and invalidates on cross-thread writes/deletions with unseeded fallback
 ok 274 - assistant notice index avoids archive scans on 304 and invalidates on cross-thread writes/deletions with unseeded fallback
   ---
-  duration_ms: 10.923633
+  duration_ms: 9.22667
   type: 'test'
   ...
 # Subtest: assistant notice index streaming startup seed preserves concurrent writes/deletes without buffering archive
 ok 275 - assistant notice index streaming startup seed preserves concurrent writes/deletes without buffering archive
   ---
-  duration_ms: 3.14518
+  duration_ms: 1.91933
   type: 'test'
   ...
 # Subtest: assistant start passes a chosen base to the thread and its lead, and none without one
 ok 276 - assistant start passes a chosen base to the thread and its lead, and none without one
   ---
-  duration_ms: 99.632318
+  duration_ms: 73.83015
   type: 'test'
   ...
 # Subtest: assistant start takes alias:branch for several repositories and refuses bad bases before creating anything
 ok 277 - assistant start takes alias:branch for several repositories and refuses bad bases before creating anything
   ---
-  duration_ms: 36.09906
+  duration_ms: 24.731701
   type: 'test'
   ...
 # Subtest: assistant start sends every --base as an array and refuses one without a value
 ok 278 - assistant start sends every --base as an array and refuses one without a value
   ---
-  duration_ms: 4.12036
+  duration_ms: 2.400332
   type: 'test'
   ...
 # Subtest: retired cards are silent and Restart lead remains a notice
 ok 279 - retired cards are silent and Restart lead remains a notice
   ---
-  duration_ms: 0.812478
+  duration_ms: 0.437449
   type: 'test'
   ...
 # Subtest: only an unqueued first lead start failure retains its notice
 ok 280 - only an unqueued first lead start failure retains its notice
   ---
-  duration_ms: 0.583108
+  duration_ms: 0.30248
   type: 'test'
   ...
 # Subtest: first start excludes saved ideas, imports, and sent user messages
 ok 281 - first start excludes saved ideas, imports, and sent user messages
   ---
-  duration_ms: 0.273164
+  duration_ms: 0.155919
   type: 'test'
   ...
 1..281
@@ -139,7 +139,7 @@ ok 281 - first start excludes saved ideas, imports, and sent user messages
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 18602.902058
+# duration_ms 18560.647177
 ```
 
 `npm --prefix viewer test -- test/app-planning-remote-single.test.js`
@@ -147,74 +147,74 @@ ok 281 - first start excludes saved ideas, imports, and sent user messages
 ```text
 exit 0
   ---
-  duration_ms: 11734.417325
+  duration_ms: 11683.084951
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:41127
+# machine service listening on 127.0.0.1:33309
 # Subtest: a native lead shares a workspace file and its replacement builder inherits only a registered image
 ok 28 - a native lead shares a workspace file and its replacement builder inherits only a registered image
   ---
-  duration_ms: 2861.434374
+  duration_ms: 2914.060617
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:37537
-# machine: launch hop=machine-start action=start attempt=strict elapsed_ms=1 outcome=terminal-refusal
+# machine service listening on 127.0.0.1:36519
+# machine: launch hop=machine-start action=start attempt=strict elapsed_ms=2 outcome=terminal-refusal
 # Subtest: strict native pilot refuses an ineligible drafter without opening a terminal
 ok 29 - strict native pilot refuses an ineligible drafter without opening a terminal
   ---
-  duration_ms: 1788.641826
+  duration_ms: 1829.616355
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:39907
+# machine service listening on 127.0.0.1:33889
 # Subtest: a stream reviewer reports committed evidence to the lead
 ok 30 - a stream reviewer reports committed evidence to the lead
   ---
-  duration_ms: 1748.738456
+  duration_ms: 1755.797232
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:35947
+# machine service listening on 127.0.0.1:46839
 # Subtest: a stream reviewer reports committed evidence to the lead across repositories
 ok 31 - a stream reviewer reports committed evidence to the lead across repositories
   ---
-  duration_ms: 1742.2218
+  duration_ms: 1718.324221
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:43687
+# machine service listening on 127.0.0.1:35049
 # Subtest: a stream mapper reports committed evidence to the lead
 ok 32 - a stream mapper reports committed evidence to the lead
   ---
-  duration_ms: 1545.886641
+  duration_ms: 1557.43773
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:36805
+# machine service listening on 127.0.0.1:39087
 # Subtest: a stream mapper reports committed evidence to the lead across repositories
 ok 33 - a stream mapper reports committed evidence to the lead across repositories
   ---
-  duration_ms: 1731.151912
+  duration_ms: 1771.873342
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:43769
+# machine service listening on 127.0.0.1:34751
 # Subtest: a stream designer reports committed evidence to the lead
 ok 34 - a stream designer reports committed evidence to the lead
   ---
-  duration_ms: 1518.203668
+  duration_ms: 1511.362145
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:43391
+# machine service listening on 127.0.0.1:35801
 # Subtest: a stream designer reports committed evidence to the lead across repositories
 ok 35 - a stream designer reports committed evidence to the lead across repositories
   ---
-  duration_ms: 1715.483368
+  duration_ms: 1782.097288
   type: 'test'
   ...
-# machine service listening on 127.0.0.1:33815
-# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=5 outcome=terminal-refusal
-# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=2 outcome=terminal-refusal
-# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=2 outcome=terminal-refusal
+# machine service listening on 127.0.0.1:45147
+# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=6 outcome=terminal-refusal
+# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=3 outcome=terminal-refusal
+# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=3 outcome=terminal-refusal
 # Subtest: hub refusals reach Codex, MCP and Pi through the machine service
 ok 36 - hub refusals reach Codex, MCP and Pi through the machine service
   ---
-  duration_ms: 658.969905
+  duration_ms: 666.854061
   type: 'test'
   ...
 1..36
@@ -225,7 +225,7 @@ ok 36 - hub refusals reach Codex, MCP and Pi through the machine service
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 138105.753768
+# duration_ms 143262.042104
 ```
 
 `node --test machine/test/native-runner.test.js`
@@ -234,73 +234,73 @@ ok 36 - hub refusals reach Codex, MCP and Pi through the machine service
 exit 0
 ok 147 - owner distinguishes stopped startup from an unconfirmed startup
   ---
-  duration_ms: 31.299697
+  duration_ms: 32.097035
   type: 'test'
   ...
 # Subtest: a definite build startup failure settles its saved receipt
 ok 148 - a definite build startup failure settles its saved receipt
   ---
-  duration_ms: 8.20096
+  duration_ms: 7.809334
   type: 'test'
   ...
 # Subtest: a replacement verifier stopped while starting keeps its retired receipt
 ok 149 - a replacement verifier stopped while starting keeps its retired receipt
   ---
-  duration_ms: 7.189021
+  duration_ms: 7.515752
   type: 'test'
   ...
 # Subtest: a replacement verifier stopped while starting keeps its starting receipt
 ok 150 - a replacement verifier stopped while starting keeps its starting receipt
   ---
-  duration_ms: 5.89027
+  duration_ms: 5.925311
   type: 'test'
   ...
 # Subtest: native tool reasons are filtered before truncation and uncertain writes are stable
 ok 151 - native tool reasons are filtered before truncation and uncertain writes are stable
   ---
-  duration_ms: 3.300847
+  duration_ms: 3.594462
   type: 'test'
   ...
 # Subtest: uncertain tool replies and disposition reminders preserve their evidence
 ok 152 - uncertain tool replies and disposition reminders preserve their evidence
   ---
-  duration_ms: 24.731757
+  duration_ms: 26.168607
   type: 'test'
   ...
 # Subtest: Codex MCP and Pi relay native tool failure text
 ok 153 - Codex MCP and Pi relay native tool failure text
   ---
-  duration_ms: 111.263386
+  duration_ms: 116.506859
   type: 'test'
   ...
 # Subtest: an unanswered steer releases its slot when its turn settles
 ok 154 - an unanswered steer releases its slot when its turn settles
   ---
-  duration_ms: 0.565434
+  duration_ms: 0.525137
   type: 'test'
   ...
 # Subtest: uncertain input receipt reports its own settled turn from the saved journal
 ok 155 - uncertain input receipt reports its own settled turn from the saved journal
   ---
-  duration_ms: 7.766166
+  duration_ms: 8.898012
   type: 'test'
   ...
 # Subtest: a silent Codex steer cannot block the prompt after that turn settles
 ok 156 - a silent Codex steer cannot block the prompt after that turn settles
   ---
-  duration_ms: 138.148661
+  duration_ms: 139.263904
   type: 'test'
   ...
 # Subtest: settle-start confirms a running native owner without a saved session in one call
 ok 157 - settle-start confirms a running native owner without a saved session in one call
   ---
-  duration_ms: 304.218923
+  duration_ms: 307.394129
   type: 'test'
   ...
 # Subtest: settle-start returns unknown promptly when a running native owner never confirms stop
 ok 158 - settle-start returns unknown promptly when a running native owner never confirms stop
   ---
-  duration_ms: 237.922132
+  duration_ms: 216.857989
   type: 'test'
   ...
 1..158
@@ -311,7 +311,7 @@ ok 158 - settle-start returns unknown promptly when a running native owner never
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 27296.132017
+# duration_ms 27453.32291
 ```
 
 `node test-support/pick-tests.js --base 416fcce15f6e78d558e66077d7da4d65aee77303`
@@ -327,31 +327,28 @@ node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup
 
 ```text
 exit 1
-  duration_ms: 124.056387
-  type: 'test'
-  ...
 # Subtest: a start-problem placement refuses a live restart before stopping its lead
 ok 104 - a start-problem placement refuses a live restart before stopping its lead
   ---
-  duration_ms: 7.631341
+  duration_ms: 8.992343
   type: 'test'
   ...
 # Subtest: a program becoming unavailable after the stop leaves one waiting card until restart succeeds
 ok 105 - a program becoming unavailable after the stop leaves one waiting card until restart succeeds
   ---
-  duration_ms: 47.034767
+  duration_ms: 46.833291
   type: 'test'
   ...
 # Subtest: live restart drops an inherited blocked Antigravity pool for a usable AI
 ok 106 - live restart drops an inherited blocked Antigravity pool for a usable AI
   ---
-  duration_ms: 92.776867
+  duration_ms: 92.49623
   type: 'test'
   ...
 # Subtest: quota alone leaves a live restart waiting after its original lead stops
 ok 107 - quota alone leaves a live restart waiting after its original lead stops
   ---
-  duration_ms: 13.578893
+  duration_ms: 15.607096
   type: 'test'
   ...
 1..107
@@ -362,37 +359,37 @@ ok 107 - quota alone leaves a live restart waiting after its original lead stops
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 6900.651333
-  FAIL viewer/test/app-packages.test.js (exit 1, 12.3s) [3/5]
+# duration_ms 7235.661055
+  FAIL viewer/test/app-packages.test.js (exit 1, 12.9s) [6/11]
+  ...
+# Subtest: a member Archive notice is withheld until ownership resolves, then sent once
 ok 68 - a member Archive notice is withheld until ownership resolves, then sent once
   ---
-  duration_ms: 0.356173
+  duration_ms: 0.509898
   type: 'test'
   ...
 # Subtest: a coordinator record with no persisted session or queue lists still takes its member Archive notice once
 ok 69 - a coordinator record with no persisted session or queue lists still takes its member Archive notice once
   ---
-  duration_ms: 0.353578
+  duration_ms: 0.486492
   type: 'test'
   ...
-# stall {"thread":"113494ba7899","at":"2026-12-28T04:58:00.500Z","session":"wc-113494ba7899-lead","reason":"ended","step":0,"outcome":"reported"}
-# stall {"thread":"932d90a0a9ed","at":"2026-12-28T04:58:00.501Z","session":"wc-932d90a0a9ed-lead","reason":"ended","step":0,"outcome":"reported"}
 # Subtest: R21 a member archived during an unresolved export settles locally, and one restart yields one Archive outcome
 ok 70 - R21 a member archived during an unresolved export settles locally, and one restart yields one Archive outcome
   ---
-  duration_ms: 723.983221
+  duration_ms: 933.082937
   type: 'test'
   ...
 # Subtest: R21b the last member is archived while its export is in flight; its exact rejection settles locally and one restart yields one Archive outcome
 ok 71 - R21b the last member is archived while its export is in flight; its exact rejection settles locally and one restart yields one Archive outcome
   ---
-  duration_ms: 805.562911
+  duration_ms: 847.52919
   type: 'test'
   ...
 # Subtest: R22 an away member and a concurrent in-flight reconcile never count an unresolved member
 ok 72 - R22 an away member and a concurrent in-flight reconcile never count an unresolved member
   ---
-  duration_ms: 133.520072
+  duration_ms: 123.65777
   type: 'test'
   ...
 1..72
@@ -403,10 +400,13 @@ ok 72 - R22 an away member and a concurrent in-flight reconcile never count an u
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 12238.187661
-  PASS viewer/test/app-hub-delivery.test.js (15.5s) [4/5]
-  PASS viewer/test/app-new-thread.test.js (20.3s) [5/5]
-[cache] viewer-node: 2 passed, 3 failed, 116 cached
+# duration_ms 12883.336311
+  PASS viewer/test/app-new-stub.test.js (14.4s) [7/11]
+  PASS viewer/test/app-hub-delivery.test.js (16.4s) [8/11]
+  PASS viewer/test/app-new-thread.test.js (20.9s) [9/11]
+  PASS viewer/test/app-quiet.test.js (17.2s) [10/11]
+  PASS viewer/test/project-lead.test.js (68.8s) [11/11]
+[cache] viewer-node: 8 passed, 3 failed, 110 cached
 ```
 
 `picker-selected machine command for tools.js (third line of the earlier tools.js picker)`
@@ -433,73 +433,73 @@ exit 0
 exit 1
 ok 61 - R17 startup replaces a stale historical stamp and keeps an equivalent historical repost
   ---
-  duration_ms: 437.26219
+  duration_ms: 416.993941
   type: 'test'
   ...
 # Subtest: R18 confirmation interrupted before recompute recovers on restart
 ok 62 - R18 confirmation interrupted before recompute recovers on restart
   ---
-  duration_ms: 534.27887
+  duration_ms: 541.308807
   type: 'test'
   ...
 # Subtest: R19 transiently blocked unopened dependents wake exactly once on reconciliation
 ok 63 - R19 transiently blocked unopened dependents wake exactly once on reconciliation
   ---
-  duration_ms: 18.810081
+  duration_ms: 17.867812
   type: 'test'
   ...
 # Subtest: R20 no duplicate finish on replay and stale package_done refuses after re-finish including archive gate
 ok 64 - R20 no duplicate finish on replay and stale package_done refuses after re-finish including archive gate
   ---
-  duration_ms: 108.414673
+  duration_ms: 117.992863
   type: 'test'
   ...
 # Subtest: an edited roadmap item starts with its current scope after an unlinked stub was saved
 ok 65 - an edited roadmap item starts with its current scope after an unlinked stub was saved
   ---
-  duration_ms: 76.277852
+  duration_ms: 75.009542
   type: 'test'
   ...
 # Subtest: an archived member counts as Archived only once no export, import or undo can change its ownership
 ok 66 - an archived member counts as Archived only once no export, import or undo can change its ownership
   ---
-  duration_ms: 0.451295
+  duration_ms: 0.620971
   type: 'test'
   ...
 # Subtest: a coordinator export carries a member as archived only when its ownership is settled
 ok 67 - a coordinator export carries a member as archived only when its ownership is settled
   ---
-  duration_ms: 0.840752
+  duration_ms: 1.276247
   type: 'test'
   ...
 # Subtest: a member Archive notice is withheld until ownership resolves, then sent once
 ok 68 - a member Archive notice is withheld until ownership resolves, then sent once
   ---
-  duration_ms: 0.295897
+  duration_ms: 0.294725
   type: 'test'
   ...
 # Subtest: a coordinator record with no persisted session or queue lists still takes its member Archive notice once
 ok 69 - a coordinator record with no persisted session or queue lists still takes its member Archive notice once
   ---
-  duration_ms: 0.304193
+  duration_ms: 0.296278
   type: 'test'
   ...
 # Subtest: R21 a member archived during an unresolved export settles locally, and one restart yields one Archive outcome
 ok 70 - R21 a member archived during an unresolved export settles locally, and one restart yields one Archive outcome
   ---
-  duration_ms: 623.125962
+  duration_ms: 594.944464
   type: 'test'
   ...
 # Subtest: R21b the last member is archived while its export is in flight; its exact rejection settles locally and one restart yields one Archive outcome
 ok 71 - R21b the last member is archived while its export is in flight; its exact rejection settles locally and one restart yields one Archive outcome
   ---
-  duration_ms: 597.188257
+  duration_ms: 581.398309
   type: 'test'
   ...
 # Subtest: R22 an away member and a concurrent in-flight reconcile never count an unresolved member
 ok 72 - R22 an away member and a concurrent in-flight reconcile never count an unresolved member
   ---
-  duration_ms: 86.713218
+  duration_ms: 88.894537
   type: 'test'
   ...
 1..72
@@ -510,7 +510,7 @@ ok 72 - R22 an away member and a concurrent in-flight reconcile never count an u
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 9964.050929
+# duration_ms 9835.676199
 ```
 
 `npm --prefix viewer test -- test/app-live-restart.test.js`
@@ -520,72 +520,72 @@ exit 1
     # Subtest: ended lead, archive
     ok 3 - ended lead, archive
       ---
-      duration_ms: 28.469289
+      duration_ms: 27.133529
       type: 'test'
       ...
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.061Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.061Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.429Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.429Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
     # Subtest: ended lead, archive-confirmed
     ok 4 - ended lead, archive-confirmed
       ---
-      duration_ms: 28.259498
+      duration_ms: 36.133186
       type: 'test'
       ...
     1..4
 ok 102 - Archive closes the Restart lead card and a press waiting for admission starts nothing
   ---
-  duration_ms: 113.403628
+  duration_ms: 120.535769
   type: 'test'
   ...
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.090Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.090Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.090Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.466Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.466Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.466Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
 # Subtest: Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure
     # Subtest: slot start succeeds
     ok 1 - slot start succeeds
       ---
-      duration_ms: 31.429594
+      duration_ms: 30.768429
       type: 'test'
       ...
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.121Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.121Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.121Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.121Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
-# stall {"thread":"t1","at":"2026-12-28T04:55:39.121Z","session":"wc-t1-lead-2","reason":"startup","step":2,"outcome":"cleared","cause":"replaced"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.497Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.497Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.497Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.497Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
+# stall {"thread":"t1","at":"2026-12-28T05:05:46.497Z","session":"wc-t1-lead-2","reason":"startup","step":2,"outcome":"cleared","cause":"replaced"}
     # Subtest: slot start fails
     ok 2 - slot start fails
       ---
-      duration_ms: 64.300983
+      duration_ms: 63.107309
       type: 'test'
       ...
     1..2
 ok 103 - Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure
   ---
-  duration_ms: 96.167344
+  duration_ms: 94.373713
   type: 'test'
   ...
 # Subtest: a start-problem placement refuses a live restart before stopping its lead
 ok 104 - a start-problem placement refuses a live restart before stopping its lead
   ---
-  duration_ms: 6.89569
+  duration_ms: 5.639995
   type: 'test'
   ...
 # Subtest: a program becoming unavailable after the stop leaves one waiting card until restart succeeds
 ok 105 - a program becoming unavailable after the stop leaves one waiting card until restart succeeds
   ---
-  duration_ms: 26.379002
+  duration_ms: 26.280303
   type: 'test'
   ...
 # Subtest: live restart drops an inherited blocked Antigravity pool for a usable AI
 ok 106 - live restart drops an inherited blocked Antigravity pool for a usable AI
   ---
-  duration_ms: 74.506077
+  duration_ms: 65.904252
   type: 'test'
   ...
 # Subtest: quota alone leaves a live restart waiting after its original lead stops
 ok 107 - quota alone leaves a live restart waiting after its original lead stops
   ---
-  duration_ms: 8.893289
+  duration_ms: 15.021053
   type: 'test'
   ...
 1..107
@@ -596,7 +596,7 @@ ok 107 - quota alone leaves a live restart waiting after its original lead stops
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 4854.842664
+# duration_ms 4838.170894
 ```
 
 `npm --prefix viewer test -- test/project-board.test.js`
@@ -607,7 +607,7 @@ exit 1
 # Subtest: agent start and failed launch retain up next; failed stub launch moves to active
 not ok 6 - agent start and failed launch retain up next; failed stub launch moves to active
   ---
-  duration_ms: 63.461213
+  duration_ms: 60.513485
   type: 'test'
   location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:122:1'
   failureType: 'testCodeFailure'
@@ -623,55 +623,55 @@ not ok 6 - agent start and failed launch retain up next; failed stub launch move
 # Subtest: explicit and automatic group state survives board operations
 ok 7 - explicit and automatic group state survives board operations
   ---
-  duration_ms: 33.01842
+  duration_ms: 29.5225
   type: 'test'
   ...
 # Subtest: setThreadBoard and setThreadLane preserve explicit choices and handle deleted groups
 ok 8 - setThreadBoard and setThreadLane preserve explicit choices and handle deleted groups
   ---
-  duration_ms: 17.133557
+  duration_ms: 18.34141
   type: 'test'
   ...
 # Subtest: board visibility defaults for new and existing entries and normalizes stored values
 ok 9 - board visibility defaults for new and existing entries and normalizes stored values
   ---
-  duration_ms: 19.283389
+  duration_ms: 19.920558
   type: 'test'
   ...
 # Subtest: lane visibility persists toggles including all unchecked and re-enabled
 ok 10 - lane visibility persists toggles including all unchecked and re-enabled
   ---
-  duration_ms: 12.300581
+  duration_ms: 13.35621
   type: 'test'
   ...
 # Subtest: lane visibility rejects invalid lanes and non-boolean values
 ok 11 - lane visibility rejects invalid lanes and non-boolean values
   ---
-  duration_ms: 12.532656
+  duration_ms: 11.717338
   type: 'test'
   ...
 # Subtest: lane visibility is isolated per project
 ok 12 - lane visibility is isolated per project
   ---
-  duration_ms: 7.522772
+  duration_ms: 7.521873
   type: 'test'
   ...
 # Subtest: lane visibility supports multi-repo projects
 ok 13 - lane visibility supports multi-repo projects
   ---
-  duration_ms: 17.202179
+  duration_ms: 19.142046
   type: 'test'
   ...
 # Subtest: auto-only moves place eligible stubs and skip existing choices or opened threads
 ok 14 - auto-only moves place eligible stubs and skip existing choices or opened threads
   ---
-  duration_ms: 32.406898
+  duration_ms: 32.055717
   type: 'test'
   ...
 # Subtest: auto-only moves validate their flag and group combinations
 ok 15 - auto-only moves validate their flag and group combinations
   ---
-  duration_ms: 11.058471
+  duration_ms: 10.705858
   type: 'test'
   ...
 1..15
@@ -682,15 +682,15 @@ ok 15 - auto-only moves validate their flag and group combinations
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 1363.032736
+# duration_ms 1361.298572
 ```
 
-Failure excerpts from `packages-final-rerun.log`:
+Failure excerpts from `packages-clarified-rerun.log`:
 
 ```text
 not ok 20 - 13 open reuses an unstarted member and refuses a member with a session
   ---
-  duration_ms: 41.716866
+  duration_ms: 41.077968
   type: 'test'
   location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:357:1'
   failureType: 'testCodeFailure'
@@ -706,7 +706,7 @@ not ok 20 - 13 open reuses an unstarted member and refuses a member with a sessi
   operator: 'strictEqual'
 not ok 21 - 14 failed member start recovers by ordinary restart with stub summary
   ---
-  duration_ms: 45.418972
+  duration_ms: 47.280541
   type: 'test'
   location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:373:1'
   failureType: 'testCodeFailure'
@@ -722,7 +722,7 @@ not ok 21 - 14 failed member start recovers by ordinary restart with stub summar
     async Test.run (node:internal/test_runner/test:1054:7)
 not ok 49 - R7 restart after a saved link succeeds with no session, a reopened prerequisite and newer unconfirmed roadmap
   ---
-  duration_ms: 92.103001
+  duration_ms: 95.253229
   type: 'test'
   location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:1128:1'
   failureType: 'testCodeFailure'
@@ -738,7 +738,7 @@ not ok 49 - R7 restart after a saved link succeeds with no session, a reopened p
   operator: 'strictEqual'
 not ok 51 - R9 linked start with zero sessions blocks coordinator archive
   ---
-  duration_ms: 50.478293
+  duration_ms: 49.938598
   type: 'test'
   location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:1177:1'
   failureType: 'testCodeFailure'
@@ -754,12 +754,12 @@ not ok 51 - R9 linked start with zero sessions blocks coordinator archive
   operator: 'strictEqual'
 ```
 
-Failure excerpts from `live-final-rerun.log`:
+Failure excerpts from `live-clarified-rerun.log`:
 
 ```text
 not ok 94 - the first start still returns its error before the user message is queued
   ---
-  duration_ms: 13.642674
+  duration_ms: 13.365078
   type: 'test'
   location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-live-restart.test.js:3983:1'
   failureType: 'testCodeFailure'
@@ -775,12 +775,12 @@ not ok 94 - the first start still returns its error before the user message is q
     +     cli: 'claude',
 ```
 
-Failure excerpts from `board-final-rerun.log`:
+Failure excerpts from `board-clarified-rerun.log`:
 
 ```text
 not ok 3 - browser stub lane is protected, opening preserves group and archive hides placement
   ---
-  duration_ms: 314.670021
+  duration_ms: 310.197799
   type: 'test'
   location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:62:1'
   failureType: 'testCodeFailure'
@@ -796,7 +796,7 @@ not ok 3 - browser stub lane is protected, opening preserves group and archive h
   operator: 'strictEqual'
 not ok 6 - agent start and failed launch retain up next; failed stub launch moves to active
   ---
-  duration_ms: 63.461213
+  duration_ms: 60.513485
   type: 'test'
   location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:122:1'
   failureType: 'testCodeFailure'
