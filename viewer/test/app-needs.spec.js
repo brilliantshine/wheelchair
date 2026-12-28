@@ -324,3 +324,45 @@ test('a lead that ran and stopped does not show its old error as a start failure
     await expect(page.locator('#dead')).not.toContainText('Could not start the lead');
   } finally { await ctx.close(); }
 });
+
+test('updating a blocked AI waits, fails, and succeeds through the hub', async ({ page }) => {
+  const ctx = await startWorld({ allowReset: true });
+  try {
+    await signIn(page, ctx);
+    const busy = await ctx.make({ cli: 'codex' });
+    await ctx.patch(busy.id, t => { Object.assign(t.sessions[0], { provider: 'gpt', live: true, status: 'ready', ready: true, turn_ended: false }); });
+    ctx.machine.status.native_starts = { projects: { '/tmp/project': { lead: { required: true, clis: ['codex'] } } } };
+    ctx.machine.status.codex = { installed: true, logged_in: true, version: 'codex-cli 0.170.0', tool_observation: 'ready', managed: true };
+    ctx.machine.status.recipes = { gpt: true };
+    await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    await api(ctx, '/harnesses?fresh=1');
+    const made = await api(ctx, '/threads', { method: 'POST', body: { project: '/tmp/project', machine: 'hub', message: 'hello' } });
+    const id = made.body.id;
+    await page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+    const card = page.locator('.card-needs', { hasText: 'No AI can start' });
+    const update = card.getByRole('button', { name: 'Update Codex' });
+    await expect(update).toBeEnabled();
+    const data = (await api(ctx, `/threads/${id}/chat`)).body.cards.find(c => c.reason === 'start_problem');
+    const tick = () => api(ctx, `/threads/${id}/cards/${data.id}/press`, { method: 'POST', body: { action: 'update', value: data.lines[0].id } });
+    const request = page.waitForRequest(r => r.url().endsWith('/press') && r.method() === 'POST');
+    await update.click();
+    expect((await request).postDataJSON()).toEqual({ action: 'update', value: data.lines[0].id });
+    await expect(card).toContainText('Waiting for its agents to finish');
+    await expect(update).toBeDisabled();
+    await ctx.patch(busy.id, t => { t.sessions[0].turn_ended = true; t.sessions[0].queue = []; t.sessions[0].turns = []; });
+    await expect.poll(async () => { await tick(); return ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/harnesses/gpt/install').length; }, { intervals: [25], timeout: 3000 }).toBe(1);
+    await expect(card).toContainText('Updating…');
+    await expect(update).toBeDisabled();
+    ctx.machine.finishInstall('gpt', 'failed', 'Disk is full.');
+    await tick();
+    await expect(card).toContainText('Disk is full.');
+    await expect(update).toBeEnabled();
+    await update.click();
+    await expect(card).toContainText('Updating…');
+    ctx.machine.status.codex.version = 'codex-cli 0.180.0';
+    ctx.machine.finishInstall('gpt', 'succeeded');
+    await tick();
+    await expect(card).toHaveClass(/is-answered/);
+    await expect.poll(async () => (await api(ctx, `/threads/${id}/chat`)).body.thread.sessions.find(s => s.role === 'lead')?.status).not.toBe('waiting');
+  } finally { await ctx.close(); }
+});
