@@ -315,6 +315,13 @@ test('a third-party replacement waits in its own pool after stop and launches th
   }, 'pool wait');
   assert.equal(waiting.quota_pool, 'third-party');
   assert.deepEqual(f.starts, [], 'Gemini had room but the replacement stayed in the third-party pool');
+  const save = f.hub.save.bind(f.hub);
+  let saves = 0;
+  f.hub.save = (...args) => { saves++; return save(...args); };
+  await require('../app/succession.js').reconcileGated(f.hub, threadId);
+  await require('../app/succession.js').reconcileGated(f.hub, threadId);
+  f.hub.save = save;
+  assert.equal(saves, 0, 'unchanged pooled quota wait does not save on retry');
   // The source is stopped through its own exact launch, once, before the wait.
   assert.deepEqual(f.retires, [{ name: successor, id: 'handoff' }]);
   await probe(f.hub);
@@ -922,4 +929,171 @@ test('a model refusal holds the same restart for its interval with the reason sh
   assert.equal(f.starts.length, posts, 'no POST while the refusal interval runs');
   const waiting = (await f.saved()).sessions.find(item => item.status === 'waiting');
   assert.match(waiting?.waiting_reason || '', /unavailable/);
+});
+
+test('a stopped lineage lead still checks its pool model when Antigravity can start', async t => {
+  const f = await fixture(t, { cells: { gemini: { model: 'gemini-3-pro', effort: 'high' }, 'gemini-third-party': null } });
+  await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; });
+  const succession = require('../app/succession.js');
+  await assert.rejects(f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead, { attemptId: 'stopped-model' })), /model is not used/);
+  assert.equal((await f.saved())._gated_restart, undefined);
+  assert.equal(f.starts.length, 0);
+});
+
+test('a stopped lineage lead checks the program before refusing a missing pool', async t => {
+  const f = await fixture(t, { lead: { model: 'auto', quota_pool: undefined } });
+  await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; });
+  const succession = require('../app/succession.js');
+  await assert.rejects(f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead, { attemptId: 'stopped-no-pool' })), /no saved model or pool/);
+  assert.equal((await f.saved())._gated_restart, undefined);
+  assert.equal(f.starts.length, 0);
+});
+
+test('a stopped gated restart shows a start problem until Try again admits one replacement', async t => {
+  const f = await fixture(t);
+  const waitBriefly = async check => {
+    const deadline = Date.now() + 1000;
+    do {
+      const found = await check();
+      if (found) return found;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    } while (Date.now() < deadline);
+    assert.fail('gated restart did not advance');
+  };
+  const succession = require('../app/succession.js');
+  const policy = require('../app/succession-policy.js');
+  const choose = policy.chooseSuccessor;
+  let blocked = true;
+  const problem = { provider: 'gemini', machine: 'hub', cause: 'missing', version: null, minimum: '1.5.31' };
+  t.mock.method(policy, 'checkStartPlacement', async () => ({ blocked: blocked ? { gemini: problem } : {}, selection: null }));
+  t.mock.method(policy, 'chooseSuccessor', async (...args) => blocked
+    ? { none: true, reason: 'Waiting: Antigravity on hub is not installed.', wait: { kind: 'start_problem', problems: [problem] } }
+    : choose(...args));
+  await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; });
+  await f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead, { quotaPool: 'third-party', attemptId: 'blocked-stopped' }));
+  const waiting = await waitBriefly(async () => {
+    await f.tick();
+    const saved = await f.saved();
+    return saved._gated_restart.request?.waiting_kind === 'start_problem' && saved;
+  });
+  const card = waiting.cards.find(item => item.reason === 'start_problem' && !item.answered);
+  assert.ok(card);
+  assert.equal(waiting._gated_restart.request.waiting_reason, 'Waiting: Antigravity on hub is not installed.');
+  assert.equal(waiting.cards.some(item => item.blocker_type === 'sign_in' && !item.answered), false);
+  assert.equal(f.starts.length, 0);
+  blocked = false;
+  await f.hub.press(threadId, card.id, { action: 'try-again' });
+  await waitBriefly(async () => {
+    await f.tick();
+    const op = (await f.saved())._gated_restart;
+    return op?.phase === 'dispatched' && f.starts.some(start => start.name === op.name);
+  });
+  const started = await f.saved();
+  assert.equal(f.starts.length, 1);
+  assert.equal(started.cards.find(item => item.id === card.id).answered, true);
+  assert.equal(started._gated_restart.waiting_problems, undefined);
+  assert.equal(started._gated_restart.request.waiting_kind, undefined);
+});
+
+test('a live gated restart reports the start problem before checking its model or stopping', async t => {
+  const f = await fixture(t, { cells: { gemini: { model: 'gemini-3-pro', effort: 'high' }, 'gemini-third-party': null } });
+  const policy = require('../app/succession-policy.js');
+  const problem = { cause: 'missing' };
+  t.mock.method(policy, 'checkStartPlacement', async () => ({ blocked: { gemini: problem },
+    selection: { wait: { kind: 'start_problem', reason: 'Waiting: Antigravity on hub is not installed.' } } }));
+  await refused(f, /Waiting: Antigravity on hub is not installed/);
+});
+
+test('a cleared start problem is saved even if recovery admission closes before launch', async t => {
+  const f = await fixture(t);
+  const succession = require('../app/succession.js');
+  const policy = require('../app/succession-policy.js');
+  const problem = { provider: 'gemini', machine: 'hub', cause: 'missing', version: null, minimum: '1.5.31' };
+  await f.change(async (thread, lead) => {
+    lead.live = false; lead.status = 'ended';
+    thread._gated_restart = { from: lead.name, phase: 'placement', quota_pool: 'third-party',
+      waiting_reason: 'Waiting for Antigravity', waiting_problems: [problem],
+      request: { attempt_id: 'admission-closes', state: 'pending', waiting_reason: 'Waiting for Antigravity', waiting_kind: 'start_problem' } };
+    await require('../app/start-problems.js').syncCard(f.hub, thread);
+  });
+  t.mock.method(policy, 'chooseSuccessor', async (_hub, thread) => {
+    thread._archive_input_hold = { state: 'pending' };
+    return { account: { id: 'default-gemini' }, provider: 'gemini', model: 'claude-sonnet-5', quota_pool: 'third-party' };
+  });
+  await succession.reconcileGated(f.hub, threadId);
+  const saved = await f.saved();
+  assert.equal(saved._gated_restart.phase, 'placement');
+  assert.equal(saved._gated_restart.waiting_problems, undefined);
+  assert.equal(saved._gated_restart.request.waiting_kind, undefined);
+  assert.equal(saved.cards.find(item => item.reason === 'start_problem').answered, true);
+  assert.equal(f.starts.length, 0);
+});
+
+test('cancelling a stopped gated restart closes its start-problem card', async t => {
+  const f = await fixture(t);
+  const succession = require('../app/succession.js');
+  const problem = { provider: 'gemini', machine: 'hub', cause: 'missing', version: null, minimum: '1.5.31' };
+  await f.change(async (thread, lead) => {
+    lead.live = false; lead.status = 'ended';
+    thread._gated_restart = { from: lead.name, phase: 'placement', quota_pool: 'third-party',
+      waiting_reason: 'Waiting for Antigravity', waiting_problems: [problem],
+      request: { attempt_id: 'cancel-wait', state: 'pending', waiting_reason: 'Waiting for Antigravity', waiting_kind: 'start_problem' } };
+    await require('../app/start-problems.js').syncCard(f.hub, thread);
+    thread._gated_restart.cancel_for = 'freeze';
+  });
+  await succession.reconcileGated(f.hub, threadId);
+  const saved = await f.saved();
+  assert.equal(saved._gated_restart.phase, 'cancelled');
+  assert.equal(saved._gated_restart.request.state, 'failed');
+  assert.equal(saved.cards.find(item => item.reason === 'start_problem').answered, true);
+  assert.equal(f.starts.length, 0);
+});
+
+test('a stopped lineage lead drops an inherited blocked pool but waits for an explicitly requested one', async t => {
+  for (const explicit of [false, true]) await t.test(explicit ? 'explicit pool' : 'inherited pool', async t => {
+    const f = await fixture(t);
+    Object.assign(f.machine.status, {
+      native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['claude'] } } } },
+      claude: { installed: true, logged_in: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' },
+      agy: { installed: false, logged_in: true, tool_observation: 'missing' },
+      accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
+    });
+    usage.clearCache(f.hub);
+    await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; });
+    const succession = require('../app/succession.js');
+    await f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead, {
+      ...(explicit ? { quotaPool: 'third-party' } : {}), attemptId: `pool-${explicit}`,
+    }));
+    let saved;
+    const deadline = Date.now() + 1000;
+    do {
+      await f.tick();
+      saved = await f.saved();
+      if (explicit ? saved._gated_restart.request?.waiting_kind === 'start_problem' : f.starts.length) break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    } while (Date.now() < deadline);
+    if (explicit) {
+      assert.equal(saved._gated_restart.request.waiting_kind, 'start_problem');
+      assert.ok(saved.cards.some(card => card.reason === 'start_problem' && !card.answered));
+      assert.equal(f.starts.length, 0);
+    } else {
+      assert.equal(f.starts.length, 1);
+      assert.equal(f.starts[0].cli, 'claude');
+      assert.equal(f.starts[0].quota_pool, undefined);
+      assert.equal(saved.provider, 'claude');
+      assert.match(active(saved).note, /Antigravity skipped/);
+    }
+  });
+});
+
+test('a live gated restart keeps its blocked pool even when another AI can start', async t => {
+  const f = await fixture(t);
+  Object.assign(f.machine.status, {
+    native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['claude'] } } } },
+    claude: { installed: true, logged_in: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' },
+    agy: { installed: false, logged_in: true, tool_observation: 'missing' },
+    accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
+  });
+  usage.clearCache(f.hub);
+  await refused(f, /Waiting: Antigravity/);
 });

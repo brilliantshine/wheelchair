@@ -1803,3 +1803,72 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     finally { await ctx.close(); }
   }
 });
+
+test('restart settles an actual native lead whose start reply was lost or answered 500', async t => {
+  for (const mode of ['lost', '500']) await t.test(mode, async t => {
+    const connector = require('../../connectors').machine('codex');
+    t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+    const ctx = await setupRealMachine({
+      machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project] } }),
+      beforeViewerStart: async ({ root }) => {
+        await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
+if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (process.argv[2] !== 'app-server') process.exit(1);
+const send = value => console.log(JSON.stringify(value));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') send({ id, result: {} });
+  if (method === 'configRequirements/read') send({ id, result: { requirements: null } });
+  if (method === 'config/read') send({ id, result: { config: { features: { hooks: false } } } });
+  if (method === 'hooks/list') send({ id, result: { data: [] } });
+  if (method === 'account/rateLimits/read') send({ id, result: { rateLimits: { limitId: 'codex', primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 300 } } } });
+  if (method === 'thread/start') send({ id, result: { thread: { id: 'fake-thread' }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } } });
+  if (method === 'turn/start') {
+    const turn = { id: 'fake-turn', status: 'inProgress' };
+    send({ method: 'turn/started', params: { threadId: 'fake-thread', turn } });
+    send({ id, result: { turn } });
+    turn.status = 'completed';
+    send({ method: 'turn/completed', params: { threadId: 'fake-thread', turn } });
+  }
+});
+`, { mode: 0o755 });
+      },
+    });
+    await ctx.server.stop();
+    const { Hub } = require('../app/hub');
+    const threads = require('../app/threads');
+    const sessions = require('../app/sessions');
+    const hub = new Hub({ stateDir: ctx.state, root: path.resolve(__dirname, '../..') });
+    await hub.state.init();
+    t.after(async () => { await hub.close(); await ctx.close(); });
+    const record = threads.emptyThread({ project: ctx.project, machine: 'hub' });
+    Object.assign(record, { cli: 'codex', provider: 'gpt' });
+    await hub.save(record);
+    const call = hub.call.bind(hub);
+    const start = ctx.instance.start.bind(ctx.instance);
+    let lose = true;
+    ctx.instance.start = async input => {
+      const result = await start(input);
+      if (lose && mode === '500' && input.role === 'lead') throw new Error('start answered 500');
+      return result;
+    };
+    hub.call = async (machine, route, method, body, timeout) => {
+      const result = await call(machine, route, method, body, timeout);
+      if (lose && mode === 'lost' && route === '/v1/sessions' && method === 'POST' && body.role === 'lead') throw new Error('start reply lost');
+      return result;
+    };
+    await assert.rejects(sessions.startSession(hub, record, { role: 'lead', cli: 'codex' }));
+    let saved = await hub.thread(record.id);
+    const old = saved.sessions[0];
+    assert.equal(old.start_unconfirmed, true);
+    assert.equal(ctx.instance.sessions[old.name].status !== 'stopped', true);
+    lose = false;
+    const replacement = await threads.restartLead(hub, record.id);
+    saved = await hub.thread(record.id);
+    assert.equal(saved.sessions[0].start_unconfirmed, undefined);
+    assert.equal(ctx.instance.sessions[old.name].status, 'stopped');
+    assert.equal(replacement.live, true);
+    assert.deepEqual(Object.values(ctx.instance.sessions).filter(session => session.thread_id === record.id && session.status !== 'stopped').map(session => session.name), [replacement.name]);
+  });
+});

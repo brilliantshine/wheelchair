@@ -813,6 +813,10 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
     throw appError(409, 'Antigravity quota_pool is required to restart a legacy lead without model evidence');
   }
 
+  if (!hasExplicit) {
+    const checked = await require('./succession-policy.js').checkStartPlacement(hub, thread, { quota_pool: effectivePool, inherited_pool: true });
+    if (checked.blocked[PHYSICAL_PROVIDER]) return effectivePool;
+  }
   const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
   const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
     machine: thread.machine,
@@ -845,6 +849,17 @@ async function restartLead(hub, id, by, options = {}) {
   require('./handoff.js').refuseFrozen(hub, thread);
   await assertPackageMemberStartAllowed(hub, thread);
   const previous = thread.sessions.find(session => session.name === thread.active_lead);
+  const unconfirmed = thread.sessions.filter(session => session.role === 'lead' && !session.live && session.start_unconfirmed
+    && !(thread.project_lead && session.unanswered_start));
+  for (const session of unconfirmed) {
+    let result;
+    try {
+      result = await hub.client.call(thread.machine, `/v1/sessions/${encodeURIComponent(session.name)}/settle-start`, 'POST', { thread_id: thread.id }, 15000);
+    } catch {}
+    if (!['stopped', 'absent'].includes(result?.state)) throw appError(409, "Couldn't confirm the previous lead stopped. Try again in a minute.");
+  }
+  for (const session of unconfirmed) { delete session.start_unconfirmed; delete session.unanswered_start; }
+  if (unconfirmed.length) await hub.save(thread);
   if (!options.preparationCancelled && !previous?.live && succession.inSuccessionLineage(thread, previous)) {
     await succession.requestGatedRestart(hub, thread, previous, { by, quotaPool: options.quota_pool, guard: options.guard });
     return previous;
@@ -857,7 +872,7 @@ async function restartLead(hub, id, by, options = {}) {
   const previousLead = previous || nonCandidateLeads.at(-1) || null;
   const restartQuotaPool = await resolveStoppedRestartQuotaPool(hub, thread, previousLead, options);
   const { PHYSICAL_PROVIDER, PHYSICAL_CLI } = antigravitySelection;
-  const restartAntigravityInput = restartQuotaPool ? { provider: PHYSICAL_PROVIDER, quota_pool: restartQuotaPool } : {};
+  const restartAntigravityInput = restartQuotaPool ? { provider: PHYSICAL_PROVIDER, quota_pool: restartQuotaPool, ...(options.quota_pool === undefined ? { inherited_pool: true } : {}) } : {};
   const leadInput = require('./lead-input.js');
   await checkGuardNow(hub, id, options.guard);
   const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session)
@@ -1133,6 +1148,7 @@ async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cance
   for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
   require('./planning.js').closeAll(thread, 'cancelled');
   thread.archived = true;
+  require('./start-problems.js').closeForArchive(thread);
   if (cancelAttempts.length) require('./succession.js').finishArchiveCancellation(thread, cancelAttempts);
   thread.archived_at = new Date().toISOString();
   if (by === 'assistant') thread.archived_by = by; else delete thread.archived_by;
@@ -1405,6 +1421,7 @@ async function press(hub, id, cardId, input, by) {
       if (s.status === 'waiting') { Object.assign(s, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete s.pending_start; }
       else if (s.live || s.unanswered_start) s.post_verify_cancel_pending = true;
     }
+    await require('./start-problems.js').syncCard(hub, thread);
     const liveLead = currentLiveLead(thread);
     if (liveLead) await require('./sessions.js').enqueue(hub, thread, liveLead.name, `${prefix}[card ${card.id}] skipped post-verification`, 'card', false, { save: false, deliver: false });
     await hub.save(thread);

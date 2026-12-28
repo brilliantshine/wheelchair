@@ -1595,3 +1595,78 @@ test('(3i) historical live lead cannot clear legacy sessionless failure card whe
   saved = await hub.thread('t-r12-hist-live');
   assert.equal(saved.cards.find((c) => c.id === 'card-legacy-hist').answered, true);
 });
+
+test('restart settles an unconfirmed lead before moving its queued messages', async () => {
+  const { hub, machine } = await makeFixture();
+  const entry = { id: 'kept-message', text: 'Keep this', source: 'user', at: new Date().toISOString() };
+  const thread = await seedPendingThread(hub, 't-unconfirmed', { _live_restart: null });
+  Object.assign(thread.sessions[0], { start_unconfirmed: true, unanswered_start: { body: {} }, queue: [entry] });
+  await hub.save(thread);
+  const call = hub.client.call;
+  let state = 'unknown';
+  hub.client.call = async (name, route, method, body) => {
+    if (route.endsWith('/settle-start')) {
+      machine.calls.push({ route, body });
+      return { state };
+    }
+    return call(name, route, method, body);
+  };
+  await assert.rejects(threads.restartLead(hub, thread.id), /Couldn't confirm the previous lead stopped/);
+  let saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].start_unconfirmed, true);
+  assert.deepEqual(saved.sessions[0].queue, [entry]);
+  assert.equal(machine.calls.some(c => c.route === '/v1/sessions' && c.method === 'POST'), false);
+  state = 'stopped';
+  const lead = await threads.restartLead(hub, thread.id);
+  saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].start_unconfirmed, undefined);
+  assert.equal(saved.sessions[0].unanswered_start, undefined);
+  assert.equal(saved.sessions.find(s => s.name === lead.name).queue.filter(e => e.id === entry.id).length, 1);
+});
+
+test('an unanswered settlement leaves a terminal lead and its queue unchanged until retry', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  machine.status.claude = { installed: true, logged_in: true };
+  machine.status.accounts = [{ id: 'default-claude', cli: 'claude', logged_in: true }];
+  const entry = { id: 'settle-timeout-input', text: 'Still queued', source: 'user', at: new Date().toISOString() };
+  const thread = await seedPendingThread(hub, 't-settle-timeout', { _live_restart: null });
+  Object.assign(thread.sessions[0], { transport: 'tmux', start_unconfirmed: true, unanswered_start: { body: {} }, queue: [entry] });
+  await hub.save(thread);
+  const call = hub.client.call;
+  let fail = true;
+  hub.client.call = async (name, route, method, body) => {
+    if (route.endsWith('/settle-start')) {
+      if (fail) throw new Error('machine did not answer');
+      return { state: 'absent' };
+    }
+    return call(name, route, method, body);
+  };
+  await assert.rejects(threads.restartLead(hub, thread.id), /Couldn't confirm the previous lead stopped\. Try again in a minute\./);
+  let saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].start_unconfirmed, true);
+  assert.deepEqual(saved.sessions[0].queue, [entry]);
+  assert.equal(machine.calls.filter(c => c.route === '/v1/sessions' && c.method === 'POST').length, 0);
+  fail = false;
+  const replacement = await threads.restartLead(hub, thread.id);
+  saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].start_unconfirmed, undefined);
+  assert.equal(saved.sessions[0].unanswered_start, undefined);
+  assert.equal(saved.sessions.find(s => s.name === replacement.name).queue.filter(item => item.id === entry.id).length, 1);
+  assert.equal(machine.calls.filter(c => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+});
+
+test('skipping post-verification closes the waiting verifier start-problem card', async t => {
+  const { hub } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedPendingThread(hub, 't-skip-waiting', { _live_restart: null });
+  thread.cards.push({ id: 'verify-card', kind: 'post_verify', state: 'running', answered: false },
+    { id: 'problem-card', kind: 'needs', reason: 'start_problem', system: true, answered: false });
+  thread.sessions.push({ name: 'waiting-verifier', role: 'verifier', live: true, status: 'waiting', post_verify_card: 'verify-card',
+    waiting_kind: 'start_problem', waiting_problems: [{ provider: 'gpt', machine: 'hub', cause: 'missing' }], pending_start: {}, queue: [] });
+  await hub.save(thread);
+  await threads.press(hub, thread.id, 'verify-card', { action: 'skip' }, 'user');
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions.find(session => session.name === 'waiting-verifier').status, 'stopped');
+  assert.equal(saved.cards.find(card => card.id === 'problem-card').answered, true);
+});
