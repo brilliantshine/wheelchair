@@ -205,8 +205,9 @@ node <root>/viewer/app/wc.js session stop <name>
 
 Only `researcher` helpers are allowed (options such as `--purpose`, `--input-commit`,
 `--post-verify`, `--round`, `--effort`, `--replaces`, and `--verification-*` are refused).
-Helpers run only on providers with an enforced read-only mode (today Codex, Claude, and
-OpenRouter through Pi). Stop a helper with `session stop <name>` once its report arrives. Coding always
+Helpers run only on Codex, Claude, and OpenRouter through Pi. Claude and OpenRouter helpers
+get only reading tools. A Codex helper is told only to read, but nothing in Codex enforces it,
+so say in its brief that it must not change anything. Stop a helper with `session stop <name>` once its report arrives. Coding always
 stays in threads.
 
 ## Scheduled work
