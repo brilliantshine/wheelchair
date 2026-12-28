@@ -938,9 +938,12 @@ test('a failed first lead keeps the first and later messages for restart', async
 
 test('only explicitly unconfirmed first leads accept messages after ending', () => {
   const { firstStartQueueTarget } = require('../app/threads.js');
-  const lead = { role: 'lead', live: false, status: 'ended', launch_confirmed: false, first_message: true, worktree: '/existing' };
+  const lead = { role: 'lead', live: false, status: 'ended', launch_confirmed: false };
   assert.equal(firstStartQueueTarget({ sessions: [lead] }), lead);
+  assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, status: 'failed' }] }).status, 'failed');
   assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, launch_confirmed: true }] }), null);
+  assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, first_message: true }] }), null);
+  assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, worktree: '/existing' }] }), null);
   const historical = { ...lead }; delete historical.launch_confirmed;
   assert.equal(firstStartQueueTarget({ sessions: [historical] }), null);
   assert.equal(firstStartQueueTarget({ sessions: [lead, { ...lead, launch_confirmed: true }] }), null);

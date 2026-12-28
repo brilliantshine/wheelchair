@@ -177,7 +177,7 @@ async function keepFailedFirst(hub, thread, error, entry) {
 // A failed first lead owns input until a replacement can start.
 function firstStartQueueTarget(thread) {
   const leads = (thread.sessions || []).filter(session => session.role === 'lead');
-  if (!leads.length || leads.some(session => session.launch_confirmed !== false)) return null;
+  if (!leads.length || leads.some(session => session.launch_confirmed !== false || session.first_message || session.worktree)) return null;
   return [...leads].reverse().find(session => !session.live) || null;
 }
 
