@@ -28,7 +28,15 @@ Each new or extended behavioral test was mutation checked: the relevant product 
 
 ## Validation
 
-All tests ran in this checkout using isolated fixtures. Following the brief, broad failures outside this boundary were rerun individually and sent to the lead. `app-native-pilot.test.js` expects the old Antigravity list at line 1260. The existing fixture in `app-native-special.test.js:24` rejects the new researcher tools. `test-support/native-planning.js:415` rejects the new Claude full list, causing seven failures in `app-planning-remote-single.test.js`. `char-hub-dispatch.test.js:87` expects the old Pi scout text. `app-project-lead-parity.test.js:1022` lacks the live-restart capability required by the new gate. None of those fixture files/locations is within this task's edit boundary. The new researcher test initially raced session registration in the full-file run; it now waits for registration and passes alone. The zsh check was skipped because zsh is unavailable.
+All tests ran in this checkout using isolated fixtures.
+
+### Known failures
+
+The five failures below are assigned to the sub-lead. The lead confirmed these first two are expected until integration updates their fixtures: `app-native-pilot.test.js:1260` expects the old Antigravity list, and `app-native-special.test.js:24` rejects the new researcher tools.
+
+Three other viewer files failed both in the broad selection and on individual reruns. I traced and reported each cause to the lead: `test-support/native-planning.js:415` exits when the full Claude list has `Agent,Skill`, causing seven failures in `app-planning-remote-single.test.js`, including the Mac build fixture; `viewer/test/char-hub-dispatch.test.js:87` requires the old scout text for Pi despite section 6; and `viewer/test/app-project-lead-parity.test.js:1078` replaces every hub call with `{ok:true}`, so the new `/v1/status` compatibility check at `viewer/app/live-restart.js:306` sees no `live_restart:1`. These fixture locations are outside my assigned edit boundary.
+
+The new researcher test initially raced session registration in the full-file run; it now waits for registration and passes both alone and in the final combined run. The zsh check was skipped because zsh is unavailable.
 
 ### Initial machine validation (first run)
 
