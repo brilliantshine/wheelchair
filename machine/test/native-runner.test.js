@@ -2492,8 +2492,8 @@ test('native command profiles register the role’s exact Wheelchair and own too
   ];
   const legacyDenied = new Set(['build-integrator', 'build-lead', 'build-lead-docs', 'build-worker', 'planning']);
   const expectedOwn = {
-    claude: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
-    agy: ['read_file', 'write_file', 'edit_file', 'search_web'],
+    claude: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Skill'],
+    agy: ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent'],
     codex: [],
     pi: ['read', 'grep', 'find', 'ls'],
   };
@@ -3470,7 +3470,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.equal(rec.completion.error, undefined);
     assert.equal(rec.completion.native_refusal.tool, 'run_command');
     assert.deepEqual(rec.completion.native_refusal.tools.filter(name => !name.startsWith('wheelchair_')),
-      ['read_file', 'write_file', 'edit_file', 'search_web']);
+      ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent']);
     assert.ok(rec.completion.native_refusal.tools.includes('wheelchair_shell'));
     assert.ok(!rec.completion.native_refusal.tools.includes('run_command'));
 
@@ -3584,7 +3584,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
       assert.equal(handle.coordinatorShell, true);
       assert.ok(prompt.includes(handle.sessionInstructions));
       assert.deepEqual(handle.agyTools.filter(name => !name.startsWith('wheelchair_')),
-        ['read_file', 'write_file', 'edit_file', 'search_web']);
+        ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent']);
       assert.ok(!handle.agyTools.includes('run_command'));
     }
     return prompt;
@@ -6088,4 +6088,44 @@ test('HTTP start returns native model and startup exit refusal codes', { timeout
   const exited = await fixture.api(env, 'POST', '/v1/sessions', { ...body, thread_id: 'exitcase' }, fixture.hubHeader);
   assert.equal(exited.status, 422, JSON.stringify(exited.body));
   assert.equal(exited.body.code, 'native_exit');
+});
+
+test('full-access descriptions name each AI helper and route skill commands through the shell', () => {
+  const { describeSession } = require('../lib/native/tools');
+  const names = { claude: 'Agent', codex: 'spawn_agent', kimi: 'Agent', agy: 'invoke_subagent', pi: null };
+  for (const [cli, helper] of Object.entries(names)) {
+    const base = { cli, role: 'lead', agentTools: 'lead', cwd: '/fixture', coordinatorShell: true };
+    const full = describeSession({ ...base, commandAccess: 'full' });
+    assert.ok(full.includes(helper ? `You can use your built-in helper (${helper}) as your scout. Wait for it before ending your turn.` : 'This AI has no built-in helper. Read code yourself.'));
+    assert.match(full, /A skill that needs a command runs it through wheelchair_shell\./);
+    for (const access of ['read', undefined]) {
+      const limited = describeSession({ ...base, commandAccess: access, coordinatorShell: false });
+      assert.match(limited, /Built-in helper agents are unavailable\. Follow the no-scout rules for your role\./);
+      assert.doesNotMatch(limited, /A skill that needs a command/);
+    }
+  }
+});
+
+test('Claude disables background tasks only in the AI process environment', async t => {
+  const { root } = prepare('unused');
+  fs.writeFileSync(path.join(root, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync('claude-background', process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS || 'absent');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+});
+`, { mode: 0o700 });
+  const service = projectToolService(root, 'claude', '2.1.358');
+  const original = service.nativeOwners.start.bind(service.nativeOwners);
+  let config;
+  service.nativeOwners.start = (value, ...args) => { config = value; return original(value, ...args); };
+  await startProjectTools(t, service, root, projectToolSession(root, 'claude'));
+  assert.equal(fs.readFileSync(path.join(root, 'claude-background'), 'utf8'), '1');
+  assert.equal(config.shellEnv.session.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined);
+  const stop = new AbortController();
+  const shell = require('../lib/native/shell').create({ ...config, shellEnv: { ...config.shellEnv,
+    service: { ...config.shellEnv.service, HOME: root } }, loginShell: '/bin/bash' }, stop.signal, () => stop.signal);
+  const result = JSON.parse(await shell('turn', { command: 'printf "%s" "${CLAUDE_CODE_DISABLE_BACKGROUND_TASKS-unset}"' }));
+  assert.equal(result.output, 'unset');
 });
