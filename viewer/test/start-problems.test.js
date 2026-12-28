@@ -1285,3 +1285,39 @@ test('one update press does not run daily installs on other machines', async () 
     assert.deepEqual(posts, ['first']);
   } finally { await hub.close(); }
 });
+
+test('update state reaches every thread waiting on the same machine and AI', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const updates = require('../app/harness-update');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  machine.status.recipes.gpt = true;
+  const hub = new Hub({ stateDir: await makeTemp('problem-update-threads-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; s.agent_updates.enabled = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } }); hub.call = async () => machine.status;
+  let job = { state: 'idle', started_at: null };
+  hub.client.passThrough = async (_name, _route, method) => {
+    if (method === 'GET') return { status: 200, body: { ...job } };
+    job = { state: 'running', started_at: '2030-01-01T00:00:00.000Z' };
+    return { status: 202, body: { ...job } };
+  };
+  const records = [];
+  try {
+    for (let i = 0; i < 2; i++) {
+      const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+      await hub.save(record); await sessions.startSession(hub, record, { role: 'lead' }); records.push(record);
+    }
+    await updates.request(hub, 'hub', 'gpt');
+    for (const record of records) assert.equal((await hub.thread(record.id)).cards[0].lines[0].state, 'updating');
+    job = { ...job, state: 'succeeded' };
+    await updates.tick(hub);
+    for (const record of records) {
+      const line = (await hub.thread(record.id)).cards[0].lines[0];
+      assert.equal(line.state, 'failed'); assert.match(line.detail, /still too old/); assert.equal(line.action, 'update');
+    }
+  } finally { await hub.close(); }
+});
