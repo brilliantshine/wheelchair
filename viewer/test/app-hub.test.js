@@ -849,6 +849,7 @@ test('starts a replacement lead after the old lead ends', async () => {
 test('a fresh Claude lead with no first message takes its queue without a turn-ended event', async () => {
   await withContext(async (context) => {
     const made = await thread(context, { cli: 'claude', message: 'Deliver me now.' });
+    await waitForSubmitted(context, made.sessions[0].name);
     const submits = context.machine.sessions.get(made.sessions[0].name).submits || [];
     assert.deepEqual(submits, ['Deliver me now.']);
   });
@@ -1452,8 +1453,12 @@ test('no session starts while the machine service runs another commit', async ()
     const refused = await startAs(context, made.sessions[0], 'reviewer', 'codex', 'top');
     assert.equal(refused.status, 409);
     assert.match(refused.body.detail, /machine service out of date/);
+    const sessionCount = context.machine.sessions.size;
     const lead = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', cli: 'codex' } });
-    assert.equal(lead.status, 409);
+    assert.equal(lead.status, 201);
+    assert.equal(lead.body.sessions[0].status, 'failed');
+    assert.match(lead.body.sessions[0].error, /machine service out of date/);
+    assert.equal(context.machine.sessions.size, sessionCount);
   });
 });
 

@@ -71,8 +71,9 @@ test('a reachable machine that refuses a lead start records failure', async () =
   try {
     context.machine.startOk = false;
     const result = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/refused' } });
-    assert.equal(result.status, 503);
+    assert.equal(result.status, 201);
     const [made] = await (new Hub({ stateDir: context.state })).allThreads();
+    assert.equal(result.body.id, made.id);
     assert.equal(made.sessions[0].status, 'failed');
     assert.equal(made.sessions[0].live, false);
     assert.ok(made.sessions[0].error);
