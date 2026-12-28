@@ -400,35 +400,19 @@ function discovery(service) {
   return { ...starts(service), native_runtime_protocol: 1, native_restart_protocol: 1, native_restart_sessions: restartable };
 }
 
-// Installed services have no pilot arguments. Only machine.json can enroll
-// their checkouts. Reuse the launch validators, but require typed JSON here
-// and never combine two independent grants of authority.
-function configured(policy, options) {
-  if (policy === undefined) return options;
-  if (Object.keys(options).some(key => key.startsWith('native')))
-    throw Error('Choose either machine.json native_runtime or native startup options');
-  if (policy?.protocol !== 1 || !Array.isArray(policy.projects))
-    throw Error('Invalid native_runtime protocol or projects');
-  const flags = { children: 'Children', planning: 'Planning', special: 'Special',
-    builds: 'Builds', worker_writes: 'WorkerWrites', build_merges: 'BuildMerges' };
-  const values = { nativeRequired: 'true', nativePilotProject: JSON.stringify(policy.projects) };
-  for (const [key, value] of Object.entries(policy)) {
-    if (key === 'protocol' || key === 'projects') continue;
-    if (Object.hasOwn(flags, key) && typeof value === 'boolean') values['nativePilot' + flags[key]] = String(value);
-    else if (key === 'coordinator_shell_projects' && Array.isArray(value)
-        && value.every(project => typeof project === 'string')) { /* legacy field, no longer a grant */ }
-    else if (key === 'additional_clis' && Array.isArray(value) && value.every(cli =>
-      typeof cli === 'string' && cli && !cli.includes(','))) {
-      if (value.length) values.nativePilotProviders = value.join(',');
-    } else if (key === 'members' && Array.isArray(value)) values.nativePilotMembers = JSON.stringify(value);
-    else if (key === 'sandbox' && typeof value === 'string') { if (process.platform === 'linux') values.nativePilotSandbox = value; }
-    else if (key === 'documents' && typeof value === 'string') values.nativePilotDocuments = value;
-    else throw Error('Invalid native_runtime setting ' + key);
-  }
-  const parsed = startup(values);
-  parsed.nativeShellProjects = [...parsed.nativePilotProject];
-  delete parsed.nativePilotMembers;
-  return { ...options, ...parsed };
+// Installed services enroll every project and support every native connector.
+const INSTALLED = Object.freeze({
+  nativeEveryProject: true, nativeRequired: true, nativePilotChildren: true,
+  nativePilotPlanning: true, nativePilotSpecial: true, nativePilotBuilds: true,
+  nativePilotWorkerWrites: true, nativePilotBuildMerges: true,
+  nativePilotDocuments: '@thread',
+  nativePilotProviders: require('../../../connectors').list()
+    .filter(m => require('../../../connectors').machine(m.cli).native).map(m => m.cli),
+});
+
+function configured(_policy, options) {
+  return Object.keys(options).some(key => key.startsWith('native'))
+    ? options : { ...options, ...INSTALLED };
 }
 
 // Parse only local startup options. Never coerce strings with Boolean(),
@@ -492,4 +476,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { availability, starts, commandAccess, groupBinding, matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
+module.exports = { INSTALLED, availability, starts, commandAccess, groupBinding, matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
