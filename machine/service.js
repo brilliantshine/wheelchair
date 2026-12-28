@@ -7793,7 +7793,9 @@ class MachineService {
     return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
       && (!s.comparison_launch || s.comparison_launch === 'started')).map(s => {
         const { project_tools, ...visible } = s;
+        const nativeEnd = s.transport === 'native' ? this.nativeOwners.end(s) : null;
         return { ...publicSession(visible), codex_thread_id: s.codex_thread_id || null, managed: true,
+          ...(nativeEnd ? { native_end: nativeEnd } : {}),
           ...(s.transport === 'native' ? this.nativeOwners.running(s) : { ...(this.activity?.evidence(s) || {}), ...(live ? { running: live.has(s.name) } : {}) }) };
       }), ...others];
   }

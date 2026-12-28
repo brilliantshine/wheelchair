@@ -4,6 +4,11 @@ const { resolveThreadStatus } = require('./status.js');
 const { fields: cardFields, legacyKinds } = require('./card.js');
 const { PROVIDERS } = require('./providers.js');
 const { isIP } = require('node:net');
+const { FAULT_REASONS } = require('../../machine/lib/native/runner');
+const signals = Object.keys(require('node:os').constants.signals);
+const causes = ['missing', 'not_enabled', 'too_old', 'unsupported', 'signed_out'];
+const refusalCodes = ['native_program', 'native_settings', 'native_model', 'native_exit'];
+const integer = (v, min, max) => Number.isInteger(v) && v >= min && v <= max ? v : 'unknown';
 
 const word = (v, choices) => choices.includes(v) ? v : 'unknown';
 const text = (v) => typeof v === 'string' ? v : 'unknown';
@@ -11,11 +16,16 @@ const bool = (v) => v === undefined ? 'false' : typeof v === 'boolean' ? String(
 const date = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(v) && Number.isFinite(Date.parse(v)) ? v : 'unknown';
 
 // This projection intentionally names each field; no record is serialized.
-function threadDetails(thread, planStatus, deliveries = new Map()) {
+function threadDetails(thread, planStatus, deliveries = new Map(), nativeEnds = new Map()) {
   const lines = ['Thread details', `id: ${text(thread.id)}`, `stub: ${bool(thread.stub)}`, `archived: ${bool(thread.archived)}`, `repository: ${thread.multi_repo ? 'multi' : 'single'}`, `created: ${date(thread.created_at)}`, `updated: ${date(thread.updated_at)}`, `verification: ${word(thread.verification, ['full', 'quick', 'skip'])}`, `status: ${text(resolveThreadStatus(thread, planStatus).key)}`];
   for (const session of Array.isArray(thread.sessions) ? thread.sessions : []) {
     lines.push('Session', `name: ${text(session.name)}`, `role: ${word(session.role, ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'])}`, `provider: ${word(session.provider, Object.keys(PROVIDERS))}`, `model: ${text(session.model)}`, `effort: ${word(session.effort, ['low', 'medium', 'high', 'xhigh', 'max'])}`, `transport: ${word(session.transport === undefined ? 'tmux' : session.transport, ['native', 'tmux'])}`, `status: ${word(session.status, ['pending', 'starting', 'ready', 'waiting', 'running', 'stopped', 'failed', 'ended'])}`, `live: ${bool(session.live)}`, `ready: ${bool(session.ready)}`, `turn_ended: ${bool(session.turn_ended)}`, `created: ${date(session.created_at)}`, `ended: ${date(session.ended_at)}`, `queue length: ${Array.isArray(session.queue) ? session.queue.length : Array.isArray(thread.queues?.[session.name]) ? thread.queues[session.name].length : 0}`, `delivery state: ${word(deliveries.get(session.name) ?? 'none', ['none', 'starting', 'working', 'delayed', 'typing_paused', 'typing_draft'])}`);
+    const end = nativeEnds.get(session.name);
+    if (end) lines.push(`stopped because: ${word(end.reason, [...FAULT_REASONS, 'launch not admitted'])}`, `exit code: ${integer(end.code, 0, 255)}`, `signal: ${word(end.signal, signals)}`);
+    if (session.start_failure) lines.push(`start refused: ${word(session.start_failure.code, refusalCodes)}`, `HTTP status: ${integer(session.start_failure.status, 400, 599)}`);
+    for (const row of Array.isArray(session.waiting_problems) ? session.waiting_problems : []) lines.push(`waiting provider: ${word(row?.provider, Object.keys(PROVIDERS))}`, `cause: ${word(row?.cause, causes)}`);
   }
+  for (const row of Array.isArray(thread._gated_restart?.waiting_problems) ? thread._gated_restart.waiting_problems : []) lines.push(`waiting provider: ${word(row?.provider, Object.keys(PROVIDERS))}`, `cause: ${word(row?.cause, causes)}`);
   const sessionNames = (Array.isArray(thread.sessions) ? thread.sessions : []).map(session => session.name).filter(name => typeof name === 'string');
   for (const entry of (Array.isArray(thread._stall_log) ? thread._stall_log : []).slice(-50)) {
     if (!entry || typeof entry !== 'object') continue;
@@ -27,6 +37,7 @@ function threadDetails(thread, planStatus, deliveries = new Map()) {
   }
   for (const card of (Array.isArray(thread.cards) ? thread.cards : []).slice(-40)) {
     lines.push('Card', `kind: ${word(card.kind, [...Object.keys(cardFields), ...legacyKinds])}`, `time: ${date(card.created_at || card.at)}`, `answered: ${bool(Boolean(card.answered))}`);
+    if (card.reason === 'start_problem') for (const row of Array.isArray(card.lines) ? card.lines : []) lines.push(`provider: ${word(row?.provider, Object.keys(PROVIDERS))}`, `cause: ${word(row?.cause, causes)}`);
   }
   return lines.join('\n');
 }
@@ -342,8 +353,15 @@ async function baseReport(hub, { thread, browserErrors = [], browserErrorsDroppe
     const state = require('./delivery-status.js').project(hub, thread, session)?.state;
     if (state) deliveries.set(session.name, state);
   }
+  const nativeEnds = new Map();
+  if (thread && threadEntry && typeof hub.call === 'function') {
+    try {
+      const listed = await bounded(() => hub.call(thread.machine || 'hub', '/v1/sessions', 'GET', undefined, timeout), timeout);
+      if (Array.isArray(listed)) for (const session of listed) if (session?.native_end) nativeEnds.set(session.name, session.native_end);
+    } catch { /* An unavailable machine has no stop evidence to include. */ }
+  }
   const planStatus = thread && thread.slug ? await require('./views.js').currentStatus(hub, thread, { list: true }) : null;
-  const detail = thread ? `${threadDetails(thread, planStatus, deliveries)}\n${appDetails([], statusRows, hub.codeVersion).split('\n').slice(1).join('\n')}` : appDetails(shown, statusRows, hub.codeVersion);
+  const detail = thread ? `${threadDetails(thread, planStatus, deliveries, nativeEnds)}\n${appDetails([], statusRows, hub.codeVersion).split('\n').slice(1).join('\n')}` : appDetails(shown, statusRows, hub.codeVersion);
   const errorText = ['Browser errors', ...browserErrors.flatMap(error => [text(error.at), text(error.page), text(error.message), text(error.stack)]), ...(browserErrorsDropped > 0 ? [`${browserErrorsDropped} browser ${browserErrorsDropped === 1 ? 'error was' : 'errors were'} left out`] : [])].join('\n');
   const texts = [header, detail, errorText], logGroups = [], textGroups = [[0], [1], [2]];
   records.sort((a, b) => a.entry.number - b.entry.number);

@@ -80,9 +80,9 @@ class NativeOwners {
           const saved = this.saved(handle);
           if (saved.process === 'stopped' && saved.events.every(e => ['launched', 'fault', 'stopped'].includes(e.type))
               && saved.events.some(e => e.type === 'fault' && e.reason === 'model_unverified')) {
-            throw refusal(422, 'The CLI could not confirm the selected model. Check the model for this role in Settings.');
+            throw refusal(422, 'The CLI could not confirm the selected model. Check the model for this role in Settings.', 'native_model');
           }
-          throw refusal(422, `${require('../../../connectors').manifest(config.cli).displayName} stopped while starting on ${machineName()}. Try again. If it repeats, check it in Settings → AI providers.`);
+          throw refusal(422, `${require('../../../connectors').manifest(config.cli).displayName} stopped while starting on ${machineName()}. Try again. If it repeats, check it in Settings → AI providers.`, 'native_exit');
         }
         if (service.archiveFenced(config.thread)) throw Error('thread is archiving');
         if (state.work === 'idle') return state;
@@ -129,6 +129,18 @@ class NativeOwners {
         || !owner.workerCheckout || this.service.checkoutKey(session.worktree) !== this.service.checkoutKey(owner.workerCheckout)) return false;
     try { return this.saved(owner).process === 'stopped'; }
     catch { return false; }
+  }
+
+  end(session) {
+    const owner = this.owners.get(session.name);
+    if (!this.matches(owner, session)) return null;
+    try {
+      const events = this.saved(owner).events;
+      const last = events.at(-1);
+      if (!last || !['stopped', 'exit_unconfirmed'].includes(last.type)) return null;
+      const fault = events.findLast(event => event.type === 'fault');
+      return { reason: fault?.reason ?? last.reason ?? null, code: last.code ?? null, signal: last.signal ?? null };
+    } catch { return null; }
   }
 
   running(session) {
