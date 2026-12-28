@@ -5883,3 +5883,19 @@ test('settle-start confirms a running native owner without a saved session in on
   assert.deepEqual(await service.settleStart(config.name, config.thread), { state: 'stopped' });
   assert.equal((await service.nativeOwners.inspect(config)).process, 'stopped');
 });
+
+test('settle-start returns unknown promptly when a running native owner never confirms stop', async t => {
+  const { root, handle, config } = fixture(t);
+  await ready(handle);
+  const service = new MachineService({ stateDir: root });
+  Object.assign(handle, { thread: config.thread, role: 'lead' });
+  service.nativeOwners.owners.set(config.name, handle);
+  service.settleStopTimeoutMs = 120;
+  let calls = 0;
+  service.nativeOwners.stop = async () => { calls++; return false; };
+  const before = Date.now();
+  assert.deepEqual(await service.settleStart(config.name, config.thread), { state: 'unknown' });
+  assert.ok(calls >= 2);
+  assert.ok(Date.now() - before < 1000);
+  assert.equal((await call(handle, { op: 'inspect' })).process, 'running');
+});
