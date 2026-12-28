@@ -5872,3 +5872,14 @@ test('a silent Codex steer cannot block the prompt after that turn settles', asy
   await call(handle, { op: 'submit', id: 'next', text: 'next' });
   assert.ok(await wait(async () => (await call(handle, { op: 'receipt', id: 'next' }))?.outcome === 'accepted')); 
 });
+
+test('settle-start confirms a running native owner without a saved session in one call', async t => {
+  const { root, handle, config } = fixture(t, 'delayed');
+  await ready(handle);
+  const service = new MachineService({ stateDir: root });
+  handle.thread = config.thread;
+  handle.role = 'lead';
+  service.nativeOwners.owners.set(config.name, handle);
+  assert.deepEqual(await service.settleStart(config.name, config.thread), { state: 'stopped' });
+  assert.equal((await service.nativeOwners.inspect(config)).process, 'stopped');
+});

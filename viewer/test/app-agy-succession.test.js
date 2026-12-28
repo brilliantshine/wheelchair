@@ -940,13 +940,20 @@ test('a stopped lineage lead still checks its pool model when Antigravity can st
   assert.equal(f.starts.length, 0);
 });
 
-test('a stopped lineage lead checks the program before refusing a missing pool', async t => {
-  const f = await fixture(t, { lead: { model: 'auto', quota_pool: undefined } });
-  await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; });
-  const succession = require('../app/succession.js');
-  await assert.rejects(f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead, { attemptId: 'stopped-no-pool' })), /no saved model or pool/);
-  assert.equal((await f.saved())._gated_restart, undefined);
-  assert.equal(f.starts.length, 0);
+test('a stopped lineage lead without a pool is refused whether Antigravity works or is blocked', async t => {
+  for (const blocked of [false, true]) await t.test(blocked ? 'blocked' : 'working', async t => {
+    const f = await fixture(t, { lead: { model: 'auto', quota_pool: undefined } });
+    if (blocked) {
+      Object.assign(f.machine.status, { native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['agy'] } } } },
+        agy: { installed: false, logged_in: true, tool_observation: 'missing' } });
+      usage.clearCache(f.hub);
+    }
+    await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; });
+    const succession = require('../app/succession.js');
+    await assert.rejects(f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead, { attemptId: 'stopped-no-pool' })), /no saved model or pool/);
+    assert.equal((await f.saved())._gated_restart, undefined);
+    assert.equal(f.starts.length, 0);
+  });
 });
 
 test('a stopped gated restart shows a start problem until Try again admits one replacement', async t => {
@@ -1096,4 +1103,23 @@ test('a live gated restart keeps its blocked pool even when another AI can start
   });
   usage.clearCache(f.hub);
   await refused(f, /Waiting: Antigravity/);
+});
+
+test('recovery closes the start-problem card in its save only when no other session waits', async t => {
+  for (const helper of [false, true]) await t.test(helper ? 'helper still waits' : 'restart was the only wait', async t => {
+    const f = await fixture(t);
+    const problem = { provider: 'gemini', machine: 'hub', cause: 'missing' };
+    await f.change(async (thread, lead) => {
+      thread._gated_restart = { name: lead.name, phase: 'initializing', waiting_problems: [problem],
+        request: { state: 'pending', waiting_kind: 'start_problem', waiting_reason: 'Waiting' } };
+      if (helper) thread.sessions.push({ name: 'wc-helper', role: 'worker', live: true, status: 'waiting',
+        waiting_kind: 'start_problem', waiting_problems: [problem] });
+      await require('../app/start-problems.js').syncCard(f.hub, thread);
+      lead.init_gate = { state: 'recovering', submit_id: 'fixture', failure: 'failed' };
+    });
+    const saved = await f.saved();
+    assert.equal(saved._gated_restart.phase, 'recovery');
+    assert.equal(saved._gated_restart.waiting_problems, undefined);
+    assert.equal(!!saved.cards.find(card => card.reason === 'start_problem').answered, !helper);
+  });
 });

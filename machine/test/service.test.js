@@ -3594,10 +3594,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.equal((await env.instance.nativeOwners.inspect(owner.launch)).process, 'running');
     const settleStart = () => api(env, 'POST', '/v1/sessions/wc-aabbccddeeff-lead-2/settle-start', { thread_id: 'aabbccddeeff' }, hubHeader);
     const settledStart = await settleStart();
-    if (settledStart.body.state === 'unknown') {
-      assert.ok(await waitFor(async () => (await env.instance.nativeOwners.inspect(owner.launch)).process === 'stopped', 1000));
-      assert.deepEqual((await settleStart()).body, { state: 'stopped' });
-    } else assert.deepEqual(settledStart.body, { state: 'stopped' });
+    assert.deepEqual(settledStart.body, { state: 'stopped' });
     assert.equal(env.instance.sessions['wc-aabbccddeeff-lead-2'].status, 'stopped');
   } finally {
     assert.ok(await waitFor(() => env.instance.nativeOwners.stopThread('aabbccddeeff')));
@@ -3796,6 +3793,7 @@ test('settle-start waits, validates ownership, and needs confirmed stop', async 
     assert.equal((await call(thread, {})).status, 401);
     assert.deepEqual((await call()).body, { state: 'absent' });
     const nativeOwners = env.instance.nativeOwners;
+    env.instance.settleStopTimeoutMs = 30;
     const launch = { name, instance: 'instance', generation: 1, version: 1 };
     const owner = { launch, thread, role: 'lead' };
     nativeOwners.owners.set(name, owner);
@@ -3804,8 +3802,15 @@ test('settle-start waits, validates ownership, and needs confirmed stop', async 
     assert.deepEqual((await call()).body, { state: 'stopped' });
     assert.equal(stopped, launch);
     assert.deepEqual((await call('wrong')).body, { state: 'unknown' });
-    nativeOwners.stop = async () => false;
+    let attempts = 0;
+    nativeOwners.stop = async () => { attempts++; return false; };
+    const stopStarted = Date.now();
     assert.deepEqual((await call()).body, { state: 'unknown' });
+    assert.ok(attempts >= 1);
+    assert.ok(Date.now() - stopStarted < 1000);
+    nativeOwners.stop = async () => { nativeOwners.owners.set(name, { ...owner, launch: { ...launch } }); return false; };
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    nativeOwners.owners.set(name, owner);
     nativeOwners.invalid.add(require('../lib/native/journal').digest(name));
     assert.deepEqual((await call()).body, { state: 'unknown' });
     nativeOwners.invalid.clear(); nativeOwners.owners.delete(name);

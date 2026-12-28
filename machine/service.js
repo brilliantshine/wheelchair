@@ -5767,19 +5767,39 @@ class MachineService {
       if (session.name !== name || session.thread_id !== thread || session.role !== 'lead'
           || (owner && !this.nativeOwners.matches(owner, session))) return { state: 'unknown' };
       try {
-        const result = await this.stop(name);
-        if (result !== undefined || this.sessions[name] !== session || session.status !== 'stopped') return { state: 'unknown' };
-        if (session.transport !== 'native') {
-          const live = this.liveTmux();
-          if (!live || live.has(name)) return { state: 'unknown' };
-        }
-        return { state: 'stopped' };
+        const deadline = Date.now() + (this.settleStopTimeoutMs ?? 4500);
+        do {
+          if (this.sessions[name] !== session || (owner && !this.nativeOwners.matches(this.nativeOwners.owners.get(name), session))) return { state: 'unknown' };
+          const result = await this.stop(name);
+          if (this.sessions[name] !== session) return { state: 'unknown' };
+          if (result === undefined && session.status === 'stopped') {
+            if (session.transport !== 'native') {
+              const live = this.liveTmux();
+              if (!live || live.has(name)) return { state: 'unknown' };
+            }
+            return { state: 'stopped' };
+          }
+          if (session.transport !== 'native' || Date.now() >= deadline) return { state: 'unknown' };
+          await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(0, deadline - Date.now()))));
+        } while (Date.now() < deadline);
+        return { state: 'unknown' };
       } catch { return { state: 'unknown' }; }
     }
     if (owner) {
       if (owner.launch?.name !== name || owner.thread !== thread || owner.role !== 'lead') return { state: 'unknown' };
-      try { return { state: await this.nativeOwners.stop(owner.launch) ? 'stopped' : 'unknown' }; }
-      catch { return { state: 'unknown' }; }
+      const launch = owner.launch;
+      try {
+        const deadline = Date.now() + (this.settleStopTimeoutMs ?? 4500);
+        do {
+          if (this.sessions[name] || this.nativeOwners.owners.get(name)?.launch !== launch) return { state: 'unknown' };
+          const stopped = await this.nativeOwners.stop(launch);
+          if (this.sessions[name] || this.nativeOwners.owners.get(name)?.launch !== launch) return { state: 'unknown' };
+          if (stopped) return { state: 'stopped' };
+          if (Date.now() >= deadline) return { state: 'unknown' };
+          await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(0, deadline - Date.now()))));
+        } while (Date.now() < deadline);
+        return { state: 'unknown' };
+      } catch { return { state: 'unknown' }; }
     }
     return { state: 'absent' };
   }

@@ -212,7 +212,19 @@ test('failed pending start retains non-context queue for the next restart and fa
   c.machine.handoffReplies.running = { names: [] }; c.machine.handoffReplies.inspect = { result: 'failed', error: 'offline' }; c.machine.startOk = false;
   await assert.rejects(hub.restartLead(made.id), /start refused/);
   const failed = (await hub.thread(made.id)).sessions.at(-1); assert.equal(failed.status, 'failed'); assert.equal(failed.live, false); assert.equal(failed.queue[1].text, 'keep me');
+  const call = hub.client.call.bind(hub.client);
+  const settleCalls = [];
+  hub.client.call = async (machine, path, method, body, timeout) => {
+    if (method === 'POST' && path === `/v1/sessions/${encodeURIComponent(failed.name)}/settle-start`) {
+      settleCalls.push({ path, starts: c.machine.calls.filter(x => x.method === 'POST' && x.path === '/v1/sessions').length });
+      return { state: c.machine.sessions.has(failed.name) ? 'stopped' : 'absent' };
+    }
+    return call(machine, path, method, body, timeout);
+  };
+  const startsBefore = c.machine.calls.filter(x => x.method === 'POST' && x.path === '/v1/sessions').length;
   c.machine.startOk = true; const next = await hub.restartLead(made.id);
+  assert.deepEqual(settleCalls, [{ path: `/v1/sessions/${encodeURIComponent(failed.name)}/settle-start`, starts: startsBefore }]);
+  assert.equal(c.machine.calls.filter(x => x.method === 'POST' && x.path === '/v1/sessions').length, startsBefore + 1);
   assert.equal(next.queue[1].text, 'keep me'); assert.equal(next.queue.filter((m) => m.source === 'context').length, 1);
   const request = c.machine.calls.filter((x) => x.path === '/v1/sessions' && x.method === 'POST').at(-1);
   assert.equal(request.body.worktree, thread.worktree); assert.equal(request.body.from_remote_branch, undefined);

@@ -1051,6 +1051,7 @@ function syncRecoveryNotice(thread) {
   if (gatedRecoveryPending(thread, lead)) {
     op.phase = 'recovery';
     finishGatedRequest(op, 'failed', gate.failure);
+    require('./start-problems.js').closeIfEnded(thread);
   }
   for (const card of thread.cards) {
     if (!card.system || card.kind !== 'needs' || card.answered) continue;
@@ -1152,11 +1153,11 @@ async function gatedQuotaPool(hub, thread, lead, { check, requestedPool }) {
   if (bound && requestedPool && bound !== requestedPool) throw appError(409, `Antigravity session belongs to ${bound} and cannot restart with quota_pool ${requestedPool}`);
   const pool = bound || requestedPool;
   if (!check) return pool;
+  if (!pool) throw appError(409, 'Cannot restart: this Antigravity lead has no saved model or pool to keep');
   if (!lead.live) {
-    const checked = await policy.checkStartPlacement(hub, thread, { ...(pool ? { quota_pool: pool, inherited_pool: requestedPool === undefined } : {}) });
+    const checked = await policy.checkStartPlacement(hub, thread, { quota_pool: pool, inherited_pool: requestedPool === undefined });
     if (checked.blocked[PHYSICAL_PROVIDER]) return pool;
   }
-  if (!pool) throw appError(409, 'Cannot restart: this Antigravity lead has no saved model or pool to keep');
   const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
   const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
     machine: thread.machine, quota_pool: pool, slot, modelOnly: true,
