@@ -39,7 +39,8 @@ async function request(hub, machine, provider) {
 async function refreshCards(hub) {
   const threads = await hub.allThreads();
   for (const snapshot of threads) {
-    if (!snapshot.sessions?.some(s => s.live && s.status === 'waiting' && s.waiting_kind === 'start_problem')) continue;
+    if (!snapshot.sessions?.some(s => s.live && s.status === 'waiting' && s.waiting_kind === 'start_problem')
+        && !(require('./succession.js').gatedPending(snapshot) && snapshot._gated_restart.waiting_problems?.length)) continue;
     await hub.withThread(snapshot.id, async () => {
       const thread = await hub.thread(snapshot.id);
       await require('./start-problems.js').syncCard(hub, thread);

@@ -864,7 +864,8 @@ test('start problem card combines waits and stays dismissed until problems chang
     await syncCard(hub, record);
     assert.equal(signin.answered, true);
     assert.equal(record.cards.filter(item => item.reason === 'start_problem').length, 1);
-    await syncCard(hub, record, { extra });
+    record._gated_restart = { phase: 'placement', waiting_problems: extra };
+    await syncCard(hub, record);
     card = record.cards.at(-1);
     assert.equal(card.lines.length, 2);
     assert.equal(card.lines[1].text, 'Claude Code on hub is not installed. Install it in Settings → AI providers.');
@@ -1329,4 +1330,45 @@ test('update state reaches every thread waiting on the same machine and AI', asy
       assert.equal(line.state, 'failed'); assert.match(line.detail, /still too old/); assert.equal(line.action, 'update');
     }
   } finally { await hub.close(); }
+});
+
+test('a gated restart keeps its card across helper stops and retry wakes reconciliation', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const succession = require('../app/succession');
+  const threads = require('../app/threads');
+  const problems = require('../app/start-problems');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  machine.status.recipes.gpt = true;
+  const hub = new Hub({ stateDir: await makeTemp('problem-gated-') });
+  await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } }); hub.call = async () => machine.status;
+  hub.client.passThrough = async (_name, _route, method) => method === 'GET' ? { status: 200, body: { state: 'idle', started_at: null } } : { status: 202, body: { state: 'running', started_at: '2030-01-01T00:00:00.000Z' } };
+  const start = { ...nativeStart(machine, thread(), 'lead'), accounts: accounts(), clis: ['codex'] };
+  const rows = problems.problemWait({ gpt: startProblem(machine, start, 'gpt') }, ['gpt'], 'hub', machine).problems;
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  record._gated_restart = { phase: 'placement', waiting_problems: rows };
+  await problems.syncCard(hub, record);
+  const card = record.cards[0];
+  assert.equal(card.title, 'No AI can start the lead'); assert.equal(card.lines.length, 1);
+  const helper = { name: 'helper', role: 'mapper', started_by: 'old-lead', live: true, status: 'waiting', waiting_kind: 'quota', queue: [] };
+  record.sessions.push(helper); await hub.save(record);
+  const previous = succession.reconcileGated;
+  let wakes = 0;
+  succession.reconcileGated = async (_hub, id) => { assert.equal(id, record.id); wakes++; };
+  try {
+    await sessions.stopManagedSession(hub, record, helper);
+    assert.equal(record.cards.filter(item => item.reason === 'start_problem' && !item.answered).length, 1);
+    await require('../app/harness-update').request(hub, 'hub', 'gpt');
+    assert.equal((await hub.thread(record.id)).cards[0].lines[0].state, 'updating');
+    await hub.press(record.id, card.id, { action: 'try-again' });
+    const deadline = Date.now() + 1000;
+    while (hub._startProblemRetry && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(wakes, 1);
+    const current = await hub.thread(record.id);
+    delete current._gated_restart.waiting_problems;
+    await problems.syncCard(hub, current);
+    assert.equal(current.cards.find(item => item.id === card.id).answered, true);
+  } finally { succession.reconcileGated = previous; await hub.close(); }
 });

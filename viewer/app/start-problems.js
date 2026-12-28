@@ -78,10 +78,11 @@ function problemWait(problems, entries, machine, state, until, reset) {
 }
 
 // Cards hold their own problem signature so a dismissal remains effective until it changes.
-async function syncCard(hub, thread, { extra = [] } = {}) {
+async function syncCard(hub, thread) {
   const { addCard, resolveCard } = require('./cards');
   const waiting = (thread.sessions || []).filter(s => s.live && s.status === 'waiting' && s.waiting_kind === 'start_problem');
-  const rows = [...waiting.flatMap(s => s.waiting_problems || []), ...extra];
+  const gated = require('./succession.js').gatedPending(thread) ? thread._gated_restart.waiting_problems || [] : [];
+  const rows = [...waiting.flatMap(s => s.waiting_problems || []), ...gated];
   const unique = [...new Map(rows.map(row => [`${row.provider}\0${row.machine}`, row])).values()];
   const cards = (thread.cards || []).filter(c => c.reason === 'start_problem' && !c.replaced && !c.retracted_at);
   const open = cards.filter(c => !c.answered);
@@ -109,8 +110,8 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
     const state = update?.request ? (update.waiting ? 'waiting' : 'updating') : update?.request_result && update?.status === 'failed' ? 'failed' : null;
     return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, machine: row.machine, text, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail: state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null };
   });
-  const roles = new Set(waiting.map(s => s.role));
-  const title = waiting.length === 1 && roles.has('lead') ? 'No AI can start the lead' : waiting.length === 1 && roles.has('worker') ? 'No AI can start a worker' : 'No AI can start agents';
+  const roles = [...waiting.map(s => s.role), ...(gated.length ? ['lead'] : [])];
+  const title = roles.length === 1 && roles[0] === 'lead' ? 'No AI can start the lead' : roles.length === 1 && roles[0] === 'worker' ? 'No AI can start a worker' : 'No AI can start agents';
   const fields = { title, body: lines.map(line => [line.text, line.detail].filter(Boolean).join(' ')).join('\n'), lines, problem_signature: signature };
   const card = open.shift() || addCard(thread, { kind: 'needs', reason: 'start_problem', ...fields }, { system: true });
   Object.assign(card, fields);
