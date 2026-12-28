@@ -7,6 +7,8 @@ const path = require('node:path');
 const { api } = require('./helpers/app');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 async function captureRestartCard(page, card, name) {
   const output = process.env.WHEELCHAIR_T4_SCREENSHOTS;
   if (!output) return;
@@ -327,6 +329,7 @@ test('a lead that ran and stopped does not show its old error as a start failure
 
 test('updating a blocked AI waits, fails, and succeeds through the hub', async ({ page }) => {
   const ctx = await startWorld({ allowReset: true });
+  let release;
   try {
     await signIn(page, ctx);
     const busy = await ctx.make({ cli: 'codex' });
@@ -344,18 +347,26 @@ test('updating a blocked AI waits, fails, and succeeds through the hub', async (
     await expect(update).toBeEnabled();
     const data = (await api(ctx, `/threads/${id}/chat`)).body.cards.find(c => c.reason === 'start_problem');
     const tick = () => api(ctx, `/threads/${id}/cards/${data.id}/press`, { method: 'POST', body: { action: 'update', value: data.lines[0].id } });
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(`**/api/threads/${id}/cards/${data.id}/press`, async route => { await held; await route.continue(); });
     const request = page.waitForRequest(r => r.url().endsWith('/press') && r.method() === 'POST');
     await update.click();
     expect((await request).postDataJSON()).toEqual({ action: 'update', value: data.lines[0].id });
+    await expect(update).toBeDisabled();
+    const response = page.waitForResponse(r => r.url().endsWith('/press') && r.request().method() === 'POST');
+    release();
+    await response;
+    await page.unroute(`**/api/threads/${id}/cards/${data.id}/press`);
     await expect(card).toContainText('Waiting for its agents to finish');
     await expect(update).toBeDisabled();
     await ctx.patch(busy.id, t => { t.sessions[0].turn_ended = true; t.sessions[0].queue = []; t.sessions[0].turns = []; });
     await expect.poll(async () => { await tick(); return ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/harnesses/gpt/install').length; }, { intervals: [25], timeout: 3000 }).toBe(1);
     await expect(card).toContainText('Updating…');
     await expect(update).toBeDisabled();
-    ctx.machine.finishInstall('gpt', 'failed', 'Disk is full.');
+    ctx.machine.finishInstall('gpt', 'failed', 'Disk <img src=x> is full.');
     await tick();
-    await expect(card).toContainText('Disk is full.');
+    await expect(card).toContainText('Disk <img src=x> is full.');
+    await expect(card.locator('img')).toHaveCount(0);
     await expect(update).toBeEnabled();
     await update.click();
     await expect(card).toContainText('Updating…');
@@ -364,7 +375,7 @@ test('updating a blocked AI waits, fails, and succeeds through the hub', async (
     await tick();
     await expect(card).toHaveClass(/is-answered/);
     await expect.poll(async () => (await api(ctx, `/threads/${id}/chat`)).body.thread.sessions.find(s => s.role === 'lead')?.status).not.toBe('waiting');
-  } finally { await ctx.close(); }
+  } finally { release?.(); await ctx.close(); }
 });
 
 test('a stopped lead waits for a gated restart with a start problem', async ({ page }) => {
