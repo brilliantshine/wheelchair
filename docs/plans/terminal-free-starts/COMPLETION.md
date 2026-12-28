@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: gemini-4-neon
     checks: gpt-6.1-terra
+  - round: 2
+    lane: gemini-4-neon
+    checks: gpt-6.1-terra
 ---
 
 # Completion Report — Terminal-free agents when one cannot start
@@ -52,7 +55,7 @@ All are recorded in the PLAN.md Log with who decided them.
 
 ## Sub-lead commits
 
-These were written by the sub-lead and nobody else has read them: `4549e290e`, `4930f7044`, `3536442db`, `7321cfee8`, `09f665c07`, `0e53c9bc9`, and the test commits `ba4c4b73a`, `616a68a22`.
+These were written by the sub-lead. Both verifiers read each one in full and found no gap: `4549e290e`, `4930f7044`, `3536442db`, `7321cfee8`, `09f665c07`, `0e53c9bc9`, `48ddb099e` (one `machine/API.md` sentence), and the test commits `ba4c4b73a`, `616a68a22`.
 
 ## Routers
 
@@ -82,7 +85,7 @@ On the merged T6 code with the composer fix (`0e53c9bc9`):
    app-agents, app-harnesses                                                 # pass 313  # fail 0
 ```
 
-The picker's commands for the whole change are the verifier's. The full run follows after the verifier passes.
+The suites the picker selects for the whole change ran in the full run below.
 
 ### Check Once Built
 
@@ -93,7 +96,22 @@ The picker's commands for the whole change are the verifier's. The full run foll
 
 ### Full run and later checks
 
-Not run yet.
+Full run on the commit verification attempt 2 passed. It used the project's content-addressed test cache. No failures.
+
+```text
+commit 75d9f8286ff37ebc9fa66f75b418eda32487b8c9
+suite viewer-browser exit 0 seconds 734
+suite viewer-node exit 0 seconds 21
+suite machine exit 0 seconds 506
+suite test-support exit 0 seconds 86
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 27
+suite install exit 0 seconds 63
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+```
+
+Focused checks on later commits: None. Later commits change only this plan folder; the lead decides coverage for the commit it pushes.
 
 ## Known gaps / residual risks
 
@@ -112,3 +130,5 @@ npm --prefix viewer test -- test/app-machines.test.js test/app-hub.test.js      
 viewer-node suite at 202002ab8's code, before R1: 187 files passed, 26 cached, 2 failed (app-hub, app-machines)
 browser: app-assistant, app-project-lead, app-thread-header-menu                      197 passed (2.9m)
 ```
+
+Attempt 2 (verifier-13, gemini-4-neon) checked `75d9f8286`: PASS, no gaps.

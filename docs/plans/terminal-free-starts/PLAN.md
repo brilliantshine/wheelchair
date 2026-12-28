@@ -703,3 +703,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-28 — Verification attempt 1 (verifier-12, 38119ec07): one gap, an old test that expects 503. The sub-lead ran the viewer Node files and found two more old expectations in `app-hub.test.js`. All three go to R1 (`REMEDIATION-1.md`).
 - 2026-12-28 — R1 accepted (band: scout; no scout model was available, so the sub-lead read the diff): worker-65, 8f3300b45. Tests only; both files pass on the merged code. The worker showed each test failing by changing what it observed, not the product.
 - 2026-12-28 — Choice: R1, `app-hub.test.js`: counts the machine's sessions after the refused reviewer start and compares again after the new thread.
+- 2026-12-28 — Verification attempt 2 (verifier-13) passed on 75d9f8286 with no gaps. The full run on the same commit passed all nine suites. Rare paths accepted during verification: none.
