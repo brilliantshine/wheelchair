@@ -11,8 +11,14 @@ the north star this plan serves.
 
 ## Open Questions
 
-Ordered by leverage; discussed one at a time. More follow once the last research report (what
-terminal agents can do that these cannot) is in.
+Ordered by leverage; discussed one at a time.
+
+### Q2: Which personal extras must work before the switch?
+- **Context:** three things a terminal agent has are missing without one: built-in helper agents
+  (leads and sub-leads use them for cheap code reading), Claude and Pi skills, and tool servers a
+  person set up only for themselves (including Pi's `.pi/mcp.json`).
+- **Options:** all three; helpers and skills only; none, stated as limits.
+- **Recommendation:** all three, wherever a trial shows the AI supports it safely.
 
 ## Watch List
 
@@ -34,6 +40,11 @@ terminal agents can do that these cannot) is in.
 | W14 | Mac checks run only the native unit tests. The closest whole scripted build is `viewer/test/app-planning-remote-single.test.js` with `test-support/native-planning.js`. Intel Mac takes about 10 of its 30 minutes | Add it to the Mac checks, and confirm it passes there | no | |
 | W15 | Problem reports omit the runner's `fault` and `stopped` rows, start errors and the text of start problem cards (`viewer/app/problem-report.js:13-52,339-364`; `machine/lib/native/runner.js:220-238,371-386`). The reasons are fixed labels, but `owner.json` beside them holds a key and paths | Add only the fixed reasons, exit code or signal, and never `owner.json` or an AI program's own output | no | |
 | W16 | No real WSL build without terminals has been run; round 3 tried tools there only | A real build on WSL before the WSL default is on | no | |
+| W17 | Claude is given an explicit tool list without `Agent` or `Skill`, and `--strict-mcp-config` drops personal servers (`connectors/claude/native.js:16-23,88-89`). A helper's text would pass through the same event reader as the lead's (`connectors/claude/native.js:62-69`) | How each AI exposes helpers, skills and personal servers in the mode Wheelchair uses, tried on the installed versions; helper text and activity must not be taken for the lead's | yes | |
+| W18 | Pi runs with `--no-extensions --no-skills` (`connectors/pi/native.js:312-316`). Codex reads its own config, so it may already load personal servers; not confirmed | Same trial as W17 | yes | |
+| W19 | Installed on hearth: 14 personal Claude skills; one personal Codex tool server (Linear); Claude's Linear entry belongs to the home folder only, so terminals in projects do not load it. Antigravity's personal servers could not be read | Use these in the live trial, reading only | no | |
+| W20 | Claude and Antigravity read-only helpers have no web access without a terminal (`connectors/claude/native.js:88-89`, `connectors/agy/native.js:14-19`), which matters most for researchers | Compare with the terminal launch and match it | no | |
+| W21 | No Open terminal button and no app-triggered compaction (`machine/service.js:4193`) for these agents | Whether the app needs compaction for long threads, given each AI compacts by itself | no | |
 
 ## Decision Log
 
