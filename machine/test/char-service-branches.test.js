@@ -7,7 +7,7 @@ const http = require('node:http');
 const { MachineService } = require(process.env.CHAR_MACHINE_SERVICE || '../service');
 const { makeTempSync } = require('../../test-support/run-dir');
 const clis = ['claude', 'codex', 'agy', 'kimi', 'pi'];
-const machine = () => new MachineService({ stateDir: makeTempSync('char-service-') });
+const machine = () => { const service = new MachineService({ stateDir: makeTempSync('char-service-') }); service.config.agent_transport = 'terminal'; return service; };
 
 async function serverFor(m) {
   m.authorize = async () => {};

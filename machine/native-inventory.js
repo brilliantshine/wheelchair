@@ -267,7 +267,7 @@ async function machineReport(service) {
     const { stdout } = await inspect(process.execPath, [__filename, '--counts', service.stateDir],
       { timeout: 15000, maxBuffer: 65536 });
     const report = JSON.parse(stdout);
-    return { protocol: 1, enrolled: !!service.options.nativePilotProject, starting: starting || busy(), ...report };
+    return { protocol: 1, enrolled: require('./lib/native/selection').machineEnrolled(service), starting: starting || busy(), ...report };
   })();
   try { return await service.nativeInspection; }
   finally { delete service.nativeInspection; }
@@ -300,19 +300,18 @@ async function fleetInventory(stateDir) {
   const entries = Object.entries(machines);
   const results = await Promise.all(entries.map(async ([key, machine]) => {
     const name = Array.isArray(machines) ? machine.name : key;
-    const pinned = machine.required_native_protocol === 1;
     try {
       const secret = await client.secret(machine);
       if (!secret) throw Error('missing secret');
       const { status, body } = await requestJson(client.url(machine, '/v1/native/inventory'), 'GET',
         { 'x-wheelchair-machine-secret': secret }, undefined, 18000, true);
-      if (status === 404 || (status === 200 && body?.protocol !== 1)) return { name, state: 'incompatible', pinned };
+      if (status === 404 || (status === 200 && body?.protocol !== 1)) return { name, state: 'incompatible' };
       if (status !== 200 || typeof body.enrolled !== 'boolean' || typeof body.starting !== 'boolean'
           || !countKeys.every(k => Number.isSafeInteger(body[k]) && body[k] >= 0)) throw Error('invalid counts');
       const values = Object.fromEntries(countKeys.map(k => [k, body[k]]));
-      const blocked = !pinned || !body.enrolled || body.starting || countKeys.some(k => k !== 'running' && values[k]);
-      return { name, state: blocked ? 'blocked' : 'ready', pinned, enrolled: body.enrolled, starting: body.starting, counts: values };
-    } catch { return { name, state: 'unverified', pinned }; }
+      const blocked = !body.enrolled || body.starting || countKeys.some(k => k !== 'running' && values[k]);
+      return { name, state: blocked ? 'blocked' : 'ready', enrolled: body.enrolled, starting: body.starting, counts: values };
+    } catch { return { name, state: 'unverified' }; }
   }));
   const hub = hubWork(stateDir);
   const local = registry(stateDir, machines);

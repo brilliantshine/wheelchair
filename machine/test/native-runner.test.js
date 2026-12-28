@@ -2346,7 +2346,7 @@ test('fleet drain checks live compatibility and does not trust missing counts or
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise(resolve => server.close(resolve)));
-    return { address: '127.0.0.1', port: server.address().port, secret: 'private-token', required_native_protocol: 1 };
+    return { address: '127.0.0.1', port: server.address().port, secret: 'private-token' };
   };
   const hub = await serve(false), remote = await serve(true);
   write('machine', { host: hub.address, port: hub.port });
@@ -2366,7 +2366,7 @@ test('fleet drain checks live compatibility and does not trust missing counts or
   }
   change = {};
   write('machines', { hub, remote: { ...remote, required_native_protocol: undefined } });
-  assert.equal((await fleetInventory(root)).inventoryBlocked, true);
+  assert.equal((await fleetInventory(root)).inventoryBlocked, false);
   write('machines', { hub, remote: { ...remote, secret: 'wrong', last_seen: new Date().toISOString() } });
   assert.equal((await fleetInventory(root)).machines[1].state, 'unverified');
 });
@@ -2423,8 +2423,8 @@ test('legacy unconfirmed launches need matching instance and durable refusal evi
 
 test('enrolled ordinary bypass sessions save a full or read command grant', () => {
   const cwd = makeTempSync('trusted-shell-');
-  const { commandAccess, configured } = require('../lib/native/selection');
-  const options = configured({ protocol: 1, projects: [cwd], coordinator_shell_projects: ['/ignored'] }, {});
+  const { commandAccess } = require('../lib/native/selection');
+  const options = { nativePilotProject: cwd, nativeShellProjects: [cwd] };
   const facts = { project: cwd, permission_mode: 'bypass', codex_mode: 'unrestricted', role: 'lead' };
   for (const cli of ['claude', 'pi', 'kimi', 'agy', 'codex'])
     assert.equal(commandAccess(options, { ...facts, cli }), 'full');

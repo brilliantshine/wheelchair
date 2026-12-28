@@ -26,6 +26,7 @@ esac
   for (const name of ['git', 'tmux', 'systemd-run']) await fsp.writeFile(path.join(bin, name), script, { mode: 0o755 });
   const old = { PATH: process.env.PATH, TOOLS_PATH: process.env.TOOLS_PATH, TOOLS_CALLS: process.env.TOOLS_CALLS, HOME: process.env.HOME };
   process.env.PATH = `${bin}:${old.PATH}`; process.env.TOOLS_PATH = '-PATH'; process.env.TOOLS_CALLS = path.join(root, 'calls'); process.env.HOME = home;
+  await fsp.writeFile(path.join(state, 'machine.json'), JSON.stringify({ agent_transport: 'terminal' }));
   const services = [];
   async function service() { const s = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 1 }); await s.init(); services.push(s); return s; }
   t.after(async () => { for (const s of services) { await Promise.all(s.projectToolsWrites.values()); for (const timer of [s.pollTimer, s.stepsTimer, s.trustTimer, s.agyToolsTimer]) clearInterval(timer); } for (const [k,v] of Object.entries(old)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });

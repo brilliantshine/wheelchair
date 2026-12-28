@@ -132,7 +132,7 @@ function restoreEnv(prior) {
 async function service(root, options = {}) {
   const fake = await fakeBin(root); const state = path.join(root, 'state'); const secret = path.join(root, 'secret');
   await write(secret, 'correct-secret\n', 0o600);
-  await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret }));
+  await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, ...(!Object.keys(options).some(key => key.startsWith('native')) ? { agent_transport: 'terminal' } : {}) }));
   const prior = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_TMUX_DIR: process.env.FAKE_TMUX_DIR };
   process.env.PATH = `${fake.bin}:${prior.PATH}`; process.env.FAKE_LOG = fake.log; process.env.FAKE_TMUX_DIR = fake.tmux;
   const instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0, ...options });

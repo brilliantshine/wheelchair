@@ -30,7 +30,7 @@ async function setupService(root, { paneText = readyClaude, serviceOptions = {} 
   const secret = path.join(root, 'secret');
   const listen = await port();
   await write(secret, 'correct-secret\n', 0o600);
-  await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: listen }));
+  await write(path.join(state, 'machine.json'), JSON.stringify({ agent_transport: 'terminal', secret_file: secret, host: '127.0.0.1', port: listen }));
   const instance = new MachineService({
     win: noWsl,
     stateDir: state,

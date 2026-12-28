@@ -17,20 +17,18 @@ async function refreshNativeOptions(context) {
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false, { fullShell = false, firstIdea = false } = {}) {
+async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false, { fullShell = false, firstIdea = false, installedDefault = false } = {}) {
   const context = await setupRealMachine({
-    machineConfig: firstIdea ? ({ project }) => ({ native_runtime: {
-      protocol: 1, projects: [project], additional_clis: ['claude'], documents: '@thread', children: true, planning: true,
-    } }) : undefined,
+    installedDefault: native,
     async beforeViewerStart({ instance, project, root }) {
       if (!native) return;
       require('../../test-support/native-planning')(t, path.join(root, 'bin'));
       if (drafter === 'claude' || leadCli === 'claude') {
-        if (!firstIdea) instance.options.nativePilotProviders = ['claude'];
+        if (!firstIdea && !installedDefault) instance.options.nativePilotProviders = ['claude'];
         await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
       }
-      if (!firstIdea) Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
-      if (fullShell && !firstIdea) instance.options.nativeShellProjects = [project];
+      if (!firstIdea && !installedDefault) Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
+      if (fullShell && !firstIdea && !installedDefault) instance.options.nativeShellProjects = [project];
       if (reportProof) {
         await fs.writeFile(path.join(root, 'bin', 'record-turns'), '');
         return { env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
@@ -495,10 +493,10 @@ for (const [multi, replacement] of [[false, false], [true, false], [false, true]
   ? 'a standalone native replacement continues on the stopped worker checkout and removes it'
   : 'a standalone native build commits, merges, verifies and reports through its sessions' +
       (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
-  const f = await fixture(t, true, multi, 'claude', 'codex', false, { fullShell: true });
+  const f = await fixture(t, true, multi, 'claude', 'codex', false, { fullShell: true, installedDefault: !multi && !replacement });
   const { context: ctx } = f;
   const service = ctx.instance;
-  Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
+  if (multi || replacement) Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
   await refreshNativeOptions(ctx);
   assert.equal(service.options.nativePilotMembers, undefined);
   await f.save('approved');
