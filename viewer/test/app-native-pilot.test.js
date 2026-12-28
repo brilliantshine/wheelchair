@@ -1257,7 +1257,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     const own = followUp.match(/Available program's own tools: ([^.]+)\./)?.[1].split(', ');
     assert.ok(wheelchair?.includes('wheelchair_shell'), followUp);
     assert.ok(wheelchair.includes('wheelchair_shell_wait'), followUp);
-    assert.deepEqual(own?.sort(), ['edit_file', 'read_file', 'search_web', 'write_file'], followUp);
+    assert.deepEqual(own?.sort(), ['edit_file', 'invoke_subagent', 'read_file', 'search_web', 'write_file'], followUp);
     assert.ok(!wheelchair.includes('run_command'), followUp);
   } finally {
     try {

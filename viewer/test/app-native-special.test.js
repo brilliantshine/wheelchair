@@ -24,13 +24,17 @@ const argv = process.argv;
 if (argv[2] === '--version') { console.log('2.1.348 (Claude Code)'); process.exit(0); }
 if (argv[2] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0); }
 const value = flag => argv[argv.indexOf(flag) + 1];
-if (process.env.WHEELCHAIR_SESSION_TOKEN || value('--tools') !== '' || !fs.statSync(value('--append-system-prompt-file')).size) process.exit(1);
+if (process.env.WHEELCHAIR_SESSION_TOKEN || !fs.statSync(value('--append-system-prompt-file')).size) process.exit(1);
 const session_id = value('--session-id');
 const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const tool = require(entry.args[0]).connect(entry.args[1]);
 const root = ${JSON.stringify(root)};
 const names = tool.tools.map(t => t.name);
 const mode = names.includes('wheelchair_assistant_threads') ? 'assistant' : names.includes('wheelchair_project_lead_threads') ? 'project_lead' : names.includes('wheelchair_session_history') ? 'ordinary' : 'helper';
+// Only a researcher or a lead with command access has tools of its own.
+const own = mode === 'helper' ? ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']
+  : mode === 'ordinary' && names.includes('wheelchair_shell') ? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Skill'] : [];
+if (value('--tools').split(',').filter(Boolean).sort().join() !== own.sort().join()) process.exit(1);
 const log = text => fs.appendFileSync(root + '/' + mode + '.log', text + '\\n');
 log(JSON.stringify(names));
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
@@ -297,7 +301,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 test('a project lead starts a Claude researcher with web access and no shell', { timeout: 60000 }, async t => {
   const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
     const script = claudeFixture(root)
-      .replace("value('--tools') !== ''", 'false')
       .replace('log(JSON.stringify(names));', "log(JSON.stringify({ names, own: value('--tools') }));");
     await fs.writeFile(path.join(root, 'bin', 'claude'), script, { mode: 0o755 });
   } });

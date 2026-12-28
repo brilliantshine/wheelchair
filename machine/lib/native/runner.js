@@ -88,7 +88,7 @@ function launch(root, config, forkRunner = fork) {
   catch (error) { fs.rmdirSync(staging); throw error; }
   const agyTools = connectors.manifest(config.cli)?.nativeRefusalRecovery && config.agentTools
     ? [...require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell, config.commandAccess).map(t => t.name),
-      ...(factory.ownTools?.(config.ownAccess === undefined ? config.commandAccess : config.ownAccess) || []),
+      ...(factory.ownTools?.(config.ownAccess) || []),
       ...(config.projectServers ? require('./tools').PROJECT_SERVER_TOOLS : [])] : undefined;
   const handle = { launch, documentBinding: config.documentBinding, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
     coordinatorShell: config.coordinatorShell, commandAccess: config.commandAccess, sessionInstructions: config.sessionInstructions, ...(agyTools ? { agyTools } : {}), restartProject: config.restartProject, restartSpecial: config.restartSpecial, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,

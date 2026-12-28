@@ -292,7 +292,7 @@ function describeSession(config) {
   const { cli, role, agentTools, commandAccess, buildRepos, cwd, documentPlan } = config;
   const connectors = require('../../../connectors');
   const native = connectors.machine(cli).native;
-  const ownTools = native.ownTools?.(config.ownAccess === undefined ? commandAccess : config.ownAccess) || [];
+  const ownTools = native.ownTools?.(config.ownAccess) || [];
   const names = available(agentTools, buildRepos, config.coordinatorShell, commandAccess).map(t => t.name)
     .filter(name => !isContextTool(name));
   const has = name => names.includes('wheelchair_' + name);

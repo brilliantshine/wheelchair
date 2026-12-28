@@ -2504,7 +2504,7 @@ test('native command profiles register the role’s exact Wheelchair and own too
       const commandAccess = cli === 'pi' ? 'read' : 'full';
       const expected = (words + (commandAccess === 'full' ? ' shell shell_wait' : '')).split(' ')
         .filter(name => cli !== 'codex' || name !== 'read_context').map(name => 'wheelchair_' + name).sort();
-      const config = { cli, role, agentTools, commandAccess, coordinatorShell: commandAccess === 'full', cwd: '/fixture',
+      const config = { cli, role, agentTools, commandAccess, ownAccess: commandAccess, coordinatorShell: commandAccess === 'full', cwd: '/fixture',
         model: 'test', roleFile: '/role', toolFile, sandbox: 'read-only', buildRepos: ['main', 'other'],
         documentBinding: 'doc', documentPlan: '@thread', sourceSnapshot: { root: '/fixture', revision: 'a'.repeat(40) },
         ...(agentTools.startsWith('build-') ? { buildBinding: 'build' } : {}),
@@ -3460,7 +3460,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   // 2. Fresh launch starts at 0, saveReport skips missingReport during recovery, comparison verifier fails at once
   {
     const { handle, owners } = await spawnAgy('wc-agy-reviewer', { role: 'reviewer', agentTools: 'reviewer',
-      commandAccess: 'full', coordinatorShell: true });
+      commandAccess: 'full', ownAccess: 'full', coordinatorShell: true });
     await call(handle, { op: 'submit', id: 'rev1', text: 'MODE:refuse' });
     await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
     const rec = await lead.receipt(owners, handle, 'rev1');
@@ -4622,7 +4622,7 @@ shell.create = (...args) => {
 
 test('Pi reviewer reads an attachment through its saved read grant and never receives the shell', async t => {
   const profile = { role: 'reviewer', agentTools: 'reviewer', coordinatorShell: false };
-  const reader = await streamReportRunner(t, 'pi', { ...profile, commandAccess: 'read' });
+  const reader = await streamReportRunner(t, 'pi', { ...profile, commandAccess: 'read', ownAccess: 'read' });
   const names = tool => tool.tools.map(spec => spec.name);
   const contextTools = ['wheelchair_read_context', 'wheelchair_ack_context'];
   assert.deepEqual(names(reader.tool), [...contextTools, 'wheelchair_read_attachment']);
@@ -6095,11 +6095,11 @@ test('full-access descriptions name each AI helper and route skill commands thro
   const names = { claude: 'Agent', codex: 'spawn_agent', kimi: 'Agent', agy: 'invoke_subagent', pi: null };
   for (const [cli, helper] of Object.entries(names)) {
     const base = { cli, role: 'lead', agentTools: 'lead', cwd: '/fixture', coordinatorShell: true };
-    const full = describeSession({ ...base, commandAccess: 'full' });
+    const full = describeSession({ ...base, commandAccess: 'full', ownAccess: 'full' });
     assert.ok(full.includes(helper ? `You can use your built-in helper (${helper}) as your scout. Wait for it before ending your turn.` : 'This AI has no built-in helper. Read code yourself.'));
     assert.match(full, /A skill that needs a command runs it through wheelchair_shell\./);
     for (const access of ['read', undefined]) {
-      const limited = describeSession({ ...base, commandAccess: access, coordinatorShell: false });
+      const limited = describeSession({ ...base, commandAccess: access, ownAccess: access, coordinatorShell: false });
       assert.match(limited, /Built-in helper agents are unavailable\. Follow the no-scout rules for your role\./);
       assert.doesNotMatch(limited, /A skill that needs a command/);
     }

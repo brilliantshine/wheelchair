@@ -1351,7 +1351,7 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
         '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config', '--resume', 'conversation']
       : ['pi', '--mode', 'rpc', '--provider', 'provider', '--model', 'model', '--no-tools', '--no-extensions', '--no-skills', '--session-id', 'conversation'];
     assert.deepEqual(factory(config).argv, base);
-    for (const access of cli === 'pi' ? ['full', 'read', 'helper'] : ['full', 'read', 'helper']) {
+    for (const access of ['full', 'read', 'helper']) {
       const expected = [...base];
       if (cli === 'claude') {
         expected[expected.indexOf('--tools') + 1] = (ownToolLists[cli][access] || []).join(',');
@@ -1360,20 +1360,20 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
         if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
         if (access === 'full') expected.splice(expected.indexOf('--no-skills'), 1);
       }
-      const argv = factory({ ...config, commandAccess: access }).argv;
+      const argv = factory({ ...config, commandAccess: access, ownAccess: access }).argv;
       assert.deepEqual(argv, expected);
       assert.ok(!argv.some(arg => /(^|,)(Bash|bash)(,|$)/.test(arg)));
     }
     const withServer = { ...config, agentTools: 'messaging', toolFile: '/private/tools.json' };
     const oldArgs = factory(withServer).argv;
-    const granted = factory({ ...withServer, commandAccess: 'full' }).argv;
+    const granted = factory({ ...withServer, commandAccess: 'full', ownAccess: 'full' }).argv;
     const flag = cli === 'claude' ? '--allowedTools' : '--tools';
     const addedTools = ['wheelchair_read_attachment', 'wheelchair_shell', 'wheelchair_shell_wait']
       .map(name => cli === 'claude' ? 'mcp__wheelchair__' + name : name);
     assert.equal(granted[granted.indexOf(flag) + 1],
       [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full].join(','));
     if (cli === 'pi') {
-      const reader = factory({ ...config, role: 'reviewer', agentTools: 'reviewer', commandAccess: 'read', toolFile: withServer.toolFile }).argv;
+      const reader = factory({ ...config, role: 'reviewer', agentTools: 'reviewer', commandAccess: 'read', ownAccess: 'read', toolFile: withServer.toolFile }).argv;
       assert.deepEqual(reader[reader.indexOf(flag) + 1].split(','),
         ['wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_read_attachment', ...ownToolLists.pi.read]);
     }
@@ -1382,7 +1382,7 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
 
 function ownAcpFixture(cli, commandAccess, permissionMode = 'bypass') {
   const versionString = cli === 'kimi' ? '2.10.1' : '1.6.2';
-  const adapter = connectors.machine(cli).native({ cli, versionString, commandAccess, permissionMode,
+  const adapter = connectors.machine(cli).native({ cli, versionString, commandAccess, ownAccess: commandAccess, permissionMode,
     sandbox: 'read-only', cwd: '/fixture', agentTools: 'messaging', toolFile: '/private/tools.json' });
   const packets = [], events = [];
   const send = packet => packets.push(packet);
@@ -2010,7 +2010,7 @@ test('Pi reviewer and assistant keep their existing tool profiles', () => {
     ['reviewer', 'read', ['wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_read_attachment', 'read', 'grep', 'find', 'ls']],
     ['assistant', undefined, require('../lib/native/tools').available('assistant').map(tool => tool.name)],
   ]) {
-    const argv = factory({ ...base, role: role === 'assistant' ? 'lead' : role, agentTools: role, commandAccess,
+    const argv = factory({ ...base, role: role === 'assistant' ? 'lead' : role, agentTools: role, commandAccess, ownAccess: commandAccess,
       ...(role === 'assistant' ? { specialRole: role, roleFile: '/role' } : {}) }).argv;
     assert.deepEqual(argv[argv.indexOf('--tools') + 1].split(','), expected);
     assert.ok(argv.includes('--no-skills'));

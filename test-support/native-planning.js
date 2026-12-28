@@ -412,7 +412,7 @@ const coordinator = names.includes('wheelchair_worker_report');
 const author = !coordinator && names.includes('wheelchair_document');
 const isolated = names.includes('wheelchair_check');
 const shell = names.includes('wheelchair_shell');
-if (shell && value('--tools') !== 'Read,Edit,Write,Glob,Grep,WebSearch,WebFetch') process.exit(1);
+if (shell && value('--tools') !== 'Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Agent,Skill') process.exit(1);
 if (!shell && value('--tools') !== '') process.exit(1);
 if (!lead && !coordinator && !isolated && !shell && (!names.includes('wheelchair_snapshot') || names.some(name => ![
   ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result','wheelchair_lesson'] : []),
