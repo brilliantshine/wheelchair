@@ -420,7 +420,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | T8 | P5: the WSL build | report only; final code commit | standard | — | section 2 | pending |
 | T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-81 | Trials before merge | done |
 | T11 | The saved compaction limit reaches Claude and Codex agents without a terminal (section 6, D23) | `connectors/{claude,codex}/native.js`, one config line in `lead.js`, `native-providers.test.js`, `session-compaction.test.js` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-82 | native-providers, session-compaction, native-runner; both real CLIs accept it | done |
-| T12 | Evidence only: can an Antigravity agent without a terminal be compacted, and what would building it take (D23) | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-83 | pasted trial output | in_progress |
+| T12 | Evidence only: can an Antigravity agent without a terminal be compacted, and what would building it take (D23) | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-83 | pasted trial output | done |
 
 ## Log
 
@@ -544,3 +544,6 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — Choice: T11, `native-providers.test.js`: the real-start check extends the existing personal-server test instead of adding a second fixture.
 - 2026-12-28 — Choice: T11, `connectors/{claude,codex}/native.js`: each adapter also checks that the limit is an integer.
 - 2026-12-28 — Choice: T11, trials: the Codex check used the profile's own model after a turn on `gpt-5.4` did not finish; the cause was not captured.
+- 2026-12-28 — T12 accepted (band: self, report only): `e9f00c09b`. `/compact` as an ACP prompt works on Antigravity 1.6.4: context fell from about 89k to 19k tokens and the agent kept its memory. Sent bare, it returns no text, only a finished turn. `agy conversations compact` skips any conversation changed in the last ten minutes, so it cannot run between turns; whether it works after that was not tested, and does not matter here.
+- 2026-12-28 — Choice: T12, trials: two 40 KB files and a synthetic word; the bare `/compact` was sent by a small direct ACP client, because Wheelchair adds its own trailer to a typed message.
+- 2026-12-28 — Asked the lead: build Antigravity's limit in the adapter (compact at the end of the turn that passes it), or correct the Settings text.
