@@ -1372,3 +1372,44 @@ test('a gated restart keeps its card across helper stops and retry wakes reconci
     assert.equal(current.cards.find(item => item.id === card.id).answered, true);
   } finally { succession.reconcileGated = previous; await hub.close(); }
 });
+
+test('a successful requested update retries a waiting start exactly once', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const updates = require('../app/harness-update');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  machine.status.recipes.gpt = true;
+  const hub = new Hub({ stateDir: await makeTemp('problem-update-retry-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; s.agent_updates.enabled = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  let launches = 0, job = { state: 'idle', started_at: null };
+  hub.call = async (_name, route, method, body) => {
+    if (route === '/v1/status') return machine.status;
+    if (route === '/v1/preflight') return { ok: true };
+    if (route === '/v1/sessions' && method === 'POST') { launches++; return { name: body.name, status: 'ready', transport: 'native' }; }
+    throw Error(`Unexpected ${method} ${route}`);
+  };
+  hub.client.passThrough = async (_name, _route, method) => {
+    if (method === 'GET') return { status: 200, body: { ...job } };
+    job = { state: 'running', started_at: '2030-01-01T00:00:00.000Z' };
+    return { status: 202, body: { ...job } };
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' }); await hub.save(record);
+  try {
+    const waiting = await sessions.startSession(hub, record, { role: 'lead' });
+    await updates.request(hub, 'hub', 'gpt');
+    assert.equal(launches, 0);
+    machine.status.codex.version = 'codex-cli 0.178.0'; job = { ...job, state: 'succeeded' };
+    await updates.tick(hub);
+    const saved = await hub.thread(record.id);
+    assert.equal(launches, 1);
+    assert.equal(saved.sessions.find(item => item.name === waiting.name).status, 'ready');
+    assert.equal(saved.cards.filter(item => item.reason === 'start_problem' && !item.answered).length, 0);
+    await updates.tick(hub);
+    assert.equal(launches, 1);
+  } finally { await hub.close(); }
+});
