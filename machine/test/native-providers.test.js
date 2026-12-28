@@ -1871,3 +1871,28 @@ test('a terminal lead waits for an earlier native start and a retry joins it', a
     assert.equal(launches, 1);
   } finally { release(); await Promise.allSettled([first, retry]); await env.close(); }
 });
+
+test('explicit native startup options override the switch and retain optional terminal fallback', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await temp();
+  await fs.mkdir(path.join(root, 'a')); await fs.mkdir(path.join(root, 'b'));
+  const first = await project(path.join(root, 'a')), second = await project(path.join(root, 'b'));
+  const env = await service(root, { realGit: true, config: { agent_transport: 'terminal', native_runtime: { invalid: true } },
+    serviceOptions: { nativePilotProject: first, nativePilotProviders: ['codex'] } });
+  t.mock.method(env.instance, 'versionGate', async () => '0.180.0');
+  t.mock.method(require('../lib/native/lead'), 'start', async (machine, session, input) => {
+    Object.assign(session, { transport: 'native', native_project: input.project_dir, native_runtime: { version: 1 }, status: 'ready' });
+    machine.sessions[session.name] = session; await machine.persistSessions(); return session;
+  });
+  try {
+    const request = (thread, dir) => ({ name: `wc-${thread}-lead`, role: 'lead', cli: 'codex', thread_id: thread, token: 'fixture', project_dir: dir });
+    const selected = await api(env, 'POST', '/v1/sessions', request('bb11cc22dd44', first), hubHeader);
+    assert.equal(selected.status, 201, JSON.stringify(selected.body));
+    assert.equal(selected.body.transport, 'native');
+    const fallback = await api(env, 'POST', '/v1/sessions', request('bb11cc22dd55', second), hubHeader);
+    assert.equal(fallback.status, 201, JSON.stringify(fallback.body));
+    assert.equal(env.instance.sessions[fallback.body.name].transport, 'terminal');
+  } finally { await env.close(); }
+});
