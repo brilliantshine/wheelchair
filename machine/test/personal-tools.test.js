@@ -50,12 +50,12 @@ test('bad personal files and entries name the source without disclosing values',
 
 test('personal project entries win over project and general entries, and reserved names stay reserved', () => {
   const entry = command => ({ command });
-  const personal = { project: { a: entry('personal-project'), b: entry('personal-project'), wheelchair: entry('bad') },
+  const personal = { project: { a: entry('personal-project'), b: entry('personal-project'), wheelchair: entry('bad'), 'wheelchair-tools': entry('bad') },
     general: { a: entry('general'), b: entry('general'), c: entry('general'), 'wheelchair-private-tools': entry('bad') }, warnings: [] };
   const result = mergePersonalTools(personal, { a: entry('project'), c: entry('project'), wheelchair: entry('bad') });
   assert.deepEqual(Object.fromEntries(Object.entries(result.servers).map(([name, value]) => [name, value.command])),
     { a: 'personal-project', b: 'personal-project', c: 'project', wheelchair: 'bad' });
-  assert.equal(result.warnings.length, 2);
+  assert.equal(result.warnings.length, 3);
 });
 
 test('ACP carries supported personal transports and names skipped transports without values', () => {
@@ -77,4 +77,13 @@ test('ACP carries supported personal transports and names skipped transports wit
     }
     assert.doesNotMatch(JSON.stringify(result.warnings), /fixture-secret/);
   }
+});
+
+test('every AI that Wheelchair passes personal servers to names its sign-in variables', () => {
+  const connectors = require('../../connectors');
+  const { removedNames } = require('../lib/tool-preparation');
+  const passed = connectors.list().map(m => m.cli).filter(cli => connectors.machine(cli).native?.personalServers);
+  assert.deepEqual(passed.sort(), ['agy', 'claude', 'kimi']);
+  const names = { agy: 'GEMINI_API_KEY', claude: 'ANTHROPIC_API_KEY', kimi: 'KIMI_API_KEY' };
+  for (const cli of passed) assert.deepEqual(removedNames(connectors.machine(cli), { [names[cli]]: 'x', SAFE: 'y' }), [names[cli]]);
 });

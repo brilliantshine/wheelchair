@@ -338,6 +338,13 @@ async function interrupt(owners, handle, input) {
 
 // The pilot is enabled only in local machine configuration for enrolled
 // projects. HTTP clients never select the transport, executable or environment.
+// Tool servers see the machine service's environment, without this AI's sign-in variables.
+function serverEnv(adapter) {
+  const env = { ...process.env };
+  for (const name of require('../tool-preparation').removedNames(adapter)) delete env[name];
+  return env;
+}
+
 async function start(service, session, input, adapter, promptPath, rolePrompt, agentTools) {
   const { name, thread_id: thread, cli, model, effort, account, worktree } = session;
   if (!input.assistant) session.native_project = input.project_dir;
@@ -389,8 +396,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     const hasProject = built.loaded.some(row => row.name !== require('../private-secret').PRIVATE_TOOLS_RESERVED);
     let baseEnv = { ...env };
     if (hasProject) {
-      const inherited = { ...process.env };
-      for (const name of removed) delete inherited[name];
+      const inherited = serverEnv(adapter);
       if (removed.length) console.error(`${session.name}: project tools: removed environment names: ${removed.join(', ')}`);
       baseEnv = { ...inherited, ...env, ...keys };
     }
@@ -423,8 +429,12 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     const originals = new Map((config.projectServerNames || []).map((name, i) => [name, config.projectServerOriginalNames?.[i] || name]));
     config.projectServers = names.length ? (!personalProfile.acp ? merged.servers : Object.values(merged.servers)) : undefined;
     config.projectServerNames = names;
-    config.projectServerOriginalNames = names.map(name => Object.hasOwn(personal.project, name) || !Object.hasOwn(project, name) ? name : (originals.get(name) || name));
+    const added = name => merged.servers[name] !== project[name];
+    config.projectServerOriginalNames = names.map(name => added(name) ? name : (originals.get(name) || name));
     if (names.length && manifest.nativeAcp) config.startupMs = 25000;
+    config.personalServers = names.some(added);
+    // Personal servers start with the same service environment as project servers.
+    if (config.personalServers) config.env = { ...serverEnv(adapter), ...config.env };
     for (const warning of merged.warnings) console.error(`${session.name}: project tools: ${warning.text}`);
     if (merged.warnings.length) {
       // Per-session problem lines are already reported by the project-tools status path.

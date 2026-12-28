@@ -300,7 +300,7 @@ function describeSession(config) {
   if (ownTools.length) lines.push('Provider tools: ' + ownTools.join(', ') + '.');
   const manifest = connectors.manifest(cli);
   if (config.projectServerNames?.length) {
-    lines.push('Project servers: ' + config.projectServerNames.map((name, i) => name === config.projectServerOriginalNames?.[i] ? name : `${name} (renamed from ${config.projectServerOriginalNames?.[i]})`).join(', ') + ' (also includes any personal servers).');
+    lines.push((config.personalServers ? 'Project and personal servers: ' : 'Project servers: ') + config.projectServerNames.map((name, i) => name === config.projectServerOriginalNames?.[i] ? name : `${name} (renamed from ${config.projectServerOriginalNames?.[i]})`).join(', ') + '.');
     if (manifest.nativeRefusalRecovery) lines.push(`Use ${PROJECT_SERVER_TOOLS[0]}, ${PROJECT_SERVER_TOOLS[1]} and ${PROJECT_SERVER_TOOLS[2]} with the named servers.`);
   }
   if (config.longProjectScripts?.length) lines.push('Run these scripts with wc.js tool run, because a direct call is cancelled after 3 minutes: ' + config.longProjectScripts.join(', ') + '.');

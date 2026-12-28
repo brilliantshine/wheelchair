@@ -2074,6 +2074,8 @@ test('native mapper and reviewer launch with personal servers but no project ser
   const root = await temp(), repo = await project(root), priorHome = process.env.HOME;
   const thread = 'aa12bb34cc56', specialThread = 'aa12bb34cc57', assistantThread = 'aa12bb34cc58', secret = 'fixture-personal-secret-value';
   process.env.HOME = root;
+  const added = { FIXTURE_SERVER_SETTING: 'kept', ANTHROPIC_FIXTURE_KEY: 'removed' };
+  Object.assign(process.env, added);
   await fs.writeFile(path.join(root, '.claude.json'), JSON.stringify({ mcpServers: { personal: { command: 'server', env: { TEST_KEY: secret } }, bad: { command: 5, env: { TEST_KEY: secret } } } }));
   const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
   const captures = [], logLines = [];
@@ -2097,6 +2099,8 @@ test('native mapper and reviewer launch with personal servers but no project ser
       assert.ok(config.projectServers.personal); assert.equal(config.projectServers.projectOnly, undefined);
       const cli = connectors.machine('claude').native(config);
       assert.deepEqual(JSON.parse(cli.serverFile).mcpServers.personal, config.projectServers.personal);
+      assert.equal(config.env.FIXTURE_SERVER_SETTING, 'kept'); assert.equal(config.env.ANTHROPIC_FIXTURE_KEY, undefined);
+      assert.match(config.sessionInstructions, /Project and personal servers: personal\./);
       assert.ok(cli.argv.includes('--strict-mcp-config')); assert.ok(cli.argv.includes('/dev/fd/3'));
       assert.match(cli.argv[cli.argv.indexOf('--allowedTools') + 1], /mcp__personal__\*/);
       assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes('bad')));
@@ -2111,6 +2115,7 @@ test('native mapper and reviewer launch with personal servers but no project ser
     const helper = await api(env, 'POST', '/v1/sessions', { name: `wc-${specialThread}-researcher`, role: 'researcher', cli: 'claude', thread_id: specialThread, token: 'helper-fixture', project_lead_helper: true, project_machine: 'local', project_dir: repo, started_by: projectLead.body.name, permission_mode: 'bypass' }, hubHeader);
     assert.equal(helper.status, 201, JSON.stringify(helper.body));
     assert.equal(captures.at(-1).ownAccess, 'helper'); assert.equal(captures.at(-1).projectServers, undefined);
+    assert.equal(captures.at(-1).env.FIXTURE_SERVER_SETTING, undefined);
     const file = path.join(root, '.claude.json');
     await fs.writeFile(file, '{' + secret);
     for (const [suffix, problem] of [['bad-json', 'invalid JSON'], ['unreadable', 'could not be read']]) {
@@ -2131,6 +2136,7 @@ test('native mapper and reviewer launch with personal servers but no project ser
   } finally {
     for (const id of [thread, specialThread, assistantThread]) await waitFor(() => env.instance.nativeOwners.stopThread(id));
     await env.close();
+    for (const name of Object.keys(added)) delete process.env[name];
     if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
   }
 });

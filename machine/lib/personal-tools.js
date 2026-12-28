@@ -55,7 +55,7 @@ async function readPersonalTools({ profile, home, accountDir, environment = {}, 
 // Higher-priority sources claim a name even if a lower-priority source also has it.
 function mergePersonalTools(personal, projectServers = {}) {
   const servers = Object.create(null), warnings = [...personal.warnings];
-  const reserved = new Set(['wheelchair', 'wheelchair-private-tools']);
+  const reserved = new Set(['wheelchair', require('./folder-tools').RESERVED, require('./private-secret').PRIVATE_TOOLS_RESERVED]);
   for (const source of [personal.project, projectServers, personal.general]) {
     for (const [name, entry] of Object.entries(source)) {
       if (reserved.has(name) && source !== projectServers) {

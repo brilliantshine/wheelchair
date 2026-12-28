@@ -544,6 +544,7 @@ module.exports = {
   stepVocabulary: c.stepVocabularies.codexStyle,
   resolveCli, readConfig, loginStatus, usageProbe,
   loginEnv: dir => ({ KIMI_CODE_HOME: home(dir) }),
+  signInEnv: ['KIMI_', 'MOONSHOT_'],
   seed(dir, id) { c.seed(dir, home(), 'AGENTS.md', 'kimi', id); }, prepare() {},
   loginResult: record => record.result,
   loginState(record, pane, captured, { liveTmux, account }) {
