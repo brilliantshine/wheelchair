@@ -1259,3 +1259,51 @@ test('native group restart adopts only a matching terminal lead plan and preserv
     });
   } finally { await f.close(); }
 });
+
+test('real-machine fixture tracks terminal lead liveness through start and stop', async () => {
+  const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
+  const { isStopped } = require('../lib/native/selection');
+  const f = await setupRealMachine();
+  try {
+    const tmux = args => f.instance.tmux(args);
+    const empty = tmux(['list-sessions', '-F', '#S']);
+    assert.equal(empty.ok, false);
+    assert.match(empty.stderr, /no server running/);
+    assert.deepEqual([...f.instance.liveTmux()], []);
+    const call = async (route, body) => {
+      const response = await fetch(`http://127.0.0.1:${f.machine.port}${route}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': f.machine.secret },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const name = 'wc-fixture-live-lead';
+    const started = await call('/v1/sessions', { name, thread_id: 'fixture-live', role: 'lead', cli: 'claude', token: 'fixture', project: 'fixture', project_dir: f.project });
+    assert.equal(started.status, 201);
+    const lead = f.instance.sessions[name];
+    assert.equal(lead.transport, 'terminal');
+    assert.equal(tmux(['list-sessions', '-F', '#S']).stdout.trim(), name);
+    assert.equal(tmux(['has-session', '-t', `=${name}`]).ok, true);
+    assert.equal(isStopped(f.instance, lead), false);
+    assert.equal(tmux(['new-session', '-d', '-s', 'wc-fixture-other']).ok, true);
+    assert.equal(tmux(['new-session', '-d', '-s', 'wc-fixture-other']).ok, false);
+    assert.deepEqual([...f.instance.liveTmux()].sort(), [name, 'wc-fixture-other'].sort());
+    assert.equal(tmux(['has-session', '-t', '=wc-fixture-other']).ok, true);
+    const missing = tmux(['kill-session', '-t', '=wc-missing']);
+    assert.equal(missing.ok, false);
+    assert.match(missing.stderr, /can't find session/);
+    assert.equal(tmux(['kill-session', '-t', '=wc-fixture-other']).ok, true);
+    const stopped = await call(`/v1/sessions/${name}/restart`, { action: 'stop', thread_id: 'fixture-live' });
+    assert.equal(stopped.status, 200);
+    assert.equal(stopped.body.state, 'stopped');
+    assert.equal(isStopped(f.instance, lead), true);
+    assert.equal(tmux(['has-session', '-t', `=${name}`]).ok, false);
+    const killedAgain = tmux(['kill-session', '-t', `=${name}`]);
+    assert.equal(killedAgain.ok, false);
+    assert.match(killedAgain.stderr, /no server running/);
+    const after = tmux(['list-sessions', '-F', '#S']);
+    assert.equal(after.ok, false);
+    assert.match(after.stderr, /no server running/);
+    assert.deepEqual([...f.instance.liveTmux()], []);
+  } finally { await f.close(); }
+});
