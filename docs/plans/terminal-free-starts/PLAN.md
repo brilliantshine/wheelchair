@@ -537,7 +537,7 @@ Filled by Stage 3. One row per worker brief.
 | T7 | Documents and the guide `Source:` remap | documents named in the Spec | standard / picked by the hub |  | picker, `Source:` check | pending |
 | T8 | Real checks, C1 and C2 | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-59 | Spec Real checks, C1, C2 | pending |
 | T9 | A true reason when Codex's sign-in check fails | `/v1/preflight` in `machine/service.js`; the preflight block of `startSession` in `sessions.js`; preflight route in `viewer/test/helpers/app-machine.js`; machine and viewer tests | standard / gpt-6.1-terra | wc-c2933bae8877-worker-60 | the commands in the brief; T8 repeats "Codex only, signed out" | done |
-| T10 | A signed-out default Kimi account is skipped | `loginStatus` in `connectors/kimi/machine.js`; `machine/test/{kimi,connectors-char,connectors-contract}.test.js`; `viewer/test/start-problems.test.js` | standard / picked by the hub |  | the commands in the brief; C2 for Kimi in T8 | pending |
+| T10 | A signed-out default Kimi account is skipped | `loginStatus` in `connectors/kimi/machine.js`; `machine/test/{kimi,connectors-char,connectors-contract}.test.js`; `viewer/test/start-problems.test.js` | standard / gpt-6.1-terra | wc-c2933bae8877-worker-61 | the commands in the brief; C2 for Kimi in T8 | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
