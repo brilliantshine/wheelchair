@@ -24,14 +24,18 @@ async function machineState(changes = {}) {
   for (const [cli, status] of Object.entries(changes.statuses || {})) Object.assign(statuses[cli], status, Object.hasOwn(status, 'version') ? { version: displayVersion(cli, status.version) } : {});
   for (const [cli, login] of Object.entries(changes.logins || {})) { defaults[cli] = login; statuses[cli].logged_in = login.logged_in; }
   const status = service.status(defaults, changes.inventory || { entries: [], inventoryComplete: true, slots: [] }, [], statuses);
+  // The real machine in this checkout still emits the old map until T1 lands.
+  if (status.native_starts?.projects) status.native_starts = { default: status.native_starts.projects['/project'], assistant: status.native_starts.assistant };
+  status.agent_transport = 'native';
   if (changes.native_starts !== undefined) status.native_starts = changes.native_starts;
   const hub = { machines: async () => ({ hub: {} }), call: async () => status };
   return (await usage.machineAccounts(hub)).hub;
 }
 const thread = () => ({ project: '/project', sessions: [] });
+const nativeParent = () => ({ name: 'starter', role: 'lead', live: true, transport: 'native' });
 const accounts = () => connectors.list().map(m => ({ id: `default-${m.provider}`, provider: m.provider, paused: false }));
 
-test('native start kinds and the three reasons for requiring native', async () => {
+test('native starts follow the machine for leads and their starter for helpers', async () => {
   const state = await machineState();
   for (const [role, input, kind] of [
     ['lead', {}, 'lead'], ['mapper', {}, 'helper'], ['sub-lead', { purpose: 'planning' }, 'planning'],
@@ -39,27 +43,29 @@ test('native start kinds and the three reasons for requiring native', async () =
   ]) {
     const start = nativeStart(state, thread(), role, input);
     assert.equal(start.kind, kind);
-    assert.equal(start.required, true);
-    assert.deepEqual(start.clis, state.status.native_starts.projects['/project'][kind].clis);
+    assert.equal(start.required, role === 'lead');
+    assert.deepEqual(start.clis, state.status.native_starts.default[kind].clis);
   }
   assert.equal(nativeStart(state, { ...thread(), assistant: true }, 'lead').kind, 'assistant');
   assert.equal(nativeStart(state, { ...thread(), project_lead: true }, 'lead').kind, 'project-lead');
   assert.equal(nativeStart(state, { ...thread(), project_lead: true }, 'researcher').kind, 'project-lead-helper');
-  const parent = { name: 'parent', role: 'lead', live: true, transport: 'native', native_runtime: { required: true } };
-  const unenrolled = { ...state, status: { ...state.status, native_starts: undefined } };
-  const family = { project: '/removed', sessions: [parent] };
-  assert.equal(nativeStart(unenrolled, family, 'worker', { started_by: parent.name }).required, true);
-  assert.equal(startProblem(unenrolled, { ...nativeStart(unenrolled, family, 'worker', { started_by: parent.name }), accounts: accounts() }, 'gpt').cause, 'not_enabled');
-  assert.equal(nativeStart(unenrolled, family, 'lead').required, true);
-  // A replacement that is still waiting has not launched, so it does not decide.
-  family.sessions.push({ name: 'waiting-lead', role: 'lead', status: 'waiting', live: true });
-  assert.equal(nativeStart(unenrolled, family, 'lead').required, true);
-  parent.live = false;
-  assert.equal(nativeStart(unenrolled, family, 'worker', { started_by: parent.name }).required, true);
-  family.sessions.push({ name: 'new-lead', role: 'lead', transport: 'terminal' });
-  assert.equal(nativeStart(unenrolled, family, 'lead').required, false);
-  parent.transport = 'terminal';
-  assert.equal(nativeStart(unenrolled, family, 'worker', { started_by: parent.name }).required, false);
+  const parent = { name: 'parent', role: 'lead', transport: 'terminal' };
+  const family = { project: '/project', sessions: [parent] };
+  const helper = () => nativeStart(state, family, 'worker', { started_by: parent.name });
+  assert.equal(helper().required, false);
+  assert.equal(startProblem(state, helper(), 'gpt'), null);
+  parent.transport = 'native';
+  state.status.native_starts.default.lead.required = false;
+  state.status.native_starts.default.helper.required = false;
+  assert.equal(helper().required, true);
+  assert.equal(nativeStart(state, family, 'lead').required, false);
+  state.status.native_starts.default.lead.required = true;
+  assert.equal(nativeStart(state, family, 'lead').required, true);
+  for (const [flag, entry] of [['assistant', state.status.native_starts.assistant], ['project_lead', state.status.native_starts.default['project-lead']]]) {
+    const special = { ...family, [flag]: true };
+    entry.required = false; assert.equal(nativeStart(state, special, 'lead').required, false);
+    entry.required = true; assert.equal(nativeStart(state, special, 'lead').required, true);
+  }
 });
 
 test('native start problems use certain version and sign-in observations', async () => {
@@ -125,7 +131,7 @@ test('only a named Kimi account whose folder is confirmed absent is skipped as s
     value.accounts.push({ ...named, name: 'Work', plan: value.accounts.find(account => account.id === 'default-kimi').plan });
   });
   try {
-    const picked = await choose(hub, { ...thread(), machine: 'hub' }, 'mapper');
+    const picked = await choose(hub, { ...thread(), machine: 'hub', sessions: [nativeParent()] }, 'mapper', undefined, { started_by: 'starter' });
     assert.equal(picked.provider, 'claude');
     assert.match(picked.note, /^Kimi.* skipped: is signed out\. Using Claude\.$/);
   } finally { await hub.close(); }
@@ -135,9 +141,10 @@ test('build placement uses the machine grants for each role and mode', async () 
   const granted = await machineState({ options: { nativeShellProjects: ['/project'], nativePilotDocuments: '@thread', nativePilotBuildMerges: true, nativePilotSandbox: '/usr/bin/bwrap' } });
   const denied = await machineState({ options: { nativePilotProviders: ['claude'], nativeShellProjects: [], nativePilotDocuments: false, nativePilotBuildMerges: false, nativePilotSandbox: false } });
   for (const role of ['sub-lead', 'worker', 'verifier']) for (const mode of ['comparison', 'standalone']) {
-    const input = { comparison_build: { mode } };
-    const yes = nativeStart(granted, thread(), role, input);
-    const no = nativeStart(denied, thread(), role, input);
+    const input = { comparison_build: { mode }, started_by: 'starter' };
+    const family = { ...thread(), sessions: [nativeParent()] };
+    const yes = nativeStart(granted, family, role, input);
+    const no = nativeStart(denied, family, role, input);
     assert.equal(yes.clis.includes('claude'), true, `${role}:${mode} grant`);
     assert.equal(no.clis.includes('claude'), false, `${role}:${mode} no grant`);
     assert.equal(startProblem(granted, { ...yes, accounts: accounts() }, 'claude'), null);
@@ -158,26 +165,26 @@ test('placement skips a blocked provider before applying lead pins and worker re
   hub.allThreads = async () => [];
   await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; value.save_for_leads = false; value.review_families = 'both'; for (const p of ['gemini', 'kimi', 'openrouter']) value.harnesses[p] = false; });
   try {
-    const current = { ...thread(), machine: 'hub', provider: 'gpt', cli: 'codex' };
+    const current = { ...thread(), machine: 'hub', provider: 'gpt', cli: 'codex', sessions: [nativeParent()] };
     const lead = await choose(hub, current, 'lead');
     assert.equal(lead.provider, 'claude');
     assert.equal(lead.pinned_blocked, true);
     assert.equal(lead.note, 'Codex skipped: 0.170.0 is too old. Using Claude.');
-    const worker = await choose(hub, current, 'worker', 'top', { provider: 'gpt' });
+    const worker = await choose(hub, current, 'worker', 'top', { provider: 'gpt', started_by: 'starter' });
     assert.equal(worker.provider, 'claude');
     assert.match(worker.note, /Could not use gpt/);
     assert.match(worker.note, /Codex skipped: 0.170.0 is too old/);
-    const reviewer = await choose(hub, current, 'reviewer');
+    const reviewer = await choose(hub, current, 'reviewer', undefined, { started_by: 'starter' });
     assert.equal(reviewer.provider, 'claude');
     assert.equal(reviewer.note, 'Codex skipped: 0.170.0 is too old. Using Claude.');
-    const verifier = await choose(hub, current, 'verifier');
+    const verifier = await choose(hub, current, 'verifier', undefined, { started_by: 'starter' });
     assert.equal(verifier.provider, 'claude');
     assert.equal(verifier.note, 'Codex skipped: 0.170.0 is too old. Using Claude.');
     assert.equal(await require('../app/balancer').reviewFamilies(hub, current), 'claude');
-    const excluded = await choose(hub, current, 'worker', 'top', { not_provider: 'claude' });
+    const excluded = await choose(hub, current, 'worker', 'top', { not_provider: 'claude', started_by: 'starter' });
     assert.equal(excluded.wait.kind, 'start_problem');
     await settings.update(hub, value => { value.review_families = 'gpt'; });
-    const family = await choose(hub, current, 'reviewer');
+    const family = await choose(hub, current, 'reviewer', undefined, { started_by: 'starter' });
     assert.equal(family.provider, 'claude');
     assert.match(family.note, /Reviewers and checkers are set to GPT/);
     await settings.update(hub, value => { value.review_families = 'both'; });
@@ -416,7 +423,7 @@ test('an inherited pool survives a wait and drops when its provider is blocked',
   } finally { await hub.close(); }
 });
 
-test('a terminal lead in an enrolled project cannot start a helper', async () => {
+test('a terminal lead starts a helper while native is enabled', async () => {
   const { makeTemp } = require('../../test-support/run-dir');
   const { Hub } = require('../app/hub');
   const { choose } = require('../app/balancer');
@@ -428,7 +435,7 @@ test('a terminal lead in an enrolled project cannot start a helper', async () =>
   hub.allThreads = async () => [];
   const record = { ...thread(), machine: 'hub', sessions: [{ name: 'lead', role: 'lead', live: true, transport: 'terminal' }] };
   try {
-    await assert.rejects(choose(hub, record, 'mapper', 'top', { started_by: 'lead' }), error => error.agent_reason === true && error.message === "This thread's lead still runs in a terminal. Restart the lead first.");
+    assert.ok((await choose(hub, record, 'mapper', 'top', { started_by: 'lead' })).provider);
     delete state.status.native_starts; usage.clearCache(hub);
     assert.ok((await choose(hub, record, 'mapper', 'top', { started_by: 'lead' })).provider);
   } finally { await hub.close(); }
@@ -576,7 +583,7 @@ test('planning drafter uses the same native placement and note', async () => {
     await hub.save(failureThread);
     await planning.launch(hub, failureThread.id, waitingDraft.name);
     const failed = (await hub.state.thread(failureThread.id)).sessions.find(item => item.name === waitingDraft.name);
-    assert.equal(failed.status, 'failed');
+    assert.equal(failed.status, 'ready');
     assert.equal(failed.waiting_kind, undefined);
     assert.equal(failed.waiting_problems, undefined);
     assert.equal((await hub.state.thread(failureThread.id)).cards.find(card => card.reason === 'start_problem').answered, true);
@@ -604,7 +611,7 @@ test('planning drafter uses the same native placement and note', async () => {
     assert.equal(resumed.waiting_kind, undefined);
     assert.equal(resumed.waiting_problems, undefined);
     assert.equal((await hub.state.thread(waitingThread.id)).cards.find(card => card.reason === 'start_problem').answered, true);
-    assert.equal(launches.length, 2);
+    assert.equal(launches.length, 3);
   } finally { await hub.close(); }
 });
 
@@ -689,8 +696,8 @@ test('new machine grants become available after the status cache is refreshed', 
   hub.machines = async () => ({ hub: { name: 'hub' } }); hub.allThreads = async () => [];
   let status = missing.status;
   hub.call = async () => status;
-  const record = { ...thread(), machine: 'hub' };
-  const input = { comparison_build: { mode: 'standalone' } };
+  const record = { ...thread(), machine: 'hub', sessions: [nativeParent()] };
+  const input = { comparison_build: { mode: 'standalone' }, started_by: 'starter' };
   try {
     assert.equal((await choose(hub, record, 'worker', 'top', input)).wait.kind, 'start_problem');
     status = granted.status;
@@ -712,8 +719,8 @@ test('lead reservation follows lead grants independently of build worker grants'
   hub.machines = async () => ({ hub: { name: 'hub' } });
   hub.allThreads = async () => [];
   let status = structuredClone(state.status);
-  status.native_starts.projects['/project'].lead.clis = ['claude', 'codex'];
-  status.native_starts.projects['/project']['worker:standalone'].clis = ['codex'];
+  status.native_starts.default.lead.clis = ['claude', 'codex'];
+  status.native_starts.default['worker:standalone'].clis = ['codex'];
   hub.call = async () => status;
   await settings.update(hub, value => {
     value.lead_order = ['claude', 'gpt']; value.worker_order = ['claude', 'gpt'];
@@ -728,8 +735,8 @@ test('lead reservation follows lead grants independently of build worker grants'
     const configured = await settings.load(hub);
     const forecast = usage.forecast(configured.accounts.filter(account => account.provider === 'gpt'), await usage.placementReadings(hub), now);
     assert.equal(usage.reserveHold(forecast, configured, now), 'forecast');
-    const current = { ...thread(), machine: 'hub' };
-    const input = { comparison_build: { mode: 'standalone' } };
+    const current = { ...thread(), machine: 'hub', sessions: [nativeParent()] };
+    const input = { comparison_build: { mode: 'standalone' }, started_by: 'starter' };
     assert.equal((await choose(hub, current, 'worker', 'top', input)).provider, 'gpt');
     status = structuredClone(status); status.claude.version = '2.1.347 (Claude Code)';
     usage.clearCache(hub);
@@ -759,7 +766,7 @@ test('a waiting start retries itself after the native grant changes', async () =
   await hub.state.init();
   await settings.update(hub, value => { value.lead_order = ['claude']; value.worker_order = ['claude']; value.save_for_leads = false; });
   hub.machines = async () => ({ hub: { name: 'hub' } });
-  let status = structuredClone(state.status); status.native_starts.projects['/project'].lead.clis = [];
+  let status = structuredClone(state.status); status.native_starts.default.lead.clis = [];
   let launches = 0;
   hub.call = async (_machine, route, method, body) => {
     if (route === '/v1/status') return status;
@@ -830,16 +837,16 @@ test('replacement placement uses a limited worker build grant', async () => {
   });
   let status = structuredClone(state.status);
   status.accounts.push({ id: 'claude-other', cli: 'claude', logged_in: true });
-  status.native_starts.projects['/project']['worker:standalone'].clis = ['codex'];
+  status.native_starts.default['worker:standalone'].clis = ['codex'];
   hub.machines = async () => ({ hub: { name: 'hub' } });
   hub.call = async () => status;
   hub.allThreads = async () => [];
   const build = { run_id: 'run', approval_id: 'approval', mode: 'standalone' };
   const target = { name: 'worker', role: 'worker', provider: 'claude', cli: 'claude', account: 'default-claude', started_by: 'builder', comparison_build: build, _placement: { role: 'worker', provider: 'claude' } };
-  const record = { ...thread(), machine: 'hub', local_run_id: 'run', comparison_build: build, sessions: [target] };
+  const record = { ...thread(), machine: 'hub', local_run_id: 'run', comparison_build: build, sessions: [{ name: 'builder', role: 'sub-lead', transport: 'native' }, target] };
   try {
     assert.equal(await replacementPlacement(hub, record, target), null);
-    status = structuredClone(status); status.native_starts.projects['/project']['worker:standalone'].clis.push('claude');
+    status = structuredClone(status); status.native_starts.default['worker:standalone'].clis.push('claude');
     usage.clearCache(hub);
     assert.equal((await replacementPlacement(hub, record, target)).account.id, 'claude-other');
   } finally { await hub.close(); }
@@ -856,7 +863,7 @@ test('a waiting helper still requires native after its starter ends', async () =
   await hub.state.init();
   await settings.update(hub, value => { value.worker_order = ['claude']; value.save_for_leads = false; });
   hub.machines = async () => ({ hub: { name: 'hub' } });
-  let status = structuredClone(state.status); status.native_starts.projects['/project'].helper.clis = [];
+  let status = structuredClone(state.status); status.native_starts.default.helper.clis = [];
   const launches = [];
   hub.call = async (_machine, route, method, body) => {
     if (route === '/v1/status') return status;
@@ -920,6 +927,32 @@ test('start problem card combines waits and stays dismissed until problems chang
     next.sessions[0].status = 'waiting';
     await syncCard(hub, next);
     assert.equal(next.cards.filter(item => !item.answered).length, 1);
+  } finally { await hub.close(); }
+});
+
+test('a saved card shows the terminal switch advice once only for old programs', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const { emptyThread } = require('../app/threads');
+  const { syncCard } = require('../app/start-problems');
+  const hub = new Hub({ stateDir: await makeTemp('problem-advice-') });
+  await hub.state.init();
+  const record = emptyThread({ project: '/project', machine: 'hub' });
+  const old = provider => ({ provider, machine: 'hub', cause: 'too_old', version: '1', minimum: '2', managed: false });
+  const missing = { provider: 'kimi', machine: 'hub', cause: 'missing' };
+  record.sessions.push({ live: true, status: 'waiting', role: 'lead', waiting_kind: 'start_problem', waiting_problems: [old('gpt'), old('claude'), missing] });
+  try {
+    await syncCard(hub, record); await hub.save(record);
+    const card = (await hub.state.thread(record.id)).cards[0];
+    const advice = 'Or turn off Run agents without terminals in Settings → AI providers.';
+    assert.equal(card.lines.filter(line => line.detail === advice).length, 1);
+    assert.equal(card.body.split(advice).length - 1, 1);
+    assert.deepEqual(card.lines.map(line => [line.provider, line.cause]), [['gpt', 'too_old'], ['claude', 'too_old'], ['kimi', 'missing']]);
+    record.sessions[0].waiting_problems = [missing];
+    await syncCard(hub, record); await hub.save(record);
+    const onlyMissing = (await hub.state.thread(record.id)).cards[0];
+    assert.equal(onlyMissing.body.includes(advice), false);
+    assert.equal(onlyMissing.lines[0].cause, 'missing');
   } finally { await hub.close(); }
 });
 
@@ -998,7 +1031,9 @@ test('card lines explain each machine-observed problem and its action', async ()
       record.sessions.push({ role: 'lead', live: true, status: 'waiting', waiting_kind: wait.kind, waiting_problems: wait.problems });
       await syncCard(hub, record);
       const line = record.cards[0].lines[0];
-      assert.equal(line.text, expected); assert.equal(line.action, action); assert.equal(line.state, null); assert.equal(line.detail, null);
+      assert.equal(line.text, expected); assert.equal(line.action, action); assert.equal(line.state, null);
+      assert.equal(line.cause, cause);
+      assert.equal(line.detail, cause === 'too_old' ? 'Or turn off Run agents without terminals in Settings → AI providers.' : null);
     }
     const state = await machineState();
     const start = { ...nativeStart(state, thread(), 'lead'), accounts: accounts(), clis: [] };
@@ -1378,7 +1413,7 @@ test('update state reaches every thread waiting on the same machine and AI', asy
     await updates.tick(hub);
     for (const record of records) {
       const line = (await hub.thread(record.id)).cards[0].lines[0];
-      assert.equal(line.state, 'failed'); assert.match(line.detail, /still too old/); assert.equal(line.action, 'update');
+      assert.equal(line.state, 'failed'); assert.match(line.text, /still too old/); assert.equal(line.action, 'update');
     }
   } finally { await hub.close(); }
 });

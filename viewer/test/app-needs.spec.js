@@ -238,7 +238,7 @@ test('a start problem shows the hub card and waiting reason', async ({ page }) =
   const ctx = await startWorld({ allowReset: true });
   try {
   await signIn(page, ctx);
-  ctx.machine.status.native_starts = { projects: { '/tmp/project': { lead: { required: true, clis: ['codex'] } } } };
+  ctx.machine.status.native_starts = { default: { lead: { required: true, clis: ['codex'] } } };
   ctx.machine.status.codex = { installed: true, logged_in: true, version: 'codex-cli 0.170.0', tool_observation: 'ready', managed: true };
   await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
   const created = await api(ctx, '/threads', { method: 'POST', body: { project: '/tmp/project', machine: 'hub', message: 'hello' } });
@@ -246,6 +246,7 @@ test('a start problem shows the hub card and waiting reason', async ({ page }) =
   await page.goto(`${ctx.server.url}/app/thread?id=${created.body.id}`);
   const card = page.locator('.card-needs', { hasText: 'No AI can start' });
   await expect(card).toContainText('Codex on hub is 0.170.0');
+  await expect(card.getByText('Or turn off Run agents without terminals in Settings → AI providers.', { exact: true })).toHaveCount(1);
   await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Update Codex' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible();
@@ -273,7 +274,7 @@ test('a skipped AI note appears in the thread and agent details', async ({ page 
   const ctx = await startWorld({ allowReset: true });
   try {
     await signIn(page, ctx);
-    ctx.machine.status.native_starts = { projects: { '/tmp/project': { lead: { required: true, clis: ['codex', 'claude'] } } } };
+    ctx.machine.status.native_starts = { default: { lead: { required: true, clis: ['codex', 'claude'] } } };
     ctx.machine.status.codex = { installed: true, logged_in: true, version: 'codex-cli 0.170.0', tool_observation: 'ready' };
     ctx.machine.status.claude = { installed: true, logged_in: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' };
     await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt', 'claude'] } });
@@ -335,7 +336,7 @@ test('updating a blocked AI waits, fails, and succeeds through the hub', async (
     await signIn(page, ctx);
     const busy = await ctx.make({ cli: 'codex' });
     await ctx.patch(busy.id, t => { Object.assign(t.sessions[0], { provider: 'gpt', live: true, status: 'ready', ready: true, turn_ended: false }); });
-    ctx.machine.status.native_starts = { projects: { '/tmp/project': { lead: { required: true, clis: ['codex'] } } } };
+    ctx.machine.status.native_starts = { default: { lead: { required: true, clis: ['codex'] } } };
     ctx.machine.status.codex = { installed: true, logged_in: true, version: 'codex-cli 0.170.0', tool_observation: 'ready', managed: true };
     ctx.machine.status.recipes = { gpt: true };
     await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
@@ -392,7 +393,7 @@ test('a stopped lead waits for a gated restart with a start problem', async ({ p
       t.lead_succession = [{ from: 'old-lead', to: name, attempt_id: 'handoff', at: new Date().toISOString() }];
     });
     Object.assign(ctx.machine.status, { live_restart: 1, lead_succession: 1, lead_input_protocol: 1 });
-    ctx.machine.status.native_starts = { projects: { '/tmp/project': { lead: { required: true, clis: ['claude'] } } } };
+    ctx.machine.status.native_starts = { default: { lead: { required: true, clis: ['claude'] } } };
     ctx.machine.status.claude = { installed: false, logged_in: true, tool_observation: 'missing' };
     await api(ctx, '/harnesses?fresh=1');
     const restarted = await api(ctx, `/threads/${made.id}/restart`, { method: 'POST', body: {} });

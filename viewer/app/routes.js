@@ -377,6 +377,16 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   }
   if (bits[0] === 'harnesses' && bits.length === 1 && request.method === 'GET') return send(response, 200, await harnesses.describe(hub, url.searchParams.get('fresh') === '1'));
   if (bits[0] === 'onboarding' && bits.length === 1 && request.method === 'GET') return send(response, 200, await harnesses.onboarding(hub));
+  if (bits[0] === 'machines' && bits.length === 3 && bits[2] === 'agent-transport' && request.method === 'POST') {
+    const name = bits[1];
+    if (!(await hub.state.resolveMachine(await hub.machines(), name))) throw appError(404, 'machine not found');
+    if (!['native', 'terminal'].includes(body?.transport)) throw appError(400, 'invalid agent transport');
+    let result;
+    try { result = await hub.client.passThrough(name, '/v1/agent-transport', 'POST', { transport: body.transport }); }
+    catch { return send(response, 502, { error: `${name} isn't reachable.` }); }
+    if (result.status >= 200 && result.status < 300) usage.clearCache(hub);
+    return send(response, result.status, result.body);
+  }
   if (bits[0] === 'machines' && bits.length === 5 && bits[2] === 'harnesses' && bits[4] === 'install' && ['GET', 'POST', 'DELETE'].includes(request.method)) {
     const name = bits[1], provider = bits[3];
     if (!Object.hasOwn(PROVIDERS, provider)) throw appError(404, 'provider not found');
