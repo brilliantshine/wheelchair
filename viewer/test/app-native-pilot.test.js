@@ -1922,6 +1922,21 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     await hub.close();
     await ctx.close();
   });
+  // The terminal process is a stand-in: supply the rollout evidence a real Codex writes.
+  t.mock.method(connector, 'leadInputEvidence', async () => ({ disposition: 'accepted', turn_id: 'fixture-turn', turn_state: 'active' }));
+  t.mock.method(connector, 'leadInputTurn', async () => ({ turn_id: 'fixture-turn', turn_state: 'ended' }));
+  t.mock.method(connector, 'onTurnEnded', async () => ({}));
+  t.mock.method(connector, 'leadInputCompletion', async () => ({ disposition: 'terminal', turn_id: 'fixture-turn' }));
+  const tmux = ctx.instance.tmux.bind(ctx.instance);
+  ctx.instance.tmux = (args, options) => {
+    const result = tmux(args, options);
+    if (args[0] === 'capture-pane') result.stdout = result.stdout
+      .replace('bypass permissions on', 'permissions: read-only').replace('❯', '›')
+      .replace(/› *\n$/, '› Ask Codex to do anything\n');
+    return result;
+  };
+  const eventErrors = [];
+  ctx.instance.emitEvent = async event => { setImmediate(() => hub.event(event).catch(error => eventErrors.push(error))); };
   const record = require('../app/threads').emptyThread({ project: ctx.project, machine: 'hub' });
   Object.assign(record, { cli: 'codex', provider: 'gpt' });
   await hub.save(record);
@@ -2001,9 +2016,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     return until(async () => {
       await succession.reconcileGated(hub, threadId);
       const thread = await hub.thread(threadId);
-      const name = thread._gated_restart?.name;
-      return name && ctx.instance.sessions[name] && thread._gated_restart.phase !== 'reserved' && ctx.instance.sessions[name];
-    }, 'gated replacement did not start');
+      const op = thread._gated_restart;
+      assert.notEqual(op?.request?.state, 'failed', op?.request?.error);
+      const pane = ctx.instance.sessions[op?.name];
+      if (pane?.transport !== 'native' && pane?.status === 'starting') await ctx.instance.checkReady(pane);
+      if (op?.phase === 'initializing' && pane?.transport !== 'native' && Object.values(pane?.lead_input?.receipts || {}).some(r => r.disposition === 'accepted'))
+        await ctx.instance.hook(pane.name, { type: 'turn-ended', source_id: 'fixture-complete', turn_id: 'fixture-turn' });
+      return op?.request?.state === 'succeeded' && pane;
+    }, 'gated replacement did not finish');
   }
   await setSwitch('terminal');
   const gatedTerminal = await gatedLaunch(record.id, back.replacement, 'gated-off');
@@ -2017,5 +2037,6 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   await setSwitch('native');
   const gatedNative = await gatedLaunch(terminalThread.id, terminalLead.name, 'gated-on');
   assert.equal(gatedNative.transport, 'native');
+  assert.deepEqual(eventErrors, []);
 
 });
