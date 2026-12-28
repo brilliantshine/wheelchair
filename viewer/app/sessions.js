@@ -1049,14 +1049,19 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
   const model = placement.resolved ? placement.resolved.model : placement.model;
   const sessionEffort = placement.sessionEffort !== undefined ? placement.sessionEffort : placement.effort;
   const layersText = placement.layers ? placement.layers.text : placement.layersText;
+  const replacing = session.name && thread._succession?.candidate === session.name ? thread._succession.predecessor
+    : session.name && thread._gated_restart?.name === session.name ? thread._gated_restart.from
+    : session.name && thread._live_restart?.replacement_name === session.name ? thread._live_restart.expected_lead : null;
+  const terminalLeads = (thread.sessions || []).filter(old => old.role === 'lead' && old !== session && old.transport !== 'native'
+    && old.worktree === thread.worktree && old.branch === thread.branch);
   return {
     role,
     ...(role === 'lead' && thread.package ? { package_coordinator: true } : {}),
     // Never take an existing document assignment from agent-supplied launch arguments.
-    ...(thread.slug && !thread.multi_repo && !thread.assistant && !thread.project_lead
+    ...(thread.slug && !thread.assistant && !thread.project_lead
       && ['lead', 'sub-lead', 'mapper', 'designer'].includes(role)
-      && thread.sessions?.some(old => old.role === 'lead' && !old.live && old.transport !== 'native'
-        && old.worktree === thread.worktree && old.branch === thread.branch)
+      && terminalLeads.some(old => !old.live || (role === 'lead' && old.name === replacing))
+      && !terminalLeads.some(old => old.live && !(role === 'lead' && old.name === replacing))
       ? { resume_plan: thread.slug } : {}),
     cli,
     ...(connectors.byProvider(provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[provider] ?? null } : {}),

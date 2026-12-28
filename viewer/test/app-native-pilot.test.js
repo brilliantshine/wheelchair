@@ -647,6 +647,22 @@ test('native resumption carries the saved legacy plan rather than an agent-suppl
   assert.equal(body().resume_plan, undefined);
 });
 
+test('plan resumption includes groups and a handover from the live terminal lead only', () => {
+  const { buildStartBody } = require('../app/sessions');
+  const old = { name: 'old', role: 'lead', live: true, transport: 'terminal', worktree: '/checkout', branch: 'wc/t' };
+  const candidate = { name: 'new', role: 'lead', restart_attempt: 'attempt' };
+  const thread = { id: 't', project: '/project', slug: 'plan', worktree: old.worktree, branch: old.branch, sessions: [old, candidate],
+    _succession: { candidate: 'new', predecessor: 'old' } };
+  const body = session => buildStartBody(thread, session, { provider: 'claude', cli: 'claude' }, {}, {});
+  assert.equal(body(candidate).resume_plan, 'plan');
+  assert.equal(body({ name: 'other', role: 'mapper' }).resume_plan, undefined);
+  thread._succession.predecessor = 'someone-else';
+  assert.equal(body(candidate).resume_plan, undefined);
+  old.live = false;
+  thread.multi_repo = { id: 'group', primary: 'a', repos: [{ alias: 'a', path: '/project' }] };
+  assert.equal(body(candidate).resume_plan, 'plan');
+});
+
 function nativeCompletion(thread, target, { turn = 'turn', seq = 1, at, limited = true } = {}) {
   return require('../../machine/lib/native/lead').completion({
     thread: thread.id, cli: target.cli, account: target.account,
