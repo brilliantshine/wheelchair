@@ -5506,7 +5506,10 @@ test('machine version refusals agree with adapter admission for each native prov
           } else if (problem === 'unsupported') {
             assert.equal(error.code, 'native_program');
             assert.equal(error.message, `Wheelchair does not support ${manifest.displayName} ${version} yet. Update Wheelchair`);
-          } else assert.equal(error.message, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`);
+          } else {
+            assert.equal(error.code, 'native_settings');
+            assert.equal(error.message, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`);
+          }
         }
         assert.equal(service.nativeOwners.reserved(session.name), false);
         return true;

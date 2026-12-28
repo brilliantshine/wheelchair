@@ -566,7 +566,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     throw refusal(422, text, 'native_program');
   }
   try { adapter.native(config); }
-  catch { throw refusal(422, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`); }
+  catch { throw refusal(422, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`, 'native_settings'); }
   if (config.buildBinding) {
     Object.assign(session, { transport: 'native', native_runtime: { version: 1, ...policy }, comparison_launch: 'starting' });
     service.sessions[name] = session;
