@@ -5,3 +5,5 @@ module.exports.roleInput = require('../native-acp').roleInput;
 
 module.exports.ownTools = access => access === 'full' ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'ReadMediaFile', 'WebSearch', 'FetchURL', 'Agent', 'Skill'] :
   access === 'read' ? ['Read', 'Glob', 'Grep', 'ReadMediaFile'] : [];
+
+module.exports.scoutHelper = 'Agent';

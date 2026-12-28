@@ -226,3 +226,5 @@ module.exports = function native(config) {
 };
 
 module.exports.pilotLead = true;
+
+module.exports.scoutHelper = 'spawn_agent';

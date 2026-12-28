@@ -318,7 +318,7 @@ function describeSession(config) {
       + 'Answer a user message in visible text before your next tool call, after one quick read-only status check if needed.');
   } else lines.push('This session has no command line.');
   if (commandAccess === 'full') {
-    const helper = { claude: 'Agent', codex: 'spawn_agent', kimi: 'Agent', agy: 'invoke_subagent' }[cli];
+    const helper = native.scoutHelper;
     lines.push(helper ? `You can use your built-in helper (${helper}) as your scout. Wait for it before ending your turn.`
       : 'This AI has no built-in helper. Read code yourself.');
     lines.push('A skill that needs a command runs it through wheelchair_shell.');

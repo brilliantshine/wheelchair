@@ -17,3 +17,5 @@ module.exports.roleInput = require('../native-acp').roleInput;
 
 module.exports.ownTools = access => access === 'full' ? ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent'] :
   access === 'read' ? ['read_file'] : [];
+
+module.exports.scoutHelper = 'invoke_subagent';

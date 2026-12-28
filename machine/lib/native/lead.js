@@ -410,7 +410,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       }
     }
   }
-  if (cli === 'claude') config.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1';
+  Object.assign(config.env, adapter.native.programEnv);
   if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
   if (!adapter.native.pilotLead) {
