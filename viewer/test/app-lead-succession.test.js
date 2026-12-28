@@ -1338,6 +1338,18 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   }
 });
 
+test('gated restart checks the machine version before stopping either kind of lead', async t => {
+  for (const transport of ['terminal', 'native']) await t.test(transport, async t => {
+    const f = await fixture(t);
+    await f.change((thread, lead) => { thread.active_lead = lead.name; lead.transport = transport; });
+    f.machine.status.version = 'another-version';
+    await assert.rejects(f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
+      { by: 'user', attemptId: 'version-mismatch' })), /out of date/);
+    assert.equal((await f.saved()).sessions[0].live, true);
+    assert.deepEqual(f.stopped, []);
+  });
+});
+
 test('gated native restart checks eligibility before stopping and refuses a terminal replacement', async t => {
   const f = await fixture(t);
   const native = { transport: 'native', native_runtime: { version: 1 } };

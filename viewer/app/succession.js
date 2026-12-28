@@ -1103,8 +1103,7 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
   }
   if (!automatic) quotaPool = await gatedQuotaPool(hub, thread, lead, { check: true, requestedPool });
   const restart = require('./live-restart.js');
-  const status = lead.transport === 'native' ? await restart.checkMachineCompatibility(hub, thread.machine, lead)
-    : await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS);
+  const status = await restart.checkMachineCompatibility(hub, thread.machine, lead);
   const nativeProtocol = require('./start-problems.js').replacementProtocol(status, lead);
   if (nativeProtocol && lead.live) restart.checkNativeSource(status, thread, lead);
   const previous = thread._gated_restart;
@@ -1470,6 +1469,14 @@ async function reserveGatedLaunch(hub, thread, op) {
 }
 
 async function performGatedStop(hub, thread, op, target, phase) {
+  if (phase === 'stopping' && target.live && !op.cancel_for) {
+    const restart = require('./live-restart.js');
+    let status;
+    try {
+      status = await restart.checkMachineCompatibility(hub, thread.machine, target);
+      if (require('./start-problems.js').replacementProtocol(status, target)) restart.checkNativeSource(status, thread, target);
+    } catch { return; }
+  }
   const result = await retirement(hub, thread, target, { op, phase }).catch(() => null);
   if (!result || !(target.init_gate && target.restart_attempt ? result.state === 'retired' : ['stopped', 'absent'].includes(result.state))) return;
   await hub.withCoordinatedThread(thread.id, async () => {
