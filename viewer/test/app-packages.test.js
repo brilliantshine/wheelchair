@@ -384,7 +384,15 @@ test('14 failed member start recovers by ordinary restart with stub summary', as
     const current = await h.thread(id);
     const text = [...current.sessions.flatMap(s => s.queue || []).map(q => q.text), ...ctx.machine.calls.filter(c => c.path.includes('/input')).map(c => JSON.stringify(c.body))].join('\n');
     // The kept first message carries the request, so the restart context names it as history.
-    assert.ok(text.includes('[wc:context stub]')); assert.ok(text.includes('stub_history')); assert.ok(text.includes('a scope'));
+    assert.ok(text.includes('stub_history')); assert.ok(text.includes('first_message_unsent')); assert.ok(text.includes('a scope'));
+    const name = restarted.body.name;
+    for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+      if (!(await h.thread(id)).sessions.find(s => s.name === name).queue?.length) break;
+      await event(ctx, id, name, 'turn-ended');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const requests = ctx.machine.sessions.get(name).submits.filter(value => value.startsWith('[wc:context stub]'));
+    assert.equal(requests.length, 1); assert.ok(requests[0].includes('a scope'));
   } finally { await close(ctx); }
 });
 

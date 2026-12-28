@@ -3998,11 +3998,35 @@ test('a failed first start returns the thread and keeps the user message on its 
   assert.deepEqual(lead.queue.map(item => [item.text, item.source]), [['First user message', 'user']]);
   machine.status.version = 'obsolete';
   assert.equal((await api(hub, 'POST', `/threads/${thread.id}/restart`, {})).status, 409);
-  await quiet.checkQuiet(hub);
-  const saved = await hub.thread(thread.id);
   // The kept message is waiting work, so the thread offers Restart lead once.
+  for (let i = 0; i < 3; i++) await quiet.checkQuiet(hub);
+  const saved = await hub.thread(thread.id);
   assert.equal(saved.sessions[0].queue.length, 1);
-  assert.deepEqual(saved.cards.filter(item => item.reason === 'lead_restart').map(item => item.session), [lead.name]);
+  const cards = value => value.cards.filter(item => item.reason === 'lead_restart');
+  assert.deepEqual(cards(saved).map(item => [item.session, Boolean(item.answered)]), [[lead.name, false]]);
+  machine.status.version = 'commit-1';
+  machine.startHandler = null;
+  const restarted = await api(hub, 'POST', `/threads/${thread.id}/restart`, {});
+  assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
+  await quiet.checkQuiet(hub);
+  assert.deepEqual(cards(await hub.thread(thread.id)).map(item => [item.id, Boolean(item.answered)]), [[cards(saved)[0].id, true]]);
+});
+
+test('a first start refused for a missing branch shows only the branch problem', async t => {
+  const { dir, hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const call = hub.client.call;
+  t.mock.method(hub.client, 'call', async (host, route, ...args) => {
+    if (route.startsWith('/v1/projects?check=')) return { checked: { ok: true, path: dir } };
+    return call(host, route, ...args);
+  });
+  machine.startHandler = () => { throw Object.assign(new Error('dev no longer exists on GitHub.'), { status: 422, code: 'base_missing', branch: 'dev' }); };
+  assert.equal((await api(hub, 'POST', '/threads', { project: dir, cli: 'claude', message: 'First user message' })).status, 201);
+  for (let i = 0; i < 3; i++) await quiet.checkQuiet(hub);
+  const [saved] = await hub.allThreads();
+  assert.deepEqual(saved.base_problem, { code: 'base_missing', message: 'dev no longer exists on GitHub.', branch: 'dev' });
+  assert.deepEqual(saved._base_held.map(item => item.text), ['First user message']);
+  assert.deepEqual(saved.cards, []);
 });
 
 test('restartNotNeeded and a pre-existing failed lead do not report a startup stall', async t => {
