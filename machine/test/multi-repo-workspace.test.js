@@ -1093,3 +1093,18 @@ test('group project lead restarts without a thread branch and starts its researc
     assert.equal(helper.worktree, lead.worktree);
   } finally { await f.close(); }
 });
+
+test('crashed terminal group lead restarts only when tmux confirms it absent', async () => {
+  const f = await fixture();
+  try {
+    const old = await started(f.start('lead', 'wc-crashed-group'));
+    enableNative(f);
+    const restart = name => f.start('lead', name, { cli: 'codex', model: 'gpt-5', worktree: old.worktree, branch: old.branch });
+    f.machine.liveTmux = () => null;
+    const unknown = await restart('wc-crashed-unknown');
+    assert.equal(unknown.status, 409, JSON.stringify(unknown.body));
+    f.machine.liveTmux = () => new Set();
+    const next = await started(restart('wc-crashed-next'));
+    assert.equal(next.transport, 'native');
+  } finally { await f.close(); }
+});
