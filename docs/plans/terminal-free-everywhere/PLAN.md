@@ -14,13 +14,6 @@ the north star this plan serves.
 Ordered by leverage; discussed one at a time. More follow once the last research report (what
 terminal agents can do that these cannot) is in.
 
-### Q1: How does someone go back to terminals?
-- **Context:** the idea promises Mac users a way back. No control exists today; the setting is a
-  hand-edited block in each machine's `machine.json`, read when the machine service starts.
-- **Options:** a switch per machine in Settings, shown for every machine; the same switch on Macs
-  only; a switch per project.
-- **Recommendation:** per machine, for every machine.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -47,6 +40,7 @@ terminal agents can do that these cannot) is in.
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | D1 | The live thread fe85c7628f70 (splitting large files) was asked about in round 1 and the answer was to keep the plan as it is. It still has no plan | An overlap already asked is not asked again | defaulted |
+| D2 | Settings gets a switch per machine for going back to terminals, shown for every machine (Linux, WSL, Mac). New agents follow it right away; a running thread follows it when its lead restarts | One tap to recover on any machine, for about the cost of a Mac-only switch (card 6b11d908) | user |
 
 ## Spec
 
