@@ -87,13 +87,19 @@ function workspace(input) {
 }
 
 function checkRestart(service, input) {
+  // Special leads use their own project identity checks, not a thread workspace.
+  if (input.assistant || input.project_lead) return;
   const owners = service.nativeOwners;
   const leads = [...owners.owners.values()].filter(owner => owner.thread === input.thread_id
     && owner.role === 'lead' && owner.restartWorkspace);
   if (!leads.length && !input.multi_repo) return;
   const key = workspace(input);
-  if (!key || !leads.some(owner => owner.restartWorkspace === key && owner.restartProject === input.project_dir
-      && owners.matches(owner, service.sessions[owner.launch.name]))) {
+  const terminal = Object.values(service.sessions || {}).some(session => session.role === 'lead'
+    && session.thread_id === input.thread_id && session.transport !== 'native'
+    && !session.assistant && !session.project_lead && workspace(session) === key
+    && session.multi_repo?.repos?.some(repo => repo.alias === session.multi_repo.primary && repo.path === input.project_dir));
+  if (!key || !(terminal || leads.some(owner => owner.restartWorkspace === key && owner.restartProject === input.project_dir
+      && owners.matches(owner, service.sessions[owner.launch.name])))) {
     throw Object.assign(Error('native restart workspace changed'), { status: 409 });
   }
 }
@@ -158,7 +164,11 @@ async function matchesCheckout(project, cwd, expectedBranch, { detached = false 
 
 function isStopped(service, s) {
   if (s.status === 'stopped') return true;
-  if (s.transport !== 'native' || !service.nativeOwners) return false;
+  if (s.transport !== 'native') {
+    const live = service.liveTmux?.();
+    return live instanceof Set && !live.has(s.name);
+  }
+  if (!service.nativeOwners) return false;
   const owner = service.nativeOwners.owners.get(s.name);
   if (!service.nativeOwners.matches(owner, s)) return false;
   if (owner.stopped) return true;
@@ -220,6 +230,28 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     && !input.assistant && !input.project_lead && session.worktree && session.worktree === parent.worktree
     && session.branch && session.branch === parent.branch && session.started_by_instance
     && session.started_by_instance === parent.session_instance;
+  if (input.assistant || input.project_lead || input.project_lead_helper) {
+    if (guarded || planning) return null;
+    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected)
+        || (!input.assistant && !project)) return null;
+    if (input.multi_repo && (input.assistant || !Array.isArray(input.multi_repo.repos)
+        || !input.multi_repo.repos.some(repo => repo.alias === input.multi_repo.primary && repo.path === input.project_dir)
+        || (input.project_lead_helper && !sameRepositories(input.multi_repo, parent?.multi_repo)))) return null;
+    const kind = input.assistant ? 'assistant' : 'project-lead';
+    // Replacement selection runs after the old lead's stop is confirmed.
+    if (restartAttempt && (input.project_lead_helper || (input.assistant && input.project_lead)
+        || !([...(service.nativeOwners?.owners.values() || [])].some(owner => {
+          const source = service.sessions[owner.launch.name];
+          return source?.thread_id === input.thread_id
+            && matchesSpecialSource(service, owner, source, kind, input.project_dir);
+        }) || Object.values(service.sessions).some(source => source.role === 'lead'
+          && source.thread_id === input.thread_id && source.transport !== 'native' && !source.project_lead_helper
+          && (kind === 'assistant' ? source.assistant && !source.project_lead
+            : source.project_lead && !source.assistant && source.project_dir === input.project_dir))))) return null;
+    if (input.project_lead_helper) return child && role === 'researcher' ? role : null;
+    if (role !== 'lead') return null;
+    return kind;
+  }
   if (input.multi_repo) {
     const { primary, repos } = input.multi_repo;
     const helper = child && ['mapper', 'designer', 'reviewer', 'researcher'].includes(role)
@@ -233,7 +265,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
       && typeof session.worktree === 'string' && Array.isArray(repos) && Object.keys(session.repos || {}).length === repos.length
       && require('./documents').workspace(options, session, session);
     if ((!direct && !streamLead && !coordinator && !isolated && !grant && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning
-        || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
+        || (restartAttempt && !workspace(input)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !groupBinding(options, { ...session, multi_repo: input.multi_repo }, child ? parent : undefined)
         || (session.multi_repo && !groupBinding(options, session, { ...session, multi_repo: input.multi_repo }))
@@ -266,21 +298,6 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
       && !input.assistant && !input.project_lead && !input.project_lead_helper
       && !parent.assistant && !parent.project_lead && session.created_worktree && input.purpose === 'planning' && !options.nativeReadOnlyTools
       && options.nativePilotPlanning === true ? 'planning' : null;
-  }
-  if (input.assistant || input.project_lead || input.project_lead_helper) {
-    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected)
-        || (!input.assistant && !project)) return null;
-    const kind = input.assistant ? 'assistant' : 'project-lead';
-    // Replacement selection runs after the old lead's stop is confirmed.
-    if (restartAttempt && (input.project_lead_helper || (input.assistant && input.project_lead)
-        || ![...(service.nativeOwners?.owners.values() || [])].some(owner => {
-          const source = service.sessions[owner.launch.name];
-          return source?.thread_id === input.thread_id
-            && matchesSpecialSource(service, owner, source, kind, input.project_dir);
-        }))) return null;
-    if (input.project_lead_helper) return child && role === 'researcher' ? role : null;
-    if (role !== 'lead') return null;
-    return kind;
   }
   if (!project || !(child || (role === 'lead' && (!input.worktree || restartAttempt || stoppedRestart)))) return null;
   if (restartAttempt && (options.nativeReadOnlyTools || (!direct && options.nativeMessagingProvider === cli))) return null;

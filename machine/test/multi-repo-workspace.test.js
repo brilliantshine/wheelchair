@@ -36,7 +36,7 @@ async function fixture() {
   const call = async (url, body, token) => { const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { 'x-wheelchair-session-token': token } : {}) }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json() }; };
   const multi = { id: 'm', primary: 'a', repos: [{ alias: 'a', path: a }, { alias: 'b', path: b }] };
   const start = (role, name, extra = {}) => call('/v1/sessions', { name, role, cli: 'claude', thread_id: '123456789abc', token: name, project: 'multi:m', project_dir: a, multi_repo: multi, ...extra });
-  return { root, a, b, machine, call, multi, start, close: async () => { await new Promise(resolve => server.close(resolve)); process.env.PATH = oldPath; } };
+  return { root, a, b, machine, call, multi, start, port: server.address().port, close: async () => { await new Promise(resolve => server.close(resolve)); process.env.PATH = oldPath; } };
 }
 
 test('multi-repo validation, scan and changed-repo HTTP routes', async () => {
@@ -511,7 +511,7 @@ function nativeRunner(machine, handles = new Map()) {
   owners.start = async config => {
     const { name, version, role, thread, account, cli, buildBinding } = config;
     const launch = require('../lib/native/journal').identity(config);
-    const handle = { launch, role, thread, account, cli, buildBinding,
+    const handle = { launch, role, thread, account, cli, buildBinding, config,
       workerCheckout: role === 'worker' ? config.cwd : undefined, receipts: new Map() };
     handles.set(name, handle);
     return { version, capabilities: ['submit'], buildBinding, conversation: 'fixture-conversation' };
@@ -1017,4 +1017,245 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   assert.ok(servers.project_primary);
   assert.equal(servers.project_secondary, undefined);
   assert.match(JSON.stringify(servers.project_primary), new RegExp(f.a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('terminal group lead restarts natively only in its saved workspace', async t => {
+  const f = await fixture();
+  try {
+    const lead = await started(f.start('lead', 'wc-group-terminal'));
+    enableNative(f);
+    f.machine.liveTmux = () => new Set([lead.name]);
+    const restart = (label, extra = {}) => f.start('lead', `wc-group-${label}`, {
+      cli: 'codex', model: 'gpt-5', worktree: lead.worktree, branch: lead.branch,
+      restart_attempt: label, ...extra,
+    });
+    for (const [label, extra] of [
+      ['group', { multi_repo: { ...f.multi, id: 'other' } }],
+      ['folder', { worktree: path.join(f.root, 'other') }],
+      ['branch', { branch: 'other' }],
+    ]) await t.test(`refuses changed ${label}`, async () => {
+      const result = await restart(label, extra);
+      assert.equal(result.status, 409, JSON.stringify(result.body));
+      assert.match(result.body.error, /workspace changed/);
+    });
+    await t.test('refuses a missing member without creating it', async () => {
+      git(f.b, 'worktree', 'remove', lead.repos.b.worktree);
+      const result = await restart('missing');
+      assert.equal(result.status, 409, JSON.stringify(result.body));
+      assert.match(result.body.error, /native restart checkout missing/);
+      assert.equal(fs.existsSync(lead.repos.b.worktree), false);
+      git(f.b, 'worktree', 'add', lead.repos.b.worktree, lead.branch);
+    });
+    await t.test('accepts an unpinned handover candidate', async () => {
+      const next = await started(restart('handover', { idle_start: true }));
+      assert.equal(next.transport, 'native');
+      assert.equal(next.worktree, lead.worktree);
+    });
+    await t.test('accepts a pinned live restart', async () => {
+      const next = await started(restart('live', { required_native_protocol: 1 }));
+      assert.equal(next.transport, 'native');
+      assert.equal(next.worktree, lead.worktree);
+    });
+  } finally { await f.close(); }
+});
+
+test('terminal assistant and project leads restart with their original special identity', async () => {
+  const f = await fixture();
+  try {
+    const single = { multi_repo: undefined, project: 'a', project_dir: f.a };
+    const assistant = { ...single, thread_id: 'assistant', assistant: true, prompt_role: 'assistant' };
+    const project = { ...single, thread_id: 'project', project_lead: true, prompt_role: 'project-lead', project_machine: 'local' };
+    await started(f.start('lead', 'wc-assistant-old', assistant));
+    await started(f.start('lead', 'wc-project-old', project));
+    enableNative(f);
+    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['codex'], nativePilotProject: [f.a, f.b] });
+    const next = (name, input) => f.start('lead', name, { ...input, cli: 'codex', model: 'gpt-5', restart_attempt: name });
+    assert.equal((await started(next('wc-assistant-new', assistant))).transport, 'native');
+    const wrong = await next('wc-project-wrong', { ...project, project_dir: f.b });
+    assert.equal(wrong.status, 409, JSON.stringify(wrong.body));
+    assert.equal((await started(next('wc-project-new', project))).transport, 'native');
+  } finally { await f.close(); }
+});
+
+test('group project lead uses native special tools after restart and starts a researcher', async () => {
+  const f = await fixture();
+  let hubServer;
+  try {
+    const special = { project_lead: true, prompt_role: 'project-lead', project_machine: 'local' };
+    const old = await started(f.start('lead', 'wc-group-project-old', special));
+    enableNative(f);
+    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['codex'] });
+    f.machine.nativeStartupOptions = false;
+    f.machine.config.agent_transport = 'native';
+    const lead = await started(f.start('lead', 'wc-group-project-new', { ...special, cli: 'codex', model: 'gpt-5', restart_attempt: 'group-project' }));
+    assert.equal(lead.transport, 'native');
+    assert.equal(lead.branch, null);
+    assert.equal(lead.worktree, old.worktree);
+    const fresh = await started(f.start('lead', 'wc-group-project-fresh', { ...special, thread_id: 'abcdef012345', cli: 'codex', model: 'gpt-5' }));
+    assert.equal(fresh.transport, 'native');
+    const single = await started(f.start('lead', 'wc-single-project', { ...special, thread_id: 'abcdef012346', multi_repo: undefined, project: 'a', cli: 'codex', model: 'gpt-5' }));
+    const owners = f.machine.nativeOwners.owners;
+    const available = require('../lib/native/tools').available;
+    const toolNames = session => available(owners.get(session.name).config.agentTools).map(tool => tool.name).sort();
+    assert.deepEqual(toolNames(lead), toolNames(single));
+    assert.ok(toolNames(lead).includes('wheelchair_project_lead_refresh'));
+    assert.ok(toolNames(lead).includes('wheelchair_session_start'));
+    const { Hub } = require('../../viewer/app/hub');
+    const { startServer } = require('../../viewer/test/helpers/server');
+    const hubState = path.join(f.root, 'hub-state');
+    fs.mkdirSync(hubState);
+    const hub = new Hub({ stateDir: hubState });
+    await hub.state.init();
+    await require('../../viewer/app/settings').update(hub, value => {
+      value.project_leads = 'on';
+      value.provider_orders.researcher = ['gpt'];
+      value.multi_repo_projects.push({ ...f.multi, name: 'Fixture group', machine: 'far' });
+    });
+    const secret = 'fixture-secret';
+    fs.writeFileSync(path.join(hubState, 'machines.json'), JSON.stringify({ far: { name: 'far', address: '127.0.0.1', port: f.port, secret } }));
+    await hub.save({ id: lead.thread_id, local_run_id: 'fixture', project: 'multi:m', machine: 'far', project_lead: true,
+      multi_repo: f.multi, worktree: lead.worktree, active_lead: lead.name, stub: false, archived: false,
+      sessions: [{ ...lead, role: 'lead', live: true, ready: true, status: 'ready', queue: [] }],
+      cards: [], asides: [], pinned: {}, queues: {}, sent: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    f.machine.version = require('../../viewer/test/helpers/app-machine').REPO_HEAD;
+    hubServer = await startServer({ stateDir: hubState, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_CODE_VERSION: f.machine.version } });
+    f.machine.config.hub_url = hubServer.url;
+    f.machine.secret = async () => secret;
+    f.machine.pollStatus = async () => ({ version: f.machine.version, agent_transport: 'native',
+      native_runtime_protocol: 1, ...require('../lib/native/selection').starts(f.machine),
+      codex: { installed: true, logged_in: true, version: 'codex-cli 0.178.0' },
+      accounts: [{ id: 'default-gpt', cli: 'codex', logged_in: true }] });
+    const config = owners.get(lead.name).config;
+    config.env.WHEELCHAIR_MACHINE_ORIGIN = `http://127.0.0.1:${f.port}`;
+    const signal = new AbortController().signal;
+    const journal = { identity: 'fixture', pending: [], append() {} };
+    const execute = require('../lib/native/tools').create(config, journal, signal, {}, () => signal);
+    const refreshed = JSON.parse(await execute('turn', 'refresh', 'wheelchair_project_lead_refresh', {}));
+    assert.equal(refreshed.ok, true, JSON.stringify(refreshed));
+    assert.deepEqual(Object.keys(refreshed.commits).sort(), ['a', 'b']);
+    assert.equal(refreshed.commits.a, git(f.a, 'rev-parse', 'HEAD'));
+    assert.equal(refreshed.commits.b, git(f.b, 'rev-parse', 'HEAD'));
+    const request = JSON.parse(await execute('turn', 'researcher', 'wheelchair_session_start', {
+      role: 'researcher', attempt: 'group-research', title: 'Research', brief: 'Research the group.',
+    }));
+    assert.ok(request.session?.name, JSON.stringify(request));
+    const helper = f.machine.sessions[request.session.name];
+    assert.equal(helper?.transport, 'native', JSON.stringify(request));
+    assert.equal(helper.worktree, lead.worktree);
+  } finally { if (hubServer) await hubServer.stop(); await f.close(); }
+});
+test('crashed terminal group lead restarts only when tmux confirms it absent', async () => {
+  const f = await fixture();
+  try {
+    const old = await started(f.start('lead', 'wc-crashed-group'));
+    enableNative(f);
+    const restart = name => f.start('lead', name, { cli: 'codex', model: 'gpt-5', worktree: old.worktree, branch: old.branch });
+    f.machine.liveTmux = () => null;
+    const unknown = await restart('wc-crashed-unknown');
+    assert.equal(unknown.status, 409, JSON.stringify(unknown.body));
+    f.machine.liveTmux = () => new Set();
+    const next = await started(restart('wc-crashed-next'));
+    assert.equal(next.transport, 'native');
+  } finally { await f.close(); }
+});
+
+test('native group restart adopts only a matching terminal lead plan and preserves it across handover', async t => {
+  const f = await fixture();
+  try {
+    enableNative(f);
+    Object.assign(f.machine.options, { nativePilotDocuments: '@thread', nativePilotProviders: ['codex'] });
+    let index = 0;
+    const prepare = async (plan = true) => {
+      const thread_id = (++index).toString(16).padStart(12, '0');
+      f.machine.nativeStartupOptions = false;
+      f.machine.config.agent_transport = 'terminal';
+      const old = await started(f.start('lead', `wc-plan-old-${index}`, { thread_id }));
+      const folder = path.join(old.primary_worktree, 'docs', 'plans', 'example');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'IDEA.md'), 'idea\n');
+      if (plan) fs.writeFileSync(path.join(folder, 'PLAN.md'), '---\nslug: example\n---\n');
+      git(old.primary_worktree, 'add', 'docs'); git(old.primary_worktree, 'commit', '-m', 'plan');
+      f.machine.nativeStartupOptions = true;
+      return { old, thread_id, start: (label, extra = {}) => f.start('lead', `wc-plan-${index}-${label}`, {
+        thread_id, cli: 'codex', model: 'gpt-5', worktree: old.worktree, branch: old.branch, ...extra,
+      }) };
+    };
+    await t.test('adopts a committed group plan', async () => {
+      const p = await prepare();
+      const next = await started(p.start('adopt', { restart_attempt: 'adopt', resume_plan: 'example' }));
+      assert.equal(next.native_plan, 'example');
+    });
+    await t.test('adopts an idea without a plan', async () => {
+      const p = await prepare(false);
+      const next = await started(p.start('idea', { restart_attempt: 'idea', resume_plan: 'example' }));
+      assert.equal(next.native_plan, 'example');
+    });
+    await t.test('a live handover passes the plan to its mapper', async () => {
+      const p = await prepare();
+      f.machine.liveTmux = () => new Set([p.old.name]);
+      const next = await started(p.start('handover', { restart_attempt: 'handover', idle_start: true, resume_plan: 'example' }));
+      assert.equal(next.native_plan, 'example');
+      f.machine.liveTmux = () => new Set();
+      const stopped = await f.call(`/v1/sessions/${p.old.name}/restart`, { action: 'stop', thread_id: p.thread_id });
+      assert.equal(stopped.body.state, 'stopped');
+      const activation = await f.call(`/v1/sessions/${next.name}/succession`, { action: 'activate', attempt_id: 'handover', thread_id: p.thread_id });
+      assert.equal(activation.body.state, 'activated');
+      const mapper = await started(f.start('mapper', 'wc-plan-mapper', { thread_id: p.thread_id, cli: 'codex', model: 'gpt-5', worktree: next.worktree, branch: next.branch, started_by: next.name }));
+      assert.equal(mapper.native_plan, 'example');
+      f.machine.liveTmux = () => new Set();
+    });
+    await t.test('a dropped handover leaves its assignment for a later start', async () => {
+      const p = await prepare();
+      f.machine.liveTmux = () => new Set([p.old.name]);
+      const candidate = await started(p.start('dropped', { restart_attempt: 'dropped', idle_start: true, resume_plan: 'example' }));
+      assert.equal(candidate.native_plan, 'example');
+      f.machine.nativeOwners.stop = async launch => { f.machine.nativeOwners.owners.get(launch.name).stopped = true; return true; };
+      const dropped = await f.call(`/v1/sessions/${candidate.name}/succession`, { action: 'abort', attempt_id: 'dropped', thread_id: p.thread_id });
+      assert.equal(dropped.body.state, 'aborted');
+      assert.equal(f.machine.sessions[candidate.name].status, 'stopped');
+      f.machine.liveTmux = () => new Set();
+      const next = await started(p.start('later', { restart_attempt: 'later' }));
+      assert.equal(next.native_plan, 'example');
+    });
+    await t.test('unadoptable plan logs and does not stop the lead', async () => {
+      const p = await prepare();
+      const messages = [];
+      const original = console.error;
+      console.error = (...args) => messages.push(args.join(' '));
+      try {
+        const next = await started(p.start('bad', { restart_attempt: 'bad', resume_plan: 'not-present' }));
+        assert.equal(next.native_plan, '@thread');
+        assert.ok(messages.some(line => line.includes(next.name) && line.includes('existing plan could not be adopted')));
+      } finally { console.error = original; }
+    });
+    await t.test('a saved assignment from another checkout refuses the restart', async () => {
+      const other = await prepare();
+      const dir = path.join(f.machine.stateDir, 'native-plans');
+      const existing = new Set(fs.readdirSync(dir));
+      await started(other.start('other-assignment', { restart_attempt: 'other-assignment', resume_plan: 'example' }));
+      const otherNames = fs.readdirSync(dir).filter(name => !existing.has(name));
+      assert.equal(otherNames.length, 1);
+      const otherCheckout = JSON.parse(fs.readFileSync(path.join(dir, otherNames[0]), 'utf8')).checkout;
+      const p = await prepare();
+      const before = new Set(fs.readdirSync(dir));
+      const previous = await started(p.start('assigned', { restart_attempt: 'assigned', resume_plan: 'example' }));
+      assert.equal(previous.native_plan, 'example');
+      const names = fs.readdirSync(dir).filter(name => !before.has(name));
+      assert.equal(names.length, 1);
+      const file = path.join(dir, names[0]);
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.notEqual(saved.checkout, otherCheckout);
+      fs.writeFileSync(file, JSON.stringify({ ...saved, checkout: otherCheckout }));
+      const result = await p.start('changed-assignment', { restart_attempt: 'changed-assignment', resume_plan: 'example' });
+      assert.equal(result.status, 409);
+      assert.match(result.body.error, /plan assignment changed/);
+    });
+    await t.test('a live lead gives no plan to a start that is not its handover', async () => {
+      const p = await prepare();
+      f.machine.liveTmux = () => new Set([p.old.name]);
+      const next = await started(p.start('other', { restart_attempt: 'other', resume_plan: 'example' }));
+      assert.equal(next.native_plan, '@thread');
+      f.machine.liveTmux = () => new Set();
+    });
+  } finally { await f.close(); }
 });

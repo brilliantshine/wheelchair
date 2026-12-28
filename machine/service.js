@@ -1817,7 +1817,7 @@ class MachineService {
     if (!await this.removePlanningCheckout(name)) return pending('cleanup');
     return { ok: true, state: 'retired' };
   }
-  async createWorktree(input, sessionName, existingOnly = false) {
+  async createWorktree(input, sessionName, existingOnly = false, nativeRestart = false) {
     if (planning.isPlanning(input)) return this.createPlanningWorktree(input, sessionName);
     if (input.project_lead_helper === true) {
       const id = threadName(input.thread_id);
@@ -1826,7 +1826,7 @@ class MachineService {
         : await this.projectLead().run(input.project_dir, id, false);
       return { worktree: borrowed.worktree, branch: null, defaultBranch: null, created_worktree: false };
     }
-    if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName, existingOnly);
+    if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName, existingOnly, nativeRestart);
     if (input.project_lead === true) return input.multi_repo ? this.projectLead().runMulti(input.multi_repo, threadName(input.thread_id), true) : this.projectLead().run(input.project_dir, threadName(input.thread_id), true);
     if (input.assistant === true) {
       const worktree = path.join(this.stateDir, 'assistant');
@@ -1983,7 +1983,7 @@ class MachineService {
     // A failed start never reaches startNamed's release, so it lets its branch name go here.
     return queued.catch((error) => { if (input.role === 'worker') this.startingBranches.delete(branch); throw error; });
   }
-  async createMultiWorktree(input, name, existingOnly = false) {
+  async createMultiWorktree(input, name, existingOnly = false, nativeRestart = false) {
     const spec = input.multi_repo;
     const validated = await multiRepo.validate(spec, commandAsync);
     if (!multiRepo.validAlias(spec.primary) || !validated.repos.some(r => r.alias === spec.primary)) die('invalid primary repository');
@@ -2019,7 +2019,7 @@ class MachineService {
           if (!detached && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
           if (pinned && (await run('-C', target, 'branch', '--show-current') || await run('-C', target, 'rev-parse', 'HEAD') !== pinned[repo.alias])) die('unexpected comparison verification checkout');
         } else {
-          if (existingOnly || (input.restart_attempt && input.required_native_protocol === 1))
+          if (existingOnly || nativeRestart)
             throw Object.assign(Error(existingOnly ? 'saved native checkout missing' : 'native restart checkout missing'), { status: 409 });
           const local = detached ? null : await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
           if (sent && local && !local.ok && input.role !== 'worker' && !input.base) await this.requireBase(repo.path, sent, repo.alias);
@@ -2548,7 +2548,6 @@ class MachineService {
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) throw refusal(400, 'invalid session name');
-    if (restartAttempt && input.required_native_protocol === 1) require('./lib/native/selection').checkRestart(this, input);
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
     if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
@@ -2681,6 +2680,7 @@ class MachineService {
     if (choice === 'terminal') this.requireStoppedNativeLeads(input, name);
     selection.preflight(this, { ...input, ...options }, adapter, choice);
     const nativeRequired = input.required_native_protocol === 1 || choice === 'native';
+    if (restartAttempt && nativeRequired && choice !== 'terminal') selection.checkRestart(this, input);
     let stoppedGroupLead = false;
     if (nativeRequired && input.role === 'lead' && input.multi_repo && input.worktree && !restartAttempt && !input.started_by
         && !input.assistant && !input.project_lead && !input.project_lead_helper) {
@@ -2731,7 +2731,7 @@ class MachineService {
         }
         const { worktree, branch, default_branch: defaultBranch, repository_default: repositoryDefault, repos, primary_worktree } = prepared;
         created = { worktree, branch, defaultBranch, repository_default: repositoryDefault, repos, primary_worktree };
-      } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor));
+      } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor), Boolean(restartAttempt && nativeRequired && choice !== 'terminal'));
       if (created.reused) {
         const leads = Object.values(this.sessions).filter(session => session.name !== name && session.role === 'lead'
           && session.thread_id === input.thread_id && session.worktree
