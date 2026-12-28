@@ -14,6 +14,14 @@ function enrolled(options, project) {
     ? path.isAbsolute(project) : Array.isArray(scope) ? scope.includes(project) : scope === project);
 }
 
+function machineEnrolled(service) {
+  if (service.config?.agent_transport === 'terminal') return false;
+  const scope = service.options?.nativePilotProject;
+  const project = service.options?.nativeEveryProject ? path.resolve('/wheelchair-project')
+    : Array.isArray(scope) ? scope[0] : scope;
+  return enrolled(service.options, project);
+}
+
 function commandAccess(options, facts) {
   const connectors = require('../../../connectors');
   const provider = connectors.manifest(facts.cli);
@@ -487,4 +495,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { INSTALLED, availability, starts, commandAccess, groupBinding, matchesCheckout, isStopped, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, transport, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
+module.exports = { INSTALLED, availability, starts, commandAccess, groupBinding, matchesCheckout, isStopped, stoppedLeadRestart, configured, enrolled, machineEnrolled, recordedProject, sessionProject, select, required, transport, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
