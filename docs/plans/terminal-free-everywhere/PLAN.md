@@ -11,13 +11,7 @@ the north star this plan serves.
 
 ## Open Questions
 
-Ordered by leverage; discussed one at a time.
-
-### Q3: Do the online tools connected to a Claude account come along?
-- **Context:** W22. They belong to the signed-in Claude account, not to a file on the machine, so
-  Wheelchair cannot read and pass them itself; only Claude can load them.
-- **Options:** leave them out; let Claude load them.
-- **Recommendation:** leave them out.
+None open.
 
 ## Watch List
 
@@ -42,9 +36,9 @@ Ordered by leverage; discussed one at a time.
 | W17 | Claude is given an explicit tool list without `Agent` or `Skill`, and `--strict-mcp-config` drops personal servers (`connectors/claude/native.js:16-23,88-89`). A helper's text would pass through the same event reader as the lead's (`connectors/claude/native.js:62-69`) | How each AI exposes helpers, skills and personal servers in the mode Wheelchair uses, tried on the installed versions; helper text and activity must not be taken for the lead's | yes | Tried; see Trials below and D8 |
 | W18 | Pi runs with `--no-extensions --no-skills` (`connectors/pi/native.js:312-316`). Codex reads its own config, so it may already load personal servers; not confirmed | Same trial as W17 | yes | Tried; see Trials below and D8 |
 | W19 | Installed on hearth: 14 personal Claude skills; one personal Codex tool server (Linear); Claude's Linear entry belongs to the home folder only, so terminals in projects do not load it. Antigravity's personal servers could not be read | Whether a trial can use them | no | No: D4, trials use throwaway ones |
-| W20 | Claude and Antigravity read-only helpers have no web access without a terminal (`connectors/claude/native.js:88-89`, `connectors/agy/native.js:14-19`), which matters most for researchers | Compare with the terminal launch and match it | no | |
+| W20 | Claude and Antigravity read-only helpers have no web access without a terminal (`connectors/claude/native.js:88-89`, `connectors/agy/native.js:14-19`), which matters most for researchers | Compare with the terminal launch and match it | no | Settled by D10 |
 | W21 | No Open terminal button and no app-triggered compaction (`machine/service.js:4193`) for these agents | Whether the app needs compaction for long threads, given each AI compacts by itself | no | |
-| W22 | Terminal Claude also loads the tool servers connected to the signed-in Claude account (Google Docs, Quantiiv and others on the work account). `--strict-mcp-config` drops these too | Whether they count as personal tool servers under D3; Claude has a setting that turns them off | yes | |
+| W22 | Terminal Claude also loads the tool servers connected to the signed-in Claude account (Google Docs, Quantiiv and others on the work account). `--strict-mcp-config` drops these too | Whether they count as personal tool servers under D3; Claude has a setting that turns them off | yes | Settled by D9 |
 
 ### Trials, 2026-12-28, installed versions on hearth
 
@@ -73,6 +67,8 @@ personal tool servers in any AI; Kimi and Antigravity asking permission for a he
 | D6 | The Wheelchair shell runs commands in a login shell (`-lc`), with the session's own Wheelchair variables applied after it | Codex already runs its own commands with `/bin/bash -lc`, and login files are where nvm, pyenv and similar are usually loaded. Exact shell (bash or the person's own) is settled in the Spec | defaulted |
 | D7 | After the switch, a thread whose lead is still in a terminal keeps starting terminal helpers until that lead restarts. One family of agents is never mixed | The idea says a thread moves when its lead restarts, and a thread must not stop working because of an update | defaulted |
 | D8 | Helpers: Claude gets `Agent`, in the foreground only; Codex needs no change; Kimi's and Antigravity's own helper calls are recognised by exact name; Pi has no built-in helper and keeps reading code itself. Skills: Claude gets `Skill`, Pi loses `--no-skills`. Personal tool servers: Wheelchair reads the person's own config and passes them the way it passes project servers, where the AI does not already load them | Trials below | defaulted |
+| D9 | Tool servers connected online to a Claude account are left out of agents without terminals | Agents move between accounts, so these tools would come and go mid-project (card 62cf0a83) | user |
+| D10 | A reading helper without a terminal gets the same web search and fetch its terminal version has, for each AI | Same access as today, no more | defaulted |
 
 ## Spec
 
