@@ -865,3 +865,23 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal(ctx.instance.sessionList().find(s => s.name === faultLead.name)?.native_end?.reason, 'unavailable');
   assert.match(await report(await hub.thread(faultThread.id)), /stopped because: unavailable/);
 });
+
+test('an unanswered machine session list is bounded and leaves stop details out', async () => {
+  const hub = fakeHub();
+  const calls = [];
+  hub.call = (...args) => { calls.push(args); return new Promise(() => {}); };
+  const thread = { id: 'abc123abc123', machine: 'hub', sessions: [{ name: 'wc-abc123abc123-lead', status: 'stopped' }] };
+  const timeout = 100;
+  const started = performance.now();
+  let watchdog;
+  try {
+    const report = await Promise.race([
+      baseReport(hub, { thread }, { ...baseOptions(), timeout }),
+      new Promise((_, reject) => { watchdog = setTimeout(() => reject(Error('report exceeded session list limit')), 1200); }),
+    ]);
+    assert.deepEqual(calls, [['hub', '/v1/sessions', 'GET', undefined, timeout]]);
+    assert.ok(performance.now() - started < timeout + 500, 'session list exceeded its report limit');
+    assert.match(report.parts.details, /name: wc-abc123abc123-lead/);
+    assert.doesNotMatch(report.parts.details, /^(stopped because|exit code|signal):/m);
+  } finally { clearTimeout(watchdog); }
+});
