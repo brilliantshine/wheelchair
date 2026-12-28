@@ -867,6 +867,15 @@ test('start problem card combines waits and stays dismissed until problems chang
     assert.equal(card.lines[1].text, 'Claude Code on hub is not installed. Install it in Settings → AI providers.');
     closeForArchive(record);
     assert.equal(card.answered, true);
+    const next = emptyThread({ project: '/project', machine: 'hub' });
+    next.sessions.push({ live: true, status: 'waiting', role: 'lead', waiting_kind: wait.kind, waiting_problems: wait.problems });
+    await syncCard(hub, next);
+    resolveCard(next.cards[0], 'user', 'Dismissed');
+    next.sessions[0].status = 'stopped';
+    await syncCard(hub, next);
+    next.sessions[0].status = 'waiting';
+    await syncCard(hub, next);
+    assert.equal(next.cards.filter(item => !item.answered).length, 1);
   } finally { await hub.close(); }
 });
 

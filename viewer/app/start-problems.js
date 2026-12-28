@@ -87,6 +87,7 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
   const open = cards.filter(c => !c.answered);
   if (!unique.length || thread.archived) {
     for (const card of open) resolveCard(card, 'app', 'Wait ended');
+    if (cards.at(-1)?.resolved_note === 'Dismissed') cards.at(-1).problem_signature = null;
     return;
   }
   const signature = JSON.stringify([...new Set(rows.map(r => JSON.stringify([r.provider, r.machine, r.cause])))].sort());
