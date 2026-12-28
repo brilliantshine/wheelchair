@@ -3179,7 +3179,7 @@
 
   // hz: the Harnesses section's own state. `jobs` holds the last install state per "machine/provider",
   // `polls` the running install pollers.
-  const hz = { data: null, error: '', machine: null, seq: 0, jobs: {}, polls: {}, reachTimer: null, checked: null, confirmOff: null, rowErr: {}, active: false, pending: null };
+  const hz = { data: null, error: '', machine: null, seq: 0, jobs: {}, polls: {}, reachTimer: null, checked: null, confirmOff: null, rowErr: {}, active: false, pending: null, transportSaving: null, transportErrors: {} };
 
   function harnessMachine() {
     const list = (hz.data && hz.data.machines) || [];
@@ -3446,6 +3446,23 @@
     return row;
   }
 
+  async function setAgentTransport(machine, transport) {
+    if (hz.transportSaving) return;
+    hz.transportSaving = machine;
+    delete hz.transportErrors[machine];
+    paintHarnesses();
+    try {
+      const result = await api(`/machines/${encodeURIComponent(machine)}/agent-transport`, { method: 'POST', body: { transport } });
+      const entry = hz.data?.machines?.find(item => item.name === machine);
+      if (entry) entry.agent_transport = result.transport;
+    } catch (error) {
+      hz.transportErrors[machine] = `Could not save: ${error.message}`;
+    } finally {
+      hz.transportSaving = null;
+      await loadHarnesses(true);
+    }
+  }
+
   function renderHarnesses() {
     const head = h('div', {}, h('h2', { text: 'Harnesses' }),
       h('p', { class: 'lede', text: 'The agent programs wheelchair can run. Install and sign in to the ones you use, and leave out the rest.' }));
@@ -3472,6 +3489,22 @@
           paintHarnesses();
           loadHarnesses(false);
         } }, machines.map((m) => h('option', { value: m.name, text: m.name, selected: m.name === hz.machine })))));
+    }
+    if (machine) {
+      const available = machine.reachable && ['native', 'terminal'].includes(machine.agent_transport);
+      const on = machine.agent_transport === 'native';
+      const hint = !machine.reachable ? `${machine.name} isn't reachable.`
+        : !available ? `Update Wheelchair on ${machine.name} to change this.`
+        : on ? `New agents on ${machine.name} run without terminals.`
+        : `New agents on ${machine.name} use terminals. A running thread changes when its lead restarts.`;
+      const control = h('button', { type: 'button', role: 'switch', class: 'up-switch',
+        'aria-label': 'Run agents without terminals', 'aria-checked': String(on),
+        disabled: !available || Boolean(hz.transportSaving),
+        onclick: () => setAgentTransport(machine.name, on ? 'terminal' : 'native') });
+      parts.push(h('div', { class: 'row-line' },
+        h('div', { class: 'what' }, h('strong', { text: 'Run agents without terminals' }), h('span', { class: 'hint', text: hint }),
+          hz.transportErrors[machine.name] && h('span', { class: 'inline-err', role: 'alert', text: hz.transportErrors[machine.name] })),
+        h('div', { class: 'ctl' }, control)));
     }
     const cs = hz.data.can_start;
     if (cs && ((cs.lead && !cs.lead.ok) || (cs.worker && !cs.worker.ok))) {
