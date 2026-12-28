@@ -608,7 +608,8 @@ async function dispatch(hub, input) {
     return { ...source.package, finished_at, items, stubs: threads.filter(t => t.parent === source.id && t.depends_on_parent).map(t => ({ id: t.id, title: t.title, opened: Boolean((t.sessions || []).length) })) };
   }
   if (!['roadmap', 'open', 'stop'].includes(input.action)) throw appError(400, 'unsupported package action');
-  return hub.withThread(source.id, async () => {
+  let restart = false;
+  const result = await hub.withThread(source.id, async () => {
     const coordinator = await hub.thread(source.id), pkg = coordinator.package;
     if (coordinator.archived) throw appError(409, 'this thread is archived');
     if (input.action === 'stop') {
@@ -679,11 +680,19 @@ async function dispatch(hub, input) {
     await hub.withThread(member.id, async () => {
       member = await hub.thread(member.id);
       if (member.archived) throw appError(409, 'this thread is archived');
-      if ((member.sessions || []).length) throw appError(422, 'already open');
-      await require('./threads.js').openStub(hub, member.id, { _lane: 'up_next' });
+      const threadsModule = require('./threads.js');
+      if ((member.sessions || []).length) {
+        if (member.sessions.some(session => session.role === 'lead' && session.live) || !threadsModule.firstStartQueueTarget(member)) throw appError(422, 'already open');
+        restart = true;
+        return;
+      }
+      await threadsModule.openStub(hub, member.id, { _lane: 'up_next', _throw_start_error: true });
     });
     return { thread: member.id };
   });
+  // A lead restart takes its own locks, so it runs after the coordinator's and the part's are released.
+  if (restart) await hub.restartLead(result.thread, 'assistant');
+  return result;
 }
 
 module.exports = {

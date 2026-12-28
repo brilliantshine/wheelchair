@@ -441,6 +441,11 @@ test('an opened saved idea whose branch is gone keeps its context, and another p
     assert.equal(failed.status, 422);
     const chat = async () => (await api(context, `/threads/${saved.id}/chat`)).body.thread;
     const waiting = await chat();
+    const hub = new Hub({ stateDir: context.state });
+    const disk = await hub.thread(saved.id);
+    assert.equal(disk.sessions.length, 1);
+    assert.equal(disk._base_held.filter(item => item.text.includes('the idea')).length, 1);
+    await hub.close();
     assert.deepEqual(waiting.base_problem, { code: 'base_missing', message: failed.body.detail, branch: 'gone' });
     assert.equal(Object.hasOwn(waiting, '_base_held'), false);
     const retried = await post(context, `/threads/${saved.id}/base`, { base_choice: { primary: 'dev' } });
@@ -456,5 +461,54 @@ test('an opened saved idea whose branch is gone keeps its context, and another p
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.deepEqual(context.machine.sessions.get(lead).submits, ['[wc:context stub] (saved from the New thread screen)\nthe idea']);
+  });
+});
+
+test('a saved idea keeps its first context when the lead fails and restarts', async () => {
+  await withContext(async context => {
+    const made = await save(context, { message: 'Remember this idea' });
+    assert.equal(made.status, 201);
+    context.machine.startFailure = () => ({ status: 422, body: { error: 'start refused' } });
+    const opened = await post(context, `/threads/${made.body.id}/open`, {});
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    const hub = new Hub({ stateDir: context.state });
+    try {
+      const failed = await hub.thread(made.body.id);
+      assert.equal(failed.sessions.length, 1);
+      assert.equal(failed.sessions[0].status, 'failed');
+      assert.match(failed.sessions[0].error, /start refused/);
+      assert.equal(failed.sessions[0].queue.filter(item => item.text.includes('Remember this idea')).length, 1);
+      const first = failed.sessions[0].queue.find(item => item.text.includes('Remember this idea'));
+      assert.equal(first.follow.kind, 'first');
+      assert.ok(first.follow_id);
+      context.machine.startFailure = null;
+      const restarted = await post(context, `/threads/${made.body.id}/restart`, {});
+      assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
+      const name = restarted.body.name;
+      const { waitForHubEffect } = require('./helpers/app.js');
+      await waitForHubEffect(async () => {
+        await event(context, made.body.id, name, 'turn-ended');
+        return context.machine.sessions.get(name).submits.some(text => text.startsWith('[wc:context stub]') && text.includes('Remember this idea'));
+      }, 'saved idea delivery', 1000);
+      const messages = context.machine.sessions.get(name).submits;
+      assert.equal(messages.filter(text => text.startsWith('[wc:context stub]') && text.includes('Remember this idea')).length, 1);
+      const delivered = await waitForHubEffect(async () => {
+        const current = await hub.thread(made.body.id);
+        return current.follow_through?.some(item => item.id === first.follow_id) && current;
+      }, 'saved idea tracking', 1000);
+      assert.equal(delivered.follow_through.filter(item => item.id === first.follow_id && item.input_id === first.id && item.kind === 'first').length, 1);
+    } finally { await hub.close(); }
+  });
+});
+
+
+test('the browser cannot request an agent-style saved idea error', async () => {
+  await withContext(async context => {
+    const made = await save(context, { message: 'Idea from browser' });
+    context.machine.startFailure = () => ({ status: 422, body: { error: 'start refused' } });
+    const opened = await post(context, `/threads/${made.body.id}/open`, { _throw_start_error: true });
+    assert.equal(opened.status, 200);
+    assert.equal(opened.body.sessions[0].status, 'failed');
+    assert.equal(opened.body.sessions[0].queue.filter(item => item.text.includes('Idea from browser')).length, 1);
   });
 });

@@ -147,11 +147,38 @@ async function publishBases(hub, copy) {
 // Spec S5: what a first start that could not get its branch leaves waiting.
 async function holdFailedStart(hub, thread, error, held, constraints) {
   if (error.baseProblem) {
-    if (held) (thread._base_held ||= []).push({ id: crypto.randomUUID(), at: new Date().toISOString(), ...held });
+    if (held && !(thread._base_held || []).some(item => item.id === held.id)) (thread._base_held ||= []).push(held);
     if (Object.keys(constraints).length) thread._base_start = constraints;
     await hub.save(thread);
   }
   throw error;
+}
+
+// Keep the first input even if admission failed before startSession could save a lead.
+async function keepFailedFirst(hub, thread, error, entry) {
+  let lead = [...thread.sessions].reverse().find(session => session.role === 'lead');
+  if (!lead) {
+    lead = { name: newSessionName(thread, 'lead'), role: 'lead', live: false, status: 'failed',
+      error: error.message, launch_confirmed: false, created_at: new Date().toISOString(), ended_at: new Date().toISOString(), queue: [] };
+    thread.sessions.push(lead);
+  }
+  if (lead.launch_confirmed !== true) lead.launch_confirmed = false;
+  if (entry && !(thread._base_held || []).some(item => item.id === entry.id)
+      && !(lead.queue || []).some(item => item.id === entry.id)) {
+    await hub.enqueue(thread, lead.name, entry.text, entry.source, false, {
+      _entry: entry, save: false, deliver: false,
+    });
+  }
+  thread.queues ||= {};
+  thread.queues[lead.name] = lead.queue || [];
+  await hub.save(thread);
+}
+
+// A failed first lead owns input until a replacement can start.
+function firstStartQueueTarget(thread) {
+  const leads = (thread.sessions || []).filter(session => session.role === 'lead');
+  if (!leads.length || leads.some(session => session.launch_confirmed !== false)) return null;
+  return [...leads].reverse().find(session => !session.live) || null;
 }
 
 // A message written while the start waits for another branch joins the ones already held.
@@ -304,26 +331,21 @@ async function createThread(hub, input) {
     if (!explicitGroup && !input._skip_auto_group && files < 1) require('./project-lead.js').scheduleAutoGroup(hub, thread);
     return thread;
   }
-  let lead;
-  try { lead = await hub.withThread(thread.id, async () => {
+  const first = input.message ? { id: crypto.randomUUID(), text: input.message, source: 'user', at: new Date().toISOString() } : null;
+  await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
-    await resolveThreadBases(hub, current);
     const constraints = antigravityStartConstraints(input);
-    const started = await startSession(hub, current, {
-      role: 'lead',
-      cli: current.cli,
-      ...constraints,
-      brief: '',
-      tier: 'top',
-    }).catch(error => holdFailedStart(hub, current, error, input.message ? { text: input.message, source: 'user' } : null, constraints));
-    if (input.message) await hub.enqueue(current, started.name, input.message, 'user');
-    return started;
+    try {
+      await resolveThreadBases(hub, current);
+      await startSession(hub, current, {
+        role: 'lead', cli: current.cli, ...constraints, brief: '', tier: 'top',
+        ...(first ? { _first_message: first } : {}),
+      }).catch(error => holdFailedStart(hub, current, error, first, constraints));
+    } catch (error) {
+      if (!error.baseProblem) await keepFailedFirst(hub, current, error, first);
+      if (input._throw_start_error) { error.savedThread = thread.id; throw error; }
+    }
   });
-  } catch (error) {
-    if (input._assistant_title !== undefined) { error.savedThread = thread.id; throw error; }
-    // The thread and its message are saved; its page offers another branch.
-    if (!error.baseProblem) throw error;
-  }
   Object.assign(thread, await hub.thread(thread.id));
   return thread;
 }
@@ -527,14 +549,16 @@ async function openStub(hub, id, input = {}) {
   const commits = stubCommits(thread);
   const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
   const constraints = antigravityStartConstraints(input);
-  const lead = await startSession(hub, thread, {
-    role: 'lead',
-    cli: thread.cli,
-    ...constraints,
-    brief: '',
-    tier: 'top',
-  }).catch(error => holdFailedStart(hub, thread, error, { text: context, source: 'context', follow: { kind: 'first', text: thread.context } }, constraints));
-  await hub.enqueue(thread, lead.name, context, 'context', true, { followThrough: { first: true, text: thread.context } });
+  const first = { id: crypto.randomUUID(), text: context, source: 'context', at: new Date().toISOString() };
+  require('./follow-through.js').prepare(first, { kind: 'first', text: thread.context });
+  try {
+    await startSession(hub, thread, {
+      role: 'lead', cli: thread.cli, ...constraints, brief: '', tier: 'top', _first_message: first,
+    }).catch(error => holdFailedStart(hub, thread, error, first, constraints));
+  } catch (error) {
+    if (!error.baseProblem) await keepFailedFirst(hub, thread, error, first);
+    if (error.baseProblem || input._throw_start_error) throw error;
+  }
   return thread;
 }
 
@@ -813,6 +837,10 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
     throw appError(409, 'Antigravity quota_pool is required to restart a legacy lead without model evidence');
   }
 
+  if (!hasExplicit) {
+    const checked = await require('./succession-policy.js').checkStartPlacement(hub, thread, { quota_pool: effectivePool, inherited_pool: true });
+    if (checked.blocked[PHYSICAL_PROVIDER]) return effectivePool;
+  }
   const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
   const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
     machine: thread.machine,
@@ -845,6 +873,17 @@ async function restartLead(hub, id, by, options = {}) {
   require('./handoff.js').refuseFrozen(hub, thread);
   await assertPackageMemberStartAllowed(hub, thread);
   const previous = thread.sessions.find(session => session.name === thread.active_lead);
+  const unconfirmed = thread.sessions.filter(session => session.role === 'lead' && !session.live && session.start_unconfirmed
+    && !(thread.project_lead && session.unanswered_start));
+  for (const session of unconfirmed) {
+    let result;
+    try {
+      result = await hub.client.call(thread.machine, `/v1/sessions/${encodeURIComponent(session.name)}/settle-start`, 'POST', { thread_id: thread.id }, 15000);
+    } catch {}
+    if (!['stopped', 'absent'].includes(result?.state)) throw appError(409, "Couldn't confirm the previous lead stopped. Try again in a minute.");
+  }
+  for (const session of unconfirmed) { delete session.start_unconfirmed; delete session.unanswered_start; }
+  if (unconfirmed.length) await hub.save(thread);
   if (!options.preparationCancelled && !previous?.live && succession.inSuccessionLineage(thread, previous)) {
     await succession.requestGatedRestart(hub, thread, previous, { by, quotaPool: options.quota_pool, guard: options.guard });
     return previous;
@@ -857,7 +896,7 @@ async function restartLead(hub, id, by, options = {}) {
   const previousLead = previous || nonCandidateLeads.at(-1) || null;
   const restartQuotaPool = await resolveStoppedRestartQuotaPool(hub, thread, previousLead, options);
   const { PHYSICAL_PROVIDER, PHYSICAL_CLI } = antigravitySelection;
-  const restartAntigravityInput = restartQuotaPool ? { provider: PHYSICAL_PROVIDER, quota_pool: restartQuotaPool } : {};
+  const restartAntigravityInput = restartQuotaPool ? { provider: PHYSICAL_PROVIDER, quota_pool: restartQuotaPool, ...(options.quota_pool === undefined ? { inherited_pool: true } : {}) } : {};
   const leadInput = require('./lead-input.js');
   await checkGuardNow(hub, id, options.guard);
   const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session)
@@ -1133,6 +1172,7 @@ async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cance
   for (const card of thread.cards) if (card.kind === 'post_verify' && card.state === 'running' && !card.answered && !card.retracted_at) require('./cards.js').retractCard(card, 'app', 'Thread archived');
   require('./planning.js').closeAll(thread, 'cancelled');
   thread.archived = true;
+  require('./start-problems.js').closeForArchive(thread);
   if (cancelAttempts.length) require('./succession.js').finishArchiveCancellation(thread, cancelAttempts);
   thread.archived_at = new Date().toISOString();
   if (by === 'assistant') thread.archived_by = by; else delete thread.archived_by;
@@ -1360,6 +1400,16 @@ async function press(hub, id, cardId, input, by) {
   const attribution = by === 'assistant' ? (input?.attribution === 'project-lead' ? 'project-lead' : 'assistant') : null;
   const attribute = () => { if (attribution) card.answered_by = attribution; else delete card.answered_by; };
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
+  if (card.reason === 'start_problem') {
+    if (thread.archived) throw require('./state.js').refusal(409, 'thread is archived');
+    if (card.retracted_at) throw require('./state.js').refusal(422, 'this card was withdrawn');
+    if (card.answered) throw require('./state.js').refusal(422, 'card is already answered');
+    const action = require('./start-problems.js').press(card, input);
+    attribute();
+    thread.user_at = new Date().toISOString();
+    await hub.save(thread);
+    return { ok: true, _postStartProblem: action };
+  }
   if (input.action === 'stop-and-restart') {
     if (by === 'assistant' && attribution !== 'project-lead') throw appError(403, 'Restart needs you');
     if (card.reason === 'lead_restart') {
@@ -1395,6 +1445,7 @@ async function press(hub, id, cardId, input, by) {
       if (s.status === 'waiting') { Object.assign(s, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete s.pending_start; }
       else if (s.live || s.unanswered_start) s.post_verify_cancel_pending = true;
     }
+    await require('./start-problems.js').syncCard(hub, thread);
     const liveLead = currentLiveLead(thread);
     if (liveLead) await require('./sessions.js').enqueue(hub, thread, liveLead.name, `${prefix}[card ${card.id}] skipped post-verification`, 'card', false, { save: false, deliver: false });
     await hub.save(thread);
@@ -1939,6 +1990,7 @@ module.exports = {
   createStub,
   stubCommits,
   createThread,
+  firstStartQueueTarget,
   dismiss,
   setVerification,
   openStub,

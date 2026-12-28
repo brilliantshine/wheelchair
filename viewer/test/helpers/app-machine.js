@@ -44,6 +44,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   const identityRoles = new Set(options.identityRoles);
   const retiredRestarts = new Set();
   const leadInputs = new Map();
+  const installJobs = new Map();
+  let lastInstallStart = 0;
   const calls = [];
   const status = {
     // The hub's own commit: this repo, the same checkout the test server runs from.
@@ -146,6 +148,18 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     const write = ['POST', 'PUT'].includes(request.method);
     const input = write ? await readBody(request) : {};
     calls.push({ method: request.method, path: url.pathname, body: input });
+    const install = url.pathname.match(/^\/v1\/harnesses\/([^/]+)\/install$/);
+    if (install && ['GET', 'POST'].includes(request.method)) {
+      const provider = install[1];
+      if (!require('../../../connectors').byProvider(provider)) return send(response, 404, { error: 'unknown provider' });
+      const current = installJobs.get(provider);
+      if (request.method === 'GET') return send(response, 200, current || { state: 'idle', exit_code: null, output_tail: '', started_at: null, finished_at: null, explanation: null });
+      if (current?.state === 'running') return send(response, 409, { error: 'already installing' });
+      lastInstallStart = Math.max(Date.now(), lastInstallStart + 1);
+      const started_at = new Date(lastInstallStart).toISOString();
+      installJobs.set(provider, { state: 'running', exit_code: null, output_tail: '', started_at, finished_at: null, explanation: null });
+      return send(response, 202, { state: 'running', started_at });
+    }
     const terminal = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/(pane|keys|typing)$/);
     if (options.terminal && terminal) {
       const session = sessions.get(decodeURIComponent(terminal[1]));
@@ -260,6 +274,14 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     if (request.method === 'GET' && url.pathname === '/v1/sessions') {
       if (!sessionsAvailable) return send(response, 503, { error: 'machine unavailable' });
       return send(response, 200, [...Array.from(sessions.values(), rosterProjection), UNMANAGED]);
+    }
+    const settleName = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/settle-start$/)?.[1];
+    if (request.method === 'POST' && settleName) {
+      const session = sessions.get(decodeURIComponent(settleName));
+      if (!session) return send(response, 200, { state: 'absent' });
+      if (!stopOk || session.thread_id !== input.thread_id || session.role !== 'lead') return send(response, 200, { state: 'unknown' });
+      Object.assign(session, { running: false, status: 'stopped' });
+      return send(response, 200, { state: 'stopped' });
     }
     const restartName = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/restart$/)?.[1];
     if (request.method === 'POST' && restartName && status.live_restart === 1) {
@@ -381,7 +403,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     if (request.method === 'POST' && url.pathname === '/v1/preflight') {
       const ok = typeof preflightOk === 'function' ? preflightOk(input) : preflightOk;
-      return send(response, ok ? 200 : 409, { ok });
+      if (ok === 'drop') return response.destroy();
+      return send(response, ok ? 200 : 409, ok ? { ok: true, status: 0, stdout: '', stderr: '' } : { ok: false, status: 2, stdout: '', stderr: '', error: 'Codex is signed out. Sign in under Settings → AI providers → Accounts.' });
     }
     return send(response, 404, { error: 'not found' });
   });
@@ -408,6 +431,11 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set keptUploads(value) { keptUploads = value; },
     projectToolsReplies, sharedKeysReplies, projectSetupReplies, leadInputs,
     status,
+    finishInstall(provider, state, explanation = null) {
+      const job = installJobs.get(provider);
+      if (!job || job.state !== 'running' || !['succeeded', 'failed'].includes(state)) throw new Error('no running install');
+      Object.assign(job, { state, exit_code: state === 'succeeded' ? 0 : 1, finished_at: new Date().toISOString(), explanation });
+    },
     set pendingRole(value) { pendingRole = value; },
     get dropNextStart() { return dropNextStart; },
     set dropNextStart(value) { dropNextStart = value === true ? 1 : Number(value) || 0; },
@@ -440,7 +468,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     get preview() { return preview; },
     set preview(value) { preview = { ...preview, ...value }; },
     reset() {
-      sessions.clear(); leadInputs.clear(); retiredRestarts.clear(); calls.length = 0; uploads.clear();
+      sessions.clear(); leadInputs.clear(); retiredRestarts.clear(); installJobs.clear(); lastInstallStart = 0; calls.length = 0; uploads.clear();
       for (const object of [status, handoffReplies, planReplies, projectToolsReplies, sharedKeysReplies, projectSetupReplies]) {
         for (const key of Object.keys(object)) delete object[key];
       }

@@ -61,7 +61,8 @@ class Runtime {
       if (this.work !== 'active' || this.follow) throw Error('turn unavailable');
       return { noted: true };
     }
-    if (!this.adapter.capabilities.includes(op)) throw Error('unsupported operation');
+    if (!this.adapter.capabilities.includes(op) && !(op === 'steer' && input.report === true
+        && this.adapter.capabilities.includes('report_steer'))) throw Error('unsupported operation');
     if (!validId(id)) throw Error('invalid submit ID');
     const follow = input.follow;
     if (follow && (op !== 'submit' || !['read-only', 'delegated'].includes(follow))) throw Error('invalid follow scope');
@@ -199,6 +200,8 @@ class Runtime {
           && !event.missingReport && !event.missingContext && !wasCancelling && !unconfirmedContext) {
         event = { ...event, emptyOutput: true };
       }
+      const pendingInput = this.journal.receipts.get(this.inflight);
+      if (pendingInput?.op === 'steer' && pendingInput.turn === turn && pendingInput.outcome === 'uncertain') this.inflight = null;
       this.follow = null;
       this.initializing = false;
       this.turnHasOutput = false;

@@ -2,8 +2,8 @@
 
 // A session/update has no prompt ID. Never issue overlapping requests or
 // treat a chunk, a tool request, or a cancellation write as completion.
-module.exports = function acp(config, cli, minVersion, ownTools) {
-  const run = require('./native-stream')(config, minVersion);
+module.exports = function acp(config, cli, manifest, ownTools) {
+  const run = require('./native-stream')(config, manifest);
   if (config.effort) throw Error('ACP effort not verified');
   const unverified = (message = 'unverified ACP model') =>
     Object.assign(Error(message), { code: 'NATIVE_MODEL_UNVERIFIED' });
@@ -36,6 +36,8 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
     return /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(raw) ? raw : 'a tool';
   }
   let next = 0, request, sid, active, cancellation, refusal = null, text = '';
+  const steering = new Map();
+  const capabilities = ['submit', 'interrupt', ...(run.server ? ['answer'] : [])];
   const rpc = (method, params) => ({ jsonrpc: '2.0', method, params, id: ++next });
   function init(send, method, params) {
     request = rpc(method, params);
@@ -43,7 +45,7 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
   }
   function ready(emit) { emit({ type: 'ready', conversation: sid }); }
   return {
-    versionString: run.versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [config.executable || cli, 'acp'],
+    versionString: run.versionString, capabilities, argv: [config.executable || cli, 'acp'],
     start(send) {
       init(send, 'initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'wheelchair', version: '1' } });
     },
@@ -64,6 +66,12 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
       if (op === 'interrupt') {
         cancellation = id;
         return { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: sid } };
+      }
+      if (op === 'steer') {
+        if (!active || !capabilities.includes('report_steer')) throw Error('steering unavailable');
+        const packet = rpc('_session/steering', { sessionId: sid, prompt: [{ type: 'text', text }] });
+        steering.set(packet.id, { submit: id, turn });
+        return packet;
       }
       if (active) throw Error('session busy');
       refusal = null;
@@ -155,6 +163,7 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
         if (error || !result) throw Error('ACP startup failed');
         if (stage === 'initialize') {
           if (result.protocolVersion !== 1) throw Error('unsupported ACP version');
+          if (cli === 'kimi' && result._meta?.steering?.supported === true) capabilities.push('report_steer');
           const resume = config.conversation;
           return init(send, resume ? 'session/load' : 'session/new', {
             cwd: config.cwd, mcpServers: [...(run.server ? [{ name: 'wheelchair', ...run.server, env: [] }] : []), ...(cli === 'agy' ? config.projectServers || [] : [])], ...(resume ? { sessionId: resume } : {}),
@@ -185,6 +194,16 @@ module.exports = function acp(config, cli, minVersion, ownTools) {
           return init(send, 'session/set_model', { sessionId: sid, modelId: config.model });
         }
         return ready(emit);
+      }
+      if (steering.has(id)) {
+        const entry = steering.get(id);
+        steering.delete(id);
+        if (error?.code === -32601 && capabilities.includes('report_steer')) capabilities.splice(capabilities.indexOf('report_steer'), 1);
+        const outcome = !error && result?.outcome === 'injected' ? 'accepted'
+          : (!error && result?.outcome === 'promptRequired' && result?.reason === 'noRunningTurn')
+            || [-32600, -32601, -32602].includes(error?.code) ? 'refused' : 'uncertain';
+        run.receipt(emit, entry.submit, outcome, entry.turn);
+        return;
       }
       if (!active || id !== active.id) return;
       const { submit } = active;

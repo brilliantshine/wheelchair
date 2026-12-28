@@ -47,7 +47,7 @@
 .wc-asst-answer { line-height: 1.55; overflow-wrap: anywhere; }
 .wc-asst-answer p { margin: 0 0 8px; }
 .wc-asst-answer ul, .wc-asst-answer ol { margin: 3px 0 10px; padding-left: 20px; }
-.wc-asst-card { border: 1px solid var(--warn-line); background: var(--warn-tint); border-radius: 10px; padding: 14px; }
+.wc-asst-card { overflow-wrap: anywhere; border: 1px solid var(--warn-line); background: var(--warn-tint); border-radius: 10px; padding: 14px; }
 .wc-asst-card small { color: var(--warn); letter-spacing: .06em; }
 .wc-asst-card.is-answered, .wc-asst-card.is-retracted { border-color: var(--line); background: var(--panel); }
 .wc-asst-card.is-answered small, .wc-asst-card.is-retracted small { color: var(--dim); }

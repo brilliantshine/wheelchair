@@ -257,7 +257,8 @@ test('wc session start prints the left-out waiting reason', async () => {
   const http = require('node:http'); const fs = require('node:fs/promises');
   const brief = path.join(await makeDir('wc-left-out-'), 'brief'); await fs.writeFile(brief, 'work');
   let reason = 'Claude Code is left out in Settings';
-  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ session: { status: 'waiting', waiting_until: 'soon', waiting_reason: reason } })); }); });
+  let kind;
+  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ session: { status: 'waiting', waiting_until: 'soon', waiting_reason: reason, ...(kind ? { waiting_kind: kind } : {}) } })); }); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const { spawn } = require('node:child_process');
@@ -270,6 +271,16 @@ test('wc session start prints the left-out waiting reason', async () => {
     let next = ''; second.stdout.on('data', chunk => { next += chunk; });
     assert.equal(await new Promise(resolve => second.on('close', resolve)), 0);
     assert.ok(next.startsWith(`waiting: ${reason}\n`)); assert.doesNotMatch(next, /waiting for room until/);
+    reason = 'Waiting: Codex on hub is too old'; kind = 'start_problem';
+    const third = spawn(process.execPath, [path.join(__dirname, '../app/wc.js'), 'session', 'start', '--role', 'worker', '--brief-file', brief, '--attempt', 'z'], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: '', WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } });
+    let problem = ''; third.stdout.on('data', chunk => { problem += chunk; });
+    assert.equal(await new Promise(resolve => third.on('close', resolve)), 0);
+    assert.ok(problem.startsWith(`${reason}\n`)); assert.doesNotMatch(problem, /waiting for room until/);
+    reason = 'no account has room'; kind = undefined;
+    const fourth = spawn(process.execPath, [path.join(__dirname, '../app/wc.js'), 'session', 'start', '--role', 'worker', '--brief-file', brief, '--attempt', 'quota'], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: '', WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } });
+    let quota = ''; fourth.stdout.on('data', chunk => { quota += chunk; });
+    assert.equal(await new Promise(resolve => fourth.on('close', resolve)), 0);
+    assert.ok(quota.startsWith('waiting for room until soon\n'));
   } finally { await closeHttpServer(server); }
 });
 
@@ -384,9 +395,22 @@ test('readiness uses each CLI login and reserves preflight for Codex', async () 
   }
 });
 
-async function updateFixture() {
+async function updateFixture({ realStatus = false } = {}) {
   const scheduler = require('../app/harness-update.js');
-  const status = statusFor('gpt'); status.codex.managed = true; status.recipes = { gpt: true };
+  let status = statusFor('gpt');
+  if (realStatus) {
+    const connectors = require('../../connectors');
+    const { MachineService } = require('../../machine/service');
+    const service = Object.create(MachineService.prototype);
+    service.version = 'v'; service.options = {}; service.sessions = {};
+    service.signInGeneration = { generation: null, observe() {} }; service.nativeOwners = { owners: new Map() };
+    service.sessionList = () => []; service.managedStatus = (_cli, entry) => ({ ...entry, managed: true });
+    const defaults = Object.fromEntries(connectors.list().map(m => [m.cli, { logged_in: true, login_observation: 'signed_in' }]));
+    const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, { installed: true, version: m.nativeMinVersion, tool_observation: 'ready' }]));
+    status = service.status(defaults, { entries: [], inventoryComplete: true, slots: [] }, [], statuses);
+  }
+  status.codex.managed = true;
+  if (realStatus) status.recipes.gpt = true; else status.recipes = { gpt: true };
   const { hub } = await harnessFixture({ host: status });
   let now = Date.parse('2026-01-01T00:00:00Z'), threads = [], posts = 0, refusal = false;
   let job = { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' };
@@ -508,4 +532,31 @@ test('scheduler waits for versionCheck CLIs to finish probing before recording v
       if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
     }
   }
+});
+
+test('requested updates bypass the daily switch and wait for busy agents', async () => {
+  const f = await updateFixture({ realStatus: true });
+  await settings.update(f.hub, s => { s.agent_updates.enabled = false; });
+  f.setThreads([{ machine: 'host', sessions: [{ live: true, provider: 'gpt', ready: false }], asides: [] }]);
+  await Promise.all([f.scheduler.request(f.hub, 'host', 'gpt'), f.scheduler.request(f.hub, 'host', 'gpt')]);
+  assert.equal(f.posts(), 0);
+  assert.ok((await f.data()).request);
+  assert.equal((await f.data()).waiting, true);
+  f.setThreads([]);
+  await f.tick();
+  assert.equal(f.posts(), 1);
+  assert.ok((await f.data()).request);
+  f.status.codex.version = '2';
+  f.setJob({ state: 'succeeded' });
+  await f.tick();
+  assert.equal((await f.data()).request, undefined);
+  assert.equal(f.posts(), 1);
+});
+
+test('requested updates adopt a running machine job without sending an install', async () => {
+  const f = await updateFixture({ realStatus: true });
+  f.setJob({ state: 'running', started_at: '2026-01-01T00:00:00.000Z' });
+  await f.scheduler.request(f.hub, 'host', 'gpt');
+  assert.equal(f.posts(), 0);
+  assert.equal((await f.data()).job_started_at, '2026-01-01T00:00:00.000Z');
 });

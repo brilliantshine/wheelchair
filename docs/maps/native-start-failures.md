@@ -1,6 +1,6 @@
 # Native start failures and report delivery
 
-Checked against source HEAD `7f19846cbabc41aacb24b3c46ed25fe347688715`. Scope: hub session admission and delivery, machine native selection, runner, provider connectors and harness updates.
+Historical baseline `7f19846cbabc41aacb24b3c46ed25fe347688715`; corrections below checked at `aeb33aee52bfaff5e5dc6231c075f2d1687cf40c`. Older line references and claims below remain to be rechecked. Scope: hub session admission and delivery, machine native selection, runner, provider connectors and harness updates.
 
 ```text
 hub admission -> machine preflight -> checkout and selection -> adapter -> runner -> initial input
@@ -21,11 +21,17 @@ hub admission -> machine preflight -> checkout and selection -> adapter -> runne
 | CLI missing at version gate | 400 | `<short name or display name> is not installed` | `machine/service.js:276,7909-7915` |
 | CLI status reports a problem | 400 | the provider's `status.problem` | `machine/service.js:7909-7915` |
 | Adapter rejects version, sandbox, profile, model or configuration | 422 | `Unsupported native configuration for <cli> <version>` (or `(unknown version)`) | `machine/lib/native/lead.js:346,519-522`; `connectors/native-stream.js:9-10`, `connectors/codex/native.js:8-16`, `connectors/pi/native.js:6`, `connectors/agy/native.js:9-11` |
-| Runner stops before ready / does not become idle within 10 seconds | no explicit status (uncertain) | `native startup failed` / `native startup unconfirmed` | `machine/lib/native/owners.js:64-85` |\n| CLI cannot confirm model, with a closed pre-input journal proving model fault | 422 | `The CLI could not confirm the selected model. Check the model for this role in Settings.` | `machine/lib/native/owners.js:70-79` |\n| Runner or CLI other failure | varies with originating error; runner records sanitized `unavailable` except allowed reasons | underlying error, or `unavailable` in runner state | `machine/lib/native/runner.js:70-105,230-235,408-428`, `machine/lib/native/lead.js:529` |
+| Runner stops before ready / does not become idle within 10 seconds | no explicit status (uncertain) | `native startup failed` / `native startup unconfirmed` | `machine/lib/native/owners.js:64-85` |
+| CLI cannot confirm model, with a closed pre-input journal proving model fault | 422 | `The CLI could not confirm the selected model. Check the model for this role in Settings.` | `machine/lib/native/owners.js:70-79` |
+| Runner or CLI other failure | varies with originating error; runner records sanitized `unavailable` except allowed reasons | underlying error, or `unavailable` in runner state | `machine/lib/native/runner.js:70-105,230-235,408-428`, `machine/lib/native/lead.js:529` |
 | Launch cancelled after reservation | 409 | `launch cancelled` | `machine/lib/native/lead.js:529-536` |
 | Initial role input lacks accepted receipt | 503 | `native role input unconfirmed` | `machine/lib/native/lead.js:547-553`, `machine/service.js:2819-2822` |
 
 Minimum native versions: Codex 0.178.0, Claude 2.1.348, Kimi 2.10.1, Antigravity 1.5.31, Pi 1.10.0 (`connectors/codex/native.js:9`, `connectors/claude/native.js:6`, `connectors/kimi/native.js:3`, `connectors/agy/native.js:14`, `connectors/pi/native.js:4`). Authentication is separately observed by readiness checks; the adapter version gate does not itself prove sign-in (`viewer/app/ready.js:18-22,45-79`).
+
+## First ordinary lead and the first message
+
+The hub saves a new thread before starting its first lead; `input.message` is enqueued only after the start returns. Ordinary start exceptions propagate; only a base-branch error saves the message in `_base_held` and returns the saved thread (`viewer/app/threads.js:148-155,286-301,307-325`). The New thread form displays `Could not start the thread: <error>`, retains its draft and re-enables Start; attachments and their message are submitted only after creation succeeds (`viewer/pages/new.js:945-958,967-1003`). A saved thread with a failed lead and no live lead displays `The lead has stopped.` and `Restart lead`; the error text depends on `lead_start_error` or the current tab's `startError`, not the failed session's error (`viewer/pages/thread.js:2775-2801`).
 
 ## 2. What happens after refusal
 
@@ -64,3 +70,9 @@ Kimi steering and launch diagnostics can be designed and tested independently of
 ## Not checked
 
 A real active Kimi turn: prohibited by the no-model-turn constraint. The local initialize response and embedded handler establish the advertised and implemented interface, but do not prove live acceptance or exactly-once effects.
+
+## PR 448 corrections
+
+Project server support has additional floors, not native launch floors: Claude 2.1.358, Codex 0.180.0, Antigravity 1.6.4. Older native programs start without these servers and receive a warning; Kimi and Pi use scripts through `wc.js tool` rather than native project servers (`connectors/README.md:335,407`, `connectors/claude/manifest.js:3`, `connectors/codex/manifest.js:3`, `connectors/agy/manifest.js:3`). Native launch now prepares servers and keys, records warnings and constructs server configuration before adapter validation (`machine/lib/native/lead.js:372-404,553-556`, `machine/lib/tool-preparation.js:20-31,172-201`). The earlier statement that tool servers are a separate future round is obsolete.
+
+Codex's generic unconfirmed error is the rejection callback, not every failed tool operation: confirmed HTTP card refusals return a normal JSON result with `status: refused` and a reason (`connectors/codex/native.js:83-92`, `machine/lib/native/tools.js:769-795`). Local schema, authorization and lifecycle exceptions are hidden alongside uncertain transport failures. The MCP client used by other providers likewise catches exceptions as `Wheelchair tool unavailable` (`machine/lib/native/tool-client.js:11-15,35-40`); disposition is explicitly excluded from confirmed card-refusal handling, so even an HTTP 4xx becomes `unconfirmed tool request` (`machine/lib/native/tools.js:773-780,834-836`).

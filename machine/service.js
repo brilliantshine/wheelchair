@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { refusal } = require('./lib/native/owners');
 const projectLead = require('./lib/project-lead');
 const toolPreparation = require('./lib/tool-preparation');
 const projectSetup = require('./lib/projects');
@@ -1910,6 +1911,61 @@ class MachineService {
       if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
       const repositoryDefault = await this.checkoutDefault(input.role, repo);
       const defaultBranch = sent || repositoryDefault;
+      const exists = input.role === 'lead' && await fsp.lstat(destination).then(() => true, error => {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      });
+      if (exists) {
+        const refuse = message => { throw Object.assign(new Error(message), { status: 409 }); };
+        if (!matches(branch, thread)) refuse('The existing lead checkout does not belong to this thread.');
+        const [listed, top, symbolic] = await Promise.all([
+          commandAsync('git', ['-C', repo, 'worktree', 'list', '--porcelain', '-z']),
+          commandAsync('git', ['-C', destination, 'rev-parse', '--show-toplevel']),
+          commandAsync('git', ['-C', destination, 'symbolic-ref', '--quiet', '--short', 'HEAD']),
+        ]);
+        if (!listed.ok || !listed.stdout.split('\0').includes(`worktree ${path.resolve(destination)}`)
+            || !top.ok || path.resolve(top.stdout.trim()) !== path.resolve(destination)
+            || !symbolic.ok || symbolic.stdout.trim() !== branch) {
+          refuse('The existing lead checkout is unavailable or on a different branch.');
+        }
+        const checkout = this.checkoutKey(destination);
+        const others = Object.values(this.sessions).filter(session => session.name !== sessionName && session.worktree
+          && this.checkoutKey(session.worktree) === checkout);
+        if (others.some(session => session.thread_id !== input.thread_id)) {
+          refuse('The lead checkout belongs to another thread.');
+        }
+        const owners = others.filter(session => session.created_worktree);
+        if (owners.length > 1 || owners.some(session => session.role !== 'lead')) {
+          refuse('The lead checkout has conflicting ownership records.');
+        }
+        const terminal = others.filter(session => session.transport !== 'native');
+        if (terminal.length) {
+          const live = this.liveTmux();
+          if (!live || terminal.some(session => live.has(session.name))) refuse('The lead checkout is in use by another session.');
+        }
+        for (const session of others.filter(session => session.transport === 'native')) {
+          if (!this.nativeOwners.matches(this.nativeOwners.owners.get(session.name), session)) {
+            refuse('The lead checkout may still be in use by a native session.');
+          }
+        }
+        const { digest } = require('./lib/native/journal');
+        if (Object.values(this.sessions).some(session => session.thread_id === input.thread_id
+            && this.nativeOwners.invalid.has(digest(session.name)))) {
+          refuse('A native session in this thread could not be checked.');
+        }
+        for (const [name, owner] of this.nativeOwners.owners) {
+          if (name === sessionName || owner.thread !== input.thread_id || owner.stopped) continue;
+          let status;
+          try { status = await this.nativeOwners.inspect(owner.launch); } catch {}
+          if (status?.process !== 'stopped' || this.nativeOwners.owners.get(name) !== owner) {
+            refuse('A native session in this thread may still be running.');
+          }
+        }
+        if ([...this.startingMeta.entries()].some(([name, meta]) => name !== sessionName && meta.thread_id === input.thread_id)) {
+          refuse('Another session is starting in this thread. Try again.');
+        }
+        return { worktree: destination, defaultBranch, repository_default: repositoryDefault, branch, created_branch: false, reused: true };
+      }
       const base = input.base || `origin/${defaultBranch}`;
       const args = input.role === 'verifier'
         ? ['-C', repo, 'worktree', 'add', '--detach', destination, pinned || input.verify_ref || base]
@@ -2449,7 +2505,7 @@ class MachineService {
     return { state: 'retired' };
   }
   async start(input) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw refusal(400, 'invalid start body');
     if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
     if (input.role !== 'lead' && require('./lib/base-switch').preparing(this, input.thread_id)) throw Object.assign(new Error('a base switch is under way'), { status: 409 });
     const comparison = this.comparisonInput(input);
@@ -2459,36 +2515,36 @@ class MachineService {
       ? this.sessions[input.started_by] : null;
     const verifiedStarter = parent?.transport === 'native' && await require('./lib/native/build').alive(this, parent)
       ? parent : null;
-    if (Object.hasOwn(input, 'comparison_capture_grant') && (input.role !== 'sub-lead' || input.purpose || input.assistant || input.project_lead || input.prompt_role)) die('invalid comparison capture grant');
+    if (Object.hasOwn(input, 'comparison_capture_grant') && (input.role !== 'sub-lead' || input.purpose || input.assistant || input.project_lead || input.prompt_role)) throw refusal(400, 'invalid comparison capture grant');
     if (Object.hasOwn(input, 'package_coordinator') && (typeof input.package_coordinator !== 'boolean'
-      || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) die('invalid start body');
+      || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) throw refusal(400, 'invalid start body');
     if (input.project_lead === true || input.prompt_role === 'project-lead') {
-      if (input.role !== 'lead' || input.project_lead !== true || input.prompt_role !== 'project-lead' || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir) || !input.project || !input.project_machine || Object.hasOwn(input, 'worktree') || Object.hasOwn(input, 'branch') || Object.hasOwn(input, 'assistant') || Object.hasOwn(input, 'from_remote_branch') || Object.hasOwn(input, 'default_branch')) die('invalid start body');
+      if (input.role !== 'lead' || input.project_lead !== true || input.prompt_role !== 'project-lead' || typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir) || !input.project || !input.project_machine || Object.hasOwn(input, 'worktree') || Object.hasOwn(input, 'branch') || Object.hasOwn(input, 'assistant') || Object.hasOwn(input, 'from_remote_branch') || Object.hasOwn(input, 'default_branch')) throw refusal(400, 'invalid start body');
       input.multi_repo ? this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id)) : this.projectLead().folder(path.resolve(input.project_dir), input.thread_id);
       threadName(input.thread_id);
     }
     if (Object.hasOwn(input, 'project_lead_helper')) {
-      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || (input.codex_mode !== undefined && !CODEX_MODES.includes(input.codex_mode)) || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) die('invalid start body');
-      if (input.project_dir !== undefined && (typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid start body');
+      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || (input.codex_mode !== undefined && !CODEX_MODES.includes(input.codex_mode)) || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) throw refusal(400, 'invalid start body');
+      if (input.project_dir !== undefined && (typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) throw refusal(400, 'invalid start body');
       if (input.multi_repo !== undefined) this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id));
       else if (typeof input.project_dir === 'string') this.projectLead().folder(path.resolve(input.project_dir), threadName(input.thread_id));
-      else die('invalid start body');
+      else throw refusal(400, 'invalid start body');
       threadName(input.thread_id);
     }
-    if (input.prompt_role === 'assistant' && (input.role !== 'lead' || input.assistant !== true)) die('invalid start body');
-    if (input.assistant === true && Object.hasOwn(input, 'worktree') && (typeof input.worktree !== 'string' || path.resolve(input.worktree) !== path.join(this.stateDir, 'assistant'))) die('invalid start body');
-    for (const key of ['role', 'cli', 'thread_id', 'token']) if (!input[key]) die(`missing ${key}`);
+    if (input.prompt_role === 'assistant' && (input.role !== 'lead' || input.assistant !== true)) throw refusal(400, 'invalid start body');
+    if (input.assistant === true && Object.hasOwn(input, 'worktree') && (typeof input.worktree !== 'string' || path.resolve(input.worktree) !== path.join(this.stateDir, 'assistant'))) throw refusal(400, 'invalid start body');
+    for (const key of ['role', 'cli', 'thread_id', 'token']) if (!input[key]) throw refusal(400, `missing ${key}`);
     if (input.purpose !== undefined) planning.validateStart(input);
     const drafting = planning.isPlanning(input);
     const restartAttempt = Object.hasOwn(input, 'restart_attempt') && input.restart_attempt !== undefined && input.restart_attempt !== null ? input.restart_attempt : null;
-    if (restartAttempt !== null && (typeof restartAttempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(restartAttempt))) die('invalid restart_attempt');
-    if (restartAttempt !== null && input.role !== 'lead') die('restart_attempt is only valid for lead sessions');
-    if (input.idle_start !== undefined && typeof input.idle_start !== 'boolean') die('invalid idle_start');
-    if (input.idle_start === true && (input.role !== 'lead' || !restartAttempt)) die('idle_start requires a lead restart_attempt');
+    if (restartAttempt !== null && (typeof restartAttempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(restartAttempt))) throw refusal(400, 'invalid restart_attempt');
+    if (restartAttempt !== null && input.role !== 'lead') throw refusal(400, 'restart_attempt is only valid for lead sessions');
+    if (input.idle_start !== undefined && typeof input.idle_start !== 'boolean') throw refusal(400, 'invalid idle_start');
+    if (input.idle_start === true && (input.role !== 'lead' || !restartAttempt)) throw refusal(400, 'idle_start requires a lead restart_attempt');
     if (restartAttempt && this.successionAttempts?.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
-    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) throw refusal(400, 'invalid session name');
     if (restartAttempt && input.required_native_protocol === 1) require('./lib/native/selection').checkRestart(this, input);
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
@@ -2621,7 +2677,7 @@ class MachineService {
     const account = input.account || { id: defaultAccount(input.cli), dir: null };
     if (!account || typeof account.id !== 'string') die('invalid account');
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
-    const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
+    let createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
     const workerWorktree = prepared?.worktree || input.worktree;
     const reserved = input.role === 'worker' && workerWorktree ? this.checkoutKey(workerWorktree) : null;
     if (reserved) this.refuseSharedWorktree(reserved, name);
@@ -2660,6 +2716,23 @@ class MachineService {
         const { worktree, branch, default_branch: defaultBranch, repository_default: repositoryDefault, repos, primary_worktree } = prepared;
         created = { worktree, branch, defaultBranch, repository_default: repositoryDefault, repos, primary_worktree };
       } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor));
+      if (created.reused) {
+        const leads = Object.values(this.sessions).filter(session => session.name !== name && session.role === 'lead'
+          && session.thread_id === input.thread_id && session.worktree
+          && this.checkoutKey(session.worktree) === this.checkoutKey(created.worktree));
+        const prior = leads.find(session => session.created_worktree) || leads[0];
+        if (prior) {
+          if (!prior.created_worktree) {
+            const previous = prior.created_worktree;
+            prior.created_worktree = true;
+            try { await this.persistSessions(); } catch (error) {
+              if (previous === undefined) delete prior.created_worktree; else prior.created_worktree = previous;
+              throw error;
+            }
+          }
+          createdWorktree = false;
+        }
+      }
       // Later starts are sent each member's base, so the saved group carries it from the first.
       if (created.repos && input.multi_repo && !input.project_lead && !input.project_lead_helper) {
         input.multi_repo = { ...input.multi_repo, repos: input.multi_repo.repos.map(member => created.repos[member.alias]?.default_branch
@@ -2668,7 +2741,7 @@ class MachineService {
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared, stoppedGroupLead, predecessor?.name);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
-      if (createdWorktree && created?.worktree && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
+      if (createdWorktree && created?.worktree && !created.reused && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
         await this.inRepoQueue(input.project_dir, async () => {
           await commandAsync('git', ['-C', input.project_dir, 'worktree', 'remove', '--force', created.worktree]);
           if (created.created_branch && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
@@ -5745,6 +5818,64 @@ class MachineService {
     }
     return null;
   }
+  async settleStart(name, thread) {
+    if (typeof name !== 'string' || !name.startsWith('wc-') || typeof thread !== 'string' || !thread) return { state: 'unknown' };
+    const pending = this.startingNames.get(name);
+    if (pending) {
+      const meta = this.startingMeta.get(name);
+      if (!meta || meta.thread_id !== thread || meta.role !== 'lead') return { state: 'unknown' };
+      let timer;
+      const finished = await Promise.race([
+        pending.then(() => true, () => true),
+        new Promise(resolve => { timer = setTimeout(() => resolve(false), this.settleStartTimeoutMs || 10000); }),
+      ]);
+      clearTimeout(timer);
+      if (!finished) return { state: 'unknown' };
+    }
+    const session = this.sessions[name];
+    const owner = this.nativeOwners.owners.get(name);
+    if (this.nativeOwners.invalid.has(require('./lib/native/journal').digest(name))) return { state: 'unknown' };
+    if (session) {
+      if (session.name !== name || session.thread_id !== thread || session.role !== 'lead'
+          || (owner && !this.nativeOwners.matches(owner, session))) return { state: 'unknown' };
+      try {
+        const deadline = Date.now() + (this.settleStopTimeoutMs ?? 4500);
+        do {
+          if (this.sessions[name] !== session || (owner && !this.nativeOwners.matches(this.nativeOwners.owners.get(name), session))) return { state: 'unknown' };
+          const result = await this.stop(name);
+          if (this.sessions[name] !== session) return { state: 'unknown' };
+          if (result === undefined && session.status === 'stopped') {
+            if (session.transport !== 'native') {
+              const live = this.liveTmux();
+              if (!live || live.has(name)) return { state: 'unknown' };
+            }
+            return { state: 'stopped' };
+          }
+          if (session.transport !== 'native' || Date.now() >= deadline) return { state: 'unknown' };
+          await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(0, deadline - Date.now()))));
+        } while (Date.now() < deadline);
+        return { state: 'unknown' };
+      } catch { return { state: 'unknown' }; }
+    }
+    if (owner) {
+      if (owner.launch?.name !== name || owner.thread !== thread || owner.role !== 'lead') return { state: 'unknown' };
+      const launch = owner.launch;
+      try {
+        const deadline = Date.now() + (this.settleStopTimeoutMs ?? 4500);
+        do {
+          if (this.sessions[name] || this.nativeOwners.owners.get(name)?.launch !== launch) return { state: 'unknown' };
+          const stopped = await this.nativeOwners.stop(launch);
+          if (this.sessions[name] || this.nativeOwners.owners.get(name)?.launch !== launch) return { state: 'unknown' };
+          if (stopped) return { state: 'stopped' };
+          if (Date.now() >= deadline) return { state: 'unknown' };
+          await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(0, deadline - Date.now()))));
+        } while (Date.now() < deadline);
+        return { state: 'unknown' };
+      } catch { return { state: 'unknown' }; }
+    }
+    return { state: 'absent' };
+  }
+
   async stop(name, followUpdateRecovery = null) {
     if (this.startingMeta.get(name)?.comparison_launch && this.sessions[name]?.comparison_launch !== 'started') {
       this.cancelledStarts.add(name);
@@ -7541,9 +7672,9 @@ class MachineService {
         }
         if (response.status < 502 || response.status > 504) {
           if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'terminal-refusal', true);
-          let reason = 'hub refused the request';
-          try { const body = JSON.parse(response.body || '{}'); reason = (typeof body.detail === 'string' && body.detail ? body.detail : body.error) || reason; } catch { /* keep the generic reason */ }
-          throw Object.assign(new Error(reason), { status: response.status, refused: true });
+          let reason = 'hub refused the request', marked = false;
+          try { const body = JSON.parse(response.body || '{}'); reason = (typeof body.detail === 'string' && body.detail ? body.detail : body.error) || reason; marked = response.status < 500 && body.agent_reason === true; } catch { /* keep the generic reason */ }
+          throw Object.assign(new Error(reason), { status: response.status, refused: true, ...(marked ? { agent_reason: true } : {}) });
         }
         if (launch) problem(attemptStarted, 'retryable-response');
       } catch (error) {
@@ -8446,7 +8577,7 @@ class MachineService {
           return send(response, 200, { reading });
         } catch (error) { return send(response, 502, { error: error.message || 'usage probe failed' }); }
       }
-      if (request.method === 'POST' && url.pathname === '/v1/preflight') { await this.authorize(request, 'hub'); const input = await bodyOf(request); const dir = accountDir(input.dir); const preflight = connectors.list().find(m => m.capabilities.preflight); const spec = connectors.machine(preflight.cli).preflightCommand(dir); const result = command(spec.file, spec.args, spec.env ? { env: spec.env } : {}); return send(response, result.ok ? 200 : 409, result); }
+      if (request.method === 'POST' && url.pathname === '/v1/preflight') { await this.authorize(request, 'hub'); const input = await bodyOf(request); const dir = accountDir(input.dir); const preflight = connectors.list().find(m => m.capabilities.preflight); const spec = connectors.machine(preflight.cli).preflightCommand(dir); const result = command(spec.file, spec.args, spec.env ? { env: spec.env } : {}); return send(response, result.ok ? 200 : 409, result.ok ? result : { ...result, error: result.status === 2 ? 'Codex is signed out. Sign in under Settings → AI providers → Accounts.' : 'Codex could not renew its sign-in. Try again in a minute.' }); }
       if (request.method === 'POST' && url.pathname === '/v1/preview') { await this.authorize(request, 'hub'); const result = await this.preview(await bodyOf(request)); return send(response, result.status, result.body); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'aside-turns') {
         await this.authorize(request, 'hub');
@@ -8517,6 +8648,11 @@ class MachineService {
           this.launchDiagnostic('machine-start', 'start', input?.attempt_id, started, error.status && error.status < 500 ? 'terminal-refusal' : 'failure', true);
           throw error;
         }
+      }
+      if (request.method === 'POST' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'settle-start') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request);
+        return send(response, 200, await this.settleStart(decodeURIComponent(pathBits[2]), input.thread_id));
       }
       if (request.method === 'GET' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'start-receipt') {
         await this.authorize(request, 'hub');
@@ -8783,11 +8919,11 @@ class MachineService {
       }
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
-        if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
-        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+        if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw refusal(403, "a project-lead helper can't do that");
+        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw refusal(403, "a project lead can't do that");
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) {
           if (request.method === 'POST' && url.pathname === '/v1/agent/git') planningGitInput = await bodyOf(request);
-          if (planningGitInput?.operation !== 'authorize-coordinator-shell') throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+          if (planningGitInput?.operation !== 'authorize-coordinator-shell') throw refusal(403, "a planning drafter can't do that");
         }
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {
@@ -9051,11 +9187,11 @@ class MachineService {
         if (url.pathname === '/v1/agent/project-lead') {
           const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
           if (fence.mode === 'read-only' && !['threads', 'thread', 'thread-overview', 'board', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'].includes(input?.action)) {
-            throw Object.assign(new Error('project lead cannot perform state-changing actions during a follow-update turn'), { status: 403 });
+            throw refusal(403, 'project lead cannot perform state-changing actions during a follow-update turn');
           }
           if (fence.mode === 'delegated') {
             if (input?.action === 'consult-reply') {
-              throw Object.assign(new Error('project lead cannot settle consultations during a follow-update turn'), { status: 403 });
+              throw refusal(403, 'project lead cannot settle consultations during a follow-update turn');
             }
             input.follow_update_submit_id = fence.submit_id;
           }
@@ -9121,11 +9257,11 @@ class MachineService {
         const bodyTimer = rawDeadline === undefined ? null : setTimeout(() => request.destroy(), Math.max(0, deadline - Date.now()));
         let input;
         try { input = await bodyOf(request); } finally { if (bodyTimer) clearTimeout(bodyTimer); }
-        if (planning.isPlanning(agent) && input?.action !== 'list') throw Object.assign(new Error("a planning drafter can't start or stop sessions"), { status: 403 });
+        if (planning.isPlanning(agent) && input?.action !== 'list') throw refusal(403, "a planning drafter can't start or stop sessions");
         if (agent.project_lead) {
           const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
           if (fence.mode !== 'none' && input?.action !== 'list') {
-            throw Object.assign(new Error('cannot start or stop helpers during a follow-update turn'), { status: 403 });
+            throw refusal(403, 'cannot start or stop helpers during a follow-update turn');
           }
         }
         const controller = new AbortController();
@@ -9147,7 +9283,8 @@ class MachineService {
           ...(error.reason ? { reason: error.reason } : {}),
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
-          ...(['typing_paused', 'typing_draft', 'native_role_pending'].includes(error.code) ? { code: error.code } : {}),
+          ...(error.agent_reason && error.status < 500 ? { agent_reason: true } : {}),
+          ...(['typing_paused', 'typing_draft', 'native_role_pending', 'native_program'].includes(error.code) ? { code: error.code } : {}),
           ...(['base_missing', 'unreachable'].includes(error.code) ? { code: error.code, branch: error.branch, ...(error.alias ? { alias: error.alias } : {}) } : {}),
           error: error.message || String(error),
         });

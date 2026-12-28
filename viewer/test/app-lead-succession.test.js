@@ -1527,3 +1527,29 @@ test('Restart lead 4: promoted lead recovery goes first and failure exposes the 
     assert.equal(cards.length, fail ? 1 : 0);
   });
 });
+
+test('a handover candidate retains the placement note about a skipped program', async t => {
+  const f = await fixture(t, { alternate: false, fallback: true });
+  const policy = require('../app/succession-policy.js');
+  const choose = policy.chooseSuccessor;
+  t.mock.method(policy, 'chooseSuccessor', async (...args) => ({ ...await choose(...args), note: 'Claude Code skipped: it is too old. Using GPT.' }));
+  await f.low();
+  await f.message('queued work');
+  const op = await f.op();
+  assert.ok(op?.candidate);
+  assert.equal(inSession(await f.saved(), op.candidate).note, 'Claude Code skipped: it is too old. Using GPT.');
+});
+
+test('limit handover leaves the live lead alone when every eligible AI has a start problem', async t => {
+  const f = await fixture(t, { alternate: true, fallback: true });
+  const project = (await f.saved()).project;
+  f.machine.status.native_starts = { projects: { [project]: { lead: { required: true, clis: [] } } } };
+  usage.clearCache(f.hub);
+  await f.low();
+  await f.message('work for the current lead');
+  const saved = await f.saved();
+  assert.equal(inSession(saved, leadName).live, true);
+  assert.equal(saved._succession, undefined);
+  assert.deepEqual(f.starts, []);
+  assert.deepEqual(f.stopped, []);
+});

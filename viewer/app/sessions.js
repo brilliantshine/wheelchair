@@ -11,7 +11,7 @@ const helperRecovery = require('./helper-recovery.js');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { isDeepStrictEqual, promisify } = require('node:util');
-const { appError } = require('./state.js');
+const { appError, refusal, isAgentRefusal } = require('./state.js');
 const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
 const planning = require('./planning.js');
@@ -188,7 +188,7 @@ async function activityEvent(hub, thread, s, payload) {
 
 // Spec "How the hub picks a session's model": model cells are per provider and role.
 async function resolveModel(hub, cli, role, requestedTier = 'top', thread = null, resolvedSlot = null) {
-  if (!providerOf(cli)) throw appError(400, `unknown cli: ${cli}`);
+  if (!providerOf(cli)) throw refusal(400, `unknown cli: ${cli}`);
   const slot = resolvedSlot || await slotFor(hub, role, requestedTier, thread);
   const provider = providerOf(cli);
   try {
@@ -197,7 +197,7 @@ async function resolveModel(hub, cli, role, requestedTier = 'top', thread = null
     if (PROVIDERS[provider].effort) effort = (await settingsStore.modelCommand(hub, ['effort', provider, slot])).stdout.trim() || undefined;
     return { model, effort, slot };
   } catch (error) {
-    if (error.code === 3) throw appError(400, `${provider} is not used at ${slot}; use the other CLI`);
+    if (error.code === 3) throw refusal(400, `${provider} is not used at ${slot}; use the other CLI`);
     throw appError(400, (error.stderr || error.message).trim());
   }
 }
@@ -407,8 +407,10 @@ function publicSession(session) {
   delete value._idle_nudged;
   delete value._helper_task;
   delete value._helper_replacement;
+  delete value._previous_lead;
   delete value._launch_binding;
   delete value._launch_failure;
+  delete value._first_message_id;
   delete value._message_start;
   delete value._message_start_busy;
   delete value._message_start_acks;
@@ -459,12 +461,12 @@ function checkEffort(settings, role, cli, effort) {
   const highest = supported.at(-1);
   const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
   if (!supported.includes(effort)) {
-    if (efforts.indexOf(effort) > efforts.indexOf(highest)) throw appError(400, `${manifest.label}'s highest effort is ${highest}`);
-    throw appError(400, `${manifest.label} has no ${effort} effort`);
+    if (efforts.indexOf(effort) > efforts.indexOf(highest)) throw refusal(400, `${manifest.label}'s highest effort is ${highest}`);
+    throw refusal(400, `${manifest.label} has no ${effort} effort`);
   }
   const ceiling = settings.escalation.max_effort;
   const max = ceiling === 'max' && !supported.includes(ceiling) ? highest : ceiling;
-  if (efforts.indexOf(effort) > efforts.indexOf(max)) throw appError(400, `effort ${effort} is above the highest effort in Settings (${max})`);
+  if (efforts.indexOf(effort) > efforts.indexOf(max)) throw refusal(400, `effort ${effort} is above the highest effort in Settings (${max})`);
 }
 
 // A start creates a worktree and launches a CLI, which can take well over the usual 5 seconds.
@@ -482,16 +484,22 @@ async function assertLaunchQuota(hub, machine, body) {
   if (pending) throw appError(503, pending.reason);
 }
 
-async function startOnMachine(hub, machine, body, { retryOnTransportError = true } = {}) {
+function invalidateNativeProgram(hub, error) {
+  if (error.status === 422 && error.code === 'native_program') usage.clearCache(hub);
+  return error;
+}
+
+async function startOnMachine(hub, machine, body, { retryOnTransportError = true, onDispatch } = {}) {
   let started;
   await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
   await assertLaunchQuota(hub, machine, body);
   try {
+    onDispatch?.();
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
-    if (error.status || !retryOnTransportError) throw error;
+    if (error.status || !retryOnTransportError) throw invalidateNativeProgram(hub, error);
     await assertLaunchQuota(hub, machine, body);
-    started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
+    started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS).catch(error => { throw invalidateNativeProgram(hub, error); });
   }
   if (started && typeof started === 'object' && Object.hasOwn(started, 'pending_initial')) {
     const { pending_initial: _pendingInitial, ...sanitized } = started;
@@ -543,10 +551,10 @@ function isBuildChild(role) {
   return role === 'worker' || role === 'verifier';
 }
 
-function assertBuildStarter(thread, name, binding) {
+function assertBuildStarter(thread, name, binding, beforeLaunch = false) {
   const starter = thread.sessions.find(item => item.name === name);
   if (binding.run_id !== thread.local_run_id || !starter?.live || starter.role !== 'sub-lead'
-    || !isDeepStrictEqual(starter.comparison_build, binding)) throw appError(409, 'the build that reserved this session is no longer active');
+    || !isDeepStrictEqual(starter.comparison_build, binding)) throw (beforeLaunch ? refusal : appError)(409, 'the build that reserved this session is no longer active');
 }
 
 function standaloneBuild(runId, press) {
@@ -554,7 +562,7 @@ function standaloneBuild(runId, press) {
 }
 
 // The public view of a split wait: its pool and both times, explicit null kept, cleared when it ends.
-const WAIT_FIELDS = { quota_pool: 'waiting_quota_pool', blocked_until: 'waiting_blocked_until', retry_at: 'waiting_retry_at' };
+const WAIT_FIELDS = { quota_pool: 'waiting_quota_pool', blocked_until: 'waiting_blocked_until', retry_at: 'waiting_retry_at', kind: 'waiting_kind', problems: 'waiting_problems' };
 function setWaitDetail(session, wait) {
   for (const [key, field] of Object.entries(WAIT_FIELDS)) {
     if (wait && Object.hasOwn(wait, key)) session[field] = wait[key];
@@ -683,6 +691,7 @@ async function resumeSplitStart(hub, thread, session) {
       session.retired_dispatches = [...(session.retired_dispatches || []), { attempt_id: dispatchAttempt(pending.body), at: new Date().toISOString() }];
       session.dispatch_attempt_id = crypto.randomUUID();
       session.pending_start = pending.input;
+      delete session.start_unconfirmed;
       delete session.unanswered_start; delete session.error;
       await hub.save(thread);
       return startSession(hub, thread, { ...pending.input, _waiting: session });
@@ -702,8 +711,10 @@ async function resumeSplitStart(hub, thread, session) {
       } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, machine, pending.body));
     } catch (error) {
       const reason = error.body?.error || error.message;
-      if (error.status && error.status < 500 && error.status !== 409) {
+      if (error.machine_response && error.status >= 400 && error.status < 500 && error.status !== 409) {
         Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: reason });
+        delete session.start_unconfirmed;
+        restoreLeadSelection(thread, session);
         delete session.unanswered_start; clearWait(session);
         await hub.save(thread);
         throw error;
@@ -736,6 +747,13 @@ async function resumeUnanswered(hub, thread, session) {
   if (splitStart(pending.body) && pending.input) return resumeSplitStart(hub, thread, session);
   const build = hasUnansweredBuild(session);
   let started;
+  const repeatStart = async (body) => {
+    try { return await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, body)); }
+    catch (error) {
+      if (error.machine_response && error.status >= 400 && error.status < 500) { delete session.start_unconfirmed; restoreLeadSelection(thread, session); }
+      throw error;
+    }
+  };
   try {
     if (build) {
       const body = pending.body;
@@ -790,9 +808,9 @@ async function resumeUnanswered(hub, thread, session) {
       } else if (proof.status === 404 && proof.body?.error === 'start receipt not found') {
         const status = await hub.call(thread.machine, '/v1/status', 'GET');
         if (status.comparison_launch !== 1 || await outOfDate(hub, status)) throw appError(503, UNANSWERED);
-        started = await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, body));
+        started = await repeatStart(body);
       } else throw appError(503, UNANSWERED);
-    } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, pending.body));
+    } else started = await repeatStart(pending.body);
   } catch (error) {
     session.error = error.message;
     if (error.status && !pendingNativeRole(error) && !build && !session._launch_binding) delete session.unanswered_start;
@@ -811,6 +829,8 @@ function applyProjectLeadCapabilities(session, started) {
 
 async function adoptUnanswered(hub, thread, session, pending, started) {
   const build = hasUnansweredBuild(session); delete session.unanswered_start;
+  delete session._previous_lead;
+  delete session.start_unconfirmed;
   delete session.error;
   delete session.pending_start; clearWait(session);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
@@ -865,7 +885,7 @@ async function checkWorkerTier(hub, role, tier) {
   const maxTier = (await settingsStore.load(hub)).escalation.max_tier;
   const slot = await slotFor(hub, role, tier);
   if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) {
-    throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
+    throw refusal(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
   }
 }
 
@@ -902,6 +922,7 @@ async function replacementPlacement(hub, thread, target) {
     const requiredProvider = request.provider ?? (target._placement ? null : target.provider);
     const constraints = {
       ...request,
+      started_by: target.started_by, comparison_build: target.comparison_build, purpose: target.purpose,
       freshInventory: true,
       providerFilter: provider => (!requiredProvider || provider === requiredProvider) && provider !== request.not_provider,
       ...(splitProvider(target.provider)
@@ -923,7 +944,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
   if (input.quota_pool !== undefined) {
     // An explicit entry request: refuse a bad pool or a conflicting provider or CLI before
     // anything is chosen or saved. Without a pool, the Antigravity CLI stays a legacy request.
-    if (input.not_provider !== undefined) throw appError(400, `quota_pool "${input.quota_pool}" conflicts with not_provider "${input.not_provider}"`);
+    if (input.not_provider !== undefined) throw (input._waiting ? appError : refusal)(400, `quota_pool "${input.quota_pool}" conflicts with not_provider "${input.not_provider}"`);
     await agyPlacement.resolveSelection(hub, { quota_pool: input.quota_pool, provider: input.provider, cli: input.cli });
   }
   if (input._waiting) input._waiting._placement ??= placementRequest({ ...(input._waiting.pending_start || input), role });
@@ -937,7 +958,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
       selection.wait.reason === "No enabled provider in this role's provider ladder in Settings → Models"
       || /Not used for /.test(selection.wait.reason || '')
     )) {
-      throw appError(400, HELPER_PROVIDER_ERROR);
+      throw refusal(400, HELPER_PROVIDER_ERROR);
     }
     return { wait: selection.wait, selection };
   }
@@ -964,21 +985,22 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
       }
       if (selection.wait) {
         if (role === 'lead') {
-          addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.body?.output || error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true });
+          addCard(thread, { kind: 'needs', title: 'Codex preflight failed', body: `Codex preflight failed: ${error.message}`, ...(input._waiting ? { waiting_session: input._waiting.name, blocker_type: 'codex_preflight' } : {}) }, { system: true });
           if (saveOnError) await hub.save(thread);
         }
-        throw appError(409, `Codex preflight failed: ${error.body?.output || error.message}`);
+        throw (error.machine_response ? refusal : appError)(409, `Codex preflight failed: ${error.message}`);
       }
       cli = cliOf(selection.provider);
       checkEffort(await settingsStore.load(hub), role, cli, input.effort);
       if (PROVIDERS[selection.provider].preflight) {
         const retryDir = selection.account.id === `default-${selection.provider}` ? null : `~/.wheelchair/accounts/${selection.account.id}`;
         try { await hub.call(thread.machine, '/v1/preflight', 'POST', { dir: retryDir }); }
-        catch (retryError) { throw appError(409, `Codex preflight failed: ${retryError.body?.output || retryError.message}`); }
+        catch (retryError) { throw (retryError.machine_response ? refusal : appError)(409, `Codex preflight failed: ${retryError.message}`); }
       }
     }
   }
   await usage.recordChosen(hub, selection.provider, selection.account.id);
+  const previousLead = role === 'lead' && selection.pinned_blocked ? { provider: thread.provider, cli: thread.cli, quota_pool: thread.quota_pool } : null;
   if (role === 'lead' && (!thread.provider || thread.assistant || thread.project_lead)) { thread.provider = selection.provider; thread.cli = cli; }
   let resolved;
   if (splitProvider(selection.provider) && validPool(selection.quota_pool)) {
@@ -1010,12 +1032,16 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
   }
   const layers = settingsStore.roleLayers(settings, role, thread.project, scout, selection.provider, false, { projectLead: thread.project_lead, assistant: Boolean(thread.assistant), multiRepo: isMultiRepoThread(thread) ? thread.multi_repo : undefined, levels, verification: !special(thread) && ['lead', 'sub-lead'].includes(role) ? settingsStore.effectiveVerification(thread, settings) : undefined });
   const sessionEffort = PROVIDERS[selection.provider].effort ? (splitProvider(selection.provider) && validPool(selection.quota_pool) ? (resolved.effort || null) : (input.effort || resolved.effort || null)) : null;
-  return { wait: null, selection, cli, resolved, settings, scout, levels, layers, sessionEffort };
+  if (previousLead) {
+    thread.provider = selection.provider; thread.cli = cli;
+    if (selection.quota_pool) thread.quota_pool = selection.quota_pool; else delete thread.quota_pool;
+  }
+  return { wait: null, selection, cli, resolved, settings, scout, levels, layers, sessionEffort, previousLead };
 }
 
 function buildStartBody(thread, session, placement, settings, input = {}) {
   const role = placement.role || session.role;
-  const parent = session.started_by && thread.sessions?.find(s => s.name === session.started_by);
+  const nativeStart = require('./start-problems').nativeStart(null, thread, role, { ...input, started_by: session.started_by, comparison_build: session.comparison_build || input.comparison_build, purpose: session.purpose || input.purpose });
   const isHelper = Boolean(thread.project_lead && role === 'researcher');
   const provider = placement.selection?.provider || placement.provider;
   const accountId = placement.selection?.account?.id || placement.account;
@@ -1042,7 +1068,7 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
     attempt_id: session.dispatch_attempt_id || session.attempt_id,
     ...(session.restart_attempt ? { restart_attempt: session.restart_attempt } : {}),
     started_by: session.started_by,
-    ...(parent?.transport === 'native' && parent.native_runtime?.required === true ? { required_native_protocol: 1 } : {}),
+    ...((nativeStart.required || placement.selection?.native_start?.required) ? { required_native_protocol: 1 } : {}),
     ...sessionProject(thread, { helper: isHelper }),
     ...(isHelper
       ? { project_lead_helper: true, project_machine: thread.machine }
@@ -1074,10 +1100,11 @@ function checkedBuildStart(body, started) {
   return started;
 }
 
-async function provisionBuild(hub, thread, body) {
+async function provisionBuild(hub, thread, body, onDispatch) {
   await require('./archive-confirmed.js').refuse(hub, thread.id, 'the start');
   await assertLaunchQuota(hub, thread.machine, body);
-  return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
+  onDispatch?.();
+  return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS).catch(error => { throw invalidateNativeProgram(hub, error); }));
 }
 
 function comparisonPlan(input) {
@@ -1092,10 +1119,10 @@ async function assertWorkerTask(hub, thread, input, binding) {
   const starter = thread.sessions.find(s => s.name === input.started_by);
   const progress = thread.pinned?.progress;
   const stage = progress?.stage || 'build';
-  assertBuildStarter(thread, input.started_by, binding);
-  if (!isDeepStrictEqual(thread.comparison_build, binding) || !starter?.attempt_id || starter.local_run_id !== thread.local_run_id || !thread.machine) throw appError(409, 'invalid comparison build');
+  assertBuildStarter(thread, input.started_by, binding, true);
+  if (!isDeepStrictEqual(thread.comparison_build, binding) || !starter?.attempt_id || starter.local_run_id !== thread.local_run_id || !thread.machine) throw refusal(409, 'invalid comparison build');
   if (stage === 'build') {
-    if (!progress?.tasks?.some(t => t.id === input.task && ['pending', 'in_progress'].includes(t.status))) throw appError(409, 'worker task is not active');
+    if (!progress?.tasks?.some(t => t.id === input.task && ['pending', 'in_progress'].includes(t.status))) throw refusal(409, 'worker task is not active');
   } else if (stage === 'verify') {
     let answer;
     try {
@@ -1105,26 +1132,55 @@ async function assertWorkerTask(hub, thread, input, binding) {
       throw appError(503, 'repair task evidence is temporarily unavailable');
     }
     if (!answer || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(answer.head || '') || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(answer.revision || '') || answer.status !== 'verifying' || answer.task !== input.task || !['pending', 'in_progress'].includes(answer.task_status)) throw appError(503, 'invalid repair task evidence');
-  } else throw appError(409, 'worker task is not active');
-  assertBuildStarter(thread, input.started_by, binding);
-  if (!isDeepStrictEqual(thread.comparison_build, binding) || thread.pinned?.progress !== progress || (thread.pinned?.progress?.stage || 'build') !== stage || thread.machine !== (starter.machine || thread.machine)) throw appError(409, 'comparison build changed');
+  } else throw refusal(409, 'worker task is not active');
+  assertBuildStarter(thread, input.started_by, binding, true);
+  if (!isDeepStrictEqual(thread.comparison_build, binding) || thread.pinned?.progress !== progress || (thread.pinned?.progress?.stage || 'build') !== stage || thread.machine !== (starter.machine || thread.machine)) throw refusal(409, 'comparison build changed');
 }
 
 function bindComparisonChild(thread, session, input, body, workerEligible = false) {
   if (!isBuildChild(session.role) || session.comparison_build?.mode !== 'comparison') return;
   const caller = thread.sessions.find(s => s.name === session.started_by);
   const plan = comparisonPlan(input);
-  if (session._comparison_plan && !isDeepStrictEqual(session._comparison_plan, plan)) throw appError(409, 'comparison start conflicts');
+  if (session._comparison_plan && !isDeepStrictEqual(session._comparison_plan, plan)) throw refusal(409, 'comparison start conflicts');
   const acceptance = session.comparison_report?.acceptance_id || crypto.randomUUID();
-  comparisonWorkflow.bind(thread, caller, session, body, plan, {
-    activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id, eligible: workerEligible } : undefined,
-  });
+  try {
+    comparisonWorkflow.bind(thread, caller, session, body, plan, {
+      activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id, eligible: workerEligible } : undefined,
+    });
+  } catch (error) {
+    if (error.status === 409 && !session.unanswered_start && !session.retired_dispatches?.length) throw refusal(409, error.message);
+    throw error;
+  }
   session._comparison_plan = plan;
 }
 
-async function startSession(hub, thread, input, { backgroundLead = false } = {}) {
-  if (input.role !== 'lead' && require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
-  if (input.role !== 'lead' && require('./base-switch.js').preparing(thread)) throw appError(409, require('./base-switch.js').refusal(thread));
+function restoreLeadSelection(thread, session) {
+  const previous = session?._previous_lead;
+  if (!previous) return;
+  for (const field of ['provider', 'cli', 'quota_pool']) {
+    if (previous[field] === undefined) delete thread[field]; else thread[field] = previous[field];
+  }
+  delete session._previous_lead;
+}
+
+async function startSession(hub, thread, input, options = {}) {
+  const placementState = {};
+  try {
+    return await startSessionAttempt(hub, thread, input, { ...options, placementState });
+  } catch (error) {
+    if (!placementState.dispatched && placementState.previousLead) {
+      restoreLeadSelection(thread, placementState.session || { _previous_lead: placementState.previousLead });
+      await hub.save(thread);
+    }
+    // An existing reservation may still run, or already have an unanswered launch.
+    if (input._waiting && (input._waiting.unanswered_start || (input._waiting.live && input._waiting.pending_start))) delete error.agent_reason;
+    throw error;
+  }
+}
+
+async function startSessionAttempt(hub, thread, input, { backgroundLead = false, placementState = {} } = {}) {
+  if (input.role !== 'lead' && require('./round-start.js').pending(thread)) throw refusal(409, 'a new round is starting');
+  if (input.role !== 'lead' && require('./base-switch.js').preparing(thread)) throw refusal(409, require('./base-switch.js').refusal(thread));
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
@@ -1146,18 +1202,18 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   if (input.post_verify) {
     const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
     if (!card) {
-      if (input._waiting) { Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete input._waiting.pending_start; await hub.save(thread); return input._waiting; }
-      throw appError(422, 'that post-verification card is no longer running');
+      if (input._waiting) { Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString() }); delete input._waiting.pending_start; clearWait(input._waiting); await hub.save(thread); return input._waiting; }
+      throw refusal(422, 'that post-verification card is no longer running');
     }
   }
   // A confirmed Archive closes the thread to every start, including one admitted from an older copy.
-  if (await require('./archive-confirmed.js').closedNow(hub, thread.id) || require('./archive-confirmed.js').closed(thread)) throw appError(409, 'this thread is archived');
+  if (await require('./archive-confirmed.js').closedNow(hub, thread.id) || require('./archive-confirmed.js').closed(thread)) throw refusal(409, 'this thread is archived');
+  const role = input.role;
+  if (!SESSION_ROLES.has(role)) throw refusal(400, 'unknown role');
   if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
-  const role = input.role;
   const title = typeof input.title === 'string' ? input.title.trim().slice(0, 80) : '';
-  if (!SESSION_ROLES.has(role)) throw appError(400, 'unknown role');
   // Spec §2: check the highest tier before a provider is chosen or a wait is queued.
   await checkWorkerTier(hub, role, input.tier);
   thread.local_run_id ||= crypto.randomUUID();
@@ -1172,7 +1228,7 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
     catch (error) {
       if (error.status === 409) {
         Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
-        delete input._waiting.pending_start; delete input._waiting.waiting_until; delete input._waiting.waiting_reason; delete input._waiting.waiting_provider;
+        delete input._waiting.pending_start; clearWait(input._waiting);
         await hub.save(thread);
       }
       throw error;
@@ -1198,19 +1254,19 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
     }
   };
   try {
-    if (binding && (binding.run_id !== thread.local_run_id || !['standalone', 'comparison'].includes(binding.mode))) throw appError(409, 'stale build binding');
-    if (binding && isBuildChild(role)) assertBuildStarter(thread, input.started_by, binding);
+    if (binding && (binding.run_id !== thread.local_run_id || !['standalone', 'comparison'].includes(binding.mode))) throw refusal(409, 'stale build binding');
+    if (binding && isBuildChild(role)) assertBuildStarter(thread, input.started_by, binding, true);
   } catch (error) {
     if (undispatchedWorker) await refuseWorkerWait(error);
     else if (reserved && binding && isBuildChild(role) && binding.run_id === thread.local_run_id && ['standalone', 'comparison'].includes(binding.mode)) {
       Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
-      delete reserved.pending_start; delete reserved.waiting_until; delete reserved.waiting_reason; delete reserved.waiting_provider;
+      delete reserved.pending_start; clearWait(reserved);
       await hub.save(thread);
     }
     throw error;
   }
   if (role === 'sub-lead' && binding) {
-    if (priorBuild && !isDeepStrictEqual(priorBuild, binding)) throw appError(409, 'build binding conflicts');
+    if (priorBuild && !isDeepStrictEqual(priorBuild, binding)) throw refusal(409, 'build binding conflicts');
     thread.comparison_build = structuredClone(binding);
     await hub.save(thread);
   }
@@ -1219,7 +1275,7 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
     try { await assertWorkerTask(hub, thread, input, binding); return true; }
     catch (error) { await refuseWorkerWait(error); throw error; }
   };
-  const placement = await preparePlacement(hub, thread, role, input);
+  const placement = await preparePlacement(hub, thread, role, { ...input, comparison_build: binding || input.comparison_build });
   if (placement.wait && input._recovery) throw appError(503, 'replacement placement is pending');
   if (placement.wait) {
     const workerEligible = await checkWorker();
@@ -1237,29 +1293,36 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
     if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
     if (title) waiting.title = title;
     if (typeof input.brief === 'string') waiting.brief = input.brief;
-    const { _waiting, ...startInput } = input;
+    const { _waiting, _first_message, ...startInput } = input;
     Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
     setWaitDetail(waiting, selection.wait);
     if (!input._waiting) thread.sessions.push(waiting);
+    if (!input._waiting && role === 'lead' && !special(thread)) waiting.launch_confirmed ??= false;
     try {
       bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by }, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
+    if (role === 'lead' && _first_message) {
+      await enqueue(hub, thread, waiting.name, _first_message.text, _first_message.source, false, { _entry: _first_message, save: false, deliver: false });
+      waiting._first_message_id = _first_message.id;
+    }
     if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
+    await require('./start-problems.js').syncCard(hub, thread);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
     else await hub.save(thread);
     return waiting;
   }
-  const { selection, cli, resolved, settings, layers, sessionEffort } = placement;
+  const { selection, cli, resolved, settings, layers, sessionEffort, previousLead } = placement;
+  placementState.previousLead = previousLead;
   // Spec "Machine service on the hub": no new sessions while that service runs another commit.
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
-  if (current && await outOfDate(hub, current)) throw appError(409, 'machine service out of date');
+  if (current && await outOfDate(hub, current)) throw refusal(409, 'machine service out of date');
   // An older machine ignores base_branch, so a chosen base needs a status to check it by.
   if ((binding || hasChosenBase(thread)) && !current) {
     throw appError(503, 'machine service status unavailable');
   }
   if (binding && current.comparison_launch !== 1) {
-    throw appError(409, 'machine service does not support guarded build launches');
+    throw refusal(409, 'machine service does not support guarded build launches');
   }
   if (role === 'lead' && isMultiRepoThread(thread) && !thread.worktree && thread.sessions.some(s => s !== input._waiting && s.role === 'lead')) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
@@ -1299,6 +1362,8 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
     template_id: layers.template?.id || null,
     ...(role === 'lead' ? { style_version: settings.style_version } : {}),
   };
+  if (previousLead) session._previous_lead ||= previousLead;
+  placementState.session = session;
   session._placement ??= placementRequest(input);
   if (input._launch_binding) session._launch_binding = input._launch_binding;
   if (input.task) session._helper_task = input.task;
@@ -1321,6 +1386,7 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   Object.assign(session, { live: true, model: resolved.model, effort: sessionEffort, ...(split ? { quota_pool: selection.quota_pool, sign_in_generation: selection.sign_in_generation || null } : {}), status: 'starting', cli, provider: selection.provider, account: selection.account.id, template_id: layers.template?.id || null, ...(role === 'lead' ? { style_version: settings.style_version } : {}) });
   if (selection.note) session.note = selection.note;
   delete session.pending_start; clearWait(session);
+  await require('./start-problems.js').syncCard(hub, thread);
   const firstMessage = PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief);
   const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   if (binding) {
@@ -1360,11 +1426,19 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   // A split start is frozen before its first POST: account, machine, pool, model, effort,
   // generation and the exact request. A crash or lost reply can only repeat or retire it.
   if (split) {
-    const { _waiting, ...request } = input;
+    const { _waiting, _first_message, ...request } = input;
     session.unanswered_start = { ...session.unanswered_start, body: startBody, machine: thread.machine, input: request, first_message: firstMessage };
   }
   if (session._launch_binding && !session.unanswered_start) {
     session.unanswered_start = { body: startBody, first_message: firstMessage };
+  }
+  if (role === 'lead' && input._first_message) {
+    await enqueue(hub, thread, session.name, input._first_message.text, input._first_message.source, false, { _entry: input._first_message, save: false, deliver: false });
+    session._first_message_id = input._first_message.id;
+  }
+  if (role === 'lead' && !special(thread)) {
+    session.launch_confirmed ??= false;
+    session.start_unconfirmed = true;
   }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
@@ -1374,13 +1448,15 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   // The writes above awaited: a pending quota saved meanwhile for this exact scope still fences the start.
   const lateFence = split && quotaPending.fence(hub, { machine: await usage.canonicalAgyMachine(hub, thread.machine), account: selection.account.id, quota_pool: selection.quota_pool, sign_in_generation: selection.sign_in_generation });
   if (lateFence) {
+    delete session.start_unconfirmed;
     holdSplitStart(session, lateFence.reason, { provider: selection.provider, quota_pool: selection.quota_pool, retry_at: lateFence.retry_at, blocked_until: null });
     await hub.save(thread);
     return heldSplitStart(session);
   }
   const startObservedAt = Date.now();
-  const launch = () => binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody);
-  const context = { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt };
+  const onDispatch = () => { placementState.dispatched = true; };
+  const launch = () => binding ? provisionBuild(hub, thread, startBody, onDispatch) : startOnMachine(hub, thread.machine, startBody, { onDispatch });
+  const context = { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, placementState };
   if (backgroundLead && thread.project_lead && role === 'lead' && !binding) {
     // Start under the removal fence, then settle against the saved launch. Never
     // overwrite a message, stop or machine event that arrived during the POST.
@@ -1414,18 +1490,31 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
 }
 
 async function finishStart(hub, thread, session, context, { started, error }) {
-  const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt } = context;
+  const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, placementState } = context;
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   if (error) {
+    const splitHeld = split && (!error.status || error.status >= 500 || error.status === 409);
+    if (!placementState.dispatched && !splitHeld) {
+      restoreLeadSelection(thread, session);
+      delete session.start_unconfirmed; delete session.unanswered_start;
+      Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
+      refreshProjectTools(thread);
+      if (session._launch_binding) session._launch_failure = { status: error.status || 500, message: error.message, ...(isAgentRefusal(error) ? { agent_reason: true } : {}) };
+      await hub.save(thread);
+      throw error;
+    }
     if (session._launch_binding) {
       launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
     }
+    if ((error.status >= 400 && error.status < 500 && !(split && error.status === 409))
+        || ['base_missing', 'unreachable'].includes(error.code)) restoreLeadSelection(thread, session);
     // Spec S5: a first start that cannot get its branch is a definite refusal the user can answer.
     const baseProblem = role === 'lead' && !thread.worktree && !special(thread) && Boolean(error.status)
       && ['base_missing', 'unreachable'].includes(error.code);
     if (baseProblem) {
+      delete session.start_unconfirmed;
       Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
-      if (session._launch_binding) session._launch_failure = { status: error.status, message: error.message };
+      if (session._launch_binding) session._launch_failure = { status: error.status, message: error.message, ...(isAgentRefusal(error) ? { agent_reason: true } : {}) };
       delete session.unanswered_start;
       thread.base_problem = { code: error.code, message: error.message, branch: error.branch, ...(error.alias ? { alias: error.alias } : {}) };
       // A start that waited for an account already had messages queued on it.
@@ -1437,7 +1526,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
       error.baseProblem = true;
       throw error;
     }
-    if (split && (!error.status || error.status >= 500 || error.status === 409)) {
+    if (splitHeld) {
       // Still open: the waiting retry repeats it, or retires it after a refusal or a change.
       const reason = error.body?.error || error.message;
       if (error.status === 409) session.unanswered_start.refused = String(reason).slice(0, 300);
@@ -1453,13 +1542,16 @@ async function finishStart(hub, thread, session, context, { started, error }) {
       await hub.save(thread);
       throw appError(503, UNANSWERED);
     }
-    if (session._launch_binding) session._launch_failure = { status: error.status, message: error.message };
+    if (error.status >= 400 && error.status < 500 && !pendingNativeRole(error)) delete session.start_unconfirmed;
+    if (session._launch_binding) session._launch_failure = { status: error.status, message: error.message, ...(isAgentRefusal(error) ? { agent_reason: true } : {}) };
     delete session.unanswered_start;
     await hub.save(thread);
     throw error;
   }
   if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
+  delete session.start_unconfirmed;
   delete session.unanswered_start;
+  delete session._previous_lead;
   applyProjectTools(thread, started);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue };
   Object.assign(session, started, {
@@ -1485,11 +1577,14 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   leadInput.adoptNativeLaunch(session, started);
   adoptLeadReceipt(thread, role, started, input);
   if (role === 'lead') delete thread.base_problem;
+  const wakeFirstMessage = session._first_message_id && session.queue?.some(item => item.id === session._first_message_id);
+  delete session._first_message_id;
   await hub.save(thread);
   if (role === 'lead' && thread.slug && thread.worktree && hub.registerPlan) {
     try { await hub.registerPlan(require('node:path').join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug)); }
     catch (error) { console.error('Could not register plan:', error); }
   }
+  if (wakeFirstMessage) hub.trackDelivery(() => wakeOrdinary(hub, thread.id, session.name));
   return session;
 }
 
@@ -1702,16 +1797,17 @@ function isUnresolvedPinnedEntry(entry) {
   );
 }
 
-async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued, followThrough: tracked } = {}) {
+async function enqueue(hub, thread, name, text, source = 'app', first = false, { save = true, deliver: deliverNow = true, quiet: quietTag, about, autoGroup = false, restartContext = false, onEnqueued, followThrough: tracked, _entry } = {}) {
   const target = session(thread, name);
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
+  if (_entry && target.queue.some(item => item.id === _entry.id)) return target;
   thread.queues ||= {};
   if (source !== REFUSAL_RECOVERY_SOURCE && source !== EMPTY_TURN_RECOVERY_SOURCE && source !== followThrough.SOURCE && quietTag !== 'agent') {
     dropUnpinnedRefusalFollowUps(thread, target);
     delete target._native_empty_turn_streak;
   }
-  const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
+  const message = _entry || { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
   if (source !== 'follow_update') {
     if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
@@ -4909,6 +5005,7 @@ async function verificationSettle(hub, threadId, payload) {
 }
 
 async function sessionRequest(hub, payload, options = {}) {
+  if (Object.hasOwn(payload, 'inherited_pool')) { payload = { ...payload }; delete payload.inherited_pool; }
   const thread = await hub.threadBySession(payload.calling_session);
   const caller = session(thread, payload.calling_session);
   if (['recovery-read', 'recovery-settle'].includes(payload.action)) return helperRecovery.request(hub, thread, caller, payload);
@@ -4917,26 +5014,26 @@ async function sessionRequest(hub, payload, options = {}) {
     if (payload.action === 'list') return { sessions: thread.sessions.map(publicSession) };
     const currentLead = require('./lead-recipient.js').currentLiveLead(thread);
     if (caller.role !== 'lead' || caller.name !== currentLead?.name) {
-      throw appError(403, 'only the current live project lead may start or stop helpers');
+      throw (payload.action === 'start' ? refusal : appError)(403, 'only the current live project lead may start or stop helpers');
     }
     await require('./project-lead.js').checkCurrent(hub, thread);
     if (require('./project-follow-delivery.js').followTurnScope(thread, caller.name).fenced) {
-      throw appError(403, 'cannot start or stop helpers during a follow-update turn');
+      throw (payload.action === 'start' ? refusal : appError)(403, 'cannot start or stop helpers during a follow-update turn');
     }
     if (payload.action === 'stop') {
       const target = session(thread, payload.name);
       if (target.role !== 'researcher') throw appError(403, 'a project lead may only stop researcher helpers');
       return stopSession(hub, thread, caller, payload.name);
     }
-    if (payload.role !== 'researcher') throw appError(403, 'a project lead may only start researcher helpers');
+    if (payload.role !== 'researcher') throw refusal(403, 'a project lead may only start researcher helpers');
     const disallowed = ['purpose', 'input_commit', 'post_verify', 'round', 'effort', 'replaces'];
     if (disallowed.some((k) => payload[k] !== undefined) || Object.keys(payload).some((k) => k.startsWith('verification_') && payload[k] !== undefined)) {
-      throw appError(400, 'a project lead researcher helper cannot set that option');
+      throw refusal(400, 'a project lead researcher helper cannot set that option');
     }
   }
-  if (['start', 'stop', 'planning-close', 'planning-supersede', 'switch-base', 'create-branch'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+  if (['start', 'stop', 'planning-close', 'planning-supersede', 'switch-base', 'create-branch'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw (payload.action === 'start' ? refusal : appError)(409, 'Lead initialization is still gated: finish the context-only turn first.');
   if (['switch-base', 'create-branch'].includes(payload.action)) return require('./base-switch.js').request(hub, thread, caller, payload);
-  if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw appError(403, 'a planning assignment cannot start or stop sessions');
+  if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw (payload.action === 'start' ? refusal : appError)(403, 'a planning assignment cannot start or stop sessions');
   if (payload.action === 'planning-result') return planning.lookup(thread, caller, payload.id);
   if (payload.action === 'planning-close') return planning.closeRequest(hub, thread, caller, payload.id, payload.as);
   if (payload.action === 'planning-supersede') return planning.supersede(hub, thread, caller, payload.id);
@@ -4970,23 +5067,23 @@ async function sessionRequest(hub, payload, options = {}) {
     return { ...require('./threads.js').baseBranchField(thread), ...require('./base-switch.js').contextField(thread), post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}), ...(verification_recovery?.length ? { verification_recovery } : {}) };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
-  if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
-  if (payload.action === 'start' && special(thread) && !(thread.project_lead && payload.role === 'researcher')) throw appError(403, 'the assistant starts threads, not helpers');
+  if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw refusal(422, 'post_verify is only allowed for a lead-started verifier');
+  if (payload.action === 'start' && special(thread) && !(thread.project_lead && payload.role === 'researcher')) throw refusal(403, 'the assistant starts threads, not helpers');
   if (payload.action === 'start') require('./handoff.js').refuseFrozen(hub, thread);
   if (payload.action === 'start' && (payload.purpose !== undefined || payload.input_commit !== undefined)) {
-    if (payload.purpose !== 'planning') throw appError(400, 'the only purpose is planning, which takes --input-commit');
+    if (payload.purpose !== 'planning') throw refusal(400, 'the only purpose is planning, which takes --input-commit');
     const result = await planning.start(hub, thread, caller, payload);
     if (quiet.revive(hub, thread, caller)) await hub.save(thread);
     return result;
   }
-  if (payload.action === 'start' && payload.round !== undefined && (payload.role !== 'reviewer' || !((typeof payload.round === 'number' && Number.isInteger(payload.round)) || (typeof payload.round === 'string' && /^[0-9]+$/.test(payload.round))) || !Number.isSafeInteger(Number(payload.round)) || Number(payload.round) < 1)) throw appError(400, '--round requires a positive integer and is only allowed for reviewers');
-  if (payload.action === 'start' && payload.effort !== undefined && (caller.role !== 'sub-lead' || payload.role !== 'worker')) throw appError(400, 'effort can only be set for a worker');
+  if (payload.action === 'start' && payload.round !== undefined && (payload.role !== 'reviewer' || !((typeof payload.round === 'number' && Number.isInteger(payload.round)) || (typeof payload.round === 'string' && /^[0-9]+$/.test(payload.round))) || !Number.isSafeInteger(Number(payload.round)) || Number(payload.round) < 1)) throw refusal(400, '--round requires a positive integer and is only allowed for reviewers');
+  if (payload.action === 'start' && payload.effort !== undefined && (caller.role !== 'sub-lead' || payload.role !== 'worker')) throw refusal(400, 'effort can only be set for a worker');
   if (payload.action !== 'start' || !ALLOWED_START[caller.role]?.has(payload.role)) {
-    throw appError(403, `${caller.role} may not start that session`);
+    throw refusal(403, `${caller.role} may not start that session`);
   }
   // The provider is chosen at start; a GPT worker refuses max there (startSession).
-  if (payload.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(payload.effort)) throw appError(400, 'effort must be one of low, medium, high, xhigh, max');
-  if (typeof payload.attempt_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(payload.attempt_id)) throw appError(400, 'a valid attempt_id is required');
+  if (payload.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(payload.effort)) throw refusal(400, 'effort must be one of low, medium, high, xhigh, max');
+  if (typeof payload.attempt_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(payload.attempt_id)) throw refusal(400, 'a valid attempt_id is required');
   if (payload.role === 'verifier' && payload.verification_round && !options.recovery) require('./comparison-replacement.js').guardLaunch(thread, payload.verification_round, payload.verification_slot);
   const launchBinding = {
     request: require('./launch-admission.js').requestDigest(payload),
@@ -5001,9 +5098,12 @@ async function sessionRequest(hub, payload, options = {}) {
   const unanswered = thread.sessions.find((item) => sameAttempt(item) && item.unanswered_start);
   const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
   const prior = unanswered || duplicate || thread.sessions.find(sameAttempt);
-  if (prior?._launch_binding && !isDeepStrictEqual(prior._launch_binding, launchBinding)) throw appError(409, 'that attempt id binds a different launch request');
-  if (prior?._comparison_plan && (prior.role !== payload.role || !isDeepStrictEqual(prior._comparison_plan, comparisonPlan(payload)))) throw appError(409, 'comparison start conflicts');
-  if (prior?._launch_failure) throw appError(prior._launch_failure.status, prior._launch_failure.message);
+  // The prior attempt can still launch or may already have launched. Only its saved
+  // definite refusal proves that a conflict cannot conceal an existing effect.
+  const priorConflict = prior?._launch_failure?.agent_reason && !prior.unanswered_start && !prior.launch_confirmed && !(prior.live && prior.pending_start) ? refusal : appError;
+  if (prior?._launch_binding && !isDeepStrictEqual(prior._launch_binding, launchBinding)) throw priorConflict(409, 'that attempt id binds a different launch request');
+  if (prior?._comparison_plan && (prior.role !== payload.role || !isDeepStrictEqual(prior._comparison_plan, comparisonPlan(payload)))) throw priorConflict(409, 'comparison start conflicts');
+  if (prior?._launch_failure) throw (prior._launch_failure.agent_reason ? refusal : appError)(prior._launch_failure.status, prior._launch_failure.message);
   if (!unanswered && prior?._launch_binding && (prior.launch_confirmed || prior.status === 'waiting')) return finishStart({ session: publicSession(prior), duplicate: true });
   if (unanswered && unanswered.role !== payload.role) throw appError(409, 'that attempt id names a different role');
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
@@ -5012,13 +5112,13 @@ async function sessionRequest(hub, payload, options = {}) {
   if (thread.sessions.some(sameAttempt)) throw appError(409, 'that attempt id has an ambiguous historical launch');
   if (payload.role === 'worker' && payload.replaces) {
     const original = session(thread, payload.replaces);
-    if (original._helper_task && original._helper_task !== payload.task) throw appError(409, 'replacement names a different task');
+    if (original._helper_task && original._helper_task !== payload.task) throw refusal(409, 'replacement names a different task');
   }
   if (payload.role === 'sub-lead' && thread.sessions.some(item => item.role === 'sub-lead' && hasUnansweredBuild(item))) {
-    throw appError(409, 'a previous build launch is still unanswered');
+    throw refusal(409, 'a previous build launch is still unanswered');
   }
   if (payload.role === 'sub-lead' && thread.sessions.some((item) => item.role === 'sub-lead' && item.live)) {
-    throw appError(409, 'a live sub-lead already exists');
+    throw refusal(409, 'a live sub-lead already exists');
   }
   // After delegated planning, an accepted press holds only while the plan still reads approved.
   // Duplicate and unanswered attempts have returned above, so this admits new builds only.
@@ -5228,6 +5328,8 @@ async function finishManagedStop(hub, thread, target, result, proof, { unexpecte
   quiet.clear(thread, target, 'ended', hub);
   if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = unexpected ? 'ended' : 'stopped';
+  delete target.pending_start; clearWait(target);
+  await require('./start-problems.js').syncCard(hub, thread);
   if (proof) {
     delete target._helper_stop_pending;
     helperRecovery.capture(thread, target, proof);
@@ -5463,7 +5565,7 @@ async function pollDead(hub) {
           if (target.succession_candidate || succession.ownsStartup(thread, target) || hasUnansweredBuild(target)) continue;
           const remote = listed.find((item) => item.name === target.name);
           require('./native-activity').remember(hub, thread, target, remote);
-          if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
+          if (target.live && early.has(target.name) && (!target.launch_confirmed || target.start_unconfirmed)) { target.launch_confirmed = true; delete target.start_unconfirmed; delete target._previous_lead; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
           if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
           if (recoverRosterReady(hub, thread, target, remote, observedAt)) {
@@ -5600,6 +5702,7 @@ async function retryWaiting(hub) {
         let started;
         try { started = await startSession(hub, thread, { ...target.pending_start, _waiting: target }); }
         catch (error) { await projectLead.waitingStart(hub, thread.id, item.name, error).catch(() => {}); throw error; }
+        finally { await require('./start-problems.js').closeEnded(hub, thread.id); }
         await projectLead.waitingStart(hub, thread.id, item.name, null);
         if (thread.imported && started.role === 'lead' && started.status !== 'waiting') await deliver(hub, thread, started);
       }

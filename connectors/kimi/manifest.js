@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "nativeMinVersion": "2.10.1",
   "usage": { "probeWhileLive": true, "tryEveryMachine": true, "defaultProblem": true },
   "login": { "killTarget": "session", "isolatedNamedCredentials": true },
   "cli": "kimi",

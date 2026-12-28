@@ -3,7 +3,7 @@
 const { randomUUID } = require('node:crypto');
 
 module.exports = function native(config) {
-  const run = require('../native-stream')(config, '2.1.348');
+  const run = require('../native-stream')(config, require('./manifest'));
   const ownTools = module.exports.ownTools(config.commandAccess);
   const names = config.projectServerNames || [];
   const resources = names.length ? ['ListMcpResourcesTool', 'ReadMcpResourceTool'] : [];

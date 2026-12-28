@@ -18,6 +18,17 @@ function appError(status, message) {
   return error;
 }
 
+function refusal(status, message, code) {
+  const error = appError(status, message);
+  error.agent_reason = true;
+  if (code !== undefined) error.code = code;
+  return error;
+}
+
+function isAgentRefusal(error) {
+  return error?.agent_reason === true && error.status >= 400 && error.status < 500;
+}
+
 function json(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
@@ -924,4 +935,4 @@ class State {
   }
 }
 
-module.exports = { DEFAULT_STATE, SETTLE_MS, State, appError, atomicWrite, readJson, normalizeThread, normalizeProjectPath };
+module.exports = { DEFAULT_STATE, SETTLE_MS, State, appError, refusal, isAgentRefusal, atomicWrite, readJson, normalizeThread, normalizeProjectPath };

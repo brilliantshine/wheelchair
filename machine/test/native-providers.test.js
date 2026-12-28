@@ -673,7 +673,8 @@ test('special restarts require the marked kind and project of an exact native so
   delete service.sessions.other;
   options.nativeReadOnlyTools = true;
   assert.equal(pick(assistant), null);
-  assert.deepEqual(discovery(service), { native_runtime_protocol: 1 });
+  assert.equal(discovery(service).native_runtime_protocol, 1);
+  assert.ok(discovery(service).native_starts);
   delete options.nativeReadOnlyTools;
   options.nativePilotSpecial = false;
   assert.equal(pick(assistant), null);
@@ -1598,4 +1599,108 @@ test('Kimi keeps its existing refusal label for ACP calls', () => {
   receive({ id: 100, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'call_mcp_tool', args: { ServerName: 'demo', ToolName: 'find' } } } });
   receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
   assert.equal(events.find(e => e.type === 'settled').refusal.tool, 'call_mcp_tool');
+});
+
+test('native start discovery follows project enrollment and provider grants', () => {
+  const { starts, availability, preflight } = require('../lib/native/selection');
+  const options = { nativeRequired: true, nativePilotProject: ['/one', '/two'], nativePilotChildren: true,
+    nativePilotProviders: ['claude'], nativePilotPlanning: true, nativePilotSpecial: true };
+  const service = { options, sessions: {} };
+  const report = starts(service).native_starts;
+  assert.deepEqual(Object.keys(report.projects), ['/one', '/two']);
+  assert.equal(report.projects['/one'].lead.required, true);
+  assert.ok(report.projects['/one'].lead.clis.includes('claude'));
+  assert.equal(report.assistant.required, true);
+  assert.equal(availability(options, { project: '/missing', kind: 'lead', cli: 'codex' }), false);
+  assert.throws(() => preflight(service, { cli: 'codex', role: 'lead', project_dir: '/missing', required_native_protocol: 1 }, connectors.machine('codex')), { status: 409 });
+  assert.deepEqual(starts({ options: {}, sessions: {} }), {});
+});
+
+test('start availability and preflight share settings across roles and grants', () => {
+  const { availability, preflight } = require('../lib/native/selection');
+  const kinds = ['lead', 'helper', 'planning', 'sub-lead:comparison', 'sub-lead:standalone',
+    'worker:comparison', 'worker:standalone', 'verifier:comparison', 'verifier:standalone',
+    'assistant', 'project-lead', 'project-lead-helper'];
+  const base = { nativeRequired: true, nativePilotProject: '/one', nativeShellProjects: ['/one'],
+    nativePilotChildren: true, nativePilotPlanning: true, nativePilotSpecial: true, nativePilotBuilds: true,
+    nativePilotWorkerWrites: true, nativePilotBuildMerges: true, nativePilotDocuments: '@thread',
+    nativePilotSandbox: '/usr/bin/bwrap', nativePilotProviders: connectors.list().map(m => m.cli) };
+  const variants = [base, ...['nativePilotChildren', 'nativePilotPlanning', 'nativePilotSpecial', 'nativePilotBuilds',
+    'nativePilotWorkerWrites', 'nativePilotBuildMerges', 'nativePilotDocuments', 'nativePilotSandbox', 'nativePilotProviders', 'nativeShellProjects']
+    .map(key => ({ ...base, [key]: Array.isArray(base[key]) ? [] : false })), { ...base, nativeReadOnlyTools: true }];
+  for (const options of variants) for (const kind of kinds) for (const { cli } of connectors.list()) {
+    const [role, mode] = kind.split(':');
+    const input = { role: kind === 'helper' || kind === 'project-lead-helper' ? 'researcher' : ['assistant', 'project-lead'].includes(kind) ? 'lead' : role,
+      cli, project_dir: '/one', permission_mode: 'bypass', codex_mode: 'unrestricted', required_native_protocol: 1,
+      ...(kind === 'assistant' && { assistant: true }), ...(kind === 'project-lead' && { project_lead: true }),
+      ...(kind === 'project-lead-helper' && { project_lead_helper: true }), ...(kind === 'planning' && { purpose: 'planning' }),
+      ...(mode && { comparison_build: { mode }, comparison_report: role === 'worker' ? { task: 't', acceptance_id: 'a' } : { revision: 'r' } }) };
+    let passed = true;
+    try { preflight({ options, sessions: {} }, input, connectors.machine(cli)); } catch (error) { assert.equal(error.status, 409); passed = false; }
+    assert.equal(passed, availability(options, { project: '/one', kind, cli }), `${kind} ${cli} ${JSON.stringify(options)}`);
+  }
+  for (const kind of ['helper', 'planning', 'sub-lead:comparison', 'worker:comparison', 'verifier:comparison'])
+    assert.equal(availability({ ...base, nativePilotChildren: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
+  for (const kind of ['worker:comparison', 'worker:standalone'])
+    assert.equal(availability({ ...base, nativePilotWorkerWrites: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
+  for (const [kind, flag] of [['planning', 'nativePilotPlanning'], ['assistant', 'nativePilotSpecial'],
+    ['project-lead', 'nativePilotSpecial'], ['project-lead-helper', 'nativePilotSpecial'],
+    ['sub-lead:comparison', 'nativePilotBuilds'], ['sub-lead:standalone', 'nativePilotBuilds'],
+    ['worker:comparison', 'nativePilotBuilds'], ['worker:standalone', 'nativePilotBuilds'],
+    ['verifier:comparison', 'nativePilotBuilds'], ['verifier:standalone', 'nativePilotBuilds']]) {
+    assert.equal(availability({ ...base, [flag]: false }, { project: '/one', kind, cli: 'codex' }), false, kind);
+  }
+  assert.equal(availability({ ...base, nativePilotProviders: [] }, { project: '/one', kind: 'lead', cli: 'claude' }), false);
+  assert.equal(availability({ ...base, nativePilotBuildMerges: false }, { project: '/one', kind: 'sub-lead:comparison', cli: 'claude' }), false);
+  assert.equal(availability({ ...base, nativeShellProjects: [] }, { project: '/one', kind: 'sub-lead:standalone', cli: 'claude' }), false);
+  for (const role of ['sub-lead', 'worker', 'verifier']) {
+    const input = { role, cli: 'claude', project_dir: '/one', permission_mode: 'auto', required_native_protocol: 1,
+      comparison_build: { mode: 'standalone' }, comparison_report: role === 'worker' ? { task: 't', acceptance_id: 'a' } : { revision: 'r' } };
+    assert.equal(availability(base, { project: '/one', kind: `${role}:standalone`, cli: 'claude' }), true);
+    assert.throws(() => preflight({ options: base, sessions: {} }, input, connectors.machine('claude')), { status: 409 });
+  }
+  if (process.platform === 'linux') for (const kind of ['worker:comparison', 'verifier:comparison']) {
+    const restricted = { ...base, nativeShellProjects: [] };
+    assert.equal(availability(restricted, { project: '/one', kind, cli: 'claude' }), true, kind);
+    assert.equal(availability({ ...restricted, nativePilotSandbox: false }, { project: '/one', kind, cli: 'claude' }), false, kind);
+    assert.equal(availability(restricted, { project: '/one', kind: kind.replace('comparison', 'standalone'), cli: 'claude' }), false, kind);
+  }
+  const request = { role: 'researcher', cli: 'codex', project_dir: '/one', thread_id: 't', started_by: 'parent', required_native_protocol: 1 };
+  assert.throws(() => preflight({ options: base, sessions: { parent: { transport: 'terminal', thread_id: 't' } } }, request, connectors.machine('codex')), { status: 409 });
+  assert.throws(() => preflight({ options: { ...base, nativePilotProject: '/two' }, sessions: { parent: { transport: 'native', thread_id: 't', native_project: '/one', native_runtime: { required: true } } } }, request, connectors.machine('codex')), { status: 409 });
+});
+
+test('Kimi ACP advertises and maps report steering without ending the prompt', () => {
+  function boot(cli, supported) {
+    const adapter = connectors.machine(cli).native({ cli, versionString: cli === 'kimi' ? '2.11.0' : '1.6.2', cwd: '/fixture', sandbox: 'read-only' });
+    const packets = [], events = [], send = p => packets.push(p), receive = e => adapter.receive(e, send, e => events.push(e));
+    adapter.start(send);
+    receive({ id: packets[0].id, result: { protocolVersion: 1, _meta: { steering: { supported } } } });
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    return { adapter, events, receive };
+  }
+  for (const value of [true, false, undefined, 'true']) {
+    assert.equal(boot('kimi', value).adapter.capabilities.includes('report_steer'), value === true);
+    assert.equal(boot('agy', value).adapter.capabilities.includes('report_steer'), false);
+  }
+  for (const [answer, expected] of [
+    [{ result: { outcome: 'injected' } }, 'accepted'],
+    [{ result: { outcome: 'promptRequired', reason: 'noRunningTurn' } }, 'refused'],
+    ...[-32600, -32601, -32602].map(code => [{ error: { code } }, 'refused']),
+    [{ error: { code: -32000 } }, 'uncertain'], [{ result: {} }, 'uncertain'],
+  ]) {
+    const f = boot('kimi', true);
+    const prompt = f.adapter.encode({ op: 'submit', id: 'input', text: 'work' });
+    f.receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } } } });
+    const turn = f.events.find(e => e.type === 'started').turn;
+    const packet = f.adapter.encode({ op: 'steer', id: 'report', turn, text: 'report text' });
+    assert.deepEqual(packet.params, { sessionId: 'sid', prompt: [{ type: 'text', text: 'report text' }] });
+    assert.equal(packet.method, '_session/steering');
+    f.receive({ id: packet.id, ...answer });
+    assert.equal(f.events.find(e => e.submit === 'report').outcome, expected);
+    if (answer.error?.code === -32601) assert.equal(f.adapter.capabilities.includes('report_steer'), false);
+    f.receive({ id: prompt.id, result: { stopReason: 'end_turn' } });
+    assert.equal(f.events.find(e => e.type === 'settled').turn, turn);
+    assert.ok(f.events.some(e => e.type === 'message' && e.turn === turn));
+  }
 });

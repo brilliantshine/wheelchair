@@ -586,3 +586,96 @@ test('startOnMachine sanitizes pending_initial across startSession and resumeUna
   }
   assert.ok(threadForResume);
 });
+
+test('definite refusal while replaying an unanswered lead clears its uncertainty', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const sessions = require('../app/sessions.js');
+  const { refusal } = require('../app/state.js');
+  const hub = new Hub({ stateDir: await makeTemp('lead-resume-refusal-'), codeVersion: 'v1' });
+  await hub.state.init();
+  const lead = { name: 'lead-resume', role: 'lead', live: false, status: 'failed', start_unconfirmed: true, queue: [], unanswered_start: { body: { name: 'lead-resume', role: 'lead', cli: 'claude' } } };
+  const thread = { id: 'resume-refusal', machine: 'hub', project: '/tmp/project', sessions: [lead], cards: [], queues: {}, sent: [] };
+  await hub.save(thread);
+  hub.call = async () => { throw Object.assign(refusal(422, 'start refused'), { machine_response: true }); };
+  try {
+    await assert.rejects(sessions.resumeUnanswered(hub, thread, lead), error => error.status === 422 && error.agent_reason === true);
+    const saved = await hub.state.thread(thread.id);
+    assert.equal(saved.sessions[0].start_unconfirmed, undefined);
+    lead.start_unconfirmed = true;
+    lead.unanswered_start = { body: { name: 'lead-resume', role: 'lead', cli: 'claude' } };
+    await hub.save(thread);
+    hub.call = async () => { throw require('../app/state.js').appError(409, 'local check could not replay'); };
+    await assert.rejects(sessions.resumeUnanswered(hub, thread, lead), error => error.status === 409);
+    assert.equal((await hub.state.thread(thread.id)).sessions[0].start_unconfirmed, true);
+  } finally { await hub.close(); }
+});
+
+async function splitLeadResume(t, retire) {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const sessions = require('../app/sessions.js');
+  const { refusal } = require('../app/state.js');
+  const balancer = require('../app/balancer.js');
+  const admission = require('../app/agy-admission.js');
+  let choices = 0;
+  t.mock.method(balancer, 'choose', async () => {
+    choices++;
+    if (retire && choices > 1) return { wait: { reason: 'no room', until: '2099-01-01T00:00:00Z' } };
+    return { provider: 'gemini', account: { id: 'default-gemini' }, slot: 'heavy', quota_pool: 'third-party', model: 'claude-test', effort: 'high', sign_in_generation: 'gen-1' };
+  });
+  t.mock.method(admission, 'resolveAntigravityAdmission', async () => ({ ok: true, model: 'claude-test', effort: 'high', sign_in_generation: 'gen-1' }));
+  {
+    choices = 0;
+    const hub = new Hub({ stateDir: await makeTemp('split-lead-resume-'), codeVersion: 'v1' });
+    await hub.state.init();
+    hub.machines = async () => ({ hub: { name: 'hub', address: 'local' } });
+    hub.allThreads = async () => [];
+    const body = { name: 'lead-split', thread_id: 'split-resume', role: 'lead', cli: 'agy', account: { id: 'default-gemini' }, quota_pool: 'third-party', model: 'claude-test', effort: 'high', sign_in_generation: 'gen-1', attempt_id: 'attempt' };
+    const lead = { name: body.name, role: 'lead', live: false, status: 'failed', start_unconfirmed: true, queue: [], unanswered_start: { body, machine: 'hub', input: { role: 'lead' }, ...(retire ? { refused: 'old refusal' } : {}) } };
+    const thread = { id: body.thread_id, machine: 'hub', project: '/tmp/project', sessions: [lead], cards: [], queues: {}, sent: [] };
+    await hub.save(thread);
+    let retiredSave;
+    const save = hub.save.bind(hub);
+    hub.save = async record => {
+      if (record.sessions[0].retired_dispatches?.length && retiredSave === undefined) retiredSave = Object.hasOwn(record.sessions[0], 'start_unconfirmed');
+      return save(record);
+    };
+    hub.call = async (_machine, route) => {
+      if (route === '/v1/status') return { version: 'v1' };
+      if (route === '/v1/sessions/retire-if-unadmitted') return { state: 'retired' };
+      if (route === '/v1/sessions') throw Object.assign(refusal(422, 'start refused'), { machine_response: true });
+      return {};
+    };
+    try {
+      if (retire) {
+        const waiting = await sessions.resumeUnanswered(hub, thread, lead);
+        assert.equal(waiting.status, 'waiting');
+        assert.equal(retiredSave, false);
+      } else {
+        await assert.rejects(sessions.resumeUnanswered(hub, thread, lead), error => error.status === 422 && error.agent_reason === true);
+      }
+      const saved = await hub.state.thread(thread.id);
+      assert.equal(saved.sessions[0].start_unconfirmed, undefined);
+    } finally { await hub.close(); }
+  }
+}
+
+test('a split lead clears uncertainty on a definite refusal', t => splitLeadResume(t, false));
+
+test('a split lead clears uncertainty when retirement is confirmed', t => splitLeadResume(t, true));
+
+test('an ambiguous historical attempt is not a definite refusal', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const sessions = require('../app/sessions.js');
+  const hub = new Hub({ stateDir: await makeTemp('ambiguous-attempt-') });
+  await hub.state.init();
+  const thread = { id: 'ambiguous', machine: 'hub', project: '/tmp/project', cards: [], queues: {}, sent: [], sessions: [
+    { name: 'lead', role: 'lead', live: true, status: 'ready', queue: [] },
+    { name: 'past-mapper', role: 'mapper', started_by: 'lead', attempt_id: 'attempt', live: false, status: 'ended', queue: [] },
+  ] };
+  await hub.save(thread);
+  try {
+    const before = structuredClone(await hub.state.thread(thread.id));
+    await assert.rejects(sessions.sessionRequest(hub, { action: 'start', calling_session: 'lead', role: 'mapper', attempt_id: 'attempt' }), error => error.status === 409 && error.agent_reason === undefined);
+    assert.deepEqual(await hub.state.thread(thread.id), before);
+  } finally { await hub.close(); }
+});

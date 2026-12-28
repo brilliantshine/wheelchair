@@ -69,7 +69,16 @@ test('browser stub lane is protected, opening preserves group and archive hides 
   const opened = await api(c, '/threads/' + id + '/open', { method: 'POST', body: { _lane: 'up_next', lane: 'backlog' } });
   assert.equal(opened.status, 200, JSON.stringify(opened.body));
   board = (await api(c, '/boards' + query)).body; assert.deepEqual([board.items.find(i => i.id === id).lane, board.items.find(i => i.id === id).group], ['active', group]);
-  const file = path.join(c.state, 'threads', id + '.json'); const record = JSON.parse(await fs.readFile(file)); record.archived = true; await fs.writeFile(file, JSON.stringify(record));
+  const file = path.join(c.state, 'threads', id + '.json');
+  // Opening answers before its first message is delivered; edit the record only after that save.
+  let record;
+  for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+    record = JSON.parse(await fs.readFile(file));
+    if (!record.sessions[0].queue?.length) break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(record.sessions[0].queue, []);
+  record.archived = true; await fs.writeFile(file, JSON.stringify(record));
   assert.equal((await api(c, '/boards' + query)).body.items.some(i => i.id === id), false);
   record.archived = false; await fs.writeFile(file, JSON.stringify(record));
   assert.equal((await api(c, '/boards' + query)).body.items.find(i => i.id === id).group, group);
@@ -132,7 +141,10 @@ test('agent start and failed launch retain up next; failed stub launch moves to 
   const stub = await seed(c, { stub: true, sessions: [], context: 'idea' });
   const group = (await boards.createGroup(hub, { project, name: 'Topic' })).group.id;
   await boards.moveItems(hub, { project, moves: [{ thread: stub.id, lane: 'someday', group }] });
-  await assert.rejects(hub.withThread(stub.id, () => require('../app/threads.js').openStub(hub, stub.id)));
+  await hub.withThread(stub.id, () => require('../app/threads.js').openStub(hub, stub.id));
+  const kept = (await hub.thread(stub.id)).sessions;
+  assert.deepEqual(kept.map(s => [s.role, s.live, s.status]), [['lead', false, 'failed']]);
+  assert.match(kept[0].queue[0].text, /idea/);
   const item = (await boards.getBoard(hub, { project })).items.find(i => i.id === stub.id);
   assert.deepEqual([item.lane, item.group], ['active', group]);
 });

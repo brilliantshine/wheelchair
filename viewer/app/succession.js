@@ -13,7 +13,7 @@ const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const { cliOf, PROVIDERS } = require('./providers.js');
 const { appError } = require('./state.js');
 const connectors = require('../../connectors');
-const { selectionKeyForPool } = connectors.antigravitySelection;
+const { PHYSICAL_PROVIDER, selectionKeyForPool } = connectors.antigravitySelection;
 
 const PREPARATION_MS = 60_000;
 const INITIALIZATION_MS = 120_000;
@@ -226,7 +226,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   const candidate = {
     name, role: 'lead', started_by: null, token: crypto.randomBytes(32).toString('hex'),
     succession_candidate: id, restart_attempt: id, provider, cli: cliOf(provider),
-    account: account.id, model: model ?? null, effort: effort ?? null, ...pool,
+    account: account.id, model: model ?? null, effort: effort ?? null, ...(selected.note ? { note: selected.note } : {}), ...pool,
     worktree: thread.worktree || lead.worktree, branch: thread.branch || lead.branch, local_run_id: thread.local_run_id,
     status: 'starting', live: true, ready: false, first_message: false, queue: [],
     created_at: new Date(now).toISOString(),
@@ -998,6 +998,11 @@ function gatedPending(thread) {
   return ['stopping', 'placement', 'reserved', 'dispatched', 'retiring', 'initializing'].includes(thread?._gated_restart?.phase);
 }
 
+function gatedStartWait(thread) {
+  const op = thread?._gated_restart;
+  return gatedPending(thread) && Array.isArray(op.waiting_problems) && op.waiting_problems.length ? op.waiting_reason || null : null;
+}
+
 function ownsStartup(thread, lead) {
   const op = thread._gated_restart;
   return op?.name === lead.name && ['reserved', 'dispatched', 'retiring'].includes(op.phase);
@@ -1024,13 +1029,14 @@ function setGatedWait(op, reason) {
 
 function clearGatedWait(op) {
   delete op.waiting_reason;
-  if (op.request) delete op.request.waiting_reason;
+  delete op.waiting_problems;
+  if (op.request) { delete op.request.waiting_reason; delete op.request.waiting_kind; }
 }
 
 function finishGatedRequest(op, state, error) {
   if (op.request?.state !== 'pending') return;
   op.request.state = state;
-  delete op.request.waiting_reason;
+  clearGatedWait(op);
   if (error) Object.assign(op.request, { error, recovery: true });
 }
 
@@ -1050,6 +1056,7 @@ function syncRecoveryNotice(thread) {
   if (gatedRecoveryPending(thread, lead)) {
     op.phase = 'recovery';
     finishGatedRequest(op, 'failed', gate.failure);
+    require('./start-problems.js').closeIfEnded(thread);
   }
   for (const card of thread.cards) {
     if (!card.system || card.kind !== 'needs' || card.answered) continue;
@@ -1085,7 +1092,12 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     if (!await names.settleForAutomatic(hub, thread)) return null;
   } else await names.requireSettled(hub, thread);
   // Resolved before the stop is saved: a refusal leaves the source lead running.
-  const quotaPool = await gatedQuotaPool(hub, thread, lead, { check: !automatic, requestedPool });
+  let quotaPool = await gatedQuotaPool(hub, thread, lead, { check: false, requestedPool });
+  if (lead.live) {
+    const { selection } = await policy.checkStartPlacement(hub, thread, { ...(quotaPool ? { quota_pool: quotaPool } : {}), ignorePin: !quotaPool });
+    if (selection?.wait?.kind === 'start_problem') throw appError(409, selection.wait.reason);
+  }
+  if (!automatic) quotaPool = await gatedQuotaPool(hub, thread, lead, { check: true, requestedPool });
   const native = lead.transport === 'native';
   if (native) {
     const restart = require('./live-restart.js');
@@ -1111,6 +1123,7 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     from: lead.name, phase: 'stopping', by,
     ...(native ? { native_protocol: lead.native_runtime.version } : {}),
     ...(quotaPool ? { quota_pool: quotaPool } : {}),
+    ...(!lead.live && requestedPool === undefined && quotaPool ? { inherited_pool: true } : {}),
     ...(restartEntry ? { restart_entry: restartEntry } : {}),
     ...(attemptId ? { request: { attempt_id: attemptId, expected_lead: lead.name, state: 'pending' } } : {}),
   };
@@ -1146,6 +1159,10 @@ async function gatedQuotaPool(hub, thread, lead, { check, requestedPool }) {
   const pool = bound || requestedPool;
   if (!check) return pool;
   if (!pool) throw appError(409, 'Cannot restart: this Antigravity lead has no saved model or pool to keep');
+  if (!lead.live) {
+    const checked = await policy.checkStartPlacement(hub, thread, { quota_pool: pool, inherited_pool: requestedPool === undefined });
+    if (checked.blocked[PHYSICAL_PROVIDER]) return pool;
+  }
   const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
   const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
     machine: thread.machine, quota_pool: pool, slot, modelOnly: true,
@@ -1205,6 +1222,7 @@ async function settleUnadmitted(hub, thread, op, fallbackReason = 'Lead startup 
     // The original dispatch won admission: it is the replacement, under one more startup window.
     if (answer.state === 'admitted') markGatedAdmitted(active);
     else applyGatedFence(current, active, lead, fallbackReason);
+    await require('./start-problems.js').syncCard(hub, current);
     await hub.save(current);
     scheduleGated(hub, thread.id);
   });
@@ -1255,6 +1273,7 @@ async function adoptInspectedAdmission(hub, thread, op) {
     const active = current._gated_restart;
     if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for || active.admitted) return;
     markGatedAdmitted(active);
+    await require('./start-problems.js').syncCard(hub, current);
     await hub.save(current);
     scheduleGated(hub, thread.id);
   });
@@ -1320,6 +1339,7 @@ async function gatedReady(hub, thread, op, lead, info) {
       delete op.dispatch;
     }
   }
+  await require('./start-problems.js').syncCard(hub, thread);
   if (await hub.save(thread, { shouldCommit: (_settings, previous) => !previous?.archived
     && previous._gated_restart?.launch_id === op.launch_id && previous._gated_restart.phase === 'dispatched'
     && !previous._gated_restart.cancel_for })) scheduleGated(hub, thread.id);
@@ -1339,6 +1359,7 @@ async function gatedEvent(hub, thread, lead, payload) {
     await gatedReady(hub, thread, op, lead, payload);
   } else if (payload.type === 'stuck') {
     failGatedLaunch(thread, op, lead, 'Lead stuck at startup');
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
     scheduleGated(hub, thread.id);
   }
@@ -1374,13 +1395,43 @@ async function reserveGatedLaunch(hub, thread, op) {
   const placement = pooled && !op.quota_pool
     ? { none: true, reason: 'Antigravity quota pool of the previous lead is unknown' }
     : await policy.chooseSuccessor(hub, thread, origin, {
-      machineStatus: status, excludeAccounts: excluded, ...(pooled ? { quotaPool: op.quota_pool, pinned: true, requireModelAvailable: true } : {}),
+      machineStatus: status, excludeAccounts: excluded, ...(pooled ? { quotaPool: op.quota_pool, pinned: true, requireModelAvailable: true, inheritedPool: op.inherited_pool === true } : {}),
     });
   if (!placement.account) {
-    if (pooled && setGatedWait(op, placement.reason)) await hub.save(thread);
+    const wait = placement.wait;
+    let changed = false;
+    if (wait?.kind === 'start_problem') {
+      changed = setGatedWait(op, placement.reason);
+      if (JSON.stringify(op.waiting_problems) !== JSON.stringify(wait.problems)) {
+        op.waiting_problems = wait.problems;
+        changed = true;
+      }
+      if (op.request && op.request.waiting_kind !== 'start_problem') {
+        op.request.waiting_kind = 'start_problem';
+        changed = true;
+      }
+    } else {
+      if (op.waiting_problems !== undefined) { delete op.waiting_problems; changed = true; }
+      if (op.request?.waiting_kind !== undefined) { delete op.request.waiting_kind; changed = true; }
+      if (pooled) changed = setGatedWait(op, placement.reason) || changed;
+      else if (changed) clearGatedWait(op);
+    }
+    if (changed) {
+      await require('./start-problems.js').syncCard(hub, thread);
+      await hub.save(thread);
+    }
     return;
   }
-  if (!await recoveryAdmitted(hub, thread)) return;
+  const hadProblems = op.waiting_problems !== undefined || op.request?.waiting_kind !== undefined;
+  if (hadProblems) {
+    delete op.waiting_problems;
+    if (op.request) delete op.request.waiting_kind;
+    await require('./start-problems.js').syncCard(hub, thread);
+  }
+  if (!await recoveryAdmitted(hub, thread)) {
+    if (hadProblems) await hub.save(thread);
+    return;
+  }
 
   const sessions = require('./sessions.js');
   const now = Date.now();
@@ -1389,7 +1440,7 @@ async function reserveGatedLaunch(hub, thread, op) {
   const lead = {
     name, role: 'lead', started_by: null, token: crypto.randomBytes(32).toString('hex'),
     restart_attempt: id, provider: placement.provider, cli: cliOf(placement.provider), account: placement.account.id,
-    model: placement.model ?? null, effort: placement.effort ?? null, local_run_id: thread.local_run_id,
+    model: placement.model ?? null, effort: placement.effort ?? null, ...(placement.note ? { note: placement.note } : {}), local_run_id: thread.local_run_id,
     ...poolIdentity(placement, thread.machine),
     worktree: thread.worktree || origin.worktree, branch: thread.branch || origin.branch,
     status: 'starting', live: true, ready: false, first_message: false, turn_ended: true, queue: [],
@@ -1436,6 +1487,7 @@ async function performGatedStop(hub, thread, op, target, phase) {
       } else {
         saved.phase = phase === 'stopping' ? 'placement' : 'recovery';
       }
+      await require('./start-problems.js').syncCard(hub, current);
       await hub.save(current);
       if (saved.phase === 'placement') scheduleGated(hub, thread.id);
     });
@@ -1592,6 +1644,7 @@ async function sendGatedDispatchOnce(hub, thread, op, { replay }) {
     if (replay && !await recoveryAdmitted(hub, current)) return;
     active.posts = (active.posts || 0) + 1;
     clearGatedWait(active);
+    await require('./start-problems.js').syncCard(hub, current);
     // A replay gives the repeated dispatch its own startup window.
     if (replay) active.deadline_at = new Date(Date.now() + PREPARATION_MS).toISOString();
     await hub.save(current);
@@ -1676,6 +1729,7 @@ async function advanceGated(hub, id) {
         } else if (op.phase !== 'stopping') {
           op.phase = 'retiring';
         }
+        await require('./start-problems.js').syncCard(hub, thread);
         await hub.save(thread);
         if (op.phase !== 'cancelled') work = () => performGatedStop(hub, thread, op, target, op.phase);
       });
@@ -1695,6 +1749,7 @@ async function advanceGated(hub, id) {
     }
     if (ownsStartup(thread, target) && expired(op)) {
       failGatedLaunch(thread, op, target, 'Lead startup deadline expired');
+      await require('./start-problems.js').syncCard(hub, thread);
       await hub.save(thread);
       work = () => performGatedStop(hub, thread, op, target, 'retiring');
       return;
@@ -1708,6 +1763,7 @@ async function advanceGated(hub, id) {
       if (target.init_gate.state === 'recovering') {
         op.phase = 'recovery';
         finishGatedRequest(op, 'failed', target.init_gate.failure);
+        await require('./start-problems.js').syncCard(hub, thread);
         await hub.save(thread);
       } else if (target.init_gate.state === 'pending' && !target.init_gate.activated_at && await recoveryAdmitted(hub, thread)) {
         work = () => activateGated(hub, thread, op);
@@ -1770,7 +1826,7 @@ module.exports = {
   pending, blocksDelivery, ownedLimit, recordOwnedLimit, assessApproval, tryReserve, needsReconcile, gateClosed,
   recoverInitialization, applyInitializationEvent, confirmPromotedExit, recordPromotedExit, childrenContext,
   candidateEvent, reconcile, afterCandidateReady, promote, withRestartAdmission, cancelForArchive, refreshOwnedLimit,
-  gatedPending, gatedRecoveryPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
+  gatedPending, gatedStartWait, gatedRecoveryPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
   checkGuard, checkGuardNow,
   gatedEvent, needsGatedReconcile, reconcileGated, finishArchiveCancellation,
 };

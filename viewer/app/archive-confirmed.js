@@ -399,6 +399,7 @@ async function confirm(hub, id, body) {
       op.cancel_attempts.push(...require('./live-restart.js').retireForArchive(thread).attempts);
       moveQueues(thread);
       thread.archived = true;
+      require('./start-problems.js').closeForArchive(thread);
       thread.archived_at = op.committed_at;
       delete thread.archived_by;
       thread._archive_operation = op;

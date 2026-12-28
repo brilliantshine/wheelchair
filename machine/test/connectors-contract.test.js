@@ -215,3 +215,32 @@ test('native server contract validates adapters, environment prefixes and versio
   manifest.serverMinVersion = '2.1';
   assert.throws(() => contract.validateManifest(manifest), /serverMinVersion/);
 });
+
+test('native program versions distinguish definite problems from unreadable observations', () => {
+  const { nativeProgram } = require('../../connectors/common');
+  for (const manifest of require('../../connectors').list()) {
+    const missing = structuredClone(manifest);
+    delete missing.nativeMinVersion;
+    assert.throws(() => contract.validate(missing, 'machine', connectors.machine(manifest.cli)), /nativeMinVersion/);
+    const minimum = manifest.nativeMinVersion;
+    const [major, minor, patch] = minimum.split('.').map(Number);
+    const below = patch ? `${major}.${minor}.${patch - 1}` : `${major}.${minor - 1}.999`;
+    assert.deepStrictEqual(nativeProgram(manifest, below), { version: below, minimum, problem: 'too_old' });
+    assert.deepStrictEqual(nativeProgram(manifest, minimum), { version: minimum, minimum, problem: null });
+    const above = `${major + 1}.0.0`;
+    assert.deepStrictEqual(nativeProgram(manifest, above), { version: above, minimum, problem: 'unsupported' });
+    assert.equal(nativeProgram(manifest, minimum + '-rc.1').problem, 'unsupported');
+    assert.deepStrictEqual(nativeProgram(manifest, 'unreadable'), { version: null, minimum, problem: null });
+    const factory = connectors.machine(manifest.cli).native;
+    const config = { cli: manifest.cli, model: 'fixture', provider: 'fixture', sessionDir: '/fixture', cwd: '/fixture', sandbox: 'read-only' };
+    for (const versionString of [below, above, minimum + '-rc.1', 'unreadable'])
+      assert.throws(() => factory({ ...config, versionString }), `${manifest.cli}: ${versionString}`);
+    assert.doesNotThrow(() => factory({ ...config, versionString: minimum }), manifest.cli);
+    assert.equal(nativeProgram(manifest, minimum + '+build-test').problem, null);
+  }
+  const kimi = connectors.manifest('kimi'), minimum = kimi.nativeMinVersion;
+  assert.deepStrictEqual(nativeProgram(kimi, 'kimi, version v' + minimum), { version: minimum, minimum, problem: null });
+  assert.deepStrictEqual(nativeProgram(kimi, 'kimi, version v2.6.4'), { version: '2.6.4', minimum, problem: 'too_old' });
+  assert.equal(nativeProgram(kimi, `kimi, version v${minimum}-rc.1`).problem, 'unsupported');
+  assert.deepStrictEqual(nativeProgram(kimi, 'dev' + minimum), { version: null, minimum, problem: null });
+});

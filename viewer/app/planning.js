@@ -311,7 +311,8 @@ function settle(thread, session, status = 'stopped') {
   sessions.endTurn(session, at);
   Object.assign(session, { live: false, status, ended_at: at, compacting: false });
   if (unsettled(session)) session.planning.launch = 'cancelled';
-  for (const field of ['unanswered_start', 'pending_start', 'error', 'waiting_until', 'waiting_reason', 'waiting_provider', 'waiting_quota_pool', 'waiting_blocked_until', 'waiting_retry_at', 'compacting_since', 'managed_turn_generation', 'managed_turn_guard']) delete session[field];
+  for (const field of ['unanswered_start', 'pending_start', 'error', 'compacting_since', 'managed_turn_generation', 'managed_turn_guard']) delete session[field];
+  sessions.clearWait(session);
   if (session.internal_agents?.length) require('./internal-agents.js').markRecovered(session, at);
   sessions.refreshProjectTools(thread);
   require('./quiet.js').reset(thread, session, true);
@@ -323,6 +324,7 @@ function fail(hub, thread, session, reason) {
   session.planning.launch = 'failed';
   session.planning.failure = reason;
   delete session.unanswered_start; delete session.pending_start;
+  require('./sessions.js').clearWait(session);
   require('./sessions.js').refreshProjectTools(thread);
   return notice(thread, resolveLeadRecipient(thread, session.started_by), 'app',
     `planning assignment ${session.name} (attempt ${session.attempt_id}) did not start: ${String(reason).slice(0, 300)}. You can plan directly or start a new attempt.`,
@@ -408,7 +410,7 @@ async function requestRetirement(hub, machine, threadId, name, attemptId, { lega
 
 // Slow: provider placement and the machine's preflight. Runs without the thread lock, on a copy.
 async function place(hub, thread, input) {
-  const placement = await require('./sessions.js').preparePlacement(hub, thread, 'sub-lead', input, { saveOnError: false });
+  const placement = await require('./sessions.js').preparePlacement(hub, thread, 'sub-lead', { ...input, purpose: 'planning' }, { saveOnError: false });
   if (placement.wait) return placement;
   const status = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
   if (!status && placement.selection.quota_pool) throw appError(503, 'machine service status unavailable');
@@ -422,6 +424,7 @@ async function applyPlacement(hub, thread, session, placement) {
     const { wait } = placement.selection;
     Object.assign(session, { status: 'waiting', waiting_until: wait.until, waiting_reason: wait.reason, waiting_provider: wait.provider });
     require('./sessions.js').setWaitDetail(session, wait);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
     return null;
   }
@@ -454,6 +457,7 @@ async function applyPlacement(hub, thread, session, placement) {
   session.planning.launch = 'sent';
   session.first_message = firstMessage;
   if (firstMessage) { session.turn_started_at = now(); sessions.beginTurn(session, session.turn_started_at); }
+  await require('./start-problems.js').syncCard(hub, thread);
   await hub.save(thread);
   return body;
 }
@@ -508,11 +512,13 @@ async function launch(hub, threadId, name) {
     if (!cancelWanted(hub, thread, session)) return false;
     if (dispatched(session)) { session.planning.stop_requested = true; retiring = true; }
     else settle(thread, session);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
     return true;
   };
   const failed = async (thread, session, reason) => {
     const recipient = fail(hub, thread, session, reason);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
     if (recipient) delivery.push(recipient);
   };
@@ -521,6 +527,7 @@ async function launch(hub, threadId, name) {
     confirmLaunch(thread, session, started);
     if (await cancelled(thread, session)) return;
     delivery.push(session.name);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
   };
   // Keeps the old identity to reconcile later, with the reason it is still open.
@@ -532,6 +539,7 @@ async function launch(hub, threadId, name) {
       Object.assign(session, { status: 'waiting', waiting_until: wait.until || new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, ...(wait.provider ? { waiting_provider: wait.provider } : {}) });
     }
     require('./sessions.js').setWaitDetail(session, wait);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
   });
   // Sends one saved body. True when a split-quota start was refused at first admission.
@@ -607,6 +615,7 @@ async function launch(hub, threadId, name) {
           require('./sessions.js').clearWait(session);
           session.planning.launch = 'reserved';
           if (await cancelled(thread, session)) return false;
+          await require('./start-problems.js').syncCard(hub, thread);
           await hub.save(thread);
           return true;
         });
@@ -661,6 +670,7 @@ async function retire(hub, threadId, name) {
         if (exited.end_reason) session.end_reason = exited.end_reason;
         await require('./sessions.js').notifyEnded(hub, thread, session);
       }
+      await require('./start-problems.js').syncCard(hub, thread);
       await hub.save(thread);
     });
   } finally { hub.planningLaunches.delete(slot); }
@@ -691,12 +701,13 @@ async function stop(hub, thread, session, { legacy = false } = {}) {
     session.planning.stop_requested = true;
     if (!remote) { settle(thread, session); noticeStalledStop(thread, session); }
     // Saved first, so a retirement the machine cannot confirm yet is retried.
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
   });
   if (!requested) return { pending: true };
   if (!remote) return { ok: true };
   if (!await requestRetirement(hub, dispatchMachine(thread, session), thread.id, session.name, dispatchAttempt(session), { legacy })) return { pending: true };
-  return await update(async () => { settle(thread, session); noticeStalledStop(thread, session); await hub.save(thread); }) ? { ok: true } : { pending: true };
+  return await update(async () => { settle(thread, session); noticeStalledStop(thread, session); await require('./start-problems.js').syncCard(hub, thread); await hub.save(thread); }) ? { ok: true } : { pending: true };
 }
 
 // Archive must not leave a drafting checkout behind.

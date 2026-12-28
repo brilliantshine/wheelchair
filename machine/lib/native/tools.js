@@ -364,6 +364,16 @@ function describeSession(config) {
   return '\n\n' + lines.join('\n');
 }
 
+const sessionStartTool = name => ['wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace', 'wheelchair_planning_start'].includes(name);
+const UNKNOWN_REASON = 'This may have happened. Check before repeating it.';
+function safeReason(text, fallback) {
+  if (typeof text !== 'string' || !text.trim()) return fallback;
+  if (require('../../../viewer/pages/credential-guard').containsCredential(text)) return 'The request was refused.';
+  return text.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim().slice(0, 512) || fallback;
+}
+function refusal(reason) { return JSON.stringify({ ok: false, status: 'refused', reason: safeReason(reason, 'The request was refused.') }); }
+function unknown(start = false) { return JSON.stringify({ ok: false, status: 'unknown', reason: UNKNOWN_REASON + (start ? ' Repeat the same call with the same attempt to check it.' : '') }); }
+
 function schemaValueValid(prop, value) {
   if (!prop) return false;
   if (Array.isArray(prop.anyOf)) return prop.anyOf.some(branch => schemaValueValid(branch, value));
@@ -377,66 +387,72 @@ function schemaValueValid(prop, value) {
   return true;
 }
 
+function invalidArguments(reason) { return require('./owners').refusal(400, reason); }
+
 function request(config, name, args, key) {
   const { agentTools: mode, buildRepos: repos } = config;
   // A project lead posts only these kinds. Refuse any other before the schema check or a network call.
   if (mode === 'project-lead' && name === 'wheelchair_card' && !projectLeadCardKinds.includes(args?.kind))
-    throw Error('a project lead may only post question, needs, resolve or retract cards');
+    throw invalidArguments('a project lead may only post question, needs, resolve or retract cards');
   const schema = available(mode, repos, config.coordinatorShell, config.commandAccess).find(spec => spec.name === name)?.inputSchema;
   const allowEmptyString = (field) => (name === 'wheelchair_edit' && field === 'content')
     || (name === 'wheelchair_project_lead_edit_stub' && ['context', 'expected_text'].includes(field));
+  if (schema && args && typeof args === 'object' && !Array.isArray(args)) {
+    const field = schema.required.find(field => !Object.hasOwn(args, field)) || Object.keys(args).find(field => Object.hasOwn(schema.properties, field) && (!schemaValueValid(schema.properties[field], args[field]) || (typeof args[field] === 'string' && !args[field].trim() && !allowEmptyString(field))));
+    if (field) throw invalidArguments('Invalid field: ' + field + '.');
+  }
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || !schema.required.every(field => Object.hasOwn(args, field))
       || !Object.keys(args).every(field => Object.hasOwn(schema.properties, field)
         && schemaValueValid(schema.properties[field], args[field])
         && (typeof args[field] !== 'string' || args[field].trim() || allowEmptyString(field)))
-      || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+      || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw invalidArguments('invalid tool arguments');
   if (name === 'wheelchair_round') return { route: 'round', body: { action: 'start', ...args } };
   if (name === 'wheelchair_edit') {
     require('./edit').validate(args);
     return { route: 'git', body: { operation: 'worker-edit', ...args } };
   }
   if (name === 'wheelchair_shell' || name === 'wheelchair_shell_wait') {
-    if (config.permissionMode !== 'bypass' || args.command?.includes('\0')) throw Error('invalid shell request');
+    if (config.permissionMode !== 'bypass' || args.command?.includes('\0')) throw invalidArguments('invalid shell request');
     return { route: 'shell', body: args };
   }
   if (name === 'wheelchair_check') return { route: 'check', body: args };
   if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
   if (name === 'wheelchair_read_attachment') {
-    if (args.path.length > 4096 || /[\x00-\x1f]/.test(args.path)) throw Error('invalid attachment path');
+    if (args.path.length > 4096 || /[\x00-\x1f]/.test(args.path)) throw invalidArguments('invalid attachment path');
     return { route: 'attachment', read: true, body: { path: args.path, ...(args.page !== undefined ? { page: args.page } : {}) } };
   }
   if (name === 'wheelchair_agree_mockups') {
-    if (!validId(args.question_id) || args.decision.length > 200 || /[\r\n]/.test(args.decision)) throw Error('invalid mockup agreement');
+    if (!validId(args.question_id) || args.decision.length > 200 || /[\r\n]/.test(args.decision)) throw invalidArguments('invalid mockup agreement');
     return { route: 'gallery', body: { op: 'agree', ...args } };
   }
   if (name === 'wheelchair_publish_mockups') {
-    if (!validId(args.result_id)) throw Error('invalid designer result');
+    if (!validId(args.result_id)) throw invalidArguments('invalid designer result');
     return { route: 'gallery', body: { op: 'publish', ...args } };
   }
   if (name === 'wheelchair_recover_mockups') {
-    if (!Array.isArray(args.set) || !args.set.length || args.set.some(id => !validId(id))) throw Error('invalid mockup set');
+    if (!Array.isArray(args.set) || !args.set.length || args.set.some(id => !validId(id))) throw invalidArguments('invalid mockup set');
     return { route: 'gallery', body: { op: 'recover', set: args.set } };
   }
   if (name === 'wheelchair_restore_mockups') {
-    if (!validId(args.question_id)) throw Error('invalid mockup question');
+    if (!validId(args.question_id)) throw invalidArguments('invalid mockup question');
     return { route: 'gallery', body: { op: 'restore-agreed', question_id: args.question_id } };
   }
   if (name === 'wheelchair_restore_baseline') {
-    if (!validId(args.version_id) || (args.group_id !== undefined && !validId(args.group_id))) throw Error('invalid mockup baseline');
+    if (!validId(args.version_id) || (args.group_id !== undefined && !validId(args.group_id))) throw invalidArguments('invalid mockup baseline');
     return { route: 'gallery', body: { op: 'restore-baseline', ...args } };
   }
   if (name === 'wheelchair_comparison_status') {
-    if (args.cohort_id !== undefined && args.result_id !== undefined) throw Error('invalid comparison status request');
+    if (args.cohort_id !== undefined && args.result_id !== undefined) throw invalidArguments('invalid comparison status request');
     return { route: 'comparisons/status', read: true, body: { ...args } };
   }
   if (name === 'wheelchair_intake_comparisons') {
-    if (!validId(args.result_id) || !Array.isArray(args.entries)) throw Error('invalid comparison intake');
+    if (!validId(args.result_id) || !Array.isArray(args.entries)) throw invalidArguments('invalid comparison intake');
     return { route: 'comparisons/intake', body: { ...args } };
   }
   if (name === 'wheelchair_publish_comparisons') {
     if (!validId(args.checkpoint_id) || !validId(args.cohort_id) || !Array.isArray(args.reports) || !args.reports.length) {
-      throw Error('invalid comparison publish');
+      throw invalidArguments('invalid comparison publish');
     }
     return { route: 'comparisons/publish', body: { ...args } };
   }
@@ -449,7 +465,7 @@ function request(config, name, args, key) {
     const slug = config.role === 'lead' && (config.documentThread || config.documentPlan === '@thread')
       ? docs.planSlug(file) : config.documentPlan;
     if (!/^[a-f0-9]{40}$/.test(base) || !docs.allowed(config.role, slug, file))
-      throw Error('invalid document arguments');
+      throw invalidArguments('invalid document arguments');
     return { route: 'git', body: { operation: 'commit-document', base, file, content, message } };
   }
   if (name === 'wheelchair_mockups') {
@@ -458,43 +474,43 @@ function request(config, name, args, key) {
         ? { ...entry, artifact: entry.artifact.replace(/\.html$/i, '') } : entry
     )) : args.manifest;
     args = { task: 'mockups', outcome: 'done', ...args, manifest };
-    if (!require('../../../viewer/app/card').validate('result', args, 'designer').ok) throw Error('invalid mockup result');
+    if (!require('../../../viewer/app/card').validate('result', args, 'designer').ok) throw invalidArguments('invalid mockup result');
     name = 'wheelchair_result';
   }
   if (name === 'wheelchair_worker_report') {
-    if (!validId(args.name) || args.page < 0) throw Error('invalid worker report request');
+    if (!validId(args.name) || args.page < 0) throw invalidArguments('invalid worker report request');
     return { route: 'git', read: true, body: { operation: 'read-worker-report', ...args } };
   }
   if (name === 'wheelchair_worker_merge' || name === 'wheelchair_worker_cleanup') {
     const merge = name === 'wheelchair_worker_merge';
-    if (!validId(args.name) || (merge && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commit))) throw Error('invalid worker or revision');
+    if (!validId(args.name) || (merge && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commit))) throw invalidArguments('invalid worker or revision');
     return { route: 'git', body: { operation: merge ? 'merge-worker' : 'cleanup-worker', ...args } };
   }
   if (name === 'wheelchair_git') {
     const { operation, repo, args: gitArgs = [], paths = [], message } = args;
-    if (repo !== undefined && operation === 'worktree-remove') throw Error('invalid git repo');
-    if (repos && repo !== undefined && !repos.includes(repo)) throw Error('invalid git repo');
+    if (repo !== undefined && operation === 'worktree-remove') throw invalidArguments('invalid git repo');
+    if (repos && repo !== undefined && !repos.includes(repo)) throw invalidArguments('invalid git repo');
     if (operation === 'commit') {
       if (!Array.isArray(paths) || paths.length < 1 || paths.length > 256 || !message
           || paths.some(f => typeof f !== 'string' || !f || f.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(f)
-            || f.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw Error('invalid commit paths');
+            || f.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw invalidArguments('invalid commit paths');
     }
-    if (!Array.isArray(gitArgs) || gitArgs.some(a => typeof a !== 'string')) throw Error('invalid git args');
+    if (!Array.isArray(gitArgs) || gitArgs.some(a => typeof a !== 'string')) throw invalidArguments('invalid git args');
     return { route: 'git', read: operation === 'fetch', body: { operation, ...(repo !== undefined ? { repo } : {}), args: gitArgs, paths, ...(message !== undefined ? { message } : {}) } };
   }
   if (name === 'wheelchair_board') {
-    if (args.action === 'place' && !args.group) throw Error('board place requires group');
-    if (args.action === 'groups' && args.group !== undefined) throw Error('board groups takes no group');
+    if (args.action === 'place' && !args.group) throw invalidArguments('board place requires group');
+    if (args.action === 'groups' && args.group !== undefined) throw invalidArguments('board groups takes no group');
     return { route: 'board', read: args.action === 'groups', body: { action: args.action, ...(args.group !== undefined ? { group: args.group } : {}) } };
   }
   if (name === 'wheelchair_package') {
     const { action } = args;
     if (action === 'roadmap') {
-      if (!args.roadmap) throw Error('package roadmap requires roadmap object');
+      if (!args.roadmap) throw invalidArguments('package roadmap requires roadmap object');
       return { route: 'package', body: { ...args.roadmap, action } };
     }
     if (action === 'open') {
-      if (!args.item) throw Error('package open requires item');
+      if (!args.item) throw invalidArguments('package open requires item');
       return { route: 'package', body: { action, item: args.item } };
     }
     if (['thread', 'restart', 'archive'].includes(action)) {
@@ -502,20 +518,20 @@ function request(config, name, args, key) {
       return { route: 'package', read: action === 'thread', body: { action, thread: args.thread } };
     }
     if (action === 'press') {
-      if (!args.thread || !args.card || !args.press_action) throw Error('package press requires thread, card and press_action');
+      if (!args.thread || !args.card || !args.press_action) throw invalidArguments('package press requires thread, card and press_action');
       return { route: 'package', body: { action, thread: args.thread, card: args.card, press_action: args.press_action, ...(args.value !== undefined ? { value: args.value } : {}) } };
     }
     return { route: 'package', read: action === 'status', body: { action } };
   }
   if (name === 'wheelchair_private_tool') {
-    if (args.action === 'propose' && !args.proposal) throw Error('private_tool propose requires proposal');
-    if (args.action === 'call' && (!args.tool_id || !args.revision || !args.operation_id)) throw Error('private_tool call requires tool_id, revision and operation_id');
+    if (args.action === 'propose' && !args.proposal) throw invalidArguments('private_tool propose requires proposal');
+    if (args.action === 'call' && (!args.tool_id || !args.revision || !args.operation_id)) throw invalidArguments('private_tool call requires tool_id, revision and operation_id');
     return { route: 'private-tool', read: args.action === 'list', body: { ...args } };
   }
   if (name === 'wheelchair_project_tools') {
     if (args.action === 'list') return { route: 'tools', read: true, body: {} };
     if (args.action === 'keys') return { route: 'tool-keys', read: true, body: {} };
-    if (!args.name || !args.input) throw Error('project_tools run requires name and input');
+    if (!args.name || !args.input) throw invalidArguments('project_tools run requires name and input');
     return { route: 'tools/run', body: { name: args.name, input: args.input, env: { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin' } } };
   }
   if (name === 'wheelchair_screen' || name === 'wheelchair_win') {
@@ -528,13 +544,13 @@ function request(config, name, args, key) {
   if (name === 'wheelchair_git_commit') {
     if (args.paths.length < 1 || args.paths.length > 256 || args.paths.some(file =>
       typeof file !== 'string' || !file || file.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(file)
-      || file.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw Error('invalid commit paths');
+      || file.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw invalidArguments('invalid commit paths');
     return { route: 'git', body: { operation: 'commit', ...(repos ? { repo: args.repo } : {}), paths: args.paths, message: args.message, args: [] } };
   }
   if (name === 'wheelchair_image' || name === 'wheelchair_file') {
-    if (!require('node:path').isAbsolute(args.path) || args.path.includes('\0')) throw Error('invalid card path');
+    if (!require('node:path').isAbsolute(args.path) || args.path.includes('\0')) throw invalidArguments('invalid card path');
     if (name === 'wheelchair_image' && args.mockup !== undefined && !require('../../../viewer/app/card').validate('image', args, config.role).ok) {
-      throw Error('invalid image card');
+      throw invalidArguments('invalid image card');
     }
     // Upload identity and the copied path are assigned by the machine.
     return { route: 'cards', body: { kind: name === 'wheelchair_image' ? 'image' : 'file', ...args } };
@@ -544,7 +560,7 @@ function request(config, name, args, key) {
   if (name === 'wheelchair_approval') {
     const card = { decision: args.decision, objections: args.objections, ready: { ok: args.ready, missing: args.missing } };
     if (args.objections.some(item => !item || Object.keys(item).length !== 4)
-        || !require('../../../viewer/app/card').validate('approval', card, 'lead').ok) throw Error('invalid approval card');
+        || !require('../../../viewer/app/card').validate('approval', card, 'lead').ok) throw invalidArguments('invalid approval card');
     args = card;
   }
   if (name === 'wheelchair_question') {
@@ -560,36 +576,36 @@ function request(config, name, args, key) {
           || !options.some(o => o.id === mockups.approve) || mockups.swap === mockups.approve
           || (mockups.swap !== undefined && !options.some(o => o.id === mockups.swap))))
         || !require('../../../viewer/app/card').validate('question', args, 'lead').ok
-        || (args.consent && !args.consent.proof)) throw Error('invalid question');
+        || (args.consent && !args.consent.proof)) throw invalidArguments('invalid question');
   }
   if (name === 'wheelchair_card' && mode === 'project-lead') {
     // The same check card.js makes. The machine stamps thread and follow-update identity.
     const checked = require('../../../viewer/app/card').validate(args.kind, args.payload);
-    if (!checked.ok) throw Error('invalid ' + args.kind + ' card: ' + checked.reason);
+    if (!checked.ok) throw invalidArguments(checked.reason.startsWith('unknown field:') ? 'Invalid ' + args.kind + ' card.' : checked.reason);
     const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
     return { route: 'cards', body: { ...checked.card, kind: args.kind, delivery_id }, shape: 'project-lead-card' };
   }
   if (name === 'wheelchair_card') {
     const checked = require('../../../viewer/app/card').validate(args.kind, args.payload, 'lead');
-    if (!checked.ok) throw Error('invalid ' + args.kind + ' card: ' + checked.reason);
+    if (!checked.ok) throw invalidArguments(checked.reason.startsWith('unknown field:') ? 'Invalid ' + args.kind + ' card.' : checked.reason);
     const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
     return { route: 'cards', body: { ...checked.card, kind: args.kind, delivery_id } };
   }
   if (['wheelchair_command', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_permit', 'wheelchair_lesson'].includes(name)) {
     const kind = name.slice('wheelchair_'.length);
     const checked = require('../../../viewer/app/card').validate(kind, args, config.role || (kind === 'lesson' ? undefined : 'lead'));
-    if (!checked.ok) throw Error('invalid ' + kind + ' card: ' + checked.reason);
+    if (!checked.ok) throw invalidArguments(checked.reason.startsWith('unknown field:') ? 'Invalid ' + kind + ' card.' : checked.reason);
     const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
     return { route: 'cards', body: { ...checked.card, kind, delivery_id } };
   }
   if (name === 'wheelchair_planning_start') {
     if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !/^[0-9a-f]{40}$/.test(args.input_commit))
-      throw Error('invalid planning input');
+      throw invalidArguments('invalid planning input');
     return { route: 'session', body: { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: args.input_commit,
       title: args.title, brief: args.brief, attempt_id: args.attempt } };
   }
   if (name === 'wheelchair_planning_read' || name === 'wheelchair_planning_close' || name === 'wheelchair_planning_supersede') {
-    if (!validId(args.id)) throw Error('invalid planning id');
+    if (!validId(args.id)) throw invalidArguments('invalid planning id');
     const action = name === 'wheelchair_planning_read' ? 'planning-result' : name === 'wheelchair_planning_close' ? 'planning-close' : 'planning-supersede';
     return { route: 'session', body: { action, ...args } };
   }
@@ -597,35 +613,35 @@ function request(config, name, args, key) {
     if (repos && (!args.commits || Object.keys(args.commits).length !== repos.length
         || !repos.every(alias => Object.hasOwn(args.commits, alias) && typeof args.commits[alias] === 'string'
           && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commits[alias]))
-        || !repos.some(alias => args.report.startsWith(alias + ':')))) throw Error('invalid repository revisions');
+        || !repos.some(alias => args.report.startsWith(alias + ':')))) throw invalidArguments('invalid repository revisions');
     // The comparison journal assigns the receipt after checking Git evidence.
     return { route: 'cards', body: { kind: 'result', outcome: 'done', ...args } };
   }
   if (name === 'wheelchair_planning_result') {
     const { SUMMARY_MAX, REPORT_MAX } = require('../../../viewer/app/planning-contract');
     if (/[\r\n]/.test(args.summary) || args.summary.length > SUMMARY_MAX || Buffer.byteLength(args.report) > REPORT_MAX)
-      throw Error('invalid planning result');
+      throw invalidArguments('invalid planning result');
     name = 'wheelchair_result';
     args = { ...args, task: 'planning' };
   }
   if (name === 'wheelchair_build_progress') {
-    if (args.tasks.some(task => !task || typeof task !== 'object')) throw Error('invalid task');
+    if (args.tasks.some(task => !task || typeof task !== 'object')) throw invalidArguments('invalid task');
     args = { ...args, total: args.tasks.length, done: args.tasks.filter(task => task.status === 'done').length };
   }
   if (name === 'wheelchair_disposition' && !require('../../../viewer/app/card').validate('disposition', args, 'lead').ok)
-    throw Error('invalid disposition');
+    throw invalidArguments('invalid disposition');
   if (name === 'wheelchair_leads') return { route: 'session', read: true, body: { action: 'leads', all_projects: args.all_projects === true } };
   if (name === 'wheelchair_reach' && (!validId(args.thread) || !require('../../../viewer/app/card').validate('reach', args, 'lead').ok))
-    throw Error('invalid reach request');
+    throw invalidArguments('invalid reach request');
   const cards = { wheelchair_reach: 'reach', wheelchair_disposition: 'disposition', wheelchair_approval: 'approval', wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
   if (Object.hasOwn(cards, name)) {
-    if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
-    if (name === 'wheelchair_message' && (!validId(args.to) || !args.to.startsWith('wc-') || args.to.startsWith('wc-login-'))) throw Error('invalid recipient');
+    if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw invalidArguments('invalid outcome');
+    if (name === 'wheelchair_message' && (!validId(args.to) || !args.to.startsWith('wc-') || args.to.startsWith('wc-login-'))) throw invalidArguments('invalid recipient');
     const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
     return { route: 'cards', body: { kind: cards[name], ...args, delivery_id } };
   }
   if (name === 'wheelchair_verification_open') {
-    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || args.pass < 1) throw Error('invalid round');
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || args.pass < 1) throw invalidArguments('invalid round');
     return { route: 'session', body: { action: 'verification-open', ...args } };
   }
   if (name === recoveryRead.name || name === recoverySettle.name) {
@@ -635,36 +651,36 @@ function request(config, name, args, key) {
     if (!validId(args.name) || (!read && (!validId(args.item) || !validId(args.revision)
         || args.reason.length > 2000 || (escalation ? !validId(args.decision) : args.decision !== undefined)
         || (handoff ? (!validId(args.replacement) || !validId(args.attempt) || !args.context || args.context.length > 16000)
-          : [args.replacement, args.attempt, args.context].some(value => value !== undefined))))) throw Error('invalid recovery request');
+          : [args.replacement, args.attempt, args.context].some(value => value !== undefined))))) throw invalidArguments('invalid recovery request');
     return { route: 'session', body: { action: read ? 'recovery-read' : 'recovery-settle', ...args }, read };
   }
   if (name === 'wheelchair_session_stop') {
-    if (!validId(args.name)) throw Error('invalid session');
+    if (!validId(args.name)) throw invalidArguments('invalid session');
     return { route: 'session', body: { action: 'stop', name: args.name } };
   }
   if (name === 'wheelchair_verification_omit') {
-    if (!validId(args.round)) throw Error('invalid round');
+    if (!validId(args.round)) throw invalidArguments('invalid round');
     return { route: 'session', body: { action: 'verification-omit', verification_round: args.round, verification_slot: 2 } };
   }
   if (['wheelchair_verification_reconcile', 'wheelchair_verification_report', 'wheelchair_verification_settle'].includes(name)) {
-    if (!validId(args.round) || !validId(args.attempt) || (args.result && !validId(args.result))) throw Error('invalid verifier');
+    if (!validId(args.round) || !validId(args.attempt) || (args.result && !validId(args.result))) throw invalidArguments('invalid verifier');
     return { route: 'session', body: { action: name.slice('wheelchair_'.length).replace('_', '-'),
       verification_round: args.round, verification_slot: args.slot, attempt: args.attempt, ...(args.result ? { result: args.result } : {}) } };
   }
   if (name === 'wheelchair_verifier_start' || name === 'wheelchair_verifier_replace') {
-    if (args.replaces && !validId(args.replaces)) throw Error('invalid predecessor');
-    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.round) || !validId(args.provider)) throw Error('invalid verifier');
+    if (args.replaces && !validId(args.replaces)) throw invalidArguments('invalid predecessor');
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.round) || !validId(args.provider)) throw invalidArguments('invalid verifier');
     return { route: 'session', body: { action: 'start', role: 'verifier', verification_round: args.round,
       verification_slot: args.slot, ...(args.replaces ? { verification_replaces: args.replaces } : {}), provider: args.provider, tier: 'top', attempt_id: args.attempt, brief: args.brief, title: args.title } };
   }
   if (name === 'wheelchair_worker_start') {
-    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.provider)) throw Error('invalid start');
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.provider)) throw invalidArguments('invalid start');
     return { route: 'session', body: { action: 'start', role: 'worker', title: args.title, task: args.task, brief: args.brief,
       provider: args.provider, tier: 'top', attempt_id: args.attempt } };
   }
   if (name === 'wheelchair_session_start') {
     if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)
-        || (args.round !== undefined && (args.role !== 'reviewer' || !Number.isSafeInteger(args.round) || args.round < 1))) throw Error('invalid start');
+        || (args.round !== undefined && (args.role !== 'reviewer' || !Number.isSafeInteger(args.round) || args.round < 1))) throw invalidArguments('invalid start');
     return { route: 'session', body: { action: 'start', role: args.role, title: args.title, brief: args.brief,
       ...(args.round !== undefined ? { round: args.round } : {}), tier: 'top', attempt_id: args.attempt } };
   }
@@ -764,7 +780,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : specialLong || ioLong ? 60000 : route === 'gallery' || route.startsWith('comparisons/') || cardLong ? 35000 : 10000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(config.toolRequestTimeout || (body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : specialLong || ioLong ? 60000 : route === 'gallery' || route.startsWith('comparisons/') || cardLong ? 35000 : 10000))]),
     });
     const refused = route === 'session' && body.action === 'start' && [400, 403, 404, 409, 422].includes(response.status);
     const galleryRefused = route === 'gallery' && [400, 403, 404, 409, 422].includes(response.status);
@@ -775,7 +791,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       || (route === 'git' && ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'].includes(body.operation))
       || ['board', 'round', 'package', 'private-tool', 'tools/run', 'screen', 'win'].includes(route))
       && [400, 403, 404, 409, 422].includes(response.status);
-    if (!response.ok && !refused && !galleryRefused && !attachmentRefused && !specialRefused && !cardOrCompareRefused) {
+    if (!response.ok && (response.status < 400 || response.status >= 500)) {
       await response.body?.cancel();
       throw Error('unconfirmed tool request');
     }
@@ -788,14 +804,15 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       chunks.push(chunk);
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (!response.ok && value?.error === 'app-error' && typeof value.detail === 'string' && value.detail.trim()) value.error = value.detail;
+    if (!response.ok && value?.agent_reason === true && !refused && !specialRefused && !cardOrCompareRefused && !attachmentRefused && !galleryRefused) return refusal(safeReason(value.error, 'The request was refused.'));
+    if (!response.ok && !refused && !galleryRefused && !attachmentRefused && !specialRefused && !cardOrCompareRefused) throw Error('unconfirmed tool request');
     if (cardOrCompareRefused) {
-      const reason = typeof value?.error === 'string' && value.error.trim()
-        ? value.error.trim().slice(0, 512) : 'The hub refused this request.';
+      const reason = safeReason(value?.error, 'The hub refused this request.');
       return JSON.stringify({ ok: false, status: 'refused', reason });
     }
     if (specialRefused) {
-      const reason = typeof value?.error === 'string' && value.error.trim()
-        ? value.error.trim().slice(0, 512) : 'Request refused.';
+      const reason = safeReason(value?.error, 'Request refused.');
       return JSON.stringify({
         ok: false, status: 'refused', reason,
         ...(value?.conflict === true ? {
@@ -805,8 +822,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       });
     }
     if (attachmentRefused) {
-      const reason = typeof value?.error === 'string' && value.error.trim()
-        ? value.error.trim().slice(0, 512) : 'Attachment unavailable.';
+      const reason = safeReason(value?.error, 'Attachment unavailable.');
       return JSON.stringify({ ok: false, status: 'refused', reason });
     }
     if (route === 'attachment' && value?.kind === 'image' && typeof value.data === 'string' && typeof value.mime_type === 'string') {
@@ -819,16 +835,15 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       };
     }
     if (galleryRefused) {
-      const reason = typeof value?.error === 'string' && value.error.trim()
-        ? value.error.trim().slice(0, 512) : 'The hub refused this gallery request.';
+      const reason = safeReason(value?.error, 'The hub refused this gallery request.');
       return JSON.stringify({ ok: false, status: 'refused', reason });
     }
     // A terminal launch refusal is a confirmed disposition. Never forward
     // raw CLI diagnostics, and never turn a timeout into a refusal.
     if (refused) {
-      if (value?.refused !== true) throw Error('unconfirmed tool request');
-      const reason = ['lead must create the plan first', 'existing plan checkout changed', 'plan assignment changed', 'plan starter changed'].includes(value.error)
-        ? value.error : 'The hub refused this launch. Check the role, model and session details before starting a new attempt.';
+      if (value?.refused !== true && value?.agent_reason !== true) throw Error('unconfirmed tool request');
+      const reason = value.agent_reason === true ? safeReason(value.error, 'The hub refused this launch.') : ['lead must create the plan first', 'existing plan checkout changed', 'plan assignment changed', 'plan starter changed'].includes(value.error)
+        ? safeReason(value.error, 'The hub refused this launch.') : safeReason('The hub refused this launch. Check the role, model and session details before starting a new attempt.', 'The hub refused this launch.');
       return JSON.stringify({ ok: false, status: 'refused', reason });
     }
     if (route === 'cards' && body.kind === 'disposition') {
@@ -859,7 +874,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       ...(value.base_branch ? { base_branch: value.base_branch } : {}),
       ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') {
-      const result = { session: sessionInfo(value.session) };
+      const result = { session: sessionInfo(value.session), ...(typeof value.session.note === 'string' ? { note: safeReason(value.session.note, 'Placement note unavailable.') } : {}) };
       // The coordinator can act on a report in this turn or receive it after yielding.
       if (body.role === 'worker' || body.role === 'verifier')
         result.delivery = 'The report arrives as a new message, during this turn or after it. Carry on with other work; if none is left, end your turn. Do not poll.';
@@ -869,38 +884,43 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
   }
 
   const dispatchCall = async (turn, callId, name, args, current) => {
-    if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
-    if (!available(config.agentTools, config.buildRepos, config.coordinatorShell, config.commandAccess).some(spec => spec.name === name)) throw Error('tool unavailable');
-    if (name === 'wheelchair_read_context') return context.read(turn, args);
-    if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
+    if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) return refusal('The tool is unavailable.');
+    if (!available(config.agentTools, config.buildRepos, config.coordinatorShell, config.commandAccess).some(spec => spec.name === name)) return refusal('The tool is unavailable.');
+    if (name === 'wheelchair_read_context') return Promise.resolve().then(() => context.read(turn, args)).catch(() => refusal('The read could not be completed.'));
+    if (name === 'wheelchair_ack_context') return Promise.resolve().then(() => context.acknowledge(turn, args)).catch(() => refusal('The request was refused.'));
     const key = digest([journal.identity, turn, callId]);
-    const { route, body, read, shape } = request(config, name, args, key);
-    if (route === 'snapshot') return require('./snapshot').read(config, body);
-    if (name === 'wheelchair_shell_wait') return dispatch(route, body, turn, shape);
-    if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
+    let parsed;
+    try { parsed = request(config, name, args, key); } catch (error) {
+      return refusal(error?.agent_reason === true ? error.message : 'Invalid tool arguments.');
+    }
+    const { route, body, read, shape } = parsed;
+    if (route === 'snapshot') return require('./snapshot').read(config, body).catch(() => refusal('The read could not be completed.'));
+    if (name === 'wheelchair_shell_wait') return dispatch(route, body, turn, shape).catch(() => refusal('The read could not be completed.'));
+    if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body).catch(() => refusal('The read could not be completed.'));
     const hash = digest(body);
     const previous = calls.get(key);
     if (previous) {
-      if (previous.hash !== hash) throw Error('conflicting tool call');
+      if (previous.hash !== hash) return refusal('This call conflicts with an earlier call.');
       return previous.result;
     }
-    if (journal.failed || journal.pending.length >= 4096 || calls.size >= 4096) throw Error('tool backpressure');
+    if (journal.failed || journal.pending.length >= 4096 || calls.size >= 4096) return refusal('The tool is busy. Try again later.');
     // A provider can retry an immutable document edit with a fresh RPC ID.
     // The same HEAD cannot admit two commits in one turn. Keep the original
     // outcome even when transport failed before an acknowledgment arrived.
     const write = ['wheelchair_document', 'wheelchair_edit'].includes(name) && digest([turn, body.base, ...(body.repo ? [body.repo] : [])]);
     const pending = write && writes.get(write);
     if (pending) {
-      if (pending.hash !== hash) throw Error('document base already used');
+      if (pending.hash !== hash) return refusal('This document base has already been used.');
       calls.set(key, pending);
       pending.keys.add(key);
       return pending.result;
     }
     if (name === 'wheelchair_edit' && (!require('./check').assigned(config)
         || (config.buildRepos ? config.check.revision[body.repo] : config.check.revision) !== body.base
-        || checking || checkSignal(turn).aborted)) throw Error('worker base unavailable');
+        || checking || checkSignal(turn).aborted)) return refusal('The worker base is unavailable.');
     if (name === 'wheelchair_verification_open' && (partial.size || merging.size))
-      throw Error('finish pending repository merges before verification');
+      return refusal('Finish pending repository merges before verification.');
+    if (route === 'check' && checking) return refusal('The tool is busy. Try again later.');
     const grouped = config.buildRepos && name === 'wheelchair_worker_merge';
     journal.append('tool_reserved', { turn, key, hash });
     // Providers may send both merges at once. Keep the responses in
@@ -909,9 +929,9 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     const send = () => dispatch(route, body, turn, shape);
     const result = (before ? before.then(send) : send()).then(text => {
       if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
-      if (name === 'wheelchair_disposition' && args.outcome === 'answered') replyDue.answered(turn, current, args.reply);
+      if (name === 'wheelchair_disposition' && args.outcome === 'answered' && JSON.parse(text).ok === true) replyDue.answered(turn, current, args.reply);
       return text;
-    });
+    }).catch(() => unknown(route === 'session' && body.action === 'start'));
     if (grouped) {
       merging.set(body.name, result);
       const release = () => { if (merging.get(body.name) === result) merging.delete(body.name); };
@@ -928,7 +948,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
     return result;
   };
   const execute = async (turn, callId, name, args) => {
-    if (!activeTurn(turn)) throw Error('inactive tool turn');
+    if (!activeTurn(turn)) return refusal('The tool turn is inactive.');
     const started = replyDue.start(turn);
     const result = await dispatchCall(turn, callId, name, args, started.state);
     return replyDue.append(result, started.reminders, turn);
@@ -1006,4 +1026,4 @@ function automaticTool(name, mode) {
   return !!name && (mode === 'bypass' || routine.has(name));
 }
 
-module.exports = { PROJECT_SERVER_TOOLS, available, describeSession, isContextTool, create, streamProfile, toolTimeout, automaticTool };
+module.exports = { safeReason, refusal, unknown, sessionStartTool, PROJECT_SERVER_TOOLS, available, describeSession, isContextTool, create, streamProfile, toolTimeout, automaticTool };

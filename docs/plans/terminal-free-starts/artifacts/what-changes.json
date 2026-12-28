@@ -1,0 +1,21 @@
+{
+  "form": "side-by-side",
+  "explanation": "What happens after this round when an agent can't start without a terminal. The left side is a problem Wheelchair can see before it starts anything. The middle is one that only shows up after the start: there it does not switch AIs, it tells you why it stopped. Projects that still use terminals pick and start agents as they do today.",
+  "columns": [
+    { "title": "Problem seen before starting", "items": [
+      "Program missing or too old, AI not turned on, or signed out",
+      "It uses your next AI and leaves a note saying which one it skipped and why",
+      "If no AI can start, the agent waits and you get one card with Update, or what to do, and Try again"
+    ] },
+    { "title": "Problem after starting", "items": [
+      "The program crashes on startup, or refuses the model you picked",
+      "It does not switch to another AI",
+      "You see the real reason and what to do next, such as checking the model in Settings"
+    ] },
+    { "title": "Restart lead", "items": [
+      "If the thread's AI can't start, the new lead uses your next AI and the thread stays on it. Being signed out counts",
+      "If no AI can start, a lead that is still working is left running and you're told why",
+      "A new thread keeps your first message until a lead starts"
+    ] }
+  ]
+}

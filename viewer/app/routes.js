@@ -7,7 +7,7 @@ const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1)
 const fs = require('node:fs/promises');
 const path = require('node:path');
 // Spec "Security" and "Views": browser and machine callback HTTP routes.
-const { appError, normalizeProjectPath } = require('./state.js');
+const { appError, isAgentRefusal, normalizeProjectPath } = require('./state.js');
 const { publicQueues, publicSession, retryWaiting } = require('./sessions.js');
 const { discoverSlug, findSlug } = require('./views.js');
 const settings = require('./settings.js');
@@ -141,6 +141,10 @@ async function reportRoute(hub, request, response) {
   }
 }
 
+function errorBody(error, body = { error: error.message }) {
+  return { ...body, ...(isAgentRefusal(error) ? { agent_reason: true } : {}) };
+}
+
 async function handle(hub, request, response, url, machineAuthenticated) {
   const suffix = url.pathname.slice('/wheelchair/api/'.length);
   const bits = suffix.split('/').filter(Boolean);
@@ -259,7 +263,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     try { result = await hub.client.passThrough(machine, '/v1/branches', 'POST', input, 120000); }
     catch (error) {
       // The body is the server's own for a thrown route error, plus the setting.
-      return send(response, error.status || 500, { error: error.status ? 'app-error' : 'internal', detail: error.message || 'App route failed.', setting });
+      return send(response, error.status || 500, errorBody(error, { error: error.status ? 'app-error' : 'internal', detail: error.message || 'App route failed.', setting }));
     }
     return send(response, result.status, { ...result.body, setting });
   }
@@ -405,7 +409,7 @@ async function upload(hub, request, response, url, id) {
     if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
     if (current.project_lead) await projectLead.guard(hub, current);
     const lead = require('./lead-recipient.js').currentLiveLead(current);
-    if (current.archived || (!current.project_lead && !lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
+    if (current.archived || (!current.project_lead && !lead && !require('./threads.js').isUnopenedStub(hub, current) && !require('./threads.js').firstStartQueueTarget(current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
@@ -1182,7 +1186,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
   }
   if (bits[1] === 'assistant' && request.method === 'POST') {
     try { return send(response, 200, body.action === 'consult' ? await require('./consultation.js').consult(hub, body, await hub.client.authenticatedMachine(request)) : await require('./assistant-actions.js').dispatch(hub, body)); }
-    catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
   if (bits[1] === 'project-lead' && request.method === 'POST') {
     try {
@@ -1222,7 +1226,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       if (!machine || machine !== thread.machine) throw appError(403, 'thread machine authority required');
       return send(response, 200, await require('./round-start.js').start(hub, thread.id, body.calling_session,
         { record: body.record, proof: body.proof, title: body.title, work: body.work, list: body.list, base: body.base }));
-    } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    } catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
     try {
@@ -1235,11 +1239,11 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       if (body.action === 'place') return send(response, 200, { ok: true, ...await boards.placeThreadIfAuto(hub, thread, body.group) });
       const { groups, group, group_explicit } = await boards.getThreadGroup(hub, thread);
       return send(response, 200, { ok: true, groups, group, group_explicit, can_auto_place: groups.length > 0 && group === null && !group_explicit });
-    } catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    } catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
   if (bits[1] === 'package' && request.method === 'POST') {
     try { return send(response, 200, await require('./packages.js').dispatch(hub, body)); }
-    catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    catch (error) { if (!error.status) throw error; return send(response, error.status, errorBody(error)); }
   }
   if (bits[1] === 'session' && request.method === 'POST') {
     if (body.action === 'start') {
@@ -1389,7 +1393,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
-    const { _assistant_title, _initial_lane, _skip_auto_group, ...browserInput } = body;
+    const { _assistant_title, _initial_lane, _skip_auto_group, _throw_start_error, ...browserInput } = body;
     const thread = await hub.createThread(browserInput);
     return send(response, 201, await threadsModule.publishBases(hub, { ...thread, queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) }));
   }
@@ -1720,6 +1724,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
+      if (!lead && !thread.project_lead) lead = threadsModule.firstStartQueueTarget(thread);
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
       if (!lead) {
         startLead = Boolean(key);
@@ -1733,7 +1738,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         let message;
         // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
         await hub.enqueue(thread, lead.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { remember(item); if (attachments) item.attachments = attachments; message = item; } });
-        wakeLead = lead.name;
+        if (lead.live) wakeLead = lead.name;
         return { queued: true, id: message.id, at: message.at };
       };
       if (!thread.project_lead) return queue();
@@ -2135,4 +2140,4 @@ async function invokeSettings(hub, method, relPath, body = {}) {
   return { status, body: result };
 }
 
-module.exports = { removeProject, handle, readBody, send, newThread, listThreads, invokeSettings, HTML_HEADERS, UPLOAD_LIMIT };
+module.exports = { errorBody, removeProject, handle, readBody, send, newThread, listThreads, invokeSettings, HTML_HEADERS, UPLOAD_LIMIT };

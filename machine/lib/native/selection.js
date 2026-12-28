@@ -304,6 +304,54 @@ function required(service, input) {
     || (parent?.transport === 'native' && parent.thread_id === input.thread_id);
 }
 
+// Settings-only admission for a fresh start. Request identity and grants are
+// checked separately by preflight and select.
+function availableFor(options, { project, kind, cli, input }) {
+  const connectors = require('../../../connectors');
+  const manifest = connectors.manifest(cli);
+  const adapter = manifest && connectors.machine(cli);
+  if (!adapter?.native) return false;
+  const direct = adapter.native.pilotLead;
+  const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
+  const special = ['assistant', 'project-lead', 'project-lead-helper'].includes(kind);
+  const [role, mode] = kind.split(':');
+  const child = ['helper', 'planning', 'project-lead-helper', 'sub-lead', 'worker', 'verifier'].includes(role);
+  if ((special && !options.nativePilotSpecial) || (kind !== 'assistant' && !enrolled(options, project))
+      || (!direct && !selected && options.nativeHistoryProvider !== cli && options.nativeMessagingProvider !== cli)
+      || (child && options.nativePilotChildren !== true)
+      || (kind === 'planning' && (!options.nativePilotPlanning || !(direct || selected)))) return false;
+  if (mode) {
+    const grant = commandAccess(options, commandFacts(input));
+    if (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
+        || (role === 'worker' && !options.nativePilotWorkerWrites)
+        || (!direct && mode === 'standalone' && role === 'sub-lead' && !grant)
+        || (!direct && !(selected && (canCoordinate(options, input) || canCheck(options, input)
+          || (['worker', 'verifier'].includes(role) && grant))))) return false;
+  }
+  return true;
+}
+
+
+function availability(options, { project, kind, cli }) {
+  const [role, mode] = kind.split(':');
+  const input = { cli, role, project_dir: project, permission_mode: 'bypass', comparison_build: mode ? { mode } : undefined,
+    comparison_report: role === 'worker' ? { task: 'task', acceptance_id: 'acceptance' } : { revision: 'revision' } };
+  return availableFor(options, { project, kind, cli, input });
+}
+
+function starts(service) {
+  const scope = service.options?.nativePilotProject;
+  const projects = Array.isArray(scope) ? scope : scope ? [scope] : [];
+  if (!projects.length) return {};
+  const kinds = ['lead', 'helper', 'planning', 'sub-lead:comparison', 'sub-lead:standalone',
+    'worker:comparison', 'worker:standalone', 'verifier:comparison', 'verifier:standalone', 'project-lead', 'project-lead-helper'];
+  const entry = (project, kind) => {
+    const input = { project_dir: project, role: kind === 'assistant' || kind === 'project-lead' ? 'lead' : kind.split(':')[0], assistant: kind === 'assistant' };
+    return { required: required(service, input), clis: require('../../../connectors').list().map(m => m.cli).filter(cli => availability(service.options, { project, kind, cli })) };
+  };
+  return { native_starts: { projects: Object.fromEntries(projects.map(project => [project, Object.fromEntries(kinds.map(kind => [kind, entry(project, kind)]))])), assistant: entry(null, 'assistant') } };
+}
+
 // Reject known capability mismatches before provisioning an account, a
 // branch or a detached checkout. This is only an early refusal. Selection
 // still validates the actual checkout and parent immediately before launch.
@@ -312,28 +360,21 @@ function preflight(service, input, adapter) {
   const protocol = input.required_native_protocol;
   if (protocol === undefined && !required(service, input)) return;
   const options = service.options || {};
+  const parent = service.sessions?.[input.started_by];
+  if (parent && input.role !== 'lead' && parent.transport !== 'native')
+    throw Object.assign(Error('required native launch unavailable'), { status: 409 });
   const build = input.comparison_build;
-  const direct = adapter.native?.pilotLead;
-  const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(input.cli);
-  const special = input.assistant || input.project_lead || input.project_lead_helper;
+  const kind = input.assistant ? 'assistant' : input.project_lead_helper ? 'project-lead-helper' : input.project_lead ? 'project-lead'
+    : input.purpose === 'planning' ? 'planning' : build ? `${input.role}:${build.mode}` : input.role === 'lead' ? 'lead' : 'helper';
   if ((protocol !== undefined && protocol !== 1) || !adapter.native
-      || (special && !options.nativePilotSpecial)
-      || (!input.assistant && !enrolled(options, input.project_dir))
-      || (!direct && !selected && options.nativeHistoryProvider !== input.cli && options.nativeMessagingProvider !== input.cli)
-      || (input.started_by && input.role !== 'lead' && options.nativePilotChildren !== true)
-      || (input.purpose === 'planning' && (!options.nativePilotPlanning || !(direct || selected)))
-      || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
-        || (input.role === 'worker' && !options.nativePilotWorkerWrites)
-        || (!direct && build.mode === 'standalone' && input.role === 'sub-lead' && !commandAccess(options, commandFacts(input)))
-        || (!direct && !(selected && (canCoordinate(options, input) || canCheck(options, input)
-          || (['worker', 'verifier'].includes(input.role) && commandAccess(options, commandFacts(input))))))))) {
+      || !availableFor(options, { project: input.project_dir, kind, cli: input.cli, input })) {
     throw Object.assign(Error('required native launch unavailable'), { status: 409 });
   }
 }
 
 function discovery(service) {
-  if (!service.options?.nativePilotProject) return {};
-  if (service.options.nativeReadOnlyTools) return { native_runtime_protocol: 1 };
+  if (!service.options?.nativePilotProject || (Array.isArray(service.options.nativePilotProject) && !service.options.nativePilotProject.length)) return {};
+  if (service.options.nativeReadOnlyTools) return { ...starts(service), native_runtime_protocol: 1 };
   const restartable = [];
   for (const owner of service.nativeOwners.owners.values()) {
     const session = service.sessions[owner.launch.name];
@@ -356,7 +397,7 @@ function discovery(service) {
     if (profile !== (kind || 'lead')) continue;
     restartable.push({ name: session.name, instance: session.session_instance });
   }
-  return { native_runtime_protocol: 1, native_restart_protocol: 1, native_restart_sessions: restartable };
+  return { ...starts(service), native_runtime_protocol: 1, native_restart_protocol: 1, native_restart_sessions: restartable };
 }
 
 // Installed services have no pilot arguments. Only machine.json can enroll
@@ -451,4 +492,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { commandAccess, groupBinding, matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
+module.exports = { availability, starts, commandAccess, groupBinding, matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart, sameRepositories };

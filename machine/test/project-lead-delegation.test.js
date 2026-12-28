@@ -772,12 +772,12 @@ test('native project-lead wheelchair_card rejects other kinds and machine-owned 
   const calls = mockFetch(t, () => [200, { id: 'x' }]);
   const pl = nativeLead(t);
   for (const kind of ['done', 'stub', 'title', 'file', 'progress', 'lesson']) {
-    await assert.rejects(pl('t', 'k-' + kind, 'wheelchair_card', { kind, payload: { title: 'x' } }),
-      /a project lead may only post question, needs, resolve or retract cards/, kind);
+    const result = JSON.parse(await pl('t', 'k-' + kind, 'wheelchair_card', { kind, payload: { title: 'x' } }));
+    assert.deepEqual(result, { ok: false, status: 'refused', reason: 'a project lead may only post question, needs, resolve or retract cards' }, kind);
   }
   for (const field of ['thread_id', 'follow_update_submit_id', 'delivery_id']) {
-    await assert.rejects(pl('t', 'f-' + field, 'wheelchair_card', { kind: 'needs', payload: { title: 'Need input', body: 'Pick one', [field]: 'forged' } }),
-      new RegExp('invalid needs card: unknown field: ' + field));
+    const result = JSON.parse(await pl('t', 'f-' + field, 'wheelchair_card', { kind: 'needs', payload: { title: 'Need input', body: 'Pick one', [field]: 'forged' } }));
+    assert.deepEqual(result, { ok: false, status: 'refused', reason: 'Invalid needs card.' });
   }
   assert.equal(calls.length, 0);
 });
@@ -873,23 +873,29 @@ test('native project-lead wheelchair_card answers unconfirmed, not a tool failur
   assert.deepEqual(await call('u8', 'resolve', plClose('q-5')), { ok: false, status: 'refused', reason: 'no such card' });
 });
 
-test('native project-lead wheelchair_card still throws when the session shuts down mid-request', async t => {
+test('native project-lead wheelchair_card reports unknown when the session shuts down mid-request', async t => {
   const stop = new AbortController();
   const journal = new Journal(makeTempSync('native-pl-tools-'), { version: 1, name: 'wc-pl-native-lead', instance: 'one', generation: 1 });
   t.after(() => journal.close());
   const pl = nativeTools.create({ agentTools: 'project-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } },
     journal, stop.signal);
-  t.mock.method(global, 'fetch', async () => {
+  let aborted = false;
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    options.signal.addEventListener('abort', () => { aborted = true; }, { once: true });
     stop.abort();
-    throw stop.signal.reason;
+    throw options.signal.reason;
   });
-  await assert.rejects(pl('t', 's1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') }), { name: 'AbortError' });
+  assert.deepEqual(JSON.parse(await pl('t', 's1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') })),
+    { ok: false, status: 'unknown', reason: 'This may have happened. Check before repeating it.' });
+  assert.equal(aborted, true);
+  assert.equal(journal.pending.some(event => event.type === 'tool_confirmed'), false);
 });
 
-test('an ordinary lead wheelchair_card answered 503 still throws unconfirmed tool request', async t => {
+test('an ordinary lead wheelchair_card answered 503 reports unknown', async t => {
   mockFetch(t, () => [503, { error: 'the app is unreachable; the resolve card was not recorded; try again in a minute' }]);
   const lead = nativeLead(t, {}, 'lead');
-  await assert.rejects(lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') }), /unconfirmed tool request/);
+  assert.deepEqual(JSON.parse(await lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') })),
+    { ok: false, status: 'unknown', reason: 'This may have happened. Check before repeating it.' });
 });
 
 test('native project-lead thread forwards thread-overview; assistant thread still forwards thread', async t => {
@@ -1023,5 +1029,52 @@ test('thread-overview passes the project-lead relay in a read-only follow update
     }
     const refused = await api(env, 'POST', '/v1/agent/project-lead', { action: 'message', thread: 'abc123456789', text: 'hi' }, { 'x-wheelchair-session-token': s.token });
     assert.equal(refused.status, 403);
+  } finally { await env.close(); await hub.close(); }
+});
+
+test('agent authorization refusals preserve their reasons before reaching the hub', async t => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { config: { hub_url: hub.url } });
+  const journal = new Journal(makeTempSync('agent-refusal-'), { version: 1, name: 'wc-pl-native-lead', instance: 'one', generation: 1 });
+  t.after(() => journal.close());
+  try {
+    const lead = seedEnrolledLead(env);
+    const helper = { ...lead, name: 'wc-helper', token: 'helper', project_lead: false, project_lead_helper: true };
+    const drafter = { ...lead, name: 'wc-drafter', token: 'drafter', project_lead: false, purpose: 'planning' };
+    env.instance.sessions[helper.name] = helper;
+    env.instance.sessions[drafter.name] = drafter;
+    const check = async (agent, route, body, reason) => {
+      const before = hub.calls.length;
+      const result = await api(env, 'POST', route, body, { 'x-wheelchair-session-token': agent.token });
+      assert.equal(result.status, 403);
+      assert.equal(result.body.error, reason);
+      assert.equal(result.body.agent_reason, true);
+      assert.equal(hub.calls.length, before);
+    };
+    await check(helper, '/v1/agent/project-lead', {}, "a project-lead helper can't do that");
+    await check(lead, '/v1/agent/git', {}, "a project lead can't do that");
+    await check(drafter, '/v1/agent/git', {}, "a planning drafter can't do that");
+    await check(drafter, '/v1/agent/session', { action: 'start' }, "a planning drafter can't start or stop sessions");
+    lead.lead_input.receipts.ro = { id: 'ro', kind: 'follow_update', follow_update_delegated: false,
+      disposition: 'accepted', turn_state: 'active', transcript_record: { offset: 1 } };
+    const readOnly = 'project lead cannot perform state-changing actions during a follow-update turn';
+    const consult = 'project lead cannot settle consultations during a follow-update turn';
+    const start = 'cannot start or stop helpers during a follow-update turn';
+    await check(lead, '/v1/agent/project-lead', { action: 'message' }, readOnly);
+    await check(lead, '/v1/agent/session', { action: 'start' }, start);
+    const tool = nativeTools.create({ agentTools: 'project-lead', env: {
+      WHEELCHAIR_MACHINE_ORIGIN: env.base, WHEELCHAIR_SESSION_TOKEN: lead.token,
+    } }, journal, new AbortController().signal);
+    const call = async (id, name, args, reason) => {
+      const before = hub.calls.length;
+      assert.deepEqual(JSON.parse(await tool('turn', id, name, args)), { ok: false, status: 'refused', reason });
+      assert.equal(hub.calls.length, before);
+    };
+    await call('message', 'wheelchair_project_lead_message', { thread: 'target', text: 'hello' }, readOnly);
+    await call('start', 'wheelchair_session_start', { role: 'researcher', attempt: 'one', title: 'Read', brief: 'Read' }, start);
+    lead.lead_input.receipts.ro.follow_update_delegated = true;
+    await check(lead, '/v1/agent/project-lead', { action: 'consult-reply' }, consult);
+    await call('consult', 'wheelchair_project_lead_consult_reply', { request_id: 'request', text: 'hello' }, consult);
   } finally { await env.close(); await hub.close(); }
 });

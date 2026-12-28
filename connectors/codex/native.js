@@ -1,12 +1,13 @@
 'use strict';
 
-const { nativeVersionSupported } = require('../common');
+const { nativeProgramSupported } = require('../common');
+const { available, refusal, unknown, sessionStartTool } = require('../../machine/lib/native/tools');
 
 // App Server pilot. Ordinary launches stay on their existing
 // transport until the machine has verified tool and permission parity.
 module.exports = function native(config) {
   const { model, effort, cwd, conversation, versionString } = config;
-  if (!nativeVersionSupported(versionString, '0.178.0')) throw Error('unsupported App Server version');
+  if (!nativeProgramSupported(require('./manifest'), versionString)) throw Error('unsupported App Server version');
   const worker = config.agentTools === 'worker-write' || (config.agentTools === 'build-worker'
     && config.role === 'worker' && !!config.buildBinding);
   const unrestricted = config.sandbox === 'danger-full-access' && !config.reviewCommands;
@@ -20,7 +21,7 @@ module.exports = function native(config) {
   let finalAnswer;
   let next = 0, thread, active, inFlight = 0;
   const tools = config.agentTools
-    ? require('../../machine/lib/native/tools').available(config.agentTools, config.buildRepos, config.coordinatorShell, config.commandAccess).filter(t => t.name !== 'wheelchair_read_context').map(spec => ({ ...spec, type: 'function' })) : [];
+    ? available(config.agentTools, config.buildRepos, config.coordinatorShell, config.commandAccess).filter(t => t.name !== 'wheelchair_read_context').map(spec => ({ ...spec, type: 'function' })) : [];
   let resumeAttempts = 0;
   function openThread() {
     return rpc(conversation ? 'thread/resume' : 'thread/start', {
@@ -83,11 +84,14 @@ module.exports = function native(config) {
             const reply = (success, value) => send({ id, result: { success, contentItems: toContentItems(value) } });
             const args = params?.arguments;
             if (!agentTool || inFlight >= 4 || !active || params?.turnId !== active || params.threadId !== thread
-                || params.namespace != null || !tools.some(t => t.name === params.tool)) return reply(false, 'Tool unavailable for this request');
+                || params.namespace != null || !tools.some(t => t.name === params.tool)) {
+              const reason = inFlight >= 4 ? 'The tool is busy. Try again later.' : !active || params?.turnId !== active ? 'The tool turn is inactive.' : 'The tool is unavailable.';
+              return reply(true, refusal(reason));
+            }
             inFlight++;
             return agentTool(active, params.callId, params.tool, args).then(value => {
               if (active === params.turnId) reply(true, value);
-              else reply(false, 'Turn ended');
+              else reply(true, unknown(sessionStartTool(params.tool)));
             }, () => reply(false, 'Wheelchair could not confirm this operation. Check history before repeating it.'))
               .finally(() => { inFlight--; });
           }

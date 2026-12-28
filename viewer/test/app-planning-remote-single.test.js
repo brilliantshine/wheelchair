@@ -9,6 +9,11 @@ const { execFileSync } = require('node:child_process');
 const { setupRealMachine } = require('./helpers/real-machine.js');
 const { api, machinePost, thread } = require('./helpers/app.js');
 
+// The hub is a child process; this route calls usage.clearCache on that hub.
+async function refreshNativeOptions(context) {
+  assert.equal((await api(context, '/harnesses?fresh=1')).status, 200);
+}
+
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
@@ -151,12 +156,14 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
     const head = cwd => execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     return multi ? Object.fromEntries(['main', 'other'].map(alias => [alias, head(path.join(session.worktree, alias))])) : head(session.worktree);
   };
-  if (native) f.context.instance.options.nativePilotBuilds = true;
+  if (native) { f.context.instance.options.nativePilotBuilds = true; await refreshNativeOptions(f.context); }
   await f.save(native ? 'ready-for-review' : 'approved');
   const markerPath = name => path.join(f.context.root, 'bin', name);
   if (isolated) {
     f.context.instance.options.nativeShellProjects = [f.context.project];
+    await refreshNativeOptions(f.context);
     delete f.context.instance.options.nativePilotMembers;
+    await refreshNativeOptions(f.context);
     await fs.writeFile(markerPath('sandbox'), '');
     assert.equal((await api(f.context, '/settings/balancing', { method: 'PUT', body: { worker_order: ['claude'] } })).status, 200);
     assert.equal((await api(f.context, '/settings/preferences', { method: 'PUT',
@@ -202,7 +209,9 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
     // Worker checkout creation fetches from the fixture's local bare repository.
     if (!multi) f.git('remote', 'add', 'origin', f.origin);
     f.context.instance.options.nativePilotWorkerWrites = true;
+    await refreshNativeOptions(f.context);
     f.context.instance.options.nativePilotBuildMerges = true;
+    await refreshNativeOptions(f.context);
   }
   assert.ok(!Object.values(f.context.instance.sessions).some(s => s.role === 'sub-lead'));
   const pressed = await f.press(card);
@@ -317,8 +326,10 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   await assert.rejects(integrate({ commit: '0'.repeat(40) }), /expected accepted/);
   await assert.rejects(integrate({ repo: 'unknown' }), /invalid repository/);
   service.options.nativePilotBuildMerges = false;
+  await refreshNativeOptions(f.context);
   await assert.rejects(integrate({}), /unavailable/);
   service.options.nativePilotBuildMerges = true;
+  await refreshNativeOptions(f.context);
   if (multi) execFileSync('git', ['-C', child.repos.main.worktree, '-c', 'user.name=Test', '-c',
     'user.email=test@localhost', 'commit', '--allow-empty', '-m', 'later work']);
   // A polling child can see a file between open and write. Publish each
@@ -427,7 +438,11 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
     if (config.name === loser.name) assert.equal((await retire(loser)).state, 'retired');
     return spawn(config, target);
   });
-  await assert.rejects(service.start(loser), /native startup failed/);
+  await assert.rejects(service.start(loser), error => {
+    assert.equal(error.status, 422);
+    assert.equal(error.message, `${require('../../connectors').manifest(v.cli).displayName} stopped while starting on ${require('node:os').hostname()}. Try again. If it repeats, check it in Settings → AI providers.`);
+    return true;
+  });
   assert.equal(replacementReceipt(loser).state, 'retired');
   const rejected = service.nativeOwners.owners.get(loser.name);
   assert.ok(!service.nativeOwners.saved(rejected).events.some(event => event.type === 'launched'));
@@ -484,6 +499,7 @@ for (const [multi, replacement] of [[false, false], [true, false], [false, true]
   const { context: ctx } = f;
   const service = ctx.instance;
   Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
+  await refreshNativeOptions(ctx);
   assert.equal(service.options.nativePilotMembers, undefined);
   await f.save('approved');
   if (!multi) f.git('remote', 'add', 'origin', f.origin);
@@ -659,6 +675,7 @@ async function openVerifier(t) {
   const f = await fixture(t, true, false, 'gpt', 'codex', true);
   const evidence = reportEvidence(f);
   f.context.instance.options.nativePilotBuilds = true;
+  await refreshNativeOptions(f.context);
   await evidence.mark('hold-builder');
   await f.save('approved');
   f.git('remote', 'add', 'origin', f.origin);
@@ -856,6 +873,7 @@ test('a missing native verdict requires custody and confirmed exit before a repl
   const f = await fixture(t, true);
   const service = f.context.instance;
   service.options.nativePilotBuilds = true;
+  await refreshNativeOptions(f.context);
   const marker = name => path.join(f.context.root, 'bin', name);
   await fs.writeFile(marker('recover-verifier'), '');
   await f.save('approved');
@@ -1041,9 +1059,11 @@ for (const cli of ['codex', 'claude']) test('a native multi-repository lead rest
     body: { expected_lead: f.lead, attempt_id }, timeoutMs: 25000 });
   const members = instance.options.nativePilotMembers;
   instance.options.nativePilotMembers = members.slice(0, 1);
+  await refreshNativeOptions(f.context);
   assert.equal((await restart('missing-member')).status, 409);
   assert.equal(old.status, 'ready');
   instance.options.nativePilotMembers = members;
+  await refreshNativeOptions(f.context);
   const response = await restart('same-workspace');
   assert.ok([200, 202].includes(response.status), JSON.stringify(response.body).slice(0, 250));
   const replacement = await waitLead(f.lead);
@@ -1098,6 +1118,7 @@ test('a native lead shares a workspace file and its replacement builder inherits
   const marker = path.join(root, 'bin', 'capture-test');
   await fs.writeFile(marker, '');
   instance.options.nativePilotBuilds = true;
+  await refreshNativeOptions(f.context);
   await f.save('approved');
   assert.equal((await f.press(await f.approval())).status, 202);
   const session = body => machinePost(f.context, '/machine/session', { calling_session: f.lead, ...body });
@@ -1148,7 +1169,17 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   const f = await fixture(t, true);
   const service = f.context.instance;
   const commit = await f.save('planning');
+  // Give the hub an explicitly stale grant, so this test still reaches machine admission.
+  const status = service.status;
+  let priorStarts;
+  service.status = function (...args) {
+    const current = status.apply(this, args);
+    priorStarts ||= structuredClone(current.native_starts);
+    return { ...current, native_starts: priorStarts };
+  };
+  await refreshNativeOptions(f.context);
   service.options.nativePilotPlanning = false;
+  try { await refreshNativeOptions(f.context); } finally { service.status = status; }
   const create = t.mock.method(service, 'createWorktree');
   const tmux = t.mock.method(service, 'tmux');
   const launch = t.mock.method(service, 'start');
@@ -1159,6 +1190,7 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   while (!launch.mock.calls.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 30));
   await assert.rejects(launch.mock.calls[0].result, { status: 409, message: 'required native launch unavailable' });
   Object.assign(service.options, { nativePilotBuilds: true, nativePilotProviders: ['claude'] });
+  await refreshNativeOptions(f.context);
   for (let retry = 0; retry < 2; retry++) {
     await assert.rejects(service.startNamed({ role: 'verifier', project_dir: f.context.project,
       cli: 'claude', comparison_build: { mode: 'comparison' } }, 'wc-test-verifier'),
@@ -1202,4 +1234,90 @@ test('a stream ' + role + ' reports committed evidence to the lead' +
     assert.ok(f.git('show', 'HEAD:' + target).includes(report));
   }
   assert.equal(await fs.readFile(file, 'utf8'), 'uncommitted decoy');
+});
+
+test('hub refusals reach Codex, MCP and Pi through the machine service', async t => {
+  const { spawn } = require('node:child_process');
+  const net = require('node:net');
+  const http = require('node:http');
+  const f = await fixture(t);
+  const { context } = f;
+  context.instance.config.hub_url = context.server.url;
+  const lead = context.instance.sessions[f.lead];
+  const identity = { name: 'wc-refusal-lead', instance: 'test', generation: 1 };
+  const { Journal } = require('../../machine/lib/native/journal');
+  const journalDir = path.join(context.root, 'reason-journal');
+  await fs.mkdir(journalDir);
+  const journal = new Journal(journalDir, identity);
+  t.after(() => journal.close());
+  const run = require('../../machine/lib/native/tools').create({ agentTools: 'lead', toolRequestTimeout: 1000, env: {
+    WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${context.machine.port}`, WHEELCHAIR_SESSION_TOKEN: lead.token,
+  } }, journal, new AbortController().signal);
+  const socket = path.join(context.root, 'reason.sock');
+  const rpc = net.createServer(peer => require('../../machine/lib/native/runner').lines(peer, async frame => {
+    const { id, name, args } = frame.command;
+    peer.end(JSON.stringify({ value: await run('turn', id, name, args) }) + '\n');
+  }, () => peer.destroy()));
+  await new Promise(resolve => rpc.listen(socket, resolve));
+  t.after(() => rpc.close());
+  const toolFile = path.join(context.root, 'reason-tools.json');
+  await fs.writeFile(toolFile, JSON.stringify({ launch: identity, socket, mode: 'lead', key: 'fixture' }));
+  const mcp = spawn(process.execPath, [require.resolve('../../machine/lib/native/tool-client'), toolFile], { stdio: ['pipe', 'pipe', 'inherit'] });
+  t.after(() => mcp.kill());
+  const lines = require('node:readline').createInterface({ input: mcp.stdout });
+  const waiting = new Map();
+  lines.on('line', line => { const item = JSON.parse(line); waiting.get(item.id)?.(item); waiting.delete(item.id); });
+  let serial = 1000;
+  const mcpCall = (name, args) => new Promise((resolve, reject) => {
+    const id = ++serial;
+    const timer = setTimeout(() => { waiting.delete(id); reject(Error('MCP tool reply missing')); }, 1000);
+    waiting.set(id, value => { clearTimeout(timer); resolve(JSON.parse(value.result.content[0].text)); });
+    mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+  });
+  const previousToolFile = process.env.WHEELCHAIR_TOOL_FILE;
+  process.env.WHEELCHAIR_TOOL_FILE = toolFile;
+  const registered = new Map();
+  try {
+    const extension = await import('../../connectors/pi/native-extension.mjs');
+    extension.default({ on() {}, registerTool(tool) { registered.set(tool.name, tool); } });
+  } finally {
+    if (previousToolFile === undefined) delete process.env.WHEELCHAIR_TOOL_FILE;
+    else process.env.WHEELCHAIR_TOOL_FILE = previousToolFile;
+  }
+  const piCall = (name, args) => registered.get(name).execute('pi-' + ++serial, args).then(value => JSON.parse(value.content[0].text));
+  const packets = [];
+  const codex = require('../../connectors/codex/native')({ model: 'test', cwd: context.root, sandbox: 'read-only', versionString: '0.178.0', agentTools: 'lead' });
+  const send = packet => packets.push(packet);
+  codex.start(send);
+  codex.receive({ id: packets.at(-1).id, result: {} }, send, () => {});
+  codex.receive({ id: packets.at(-1).id, result: { thread: { id: 'thread' }, model: 'test' } }, send, () => {});
+  codex.receive({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } }, send, () => {});
+  const codexCall = async (name, args) => {
+    const id = ++serial;
+    await codex.receive({ id, method: 'item/tool/call', params: { threadId: 'thread', turnId: 'turn', callId: 'codex-' + id, tool: name, arguments: args } }, send, () => {},
+      (_turn, callId, tool, input) => run('turn', callId, tool, input));
+    const reply = packets.find(packet => packet.id === id).result;
+    assert.equal(reply.success, true);
+    return JSON.parse(reply.contentItems[0].text);
+  };
+  const disposition = { id: 'missing', proof: 'proof', outcome: 'answered', reply: 'Answer.' };
+  for (const call of [codexCall, mcpCall, piCall]) {
+    assert.deepEqual(await call('wheelchair_disposition', disposition), { ok: false, status: 'refused', reason: 'this lead does not hold that request' });
+  }
+  const threadFile = path.join(context.state, 'threads', `${f.id}.json`);
+  const saved = JSON.parse(await fs.readFile(threadFile, 'utf8'));
+  saved.sessions.push({ name: 'wc-existing-sublead', role: 'sub-lead', live: true, status: 'ready', queue: [] });
+  await fs.writeFile(threadFile, JSON.stringify(saved));
+  const start = { role: 'sub-lead', attempt: 'refused-build', title: 'Build', brief: 'Build it.' };
+  for (const call of [codexCall, mcpCall, piCall]) {
+    assert.deepEqual(await call('wheelchair_session_start', start), { ok: false, status: 'refused', reason: 'a live sub-lead already exists' });
+  }
+  let code = 409;
+  const fault = http.createServer((_req, res) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'app-error', detail: 'Unmarked private detail' })); });
+  await new Promise(resolve => fault.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => fault.close(resolve)));
+  context.instance.config.hub_url = `http://127.0.0.1:${fault.address().port}`;
+  for (code of [409, 500]) for (const call of [codexCall, mcpCall, piCall]) {
+    assert.deepEqual(await call('wheelchair_disposition', disposition), { ok: false, status: 'unknown', reason: 'This may have happened. Check before repeating it.' });
+  }
 });

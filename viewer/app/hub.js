@@ -667,6 +667,22 @@ class Hub {
         await sessions.cancelPostVerifySessions(this, id, skip.cardId).catch(() => {});
       });
     }
+    const problem = result._postStartProblem;
+    if (problem) {
+      delete result._postStartProblem;
+      if (problem.action === 'try-again') {
+        if (!this._startProblemRetry) {
+          this._startProblemRetry = true;
+          setImmediate(async () => {
+            try { require('./usage.js').clearCache(this); await sessions.retryWaiting(this); }
+            catch (error) { console.error('Start-problem retry failed:', error.name); }
+            finally { this._startProblemRetry = false; }
+          });
+        }
+      } else {
+        setImmediate(() => require('./harness-update.js').request(this, problem.machine, problem.provider).catch(error => console.error('Requested update failed:', error.name)));
+      }
+    }
     const restart = result._postLeadRestart;
     if (restart) {
       delete result._postLeadRestart;
@@ -843,6 +859,8 @@ class Hub {
       const currentLead = currentLiveLead(thread) || liveRestart.heldQueueTarget(thread);
       result.thread.restart_pending = liveRestart.isPending(thread);
       result.thread.restart_can_queue = await liveRestart.canAcceptHeldInput(this, thread);
+      result.thread.first_start_waiting = Boolean(require('./threads.js').firstStartQueueTarget(thread));
+      result.thread.restart_start_wait = require('./succession.js').gatedStartWait(thread);
       result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead)
         || Boolean(currentLead && require('./succession.js').blocksDelivery(thread, currentLead));
       result.thread.restart = liveRestart.latestOutcome(thread);

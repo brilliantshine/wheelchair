@@ -532,3 +532,72 @@ test('native third-party limit fences its pool through an inventory failure and 
   assert.equal(attributed.blocked_until, held.sessions[0].limited_until);
   assert.equal((await placement('gemini')).account.id, account);
 });
+
+test('a split lead start restores its saved selection after restart and definite refusal', async t => {
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const { hub, state } = await makeFixture(t, { settingsPatch: { lead_order: ['gpt', 'gemini'], worker_order: ['gpt', 'gemini'] } });
+  hub.codeVersion = 'test';
+  const originalCall = hub.call;
+  const statusCall = async (machine, route, method, body) => {
+    if (route === '/v1/sessions' && method === 'POST') throw Error('lost reply');
+    const response = await originalCall(machine, route, method, body);
+    if (route === '/v1/status') return { ...response,
+      codex: { installed: true, version: 'codex-cli 0.170.0', tool_observation: 'ready' },
+      agy: { installed: true, version: 'Antigravity 1.6.4', tool_observation: 'ready' },
+      native_starts: { projects: { '/project': { lead: { required: true, clis: ['codex', 'agy'] } } } },
+    };
+    return response;
+  };
+  hub.call = statusCall;
+  const record = threads.emptyThread({ project: '/project', machine: 'remote' });
+  Object.assign(record, { provider: 'gpt', cli: 'codex', quota_pool: 'third-party' });
+  await hub.save(record);
+  const pending = await sessions.startSession(hub, record, { role: 'lead' });
+  assert.equal(pending.status, 'waiting');
+  let saved = await hub.thread(record.id);
+  assert.equal(saved.provider, 'gemini');
+  assert.deepEqual(saved.sessions[0]._previous_lead, { provider: 'gpt', cli: 'codex', quota_pool: 'third-party' });
+  await hub.close();
+  const restarted = new Hub({ stateDir: hub.stateDir, codeVersion: 'test' });
+  await restarted.state.init();
+  restarted.machines = async () => ({ remote: { name: 'remote' } });
+  restarted.call = async (machine, route, method, body) => {
+    if (route === '/v1/sessions' && method === 'POST') throw Object.assign(new Error('refused'), { status: 422, machine_response: true });
+    return statusCall(machine, route, method, body);
+  };
+  try {
+    saved = await restarted.thread(record.id);
+    await assert.rejects(sessions.resumeUnanswered(restarted, saved, saved.sessions[0]), /refused/);
+    saved = await restarted.thread(record.id);
+    assert.deepEqual([saved.provider, saved.cli, saved.quota_pool], ['gpt', 'codex', 'third-party']);
+    assert.equal(saved.sessions[0]._previous_lead, undefined);
+  } finally { await restarted.close(); }
+});
+
+test('a split lead start held back before dispatch stays waiting with its request', async t => {
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const archive = require('../app/archive-confirmed');
+  const { hub } = await makeFixture(t, { settingsPatch: { lead_order: ['gemini'], worker_order: ['gemini'] } });
+  hub.codeVersion = 'test';
+  const originalCall = hub.call;
+  let launches = 0;
+  hub.call = async (machine, route, method, body) => {
+    if (route === '/v1/sessions' && method === 'POST') { launches++; throw Error('unexpected launch'); }
+    return originalCall(machine, route, method, body);
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'remote' });
+  await hub.save(record);
+  // The launch gate runs after the start is saved and before anything is sent.
+  const refuse = archive.refuse;
+  archive.refuse = async () => { throw Object.assign(new Error('quota is being checked'), { status: 503 }); };
+  t.after(() => { archive.refuse = refuse; });
+  const held = await sessions.startSession(hub, record, { role: 'lead' });
+  assert.equal(held.status, 'waiting');
+  const saved = (await hub.thread(record.id)).sessions[0];
+  assert.equal(saved.live, true);
+  assert.equal(saved.waiting_reason, 'quota is being checked');
+  assert.ok(saved.unanswered_start.body);
+  assert.equal(launches, 0);
+});

@@ -6,6 +6,12 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { identity, version, digest, validId, recover } = require('./journal');
 const runner = require('./runner');
 
+function machineName() { return require('node:os').hostname(); }
+
+function refusal(status, text, code) {
+  return Object.assign(Error(text), { status, agent_reason: true, ...(code ? { code } : {}) });
+}
+
 class NativeOwners {
   constructor(service) {
     this.service = service;
@@ -74,9 +80,9 @@ class NativeOwners {
           const saved = this.saved(handle);
           if (saved.process === 'stopped' && saved.events.every(e => ['launched', 'fault', 'stopped'].includes(e.type))
               && saved.events.some(e => e.type === 'fault' && e.reason === 'model_unverified')) {
-            throw Object.assign(Error('The CLI could not confirm the selected model. Check the model for this role in Settings.'), { status: 422 });
+            throw refusal(422, 'The CLI could not confirm the selected model. Check the model for this role in Settings.');
           }
-          throw Error('native startup failed');
+          throw refusal(422, `${require('../../../connectors').manifest(config.cli).displayName} stopped while starting on ${machineName()}. Try again. If it repeats, check it in Settings → AI providers.`);
         }
         if (service.archiveFenced(config.thread)) throw Error('thread is archiving');
         if (state.work === 'idle') return state;
@@ -372,4 +378,4 @@ class NativeOwners {
   }
 }
 
-module.exports = { NativeOwners };
+module.exports = { NativeOwners, refusal, machineName };

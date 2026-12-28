@@ -41,7 +41,7 @@ function select(hub, thread, target, { canDeliver, inFlight }) {
 
   const joins = !isLead && capabilities?.includes('report_steer');
   if (!joins && !capabilities?.includes('report_notice')) return null;
-  const entry = reserved || queue.find(item => isHelperReport(item, thread) && (joins || item.quiet !== 'starter'));
+  const entry = reserved || queue.find(item => isHelperReport(item, thread) && item.report_refused_turn !== hold.turn_id && (joins || item.quiet !== 'starter'));
   if (!entry || !admissible(entry)) return null;
   if (joins) return { entry, turnId: hold.turn_id, report: true };
   if (reserved) return null;

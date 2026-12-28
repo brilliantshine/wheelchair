@@ -16,7 +16,7 @@ Source: `protocol/app/lead.md:400-420`, `protocol/app/lead.md:1318-1321`
 
 The [branch the thread started from](threads.md#which-branch-does-a-thread-start-from). Wheelchair sets it when the lead opens the pull request and refuses a different one. [Moving the thread to another branch](threads.md#can-i-move-a-running-thread-to-another-branch) changes where an open pull request goes. If the branch disappears, the lead asks what to do, and reopens the pull request or opens a new one if GitHub closed it.
 
-Source: `machine/service.js:310-323`, `machine/service.js:7478-7481`, `protocol/app/lead.md:116`, `protocol/app/lead.md:118`, `viewer/app/pr-gate.js:21`
+Source: `machine/service.js:311-324`, `machine/service.js:7609-7612`, `protocol/app/lead.md:116`, `protocol/app/lead.md:118`, `viewer/app/pr-gate.js:21`
 
 ### How do I turn on automatic merging?
 
@@ -34,7 +34,7 @@ Source: `viewer/app/auto-merge.js:31-43`, `viewer/app/cards.js:895`, `viewer/app
 
 The app posts **Not merged automatically** if the thread was imported from another machine during the current round, a done card in the current round lacks a recorded passing check (excluding retracted, replaced and pre-import done cards), or no Check it yourself step could be tried by an agent. It also reports GitHub requirements or merge failures. A confirmed merge clears held needs tied to that completion. A later Check for that completion does not create another need. An attempt that finishes after its work has been confirmed merged still records its outcome. The notice says “The pull request is still open; you can merge it on GitHub” when the outcome is known.
 
-Source: `viewer/app/auto-merge.js:26-29`, `viewer/app/auto-merge.js:39`, `viewer/app/auto-merge.js:45-55`, `viewer/app/auto-merge.js:120`, `viewer/app/auto-merge.js:141-156`, `viewer/app/threads.js:1686-1695`
+Source: `viewer/app/auto-merge.js:26-29`, `viewer/app/auto-merge.js:39`, `viewer/app/auto-merge.js:45-55`, `viewer/app/auto-merge.js:120`, `viewer/app/auto-merge.js:141-156`, `viewer/app/threads.js:1737-1746`
 
 ### What does the app wait for on GitHub?
 

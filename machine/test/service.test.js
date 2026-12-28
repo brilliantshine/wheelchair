@@ -1622,10 +1622,10 @@ test('preflight preserves its wire shape for success, refusal and spawn failure'
     (async () => {
       await service.listen();
       const responses = [];
-      for (const mode of ['success', 'refusal', 'spawn']) {
+      for (const mode of ['success', 'refusal', 'renew', 'spawn']) {
         adapter.preflightCommand = () => mode === 'spawn'
           ? { file: root + '/missing-preflight', args: [] }
-          : { file: process.execPath, args: ['-e', mode === 'success' ? "process.stdout.write('passed')" : "process.stderr.write('refused'); process.exit(2)"] };
+          : { file: process.execPath, args: ['-e', mode === 'success' ? "process.stdout.write('passed')" : "process.stdout.write('secret-out'); process.stderr.write('secret-err'); process.exit(" + (mode === 'refusal' ? 2 : 1) + ")"] };
         const response = await fetch('http://127.0.0.1:' + service.server.address().port + '/v1/preflight', {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'correct-secret' }, body: JSON.stringify({ dir: '~/.wheelchair/accounts/test' })
         });
@@ -1639,11 +1639,13 @@ test('preflight preserves its wire shape for success, refusal and spawn failure'
   assert.equal(child.status, 0, child.stderr);
   const line = child.stdout.split('\n').find(value => value.startsWith('RESULT '));
   assert.ok(line, child.stdout);
-  const [success, refusal, failure] = JSON.parse(line.slice(7));
+  const [success, refusal, renew, failure] = JSON.parse(line.slice(7));
   assert.deepEqual(success, { status: 200, body: { ok: true, status: 0, stdout: 'passed', stderr: '' } });
-  assert.deepEqual(refusal, { status: 409, body: { ok: false, status: 2, stdout: '', stderr: 'refused' } });
+  assert.deepEqual(refusal, { status: 409, body: { ok: false, status: 2, stdout: 'secret-out', stderr: 'secret-err', error: 'Codex is signed out. Sign in under Settings → AI providers → Accounts.' } });
+  assert.deepEqual(renew, { status: 409, body: { ok: false, status: 1, stdout: 'secret-out', stderr: 'secret-err', error: 'Codex could not renew its sign-in. Try again in a minute.' } });
+  for (const result of [refusal, renew, failure]) assert.doesNotMatch(result.body.error, /secret|missing-preflight/);
   assert.equal(failure.status, 409);
-  assert.deepEqual(failure.body, { ok: false, status: 127, stdout: '', stderr: `spawnSync ${root}/missing-preflight ENOENT` });
+  assert.deepEqual(failure.body, { ok: false, status: 127, stdout: '', stderr: `spawnSync ${root}/missing-preflight ENOENT`, error: 'Codex could not renew its sign-in. Try again in a minute.' });
 });
 test('login sessions start, expose state, accept code and stay out of session recovery', async () => {
   const root = await temp(), previous = process.env.HOME; process.env.HOME = root;
@@ -3541,7 +3543,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (event.type === 'user') { send(event); send({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: event.session_id }); }
 });
 `, 0o755);
-  let failVersion = true;
+  let failVersion = '99.99.99 (Claude Code)';
   let allocated = false;
   let failedWorktree;
   env.instance.cliStatus = () => {
@@ -3551,7 +3553,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       const match = entries.match(/worktree (.+)\n(?:[^\n]+\n)*branch refs\/heads\/wc\/aabbccddeeff/);
       if (refs.trim() && match && fsSync.existsSync(match[1])) { allocated = true; failedWorktree = match[1]; }
     }
-    return { installed: true, logged_in: true, version: failVersion ? '99.99.99 (Claude Code)' : '2.1.357 (Claude Code)' };
+    return { installed: true, logged_in: true, version: failVersion || '2.1.357 (Claude Code)' };
   };
   try {
     const first = await api(env, 'POST', '/v1/sessions', {
@@ -3559,12 +3561,26 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       project_dir: repo, token: 'tok-1', required_native_protocol: 1,
     }, hubHeader);
     assert.equal(first.status, 422);
-    assert.match(first.body.error, /Unsupported native configuration for claude 99\.99\.99/);
+    assert.match(first.body.error, /Wheelchair does not support Claude Code 99\.99\.99 yet\. Update Wheelchair/);
+    assert.equal(first.body.code, 'native_program');
+    assert.equal(first.body.agent_reason, true);
+    assert.equal(env.instance.nativeOwners.reserved('wc-aabbccddeeff-lead'), false);
     assert.ok(allocated, 'failure must occur after branch and worktree allocation');
     assert.equal(spawnSync('git', ['-C', repo, 'rev-parse', '--verify', 'refs/heads/wc/aabbccddeeff']).status !== 0, true);
     assert.equal(fsSync.existsSync(failedWorktree), false);
     assert.ok(!gitOutput('worktree', 'list', '--porcelain').includes(`worktree ${failedWorktree}\n`));
     assert.equal(env.instance.sessions['wc-aabbccddeeff-lead'], undefined);
+    assert.deepEqual(snapshot(), before);
+    failVersion = '2.1.347 (Claude Code)';
+    const tooOld = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-aabbccddeeff-lead', thread_id: 'aabbccddeeff', role: 'lead', cli: 'claude',
+      project_dir: repo, token: 'tok-1', required_native_protocol: 1,
+    }, hubHeader);
+    assert.equal(tooOld.status, 422);
+    assert.equal(tooOld.body.error, `Claude Code on ${require('node:os').hostname()} is 2.1.347. Agents need 2.1.348 or newer.`);
+    assert.equal(tooOld.body.code, 'native_program');
+    assert.equal(tooOld.body.agent_reason, true);
+    assert.equal(env.instance.nativeOwners.reserved('wc-aabbccddeeff-lead'), false);
     assert.deepEqual(snapshot(), before);
     failVersion = false;
     const retry = await api(env, 'POST', '/v1/sessions', {
@@ -3578,6 +3594,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.ok(owner);
     assert.ok(await waitFor(async () => (await env.instance.nativeOwners.inspect(owner.launch)).work === 'settled'));
     assert.equal((await env.instance.nativeOwners.inspect(owner.launch)).process, 'running');
+    const settleStart = () => api(env, 'POST', '/v1/sessions/wc-aabbccddeeff-lead-2/settle-start', { thread_id: 'aabbccddeeff' }, hubHeader);
+    const settledStart = await settleStart();
+    assert.deepEqual(settledStart.body, { state: 'stopped' });
+    assert.equal(env.instance.sessions['wc-aabbccddeeff-lead-2'].status, 'stopped');
   } finally {
     assert.ok(await waitFor(() => env.instance.nativeOwners.stopThread('aabbccddeeff')));
     await env.close();
@@ -3739,4 +3759,354 @@ test('round relay permits only a thread lead and forwards its request', async ()
     lead.role = 'worker';
     assert.equal((await api(env, 'POST', '/v1/agent/round', body, agentHeader(lead.token))).status, 403);
   } finally { await env.close(); await hub.close(); }
+});
+
+test('native start availability appears identically in both status paths', async () => {
+  const env = await service(await temp());
+  try {
+    for (const projects of [[], ['/one'], ['/one', '/two']]) {
+      env.instance.options.nativePilotProject = projects;
+      env.instance.options.nativeRequired = true;
+      env.instance.options.nativePilotSpecial = true;
+      const sync = env.instance.status();
+      const response = await api(env, 'GET', '/v1/status', undefined, hubHeader);
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.body.native_starts, sync.native_starts);
+      if (!projects.length) assert.equal(response.body.native_starts, undefined);
+      else {
+        assert.deepEqual(Object.keys(response.body.native_starts.projects), projects);
+        assert.equal(response.body.native_starts.assistant.required, true);
+        for (const project of projects) {
+          assert.equal(response.body.native_starts.projects[project].lead.required, true);
+          assert.equal(Object.keys(response.body.native_starts.projects[project]).length, 11);
+          assert.ok(response.body.native_starts.projects[project].lead.clis.includes('codex'));
+        }
+      }
+    }
+  } finally { await env.close(); }
+});
+
+test('settle-start waits, validates ownership, and needs confirmed stop', async () => {
+  const env = await service(await temp());
+  const name = 'wc-t-lead', thread = 't';
+  const url = `/v1/sessions/${name}/settle-start`;
+  const call = (id = thread, headers = hubHeader) => api(env, 'POST', url, { thread_id: id }, headers);
+  try {
+    assert.equal((await call(thread, {})).status, 401);
+    assert.deepEqual((await call()).body, { state: 'absent' });
+    const nativeOwners = env.instance.nativeOwners;
+    env.instance.settleStopTimeoutMs = 30;
+    const launch = { name, instance: 'instance', generation: 1, version: 1 };
+    const owner = { launch, thread, role: 'lead' };
+    nativeOwners.owners.set(name, owner);
+    let stopped;
+    nativeOwners.stop = async value => { stopped = value; return true; };
+    assert.deepEqual((await call()).body, { state: 'stopped' });
+    assert.equal(stopped, launch);
+    assert.deepEqual((await call('wrong')).body, { state: 'unknown' });
+    let attempts = 0;
+    nativeOwners.stop = async () => { attempts++; return false; };
+    const stopStarted = Date.now();
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    assert.ok(attempts >= 1);
+    assert.ok(Date.now() - stopStarted < 1000);
+    nativeOwners.stop = async () => { nativeOwners.owners.set(name, { ...owner, launch: { ...launch } }); return false; };
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    nativeOwners.owners.set(name, owner);
+    nativeOwners.invalid.add(require('../lib/native/journal').digest(name));
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    nativeOwners.invalid.clear(); nativeOwners.owners.delete(name);
+    const session = env.instance.sessions[name] = { name, thread_id: thread, role: 'lead', status: 'ready', transport: 'native' };
+    env.instance.stop = async () => ({ state: 'running' });
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    env.instance.stop = async () => { session.status = 'stopped'; };
+    assert.deepEqual((await call()).body, { state: 'stopped' });
+    delete env.instance.sessions[name];
+    let release;
+    const pending = new Promise((_, reject) => { release = reject; });
+    env.instance.startingNames.set(name, pending);
+    env.instance.startingMeta.set(name, { role: 'lead', thread_id: thread });
+    let finished = false;
+    const settlement = call().then(result => { finished = true; return result; });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(finished, false);
+    release(Error('start failed'));
+    assert.deepEqual((await settlement).body, { state: 'absent' });
+    env.instance.startingNames.delete(name); env.instance.startingMeta.delete(name);
+  } finally { env.instance.startingNames.clear(); await env.close(); }
+});
+
+test('marked hub refusals survive session forwarding and synchronous cards', async () => {
+  for (const [status, answer, expected] of [
+    [422, { error: 'fixed refusal', agent_reason: true }, true],
+    [400, { error: 'unmarked refusal' }, false],
+    [500, { error: 'server failure', agent_reason: true }, false],
+  ]) {
+    const hub = await hubServer(status, { answer });
+    const env = await service(await temp(), { config: { hub_url: hub.url } });
+    try {
+      await start(env);
+      await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'a' }), error => {
+        assert.equal(error.status, status);
+        assert.equal(error.agent_reason === true, expected);
+        return true;
+      });
+      const sessionResult = await api(env, 'POST', '/v1/agent/session', { action: 'start', attempt_id: 'b' }, agentHeader('alpha'));
+      assert.equal(sessionResult.status, status);
+      assert.equal(sessionResult.body.agent_reason === true, expected);
+      const card = await api(env, 'POST', '/v1/agent/cards', { kind: 'permit' }, agentHeader('alpha'));
+      assert.equal(card.status, status === 500 ? 503 : status);
+      assert.equal(card.body.agent_reason === true, expected);
+    } finally { await env.close(); await hub.close(); }
+  }
+});
+
+test('settle-start stops a saved terminal lead through the real stop path', async () => {
+  const env = await service(await temp());
+  try {
+    const session = await start(env);
+    const result = await api(env, 'POST', `/v1/sessions/${session.name}/settle-start`, { thread_id: session.thread_id }, hubHeader);
+    assert.deepEqual(result.body, { state: 'stopped' });
+    assert.equal(env.instance.sessions[session.name].status, 'stopped');
+    assert.match(await log(env), /tmux kill-session/);
+  } finally { await env.close(); }
+});
+
+test('adapter settings refusal returns a definite reason over HTTP before owner reservation', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true, serviceOptions: { nativePilotProject: repo } });
+  env.instance.cliStatus = () => ({ installed: true, logged_in: true, version: '0.180.0' });
+  try {
+    const result = await api(env, 'POST', '/v1/sessions', { name: 'wc-aabbccddeeff-lead', thread_id: 'aabbccddeeff',
+      role: 'lead', cli: 'codex', project_dir: repo, token: 'fixture', codex_mode: 'unrestricted', required_native_protocol: 1 }, hubHeader);
+    assert.equal(result.status, 422);
+    assert.equal(result.body.error, 'Codex could not use these settings. Check the model for this role in Settings.');
+    assert.equal(result.body.agent_reason, true);
+    assert.equal(result.body.code, undefined);
+    assert.equal(env.instance.nativeOwners.reserved('wc-aabbccddeeff-lead'), false);
+    const fixed = await api(env, 'POST', '/v1/sessions', {}, hubHeader);
+    assert.equal(fixed.status, 400);
+    assert.equal(fixed.body.agent_reason, true);
+  } finally { await env.close(); }
+});
+
+test('reusing a lead checkout preserves uncommitted work when the replacement fails', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { name: `wc-${thread}-lead-2`, role: 'lead', cli: 'claude', thread_id: thread,
+    token: 'fixture-token', project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const committed = path.join(created.worktree, 'committed.txt');
+    await fs.writeFile(committed, 'committed work');
+    git(['-C', created.worktree, 'add', 'committed.txt']);
+    git(['-C', created.worktree, 'commit', '-m', 'preserve work']);
+    const head = git(['-C', created.worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    const reused = await env.instance.createWorktree(input, input.name);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.created_branch, false);
+    assert.equal(reused.worktree, created.worktree);
+    assert.equal(reused.branch, created.branch);
+    env.instance.startIn = async () => { throw Object.assign(Error('fixture launch refused'), { status: 422 }); };
+    const answer = await api(env, 'POST', '/v1/sessions', input, hubHeader);
+    assert.equal(answer.status, 422);
+    assert.match(answer.body.error, /fixture launch refused/);
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(await fs.readFile(committed, 'utf8'), 'committed work');
+    assert.equal(git(['-C', created.worktree, 'rev-parse', 'HEAD']).stdout.trim(), head);
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    assert.equal(git(['-C', repo, 'worktree', 'list', '--porcelain']).stdout.includes(`worktree ${created.worktree}\n`), true);
+  } finally { await env.close(); }
+});
+
+test('a lead checkout on another branch or used by a live session is refused intact', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    git(['-C', created.worktree, 'checkout', '-b', 'other-branch']);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409 });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), 'other-branch');
+    git(['-C', created.worktree, 'checkout', created.branch]);
+    const name = `wc-${thread}-worker`;
+    env.instance.sessions[name] = { name, thread_id: thread, worktree: created.worktree, status: 'ready', role: 'worker' };
+    env.instance.liveTmux = () => new Set([name]);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409, message: /in use/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    delete env.instance.sessions[name];
+    const nativeName = `wc-${thread}-lead-native`;
+    const session = env.instance.sessions[nativeName] = { name: nativeName, role: 'lead', worktree: created.worktree,
+      status: 'ready', transport: 'native', thread_id: thread, account: 'default-gpt', session_instance: 'instance', pane_generation: 1 };
+    env.instance.nativeOwners.owners.set(nativeName, { launch: { name: nativeName, instance: 'instance', generation: 1 }, thread, account: session.account });
+    env.instance.nativeOwners.inspect = async () => ({ process: 'running' });
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409, message: /native session/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+  } finally { await env.close(); }
+});
+
+test('a lead branch without its checkout is not reused', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    git(['-C', repo, 'worktree', 'remove', created.worktree]);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), /already exists/);
+    assert.equal(git(['-C', repo, 'show-ref', '--verify', `refs/heads/${created.branch}`]).status, 0);
+  } finally { await env.close(); }
+});
+
+test('reused lead checkout remains owned when replacement fails after its session is saved', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  try {
+    const { repo, session, worktree } = await startedWorktree(env, root, thread);
+    await env.instance.stop(session.name);
+    await fs.writeFile(path.join(worktree, 'committed.txt'), 'committed work');
+    git(['-C', worktree, 'add', 'committed.txt']);
+    git(['-C', worktree, 'commit', '-m', 'preserve work']);
+    const head = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    await fs.writeFile(path.join(worktree, 'uncommitted.txt'), 'keep this work');
+    env.instance.checkReady = async () => { throw Object.assign(Error('failure after save'), { status: 422 }); };
+    const name = `wc-${thread}-lead-2`;
+    const answer = await api(env, 'POST', '/v1/sessions', { name, role: 'lead', cli: 'claude', thread_id: thread,
+      token: 'fixture-token', project_dir: repo, project: 'project', default_branch: 'main' }, hubHeader);
+    assert.equal(answer.status, 422);
+    assert.match(answer.body.error, /failure after save/);
+    const persisted = JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'));
+    assert.equal(persisted[session.name].created_worktree, true);
+    assert.equal(persisted[name].created_worktree, false);
+    assert.equal(Object.values(persisted).filter(item => item.worktree === worktree && item.created_worktree).length, 1);
+    assert.equal(await fs.readFile(path.join(worktree, 'uncommitted.txt'), 'utf8'), 'keep this work');
+    assert.equal(await fs.readFile(path.join(worktree, 'committed.txt'), 'utf8'), 'committed work');
+    assert.equal(git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim(), head);
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), session.branch);
+  } finally { await env.close(); }
+});
+
+test('archive finds a reused lead checkout exactly once with or without the original session record', async t => {
+  for (const prior of ['owned', 'unowned', 'absent']) await t.test(prior, async () => {
+    const root = await temp();
+    const env = await service(root, { realGit: true });
+    const thread = 'aabbccddeeff';
+    try {
+      const { repo, session, worktree } = await startedWorktree(env, root, thread);
+      await env.instance.stop(session.name);
+      if (prior === 'absent') delete env.instance.sessions[session.name];
+      else if (prior === 'unowned') env.instance.sessions[session.name].created_worktree = false;
+      const replacement = await start(env, { name: `wc-${thread}-lead-2`, thread_id: thread, project_dir: repo,
+        project: 'project', default_branch: 'main', serviceWorktree: true });
+      assert.equal(replacement.worktree, worktree);
+      const owners = Object.values(env.instance.sessions).filter(item => item.worktree === worktree && item.created_worktree);
+      assert.deepEqual(owners.map(item => item.name), [prior === 'absent' ? replacement.name : session.name]);
+      await fs.writeFile(path.join(worktree, 'uncommitted.txt'), 'archive this work');
+      const archived = await api(env, 'POST', '/v1/archive', { thread_id: thread }, hubHeader);
+      assert.equal(archived.status, 200, JSON.stringify(archived.body));
+      assert.equal(archived.body.removed.filter(item => item === worktree).length, 1);
+      assert.equal(git(['-C', repo, 'show', `${session.branch}:uncommitted.txt`]).stdout, 'archive this work');
+      await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
+    } finally { await env.close(); }
+  });
+});
+
+test('a lead checkout owned by another thread or repository is refused intact', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    env.instance.sessions['wc-foreign-lead'] = { name: 'wc-foreign-lead', role: 'lead', thread_id: '112233445566',
+      worktree: created.worktree, status: 'stopped', created_worktree: true };
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409, message: /another thread/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    delete env.instance.sessions['wc-foreign-lead'];
+    const otherRepo = path.join(root, 'other-project');
+    git(['clone', path.join(root, 'origin.git'), otherRepo]);
+    await assert.rejects(env.instance.createWorktree({ ...input, project_dir: otherRepo }, `wc-${thread}-lead-2`), { status: 409 });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+  } finally { await env.close(); }
+});
+
+test('a lead checkout is not reused while another session in its thread is starting', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const name = `wc-${thread}-lead-2`;
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    env.instance.startingMeta.set(name, { name, thread_id: thread, role: 'lead' });
+    env.instance.startingMeta.set(`wc-${thread}-worker`, { thread_id: thread, role: 'worker' });
+    await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /starting/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    env.instance.startingMeta.delete(`wc-${thread}-worker`);
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true, 'the current start does not block itself');
+  } finally { await env.close(); }
+});
+
+test('lead checkout reuse requires same-thread native owners to be confirmed stopped', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const name = `wc-${thread}-lead-2`;
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    const owners = env.instance.nativeOwners;
+    const orphan = { launch: { name: `wc-${thread}-lead` }, thread };
+    const other = { launch: { name: 'wc-112233445566-lead' }, thread: '112233445566' };
+    owners.owners.set(orphan.launch.name, orphan);
+    owners.owners.set(other.launch.name, other);
+    let process = 'running';
+    const inspected = [];
+    owners.inspect = async launch => { inspected.push(launch.name); if (process === 'error') throw Error('unavailable'); return { process }; };
+    for (const state of ['running', 'unknown', 'error']) {
+      process = state;
+      await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /native session/ });
+      assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    }
+    assert.deepEqual(inspected, [orphan.launch.name, orphan.launch.name, orphan.launch.name]);
+    process = 'stopped';
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true);
+    assert.equal(inspected.at(-1), orphan.launch.name);
+    orphan.stopped = true;
+    owners.owners.set(name, { launch: { name }, thread });
+    const before = inspected.length;
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true);
+    assert.equal(inspected.length, before, 'confirmed stopped owners, the current start and other threads are not inspected');
+    const lostName = `wc-${thread}-worker`;
+    env.instance.sessions[lostName] = { name: lostName, thread_id: thread, role: 'worker' };
+    owners.invalid.add(require('../lib/native/journal').digest(lostName));
+    await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /could not be checked/ });
+    delete env.instance.sessions[lostName];
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true, 'unassociated unreadable records do not block');
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+  } finally { await env.close(); }
 });

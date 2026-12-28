@@ -61,8 +61,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   else if (text.includes('Research fixture complete')) log('helper report');
   else if (text.startsWith('follow-fixture')) log('follow ' + await call('follow', { thread: target() }));
   else if (text.startsWith('[wc:follow-update ')) {
-    try { await call('message', { thread: target(), text: 'must be rejected' }); }
-    catch { log('fenced rejected'); }
+    const raw = await call('message', { thread: target(), text: 'must be rejected' });
+    let result; try { result = JSON.parse(raw); } catch {}
+    log(result?.status === 'refused' && result.reason === 'project lead cannot perform state-changing actions during a follow-update turn' ? 'fenced rejected' : 'fenced ' + raw);
   }
   send({ type: 'result', subtype: 'success', result: mode === 'helper' ? 'Research fixture complete' : 'done' });
 });`;
@@ -159,7 +160,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     if (++replies === 2) end();
   }
   if (!method && ['consult', 'consult-reply', 'follow', 'fenced', 'helper', 'file'].includes(id)) {
-    log(id + ' ' + (result.success ? result.contentItems[0].text : 'rejected'));
+    const raw = result.success ? result.contentItems[0].text : JSON.stringify(result);
+    let parsed; try { parsed = JSON.parse(raw); } catch {}
+    log(id === 'fenced' && parsed?.status === 'refused' && parsed.reason === 'project lead cannot perform state-changing actions during a follow-update turn' ? 'fenced rejected' : id + ' ' + raw);
     end();
   }
   if (!method && id === 'list') log(result.success ? 'listed ' + result.contentItems[0].text : 'failed');
@@ -260,6 +263,24 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   await projectSend('follow-fixture');
   await until(async () => (await projectLog()).includes('follow {'), 'follow registered');
   await until(async () => (await projectSession()).turn_ended, 'follow settled');
+  const http = require('node:http');
+  const hubRequests = [];
+  const proxy = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', chunk => chunks.push(chunk));
+    request.on('end', () => {
+      const body = Buffer.concat(chunks);
+      if (request.url === '/api/machine/project-lead') hubRequests.push(body.toString());
+      const upstream = http.request(ctx.server.url + request.url, { method: request.method, headers: request.headers }, reply => {
+        response.writeHead(reply.statusCode, reply.headers); reply.pipe(response);
+      });
+      upstream.on('error', error => response.destroy(error));
+      upstream.end(body);
+    });
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => proxy.close(resolve)));
+  instance.config.hub_url = 'http://127.0.0.1:' + proxy.address().port;
   const source = instance.sessions[ordinary.sessions[0].name];
   const result = await fetch('http://127.0.0.1:' + ctx.machine.port + '/v1/agent/cards', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': source.token },
@@ -269,6 +290,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   await until(async () => (await projectLog()).includes('fenced rejected'), 'informational follow action refused');
   await until(async () => (await projectSession()).turn_ended, 'update settled');
   assert.ok(!(await fs.readFile(path.join(ctx.root, 'ordinary.log'), 'utf8')).includes('must be rejected'));
+  assert.ok(!hubRequests.some(body => body.includes('must be rejected')));
   await projectSend('after-follow');
   await until(async () => { const s = await projectSession(); return s.turn_ended && !s.queue.length; }, 'resumed normal chat');
 });

@@ -11,6 +11,21 @@ exports.nativeVersionSupported = (actual, min) => {
   const a = actual.split('.').map(Number), b = min.split('.').map(Number);
   return a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] >= b[2]));
 };
+// Parse a reported version without treating an unreadable observation as a problem.
+exports.nativeProgram = (manifest, text) => {
+  const minimum = manifest.nativeMinVersion;
+  const match = typeof text === 'string' && text.match(/(?:^|\s)v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?=\s|$)/);
+  const version = match && exports.strictSemver(match[1]) ? match[1] : null;
+  if (!version) return { version: null, minimum, problem: null };
+  const a = version.split(/[.+-]/).slice(0, 3).map(Number), b = minimum.split('.').map(Number);
+  const problem = version.split('+')[0].includes('-') || a[0] > b[0] ? 'unsupported'
+    : a[0] < b[0] || a[1] < b[1] || (a[1] === b[1] && a[2] < b[2]) ? 'too_old' : null;
+  return { version, minimum, problem };
+};
+exports.nativeProgramSupported = (manifest, text) => {
+  const program = exports.nativeProgram(manifest, text);
+  return program.version !== null && program.problem === null;
+};
 // Names removed from the native environment must not be referenced by a server.
 exports.removedServerName = (entry, removed) => {
   const { referenceNames } = require('../machine/lib/project-keys');

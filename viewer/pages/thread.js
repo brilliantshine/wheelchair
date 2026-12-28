@@ -1303,7 +1303,7 @@
   function liveLead() { return leads().some((s) => s.live); }
   // The composer's own test for whether a message can go: the Send button and the spot-comment buttons share it.
   // A project lead can accept a message while its session is stopped or recovering.
-  const heldQueueOpen = () => Boolean(thread().restart_can_queue);
+  const heldQueueOpen = () => Boolean(thread().restart_can_queue || thread().first_start_waiting);
   const leadReachable = () => liveLead() || !!thread().project_lead || heldQueueOpen() || !!thread().base_problem;
   function canSendNow() { return leadReachable() && !thread().project_lead_retired && !thread().archived && !frozen(); }
   function cantSendWhy() {
@@ -2779,9 +2779,10 @@
     if (liveLead()) startError = '';
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
-    const shownError = (t.lead_start_error && t.lead_start_error.message) || startError || '';
+    const lastLead = leads().at(-1);
+    const shownError = (t.first_start_waiting && !lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
-    const dead = !t.archived && !frozen() && !t.restart_pending && !followRecovery && !t.base_problem && !baseRetrying
+    const dead = !t.archived && !frozen() && !t.restart_pending && !t.restart_start_wait && !followRecovery && !t.base_problem && !baseRetrying
       && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;
     if (!dead) return;
@@ -4179,13 +4180,13 @@
       return;
     }
     const once = card.kind === 'question' || card.kind === 'offer' || card.kind === 'reach' || card.kind === 'permit';
-    if (card.reason === 'lead_restart') { pressing[card.id] = true; sigs.chat = null; sigs.pinned = null; render(); }
+    if (card.reason === 'lead_restart' || card.reason === 'start_problem') { pressing[card.id] = true; sigs.chat = null; sigs.pinned = null; render(); }
     if (once) { pressing[card.id] = true; card.answered = true; sigs.chat = null; sigs.pinned = null; render(); }
     try {
       await post(T + '/cards/' + encodeURIComponent(card.id) + '/press',
         value === undefined ? { action } : { action, value });
       delete cardErrors[card.id];
-      if (action !== 'stop-and-restart' && card.kind !== 'deferred') card.answered = true;
+      if (action !== 'stop-and-restart' && card.kind !== 'deferred' && card.reason !== 'start_problem') card.answered = true;
     } catch (e) {
       if (once && /already answered/.test(e.message)) card.answered = true;
       else { if (once) card.answered = false; cardErrors[card.id] = e.message; }
@@ -5814,7 +5815,13 @@
       case 'needs': {
         box.classList.add('amber');
         head(box, 'Needs you', 'warn', card.title);
-        if (card.blocker_type === 'sign_in') {
+        if (card.reason === 'start_problem') {
+          for (const line of card.lines || []) {
+            box.appendChild(el('p', '', line.text));
+            if (line.detail) box.appendChild(el('p', 'dim', line.detail));
+            if (line.action === 'update' && !card.answered) box.appendChild(button('Update ' + (tools.find(t => t.provider === line.provider)?.displayName || line.provider), '', () => press(live(card), 'update', line.id), Boolean(pressing[card.id] || line.state === 'waiting' || line.state === 'updating')));
+          }
+        } else if (card.blocker_type === 'sign_in') {
           const body = el('div', 'md');
           body.appendChild(el('p', '', card.body));
           box.appendChild(body);
@@ -5828,7 +5835,9 @@
         // One that no live session is held on (not blocking) can also be dismissed.
         if (card.system && !card.answered && (card.session || !card.blocking || card.auto_merge)) {
           const actions = el('div', 'actions');
-          if (card.reason === 'lead_restart') {
+          if (card.reason === 'start_problem') {
+            actions.appendChild(button('Try again', 'primary', () => press(live(card), 'try-again'), Boolean(pressing[card.id])));
+          } else if (card.reason === 'lead_restart') {
             actions.appendChild(button('Restart lead', 'primary', () => press(live(card), 'stop-and-restart'), Boolean(card.restarting || pressing[card.id] || archiveBusy() || thread().archived || frozen())));
           } else if (card.init_submit_id) {
             actions.appendChild(button('Stop and restart', 'primary', () => press(live(card), 'stop-and-restart'), thread().archived || frozen()));
@@ -5837,7 +5846,7 @@
             a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session) + (id ? '&thread=' + encodeURIComponent(id) : '');
             actions.appendChild(a);
           }
-          if (!card.init_submit_id && (!card.blocking || card.auto_merge)) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived));
+          if (!card.init_submit_id && (!card.blocking || card.auto_merge)) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived || Boolean(pressing[card.id])));
           if (actions.childNodes.length) box.appendChild(actions);
         }
         // A card a lead posted stays until it is settled. The user answers it with either
@@ -6611,7 +6620,10 @@
   }
   function waitingLine() {
     const lead = leads().filter((s) => s.live || s.status === 'waiting').pop();
+    if (thread().restart_start_wait) return thread().restart_start_wait;
+    if (thread().restart?.state === 'pending' && thread().restart.waiting_kind === 'start_problem') return thread().restart.waiting_reason || '';
     if (!lead) return '';
+    if (lead.status === 'waiting' && lead.waiting_kind === 'start_problem') return lead.waiting_reason || '';
     if (lead.status === 'waiting' && lead.waiting_for_sign_in) return 'Waiting for sign-in';
     if (lead.status === 'waiting' && lead.waiting_until) {
       if (lead.waiting_reason && lead.waiting_reason.endsWith(' is left out in Settings')) return lead.waiting_reason + '. Turn it back on under Settings → AI providers.';
@@ -6642,9 +6654,11 @@
     } catch (e) { accountNames = {}; }
   }
   function renderWait() {
-    const text = waitingLine();
-    waitEl.hidden = !text;
-    waitEl.textContent = text;
+    const lead = leads().at(-1);
+    const lines = [[waitingLine(), ''], [lead?.note, 'dim'], [thread().first_start_waiting && lead?.queue?.some(q => q.source === 'user') ? 'Your message is saved and will be sent when a lead starts.' : '', 'dim']].filter(([text]) => text);
+    waitEl.hidden = !lines.length;
+    waitEl.textContent = '';
+    for (const [text, cls] of lines) { if (waitEl.hasChildNodes()) waitEl.appendChild(document.createElement('br')); waitEl.appendChild(el('span', cls, text)); }
   }
 
   function selectingInChat() {
@@ -6779,7 +6793,7 @@
   function refreshLocalDisplays() {
     if (!data) return;
     const place = chatPlace();
-    const waitChanged = sync('wait', [waitingLine(), accountNames], renderWait);
+    const waitChanged = sync('wait', [waitingLine(), accountNames, thread().sessions, thread().first_start_waiting], renderWait);
     syncComposerControls();
     if (waitChanged) restorePlace(place);
     markVisibleNotices();
@@ -6828,10 +6842,10 @@
       sync('stub', [t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)], renderStub);
     }
     renderBaseProblem();
-    sync('wait', [waitingLine(), accountNames], renderWait);
+    sync('wait', [waitingLine(), accountNames, thread().sessions, thread().first_start_waiting], renderWait);
     const followUpdate = followUpdateOf();
     sync('delegation', [t.project_lead, t.assistant, t.project_lead_delegation, delegationStopping, delegationStopError], renderDelegationBar);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.base_problem, baseRetrying, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live, s.status, s.error]), t.first_start_waiting, t.restart_start_wait, t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.base_problem, baseRetrying, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
     sync('pinned', [openMerged(), t.round, t.round_start, t.next_round, pressing, data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinnedGapDetails, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
@@ -7553,11 +7567,13 @@
     const working = open.filter((h) => h.state === 'working' || h.state === 'waiting');
     const confirming = open.filter((h) => h.state === 'not-started' && h.step === LAUNCH_STEP);
     const held = open.filter((h) => h.state === 'not-started' && h.step === ACCOUNT_STEP);
+    const problems = open.filter((h) => h.state === 'not-started' && h.waiting_kind === 'start_problem');
     const stuck = helpers.filter((h) => h.stuck);
     const parts = [];
     if (working.length) parts.push(working.length + (working.length === 1 ? ' agent working' : ' agents working'));
     if (confirming.length) parts.push(confirming.length + ' waiting for launch confirmation');
     if (held.length) parts.push(held.length + ' waiting for an account');
+    if (problems.length) parts.push(problems.length + " can't start");
     if (stuck.length) parts.push(stuck.length + ' may be stuck');
     // The latest step belongs to the helper that began its turn last among those actually working.
     let latest = null, latestAt = -Infinity;
@@ -7586,7 +7602,7 @@
   function renderHelpers() {
     if (!helpersEligible() || !helpers.length) { dropHelpers(); return; }
     const sum = helperSummary();
-    const sig = JSON.stringify([helpersOpen, helpers.map((h) => [h.name, h.title, h.role, h.state, h.step, h.since, h.stuck && h.stuck.reason])]);
+    const sig = JSON.stringify([helpersOpen, helpers.map((h) => [h.name, h.title, h.role, h.state, h.step, h.waiting_kind, h.since, h.stuck && h.stuck.reason])]);
     if (sig === helpersSig && !helpersEl.hidden) { for (const n of helpersList.querySelectorAll('[data-since]')) n.textContent = helperElapsed(n.dataset.since); return; }
     const place = chatPlace();
     const focusName = document.activeElement && helpersList.contains(document.activeElement) ? document.activeElement.dataset.name : null;
@@ -7679,7 +7695,7 @@
   function renderDeliveryNote(t, queuedTotal, followUpdate) {
     const delivery = leadSession()?.delivery;
     const status = { starting: 'lead starting', working: 'lead working', typing_paused: 'paused while Typing is on', typing_draft: 'waiting for the terminal draft to be cleared' }[delivery?.state];
-    const message = queuedTotal > 0 ? queuedTotal + (delivery?.state === 'delayed' ? ' queued' : status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn') : '';
+    const message = queuedTotal > 0 ? queuedTotal + (delivery?.state === 'delayed' ? ' queued' : status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.first_start_waiting || t.restart_start_wait || leadSession()?.waiting_kind === 'start_problem' || (t.project_lead && !liveLead()) ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn') : '';
     const token = queuedTotal > 0 && (status || delivery?.state === 'delayed') && !['typing_paused', 'typing_draft'].includes(delivery?.state) && delivery?.retry_token;
     const followText = followUpdate && (followUpdate.text || '');
     const showResume = Boolean(followUpdate && followUpdate.resume_chat);

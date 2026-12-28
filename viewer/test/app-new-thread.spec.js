@@ -724,3 +724,38 @@ test('a saved branch that is gone from GitHub is marked', async ({ page }) => {
   await startFrom(page).click();
   await expect(branchOptions(page).first()).toHaveText('Project default (old-dev) — no longer on GitHub');
 });
+
+test('failed first start keeps the message and accepts more input', async ({ page }) => {
+  ctx.machine.startFailure = () => ({ status: 422, body: { error: 'program unavailable' } });
+  await open(page);
+  await page.locator('#nt-message').fill('first message');
+  await page.locator('#nt-go').click();
+  await expect(page).toHaveURL(/\/app\/thread\?id=/);
+  await expect(page.locator('#dead')).toContainText('Could not start the lead: program unavailable');
+  await expect(page.getByText('Your message is saved and will be sent when a lead starts.')).toBeVisible();
+  await expect(page.getByText('1 queued: waiting for the lead to start')).toBeVisible();
+  if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: require('node:path').join(process.env.T6_SCREENSHOTS, 'kept-message.png') });
+  await expect(page.getByRole('button', { name: 'Restart lead' }).first()).toBeVisible();
+  const input = page.locator('#msg');
+  await input.fill('another message');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const bubble = text => page.locator('#chat .bubble.human.pending', { hasText: text });
+  await expect(bubble('another message')).toHaveCount(1);
+  await expect(bubble('another message').locator('.tag')).toHaveText('queued');
+  await page.locator('#attachment-input').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await input.fill('with attachment');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(bubble('with attachment')).toHaveCount(1);
+  await expect(bubble('with attachment').locator('.tag')).toHaveText('queued');
+  await expect(page.locator('#chat .sent-attachments.pending', { hasText: 'note.txt' })).toHaveCount(1);
+  await page.reload();
+  for (const text of ['first message', 'another message', 'with attachment']) {
+    await expect(bubble(text)).toHaveCount(1);
+    await expect(bubble(text).locator('.tag')).toHaveText('queued');
+  }
+  await expect(page.locator('#chat .sent-attachments.pending', { hasText: 'note.txt' })).toHaveCount(1);
+  const id = new URL(page.url()).searchParams.get('id');
+  const lead = (await api(ctx, `/threads/${id}/chat`)).body.thread.sessions.find(s => s.role === 'lead');
+  await page.goto(`${ctx.server.url}/app/agents?lead=${id}&agent=${lead.name}`);
+  await expect(page.locator('.agents-side')).toContainText('program unavailable');
+});
