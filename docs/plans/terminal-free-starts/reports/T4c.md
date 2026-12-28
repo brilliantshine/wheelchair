@@ -1,127 +1,299 @@
-# T4c — start-problem card and requested updates
+# T4c — start-problem cards and requested updates
 
-Status: **in progress**. The lead's answer is pending on how gated-restart `extra` problems remain authoritative across unrelated refreshes; the current code must not be treated as complete until that is settled.
+The thread's start-problem card is computed from its waiting sessions and the pending gated restart. The card press dispatch saves under the thread lock and schedules retry or update afterward; the scheduler carries a durable request through a machine job or a hub restart.
 
-| Work item | Evidence |
+| Work item | Implementation |
 |---|---|
-| 1 | `viewer/app/start-problems.js:81`, `viewer/app/sessions.js:1308`, `viewer/app/planning.js:427` |
-| 2 | `viewer/app/start-problems.js:81`, `viewer/app/start-problems.js:131`; gated retention question remains open. |
-| 3 | `viewer/app/start-problems.js:93`, `viewer/app/sessions.js:1307` |
-| 4 | `viewer/app/start-problems.js:95` |
-| 5 | `viewer/app/start-problems.js:102`, `viewer/app/start-problems.js:110` |
+| 1 | `viewer/app/start-problems.js:81`, `viewer/app/sessions.js:1308`, `viewer/app/sessions.js:1388`, `viewer/app/sessions.js:5327`, `viewer/app/planning.js:427` |
+| 2 | `viewer/app/start-problems.js:84`, `viewer/app/start-problems.js:132` |
+| 3 | `viewer/app/start-problems.js:94`, `viewer/app/sessions.js:1307` |
+| 4 | `viewer/app/start-problems.js:96` |
+| 5 | `viewer/app/start-problems.js:103`, `viewer/app/start-problems.js:111` |
 | 6 | `viewer/app/threads.js:1363`, `viewer/app/hub.js:670` |
-| 7 | `viewer/app/harness-update.js:18`, `viewer/app/harness-update.js:51`, `viewer/app/harness-update.js:132` |
-| 8 | `viewer/app/harness-update.js:92`, `viewer/app/harness-update.js:140` |
-| 9 | `viewer/app/harness-update.js:39`, `viewer/app/harness-update.js:66` |
-| 10 | `viewer/app/sessions.js:1308`; conversation checks below. |
-| 11 | `viewer/app/harness-update.js:14`; existing Settings tests in the required validation. |
+| 7 | `viewer/app/harness-update.js:18`, `viewer/app/harness-update.js:52`, `viewer/app/harness-update.js:133` |
+| 8 | `viewer/app/harness-update.js:97`, `viewer/app/harness-update.js:141` |
+| 9 | `viewer/app/harness-update.js:39`, `viewer/app/harness-update.js:65` |
+| 10 | `viewer/app/sessions.js:1308`; assistant and project lead test below. |
+| 11 | `viewer/app/harness-update.js:14`; existing Settings checks are in the required validation. |
 
-| Test item | Evidence and limits |
+| Test item | Evidence |
 |---|---|
-| 1 | `viewer/test/start-problems.test.js:1147`, `viewer/test/start-problems.test.js:1241`, `viewer/test/start-problems.test.js:158` |
-| 2 | `viewer/test/start-problems.test.js:935` |
+| 1 | `viewer/test/start-problems.test.js:1159`, `viewer/test/start-problems.test.js:1253`, `viewer/test/start-problems.test.js:158` |
+| 2 | `viewer/test/start-problems.test.js:936` |
 | 3 | `viewer/test/start-problems.test.js:158` |
-| 4 | `viewer/test/start-problems.test.js:1180` |
+| 4 | `viewer/test/start-problems.test.js:1192` |
 | 5 | `viewer/test/start-problems.test.js:840` |
-| 6 | `viewer/test/start-problems.test.js:885`, `viewer/test/start-problems.test.js:1241` |
-| 7 | `viewer/test/app-harnesses.test.js:537`, `viewer/test/app-harnesses.test.js:556`, `viewer/test/start-problems.test.js:1079`, `viewer/test/start-problems.test.js:1113`, `viewer/test/start-problems.test.js:1277` |
-| 8 | `viewer/test/start-problems.test.js:1030` — transport loss before delivery or after fake machine acceptance, with a new hub on the same state. |
-| 9 | `viewer/test/start-problems.test.js:840`; persistence of a gated extra through a separate refresh remains open. |
-| 10 | `viewer/test/start-problems.test.js:1217` |
-| Planning | `viewer/test/start-problems.test.js:487` |
+| 6 | `viewer/test/start-problems.test.js:886`, `viewer/test/start-problems.test.js:1253` |
+| 7 | `viewer/test/app-harnesses.test.js:537`, `viewer/test/app-harnesses.test.js:556`, `viewer/test/start-problems.test.js:1091`, `viewer/test/start-problems.test.js:1125`, `viewer/test/start-problems.test.js:1289`, `viewer/test/start-problems.test.js:1387` |
+| 8 | `viewer/test/start-problems.test.js:1031` |
+| 9 | `viewer/test/start-problems.test.js:840`, `viewer/test/start-problems.test.js:1346` |
+| 10 | `viewer/test/start-problems.test.js:1229` |
+| Planning drafter | `viewer/test/start-problems.test.js:487` |
 
 The page line fields are `id`, `provider`, `machine`, `text`, `action`, `state`, and `detail`. The `id` is a stable base64url encoding of JSON `[machine, provider]`. Update press: `{ "action": "update", "value": "<id>" }`; retry: `{ "action": "try-again" }`; dismissal uses the existing card dismiss route. Example line: `{ "id": "WyJodWIiLCJncHQiXQ", "provider": "gpt", "machine": "hub", "text": "Codex on hub is 0.170.0. Agents need 0.178.0 or newer.", "action": "update", "state": null, "detail": null }`.
 
-T5 calls `await require('./start-problems.js').syncCard(hub, thread, { extra: problems })` under the thread lock before its thread save. `problems` has the same shape as `waiting_problems`. For Archive it calls `require('./start-problems.js').closeForArchive(thread)` before the existing archive save. The extra retention/clearing contract is awaiting the lead's answer.
+For T5: save the current problem rows in `thread._gated_restart.waiting_problems` while its pending gated restart waits, and remove the field when that wait clears. Under the thread lock, call `await require('./start-problems.js').syncCard(hub, thread)` before the existing save whenever that field or gate changes. No `extra` argument is needed. Try again already runs `sessions.retryWaiting`, which calls `succession.reconcileGated` (`viewer/app/sessions.js:5710`); no additional wake hook is required. On Archive, call `require('./start-problems.js').closeForArchive(thread)` beside the quiet-card close before the existing save. The gated test uses a hand-made pending operation and stubs reconciliation; T5 owns the integrated transition and archive call sites.
 
-## Validation so far
+## Validation
 
-The five-file command below predates the latest small changes and must be rerun on the final commit. The picker-selected Node run was on an earlier commit and failed in two files outside the owned tests; its runner retained only their trailing output, so the failing assertions are not present. Each file passed when rerun alone. No browser suite was run.
+On code commit `e32c6c322`, the required five-file command had one failure in `app-native-special.test.js` outside the edited test files: the Claude native assistant case hit `Cannot read properties of undefined (reading 'transcript_record')` at line 237. That file passed alone immediately afterward (6/6); the earlier five-file run on `15cf9f330` passed 159/159. The final picker-selected Node run passed with cached results. The earlier picker run had two outside-file failures; both passed alone. No browser suite or live machine/account action was run.
 
-`npm --prefix viewer test -- test/start-problems.test.js test/app-harnesses.test.js test/app-signin-diagnosis.test.js test/app-balancer.test.js test/app-native-special.test.js`
+`npm --prefix viewer test -- test/start-problems.test.js test/app-harnesses.test.js test/app-signin-diagnosis.test.js test/app-balancer.test.js test/app-native-special.test.js (earlier code commit 15cf9f330)`
 
 ```text
 exit 0
-ok 122 - card press routes retry after releasing the thread lock
-  ---
-  duration_ms: 36.444941
-  type: 'test'
-  ...
-# Subtest: card lines explain each machine-observed problem and its action
-ok 123 - card lines explain each machine-observed problem and its action
-  ---
-  duration_ms: 23.172315
-  type: 'test'
-  ...
-# Subtest: update and dismiss use the card route and coalesce presses
 ok 124 - update and dismiss use the card route and coalesce presses
   ---
-  duration_ms: 28.014992
+  duration_ms: 37.458104
   type: 'test'
   ...
 # Subtest: requested install reconciles a hub restart before and after the machine receives it
 ok 125 - requested install reconciles a hub restart before and after the machine receives it
   ---
-  duration_ms: 21.161668
+  duration_ms: 17.263751
   type: 'test'
   ...
 # Subtest: requested updates isolate machines, wait offline and consume unmanaged installs
 ok 126 - requested updates isolate machines, wait offline and consume unmanaged installs
   ---
-  duration_ms: 14.161663
+  duration_ms: 15.28188
   type: 'test'
   ...
 # Subtest: failed and still-old requested installs can be requested again
 ok 127 - failed and still-old requested installs can be requested again
   ---
-  duration_ms: 15.771108
+  duration_ms: 15.781698
   type: 'test'
   ...
 # Subtest: one card follows a lead and helpers until the final wait ends
 ok 128 - one card follows a lead and helpers until the final wait ends
   ---
-  duration_ms: 26.837885
+  duration_ms: 27.791844
   type: 'test'
   ...
 # Subtest: native problems replace a terminal sign-in card and do not reopen it on retry
 ok 129 - native problems replace a terminal sign-in card and do not reopen it on retry
   ---
-  duration_ms: 17.658569
+  duration_ms: 16.915062
   type: 'test'
   ...
 # Subtest: assistant and project lead waits post cards in their own conversations
 ok 130 - assistant and project lead waits post cards in their own conversations
   ---
-  duration_ms: 15.511031
+  duration_ms: 15.314363
   type: 'test'
   ...
 # Subtest: two retry presses start every waiting session once
 ok 131 - two retry presses start every waiting session once
   ---
-  duration_ms: 134.208181
+  duration_ms: 128.159304
   type: 'test'
   ...
 # Subtest: one update press does not run daily installs on other machines
 ok 132 - one update press does not run daily installs on other machines
   ---
-  duration_ms: 9.417964
+  duration_ms: 9.407053
   type: 'test'
   ...
 # Subtest: update state reaches every thread waiting on the same machine and AI
 ok 133 - update state reaches every thread waiting on the same machine and AI
   ---
-  duration_ms: 40.767492
+  duration_ms: 37.697542
   type: 'test'
   ...
-1..133
-# tests 157
+# Subtest: a gated restart keeps its card across helper stops and retry wakes reconciliation
+ok 134 - a gated restart keeps its card across helper stops and retry wakes reconciliation
+  ---
+  duration_ms: 25.290726
+  type: 'test'
+  ...
+# Subtest: a successful requested update retries a waiting start exactly once
+ok 135 - a successful requested update retries a waiting start exactly once
+  ---
+  duration_ms: 32.716719
+  type: 'test'
+  ...
+1..135
+# tests 159
 # suites 0
-# pass 157
+# pass 159
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 12828.172915
+# duration_ms 12818.591014
+```
+
+`same five-file command on e32c6c322; failure excerpt followed by tail`
+
+```text
+exit 1
+not ok 83 - claude native assistant and project lead use separate authenticated tools and accept direct corrections
+  ---
+  duration_ms: 2754.059766
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w53/viewer/test/app-native-special.test.js:72:40'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'transcript_record')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w53/viewer/test/app-native-special.test.js:237:31)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+...
+ok 124 - update and dismiss use the card route and coalesce presses
+  ---
+  duration_ms: 36.280203
+  type: 'test'
+  ...
+# Subtest: requested install reconciles a hub restart before and after the machine receives it
+ok 125 - requested install reconciles a hub restart before and after the machine receives it
+  ---
+  duration_ms: 16.778159
+  type: 'test'
+  ...
+# Subtest: requested updates isolate machines, wait offline and consume unmanaged installs
+ok 126 - requested updates isolate machines, wait offline and consume unmanaged installs
+  ---
+  duration_ms: 14.383326
+  type: 'test'
+  ...
+# Subtest: failed and still-old requested installs can be requested again
+ok 127 - failed and still-old requested installs can be requested again
+  ---
+  duration_ms: 15.581464
+  type: 'test'
+  ...
+# Subtest: one card follows a lead and helpers until the final wait ends
+ok 128 - one card follows a lead and helpers until the final wait ends
+  ---
+  duration_ms: 26.247952
+  type: 'test'
+  ...
+# Subtest: native problems replace a terminal sign-in card and do not reopen it on retry
+ok 129 - native problems replace a terminal sign-in card and do not reopen it on retry
+  ---
+  duration_ms: 16.526426
+  type: 'test'
+  ...
+# Subtest: assistant and project lead waits post cards in their own conversations
+ok 130 - assistant and project lead waits post cards in their own conversations
+  ---
+  duration_ms: 15.405145
+  type: 'test'
+  ...
+# Subtest: two retry presses start every waiting session once
+ok 131 - two retry presses start every waiting session once
+  ---
+  duration_ms: 129.062223
+  type: 'test'
+  ...
+# Subtest: one update press does not run daily installs on other machines
+ok 132 - one update press does not run daily installs on other machines
+  ---
+  duration_ms: 9.136583
+  type: 'test'
+  ...
+# Subtest: update state reaches every thread waiting on the same machine and AI
+ok 133 - update state reaches every thread waiting on the same machine and AI
+  ---
+  duration_ms: 40.26223
+  type: 'test'
+  ...
+# Subtest: a gated restart keeps its card across helper stops and retry wakes reconciliation
+ok 134 - a gated restart keeps its card across helper stops and retry wakes reconciliation
+  ---
+  duration_ms: 21.664601
+  type: 'test'
+  ...
+# Subtest: a successful requested update retries a waiting start exactly once
+ok 135 - a successful requested update retries a waiting start exactly once
+  ---
+  duration_ms: 34.26579
+  type: 'test'
+  ...
+1..135
+# tests 159
+# suites 0
+# pass 158
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9288.460075
+```
+
+`npm --prefix viewer test -- test/app-native-special.test.js`
+
+```text
+exit 0
+
+> agent-graph-viewer@1.0.0 test
+> exec node ../test-support/viewer-node-run.js test/app-native-special.test.js
+
+TAP version 13
+# machine service listening on 127.0.0.1:32799
+# Subtest: codex native assistant and project lead use separate authenticated tools and accept direct corrections
+ok 1 - codex native assistant and project lead use separate authenticated tools and accept direct corrections
+  ---
+  duration_ms: 5948.857085
+  type: 'test'
+  ...
+# machine service listening on 127.0.0.1:40597
+# Subtest: claude native assistant and project lead use separate authenticated tools and accept direct corrections
+ok 2 - claude native assistant and project lead use separate authenticated tools and accept direct corrections
+  ---
+  duration_ms: 5735.806607
+  type: 'test'
+  ...
+# Subtest: assistant live restart uses the native-only request and adopts its receipt
+ok 3 - assistant live restart uses the native-only request and adopts its receipt
+  ---
+  duration_ms: 217.909718
+  type: 'test'
+  ...
+# Subtest: assistant live restart uses the tmux request and adopts its receipt
+ok 4 - assistant live restart uses the tmux request and adopts its receipt
+  ---
+  duration_ms: 27.644355
+  type: 'test'
+  ...
+# stall {"thread":"pl-event","at":"2026-12-28T02:31:21.269Z","session":"wc-pl-event-lead","reason":"turn_failed","step":0,"outcome":"reported"}
+# stall {"thread":"pl-event","at":"2026-12-28T02:31:21.274Z","session":"wc-pl-event-lead","reason":"turn_failed","step":2,"outcome":"card"}
+# Subtest: agy restricted project follow-update refusal creates no ordinary prompt and marks schedule run interrupted on event and receipt paths
+ok 5 - agy restricted project follow-update refusal creates no ordinary prompt and marks schedule run interrupted on event and receipt paths
+  ---
+  duration_ms: 32.165219
+  type: 'test'
+  ...
+# stall {"thread":"sp-assistant","at":"2026-12-28T02:31:21.319Z","session":"wc-sp-assistant-lead","reason":"turn_failed","step":0,"outcome":"reported"}
+# stall {"thread":"sp-assistant","at":"2026-12-28T02:31:21.321Z","session":"wc-sp-assistant-lead","reason":"turn_failed","step":2,"outcome":"card"}
+# stall {"thread":"sp-assistant","at":"2026-12-28T02:31:21.325Z","session":"wc-sp-assistant-lead","reason":"turn_failed","step":2,"outcome":"cleared","cause":"turn"}
+# stall {"thread":"sp-assistant","at":"2026-12-28T02:31:21.330Z","session":"wc-sp-assistant-lead","reason":"turn_failed","step":0,"outcome":"reported"}
+# stall {"thread":"sp-assistant","at":"2026-12-28T02:31:21.332Z","session":"wc-sp-assistant-lead","reason":"turn_failed","step":2,"outcome":"card"}
+# stall {"thread":"sp-assistant","at":"2026-12-28T02:31:21.333Z","session":"wc-sp-assistant-lead","reason":"turn_failed","step":2,"outcome":"cleared","cause":"turn"}
+# stall {"thread":"sp-project-lead","at":"2026-12-28T02:31:21.397Z","session":"wc-sp-project-lead-lead","reason":"turn_failed","step":0,"outcome":"reported"}
+# stall {"thread":"sp-project-lead","at":"2026-12-28T02:31:21.400Z","session":"wc-sp-project-lead-lead","reason":"turn_failed","step":2,"outcome":"card"}
+# stall {"thread":"sp-project-lead","at":"2026-12-28T02:31:21.404Z","session":"wc-sp-project-lead-lead","reason":"turn_failed","step":2,"outcome":"cleared","cause":"turn"}
+# stall {"thread":"sp-project-lead","at":"2026-12-28T02:31:21.409Z","session":"wc-sp-project-lead-lead","reason":"turn_failed","step":0,"outcome":"reported"}
+# stall {"thread":"sp-project-lead","at":"2026-12-28T02:31:21.410Z","session":"wc-sp-project-lead-lead","reason":"turn_failed","step":2,"outcome":"card"}
+# stall {"thread":"sp-project-lead","at":"2026-12-28T02:31:21.411Z","session":"wc-sp-project-lead-lead","reason":"turn_failed","step":2,"outcome":"cleared","cause":"turn"}
+# Subtest: empty assistant and project-lead turns retry once and keep one Restart lead card until a reply
+ok 6 - empty assistant and project-lead turns retry once and keep one Restart lead card until a reply
+  ---
+  duration_ms: 121.846951
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12217.839725
 ```
 
 `node test-support/pick-tests.js --base 8e66fc5b75ad6b3af3957fef3d3df118cd441ef0`
@@ -136,77 +308,123 @@ node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup
 `picker-selected viewer Node command (first line of picker output)`
 
 ```text
+exit 0
+[cache] viewer-node: 142/144 cached (45 via executed-code match) (~1246.7s CPU saved), 2 to run
+  PASS viewer/test/start-problems.test.js (2.2s) [1/2]
+  PASS viewer/test/app-hub-delivery.test.js (13.9s) [2/2]
+[cache] viewer-node: 2 passed, 0 failed, 142 cached
+```
+
+`earlier picker-selected viewer Node run`
+
+```text
 exit 1
-  PASS viewer/test/app-comparison-fallback.test.js (4.4s) [65/143]
-  PASS viewer/test/app-idle-backstop.test.js (4.2s) [66/143]
-  PASS viewer/test/app-comparison-launch.test.js (4.3s) [67/143]
-  PASS viewer/test/app-project-follow.test.js (3.3s) [68/143]
-  PASS viewer/test/char-hub-dispatch.test.js (4.3s) [69/143]
-  PASS viewer/test/app-project-schedule-delivery.test.js (3.7s) [70/143]
-  PASS viewer/test/app-edit-stub.test.js (2.0s) [71/143]
-  PASS viewer/test/app-gallery.test.js (3.2s) [72/143]
-  PASS viewer/test/app-done-gate.test.js (3.5s) [73/143]
-  PASS viewer/test/app-session-meta.test.js (3.2s) [74/143]
-  PASS viewer/test/app-hub-runtime.test.js (3.0s) [75/143]
-  PASS viewer/test/app-harnesses.test.js (3.3s) [76/143]
-  PASS viewer/test/app-report-retry.test.js (3.6s) [77/143]
-  PASS viewer/test/app-follow-up-reservation.test.js (2.8s) [78/143]
-  PASS viewer/test/app-terminal-typing-integration.test.js (1.8s) [79/143]
-  PASS viewer/test/app-asides.test.js (2.3s) [80/143]
-  PASS viewer/test/app-durable-delivery-admission.test.js (3.2s) [81/143]
-  PASS viewer/test/app-designer-revision.test.js (2.7s) [82/143]
-  PASS viewer/test/app-handoff-import.test.js (2.6s) [83/143]
-  PASS viewer/test/project-board.test.js (2.0s) [84/143]
-  PASS viewer/test/app-planning-approval.test.js (3.0s) [85/143]
-  PASS viewer/test/app-agy-cold-restart.test.js (2.2s) [86/143]
-  PASS viewer/test/app-auto-merge.test.js (2.8s) [87/143]
-  PASS viewer/test/app-lessons.test.js (1.7s) [88/143]
-  PASS viewer/test/app-lead-succession-init.test.js (2.9s) [89/143]
-  PASS viewer/test/app-follow-through.test.js (2.7s) [90/143]
-  PASS viewer/test/app-usage.test.js (2.8s) [91/143]
-  PASS viewer/test/app-thread-list.test.js (1.7s) [92/143]
-  PASS viewer/test/app-scan-hot-paths.test.js (2.8s) [93/143]
-  PASS viewer/test/project-lead-attachment-history.test.js (2.4s) [94/143]
-  PASS viewer/test/app-verification-options.test.js (2.0s) [95/143]
-  PASS viewer/test/app-remove-project.test.js (2.3s) [96/143]
-  PASS viewer/test/multi-repo-projects.test.js (2.4s) [97/143]
-  PASS viewer/test/app-handoff-restart.test.js (2.3s) [98/143]
-  PASS viewer/test/app-lessons-history.test.js (0.9s) [99/143]
-  PASS viewer/test/app-project-delegation-ui.test.js (1.2s) [100/143]
-  PASS viewer/test/app-archive-confirmed-gaps.test.js (1.9s) [101/143]
-  PASS viewer/test/app-project-lead-helpers.test.js (1.9s) [102/143]
-  PASS viewer/test/app-project-follow-delivery.test.js (1.9s) [103/143]
-  PASS viewer/test/app-pr-ci-wait.test.js (1.1s) [104/143]
-  PASS viewer/test/app-archive-confirmed.test.js (1.8s) [105/143]
-  PASS viewer/test/app-shared-tools-setting.test.js (1.7s) [106/143]
-  PASS viewer/test/app-repo-law.test.js (1.5s) [107/143]
-  PASS viewer/test/app-restart-queue.test.js (1.7s) [108/143]
-  PASS viewer/test/app-post-verify.test.js (1.9s) [109/143]
-  PASS viewer/test/app-comparison-workflow-integration.test.js (1.6s) [110/143]
-  PASS viewer/test/app-aside-retirement-integration.test.js (0.9s) [111/143]
-  PASS viewer/test/app-internal-agents.test.js (1.4s) [112/143]
-  PASS viewer/test/app-machines.test.js (1.3s) [113/143]
-  PASS viewer/test/app-lead-messages.test.js (1.7s) [114/143]
-  PASS viewer/test/app-restart-routing.test.js (1.3s) [115/143]
-  PASS viewer/test/app-merged.test.js (0.8s) [116/143]
-  PASS viewer/test/app-gallery-recovery.test.js (0.6s) [117/143]
-  PASS viewer/test/app-compaction.test.js (1.3s) [118/143]
-  PASS viewer/test/graph-auto-layout.test.js (0.8s) [119/143]
-  PASS viewer/test/app-try.test.js (0.7s) [120/143]
-  PASS viewer/test/project-lead-memory.test.js (1.1s) [121/143]
-  PASS viewer/test/app-slug.test.js (1.0s) [122/143]
-  PASS viewer/test/app-message-start-recovery.test.js (1.0s) [123/143]
-  PASS viewer/test/app-kimi-settings.test.js (0.9s) [124/143]
-  PASS viewer/test/app-auto-update.test.js (0.5s) [125/143]
-  PASS viewer/test/app-permit.test.js (0.5s) [126/143]
-  PASS viewer/test/app-lead-succession-routing.test.js (0.9s) [127/143]
-  PASS viewer/test/app-codex-stop.test.js (0.7s) [128/143]
-  PASS viewer/test/app-reach.test.js (0.5s) [129/143]
-  PASS viewer/test/app-succession-policy.test.js (0.7s) [130/143]
-  PASS viewer/test/app-signin-diagnosis.test.js (0.7s) [131/143]
-  PASS viewer/test/project-lead-handoffs.test.js (0.5s) [132/143]
-  PASS viewer/test/app-follow-through-quota.test.js (0.5s) [133/143]
-  PASS viewer/test/app-check-card.test.js (0.2s) [134/143]
+[cache] viewer-node: 1/144 cached (1 via executed-code match) (~0.3s CPU saved), 143 to run
+  PASS viewer/test/report-default.test.js (0.2s) [1/143]
+  PASS viewer/test/app-activity.test.js (0.2s) [2/143]
+  PASS viewer/test/app-comparison-verifier-delivery.test.js (0.2s) [3/143]
+  PASS viewer/test/app-kimi-hub.test.js (0.2s) [4/143]
+  PASS viewer/test/app-openrouter-hub.test.js (0.2s) [5/143]
+  PASS viewer/test/start-problems.test.js (2.5s) [6/143]
+  FAIL viewer/test/app-hub-planning-typing.test.js (exit 1, 48.6s) [7/143]
+ok 53 - live hub keeps transferred receipt uncertain while later identical chat is delivered
+  ---
+  duration_ms: 347.399406
+  type: 'test'
+  ...
+# {"manual_ops":["acquire","batch","release"],"first_submit":"d45727ad-36de-498c-9c2b-d8c00fab94ec","pause_refused":"11dddb16-6af8-41b2-9b14-8ee1521e1972","later_settled":"11dddb16-6af8-41b2-9b14-8ee1521e1972","later_settled_ms":297.12,"old_reply_ms":299.33,"old_held":"d45727ad-36de-498c-9c2b-d8c00fab94ec"}
+# Subtest: legacy worker retries a typing refusal using the same reservation
+ok 54 - legacy worker retries a typing refusal using the same reservation
+  ---
+  duration_ms: 10.17556
+  type: 'test'
+  ...
+# Subtest: manual transfer reconciliation does not reserve a later queue entry
+ok 55 - manual transfer reconciliation does not reserve a later queue entry
+  ---
+  duration_ms: 5.506122
+  type: 'test'
+  ...
+# Subtest: a proven no-effect typing refusal can migrate when its lead ends
+ok 56 - a proven no-effect typing refusal can migrate when its lead ends
+  ---
+  duration_ms: 0.341956
+  type: 'test'
+  ...
+# Subtest: after restart Archive preserves a missing exact receipt and settles later ordinary evidence on the same pane
+ok 57 - after restart Archive preserves a missing exact receipt and settles later ordinary evidence on the same pane
+  ---
+  duration_ms: 36.116973
+  type: 'test'
+  ...
+# restart Archive and callbacks: [["old","uncertain"],["other-pane","uncertain"],["later","delivered"]], receipt lookups=["submit-old"], 10.58 ms
+1..57
+# tests 57
+# suites 0
+# pass 56
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 48598.588244
+  PASS viewer/test/app-native-pilot.test.js (52.3s) [8/143]
+  PASS viewer/test/project-lead.test.js (79.4s) [9/143]
+  PASS viewer/test/app-codex-missed-turn-end.test.js (40.4s) [10/143]
+  PASS viewer/test/app-comparison-publication-integration.test.js (40.2s) [11/143]
+  PASS viewer/test/app-base-switch.test.js (100.2s) [12/143]
+  PASS viewer/test/app-round-start.test.js (32.5s) [13/143]
+  PASS viewer/test/app-packages.test.js (13.7s) [14/143]
+  PASS viewer/test/app-project-schedule-e2e.test.js (25.8s) [15/143]
+  PASS viewer/test/app-snapshot.test.js (28.0s) [16/143]
+  PASS viewer/test/app-follow-through-consent.test.js (14.7s) [17/143]
+  PASS viewer/test/app-hub.test.js (12.7s) [18/143]
+  PASS viewer/test/app-new-thread.test.js (18.5s) [19/143]
+  FAIL viewer/test/app-quiet.test.js (exit 1, 18.2s) [20/143]
+    1..3
+ok 116 - old ended lead card reports only a queued lead outside restart hold
+  ---
+  duration_ms: 44.839523
+  type: 'test'
+  ...
+# Subtest: old recovered and limited agents and current cards keep their state
+ok 117 - old recovered and limited agents and current cards keep their state
+  ---
+  duration_ms: 13.0385
+  type: 'test'
+  ...
+# Subtest: old cards in archived or handed-off threads wait until reopened
+    # Subtest: archived
+    ok 1 - archived
+      ---
+      duration_ms: 15.337853
+      type: 'test'
+      ...
+    # Subtest: handed_off
+    ok 2 - handed_off
+      ---
+      duration_ms: 12.833868
+      type: 'test'
+      ...
+    1..2
+ok 118 - old cards in archived or handed-off threads wait until reopened
+  ---
+  duration_ms: 28.789876
+  type: 'test'
+  ...
+1..118
+# tests 171
+# suites 0
+# pass 170
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 18161.246357
+  PASS viewer/test/app-new-stub.test.js (14.4s) [21/143]
+  PASS viewer/test/app-comparison-launch-integration.test.js (17.3s) [22/143]
+  PASS viewer/test/app-settings.test.js (17.2s) [23/143]
+  PASS viewer/test/app-hub-delivery.test.js (17.2s) [24/143]
+...
   PASS viewer/test/app-lead-list.test.js (0.3s) [135/143]
   PASS viewer/test/app-thread-storage.test.js (0.4s) [136/143]
   PASS viewer/test/app-queue-watchdog.test.js (0.5s) [137/143]
@@ -391,13 +609,16 @@ ok 118 - old cards in archived or handed-off threads wait until reopened
 # duration_ms 15128.055441
 ```
 
-## Not yet checked
+## Limits
 
-The gated restart's extra-problem lifetime needs the lead and T5 to agree its authoritative storage. The full required test matrix has not yet been independently audited against every row of the brief. No browser test or live machine/account action was run.
+The user-facing page and Archive call sites belong to T6 and T5 respectively. The gated restart wake test substitutes the existing reconciliation function and does not exercise T5's pending field writer. The restart test interrupts the hub immediately after the attempt file is published before POST, and separately simulates a lost reply after the fake machine accepted the POST; both reopen the same state sequentially. These tests do not run a real installer. Mutation checks disabled each added behavior, observed its test fail, and restored the code.
 
 ## Choices
 
-- `start-problems.js`: stable line IDs encode the machine/provider pair with base64url JSON.
-- `harness-update.js`: one directly requested tick is restricted to the selected machine/provider; periodic ticks remain unrestricted.
-- `harness-update.js`: background refresh errors log the error type only, to avoid logging machine response contents.
-- Tests: controlled machine status is generated through `MachineService.status()`; install job responses are fake and restart tests reuse the state directory sequentially.
+- `start-problems.js`: line IDs encode the machine/provider pair as base64url JSON; a card body joins its line text and detail with newlines.
+- `start-problems.js`: when waiting sessions report different causes for the same AI and machine, the last row supplies its single visible line while the dismissal signature includes every distinct cause.
+- `start-problems.js`: a lone gated restart gets the lead title; mixed roles get the agents title.
+- `harness-update.js`: a directly requested tick processes only the named machine/provider, while periodic ticks carry all open requests and daily work.
+- `harness-update.js`: a persisted `request_result` distinguishes a manual failure shown on a card from a daily scheduler result.
+- `harness-update.js` and `hub.js`: coalesce concurrent requests and retries in memory; persisted request and job state handle restart recovery. Background errors log only their type to avoid logging machine response contents.
+- Tests: use `MachineService.status()` with controlled probes, fake machine install responses, a substituted gated reconciliation callback and a scoped atomic-rename interruption for the pre-POST restart.
