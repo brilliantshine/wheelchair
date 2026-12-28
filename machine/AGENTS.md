@@ -138,3 +138,5 @@ Test temp folders come from `test-support/run-dir.js` (`makeTemp`/`makeTempSync`
 - Git subprocesses use the authenticated session's recorded worktree, never a caller path.
 
 `lib/steps.js` classifies Claude and Codex tool calls into compact activity labels and timing keys. `connectors/codex/steps.js` (the Codex connector's `readSteps`) parses Codex rollout steps and context; the service tails bound live sessions and flushes them at turn end. Claude tool hooks emit step start/end events; its statusline emits context and rate-limit events on independent throttles.
+
+Native start availability and allowed CLIs belong to `lib/native/selection.js`; `service.js` settles unconfirmed lead starts through `settleStart`. Agent refusal results and sanitized reasons belong to `lib/native/tools.js`; Kimi report steering is in `connectors/native-acp.js`.

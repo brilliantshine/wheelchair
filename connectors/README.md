@@ -420,3 +420,7 @@ result tag before clipping; the Codex parser additionally follows yielded cell a
 session IDs through polling calls.
 
 Antigravity advertises `usage.splitQuotas` and `usage.pools` on its physical connector. Its machine adapter accepts `split_quotas: 1` for a single probe returning independent pool observations, and exposes `modelCatalog(dir)` for model discovery. A malformed window appears in `invalid_windows`; a pool with a valid sibling stays present, while a pool with malformed recognized windows and no valid window is invalid. Omitted windows have no field. `modelCatalog` invokes `agy-catalog` and returns its known/unknown result, including known empty catalogs. Legacy probes retain their existing shape.
+
+## Native program versions
+
+Each manifest owns `nativeMinVersion`, the minimum supported native program version. `common.js` `nativeProgram` parses a reported semantic version (including an optional leading `v`), returns the version and minimum, and classifies older versions as `too_old` and prereleases or newer major versions as `unsupported`. An unreadable version is unknown, not a definite problem. Native selection owns whether a start is required and which CLIs are allowed.
