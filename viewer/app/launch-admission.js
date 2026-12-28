@@ -7,7 +7,7 @@ const BUDGET_MS = 90_000;
 const MODEL_REQUEST_FIELDS = ['role', 'provider', 'not_provider', 'quota_pool', 'cli', 'tier', 'effort'];
 const VERIFICATION_REQUEST_FIELDS = ['verification_round', 'verification_slot'];
 const PLACEMENT_CONTEXT_FIELDS = ['post_verify', 'purpose'];
-const PLACEMENT_REQUEST_FIELDS = [...MODEL_REQUEST_FIELDS, ...VERIFICATION_REQUEST_FIELDS, ...PLACEMENT_CONTEXT_FIELDS];
+const PLACEMENT_REQUEST_FIELDS = [...MODEL_REQUEST_FIELDS, ...VERIFICATION_REQUEST_FIELDS, ...PLACEMENT_CONTEXT_FIELDS, 'inherited_pool'];
 const REQUEST_FIELDS = [
   ...MODEL_REQUEST_FIELDS, 'round', 'task', 'replaces', ...VERIFICATION_REQUEST_FIELDS,
   'verification_replaces', ...PLACEMENT_CONTEXT_FIELDS, 'input_commit', 'brief', 'title',

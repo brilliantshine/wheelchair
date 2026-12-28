@@ -281,7 +281,7 @@ async function waitingStart(hub, threadId, name, error) {
   if (automatic && error && target.live && target.status === 'waiting') {
     // An automatic recovery refused before the machine call has spent its attempt.
     Object.assign(target, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
-    delete target.pending_start; delete target.waiting_until; delete target.waiting_reason; delete target.waiting_provider;
+    delete target.pending_start; require('./sessions.js').clearWait(target);
   }
   const reported = error && target.status === 'failed'
     && await require('./quiet.js').leadStartFailed(hub, thread, error);

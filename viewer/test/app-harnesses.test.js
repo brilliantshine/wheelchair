@@ -257,7 +257,8 @@ test('wc session start prints the left-out waiting reason', async () => {
   const http = require('node:http'); const fs = require('node:fs/promises');
   const brief = path.join(await makeDir('wc-left-out-'), 'brief'); await fs.writeFile(brief, 'work');
   let reason = 'Claude Code is left out in Settings';
-  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ session: { status: 'waiting', waiting_until: 'soon', waiting_reason: reason } })); }); });
+  let kind;
+  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ session: { status: 'waiting', waiting_until: 'soon', waiting_reason: reason, ...(kind ? { waiting_kind: kind } : {}) } })); }); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const { spawn } = require('node:child_process');
@@ -270,6 +271,16 @@ test('wc session start prints the left-out waiting reason', async () => {
     let next = ''; second.stdout.on('data', chunk => { next += chunk; });
     assert.equal(await new Promise(resolve => second.on('close', resolve)), 0);
     assert.ok(next.startsWith(`waiting: ${reason}\n`)); assert.doesNotMatch(next, /waiting for room until/);
+    reason = 'Waiting: Codex on hub is too old'; kind = 'start_problem';
+    const third = spawn(process.execPath, [path.join(__dirname, '../app/wc.js'), 'session', 'start', '--role', 'worker', '--brief-file', brief, '--attempt', 'z'], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: '', WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } });
+    let problem = ''; third.stdout.on('data', chunk => { problem += chunk; });
+    assert.equal(await new Promise(resolve => third.on('close', resolve)), 0);
+    assert.ok(problem.startsWith(`${reason}\n`)); assert.doesNotMatch(problem, /waiting for room until/);
+    reason = 'no account has room'; kind = undefined;
+    const fourth = spawn(process.execPath, [path.join(__dirname, '../app/wc.js'), 'session', 'start', '--role', 'worker', '--brief-file', brief, '--attempt', 'quota'], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: '', WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } });
+    let quota = ''; fourth.stdout.on('data', chunk => { quota += chunk; });
+    assert.equal(await new Promise(resolve => fourth.on('close', resolve)), 0);
+    assert.ok(quota.startsWith('waiting for room until soon\n'));
   } finally { await closeHttpServer(server); }
 });
 

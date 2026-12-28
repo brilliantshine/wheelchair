@@ -758,6 +758,117 @@ test('dismiss closes lead needs and refuses a live held system card', async () =
   });
 });
 
+test('an unknown role after branch settlement is a marked start refusal', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const hub = new Hub({ stateDir: context.state });
+    try {
+      const saved = await hub.thread(made.id);
+      saved.branch_wanted = `wc/named/${made.id}`;
+      await hub.save(saved);
+      const settled = await machinePost(context, '/machine/session', { calling_session: made.sessions[0].name, action: 'start', role: 'mapper', attempt_id: 'settle-branch' });
+      assert.equal(settled.status, 200);
+      assert.equal((await hub.thread(made.id)).branch_wanted, undefined);
+      const builder = await startSublead(context, made, made.sessions[0], 'model-check-builder');
+      const launches = () => context.machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length;
+      const before = launches();
+      assert.ok(before > 0);
+      const invalid = await machinePost(context, '/machine/session', { calling_session: made.sessions[0].name, action: 'start', role: 'worker', attempt_id: 'unknown-role' });
+      assert.equal(invalid.status, 403);
+      assert.equal(invalid.body.agent_reason, true);
+      assert.match(invalid.body.detail, /lead may not start that session/);
+      assert.equal(launches(), before);
+      const savedAfter = await hub.thread(made.id);
+      const savedCount = savedAfter.sessions.length;
+      await assert.rejects(require('../app/sessions').startSession(hub, savedAfter, { role: 'invalid' }), error => error.status === 400 && error.agent_reason === true);
+      assert.equal(launches(), before);
+      assert.equal((await hub.thread(made.id)).sessions.length, savedCount);
+      execFileSync(path.join(__dirname, '../../codex/model.sh'), ['set', 'gpt', 'heavy', 'none'], {
+        env: { ...process.env, WHEELCHAIR_MODELS: context.models, WHEELCHAIR_MODELS_CACHE: context.modelsCache },
+      });
+      const disabled = await machinePost(context, '/machine/session', { calling_session: builder.name, action: 'start', role: 'worker', tier: 'heavy', provider: 'gpt', attempt_id: 'unused-model' });
+      assert.equal(disabled.status, 400, JSON.stringify(disabled.body));
+      assert.equal(disabled.body.agent_reason, true);
+      assert.match(disabled.body.detail, /not used at heavy/);
+      assert.equal(launches(), before);
+    } finally { await hub.close(); }
+  });
+});
+
+test('a conflicting retry leaves an existing waiting start unmarked and saved', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const hub = new Hub({ stateDir: context.state });
+    const settings = require('../app/settings');
+    try {
+      await settings.update(hub, value => { value.accounts.forEach(account => { account.paused = true; }); });
+      const body = { calling_session: made.sessions[0].name, action: 'start', role: 'mapper', attempt_id: 'waiting-conflict', brief: 'first' };
+      const waiting = await machinePost(context, '/machine/session', body);
+      assert.equal(waiting.status, 200);
+      assert.equal(waiting.body.session.status, 'waiting');
+      const conflict = await machinePost(context, '/machine/session', { ...body, brief: 'different' });
+      assert.equal(conflict.status, 409);
+      assert.equal(conflict.body.agent_reason, undefined);
+      const saved = (await hub.thread(made.id)).sessions.find(session => session.name === waiting.body.session.name);
+      assert.equal(saved.status, 'waiting');
+      assert.equal(saved.live, true);
+      assert.equal(saved.pending_start.brief, 'first');
+    } finally { await settings.update(hub, value => { value.accounts.forEach(account => { account.paused = false; }); }); await hub.close(); }
+  });
+});
+
+test('invalid placement options are definite pre-launch refusals', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const sub = await startSublead(context, made, made.sessions[0], 'placement-refusals');
+    for (const [attempt, extra, expected] of [
+      ['tier', { tier: 'invalid' }, /unknown tier/],
+      ['provider', { provider: 'nobody' }, /invalid provider constraint/],
+      ['pool', { quota_pool: 'invalid' }, /invalid Antigravity quota_pool/],
+      ['pool-cli', { quota_pool: 'gemini', cli: 'codex' }, /conflicts with cli/],
+    ]) {
+      const answer = await machinePost(context, '/machine/session', { calling_session: sub.name, action: 'start', role: 'worker', attempt_id: `placement-${attempt}`, ...extra });
+      assert.equal(answer.status, 400);
+      assert.equal(answer.body.agent_reason, true);
+      assert.match(answer.body.detail, expected);
+    }
+  });
+});
+
+test('agent starts cannot set the inherited pool placement mark', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const result = await machinePost(context, '/machine/session', {
+      calling_session: made.sessions[0].name, action: 'start', role: 'mapper', attempt_id: 'forged-pool-mark', inherited_pool: true,
+    });
+    assert.equal(result.status, 200);
+    const hub = new Hub({ stateDir: context.state });
+    try {
+      const stored = (await hub.thread(made.id)).sessions.find(session => session.name === result.body.session.name);
+      assert.equal(Object.hasOwn(stored._placement, 'inherited_pool'), false);
+      const admission = require('../app/launch-admission');
+      assert.equal(admission.requestDigest({ role: 'mapper', inherited_pool: true }), admission.requestDigest({ role: 'mapper' }));
+    } finally { await hub.close(); }
+  });
+});
+
+test('a helper preflight failure does not expose a definite refusal', async () => {
+  await withContext(async context => {
+    await api(context, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'], worker_order: ['gpt'], save_for_leads: false } });
+    await api(context, '/settings/preferences', { method: 'PUT', body: { review_families: 'gpt' } });
+    const made = await thread(context);
+    context.machine.preflightOk = false;
+    try {
+      const result = await machinePost(context, '/machine/session', {
+        calling_session: made.sessions[0].name, action: 'start', role: 'reviewer', provider: 'gpt', attempt_id: 'preflight-refusal',
+      });
+      assert.equal(result.status, 409);
+      assert.match(result.body.detail, /Codex preflight failed/);
+      assert.equal(result.body.agent_reason, undefined);
+    } finally { context.machine.preflightOk = true; }
+  });
+});
+
 test('worker effort overrides and escalation ceilings reject before starting', async () => {
   await withContext(async (context) => {
     await api(context, '/settings/models', { method: 'PUT', body: { provider: 'gpt', slot: 'heavy', model: 'gpt-6-sol', effort: 'high' } });
@@ -774,6 +885,7 @@ test('worker effort overrides and escalation ceilings reject before starting', a
     for (const tier of ['critical', 'top']) {
       const result = await start({ tier });
       assert.equal(result.status, 400);
+      assert.equal(result.body.agent_reason, true);
       assert.equal(result.body.detail, `tier ${tier === 'top' ? 'heavy' : tier} is above the highest tier in Settings (standard)`);
     }
     assert.equal((await start({ tier: 'standard', effort: 'xhigh' })).body.detail, 'effort xhigh is above the highest effort in Settings (high)');

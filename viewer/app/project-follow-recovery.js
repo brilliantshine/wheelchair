@@ -517,6 +517,7 @@ async function commitReplacement(hub, delivery, sessions, threads, liveRestart, 
         recovery_start: true,
         follow_update_recovery_waiting: true,
       });
+      require('./sessions.js').setWaitDetail(replacement, selection.wait);
       delete replacement.restart_attempt;
       if (selection.wait.reason) {
         replacement.waiting_detail = selection.wait.detail || selection.wait.reason;

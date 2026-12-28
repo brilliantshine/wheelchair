@@ -311,7 +311,8 @@ function settle(thread, session, status = 'stopped') {
   sessions.endTurn(session, at);
   Object.assign(session, { live: false, status, ended_at: at, compacting: false });
   if (unsettled(session)) session.planning.launch = 'cancelled';
-  for (const field of ['unanswered_start', 'pending_start', 'error', 'waiting_until', 'waiting_reason', 'waiting_provider', 'waiting_quota_pool', 'waiting_blocked_until', 'waiting_retry_at', 'compacting_since', 'managed_turn_generation', 'managed_turn_guard']) delete session[field];
+  for (const field of ['unanswered_start', 'pending_start', 'error', 'compacting_since', 'managed_turn_generation', 'managed_turn_guard']) delete session[field];
+  sessions.clearWait(session);
   if (session.internal_agents?.length) require('./internal-agents.js').markRecovered(session, at);
   sessions.refreshProjectTools(thread);
   require('./quiet.js').reset(thread, session, true);
@@ -323,6 +324,7 @@ function fail(hub, thread, session, reason) {
   session.planning.launch = 'failed';
   session.planning.failure = reason;
   delete session.unanswered_start; delete session.pending_start;
+  require('./sessions.js').clearWait(session);
   require('./sessions.js').refreshProjectTools(thread);
   return notice(thread, resolveLeadRecipient(thread, session.started_by), 'app',
     `planning assignment ${session.name} (attempt ${session.attempt_id}) did not start: ${String(reason).slice(0, 300)}. You can plan directly or start a new attempt.`,
@@ -408,7 +410,7 @@ async function requestRetirement(hub, machine, threadId, name, attemptId, { lega
 
 // Slow: provider placement and the machine's preflight. Runs without the thread lock, on a copy.
 async function place(hub, thread, input) {
-  const placement = await require('./sessions.js').preparePlacement(hub, thread, 'sub-lead', input, { saveOnError: false });
+  const placement = await require('./sessions.js').preparePlacement(hub, thread, 'sub-lead', { ...input, purpose: 'planning' }, { saveOnError: false });
   if (placement.wait) return placement;
   const status = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
   if (!status && placement.selection.quota_pool) throw appError(503, 'machine service status unavailable');
