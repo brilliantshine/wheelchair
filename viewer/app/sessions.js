@@ -1487,10 +1487,13 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, placementState } = context;
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   if (error) {
-    if (!placementState.dispatched) {
+    const splitHeld = split && (!error.status || error.status >= 500 || error.status === 409);
+    if (!placementState.dispatched && !splitHeld) {
       restoreLeadSelection(thread, session);
       delete session.start_unconfirmed; delete session.unanswered_start;
       Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
+      refreshProjectTools(thread);
+      if (session._launch_binding) session._launch_failure = { status: error.status || 500, message: error.message, ...(isAgentRefusal(error) ? { agent_reason: true } : {}) };
       await hub.save(thread);
       throw error;
     }
@@ -1517,7 +1520,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
       error.baseProblem = true;
       throw error;
     }
-    if (split && (!error.status || error.status >= 500 || error.status === 409)) {
+    if (splitHeld) {
       // Still open: the waiting retry repeats it, or retires it after a refusal or a change.
       const reason = error.body?.error || error.message;
       if (error.status === 409) session.unanswered_start.refused = String(reason).slice(0, 300);

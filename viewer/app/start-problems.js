@@ -28,7 +28,8 @@ function nativeStart(state, thread, role, input = {}) {
   const project = primaryRepo(thread).path;
   const starts = state?.status?.native_starts;
   const available = kind === 'assistant' ? starts?.assistant : starts?.projects?.[project]?.[kind];
-  const latestLead = (thread.sessions || []).findLast(session => session.role === 'lead');
+  // A lead that is waiting or never started has no transport to go by.
+  const latestLead = (thread.sessions || []).findLast(session => session.role === 'lead' && (session.launch_confirmed || session.transport));
   const inherited = requiredSession(parent) || (role === 'lead' && requiredSession(latestLead));
   return { kind, required: available?.required === true || inherited, clis: Array.isArray(available?.clis) ? available.clis : [], known: Boolean(available) || (inherited && state?.reachable === true) };
 }

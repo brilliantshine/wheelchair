@@ -574,3 +574,30 @@ test('a split lead start restores its saved selection after restart and definite
     assert.equal(saved.sessions[0]._previous_lead, undefined);
   } finally { await restarted.close(); }
 });
+
+test('a split lead start held back before dispatch stays waiting with its request', async t => {
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const archive = require('../app/archive-confirmed');
+  const { hub } = await makeFixture(t, { settingsPatch: { lead_order: ['gemini'], worker_order: ['gemini'] } });
+  hub.codeVersion = 'test';
+  const originalCall = hub.call;
+  let launches = 0;
+  hub.call = async (machine, route, method, body) => {
+    if (route === '/v1/sessions' && method === 'POST') { launches++; throw Error('unexpected launch'); }
+    return originalCall(machine, route, method, body);
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'remote' });
+  await hub.save(record);
+  // The launch gate runs after the start is saved and before anything is sent.
+  const refuse = archive.refuse;
+  archive.refuse = async () => { throw Object.assign(new Error('quota is being checked'), { status: 503 }); };
+  t.after(() => { archive.refuse = refuse; });
+  const held = await sessions.startSession(hub, record, { role: 'lead' });
+  assert.equal(held.status, 'waiting');
+  const saved = (await hub.thread(record.id)).sessions[0];
+  assert.equal(saved.live, true);
+  assert.equal(saved.waiting_reason, 'quota is being checked');
+  assert.ok(saved.unanswered_start.body);
+  assert.equal(launches, 0);
+});

@@ -51,6 +51,9 @@ test('native start kinds and the three reasons for requiring native', async () =
   assert.equal(nativeStart(unenrolled, family, 'worker', { started_by: parent.name }).required, true);
   assert.equal(startProblem(unenrolled, { ...nativeStart(unenrolled, family, 'worker', { started_by: parent.name }), accounts: accounts() }, 'gpt').cause, 'not_enabled');
   assert.equal(nativeStart(unenrolled, family, 'lead').required, true);
+  // A replacement that is still waiting has not launched, so it does not decide.
+  family.sessions.push({ name: 'waiting-lead', role: 'lead', status: 'waiting', live: true });
+  assert.equal(nativeStart(unenrolled, family, 'lead').required, true);
   parent.live = false;
   assert.equal(nativeStart(unenrolled, family, 'worker', { started_by: parent.name }).required, true);
   family.sessions.push({ name: 'new-lead', role: 'lead', transport: 'terminal' });
