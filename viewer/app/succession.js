@@ -1574,34 +1574,32 @@ async function launchGated(hub, thread, op, body) {
     await require('./archive-confirmed.js').refuse(hub, thread.id, 'the replacement launch');
     await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
   } catch (error) {
-    {
-      await hub.withCoordinatedThread(thread.id, async () => {
-        const current = await hub.thread(thread.id);
-        const active = current._gated_restart;
-        if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
-        const lead = current.sessions.find(item => item.name === op.name);
-        if (lead) require('./sessions.js').recordStartFailure(lead, error);
-        if (!(error.status >= 400 && error.status < 500)) { await hub.save(current); return; }
-        // Kept, not failed: retire-if-unadmitted settles a refused pooled start first.
-        if (splitStart(lead) && !active.admitted) {
-          active.unadmitted = String(error.message).slice(0, 300);
-          // The sign-in moved on before first admission: fence this identity and wait in the
-          // current pool for evidence, then continue the same restart with a fresh dispatch.
-          if (/sign-in generation changed or is unknown/.test(error.message)) {
-            active.stale_generation = true;
-            setGatedWait(active, `Antigravity sign-in changed on ${thread.machine}; waiting for current quota evidence`);
-          }
-          if (/model is unavailable on this machine|model availability is unknown or unavailable/.test(error.message)) {
-            // Published at once; the cached catalog the hub trusted is dropped so placement asks again.
-            active.unavailable = true;
-            setGatedWait(active, `Antigravity model ${lead.model} is unavailable on ${thread.machine}`);
-            await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine: thread.machine });
-          }
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      const active = current._gated_restart;
+      if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
+      const lead = current.sessions.find(item => item.name === op.name);
+      if (lead) require('./sessions.js').recordStartFailure(lead, error);
+      if (!(error.status >= 400 && error.status < 500)) { await hub.save(current); return; }
+      // Kept, not failed: retire-if-unadmitted settles a refused pooled start first.
+      if (splitStart(lead) && !active.admitted) {
+        active.unadmitted = String(error.message).slice(0, 300);
+        // The sign-in moved on before first admission: fence this identity and wait in the
+        // current pool for evidence, then continue the same restart with a fresh dispatch.
+        if (/sign-in generation changed or is unknown/.test(error.message)) {
+          active.stale_generation = true;
+          setGatedWait(active, `Antigravity sign-in changed on ${thread.machine}; waiting for current quota evidence`);
         }
-        else failGatedLaunch(current, active, lead, error.message);
-        await hub.save(current);
-      });
-    }
+        if (/model is unavailable on this machine|model availability is unknown or unavailable/.test(error.message)) {
+          // Published at once; the cached catalog the hub trusted is dropped so placement asks again.
+          active.unavailable = true;
+          setGatedWait(active, `Antigravity model ${lead.model} is unavailable on ${thread.machine}`);
+          await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine: thread.machine });
+        }
+      }
+      else failGatedLaunch(current, active, lead, error.message);
+      await hub.save(current);
+    });
   } finally {
     posting.delete(op.launch_id);
   }
