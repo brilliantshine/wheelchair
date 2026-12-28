@@ -433,7 +433,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-81 | Trials before merge | done |
 | T11 | The saved compaction limit reaches Claude and Codex agents without a terminal (section 6, D23) | `connectors/{claude,codex}/native.js`, one config line in `lead.js`, `native-providers.test.js`, `session-compaction.test.js` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-82 | native-providers, session-compaction, native-runner; both real CLIs accept it | done |
 | T12 | Evidence only: can an Antigravity agent without a terminal be compacted, and what would building it take (D23) | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-83 | pasted trial output | done |
-| T13 | tricky: Antigravity compacts at the end of a turn that passes the saved limit (section 6, D23) | `connectors/native-acp.js`, `connectors/agy/`, one line in `viewer/app/sessions.js`, `native-providers.test.js`, `native-runner.test.js`, `app-compaction.test.js`, `app-native-pilot.test.js` | standard / gpt-6.1-terra, effort xhigh | — | those suites; one live trial | pending |
+| T13 | tricky: Antigravity compacts at the end of a turn that passes the saved limit (section 6, D23) | `connectors/native-acp.js`, `connectors/agy/`, one line in `viewer/app/sessions.js`, `native-providers.test.js`, `native-runner.test.js`, `app-compaction.test.js`, `app-native-pilot.test.js` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-84 | those suites; one live trial | in_progress |
 
 ## Log
 
