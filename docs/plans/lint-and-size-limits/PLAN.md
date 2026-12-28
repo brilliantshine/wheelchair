@@ -367,7 +367,7 @@ None.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Choose which files are checked and check file and function sizes against main | `test-support/code-scope.js`, `test-support/code-size.js`, `test-support/size-approvals.json`, `test-support/test/code-size.test.js` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker | `node --test test-support/test/code-size.test.js` | in_progress |
+| T1 | Choose which files are checked and check file and function sizes against main | `test-support/code-scope.js`, `test-support/code-size.js`, `test-support/size-approvals.json`, `test-support/test/code-size.test.js` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker-2 | `node --test test-support/test/code-size.test.js` | in_progress |
 | T2 | The one check command, the ESLint rules and the pinned linter packages | `test-support/code-checks.js`, `eslint.config.js`, `viewer/package.json`, `viewer/package-lock.json`, `test-support/test/code-checks.test.js` | standard | | `node --test test-support/test/code-checks.test.js` | pending |
 | T3 | Clean up what the linters find today and record unused names in tests (tricky) | Files with S7 findings, `test-support/lint-suppressions.json` | standard | | `node test-support/code-checks.js --require-all`; the picker's commands | pending |
 | T4 | Run the check from the test picker, the full run and pull requests, and write the rules down | `test-support/pick-tests.js`, `test-support/full-run.sh`, `test-support/test/pick-tests.test.js`, `test-support/test/full-run.test.js`, `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `AGENTS.md`, `viewer/AGENTS.md` | standard | | `node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js` | pending |
@@ -379,3 +379,4 @@ None.
 - 2026-12-28: Ready check: machine service and hub answer, Claude, Codex, gh and npm present, Codex preflight passed.
 - 2026-12-28: Build accepted: approval 9ce1c712-0db1-ad28-5995-f7f9ca5272c2
 - 2026-12-28: Build started. Order: T1, then T2 and T4 together, then T3, then T5. C1 and C2 are sub-lead-owned, run on the integrated build.
+- 2026-12-28: T1 attempt 1 (wc-b8bb98c428a2-worker, band: bigger-scout) sent back: a top-level `return` does not parse, the parse failure can name the wrong line, git failures read as "not on main", and eight deliberate breaks pass the tests. Second attempt on a rewritten brief, starting from its files; step: effort raised to high.
