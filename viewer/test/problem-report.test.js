@@ -833,7 +833,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     const current = await hub.thread(threadId);
-    assert.fail(`replacement did not save its machine refusal: gated ${JSON.stringify(current._gated_restart)}, sessions ${current.sessions.map(s => `${s.status}:${s.live}:${s.start_failure?.code || '-'}`).join(',')}`);
+    assert.fail(`replacement did not save its machine refusal: gated phase ${current._gated_restart?.phase}, sessions ${current.sessions.map(s => `${s.status}:${s.live}:${s.start_failure?.code || '-'}`).join(',')}`);
   };
   const liveFailed = await waitFailure(liveThread.id, () => restart.reconcileThread(hub, liveThread.id));
   assert.match(await report(liveFailed), /start refused: native_settings\n\s*HTTP status: 422/);
