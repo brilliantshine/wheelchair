@@ -299,7 +299,9 @@ function roleLayers(settings, role, project, scout, provider, preview = false, {
   if (settings.user_name) lines.push('', `The user’s name is ${settings.user_name}. Where these rules say "the user", that is ${settings.user_name}; call them by it.`);
   if (role === 'sub-lead') lines.push('', 'Escalation rules from Settings:', ...escalationSentences(settings.escalation), ...levels);
   if (role === 'lead') lines.push('', 'The user’s writing style for everything they read (thread replies and the text of cards):', renderStyle(settings.style));
-  if (scout && ['lead', 'sub-lead'].includes(role)) {
+  if (scout && ['lead', 'sub-lead'].includes(role) && provider === 'openrouter') {
+    lines.push('', 'This AI has no built-in helper. Read code yourself.');
+  } else if (scout && ['lead', 'sub-lead'].includes(role)) {
     const scoutHelper = connectors.byProvider(provider)?.settings.scoutHelper;
     const clause = scoutHelper ? ` (${scoutHelper} with model "${scout.light}")` : '';
     lines.push('', scout.light

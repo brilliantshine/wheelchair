@@ -317,7 +317,12 @@ function describeSession(config) {
       + 'A wait can return early when input arrives. Act on it and then resume waiting for the same job. '
       + 'Answer a user message in visible text before your next tool call, after one quick read-only status check if needed.');
   } else lines.push('This session has no command line.');
-  lines.push('Built-in helper agents are unavailable. Follow the no-scout rules for your role.');
+  if (commandAccess === 'full') {
+    const helper = { claude: 'Agent', codex: 'spawn_agent', kimi: 'Agent', agy: 'invoke_subagent' }[cli];
+    lines.push(helper ? `You can use your built-in helper (${helper}) as your scout. Wait for it before ending your turn.`
+      : 'This AI has no built-in helper. Read code yourself.');
+    lines.push('A skill that needs a command runs it through wheelchair_shell.');
+  } else lines.push('Built-in helper agents are unavailable. Follow the no-scout rules for your role.');
   if (has('snapshot'))
     lines.push('Use wheelchair_snapshot for committed sources. Start at page 0.' + (buildRepos ? ' Prefix paths with the repository alias.' : ''));
   if (has('document')) {
