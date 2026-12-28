@@ -1435,7 +1435,7 @@ test('gated pre-stop refusal releases the live lead while an unanswered check re
         const thread = await f.saved();
         return thread._gated_restart.request.state === 'failed' && thread;
       });
-      assert.match(saved._gated_restart.request.error, failure === 'version' ? /out of date/ : /outside the machine restart pilot/);
+      assert.match(saved._gated_restart.request.error, failure === 'version' ? /out of date/ : /not on its list of leads/);
       assert.equal(saved._gated_restart.phase, 'cancelled');
       assert.equal(saved.sessions[0].live, true);
       assert.equal(saved.sessions[0].restart_hold, undefined);
@@ -1522,7 +1522,7 @@ test('gated native restart checks eligibility before stopping and refuses a term
   const restart = () => f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
     { by: 'user', attemptId: 'native-restart' }));
   f.machine.status.agent_transport = 'native';
-  await assert.rejects(restart(), /compatible machine/);
+  await assert.rejects(restart(), /without a terminal; update it first/);
   assert.equal(f.stopped.length, 0);
   Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
     native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });

@@ -308,7 +308,7 @@ async function checkMachineCompatibility(hub, machineName, lead) {
   }
   const nativeProtocol = require('./start-problems.js').replacementProtocol(status, lead);
   if (nativeProtocol && (lead.native_runtime?.version !== nativeProtocol || status.native_restart_protocol !== nativeProtocol)) {
-    throw appError(409, 'Native lead restart requires a compatible machine with the pilot enabled');
+    throw appError(409, 'This machine service cannot restart this lead without a terminal; update it first');
   }
   if (await outOfDate(hub, status)) {
     throw appError(409, 'machine service out of date');
@@ -1280,7 +1280,7 @@ const identity = group => group && { id: group.id, primary: group.primary, repos
 function checkNativeSource(status, thread, lead) {
   if (!lead?.session_instance || !Array.isArray(status.native_restart_sessions)
       || !status.native_restart_sessions.some(s => s.name === lead.name && s.instance === lead.session_instance))
-    throw appError(409, special(thread) ? "This lead can't be restarted right now. If it was started before the last update, turning the assistant (or project leads) off and on in Settings once fixes that." : 'This native launch is outside the machine restart pilot');
+    throw appError(409, special(thread) ? "This lead can't be restarted right now. If it was started before the last update, turning the assistant (or project leads) off and on in Settings once fixes that." : "The machine can't restart this lead right now; it is not on its list of leads it can restart");
   const source = status.sessions?.find(s => s.name === lead.name && s.session_instance === lead.session_instance);
   if (source?.multi_repo || isMultiRepoThread(thread)) {
     const expected = require('./sessions').sessionProject(thread);

@@ -3371,7 +3371,7 @@ test('a native lead stays live when its machine lacks the required restart proto
   await hub.save(thread);
   const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: lead.name, attempt_id: 'no-runtime' });
   assert.equal(response.status, 409);
-  assert.match(response.body.error, /compatible machine/);
+  assert.match(response.body.error, /without a terminal; update it first/);
   assert.equal(machine.calls.some(call => call.body?.action === 'stop'), false);
   assert.equal((await hub.thread(thread.id)).sessions[0].live, true);
 });
