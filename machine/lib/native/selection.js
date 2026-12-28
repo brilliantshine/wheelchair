@@ -349,15 +349,17 @@ function availability(options, { project, kind, cli }) {
 
 function starts(service) {
   const scope = service.options?.nativePilotProject;
-  const projects = Array.isArray(scope) ? scope : scope ? [scope] : [];
-  if (!projects.length) return {};
+  const project = service.options?.nativeEveryProject ? path.resolve('/wheelchair-project')
+    : Array.isArray(scope) ? scope[0] : scope;
   const kinds = ['lead', 'helper', 'planning', 'sub-lead:comparison', 'sub-lead:standalone',
     'worker:comparison', 'worker:standalone', 'verifier:comparison', 'verifier:standalone', 'project-lead', 'project-lead-helper'];
-  const entry = (project, kind) => {
+  const entry = kind => {
     const input = { project_dir: project, role: kind === 'assistant' || kind === 'project-lead' ? 'lead' : kind.split(':')[0], assistant: kind === 'assistant' };
-    return { required: required(service, input), clis: require('../../../connectors').list().map(m => m.cli).filter(cli => availability(service.options, { project, kind, cli })) };
+    const requiredStart = service.nativeStartupOptions ? required(service, input)
+      : service.config?.agent_transport !== 'terminal';
+    return { required: requiredStart, clis: require('../../../connectors').list().map(m => m.cli).filter(cli => availability(service.options, { project, kind, cli })) };
   };
-  return { native_starts: { projects: Object.fromEntries(projects.map(project => [project, Object.fromEntries(kinds.map(kind => [kind, entry(project, kind)]))])), assistant: entry(null, 'assistant') } };
+  return { native_starts: { default: Object.fromEntries(kinds.map(kind => [kind, entry(kind)])), assistant: entry('assistant') } };
 }
 
 // Reject known capability mismatches before provisioning an account, a
