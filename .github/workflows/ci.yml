@@ -68,6 +68,16 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: ./install.sh --serve
+      - name: Check standalone native build
+        timeout-minutes: 5
+        env:
+          TMPDIR: /private/tmp
+        run: |
+          set -o pipefail
+          output=$(mktemp)
+          trap 'rm -f "$output"' EXIT
+          node --test --test-name-pattern "a standalone native build commits, merges, verifies and reports through its sessions$" viewer/test/app-planning-remote-single.test.js | tee "$output"
+          grep -E '^ok [0-9]+ - a standalone native build commits, merges, verifies and reports through its sessions$' "$output"
       - name: Check services
         run: test-support/macos/check.sh
       - name: Print service logs on failure
