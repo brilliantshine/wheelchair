@@ -18,10 +18,10 @@ Source: `connectors/claude/native.js:89-94`, `connectors/codex/native.js:230`, `
 
 ### Can agents use my personal tool servers?
 
-Personal tool servers are available according to the AI and the agent’s access. Mappers, designers and reviewers can have full access. Project tools have their own rules; see [which agents get project tools](projects-and-tools.md#which-agents-get-project-tools).
+Personal tool servers are available according to the AI. For Claude, Kimi, Antigravity and Pi, the agent’s access also matters; mappers, designers and reviewers can have full access. Project tools have their own rules; see [which agents get project tools](projects-and-tools.md#which-agents-get-project-tools).
 
 - **Claude:** Wheelchair reads `.claude.json` in the session's account folder, or `~/.claude.json` for the default account, including its general and project entries. It carries the server types in that file. Servers connected through Claude's online account or plugins are not carried.
-- **GPT / Codex:** Codex reads `config.toml` in its Codex home. Every Codex agent can have those servers, including the assistant, project lead, its helpers and read-only agents. Read-only mode limits Codex's own commands and file edits; it does not limit what a personal server does. To keep a server away from all Codex agents, set `enabled = false` for it in `config.toml`.
+- **GPT / Codex:** Codex loads the personal servers in `config.toml` in its Codex home for every role, including the assistant, project lead, its helpers and read-only agents. Read-only mode limits Codex's own commands and file edits; it does not limit what a personal server does. To keep a server away from all Codex agents, set `enabled = false` for it in `config.toml`.
 - **Kimi Code:** Wheelchair reads `mcp.json` in `KIMI_CODE_HOME`, or `~/.kimi-code/mcp.json`. Command, HTTP and SSE servers can be carried.
 - **Antigravity:** Wheelchair reads `~/.gemini/config/mcp_config.json`. Command and HTTP servers can be carried; SSE servers are skipped.
 - **OpenRouter / Pi:** Agents with full access load Pi’s own personal servers; Pi reviewers never get them. Its project server file is also approved for eligible agents.
