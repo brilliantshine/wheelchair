@@ -2666,8 +2666,9 @@ class MachineService {
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
     const selection = require('./lib/native/selection');
     const options = startOptions(input);
-    selection.preflight(this, { ...input, ...options }, adapter);
-    const nativeRequired = input.required_native_protocol === 1 || selection.required(this, input);
+    const choice = selection.transport(this, input);
+    selection.preflight(this, { ...input, ...options }, adapter, choice);
+    const nativeRequired = input.required_native_protocol === 1 || choice === 'native';
     let stoppedGroupLead = false;
     if (nativeRequired && input.role === 'lead' && input.multi_repo && input.worktree && !restartAttempt && !input.started_by
         && !input.assistant && !input.project_lead && !input.project_lead_helper) {
@@ -2741,7 +2742,7 @@ class MachineService {
         input.multi_repo = { ...input.multi_repo, repos: input.multi_repo.repos.map(member => created.repos[member.alias]?.default_branch
           ? { ...member, default_branch: created.repos[member.alias].default_branch } : member) };
       }
-      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared, stoppedGroupLead, predecessor?.name);
+      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared, stoppedGroupLead, predecessor?.name, choice);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
       if (createdWorktree && created?.worktree && !created.reused && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
@@ -2775,7 +2776,7 @@ class MachineService {
     }
     return env;
   }
-  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null, prepared = null, stoppedGroupLead = false, predecessor = null) {
+  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null, prepared = null, stoppedGroupLead = false, predecessor = null, choice = 'auto') {
     const worktree = created.worktree;
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const captureGrant = prepared ? (prepared.comparison_capture_grant ? { grant: prepared.comparison_capture_grant, sources: prepared.comparison_capture_sources } : null) : this.validateCaptureGrant(input, worktree);
@@ -2831,17 +2832,18 @@ class MachineService {
         throw Object.assign(new Error('replacement worker checkout unavailable or changed'), { status: 409 });
       session.replaced_checkout = true;
     }
-    const profile = !prepared && selection.select(this, { ...input, permission_mode: options.permission_mode, codex_mode: options.codex_mode }, adapter, session, {
+    const profile = choice !== 'terminal' && !prepared && selection.select(this, { ...input, permission_mode: options.permission_mode, codex_mode: options.codex_mode }, adapter, session, {
       guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
       stoppedRestart: input.multi_repo ? stoppedGroupLead : await selection.stoppedLeadRestart(this, input, session),
     });
     if ((input.required_native_protocol !== undefined && input.required_native_protocol !== 1)
-        || (!profile && (input.required_native_protocol === 1 || selection.required(this, input)))) {
+        || (!profile && (input.required_native_protocol === 1 || choice === 'native'))) {
       throw Object.assign(new Error('required native launch unavailable'), { status: 409 });
     }
     if (profile) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt, profile);
     }
+    session.transport = 'terminal';
     delete session.replaced_checkout;
     delete session.replaced_checkout_from;
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }

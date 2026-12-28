@@ -296,13 +296,18 @@ function required(service, input) {
   // enrolling new projects. A pin cannot grant any launch permissions.
   if (parent?.transport === 'native' && parent.thread_id === input.thread_id
       && parent.native_runtime?.required === true) return true;
-  if (input.restart_attempt && input.role === 'lead' && Object.values(service.sessions).some(s =>
-    s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native'
-    && s.native_runtime?.required === true)) return true;
   if (options.nativeRequired !== true || (!options.nativeEveryProject && !options.nativePilotProject)) return false;
   return enrolled(options, input.project_dir)
     || (input.assistant === true && options.nativePilotSpecial === true)
     || (parent?.transport === 'native' && parent.thread_id === input.thread_id);
+}
+
+// Explicit startup options retain the pilot's optional native fallback.
+function transport(service, input) {
+  if (service.nativeStartupOptions) return required(service, input) ? 'native' : 'auto';
+  if (input.role === 'lead') return service.config?.agent_transport === 'terminal' ? 'terminal' : 'native';
+  const parent = service.sessions?.[input.started_by];
+  return parent?.thread_id === input.thread_id && parent.transport === 'native' ? 'native' : 'terminal';
 }
 
 // Settings-only admission for a fresh start. Request identity and grants are
@@ -356,10 +361,11 @@ function starts(service) {
 // Reject known capability mismatches before provisioning an account, a
 // branch or a detached checkout. This is only an early refusal. Selection
 // still validates the actual checkout and parent immediately before launch.
-function preflight(service, input, adapter) {
+function preflight(service, input, adapter, choice = transport(service, input)) {
   if (changedProject(service, input)) throw Object.assign(Error('native project changed'), { status: 409 });
   const protocol = input.required_native_protocol;
-  if (protocol === undefined && !required(service, input)) return;
+  if (choice === 'terminal' && protocol !== undefined) throw Object.assign(Error('required native launch unavailable'), { status: 409 });
+  if (protocol === undefined && choice !== 'native') return;
   const options = service.options || {};
   const parent = service.sessions?.[input.started_by];
   if (parent && input.role !== 'lead' && parent.transport !== 'native')
@@ -477,4 +483,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { INSTALLED, availability, starts, commandAccess, groupBinding, matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
+module.exports = { INSTALLED, availability, starts, commandAccess, groupBinding, matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, transport, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
