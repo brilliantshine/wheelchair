@@ -1052,7 +1052,18 @@ test('requested install reconciles a hub restart before and after the machine re
     };
     let hub = await configure();
     await settings.update(hub, s => { s.agent_updates.enabled = false; });
-    await updates.request(hub, 'hub', 'gpt');
+    if (delivered) await updates.request(hub, 'hub', 'gpt');
+    else {
+      const fs = require('node:fs/promises');
+      const rename = fs.rename;
+      fs.rename = async (source, target) => {
+        await rename(source, target);
+        if (target === require('node:path').join(dir, 'harness-updates.json') && (await fs.readFile(target, 'utf8')).includes('manual_attempt')) throw Error('interrupted after attempt save');
+      };
+      try { await assert.rejects(updates.request(hub, 'hub', 'gpt'), /interrupted after attempt save/); }
+      finally { fs.rename = rename; }
+      assert.equal(posts, 0);
+    }
     assert.ok((await updates.describe(hub))['hub/gpt'].request);
     await hub.close();
     hub = await configure();
