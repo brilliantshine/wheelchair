@@ -2047,3 +2047,17 @@ test('ACP personal server permissions use passed names and exact doubled suffixe
     }
   }
 });
+
+
+test('Pi offers MCP and codemode only to full access and disables MCP for reviewers', () => {
+  const base = { cli: 'pi', versionString: '1.10.0', cwd: '/fixture', sandbox: 'read-only', model: 'model', provider: 'provider' };
+  const args = config => connectors.machine('pi').native({ ...base, ...config }).argv;
+  const lead = args({ role: 'lead', ownAccess: 'full' });
+  assert.ok(lead.includes('builtin:mcp')); assert.ok(lead.includes('builtin:codemode'));
+  assert.ok(lead.includes('--approve')); assert.ok(lead[lead.indexOf('--tools') + 1].split(',').includes('codemode'));
+  const reviewer = args({ role: 'reviewer', ownAccess: 'read' });
+  assert.ok(reviewer.includes('--no-mcp')); assert.ok(!reviewer.includes('builtin:mcp')); assert.ok(!reviewer.includes('--approve'));
+  for (const config of [{ role: 'lead', specialRole: 'project-lead' }, { role: 'researcher', ownAccess: 'helper' }, { role: 'lead', specialRole: 'assistant' }]) {
+    const argv = args(config); assert.ok(!argv.includes('builtin:mcp')); assert.ok(!argv.includes('--approve'));
+  }
+});
