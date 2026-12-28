@@ -311,7 +311,7 @@ node test-support/pick-tests.js --base <merge-base>
 14. Each Kimi receipt row, capability absent, a Kimi lead, and one refused steer per turn followed by ordinary delivery, and an uncertain steer, using the real machine receipt: after its turn ends the report arrives once more with its opening line, then an unrelated next prompt is delivered.
 15. Native off with an old program: placement and start requests match today's.
 
-**Real checks:** in a scratch enrolled project with a fake old program first on the path, see the note, then the card and Try again. A real Kimi sub-lead receives a helper's report during its turn. Use Collin's personal Claude account.
+**Real checks:** in a scratch enrolled project with a fake old program first on the path, see the note, then the card and Try again. A real Kimi sub-lead receives a helper's report during its turn. Any account that is already signed in may be used, including the work Claude account.
 
 ### Documents
 
@@ -589,3 +589,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-27 — Choice: T4a, `follow-through-consent.js`: the refusal for a round without its linked card is marked only when the request carries no consent classification.
 - 2026-12-27 — Choice: T4a, `sessions.js`: a private `_first_message_id` tells `finishStart` to wake delivery; it is never public.
 - 2026-12-27 — Choice: T4a, `routes.js`: one `errorBody` helper adds the marker for every route with its own catch, and for `server.js`.
+- 2026-12-27 — Collin changed a limit (through the lead): live tests may use any account that is already signed in, including the work Claude account. IDEA.md and the Spec's Real checks now say so. Still in force: only the live turns the Real checks, C1 and C2 need; no signing in or out of real accounts; no switching the active account; isolated homes for C2; never print or commit keys.
