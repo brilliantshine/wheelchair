@@ -905,3 +905,41 @@ test('card press routes retry after releasing the thread lock', async () => {
     await assert.rejects(route('press', { action: 'try-again' }), /already answered/);
   } finally { if (release) release(); await hub.close(); }
 });
+
+test('card lines explain each machine-observed problem and its action', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const { emptyThread } = require('../app/threads');
+  const { syncCard, problemWait } = require('../app/start-problems');
+  const hub = new Hub({ stateDir: await makeTemp('problem-lines-') });
+  await hub.state.init();
+  const cases = [
+    [{ statuses: { codex: { installed: false, version: null, tool_observation: 'missing' } } }, 'missing', 'Codex on hub is not installed. Install it in Settings → AI providers.', null],
+    [{ logins: { codex: { logged_in: false, login_observation: 'signed_out' } } }, 'signed_out', 'Codex on hub is signed out. Sign in under Settings → AI providers → Accounts.', null],
+    [{ statuses: { codex: { version: '1.0.0' } } }, 'unsupported', 'Wheelchair does not support Codex 1.0.0 yet. Update Wheelchair.', null],
+    [{ statuses: { codex: { version: '0.170.0' } } }, 'too_old', 'Codex on hub is 0.170.0. Agents need 0.178.0 or newer. Update Codex on hub yourself, then press Try again.', null],
+    [{ statuses: { codex: { version: '0.170.0' } }, managed: true }, 'too_old', 'Codex on hub is 0.170.0. Agents need 0.178.0 or newer.', 'update'],
+  ];
+  try {
+    for (const [fixture, cause, expected, action] of cases) {
+      const state = await machineState(fixture);
+      const start = { ...nativeStart(state, thread(), 'lead'), accounts: accounts(), clis: ['codex'] };
+      const problem = startProblem(state, start, 'gpt');
+      assert.equal(problem.cause, cause);
+      const wait = problemWait({ gpt: problem }, ['gpt'], 'hub', state);
+      const record = emptyThread({ project: '/project', machine: 'hub' });
+      record.sessions.push({ role: 'lead', live: true, status: 'waiting', waiting_kind: wait.kind, waiting_problems: wait.problems });
+      await syncCard(hub, record);
+      const line = record.cards[0].lines[0];
+      assert.equal(line.text, expected); assert.equal(line.action, action); assert.equal(line.state, null); assert.equal(line.detail, null);
+    }
+    const state = await machineState();
+    const start = { ...nativeStart(state, thread(), 'lead'), accounts: accounts(), clis: [] };
+    const wait = problemWait({ gpt: startProblem(state, start, 'gpt') }, ['gpt'], 'hub', state);
+    const record = emptyThread({ project: '/project', machine: 'hub' });
+    record.sessions.push({ role: 'worker', live: true, status: 'waiting', waiting_kind: wait.kind, waiting_problems: wait.problems });
+    await syncCard(hub, record);
+    assert.equal(record.cards[0].lines[0].text, 'Codex is not turned on for agents without a terminal on hub. Choose another AI in Settings → Models.');
+    assert.equal(record.cards[0].lines[0].action, null);
+  } finally { await hub.close(); }
+});
