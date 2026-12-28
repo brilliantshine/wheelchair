@@ -334,7 +334,6 @@ function required(service, input) {
 
 // Explicit startup options retain the pilot's optional native fallback.
 function transport(service, input) {
-  if (input.role === 'lead' && input.project_lead && input.multi_repo) return 'terminal';
   if (service.nativeStartupOptions) return required(service, input) ? 'native' : 'auto';
   if (input.role === 'lead') return service.config?.agent_transport === 'terminal' ? 'terminal' : 'native';
   const parent = service.sessions?.[input.started_by];

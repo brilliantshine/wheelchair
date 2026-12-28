@@ -36,7 +36,7 @@ async function fixture() {
   const call = async (url, body, token) => { const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { 'x-wheelchair-session-token': token } : {}) }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json() }; };
   const multi = { id: 'm', primary: 'a', repos: [{ alias: 'a', path: a }, { alias: 'b', path: b }] };
   const start = (role, name, extra = {}) => call('/v1/sessions', { name, role, cli: 'claude', thread_id: '123456789abc', token: name, project: 'multi:m', project_dir: a, multi_repo: multi, ...extra });
-  return { root, a, b, machine, call, multi, start, close: async () => { await new Promise(resolve => server.close(resolve)); process.env.PATH = oldPath; } };
+  return { root, a, b, machine, call, multi, start, port: server.address().port, close: async () => { await new Promise(resolve => server.close(resolve)); process.env.PATH = oldPath; } };
 }
 
 test('multi-repo validation, scan and changed-repo HTTP routes', async () => {
@@ -1077,34 +1077,72 @@ test('terminal assistant and project leads restart with their original special i
   } finally { await f.close(); }
 });
 
-test('group project lead uses a terminal when its native profile cannot read member repositories', async t => {
+test('group project lead uses native special tools after restart and starts a researcher', async () => {
   const f = await fixture();
+  let hubServer;
   try {
     const special = { project_lead: true, prompt_role: 'project-lead', project_machine: 'local' };
     const old = await started(f.start('lead', 'wc-group-project-old', special));
     enableNative(f);
-    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['claude', 'codex'] });
-    f.machine.cliStatus = () => ({ version: '2.1.348 (Claude Code)' });
-    const selection = require('../lib/native/selection');
-    const override = t.mock.method(selection, 'transport', () => 'native');
-    const probe = await started(f.start('lead', 'wc-group-project-probe', { ...special, cli: 'claude', model: 'sonnet', restart_attempt: 'probe' }));
-    const config = f.machine.nativeOwners.owners.get(probe.name).config;
-    const adapter = require('../../connectors').machine('claude').native(config);
-    assert.equal(adapter.argv[adapter.argv.indexOf('--tools') + 1], '');
-    assert.equal(require('../lib/native/tools').available('project-lead').some(tool => /snapshot|read_document/.test(tool.name)), false);
-    recordStopped(f.machine, probe);
-    override.mock.restore();
+    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['codex'] });
     f.machine.nativeStartupOptions = false;
     f.machine.config.agent_transport = 'native';
-    const lead = await started(f.start('lead', 'wc-group-project-new', { ...special, cli: 'claude', restart_attempt: 'group-project' }));
-    assert.notEqual(lead.transport, 'native');
+    const lead = await started(f.start('lead', 'wc-group-project-new', { ...special, cli: 'codex', model: 'gpt-5', restart_attempt: 'group-project' }));
+    assert.equal(lead.transport, 'native');
     assert.equal(lead.branch, null);
     assert.equal(lead.worktree, old.worktree);
-    for (const alias of ['a', 'b']) assert.equal(fs.readFileSync(path.join(lead.worktree, alias, 'readme'), 'utf8'), 'base\n');
-    const helper = await started(f.start('researcher', 'wc-group-project-researcher', { project_lead_helper: true, project_machine: 'local', started_by: lead.name }));
-    assert.notEqual(helper.transport, 'native');
+    const fresh = await started(f.start('lead', 'wc-group-project-fresh', { ...special, thread_id: 'abcdef012345', cli: 'codex', model: 'gpt-5' }));
+    assert.equal(fresh.transport, 'native');
+    const single = await started(f.start('lead', 'wc-single-project', { ...special, thread_id: 'abcdef012346', multi_repo: undefined, project: 'a', cli: 'codex', model: 'gpt-5' }));
+    const owners = f.machine.nativeOwners.owners;
+    const available = require('../lib/native/tools').available;
+    const toolNames = session => available(owners.get(session.name).config.agentTools).map(tool => tool.name).sort();
+    assert.deepEqual(toolNames(lead), toolNames(single));
+    assert.ok(toolNames(lead).includes('wheelchair_project_lead_refresh'));
+    assert.ok(toolNames(lead).includes('wheelchair_session_start'));
+    const { Hub } = require('../../viewer/app/hub');
+    const { startServer } = require('../../viewer/test/helpers/server');
+    const hubState = path.join(f.root, 'hub-state');
+    fs.mkdirSync(hubState);
+    const hub = new Hub({ stateDir: hubState });
+    await hub.state.init();
+    await require('../../viewer/app/settings').update(hub, value => {
+      value.project_leads = 'on';
+      value.provider_orders.researcher = ['gpt'];
+      value.multi_repo_projects.push({ ...f.multi, name: 'Fixture group', machine: 'far' });
+    });
+    const secret = 'fixture-secret';
+    fs.writeFileSync(path.join(hubState, 'machines.json'), JSON.stringify({ far: { name: 'far', address: '127.0.0.1', port: f.port, secret } }));
+    await hub.save({ id: lead.thread_id, local_run_id: 'fixture', project: 'multi:m', machine: 'far', project_lead: true,
+      multi_repo: f.multi, worktree: lead.worktree, active_lead: lead.name, stub: false, archived: false,
+      sessions: [{ ...lead, role: 'lead', live: true, ready: true, status: 'ready', queue: [] }],
+      cards: [], asides: [], pinned: {}, queues: {}, sent: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    f.machine.version = require('../../viewer/test/helpers/app-machine').REPO_HEAD;
+    hubServer = await startServer({ stateDir: hubState, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_CODE_VERSION: f.machine.version } });
+    f.machine.config.hub_url = hubServer.url;
+    f.machine.secret = async () => secret;
+    f.machine.pollStatus = async () => ({ version: f.machine.version, agent_transport: 'native',
+      native_runtime_protocol: 1, ...require('../lib/native/selection').starts(f.machine),
+      codex: { installed: true, logged_in: true, version: 'codex-cli 0.178.0' },
+      accounts: [{ id: 'default-gpt', cli: 'codex', logged_in: true }] });
+    const config = owners.get(lead.name).config;
+    config.env.WHEELCHAIR_MACHINE_ORIGIN = `http://127.0.0.1:${f.port}`;
+    const signal = new AbortController().signal;
+    const journal = { identity: 'fixture', pending: [], append() {} };
+    const execute = require('../lib/native/tools').create(config, journal, signal, {}, () => signal);
+    const refreshed = JSON.parse(await execute('turn', 'refresh', 'wheelchair_project_lead_refresh', {}));
+    assert.equal(refreshed.ok, true, JSON.stringify(refreshed));
+    assert.deepEqual(Object.keys(refreshed.commits).sort(), ['a', 'b']);
+    assert.equal(refreshed.commits.a, git(f.a, 'rev-parse', 'HEAD'));
+    assert.equal(refreshed.commits.b, git(f.b, 'rev-parse', 'HEAD'));
+    const request = JSON.parse(await execute('turn', 'researcher', 'wheelchair_session_start', {
+      role: 'researcher', attempt: 'group-research', title: 'Research', brief: 'Research the group.',
+    }));
+    assert.ok(request.session?.name, JSON.stringify(request));
+    const helper = f.machine.sessions[request.session.name];
+    assert.equal(helper?.transport, 'native', JSON.stringify(request));
     assert.equal(helper.worktree, lead.worktree);
-  } finally { await f.close(); }
+  } finally { if (hubServer) await hubServer.stop(); await f.close(); }
 });
 test('crashed terminal group lead restarts only when tmux confirms it absent', async () => {
   const f = await fixture();
