@@ -733,6 +733,7 @@ test('failed first start keeps the message and accepts more input', async ({ pag
   await expect(page).toHaveURL(/\/app\/thread\?id=/);
   await expect(page.locator('#dead')).toContainText('Could not start the lead: program unavailable');
   await expect(page.getByText('Your message is saved and will be sent when a lead starts.')).toBeVisible();
+  await expect(page.getByText('1 queued: waiting for the lead to start')).toBeVisible();
   if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: require('node:path').join(process.env.T6_SCREENSHOTS, 'kept-message.png') });
   await expect(page.getByRole('button', { name: 'Restart lead' }).first()).toBeVisible();
   const input = page.locator('#msg');

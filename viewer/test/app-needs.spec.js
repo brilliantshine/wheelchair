@@ -251,6 +251,7 @@ test('a start problem shows the hub card and waiting reason', async ({ page }) =
   await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible();
   await expect.poll(async () => (await api(ctx, `/threads/${created.body.id}/chat`)).body.thread.sessions.find(s => s.role === 'lead')?.waiting_reason).toContain('Waiting:');
   await expect(page.locator('#lead-wait')).toContainText('Waiting:');
+  await expect(page.getByText('1 queued: waiting for the lead to start')).toBeVisible();
   if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.T6_SCREENSHOTS, 'card-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
