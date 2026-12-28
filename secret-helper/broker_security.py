@@ -1,6 +1,5 @@
 """Security gates, systemd socket adoption, peer auth, TLS cert validation, and echo detection."""
 
-import codecs
 import ctypes
 import hashlib
 import hmac

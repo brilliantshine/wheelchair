@@ -423,7 +423,6 @@ async function placementReadings(hub) {
 }
 async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLaunch, recoveryOnly = false } = {}) {
   if (!reading?.account) return false;
-  const id = reading.account;
   const probeMs = Date.parse(reading.at);
   if (!Number.isFinite(probeMs)) return false;
   const publishedSnapshot = { value: false };

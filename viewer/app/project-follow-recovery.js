@@ -13,7 +13,6 @@ const { appError } = require('./state.js');
 const leadInput = require('./lead-input.js');
 
 const FOLLOW_UPDATE_SOURCE = 'follow_update';
-const START_TIMEOUT_MS = 60_000;
 const RESTART_ATTEMPT_RE = /^[A-Za-z0-9._-]{1,128}$/;
 
 function isValidRestartAttempt(value) {

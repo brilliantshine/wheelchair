@@ -50,8 +50,6 @@ const REMEMBER_LABEL = 'wheelchair-remember-v1';
 const REMEMBER_MAX_AGE = 34560000;
 // A page polls every second, so anything read inside this window means a tab is live on that graph.
 const WATCHED_WINDOW_MS = 4000;
-// How long --open waits for the graph to be written before giving up on showing it.
-const LAUNCH_WAIT_MS = 15000;
 const STARTUP_GRACE_ATTEMPTS = 20;
 const STARTUP_GRACE_INTERVAL_MS = 100;
 const STOP_WAIT_MS = 5000;
@@ -1750,11 +1748,6 @@ async function handleDiagramFile(request, response, url, state, format) {
   }
 }
 
-async function servePage(response, name, csp = false) {
-  const html = await fsp.readFile(path.join(__dirname, name));
-  sendFile(response, 200, html, 'text/html; charset=utf-8', csp ? { 'content-security-policy': PAGE_CSP } : {});
-}
-
 // The app's pages (docs/plans/app-shell, "Views") live in viewer/pages/ and their vendored
 // libraries in viewer/vendor/; both are public assets like doc.js, matched by a narrow name.
 const APP_PAGES = new Set(['threads', 'thread', 'new', 'doc', 'file', 'picture', 'features', 'projects', 'sessions', 'agents', 'settings', 'terminal']);
@@ -1931,6 +1924,7 @@ function claimToken(config, token) {
       try { fs.closeSync(descriptor); } catch { /* preserve the original write error */ }
     }
     try { fs.unlinkSync(temp); } catch (error) {
+      // eslint-disable-next-line no-unsafe-finally -- Cleanup failure intentionally overrides a pending failure.
       if (error.code !== 'ENOENT') throw error;
     }
   }

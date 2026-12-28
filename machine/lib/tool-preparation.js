@@ -164,7 +164,7 @@ async function prepare(service, { input, session, adapter, worktree, promptPath,
   }
   if (session.repos && mcp) {
     context.replaceEntries ||= Object.create(null);
-    if (wsl) for (const [name, entry] of Object.entries(mcp.servers)) {
+    if (wsl) for (const name of Object.keys(mcp.servers)) {
       if (engines[name] === 'godot') { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }
     }
     for (const name of mcp.windows || []) { context.replaceEntries[name] = null; folder.push({ names: [name], text: `${name}: Windows tools are not supported on multi-repo threads yet` }); }

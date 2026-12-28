@@ -197,6 +197,7 @@ async function exercise(cli) {
       if (owners.reserved(config.name)) {
         const deadline = Date.now() + 6000;
         while (!await owners.stop(config)) {
+          // eslint-disable-next-line no-unsafe-finally -- Unconfirmed cleanup intentionally fails the smoke run.
           if (Date.now() > deadline) throw Error('exit unconfirmed');
           await delay(100);
         }

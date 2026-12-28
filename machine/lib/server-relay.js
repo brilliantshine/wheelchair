@@ -9,7 +9,7 @@ function relay({ child, name, values, kill, stdin, stdout, stderr, observe = () 
   stopGraceMs = Number(process.env.WHEELCHAIR_RELAY_STOP_GRACE_MS) || 5000,
   goneGraceMs = Number(process.env.WHEELCHAIR_RELAY_GONE_GRACE_MS) || 2000 }) {
   const checker = createLineChecker({ name, values });
-  let done = false, inputEnded = false, inputGone = false, partial = false, blockedIn = false, injections = [];
+  let done = false, inputEnded = false, inputGone = false, partial = false, injections = [];
   let outGone = false, errGone = false, outBlocked = false, errBlocked = false;
   let outEnded = false, errEnded = false, exited = false, exitCode = 1, hardTimer, stopTimer, postTimer, goneTimer;
   let stopLeft = stopGraceMs, postLeft = postExitMs, stopAt, postAt, stopped = false, outWrites = 0, errWrites = 0;
@@ -40,7 +40,7 @@ function relay({ child, name, values, kill, stdin, stdout, stderr, observe = () 
   }
   function putInput(buf) {
     if (inputGone || !buf?.length) return;
-    if (!child.stdin.write(buf)) { blockedIn = true; stdin.pause(); }
+    if (!child.stdin.write(buf)) { stdin.pause(); }
   }
   function flushInjections() { if (!partial && !inputGone) { for (const line of injections) putInput(line); injections = []; } }
   function inject(buf) { if (!buf || inputGone) return; injections.push(buf); flushInjections(); }
@@ -93,9 +93,9 @@ function relay({ child, name, values, kill, stdin, stdout, stderr, observe = () 
   }
   stdout.on('error', () => destinationGone('out')); stdout.on('close', () => destinationGone('out'));
   stderr.on('error', () => destinationGone('err')); stderr.on('close', () => destinationGone('err'));
-  function lostInput() { if (inputGone) return; inputGone = true; injections = []; blockedIn = false; stdin.resume(); }
+  function lostInput() { if (inputGone) return; inputGone = true; injections = []; stdin.resume(); }
   child.stdin.on('error', lostInput); child.stdin.on('close', lostInput);
-  child.stdin.on('drain', () => { blockedIn = false; stdin.resume(); });
+  child.stdin.on('drain', () => { stdin.resume(); });
   stdin.on('data', buf => {
     if (inputGone) return;
     let pos = 0;

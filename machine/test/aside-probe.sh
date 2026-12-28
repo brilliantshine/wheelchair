@@ -64,7 +64,7 @@ NODE
   after_control=$(countlog)
   printf 'MCP control exit=%s lines before=%s after=%s\n' "$control_exit" "$before_control" "$after_control"
   label='Claude MCP positive control listed and started'; check bash -c 'test "$1" = 0 && grep -q "^probe:" "$2" && test "$3" -gt "$4" && grep -q "^start$" "$5"' _ "$control_exit" "$dir/mcp-list.txt" "$after_control" "$before_control" "$log"
-  args=(-p --output-format json --model "$model" --permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config --append-system-prompt "$intro" --system-prompt-snapshot off --settings "$dir/settings.json")
+  args=(-p --output-format json --model "$model" --permission-mode dontAsk --tools "Read,Grep,Glob" --strict-mcp-config --append-system-prompt "$intro" --system-prompt-snapshot off --settings "$dir/settings.json")
   showargv fork claude "${args[@]}" --resume "$parent" --fork-session --session-id "$forkid"
   showargv resume claude "${args[@]}" --resume "$forkid"
 else

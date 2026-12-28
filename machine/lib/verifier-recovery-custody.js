@@ -19,6 +19,7 @@ function write(file, value) {
     fs.renameSync(tmp, file);
     const dir = fs.openSync(path.dirname(file), 'r');
     try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+  // eslint-disable-next-line no-unsafe-finally -- Cleanup failure intentionally overrides a pending failure.
   } finally { try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
 }
 function createVerifierRecoveryCustody(service, { validate, openSource = openUploadSource } = {}) {

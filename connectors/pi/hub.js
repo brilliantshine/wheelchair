@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, transcriptRows, transcriptRowRecords, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
+const { textOf, unwrap, transcriptRows, transcriptRowRecords, itemAt, resetAt, currentAt, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 const fileDeliveryMarker = correlation => `\n\n[delivery reference: wc-pi-${correlation}]`;
 const deliveryToken = /wc-pi-[0-9a-f]{48}(?![0-9a-f])/g;

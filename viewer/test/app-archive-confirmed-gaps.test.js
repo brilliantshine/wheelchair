@@ -237,6 +237,7 @@ for (const [kind, mode] of [['aside', 'preparing'], ['aside', 'replied'], ['asid
         finally {
           reached = true;
           await gate;
+          // eslint-disable-next-line no-unsafe-finally -- The fixture deliberately replaces the request outcome.
           if (mode === 'lost') throw Error('the request result was lost');
         }
       };

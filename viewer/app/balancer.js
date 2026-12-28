@@ -1,8 +1,5 @@
 'use strict';
-const path = require('node:path');
 const connectors = require('../../connectors');
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
 const settingsStore = require('./settings.js');
 const usage = require('./usage.js');
 const { PROVIDERS, DISPLAY_NAMES, providerOf } = require('./providers.js');
@@ -17,7 +14,6 @@ const {
   physicalProviderFor,
   matchesPhysicalProvider,
 } = agyPlacement;
-const exec = promisify(execFile);
 
 function harnessEnabled(settings, entry) {
   const physical = physicalProviderFor(entry);

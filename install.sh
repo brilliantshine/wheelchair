@@ -79,6 +79,7 @@ PYREG
 eval "$registry_data"
 tool_present=()
 any_present=0
+# shellcheck disable=SC2154 # Registry eval above supplies these arrays.
 for i in "${!tool_clis[@]}"; do
   cli=${tool_clis[$i]}
   found=0
@@ -185,6 +186,7 @@ fi
 
 present=''
 for i in "${!tool_clis[@]}"; do
+  # shellcheck disable=SC2154 # Registry eval above supplies this array.
   if (( tool_present[i] && tool_sensitivity[i] )); then present+="${tool_clis[$i]},"; fi
 done
 # legacy: one-off cleanup of retired files
@@ -428,6 +430,7 @@ configure_service() {
   # systemd starts user services with a bare PATH, and every agent session inherits the
   # service's PATH through tmux. Give it this login's PATH, led by the CLI directories.
   service_path=$PATH
+  # shellcheck disable=SC2154 # Registry eval above supplies this array.
   for i in "${ranked_indices[@]}"; do
     cli_path=$(command -v "${tool_binaries[$i]}" 2>/dev/null) || {
       cli_path=${tool_fallbacks[$i]}

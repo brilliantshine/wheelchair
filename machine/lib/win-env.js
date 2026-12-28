@@ -170,7 +170,7 @@ function createWinEnv({ mount, runRoot = '/run', env: baseEnv = process.env, log
   }
   async function probe() {
     try {
-      const [app, gitPath] = await Promise.all([
+      const [, gitPath] = await Promise.all([
         findApp().then(value => { appPromise = Promise.resolve(value); return value; }),
         findGit().then(value => { gitPromise = Promise.resolve(value); return value; })
       ]);

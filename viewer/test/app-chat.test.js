@@ -949,7 +949,7 @@ test('conditionalChat invalidates on settings, parent PR, board, plan/documents,
       machines: async () => ({ hub: { name: 'hub' } }),
       resolveMachine: async () => ({ name: 'hub' }),
       projects: async () => [{ machine: 'hub', path: '/proj' }],
-      boards: async () => currentBoard,
+      boards: async () => JSON.parse(await fs.readFile(path.join(dir, 'boards.json'), 'utf8')),
     },
   };
   const remotePlan = require('../app/remote-plan.js');
