@@ -1077,7 +1077,8 @@ test('terminal assistant and project leads restart with their original special i
   } finally { await f.close(); }
 });
 
-test('group project lead uses native special tools after restart and starts a researcher', async () => {
+test('group project lead uses native special tools after restart and starts a researcher', async t => {
+  t.mock.method(require('../../connectors').machine('codex'), 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const f = await fixture();
   let hubServer;
   try {
