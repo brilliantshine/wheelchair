@@ -28,7 +28,11 @@ Each new or extended behavioral test was mutation checked: the relevant product 
 
 ## Validation
 
-All tests ran in this checkout using isolated fixtures. The lead confirmed these two failures are expected until integration updates their fixtures: `app-native-pilot.test.js:1260` expects the old Antigravity list, and `app-native-special.test.js:24` rejects the new researcher tools.
+All tests ran in this checkout using isolated fixtures.
+
+### Known failures
+
+The five failures below are assigned to the sub-lead. The lead confirmed these first two are expected until integration updates their fixtures: `app-native-pilot.test.js:1260` expects the old Antigravity list, and `app-native-special.test.js:24` rejects the new researcher tools.
 
 Three other viewer files failed both in the broad selection and on individual reruns. I traced and reported each cause to the lead: `test-support/native-planning.js:415` exits when the full Claude list has `Agent,Skill`, causing seven failures in `app-planning-remote-single.test.js`, including the Mac build fixture; `viewer/test/char-hub-dispatch.test.js:87` requires the old scout text for Pi despite section 6; and `viewer/test/app-project-lead-parity.test.js:1078` replaces every hub call with `{ok:true}`, so the new `/v1/status` compatibility check at `viewer/app/live-restart.js:306` sees no `live_restart:1`. These fixture locations are outside my assigned edit boundary.
 
