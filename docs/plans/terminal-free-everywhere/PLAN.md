@@ -1,0 +1,62 @@
+---
+slug: terminal-free-everywhere
+status: planning
+created: 2026-12-27
+---
+
+# Agents run without terminals everywhere
+
+**Idea:** `IDEA.md` — what this is for and why, in plain language. Read it first; it is
+the north star this plan serves.
+
+## Open Questions
+
+Ordered by leverage; discussed one at a time. Waiting for the last two research reports
+(what terminal agents can do that these cannot; installs, Mac, WSL and problem reports)
+before the first is asked.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+| W1 | An agent without a terminal gets a shell only on an account in Bypass mode (`machine/lib/native/selection.js:16-24`). Bypass is the default | What agents on an Auto account should do after the switch: stay on terminals, or run without a shell | yes | |
+| W2 | Shell commands run as `/bin/bash -c` with the machine service's environment, so a person's login setup (nvm, pyenv, direnv) may be missing (`machine/lib/native/shell.js:80-95`) | Load the login environment once, and how terminals get theirs today | yes | |
+| W3 | Shell jobs have no input and end with the turn; dev servers do not outlive a turn | Whether anything beyond a clear instruction to the agent is needed | yes | |
+| W4 | Turning the setting off strands threads: a native lead, its helpers and its restarts stay pinned native but can no longer launch (`selection.js:289-304`, `viewer/app/start-problems.js:19-34`) | A way back that lets the next lead restart use a terminal, without replaying uncertain messages | no | |
+| W5 | A multi-repo terminal lead cannot restart into native: it lacks a recorded workspace owner (`selection.js:153-174,209-227`). Assistant and project lead restarts need a native source (`selection.js:256-269`) | Running threads of these kinds must also move over at restart | no | |
+| W6 | After the switch, a running thread's terminal lead cannot start any helper until it is restarted ("Restart the lead first", `viewer/app/balancer.js:215`) | Whether such a thread keeps terminal helpers until its lead restarts, or is asked to restart | no | |
+| W7 | Projects match by exact configured path, and unmentioned role flags stay off (`selection.js:9-14,403-490`) | What "on by default" looks like when `native_runtime` is absent, and what happens to an existing hand-written block | no | |
+| W8 | Six machine test files, plus the shared service fixture used by about 165 test bodies, assume terminals when nothing is configured (MAP.md, Tests tied to the current default) | Keep terminal fixtures explicit rather than rewriting each test | no | |
+| W9 | Docs that call this a pilot or tell people to set flags by hand: `machine/API.md:497,523-553`; `docs/guide/threads.md:102,264,268,342,381,397,407-413`; `docs/guide/agents-and-models.md:13,41,71-81,100`; `docs/guide/assistant-and-project-lead.md:175`; `docs/guide/README.md:9,101,128`; `protocol/app/cards.md:266,284`; `protocol/app/cards-lead.md:500`; `protocol/app/lead.md:479`; `protocol/tools.md:131-133` | Update with the change | no | |
+| W10 | An older AI program than the minimum (Codex 0.178.0, Claude 2.1.348, Kimi 2.10.1, Antigravity 1.5.31, Pi 1.10.0) cannot run without a terminal | What a machine with older programs does on update | no | |
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| D1 | The live thread fe85c7628f70 (splitting large files) was asked about in round 1 and the answer was to keep the plan as it is. It still has no plan | An overlap already asked is not asked again | defaulted |
+
+## Spec
+
+Not written yet.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+None yet.
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|--------|
+
+## Log
