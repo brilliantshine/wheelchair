@@ -516,6 +516,8 @@ test('planning drafter uses the same native placement and note', async () => {
     assert.equal(launches.length, 1);
     const failureThread = threads.emptyThread({ project: '/project', machine: 'hub' });
     const waitingSnapshot = await hub.state.thread(waitingThread.id);
+    assert.equal(waitingSnapshot.cards.filter(card => card.reason === 'start_problem' && !card.answered).length, 1);
+    failureThread.cards = structuredClone(waitingSnapshot.cards);
     failureThread.sessions = structuredClone(waitingSnapshot.sessions);
     failureThread.sessions.find(item => item.name === parent.name).transport = 'terminal';
     await hub.save(failureThread);
@@ -524,7 +526,9 @@ test('planning drafter uses the same native placement and note', async () => {
     assert.equal(failed.status, 'failed');
     assert.equal(failed.waiting_kind, undefined);
     assert.equal(failed.waiting_problems, undefined);
+    assert.equal((await hub.state.thread(failureThread.id)).cards.find(card => card.reason === 'start_problem').answered, true);
     const retireThread = threads.emptyThread({ project: '/project', machine: 'hub' });
+    retireThread.cards = structuredClone(waitingSnapshot.cards);
     retireThread.sessions = structuredClone(waitingSnapshot.sessions);
     await hub.save(retireThread);
     assert.equal(await planning.retireForArchive(hub, retireThread), true);
@@ -532,12 +536,21 @@ test('planning drafter uses the same native placement and note', async () => {
     assert.equal(retired.status, 'stopped');
     assert.equal(retired.waiting_kind, undefined);
     assert.equal(retired.waiting_problems, undefined);
+    assert.equal((await hub.state.thread(retireThread.id)).cards.find(card => card.reason === 'start_problem').answered, true);
+    const joined = threads.emptyThread({ project: '/project', machine: 'hub' });
+    joined.cards = structuredClone(waitingSnapshot.cards);
+    joined.sessions = structuredClone(waitingSnapshot.sessions);
+    joined.sessions.push({ name: 'other-wait', role: 'mapper', live: true, status: 'waiting', waiting_kind: 'start_problem', waiting_problems: structuredClone(savedWait.waiting_problems) });
+    await hub.save(joined);
+    assert.equal(await planning.retireForArchive(hub, joined), true);
+    assert.equal((await hub.state.thread(joined.id)).cards.filter(card => card.reason === 'start_problem' && !card.answered).length, 1);
     state.status.native_starts = validStarts; usage.clearCache(hub);
     await planning.launch(hub, waitingThread.id, waitingDraft.name);
     const resumed = (await hub.state.thread(waitingThread.id)).sessions.find(item => item.name === waitingDraft.name);
     assert.equal(resumed.planning.launch, 'launched');
     assert.equal(resumed.waiting_kind, undefined);
     assert.equal(resumed.waiting_problems, undefined);
+    assert.equal((await hub.state.thread(waitingThread.id)).cards.find(card => card.reason === 'start_problem').answered, true);
     assert.equal(launches.length, 2);
   } finally { await hub.close(); }
 });
