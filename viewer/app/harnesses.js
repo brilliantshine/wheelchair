@@ -21,8 +21,8 @@ async function describe(hub, fresh = false) {
   const [value, states, configured, threads] = await Promise.all([settings.load(hub), usage.machineAccounts(hub), hub.machines(), require('./thread-work.js').snapshotsFor(hub, 'has_live_session')]);
   const machines = Object.entries(states).map(([name, state]) => {
     const starts = state.status?.native_starts;
-    const nativeOn = starts?.assistant?.required === true || Object.values(starts?.projects || {}).some(kinds => Object.values(kinds).some(entry => entry.required === true));
-    return { name, reachable: state.reachable, harnesses: state.reachable ? Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, { ...state.harnesses[p], signed_in: value.accounts.some((a) => a.provider === p && !a.paused && state.logins[a.id]), ...(nativeOn ? { native_minimum: connectors.byProvider(p).nativeMinVersion } : {}) }])) : {} };
+    const nativeOn = starts?.assistant?.required === true || Object.values(starts?.default || {}).some(entry => entry.required === true);
+    return { name, reachable: state.reachable, ...(state.status?.agent_transport !== undefined ? { agent_transport: state.status.agent_transport } : {}), harnesses: state.reachable ? Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, { ...state.harnesses[p], signed_in: value.accounts.some((a) => a.provider === p && !a.paused && state.logins[a.id]), ...(nativeOn ? { native_minimum: connectors.byProvider(p).nativeMinVersion } : {}) }])) : {} };
   });
   const threads_using = Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, threads.filter((t) => t.sessions.some((s) => s.live && (s.provider || providerOf(s.cli) || t.provider) === p)).length]));
   const resolved = await hub.state.resolveMachine(configured, 'hub');
