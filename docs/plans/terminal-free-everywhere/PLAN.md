@@ -102,7 +102,7 @@ Short paths: `selection.js`, `lead.js`, `shell.js`, `runner.js`, `owners.js`, `d
 - **Registered projects.** The hub owns registration. It checks the folder and saves the project when a person starts a thread (`threads.js:296-328`), and refuses disconnected ones (`projectAdmission`). The machine starts agents only for hub-authenticated requests, and `selection.js` still checks checkout, branch, parent and group. So an unregistered folder gets no agent, and a new project needs no restart.
 - **Symlinks.** No configured path is compared; `matchesCheckout` already compares real paths (`selection.js:135-144`). A moved project fails as in a terminal.
 - **Hand-written block.** `native_runtime` in `machine.json` is left in the file but no longer read, with one log line. Hearth's one-project list stops limiting it; its `sandbox` value is not used by full-access agents.
-- **Hub setting.** `required_native_protocol` on a machine's record in the hub's `machines.json` is retired the same way: `machine-client.js` no longer reads it, so it cannot override the switch. Hearth has it today. Only a requirement in one start's own body picks `/v1/native/sessions`.
+- **Hub setting.** `required_native_protocol` on a machine's record in the hub's `machines.json` is retired the same way: `machine-client.js` no longer reads it, so it cannot override the switch. Hearth has it today. `native-inventory.js --fleet` stops reading it too, and no longer reports a machine without it as blocked. Only a requirement in one start's own body picks `/v1/native/sessions`.
 - **Startup flags** (`--nativePilot…`) stay for tests and smoke scripts, and win over the default and the switch. Smoke scripts that write a block move to these or to the default.
 
 The machine decides, not the hub, so new projects work at once. It trusts the hub's path, as terminal starts do.
@@ -143,13 +143,14 @@ The default is one constant with no platform test. **The pull request does not m
 - **Off, then:** new threads use terminals. A lead without a terminal keeps running, keeps its command line, and starts helpers the same way. Its next restart, crash restart or usage handover gives a terminal lead. Switching back is the same path in reverse.
 - **Hub's view.** On a machine that reports `agent_transport`, `nativeStart` says `required` for a helper only when its starter has no terminal, and for a lead only when the switch is on (`native_starts.default` reports that). So a terminal lead's helpers get no native checks and no pin.
 - **Fresh status.** The hub route that forwards the switch calls `usage.clearCache(hub)`. `harnesses.js` returns `agent_transport` per machine and reads `native_starts.default` where it reads `projects` today.
-- **Pins.** `required()` stops pinning lead restarts to native (`selection.js:298-300`); children stay pinned to their parent. In the hub, `nativeStart` applies the "latest lead" pin only to machines that do not report `agent_transport` (`start-problems.js:28-33`). `buildStartBody` has no machine state (`sessions.js:1044`), so it takes the lead's pin from placement.
-- **Hub restarts.** A helper in `start-problems.js`, `replacementProtocol(status, lead)`, returns the protocol to require, or null when the machine reports `terminal`. `live-restart.js` (2035, 1307, 1728) and `succession.js` (197, 236, 1101-1124) use it in place of "the source was native". When it is null they skip `checkNativeSource`. It is read again before the stop and in the launch body.
+- **Pins.** `required()` stops pinning lead restarts to native (`selection.js:298-300`); children stay pinned to their parent. In the hub, `nativeStart` drops its "latest lead" pin, since the switch now decides for leads.
+- **Hub restarts and handovers** (`live-restart.js:1307,1728,2035`; `succession.js:197,236,1101-1124`). `replacementProtocol(status, lead)` in `start-problems.js` returns 1 only when the current lead has no terminal and the switch is on, otherwise null. When it is 1, today's path is unchanged: `checkNativeSource` runs and the start is pinned. When it is null, in either direction, `checkNativeSource` is skipped and the start is not pinned; the machine picks by its switch. A terminal lead must never go through `checkNativeSource`, which knows only leads without terminals. The value is read again before the stop and in the launch body.
+- **Version check before the stop.** A gated restart of any live lead runs `checkMachineCompatibility` before it stops the lead, not only for a lead without a terminal. A mismatch leaves the lead running.
 - **Never two leads.** Before a terminal lead starts, the machine requires every earlier native lead of that thread to be confirmed stopped, using `isStopped` (`selection.js:156-163`), or refuses with "The previous lead is still running. Try again in a minute." A handover is the exception: its candidate starts idle behind the existing fence (`service.js:867-901`).
 - **Messages.** No new code. Unsent ones move to the new lead; one with an unresolved receipt stays with the old lead and is never resent (`lead-input.js:142-149`).
 - **A pinned request for a lead on a machine set to terminals is refused (409), never started in a terminal.** This happens only if the switch changes mid-restart.
 
-**Tests:** machine: the table above both ways; a native lead not confirmed stopped blocks a terminal one; a running native lead still runs a command after the switch. Hub: a terminal lead starts a helper with the switch on; a machine record with the old hub setting still follows the switch; live restart, gated restart and handover from native to terminal and back; an uncertain message is not resent.
+**Tests:** machine: the table above both ways; a native lead not confirmed stopped blocks a terminal one; a running native lead still runs a command after the switch. Hub: a terminal lead starts a helper with the switch on; a machine record with the old hub setting still follows the switch; with status already cached, turning the switch off through the hub route shows in Settings and in the very next lead start; a gated restart on a machine of another version leaves the lead running; live restart, gated restart and handover from native to terminal and back; an uncertain message is not resent.
 
 ### 4. Running threads (D7, W5)
 
@@ -157,7 +158,7 @@ Helpers follow their starter, so a terminal lead keeps terminal helpers. "Restar
 
 | Source | Change |
 |---|---|
-| Multi-repo lead | `startNamed` calls `checkRestart` for every lead restart that `transport()` sends native, pinned or not (`service.js:2548` does it only when pinned, and handover sends no pin). `checkRestart` also accepts a saved **terminal** lead of the same thread, live or stopped, whose group, folder and branch give the same `workspace()` value, and `select` drops its own need for the pin |
+| Multi-repo lead | `startNamed` calls `checkRestart` for every lead restart that `transport()` sends native, pinned or not (`service.js:2548` does it only when pinned, and handover sends no pin). `checkRestart` also accepts a saved **terminal** lead of the same thread, live or stopped, whose group, folder and branch give the same `workspace()` value, and `select` drops its own need for the pin. A group lead restart going native also refuses a missing member checkout instead of creating one; that check moves from the pin to the `transport()` answer (`service.js:2023`) |
 | Assistant, project lead | the source test at `selection.js:261-266` also accepts a terminal lead of that thread and kind, and for a project lead the same project |
 | Multi-repo project lead | checked as a special start before the group rules; needs the project on and the same primary. Its folder has no thread branch. If T1's fixture shows its tools do not work across a group, `transport()` returns `terminal` for this kind and Collin is told |
 | Crashed terminal lead | also counts as stopped when `tmux` answered and does not list it |
@@ -169,7 +170,7 @@ Helpers follow their starter, so a terminal lead keeps terminal helpers. "Restar
 
 The hub already refuses to start or restart agents on a machine running another version, until that machine is updated (`sessions.js:1316-1320`, `live-restart.js:312`). That stays, and a running agent there keeps running. So this update cannot mix rules, and no start needs translating between versions.
 
-Status gains `agent_transport`, `native_starts.default` (kinds as today) and keeps `native_starts.assistant`; the per-project map goes. If a status has no `agent_transport`, the hub keeps today's rules and shows the switch as disabled.
+Status gains `agent_transport`, `native_starts.default` (kinds as today) and keeps `native_starts.assistant`; the per-project map goes, and the hub reads only `default`. A status without `agent_transport` only disables the switch in Settings; no start can reach that machine.
 
 **One request, one agent:** the choice is made after the name is reserved and saved on the session. A retry joins or returns that session (`service.js:2555-2600`), even if the switch changed.
 
@@ -214,7 +215,7 @@ Every row below was tried on the installed versions (Trials, above).
 - **Sign-ins:** never copied. A server needing sign-in shows as failed; the person signs in with the AI's own command.
 - **Entries a session cannot carry** (a transport the AI does not take in `session/new`), an unreadable file or a bad entry are skipped and named in the existing project-tools problems; the agent starts. Servers from Claude plugins are not carried; the guide says so.
 
-**Tests:** `native-providers.test.js`: helper frames through the real receive code; a Codex lead interrupted with one helper active, one already finished and one starting late; Kimi's renamed call; Antigravity's doubled name; arguments per AI and role. A new `machine/test/personal-tools.test.js`: formats, clashes, unreadable files, no value in any log.
+**Tests:** `native-providers.test.js`: helper frames through the real receive code; a Codex lead interrupted with one helper active, one already finished and one starting late; Kimi's renamed call; Antigravity's doubled name; arguments per AI and role. `viewer/test/app-native-special.test.js`: a project lead's Claude researcher, started for real through `lead.js`, has `WebSearch` and `WebFetch` and no `wheelchair_shell`. A new `machine/test/personal-tools.test.js`: formats, clashes, unreadable files, no value in any log.
 
 ### 7. Shell environment (D11)
 
@@ -222,7 +223,7 @@ On an agent's first command, `shell.js` reads the login environment once and kee
 
 - **Shell:** the person's own login shell if it is `bash` or `zsh` (`os.userInfo().shell`, since a Mac service may lack `SHELL`), else `/bin/bash`. Commands still run with `/bin/bash -c`.
 - **How:** `<shell> -i -l -c`, with no input and in its own session, runs Node, which prints `process.env` as JSON between two random markers. It is interactive because nvm and similar usually sit in `.bashrc` or `.zshrc` behind an "interactive only" check. Text that startup files print outside the markers is ignored.
-- **Parts kept apart.** `lead.js` merges everything into one `config.shellEnv` today (lines 372, 398). It becomes `{service, session}`: `service` is the machine service's environment, `session` is `launchEnv`, `WHEELCHAIR_PROGRESS` and the Windows ones. `launchEnv`'s copy of `PATH` is left out of `session`. The login shell gets `service` only.
+- **Parts kept apart.** `lead.js` merges everything into one `config.shellEnv` today (lines 372, 398). It becomes `{service, session}`: `service` is the machine service's environment, `session` is `launchEnv`, `WHEELCHAIR_PROGRESS` and the Windows ones. `launchEnv`'s copy of `PATH` is left out of `session`. `tools.js:741-747` hands both parts to `shell.js`. The login shell gets `service` only.
 - **Order:** service environment, then login environment, then the session's own variables and any Windows ones. `PATH` is the login one plus service entries it lacks, in that order.
 - **Slow or failing:** after 10 seconds, a non-zero exit or bad output, kill its process group, use today's environment, and put one line in the first command's result: "Your login files did not load, so tools they set up may be missing." It is not retried for that agent.
 - **Secrets:** the session token and other session variables are not given to the login shell. Output redaction is unchanged. Nothing is saved or logged.
@@ -231,13 +232,14 @@ On an agent's first command, `shell.js` reads the login environment once and kee
 
 ### 8. Problem report (W15)
 
-- **Machine:** `runner.js` exports its fixed fault reasons (`runner.js:229-233`). `owners.js` gives a stopped session `native_end: {reason, code, signal}` from its journal's `fault`, `stopped` or `exit_unconfirmed` rows.
-- **Refused before it ran:** the machine's refusal already carries a fixed `code` for a wrong program version (`native_program`); the "could not use these settings" refusal (`lead.js:571`) gets `native_settings`. When a start fails, `sessions.js` saves `start_failure: {code, status}` on the session, and the report prints `start refused` with both. No message text.
+- **Machine:** `runner.js` exports its fixed fault reasons (`runner.js:229-233`). `owners.js` gives a stopped session `native_end: {reason, code, signal}` from its journal's `fault`, `stopped` or `exit_unconfirmed` rows, and the machine's session list carries it.
+- **Refused before it ran.** Each refusal carries a fixed `code`: `native_program` (exists), `native_settings` ("could not use these settings", `lead.js:571`), `native_model` and `native_exit` ("could not confirm the selected model" and "stopped while starting", `owners.js:83,85`). The machine forwards only listed codes (`service.js:9287`); the three new ones join that list.
+- **Saved on every path.** One function in `sessions.js`, `recordStartFailure(session, error)`, saves `start_failure: {code, status}`. The ordinary start, live restart (`failUnlaunchedReplacement`), gated restart and handover (`succession.js` `launch`) all call it. The report prints `start refused` with the code, or `unknown`, and the HTTP status (400-599). No message text.
 - **Cards:** `start-problems.js` saves `cause` on each card line, beside `provider`.
 - **Hub:** `threadDetails` prints `stopped because`, `exit code` and `signal`, joined by session name, and for waiting starts and start-problem cards each `provider` and `cause`. Every value passes the existing `word()` allowlist, or is an integer 0-255; anything else prints `unknown`.
 - Never included: card text, `owner.json`, provider output, paths, keys.
 
-**Test:** `viewer/test/problem-report.test.js` with a planted key, path and unknown reason; a refused start; and one case that runs the real `owners.js` over a real journal file and prints its `native_end`.
+**Test:** `viewer/test/problem-report.test.js` with a planted key, path and unknown reason; each refusal code. On the real-machine fixture: a start refused for its settings, and a refused lead restart, each show their code in the report; and an agent that stopped by a fault shows its reason, read through the machine's own session list.
 
 ### 9. Mac checks (W14)
 
@@ -281,15 +283,15 @@ An AI that fails one extra in P6 ships without that extra only if Collin agrees 
 
 | # | Work | Owns | After |
 |---|---|---|---|
-| T1 | Sections 1, 3, 4, 5, machine half; `ownAccess` (6) | `selection.js`, `documents.js`, `service.js`, `native-inventory.js`, both test helpers, `app-planning-remote-single.test.js`, their machine tests | – |
+| T1 | Sections 1, 3, 4, 5, machine half; `ownAccess` (6); the code list and `native_end` in the session list (8) | `selection.js`, `documents.js`, `service.js`, `native-inventory.js`, both test helpers, `app-planning-remote-single.test.js`, their machine tests | – |
 | T2 | Sections 1, 3, 4, 5, hub half and Settings; saving `start_failure` and `cause` (8) | `start-problems.js`, `live-restart.js`, `succession.js`, `sessions.js`, `harnesses.js`, `routes.js`, `balancer.js`, `machine-client.js`, `viewer/pages/settings.js`, their tests | – |
 | T3 | Section 6 | `connectors/`, `personal-tools.js`, `lead.js`, `tools.js`, `viewer/app/settings.js`, their tests | T1, T4, T5 |
-| T4 | Section 7; the `native_settings` code (8) | `shell.js`, `lead.js`, shell tests in `native-runner.test.js` | – |
-| T5 | Section 8 | `runner.js`, `owners.js`, `problem-report.js`, its test | – |
+| T4 | Section 7; the `native_settings` code (8) | `shell.js`, `lead.js`, `tools.js`, shell tests in `native-runner.test.js` | – |
+| T5 | Section 8 | `runner.js`, `owners.js`, `problem-report.js`, its test | T1, T2, T4 |
 | T6 | Sections 2 and 9 | `ci.yml`, `test-support/` | T1 |
 | T7 | Section 10 docs | `docs/guide/`, `protocol/`, `machine/API.md`, routers | T1-T6 |
 
-T1, T2, T4 and T5 run in parallel. T3 follows them because it also edits `lead.js` (after T4), `runner.js:89` (after T5) and `native-providers.test.js` (after T1).
+T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the codes and saved failures from the first three. T3 also edits `lead.js` and `tools.js` (after T4), `runner.js:89` (after T5) and `native-providers.test.js` (after T1).
 
 ### Validation (targeted)
 
@@ -342,9 +344,23 @@ T1, T2, T4 and T5 run in parallel. T3 follows them because it also edits `lead.j
 
 ### Round 2 — 2026-12-28
 **Input:** 6a4018fa8e5cb07a4dceab218e991cdfa23b1e3d
-**State:** reserved
+**Outcome:** unclean
 **Changed since Round 1** (`git diff 9bff528f5..6a4018fa8`): the hub's own setting retired (1, D18); WSL fixture (2); what the hub requires per start, fresh status (3); group handover check and plan adoption in a handover (4); mixed versions rewritten (5); `ownAccess`, who gets personal servers (6); shell variables kept in two parts (7); refused starts and card causes (8); owners, work split and order
-**Lanes:** intent, mechanics
+**Lanes:** intent (Claude), mechanics (GPT); cross-family: yes
+
+| # | Finding | Severity | Verdict |
+|---|---------|----------|---------|
+| 1 | A terminal lead moving over would be refused by a check meant for leads without terminals (both lanes) | blocking | upheld; section 3 says when it runs and when the start is pinned |
+| 2 | Refusal codes are dropped or missing on the way to the report (both lanes) | major | upheld; section 8 |
+| 3 | Restarts and handovers do not save why they failed (both lanes) | major | upheld; section 8 |
+| 4 | A gated restart can stop a terminal lead before checking the machine's version | major | upheld; section 3 |
+| 5 | Without the pin, a group restart could create a missing checkout | major | upheld; section 4 |
+| 6 | The fleet inventory still reads the retired hub setting | minor | upheld; section 1 |
+| 7 | Rules kept for older machines can never be reached | minor | upheld; removed from sections 3 and 5 |
+| 8 | `tools.js` also reads the shell variables | minor | upheld; section 7, T4 |
+| 9 | The stop-reason test could skip the real session list | minor | upheld; section 8 |
+| 10 | No test for a switch change with cached status | minor | upheld; section 3 |
+| 11 | No test that a real researcher start gets web access | minor | upheld; section 6 |
 
 ## Implementation Tasks
 
