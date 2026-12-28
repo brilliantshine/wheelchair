@@ -40,10 +40,10 @@ async function run() {
     old.start = async () => { starts++; throw Error('unexpected terminal launch'); };
     old.config.secret_file = secretFile;
     const client = new MachineClient({ machine: async () => ({
-      address: '127.0.0.1', port: historical.address().port, secret_file: secretFile, required_native_protocol: 1,
+      address: '127.0.0.1', port: historical.address().port, secret_file: secretFile,
     }) });
     await assert.rejects(client.call('hub', '/v1/sessions', 'POST',
-      { name: 'wc-upgrade-lead', role: 'lead', cli: 'codex', thread_id: 'upgrade', project_dir: folder }),
+      { name: 'wc-upgrade-lead', role: 'lead', cli: 'codex', thread_id: 'upgrade', project_dir: folder, required_native_protocol: 1 }),
     { status: 409, message: 'machine does not support required native sessions' });
     assert.equal(starts, 0);
     assert.deepEqual([pane(worker), pane(login)], before);
@@ -62,10 +62,9 @@ async function run() {
     fs.writeFileSync(codex, '#!' + process.execPath + '\n' +
       "if (process.argv.includes('--version')) { console.log('codex-cli 0.178.0'); process.exit(0); }\n" +
       "process.env.ROLE = 'lead';\n" + fs.readFileSync(require.resolve('./native-scripted-peer'), 'utf8'));
-    const policy = { protocol: 1, projects: [folder], additional_clis: ['claude', 'pi', 'agy', 'kimi'], children: true };
     fs.mkdirSync(path.join(stateDir, 'threads'), { recursive: true });
     const config = path.join(stateDir, 'machine.json');
-    fs.writeFileSync(config, JSON.stringify({ native_runtime: policy }), { mode: 0o600 });
+    fs.writeFileSync(config, '{}', { mode: 0o600 });
     let instance;
     for (let i = 0; i < 2; i++) {
       const service = new MachineService({ stateDir, host: '127.0.0.1', port: 0, secretFile,
@@ -75,7 +74,6 @@ async function run() {
         const { required, discovery } = require('../../machine/lib/native/selection');
         assert.equal(discovery(service).native_runtime_protocol, 1);
         assert.equal(required(service, { project_dir: folder }), true);
-        assert.deepEqual(JSON.parse(fs.readFileSync(config)).native_runtime, policy);
         const endpoint = 'http://127.0.0.1:' + service.server.address().port + '/v1/native/inventory';
         assert.equal((await fetch(endpoint)).status, 401);
         const headers = { 'x-wheelchair-machine-secret': 'fixture-secret' };
@@ -83,7 +81,7 @@ async function run() {
         const port = service.server.address().port;
         fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config)), port }));
         fs.writeFileSync(path.join(stateDir, 'machines.json'), JSON.stringify({
-          local: { address: '127.0.0.1', port, secret_file: secretFile, required_native_protocol: 1 },
+          local: { address: '127.0.0.1', port, secret_file: secretFile },
         }));
         assert.equal((await fleetInventory(stateDir)).inventoryBlocked, true);
         const counts = await scan();
@@ -105,7 +103,7 @@ async function run() {
         assert.equal(fs.existsSync(previous.file), false);
         if (i === 1) {
           const client = new MachineClient({ machine: async () => ({
-            address: '127.0.0.1', port, secret_file: secretFile, required_native_protocol: 1,
+            address: '127.0.0.1', port, secret_file: secretFile,
           }) });
           const name = 'wc-upgrade-lead';
           const launch = { name, role: 'lead', cli: 'codex', thread_id: 'upgrade', token: 'upgrade-token',

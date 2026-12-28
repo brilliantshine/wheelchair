@@ -138,6 +138,8 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(supervisedRunPath)} --
   const priorEnv = {
     PATH: process.env.PATH,
     TMUX: process.env.TMUX,
+    TMUX_PANE: process.env.TMUX_PANE,
+    TMUX_TMPDIR: process.env.TMUX_TMPDIR,
     DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
     DBUS_SYSTEM_BUS_ADDRESS: process.env.DBUS_SYSTEM_BUS_ADDRESS,
   };
@@ -168,6 +170,8 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(supervisedRunPath)} --
     }
     if (priorEnv.PATH === undefined) delete process.env.PATH; else process.env.PATH = priorEnv.PATH;
     if (priorEnv.TMUX === undefined) delete process.env.TMUX; else process.env.TMUX = priorEnv.TMUX;
+    if (priorEnv.TMUX_PANE === undefined) delete process.env.TMUX_PANE; else process.env.TMUX_PANE = priorEnv.TMUX_PANE;
+    if (priorEnv.TMUX_TMPDIR === undefined) delete process.env.TMUX_TMPDIR; else process.env.TMUX_TMPDIR = priorEnv.TMUX_TMPDIR;
     if (priorEnv.DBUS_SESSION_BUS_ADDRESS === undefined) delete process.env.DBUS_SESSION_BUS_ADDRESS; else process.env.DBUS_SESSION_BUS_ADDRESS = priorEnv.DBUS_SESSION_BUS_ADDRESS;
     if (priorEnv.DBUS_SYSTEM_BUS_ADDRESS === undefined) delete process.env.DBUS_SYSTEM_BUS_ADDRESS; else process.env.DBUS_SYSTEM_BUS_ADDRESS = priorEnv.DBUS_SYSTEM_BUS_ADDRESS;
   });
@@ -176,10 +180,17 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(supervisedRunPath)} --
   process.env.DBUS_SESSION_BUS_ADDRESS = privateSessionBus;
   process.env.DBUS_SYSTEM_BUS_ADDRESS = privateSystemBus;
   delete process.env.TMUX;
+  delete process.env.TMUX_PANE;
+  process.env.TMUX_TMPDIR = path.join(root, 'tmux-tmp');
+  await fsp.mkdir(process.env.TMUX_TMPDIR);
+  const empty = spawnSync(realTmux, ['-S', tmuxSocket, 'list-sessions'], { encoding: 'utf8' });
+  assert.equal(empty.status, 1, 'private tmux server must start empty');
+  assert.equal(empty.stdout, '');
 
   await fsp.mkdir(stateDir, { recursive: true });
   await fsp.writeFile(path.join(stateDir, 'machine.json'), JSON.stringify({
     secret_file: secretFile,
+    agent_transport: 'terminal',
     host: '127.0.0.1',
     port: 0,
   }));

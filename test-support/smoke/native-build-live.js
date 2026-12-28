@@ -4,6 +4,7 @@
 // --pi, --kimi, --claude or --agy selects the worker and verifier provider.
 // WHEELCHAIR_SMOKE_ALL_ROLES=1 uses the selected provider in all four roles.
 // WHEELCHAIR_SMOKE_MULTI=1 with all roles edits one file in each of two repositories.
+// WHEELCHAIR_SMOKE_CLAUDE_ACCOUNT names an existing signed-in account (default personal).
 // Use a synthetic brief for each role and no production hub data.
 const mixed = ['--pi', '--kimi', '--claude', '--agy'].includes(process.argv[3]);
 const allRoles = process.env.WHEELCHAIR_SMOKE_ALL_ROLES === '1';
@@ -40,6 +41,11 @@ async function smoke() {
   process.env.CODEX_HOME = home;
   connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
   const marker = randomUUID();
+  const processMarker = randomUUID();
+  const oldProcessMarker = process.env.WHEELCHAIR_SMOKE_PROCESS_MARKER;
+  const oldZdotdir = process.env.ZDOTDIR;
+  process.env.WHEELCHAIR_SMOKE_PROCESS_MARKER = processMarker;
+  delete process.env.WHEELCHAIR_SMOKE_LOGIN_PROBE;
   const provider = require('../../connectors').manifest(cli).provider;
   const command = multi ? 'cd main && node fixture.test.cjs "$(git rev-parse HEAD)$(git -C ../other rev-parse HEAD)"'
     : 'node fixture.test.cjs "$(git rev-parse HEAD)"';
@@ -72,16 +78,14 @@ async function smoke() {
   const selected = require('../../connectors').machine(cli);
   const profile = require('./native-cli-profile');
   const executable = mixed && profile.locate(cli, userHome);
-  const machineConfig = ({ project }) => ({ native_runtime: {
-    protocol: 1, projects: [project], children: true, builds: true, worker_writes: true, build_merges: true,
-    ...(mixed && { additional_clis: [cli], documents: 'example' }),
-    ...(multi && { planning: true }),
-  } });
-  const ctx = await setupRealMachine({ machineConfig, beforeViewerStart: async ({ instance, root, state }) => {
-    const registry = path.join(state, 'machines.json');
-    const machines = JSON.parse(await fs.readFile(registry, 'utf8'));
-    machines.hub.required_native_protocol = 1;
-    await fs.writeFile(registry, JSON.stringify(machines));
+  // The fixture's disposable home supplies a unique value only through shell startup.
+  const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ instance, root }) => {
+    const temporaryHome = path.join(root, 'home');
+    process.env.ZDOTDIR = temporaryHome;
+    await fs.writeFile(path.join(temporaryHome, '.bash_profile'), 'source "$HOME/.bashrc"\n');
+    const rc = 'export WHEELCHAIR_SMOKE_LOGIN_PROBE=' + marker + '\n';
+    await fs.writeFile(path.join(temporaryHome, '.bashrc'), rc);
+    await fs.writeFile(path.join(temporaryHome, '.zshrc'), rc);
     if (mixed) {
       selected.native.roleInput = input => '[wc:role] Synthetic build. ' + prompts[input.role];
       await profile.install({ instance, root, cli, connector: selected, executable, home: userHome });
@@ -97,12 +101,12 @@ async function smoke() {
     }
     const env = instance.launchEnv.bind(instance);
     instance.launchEnv = (session, ...args) => session.cli === 'codex'
-      ? [...env(session, ...args), ['CODEX_HOME', home]] : env(session, ...args);
+      ? [...env(session, ...args), ['CODEX_HOME', home], ['WHEELCHAIR_SMOKE_PROCESS_MARKER', processMarker]]
+      : [...env(session, ...args), ['WHEELCHAIR_SMOKE_PROCESS_MARKER', processMarker]];
     const start = instance.startNamed.bind(instance);
     const roles = new Map();
     instance.startNamed = async (input, ...args) => {
       console.log('Starting', input.role, input.cli);
-      assert.equal(input.required_native_protocol, 1);
       const selectedRole = allRoles || ['worker', 'verifier'].includes(input.role) || (shellProbe && input.role === 'sub-lead');
       assert.equal(input.cli, selectedRole ? cli : 'codex');
       assert.ok(Object.hasOwn(prompts, input.role));
@@ -133,6 +137,9 @@ async function smoke() {
     res.once('finish', () => console.log(req.url.split('?')[0], res.statusCode));
   });
   try {
+    const viewerEnv = await fs.readFile('/proc/' + ctx.server.child.pid + '/environ');
+    assert.ok(viewerEnv.toString().split('\0').includes('WHEELCHAIR_SMOKE_PROCESS_MARKER=' + processMarker),
+      'Fixture viewer did not inherit the process marker');
     if (['pi', 'agy'].includes(cli)) assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
       body: { provider, slot: 'heavy', model: cli === 'agy' ? 'gemini-4-neon' : 'qwen/qwen3.5-9b', effort: 'low' } })).status, 200);
     // Only change the disposable hub when explicitly requested.
@@ -169,6 +176,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 test('the worker report matches the assignment', () => {
+  assert.equal(process.env.WHEELCHAIR_SMOKE_LOGIN_PROBE, '${marker}');
   assert.equal(require('${multi ? '../other' : '.'}/double.cjs')(21), 42);
   const report = fs.readFileSync('task-report.md', 'utf8').trim();
   assert.equal(report, '${marker}');
@@ -247,7 +255,11 @@ test('the worker report matches the assignment', () => {
     });
     const sessions = Object.values(service.sessions);
     assert.equal(sessions.length, 4);
-    assert.ok(sessions.every(s => s.transport === 'native'));
+    for (const role of ['lead', 'sub-lead', 'worker', 'verifier']) {
+      const session = sessions.find(s => s.role === role);
+      assert.ok(session, 'Missing ' + role);
+      assert.equal(session.transport, 'native', role + ' transport');
+    }
     const journal = require('../../machine/lib/native/journal');
     const workerProof = createHash('sha256').update(approved + (multi ? otherBase : '') + marker).digest('hex');
     for (const [role, expected] of [['worker', workerProof], ['verifier', proof]]) {
@@ -278,11 +290,48 @@ test('the worker report matches the assignment', () => {
       assert.equal(archived.status, 200, archived.body?.error);
       return !archived.body.pending;
     });
+    for (const session of sessions) {
+      const owner = service.nativeOwners.owners.get(session.name);
+      const { events } = journal.recover(owner.directory, owner.launch);
+      assert.ok(Number.isInteger(events.find(event => event.type === 'launched')?.runner),
+        'Missing runner PID for ' + session.role);
+    }
     console.log('Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive');
   } finally {
+    const runners = [];
     try {
-      for (const owner of service.nativeOwners.owners.values()) await until('stop', () => service.nativeOwners.stop(owner.launch), 10000);
-    } finally { await ctx.close(); }
+      for (const owner of service.nativeOwners.owners.values()) {
+        const { events } = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+        const launched = events.find(event => event.type === 'launched');
+        if (launched) runners.push(launched.runner);
+        await until('stop', () => service.nativeOwners.stop(owner.launch), 10000);
+      }
+    } finally {
+      await ctx.close();
+      // The runner starts with an empty environment; its journal records its PID.
+      // CLI children, shell jobs and the viewer inherit the unique marker.
+      // Inspect Linux /proc without printing any environment contents.
+      const remaining = async () => {
+        const names = await fs.readdir('/proc');
+        const found = [];
+        for (const name of names) {
+          if (!/^\d+$/.test(name) || Number(name) === process.pid) continue;
+          try {
+            const env = await fs.readFile('/proc/' + name + '/environ');
+            if (env.toString().split('\0').includes('WHEELCHAIR_SMOKE_PROCESS_MARKER=' + processMarker)) found.push(name);
+          } catch (error) {
+            if (!['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+          }
+        }
+        return found;
+      };
+      await until('fixture processes to exit', async () => (await remaining()).length === 0
+        && runners.every(require('../process-ownership').isStopped), 10000);
+      console.log('Verified no marked fixture process remains');
+      if (oldProcessMarker === undefined) delete process.env.WHEELCHAIR_SMOKE_PROCESS_MARKER;
+      else process.env.WHEELCHAIR_SMOKE_PROCESS_MARKER = oldProcessMarker;
+      if (oldZdotdir === undefined) delete process.env.ZDOTDIR; else process.env.ZDOTDIR = oldZdotdir;
+    }
   }
 }
 smoke().catch(error => { console.error(error.stack); process.exitCode = 1; });
