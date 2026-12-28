@@ -2780,7 +2780,7 @@
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
     const lastLead = leads().at(-1);
-    const shownError = (!lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (t.lead_start_error && t.lead_start_error.message) || startError || '';
+    const shownError = (t.first_start_waiting && !lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
     const dead = !t.archived && !frozen() && !t.restart_pending && !followRecovery && !t.base_problem && !baseRetrying
       && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
@@ -6844,7 +6844,7 @@
     sync('wait', [waitingLine(), accountNames, thread().sessions, thread().first_start_waiting], renderWait);
     const followUpdate = followUpdateOf();
     sync('delegation', [t.project_lead, t.assistant, t.project_lead_delegation, delegationStopping, delegationStopError], renderDelegationBar);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live, s.error]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.base_problem, baseRetrying, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
+    sync('dead', [t.sessions.map((s) => [s.name, s.live, s.status, s.error]), t.first_start_waiting, t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.base_problem, baseRetrying, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state, data.cards.filter(c => c.reason === 'lead_restart'), pressing, archiveBusy()], renderDead);
     sync('pinned', [openMerged(), t.round, t.round_start, t.next_round, pressing, data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinnedGapDetails, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;

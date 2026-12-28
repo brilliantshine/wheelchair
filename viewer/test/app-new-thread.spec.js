@@ -738,11 +738,21 @@ test('failed first start keeps the message and accepts more input', async ({ pag
   const input = page.locator('#msg');
   await input.fill('another message');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.locator('#chat')).toContainText('another message');
+  const bubble = text => page.locator('#chat .bubble.human.pending', { hasText: text });
+  await expect(bubble('another message')).toHaveCount(1);
+  await expect(bubble('another message').locator('.tag')).toHaveText('queued');
   await page.locator('#attachment-input').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
   await input.fill('with attachment');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByText('with attachment', { exact: false }).first()).toBeVisible();
+  await expect(bubble('with attachment')).toHaveCount(1);
+  await expect(bubble('with attachment').locator('.tag')).toHaveText('queued');
+  await expect(page.locator('#chat .sent-attachments.pending', { hasText: 'note.txt' })).toHaveCount(1);
+  await page.reload();
+  for (const text of ['first message', 'another message', 'with attachment']) {
+    await expect(bubble(text)).toHaveCount(1);
+    await expect(bubble(text).locator('.tag')).toHaveText('queued');
+  }
+  await expect(page.locator('#chat .sent-attachments.pending', { hasText: 'note.txt' })).toHaveCount(1);
   const id = new URL(page.url()).searchParams.get('id');
   const lead = (await api(ctx, `/threads/${id}/chat`)).body.thread.sessions.find(s => s.role === 'lead');
   await page.goto(`${ctx.server.url}/app/agents?lead=${id}&agent=${lead.name}`);

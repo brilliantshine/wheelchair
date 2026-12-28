@@ -1270,7 +1270,7 @@
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
     const lastLead = leadsOf(c.data).at(-1);
-    const startError = (!lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || c.startError || '';
+    const startError = (c.data.thread?.first_start_waiting && !lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || c.startError || '';
     const followRecovery = followUpdate?.resume_chat || followUpdate?.state === 'recovering';
     const dead = !live && !followRecovery && !(c.data.thread?.restart?.state === 'pending' && c.data.thread.restart.waiting_kind === 'start_problem') && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
     stopped.hidden = !dead;

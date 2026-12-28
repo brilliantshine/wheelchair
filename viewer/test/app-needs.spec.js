@@ -310,3 +310,17 @@ test('the helper strip counts each waiting kind and wraps the reason on a phone'
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
   } finally { await ctx.close(); }
 });
+
+test('a lead that ran and stopped does not show its old error as a start failure', async ({ page }) => {
+  const ctx = await startWorld({ allowReset: true });
+  try {
+    await signIn(page, ctx);
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.patch(made.id, thread => {
+      Object.assign(thread.sessions[0], { live: false, status: 'failed', launch_confirmed: true, error: 'an old error' });
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('#dead')).toContainText('The lead has stopped');
+    await expect(page.locator('#dead')).not.toContainText('Could not start the lead');
+  } finally { await ctx.close(); }
+});
