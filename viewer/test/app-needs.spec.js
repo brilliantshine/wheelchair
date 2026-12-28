@@ -231,3 +231,51 @@ test.describe('needs cards', () => {
     await expect(card.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
   });
 });
+
+test('a start problem shows the hub card and waiting reason', async ({ page }) => {
+  const ctx = await startWorld({ allowReset: true });
+  try {
+  await signIn(page, ctx);
+  ctx.machine.status.native_starts = { projects: { '/tmp/project': { lead: { required: true, clis: ['codex'] } } } };
+  ctx.machine.status.codex = { installed: true, logged_in: true, version: 'codex-cli 0.170.0', tool_observation: 'ready', managed: true };
+  await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+  const created = await api(ctx, '/threads', { method: 'POST', body: { project: '/tmp/project', machine: 'hub', message: 'hello' } });
+  expect(created.status).toBe(201);
+  await page.goto(`${ctx.server.url}/app/thread?id=${created.body.id}`);
+  const card = page.locator('.card-needs', { hasText: 'No AI can start' });
+  await expect(card).toContainText('Codex on hub is 0.170.0');
+  await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Update Codex' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+  await expect(page.locator('#lead-wait')).toContainText('Waiting:');
+  if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.T6_SCREENSHOTS, 'card-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.T6_SCREENSHOTS, 'card-phone.png') });
+  const retry = page.waitForRequest(r => r.url().endsWith('/press') && r.method() === 'POST');
+  await card.getByRole('button', { name: 'Try again' }).click();
+  expect((await retry).postDataJSON()).toEqual({ action: 'try-again' });
+  await card.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(card).toHaveClass(/is-answered/);
+  } finally { await ctx.close(); }
+});
+
+test('a skipped AI note appears in the thread and agent details', async ({ page }) => {
+  const ctx = await startWorld({ allowReset: true });
+  try {
+    await signIn(page, ctx);
+    ctx.machine.status.native_starts = { projects: { '/tmp/project': { lead: { required: true, clis: ['codex', 'claude'] } } } };
+    ctx.machine.status.codex = { installed: true, logged_in: true, version: 'codex-cli 0.170.0', tool_observation: 'ready' };
+    ctx.machine.status.claude = { installed: true, logged_in: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' };
+    await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt', 'claude'] } });
+    const made = await api(ctx, '/threads', { method: 'POST', body: { project: '/tmp/project', machine: 'hub', message: 'hello' } });
+    expect(made.status).toBe(201);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.body.id}`);
+    await expect(page.locator('#lead-wait')).toContainText('Codex skipped');
+    if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.T6_SCREENSHOTS, 'note.png') });
+    const chat = await api(ctx, `/threads/${made.body.id}/chat`);
+    const lead = chat.body.thread.sessions.find(s => s.role === 'lead');
+    await page.goto(`${ctx.server.url}/app/agents?lead=${made.body.id}&agent=${lead.name}`);
+    await expect(page.locator('.agents-side')).toContainText('Codex skipped');
+  } finally { await ctx.close(); }
+});
