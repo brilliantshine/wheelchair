@@ -322,7 +322,7 @@ test('a project lead starts a Claude researcher with web access and no shell', {
   const row = JSON.parse((await fs.readFile(path.join(ctx.root, 'helper.log'), 'utf8')).split('\n')[0]);
   assert.deepEqual(row.own.split(','), ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']);
   assert.ok(!row.names.includes('wheelchair_shell'));
-  const helper = Object.values(instance.sessions).find(s => s.project_lead_helper);
+  const helper = await until(() => Object.values(instance.sessions).find(s => s.project_lead_helper), 'researcher registered');
   assert.equal(helper.role, 'researcher');
   assert.equal(helper.cli, 'claude');
 });
