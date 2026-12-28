@@ -49,7 +49,7 @@ All are recorded in the PLAN.md Log with who decided them.
 
 ## Sub-lead commits
 
-These were written by the sub-lead and nobody else has read them: `4549e290e`, `4930f7044`, `3536442db`, `7321cfee8`, `09f665c07`, `931eaf513`, `0e53c9bc9`, and the test commits `ba4c4b73a`, `616a68a22`.
+These were written by the sub-lead and nobody else has read them: `4549e290e`, `4930f7044`, `3536442db`, `7321cfee8`, `09f665c07`, `0e53c9bc9`, and the test commits `ba4c4b73a`, `616a68a22`.
 
 ## Routers
 
