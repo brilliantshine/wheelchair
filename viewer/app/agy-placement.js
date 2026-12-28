@@ -2,7 +2,7 @@
 
 const settingsStore = require('./settings.js');
 const usage = require('./usage.js');
-const { appError } = require('./state.js');
+const { refusal } = require('./state.js');
 const { resolveAntigravityAdmission } = require('./agy-admission.js');
 const {
   PHYSICAL_PROVIDER,
@@ -91,22 +91,22 @@ function createAntigravityPlacement(deps = {}) {
   async function resolveSelection(hub, { quota_pool, provider, cli, slot, pins } = {}) {
     if (quota_pool !== undefined) {
       const key = selectionKeyForPool(quota_pool);
-      if (!key) throw appError(400, `invalid Antigravity quota_pool "${quota_pool}"`);
+      if (!key) throw refusal(400, `invalid Antigravity quota_pool "${quota_pool}"`);
       if (provider && (physicalProviderFor(provider) !== PHYSICAL_PROVIDER || (provider === THIRD_PARTY_KEY && key !== THIRD_PARTY_KEY))) {
-        throw appError(400, `quota_pool "${quota_pool}" conflicts with provider "${provider}"`);
+        throw refusal(400, `quota_pool "${quota_pool}" conflicts with provider "${provider}"`);
       }
       if (cli && cli !== PHYSICAL_CLI) {
-        throw appError(400, `quota_pool "${quota_pool}" conflicts with cli "${cli}"`);
+        throw refusal(400, `quota_pool "${quota_pool}" conflicts with cli "${cli}"`);
       }
       return { key, quota_pool, physicalProvider: PHYSICAL_PROVIDER, explicit: true };
     }
     if (provider === THIRD_PARTY_KEY) {
-      if (cli && cli !== PHYSICAL_CLI) throw appError(400, `provider "${provider}" conflicts with cli "${cli}"`);
+      if (cli && cli !== PHYSICAL_CLI) throw refusal(400, `provider "${provider}" conflicts with cli "${cli}"`);
       return { key: THIRD_PARTY_KEY, quota_pool: THIRD_PARTY_POOL, physicalProvider: PHYSICAL_PROVIDER, explicit: true };
     }
     if (provider !== PHYSICAL_PROVIDER && cli !== PHYSICAL_CLI) return null;
     if (provider && provider !== PHYSICAL_PROVIDER) {
-      throw appError(400, `cli "${cli}" conflicts with provider "${provider}"`);
+      throw refusal(400, `cli "${cli}" conflicts with provider "${provider}"`);
     }
     const loadedPins = pins || await loadModels(hub);
     if (loadedPins?.malformed) return { key: GEMINI_KEY, quota_pool: PHYSICAL_PROVIDER, physicalProvider: PHYSICAL_PROVIDER, explicit: false };
@@ -232,6 +232,7 @@ function createAntigravityPlacement(deps = {}) {
     tier = 'top',
     order: givenOrder,
     preview = false,
+    blocked = new Set(),
   } = {}) {
     const settings = givenSettings || await loadSettings(hub);
     const machines = givenMachines || await machineAccounts(hub);
@@ -241,6 +242,7 @@ function createAntigravityPlacement(deps = {}) {
     let leadSlot = slot;
 
     for (const entry of order) {
+      if (blocked.has(physicalProviderFor(entry))) continue;
       if (!isAntigravityKey(entry)) {
         if (settings.harnesses?.[entry] && physicalSignedIn(settings, machines, machine, entry)) return entry;
         continue;

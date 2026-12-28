@@ -45,6 +45,13 @@ async function checkWithStatus(hub, thread) {
   if (await outOfDate(hub, status)) absent.push(missing(thread.machine, 'service out of date'));
   // Only the thread's own CLI is checked for installation and login.
   const accounts = hub.state ? (await settings.load(hub)).accounts : settings.defaults().accounts;
+  const native = require('./start-problems');
+  const machineState = { reachable: true, status, toolObservations: Object.fromEntries(Object.values(PROVIDERS).map(({ cli }) => [cli, status[cli]?.tool_observation])) };
+  const start = native.nativeStart(machineState, thread, 'lead');
+  const problem = native.startProblem(machineState, start, ownProvider);
+  if (problem && ['too_old', 'unsupported'].includes(problem.cause)) {
+    absent.push(missing(thread.machine, `${DISPLAY_NAMES[ownProvider]} ${problem.version} ${problem.cause === 'too_old' ? 'is too old' : 'is not supported'}; agents need ${problem.minimum} or newer`));
+  }
   let preflight = null;
   for (const cli of [thread.cli]) {
     const provider = PROVIDERS[providerOf(cli)];

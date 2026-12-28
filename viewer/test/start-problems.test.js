@@ -1,0 +1,603 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('./helpers/isolate-models');
+const connectors = require('../../connectors');
+const { MachineService } = require('../../machine/service');
+const usage = require('../app/usage');
+const { nativeStart, startProblem } = require('../app/start-problems');
+
+// Build the same status object as the machine, with controlled probe results.
+async function machineState(changes = {}) {
+  const service = Object.create(MachineService.prototype);
+  service.version = 'test';
+  service.options = { nativePilotProject: ['/project'], nativeRequired: true, nativePilotChildren: true, nativePilotBuilds: true, nativePilotSpecial: true, nativePilotPlanning: true, nativePilotWorkerWrites: true, nativePilotProviders: connectors.list().map(m => m.cli) };
+  Object.assign(service.options, changes.options || {});
+  service.sessions = {};
+  service.nativeOwners = { owners: new Map() };
+  service.signInGeneration = { generation: null, observe() {} };
+  service.sessionList = () => [];
+  service.managedStatus = (_cli, status) => ({ ...status, managed: false });
+  const defaults = Object.fromEntries(connectors.list().map(m => [m.cli, { logged_in: true, login_observation: 'signed_in' }]));
+  const displayVersion = (cli, version) => version ? ({ codex: `codex-cli ${version}`, claude: `${version} (Claude Code)`, agy: `Antigravity ${version}` }[cli] || version) : version;
+  const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, { installed: true, logged_in: true, version: displayVersion(m.cli, m.nativeMinVersion), tool_observation: 'ready' }]));
+  for (const [cli, status] of Object.entries(changes.statuses || {})) Object.assign(statuses[cli], status, Object.hasOwn(status, 'version') ? { version: displayVersion(cli, status.version) } : {});
+  for (const [cli, login] of Object.entries(changes.logins || {})) { defaults[cli] = login; statuses[cli].logged_in = login.logged_in; }
+  const status = service.status(defaults, { entries: [], inventoryComplete: true, slots: [] }, [], statuses);
+  if (changes.native_starts !== undefined) status.native_starts = changes.native_starts;
+  const hub = { machines: async () => ({ hub: {} }), call: async () => status };
+  return (await usage.machineAccounts(hub)).hub;
+}
+const thread = () => ({ project: '/project', sessions: [] });
+const accounts = () => connectors.list().map(m => ({ id: `default-${m.provider}`, provider: m.provider, paused: false }));
+
+test('native start kinds and the three reasons for requiring native', async () => {
+  const state = await machineState();
+  for (const [role, input, kind] of [
+    ['lead', {}, 'lead'], ['mapper', {}, 'helper'], ['sub-lead', { purpose: 'planning' }, 'planning'],
+    ...['sub-lead', 'worker', 'verifier'].flatMap(role => ['comparison', 'standalone'].map(mode => [role, { comparison_build: { mode } }, `${role}:${mode}`])),
+  ]) {
+    const start = nativeStart(state, thread(), role, input);
+    assert.equal(start.kind, kind);
+    assert.equal(start.required, true);
+    assert.deepEqual(start.clis, state.status.native_starts.projects['/project'][kind].clis);
+  }
+  assert.equal(nativeStart(state, { ...thread(), assistant: true }, 'lead').kind, 'assistant');
+  assert.equal(nativeStart(state, { ...thread(), project_lead: true }, 'lead').kind, 'project-lead');
+  assert.equal(nativeStart(state, { ...thread(), project_lead: true }, 'researcher').kind, 'project-lead-helper');
+  const parent = { name: 'parent', role: 'lead', live: true, transport: 'native', native_runtime: { required: true } };
+  const unenrolled = { ...state, status: { ...state.status, native_starts: undefined } };
+  const family = { project: '/removed', sessions: [parent] };
+  assert.equal(nativeStart(unenrolled, family, 'worker', { started_by: parent.name }).required, true);
+  assert.equal(startProblem(unenrolled, { ...nativeStart(unenrolled, family, 'worker', { started_by: parent.name }), accounts: accounts() }, 'gpt').cause, 'not_enabled');
+  assert.equal(nativeStart(unenrolled, family, 'lead').required, true);
+  parent.transport = 'terminal';
+  assert.equal(nativeStart(unenrolled, family, 'worker', { started_by: parent.name }).required, false);
+});
+
+test('native start problems use certain version and sign-in observations', async () => {
+  for (const manifest of connectors.list()) {
+    const provider = manifest.provider, cli = manifest.cli;
+    const minimum = manifest.nativeMinVersion;
+    const parts = minimum.split('.').map(Number);
+    const below = parts[2] ? `${parts[0]}.${parts[1]}.${parts[2] - 1}` : `${parts[0]}.${parts[1] - 1}.999`;
+    const above = `${parts[0] + 1}.0.0`;
+    for (const [version, cause] of [[below, 'too_old'], [minimum, null], [above, 'unsupported'], [`${minimum}-rc.1`, 'unsupported']]) {
+      const state = await machineState({ statuses: { [cli]: { version } } });
+      const start = { ...nativeStart(state, thread(), 'lead'), accounts: accounts() };
+      // The grant for the lead differs by provider; this test isolates version evidence.
+      start.clis = connectors.list().map(m => m.cli);
+      assert.equal(startProblem(state, start, provider)?.cause || null, cause, `${provider} ${version}`);
+    }
+    const missing = await machineState({ statuses: { [cli]: { installed: false, version: undefined, tool_observation: 'missing' } } });
+    const start = { ...nativeStart(missing, thread(), 'lead'), accounts: accounts(), clis: connectors.list().map(m => m.cli) };
+    assert.equal(startProblem(missing, start, provider).cause, 'missing');
+    assert.equal(startProblem(missing, { ...start, clis: [] }, provider).cause, 'not_enabled');
+    const unknown = await machineState({ statuses: { [cli]: { version: '', tool_observation: undefined } } });
+    assert.equal(startProblem(unknown, start, provider), null);
+    const signedOut = await machineState({ logins: { [cli]: { logged_in: false, login_observation: 'signed_out' } } });
+    assert.equal(startProblem(signedOut, start, provider).cause, 'signed_out');
+    const timedOut = await machineState({ logins: { [cli]: { logged_in: false } } });
+    assert.equal(startProblem(timedOut, start, provider), null);
+    assert.equal(startProblem({ reachable: false }, start, provider), null);
+    assert.equal(startProblem(missing, { ...start, required: false }, provider), null);
+  }
+});
+
+test('build placement uses the machine grants for each role and mode', async () => {
+  const granted = await machineState({ options: { nativeShellProjects: ['/project'], nativePilotDocuments: '@thread', nativePilotBuildMerges: true, nativePilotSandbox: '/usr/bin/bwrap' } });
+  const denied = await machineState({ options: { nativePilotProviders: ['claude'], nativeShellProjects: [], nativePilotDocuments: false, nativePilotBuildMerges: false, nativePilotSandbox: false } });
+  for (const role of ['sub-lead', 'worker', 'verifier']) for (const mode of ['comparison', 'standalone']) {
+    const input = { comparison_build: { mode } };
+    const yes = nativeStart(granted, thread(), role, input);
+    const no = nativeStart(denied, thread(), role, input);
+    assert.equal(yes.clis.includes('claude'), true, `${role}:${mode} grant`);
+    assert.equal(no.clis.includes('claude'), false, `${role}:${mode} no grant`);
+    assert.equal(startProblem(granted, { ...yes, accounts: accounts() }, 'claude'), null);
+    assert.equal(startProblem(denied, { ...no, accounts: accounts() }, 'claude').cause, 'not_enabled');
+  }
+});
+
+test('placement skips a blocked provider before applying lead pins and worker requests', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const { choose } = require('../app/balancer');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('native-placement-') });
+  await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async () => state.status;
+  hub.allThreads = async () => [];
+  await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; value.save_for_leads = false; value.review_families = 'both'; });
+  try {
+    const current = { ...thread(), machine: 'hub', provider: 'gpt', cli: 'codex' };
+    const lead = await choose(hub, current, 'lead');
+    assert.equal(lead.provider, 'claude');
+    assert.equal(lead.pinned_blocked, true);
+    assert.equal(lead.note, 'Codex skipped: 0.170.0 is too old. Using Claude.');
+    const worker = await choose(hub, current, 'worker', 'top', { provider: 'gpt' });
+    assert.equal(worker.provider, 'claude');
+    assert.match(worker.note, /Could not use gpt/);
+    assert.match(worker.note, /Codex skipped: 0.170.0 is too old/);
+    const reviewer = await choose(hub, current, 'reviewer');
+    assert.equal(reviewer.provider, 'claude');
+    const excluded = await choose(hub, current, 'worker', 'top', { not_provider: 'claude' });
+    assert.equal(excluded.wait.kind, 'start_problem');
+    await settings.update(hub, value => { value.review_families = 'gpt'; });
+    const family = await choose(hub, current, 'reviewer');
+    assert.equal(family.provider, 'claude');
+    assert.match(family.note, /Reviewers and checkers are set to GPT/);
+    await settings.update(hub, value => { value.review_families = 'both'; });
+    const recovery = await choose(hub, current, 'verifier', 'top', { provider: 'gpt', _recovery: {} });
+    assert.equal(recovery.provider, 'gpt');
+    await settings.update(hub, value => { value.worker_order = ['claude', 'openrouter']; value.margin = 50; value.save_for_leads = false; });
+    await usage.record(hub, { account: 'default-claude', at: new Date().toISOString(), week: { used: 70, resets_at: new Date(Date.now() + 3600000).toISOString() } });
+    const observed = (await usage.machineAccounts(hub)).hub;
+    assert.equal(observed.accounts['default-openrouter'], true);
+    assert.ok((await settings.load(hub)).worker_order.includes('openrouter'));
+    assert.ok(nativeStart(observed, current, 'worker').clis.includes('pi'));
+    await settings.modelCommand(hub, ['openrouter', 'heavy']);
+    const held = await choose(hub, current, 'worker');
+    assert.equal(held.provider, 'openrouter', JSON.stringify(held));
+  } finally { await hub.close(); }
+});
+
+test('a problem wait retains quota reset and a quota-only wait is unchanged', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const { choose } = require('../app/balancer');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('native-quota-') });
+  await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  let status = state.status;
+  hub.call = async () => status;
+  hub.allThreads = async () => [];
+  await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; value.save_for_leads = false; });
+  const reset = new Date(Date.now() + 3600000).toISOString();
+  await usage.record(hub, { account: 'default-claude', at: new Date().toISOString(), week: { used: 100, resets_at: reset } });
+  await usage.record(hub, { account: 'default-gpt', at: new Date().toISOString(), week: { used: 100, resets_at: new Date(Date.now() + 600000).toISOString() } });
+  try {
+    const input = { ...thread(), machine: 'hub' };
+    const wait = (await choose(hub, input, 'lead')).wait;
+    assert.equal(wait.kind, 'start_problem');
+    assert.equal(wait.problems[0].provider, 'gpt');
+    assert.equal(wait.until, reset);
+    assert.match(wait.reason, /Codex on hub is too old/);
+    assert.ok(wait.reason.includes(reset));
+    await usage.record(hub, { account: 'default-gpt', at: new Date().toISOString(), week: { used: 100, resets_at: reset } });
+    status = structuredClone(state.status);
+    status.codex.version = 'codex-cli 0.178.0';
+    usage.clearCache(hub);
+    const nativeQuota = (await choose(hub, input, 'lead')).wait;
+    delete status.native_starts;
+    usage.clearCache(hub);
+    const terminalQuota = (await choose(hub, input, 'lead')).wait;
+    assert.deepEqual(nativeQuota, terminalQuota);
+  } finally { await hub.close(); }
+});
+
+test('lead fallback is saved on success and restored on definite failure', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  for (const outcome of ['success', 'refusal', 'unknown']) {
+    const hub = new Hub({ stateDir: await makeTemp('native-lead-'), codeVersion: 'test' });
+    await hub.state.init();
+    await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; });
+    hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.allThreads = async () => [];
+    let launches = 0;
+    hub.call = async (_machine, route, method, body) => {
+      if (route === '/v1/status') return state.status;
+      if (route === '/v1/sessions' && method === 'POST') {
+        launches++;
+        if (outcome === 'refusal') throw require('../app/state').refusal(422, 'refused');
+        if (outcome === 'unknown') throw new Error('connection lost');
+        return { name: body.name, status: 'ready', transport: 'native' };
+      }
+      throw new Error(`unexpected route ${route}`);
+    };
+    const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+    record.provider = 'gpt'; record.cli = 'codex';
+    await hub.save(record);
+    try {
+      if (outcome === 'success') {
+        const result = await sessions.startSession(hub, record, { role: 'lead' });
+        assert.equal(result.note, 'Codex skipped: 0.170.0 is too old. Using Claude.');
+      } else await assert.rejects(sessions.startSession(hub, record, { role: 'lead' }));
+      const saved = await hub.state.thread(record.id);
+      assert.equal(saved.provider, outcome === 'refusal' ? 'gpt' : 'claude');
+      assert.equal(saved.cli, outcome === 'refusal' ? 'codex' : 'claude');
+      assert.equal(launches, outcome === 'unknown' ? 2 : 1);
+    } finally { await hub.close(); }
+  }
+});
+
+test('a native program refusal invalidates cached status for the next start', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState();
+  const hub = new Hub({ stateDir: await makeTemp('native-stale-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.allThreads = async () => [];
+  let status = state.status;
+  const launches = [];
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return status;
+    if (route === '/v1/preflight') return { ok: true };
+    if (route === '/v1/sessions' && method === 'POST') {
+      launches.push(body.cli);
+      if (body.cli === 'codex') {
+        status = structuredClone(status); status.codex.version = 'codex-cli 0.170.0';
+        throw Object.assign(new Error('Codex is too old'), { status: 422, code: 'native_program' });
+      }
+      return { name: body.name, status: 'ready', transport: 'native' };
+    }
+    throw new Error(`unexpected route ${route}`);
+  };
+  try {
+    const first = threads.emptyThread({ project: '/project', machine: 'hub' });
+    await hub.save(first);
+    await assert.rejects(sessions.startSession(hub, first, { role: 'lead' }), /too old/);
+    assert.equal((await hub.state.thread(first.id)).sessions[0].error, 'Codex is too old');
+    assert.deepEqual(launches, ['codex']);
+    const second = threads.emptyThread({ project: '/project', machine: 'hub' });
+    await hub.save(second);
+    const selected = await sessions.startSession(hub, second, { role: 'lead' });
+    assert.equal(selected.cli, 'claude');
+    assert.deepEqual(launches, ['codex', 'claude']);
+  } finally { await hub.close(); }
+});
+
+test('settings and Ready expose the native minimum only when native is enabled', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const harnesses = require('../app/harnesses');
+  const ready = require('../app/ready');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('native-ready-'), codeVersion: 'test' });
+  await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.allThreads = async () => [];
+  let status = state.status;
+  hub.call = async () => status;
+  try {
+    let described = await harnesses.describe(hub);
+    assert.equal(described.machines[0].harnesses.gpt.native_minimum, '0.178.0');
+    let result = await ready.check(hub, { ...thread(), machine: 'hub', cli: 'codex', provider: 'gpt' });
+    assert.ok(result.missing.some(line => line.includes('0.170.0 is too old')));
+    status = structuredClone(status); status.codex.version = 'codex-cli 1.0.0';
+    result = await ready.check(hub, { ...thread(), machine: 'hub', cli: 'codex', provider: 'gpt' });
+    assert.ok(result.missing.some(line => line.includes('1.0.0 is not supported')));
+    status.codex.version = 'codex-cli 0.170.0'; delete status.native_starts;
+    usage.clearCache(hub);
+    described = await harnesses.describe(hub);
+    assert.equal(Object.hasOwn(described.machines[0].harnesses.gpt, 'native_minimum'), false);
+    result = await ready.check(hub, { ...thread(), machine: 'hub', cli: 'codex', provider: 'gpt' });
+    assert.equal(result.missing.some(line => line.includes('0.170.0 is too old')), false);
+  } finally { await hub.close(); }
+});
+
+
+test('an inherited pool survives a wait and drops when its provider is blocked', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState({ statuses: { agy: { version: '1.5.30' }, claude: { version: '2.1.347' } } });
+  const hub = new Hub({ stateDir: await makeTemp('native-pool-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gemini', 'claude']; value.worker_order = ['gemini', 'claude']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.allThreads = async () => [];
+  let status = state.status, launches = [];
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return status;
+    if (route === '/v1/sessions' && method === 'POST') { launches.push(body); return { name: body.name, status: 'ready' }; }
+    throw new Error(`unexpected route ${route}`);
+  };
+  try {
+    const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+    Object.assign(record, { provider: 'gemini', cli: 'agy', quota_pool: 'gemini' });
+    await hub.save(record);
+    const asked = await require('../app/balancer').choose(hub, record, 'lead', 'top', { quota_pool: 'gemini' });
+    assert.equal(asked.wait.kind, 'start_problem');
+    assert.equal(asked.wait.problems[0].provider, 'gemini');
+    const waiting = await sessions.startSession(hub, record, { role: 'lead', quota_pool: 'gemini', inherited_pool: true });
+    assert.equal(waiting.status, 'waiting');
+    assert.equal(waiting.waiting_kind, 'start_problem');
+    assert.equal(waiting.pending_start.inherited_pool, true);
+    assert.equal(waiting._placement.inherited_pool, true);
+    assert.equal(launches.length, 0);
+    status = structuredClone(status); status.claude.version = '2.1.348 (Claude Code)'; usage.clearCache(hub);
+    const started = await sessions.startSession(hub, record, { ...waiting.pending_start, _waiting: waiting });
+    assert.equal(started.provider, 'claude');
+    assert.equal(started.waiting_kind, undefined);
+    assert.equal(record.quota_pool, undefined);
+    assert.equal(launches.length, 1);
+    assert.equal(launches[0].cli, 'claude');
+  } finally { await hub.close(); }
+});
+
+test('a terminal lead in an enrolled project cannot start a helper', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const { choose } = require('../app/balancer');
+  const state = await machineState();
+  const hub = new Hub({ stateDir: await makeTemp('native-terminal-parent-') });
+  await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async () => state.status;
+  hub.allThreads = async () => [];
+  const record = { ...thread(), machine: 'hub', sessions: [{ name: 'lead', role: 'lead', live: true, transport: 'terminal' }] };
+  try {
+    await assert.rejects(choose(hub, record, 'mapper', 'top', { started_by: 'lead' }), error => error.agent_reason === true && error.message === "This thread's lead still runs in a terminal. Restart the lead first.");
+    delete state.status.native_starts; usage.clearCache(hub);
+    assert.ok((await choose(hub, record, 'mapper', 'top', { started_by: 'lead' })).provider);
+  } finally { await hub.close(); }
+});
+
+test('ordinary and conversation roles send one native launch after skipping an old provider', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } }, options: { nativeShellProjects: ['/project'], nativePilotDocuments: '@thread', nativePilotBuildMerges: true, nativePilotSandbox: '/usr/bin/bwrap' } });
+  const hub = new Hub({ stateDir: await makeTemp('native-roles-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; value.save_for_leads = false; value.assistant = 'on'; value.project_leads = 'on'; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.allThreads = async () => [];
+  const launches = [];
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return state.status;
+    if (route === '/v1/sessions' && method === 'POST') { launches.push(body); return { name: body.name, status: 'ready' }; }
+    throw new Error(`unexpected route ${route}`);
+  };
+  try {
+    for (const kind of ['lead', 'sub-lead', 'mapper', 'designer', 'worker', 'reviewer', 'verifier', 'researcher', 'assistant', 'project-lead', 'project-lead-researcher']) {
+      const role = kind === 'assistant' || kind === 'project-lead' ? 'lead' : kind === 'project-lead-researcher' ? 'researcher' : kind;
+      const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+      if (kind === 'assistant') record.assistant = true;
+      if (kind.startsWith('project-lead')) record.project_lead = true;
+      const parent = { name: 'native-parent', role: role === 'worker' ? 'sub-lead' : 'lead', live: true, transport: 'native', native_runtime: { required: true } };
+      if (role !== 'lead') record.sessions.push(parent);
+      await hub.save(record);
+      const before = launches.length;
+      const started = await sessions.startSession(hub, record, { role, ...(role !== 'lead' ? { started_by: parent.name } : {}) });
+      assert.equal(launches.length, before + 1, kind);
+      assert.equal(launches.at(-1).cli, 'claude', role);
+      assert.equal(launches.at(-1).required_native_protocol, 1, role);
+      assert.match(started.note, /Codex skipped: 0.170.0 is too old/, role);
+      assert.notEqual(started.status, 'waiting', role);
+    }
+  } finally { await hub.close(); }
+});
+
+test('stopping a start-problem wait clears its waiting details', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' }, claude: { version: '2.1.347' } } });
+  const hub = new Hub({ stateDir: await makeTemp('native-stop-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async () => state.status;
+  hub.allThreads = async () => [];
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  await hub.save(record);
+  try {
+    const waiting = await sessions.startSession(hub, record, { role: 'lead' });
+    assert.equal(waiting.waiting_kind, 'start_problem');
+    assert.ok(waiting.waiting_problems.length);
+    assert.equal(record.cards.some(card => card.blocker_type === 'sign_in'), false);
+    await sessions.stopManagedSession(hub, record, waiting);
+    const saved = (await hub.state.thread(record.id)).sessions[0];
+    assert.equal(saved.status, 'stopped');
+    for (const field of ['waiting_until', 'waiting_reason', 'waiting_provider', 'waiting_kind', 'waiting_problems', 'pending_start']) assert.equal(Object.hasOwn(saved, field), false, field);
+  } finally { await hub.close(); }
+});
+
+test('terminal placement and start bodies do not depend on native version floors', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('terminal-placement-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } }); hub.allThreads = async () => [];
+  let status = structuredClone(state.status); delete status.native_starts;
+  hub.call = async (_machine, route) => route === '/v1/preflight' ? { ok: true } : status;
+  try {
+    const record = { ...thread(), id: 'terminal-thread', machine: 'hub', provider: null, cli: null, cards: [], queues: {}, sent: [] };
+    const first = await sessions.preparePlacement(hub, structuredClone(record), 'lead', {});
+    status = structuredClone(status); status.codex.version = 'codex-cli 0.178.0'; usage.clearCache(hub);
+    const second = await sessions.preparePlacement(hub, structuredClone(record), 'lead', {});
+    assert.deepEqual(first.selection, second.selection);
+    const session = { role: 'lead', name: 'wc-terminal-lead', token: 'test', started_by: null };
+    const body = placement => sessions.buildStartBody(record, session, { role: 'lead', ...placement }, placement.settings);
+    assert.deepEqual(body(first), body(second));
+    assert.equal(Object.hasOwn(body(first), 'required_native_protocol'), false);
+  } finally { await hub.close(); }
+});
+
+test('planning drafter uses the same native placement and note', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const planning = require('../app/planning');
+  const threads = require('../app/threads');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('native-drafter-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; value.save_for_leads = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } }); hub.allThreads = async () => [];
+  const launches = [];
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return state.status;
+    if (route === '/v1/sessions' && method === 'POST') { launches.push(body); return { name: body.name, status: 'ready' }; }
+    throw new Error(`unexpected route ${route}`);
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  const parent = { name: 'native-parent', role: 'lead', live: true, transport: 'native', native_runtime: { required: true }, queue: [] };
+  const draft = { name: 'draft', role: 'sub-lead', purpose: 'planning', started_by: parent.name, live: true, status: 'starting', queue: [], token: 'test', attempt_id: 'draft', pending_start: { role: 'sub-lead', started_by: parent.name }, planning: { launch: 'reserved', input_commit: 'a'.repeat(40) } };
+  record.sessions.push(parent, draft);
+  await hub.save(record);
+  try {
+    await planning.launch(hub, record.id, draft.name);
+    const stored = (await hub.state.thread(record.id)).sessions.find(item => item.name === draft.name);
+    assert.equal(launches.length, 1);
+    assert.equal(launches[0].cli, 'claude');
+    assert.equal(launches[0].purpose, 'planning');
+    assert.equal(launches[0].required_native_protocol, 1);
+    assert.match(stored.note, /Codex skipped: 0.170.0 is too old/);
+    assert.equal(stored.planning.launch, 'launched');
+    const validStarts = structuredClone(state.status.native_starts);
+    state.status.native_starts = (await machineState({ options: { nativePilotPlanning: false } })).status.native_starts;
+    usage.clearCache(hub);
+    const waitingThread = threads.emptyThread({ project: '/project', machine: 'hub' });
+    const waitingDraft = { ...structuredClone(draft), name: 'waiting-draft', attempt_id: 'waiting-draft' };
+    waitingThread.sessions.push(structuredClone(parent), waitingDraft);
+    await hub.save(waitingThread);
+    await planning.launch(hub, waitingThread.id, waitingDraft.name);
+    const savedWait = (await hub.state.thread(waitingThread.id)).sessions.find(item => item.name === waitingDraft.name);
+    assert.equal(savedWait.waiting_kind, 'start_problem');
+    assert.ok(savedWait.waiting_problems.length);
+    assert.equal(launches.length, 1);
+    const failureThread = threads.emptyThread({ project: '/project', machine: 'hub' });
+    const waitingSnapshot = await hub.state.thread(waitingThread.id);
+    failureThread.sessions = structuredClone(waitingSnapshot.sessions);
+    failureThread.sessions.find(item => item.name === parent.name).transport = 'terminal';
+    await hub.save(failureThread);
+    await planning.launch(hub, failureThread.id, waitingDraft.name);
+    const failed = (await hub.state.thread(failureThread.id)).sessions.find(item => item.name === waitingDraft.name);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.waiting_kind, undefined);
+    assert.equal(failed.waiting_problems, undefined);
+    const retireThread = threads.emptyThread({ project: '/project', machine: 'hub' });
+    retireThread.sessions = structuredClone(waitingSnapshot.sessions);
+    await hub.save(retireThread);
+    assert.equal(await planning.retireForArchive(hub, retireThread), true);
+    const retired = (await hub.state.thread(retireThread.id)).sessions.find(item => item.name === waitingDraft.name);
+    assert.equal(retired.status, 'stopped');
+    assert.equal(retired.waiting_kind, undefined);
+    assert.equal(retired.waiting_problems, undefined);
+    state.status.native_starts = validStarts; usage.clearCache(hub);
+    await planning.launch(hub, waitingThread.id, waitingDraft.name);
+    const resumed = (await hub.state.thread(waitingThread.id)).sessions.find(item => item.name === waitingDraft.name);
+    assert.equal(resumed.planning.launch, 'launched');
+    assert.equal(resumed.waiting_kind, undefined);
+    assert.equal(resumed.waiting_problems, undefined);
+    assert.equal(launches.length, 2);
+  } finally { await hub.close(); }
+});
+
+test('build roles use the machine grant in both modes before sending a launch', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const rounds = require('../app/comparison-rounds');
+  const threads = require('../app/threads');
+  const grant = { nativeShellProjects: ['/project'], nativePilotDocuments: '@thread', nativePilotBuildMerges: true, nativePilotSandbox: '/usr/bin/bwrap' };
+  for (const allowed of [false, true]) for (const mode of ['comparison', 'standalone']) for (const role of ['sub-lead', 'worker', 'verifier']) {
+    const state = await machineState({ statuses: { codex: { version: '0.170.0' } }, options: allowed ? grant : { nativePilotProviders: ['claude'] } });
+    const hub = new Hub({ stateDir: await makeTemp('native-build-grant-'), codeVersion: 'test' });
+    await hub.state.init();
+    await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; value.save_for_leads = false; });
+    hub.machines = async () => ({ hub: { name: 'hub' } }); hub.allThreads = async () => [];
+    const launches = [];
+    hub.call = async (_machine, route, method, body) => {
+      if (route === '/v1/status') return state.status;
+      if (route === '/v1/sessions' && method === 'POST') { launches.push(body); return { name: body.name, role: body.role, thread_id: body.thread_id, status: 'ready' }; }
+      throw new Error(`unexpected route ${route}`);
+    };
+    const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+    record.local_run_id = 'run';
+    const build = { run_id: 'run', approval_id: 'approval', mode };
+    const parent = { name: 'parent', role: role === 'sub-lead' ? 'lead' : 'sub-lead', live: true, status: 'ready', transport: 'native', native_runtime: { required: true }, local_run_id: 'run', attempt_id: 'parent', queue: [], ...(role === 'sub-lead' ? {} : { comparison_build: build }) };
+    record.sessions.push(parent);
+    if (role !== 'sub-lead') record.comparison_build = build;
+    record.pinned.progress = { stage: 'build', tasks: [{ id: 'task', status: 'pending' }] };
+    let round;
+    if (role === 'verifier' && mode === 'comparison') round = rounds.open(record, parent, { attempt: 'round', pass: 1, slots: 1, revision: 'a'.repeat(40) });
+    await hub.save(record);
+    try {
+      const input = { role, started_by: parent.name, attempt_id: 'child', comparison_build: build, ...(role === 'worker' ? { task: 'task' } : {}), ...(round ? { verification_round: round.id, verification_slot: 1 } : {}) };
+      const child = await sessions.startSession(hub, record, input);
+      if (allowed) {
+        assert.equal(launches.length, 1, `${role}:${mode}`);
+        assert.equal(child.provider, 'claude');
+        assert.equal(launches[0].required_native_protocol, 1);
+        assert.match(child.note, /Codex skipped/);
+      } else {
+        assert.equal(launches.length, 0, `${role}:${mode}`);
+        assert.equal(child.waiting_kind, 'start_problem');
+        assert.ok(child.waiting_problems.some(problem => problem.provider === 'claude' && problem.cause === 'not_enabled'));
+      }
+    } finally { await hub.close(); }
+  }
+});
+
+test('public session and Agents data include the reason and note without tokens', () => {
+  const sessions = require('../app/sessions');
+  const agents = require('../app/agents');
+  const polling = require('../app/polling');
+  const lead = { name: 'lead', role: 'lead', live: true, status: 'waiting', waiting_kind: 'start_problem', waiting_reason: 'Waiting: Codex on hub is too old', note: 'Codex skipped.', token: 'private' };
+  const helper = { name: 'helper', role: 'researcher', started_by: 'lead', live: false, status: 'failed', error: 'Could not start', note: 'Claude skipped.', token: 'private' };
+  const record = { id: 'public-data', title: 'Example', machine: 'hub', project: '/project', sessions: [lead, helper], cards: [], queues: {}, sent: [] };
+  const visible = sessions.publicSession(lead);
+  assert.equal(visible.waiting_kind, 'start_problem');
+  assert.equal(visible.waiting_reason, lead.waiting_reason);
+  assert.equal(visible.note, lead.note);
+  assert.equal(Object.hasOwn(visible, 'token'), false);
+  for (const rows of [agents.buildAgents([record]), agents.buildAgents([polling.projectThread(record)])]) {
+    assert.equal(rows[0].session.note, lead.note);
+    const child = rows[0].session.children.find(item => item.name === helper.name);
+    assert.equal(child.error, helper.error);
+    assert.equal(child.note, helper.note);
+    assert.equal(JSON.stringify(rows).includes('private'), false);
+  }
+});
+
+test('new machine grants become available after the status cache is refreshed', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const { choose } = require('../app/balancer');
+  const missing = await machineState({ statuses: { codex: { version: '0.170.0' } }, options: { nativePilotBuilds: false } });
+  const granted = await machineState({ statuses: { codex: { version: '0.170.0' } }, options: { nativeShellProjects: ['/project'], nativePilotDocuments: '@thread', nativePilotBuildMerges: true, nativePilotSandbox: '/usr/bin/bwrap' } });
+  const hub = new Hub({ stateDir: await makeTemp('native-new-grant-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.worker_order = ['gpt', 'claude']; value.save_for_leads = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } }); hub.allThreads = async () => [];
+  let status = missing.status;
+  hub.call = async () => status;
+  const record = { ...thread(), machine: 'hub' };
+  const input = { comparison_build: { mode: 'standalone' } };
+  try {
+    assert.equal((await choose(hub, record, 'worker', 'top', input)).wait.kind, 'start_problem');
+    status = granted.status;
+    assert.equal((await choose(hub, record, 'worker', 'top', input)).wait.kind, 'start_problem');
+    usage.clearCache(hub);
+    assert.equal((await choose(hub, record, 'worker', 'top', input)).provider, 'claude');
+  } finally { await hub.close(); }
+});

@@ -873,7 +873,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       ...(value.base_branch ? { base_branch: value.base_branch } : {}),
       ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') {
-      const result = { session: sessionInfo(value.session) };
+      const result = { session: sessionInfo(value.session), ...(typeof value.session.note === 'string' ? { note: safeReason(value.session.note, 'Placement note unavailable.') } : {}) };
       // The coordinator can act on a report in this turn or receive it after yielding.
       if (body.role === 'worker' || body.role === 'verifier')
         result.delivery = 'The report arrives as a new message, during this turn or after it. Carry on with other work; if none is left, end your turn. Do not poll.';

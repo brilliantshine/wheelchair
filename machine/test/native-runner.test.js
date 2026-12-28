@@ -640,7 +640,7 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
       return Response.json({ error: 'only the current live recovery owner may read' }, { status: 403 });
     if (calls.at(-1).body.text === 'lost response') throw Error('offline');
     return Response.json({ id: 'posted', sessions: [{ name: 'helper', token: 'private', waiting_reason: 'obsolete' }, { name: 'builder', ...wait }],
-      session: { name: 'builder', ...wait, token: 'private', pending_start: { brief: 'private' } } });
+      session: { name: 'builder', ...(calls.at(-1).body.attempt_id === 'with-note-ready' ? { status: 'ready' } : wait), ...(['with-note', 'with-note-ready'].includes(calls.at(-1).body.attempt_id) ? { note: 'Codex skipped: too old. Using Claude.' } : {}), token: 'private', pending_start: { brief: 'private' } } });
   });
   const message = { to: 'wc-other-lead', text: 'private question', asks: true };
   const send = args => run('turn', 'call', 'wheelchair_message', args);
@@ -666,6 +666,12 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const started = await run('turn', 'start', 'wheelchair_session_start', { role: 'sub-lead', attempt: 'one', title: 'build', brief: 'private brief' });
   assert.deepEqual(JSON.parse(started), { session: { name: 'builder', ...wait } });
   assert.equal(calls.at(-1).body.attempt_id, 'one');
+  const noted = JSON.parse(await run('turn', 'noted', 'wheelchair_session_start', { role: 'sub-lead', attempt: 'with-note', title: 'build', brief: 'private brief' }));
+  assert.equal(noted.note, 'Codex skipped: too old. Using Claude.');
+  assert.equal(noted.session.waiting_reason, wait.waiting_reason);
+  const readyNote = JSON.parse(await run('turn', 'ready-note', 'wheelchair_session_start', { role: 'sub-lead', attempt: 'with-note-ready', title: 'build', brief: 'private brief' }));
+  assert.deepEqual(readyNote, { session: { name: 'builder', status: 'ready' }, note: 'Codex skipped: too old. Using Claude.' });
+  assert.equal(Object.hasOwn(JSON.parse(await run('turn', 'list-again', 'wheelchair_session_list', {})), 'note'), false);
   const build = create({ agentTools: 'build-lead', env: {
     WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'synthetic-token',
   } }, journal, controller.signal);

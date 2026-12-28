@@ -849,7 +849,7 @@ test('a marked machine refusal clears the saved lead start', async () => {
   });
 });
 
-test('a start check after branch settlement does not claim nothing happened', async () => {
+test('a start refusal after branch settlement is marked', async () => {
   const { makeTemp } = require('../../test-support/run-dir');
   const { Hub } = require('../app/hub');
   const sessions = require('../app/sessions');
@@ -860,8 +860,24 @@ test('a start check after branch settlement does not claim nothing happened', as
   let calls = 0;
   hub.call = async (_machine, route) => { assert.equal(route, '/v1/thread-branch'); calls++; return { result: 'keep' }; };
   try {
-    await assert.rejects(sessions.startSession(hub, thread, { role: 'invalid' }), error => error.status === 400 && error.agent_reason === undefined);
+    await assert.rejects(sessions.startSession(hub, thread, { role: 'invalid' }), error => error.status === 400 && error.agent_reason === true);
     assert.equal(calls, 1);
     assert.equal((await hub.state.thread(thread.id)).branch_wanted, undefined);
+  } finally { await hub.close(); }
+});
+
+
+test('a saved waiting start that may still run does not report a definite refusal', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const hub = new Hub({ stateDir: await makeTemp('waiting-refusal-'), codeVersion: 'v1' });
+  await hub.state.init();
+  const waiting = { role: 'invalid', live: true, status: 'waiting', pending_start: { role: 'invalid' } };
+  const thread = { id: 'waiting-start', machine: 'hub', project: '/tmp/project', sessions: [waiting], cards: [], queues: {}, sent: [] };
+  await hub.save(thread);
+  try {
+    await assert.rejects(sessions.startSession(hub, thread, { role: 'invalid', _waiting: waiting }), error => error.status === 400 && error.agent_reason === undefined);
+    assert.equal((await hub.state.thread(thread.id)).sessions[0].status, 'waiting');
   } finally { await hub.close(); }
 });

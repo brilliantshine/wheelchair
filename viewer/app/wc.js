@@ -520,8 +520,9 @@ async function main(argv) {
     const response = JSON.parse(result.output);
     if (response.note) process.stderr.write(`${response.note}\n`);
     if (response.session?.status === 'waiting') {
-      if (!response.session.waiting_reason?.endsWith('in Settings → Models')) process.stdout.write(`waiting for room until ${response.session.waiting_until}\n`);
-      if (response.session.waiting_reason?.endsWith(' is left out in Settings') || response.session.waiting_reason?.endsWith('in Settings → Models')) process.stdout.write(`waiting: ${response.session.waiting_reason}\n`);
+      if (response.session.waiting_kind === 'start_problem') process.stdout.write(`${response.session.waiting_reason}\n`);
+      else if (!response.session.waiting_reason?.endsWith('in Settings → Models')) process.stdout.write(`waiting for room until ${response.session.waiting_until}\n`);
+      if (response.session.waiting_kind !== 'start_problem' && (response.session.waiting_reason?.endsWith(' is left out in Settings') || response.session.waiting_reason?.endsWith('in Settings → Models'))) process.stdout.write(`waiting: ${response.session.waiting_reason}\n`);
     }
   }
   if (group === 'session' && !full && ['start', 'list'].includes(operation)) {
