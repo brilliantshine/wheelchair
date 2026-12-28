@@ -22,6 +22,7 @@ function repo(root, name) {
 async function fixture() {
   const root = makeTempSync('multi-workspace-'), a = repo(root, 'a'), b = repo(root, 'b');
   const machine = new MachineService({ stateDir: path.join(root, 'state'), win: { procRoot: root, etcRoot: root, runRoot: root } });
+  machine.config.agent_transport = 'terminal';
   machine.authorize = async (req, kind) => kind === 'agent' ? Object.values(machine.sessions).find(s => s.token === req.headers['x-wheelchair-session-token']) : null;
   machine.versionGate = async () => null; machine.checkReady = async () => {}; machine.prepareLaunch = async (input, session, adapter) => ({ commandText: JSON.stringify(machine.launchEnv(session, adapter, null)), windowsTools: false });
   machine.tmux = () => ({ ok: true, stdout: '' }); machine.liveTmux = () => new Set(); machine.emitEvent = async () => {};
@@ -538,6 +539,7 @@ function nativeRunner(machine, handles = new Map()) {
 
 function enableNative(f) {
   const machine = f.machine;
+  machine.nativeStartupOptions = true;
   Object.assign(machine.options, {
     nativePilotProject: [f.a], nativeShellProjects: [f.a], nativeRequired: true,
     nativePilotChildren: true, nativePilotPlanning: true, nativePilotBuilds: true, nativePilotWorkerWrites: true,

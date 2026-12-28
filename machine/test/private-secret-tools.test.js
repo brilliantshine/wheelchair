@@ -95,6 +95,7 @@ async function startMachineFixture(t, { socketPath, hubServerUrl = null } = {}) 
     pasteSettleMs: 0,
   });
   machine.config = {
+    agent_transport: 'terminal',
     secret_file: secretFile,
     ...(hubServerUrl ? { hub_url: hubServerUrl } : {}),
   };

@@ -320,7 +320,7 @@ function transport(service, input) {
   if (service.nativeStartupOptions) return required(service, input) ? 'native' : 'auto';
   if (input.role === 'lead') return service.config?.agent_transport === 'terminal' ? 'terminal' : 'native';
   const parent = service.sessions?.[input.started_by];
-  return parent?.thread_id === input.thread_id && parent.transport === 'native' ? 'native' : 'terminal';
+  return parent && parent.thread_id === input.thread_id && parent.transport === 'native' ? 'native' : 'terminal';
 }
 
 // Settings-only admission for a fresh start. Request identity and grants are

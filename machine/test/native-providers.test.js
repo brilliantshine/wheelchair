@@ -1714,6 +1714,7 @@ test('installed transport follows the switch for leads and the recorded starter 
     }
     assert.equal(status.assistant.required, setting === 'native');
   }
+  assert.equal(transport(service, { role: 'worker' }), 'terminal');
   service.nativeStartupOptions = true;
   service.config.agent_transport = 'terminal';
   assert.equal(transport(service, { ...lead, project_dir: '/project' }), 'native');
