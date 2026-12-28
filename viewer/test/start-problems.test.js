@@ -810,3 +810,35 @@ test('a waiting helper still requires native after its starter ends', async () =
     assert.equal(launches[0].required_native_protocol, 1);
   } finally { await hub.close(); }
 });
+
+test('start problem card combines waits and stays dismissed until problems change', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const { emptyThread } = require('../app/threads');
+  const { syncCard, closeForArchive, problemWait } = require('../app/start-problems');
+  const { resolveCard } = require('../app/cards');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('problem-card-') });
+  await hub.state.init();
+  const record = emptyThread({ project: '/project', machine: 'hub' });
+  const state = { ...machine, harnesses: { gpt: { managed: true } } };
+  const problem = { gpt: { cause: 'too_old', version: '0.170.0', minimum: '0.178.0' } };
+  const wait = problemWait(problem, ['gpt'], 'hub', state);
+  record.sessions.push({ live: true, status: 'waiting', role: 'lead', waiting_kind: wait.kind, waiting_problems: wait.problems });
+  try {
+    await syncCard(hub, record);
+    let card = record.cards.at(-1);
+    assert.equal(card.title, 'No AI can start the lead');
+    assert.equal(card.lines[0].text, 'Codex on hub is 0.170.0. Agents need 0.178.0 or newer.');
+    assert.equal(card.lines[0].action, 'update');
+    resolveCard(card, 'user', 'Dismissed');
+    await syncCard(hub, record);
+    assert.equal(record.cards.length, 1);
+    await syncCard(hub, record, { extra: [{ provider: 'claude', machine: 'hub', cause: 'missing' }] });
+    card = record.cards.at(-1);
+    assert.equal(card.lines.length, 2);
+    assert.equal(card.lines[1].text, 'Claude Code on hub is not installed. Install it in Settings → AI providers.');
+    closeForArchive(record);
+    assert.equal(card.answered, true);
+  } finally { await hub.close(); }
+});

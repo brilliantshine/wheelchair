@@ -1304,7 +1304,8 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
     try {
       bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by }, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
-    if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
+    if (role === 'lead' && selection.wait.kind !== 'start_problem') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
+    await require('./start-problems.js').syncCard(hub, thread);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
     else await hub.save(thread);
     return waiting;
@@ -1384,6 +1385,7 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
   Object.assign(session, { live: true, model: resolved.model, effort: sessionEffort, ...(split ? { quota_pool: selection.quota_pool, sign_in_generation: selection.sign_in_generation || null } : {}), status: 'starting', cli, provider: selection.provider, account: selection.account.id, template_id: layers.template?.id || null, ...(role === 'lead' ? { style_version: settings.style_version } : {}) });
   if (selection.note) session.note = selection.note;
   delete session.pending_start; clearWait(session);
+  await require('./start-problems.js').syncCard(hub, thread);
   const firstMessage = PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief);
   const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   if (binding) {
@@ -5322,6 +5324,7 @@ async function finishManagedStop(hub, thread, target, result, proof, { unexpecte
   if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
   target.status = unexpected ? 'ended' : 'stopped';
   delete target.pending_start; clearWait(target);
+  await require('./start-problems.js').syncCard(hub, thread);
   if (proof) {
     delete target._helper_stop_pending;
     helperRecovery.capture(thread, target, proof);
