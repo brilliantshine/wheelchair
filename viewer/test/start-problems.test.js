@@ -1181,3 +1181,27 @@ test('native problems replace a terminal sign-in card and do not reopen it on re
     assert.equal(record.cards.filter(card => card.blocker_type === 'sign_in' && !card.answered).length, 0);
   } finally { await hub.close(); }
 });
+
+test('assistant and project lead waits post cards in their own conversations', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('problem-conversations-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; s.assistant = 'on'; s.project_leads = 'on'; });
+  hub.machines = async () => ({ hub: { name: 'hub' } }); hub.call = async () => state.status;
+  try {
+    for (const kind of ['assistant', 'project_lead']) {
+      const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+      record[kind] = true;
+      await hub.save(record);
+      const waiting = await sessions.startSession(hub, record, { role: 'lead' });
+      assert.equal(waiting.waiting_kind, 'start_problem');
+      const saved = await hub.thread(record.id);
+      assert.equal(saved.cards.filter(card => card.reason === 'start_problem' && !card.answered).length, 1);
+    }
+  } finally { await hub.close(); }
+});
