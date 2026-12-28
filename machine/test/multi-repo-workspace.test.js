@@ -1225,8 +1225,24 @@ test('native group restart adopts only a matching terminal lead plan and preserv
       try {
         const next = await started(p.start('bad', { restart_attempt: 'bad', resume_plan: 'not-present' }));
         assert.equal(next.native_plan, '@thread');
-        assert.ok(messages.some(line => line.includes('existing plan could not be adopted')));
+        assert.ok(messages.some(line => line.includes(next.name) && line.includes('existing plan could not be adopted')));
       } finally { console.error = original; }
+    });
+    await t.test('a saved assignment from another checkout refuses the restart', async () => {
+      const p = await prepare();
+      const dir = path.join(f.machine.stateDir, 'native-plans');
+      const before = new Set(fs.readdirSync(dir));
+      const previous = await started(p.start('assigned', { restart_attempt: 'assigned', resume_plan: 'example' }));
+      assert.equal(previous.native_plan, 'example');
+      const names = fs.readdirSync(dir).filter(name => !before.has(name));
+      assert.equal(names.length, 1);
+      const file = path.join(dir, names[0]);
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.notEqual(saved.checkout, '0'.repeat(64));
+      fs.writeFileSync(file, JSON.stringify({ ...saved, checkout: '0'.repeat(64) }));
+      const result = await p.start('changed-assignment', { restart_attempt: 'changed-assignment', resume_plan: 'example' });
+      assert.equal(result.status, 409);
+      assert.match(result.body.error, /plan assignment changed/);
     });
     await t.test('a live lead gives no plan to a start that is not its handover', async () => {
       const p = await prepare();

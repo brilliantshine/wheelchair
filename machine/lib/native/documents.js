@@ -177,16 +177,14 @@ async function launchPlan(service, session, resumePlan) {
   if (!isLead) check(lead?.role === 'lead' && lead.thread_id === session.thread_id
     && lead.session_instance === session.started_by_instance && checkout(lead) === checkout(session),
     'plan starter changed');
-  let slug;
-  try {
-    slug = await assigned(service, session);
-    if (!slug && resumePlan && (isLead || lead.native_plan === scope)) {
-      slug = await resumeAssignment(service, lead, resumePlan);
-      if (!slug && isLead) console.error('machine: existing plan could not be adopted');
+  let slug = await assigned(service, session);
+  if (!slug && resumePlan && (isLead || lead.native_plan === scope)) {
+    if (!isLead) slug = await resumeAssignment(service, lead, resumePlan);
+    else {
+      try { slug = await resumeAssignment(service, lead, resumePlan); }
+      catch { slug = null; }
+      if (!slug) console.error(`machine: ${session.name}: existing plan could not be adopted`);
     }
-  } catch (error) {
-    if (!isLead) throw error;
-    console.error('machine: existing plan could not be adopted');
   }
   if (isLead) return slug || scope;
   check(slug && ([scope, slug].includes(lead.native_plan) || (await released(service, session)).includes(lead.native_plan)), 'lead must create the plan first');
