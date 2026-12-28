@@ -1895,6 +1895,7 @@ function terminalCodex(t, connector, machine) {
   t.mock.method(connector, 'leadInputEvidence', async (_session, receipt) => ({ disposition: 'accepted', turn_id: 'fixture-' + receipt.id, turn_state: 'active' }));
   t.mock.method(connector, 'leadInputTurn', async (_session, _pane, state) => ({ turn_id: state.turn_id, turn_state: 'ended' }));
   t.mock.method(connector, 'onTurnEnded', async () => ({}));
+  t.mock.method(connector, 'leadInputBoundary', async pane => ({ fixture: pane.name }));
   t.mock.method(connector, 'leadInputCompletion', async (_session, event) => ({ disposition: 'terminal', turn_id: event.turn_id }));
   const tmux = machine.tmux.bind(machine);
   machine.tmux = (args, options) => {
@@ -1905,14 +1906,15 @@ function terminalCodex(t, connector, machine) {
     return result;
   };
   const completed = new Set();
-  return async pane => {
+  return async (pane, { startup = false } = {}) => {
     if (!pane || pane.transport === 'native') return;
     if (pane.status === 'starting') await machine.checkReady(pane);
     const receipt = Object.values(pane.lead_input?.receipts || {}).find(r =>
       r.disposition === 'accepted' && r.turn_id && !completed.has(r.turn_id));
-    if (!receipt) return;
-    completed.add(receipt.turn_id);
-    await machine.hook(pane.name, { type: 'turn-ended', source_id: receipt.turn_id, turn_id: receipt.turn_id });
+    const turn = receipt?.turn_id || (startup && pane.status === 'ready' ? 'startup-' + pane.name : null);
+    if (!turn || completed.has(turn)) return;
+    completed.add(turn);
+    await machine.hook(pane.name, { type: 'turn-ended', source_id: turn, turn_id: turn });
   };
 }
 
@@ -1925,16 +1927,42 @@ if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process
 if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
 if (process.argv[2] !== 'app-server') process.exit(1);
 const send = value => console.log(JSON.stringify(value));
+const threadId = require('node:crypto').randomUUID();
+const output = ${JSON.stringify(path.join(root, 'mapper-result'))};
 let nextTurn = 0;
+let toolTurn;
+function complete(turn) {
+  send({ method: 'item/completed', params: { threadId, turnId: turn.id,
+    item: { id: turn.id + '-answer', type: 'agentMessage', phase: 'final_answer', text: 'Fixture done.' } } });
+  send({ method: 'turn/completed', params: { threadId, turn: { ...turn, status: 'completed' } } });
+}
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
- const {id,method,params} = JSON.parse(line);
+ const {id,method,params,result} = JSON.parse(line);
+ if (id === 'mapper' || id === 'read-plan') {
+   require('node:fs').writeFileSync(output + '-' + id, JSON.stringify(result));
+   complete(toolTurn);
+ }
  if (method === 'initialize') send({id,result:{}});
  if (method === 'configRequirements/read') send({id,result:{requirements:null}});
  if (method === 'config/read') send({id,result:{config:{features:{hooks:false}}}});
  if (method === 'hooks/list') send({id,result:{data:[]}});
  if (method === 'account/rateLimits/read') send({id,result:{rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+300}}}});
- if (method === 'thread/start') send({id,result:{thread:{id:'thread'},model:params.model,cwd:process.cwd(),approvalPolicy:'never',sandbox:{type:'dangerFullAccess'}}});
- if (method === 'turn/start') { const turn={id:'turn-' + ++nextTurn,status:'inProgress'}; send({method:'turn/started',params:{threadId:'thread',turn}}); send({id,result:{turn}}); turn.status='completed'; send({method:'turn/completed',params:{threadId:'thread',turn}}); }
+ if (method === 'thread/start') send({id,result:{thread:{id:threadId},model:params.model,cwd:process.cwd(),approvalPolicy:'never',sandbox:{type:params.sandbox === 'read-only' ? 'readOnly' : 'dangerFullAccess'}}});
+ if (method === 'turn/start') {
+   const turn = { id: 'turn-' + ++nextTurn, status: 'inProgress' };
+   send({ method: 'turn/started', params: { threadId, turn } });
+   send({ id, result: { turn } });
+   const text = params.input[0].text;
+   const call = (id, tool, args) => {
+     toolTurn = turn;
+     send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id, tool, arguments: args } });
+   };
+   if (text.startsWith('Start the fixture mapper.')) return call('mapper', 'wheelchair_session_start',
+     { role: 'mapper', attempt: 'fixture-mapper', title: 'Read the plan', brief: 'Read the fixture plan.' });
+   if (text.includes('[wc:role] Role: mapper') && text.includes('Read the fixture plan.'))
+     return call('read-plan', 'wheelchair_read_document', { file: 'docs/plans/fixture/IDEA.md' });
+   complete(turn);
+ }
 });
 `, { mode: 0o755 });
 
@@ -2076,19 +2104,7 @@ test('live and gated restarts follow the real machine switch in both directions'
 
 });
 
-test('handover follows the real machine switch from native to terminal', { timeout: 45000 }, async t => {
-  const f = await switchFixture(t);
-  const { ctx, hub, setSwitch, finishTerminalTurn } = f;
-  const sessions = require('../app/sessions');
-  const succession = require('../app/succession');
-  const usage = require('../app/usage');
-  const requests = [];
-  const startNamed = ctx.instance.startNamed.bind(ctx.instance);
-  t.mock.method(ctx.instance, 'startNamed', (input, ...args) => {
-    if (input.idle_start) requests.push({ name: input.name, worktree: input.worktree, required: input.required_native_protocol });
-    return startNamed(input, ...args);
-  });
-
+async function handoverAccount({ ctx, hub }) {
   const id = 'fixture-codex-two';
   const account = path.join(ctx.root, 'home', '.wheelchair', 'accounts', id);
   await fs.mkdir(account, { recursive: true });
@@ -2098,13 +2114,19 @@ test('handover follows the real machine switch from native to terminal', { timeo
   await require('../app/settings').update(hub, config => {
     config.accounts.push({ id, provider: 'gpt', name: 'Second Codex', plan: 'unknown', weight: 1 });
   });
-  usage.clearCache(hub);
+  require('../app/usage').clearCache(hub);
+  return id;
 
+}
+
+async function switchLead({ ctx, hub, setSwitch, finishTerminalTurn }, transport) {
+  const sessions = require('../app/sessions');
+  await setSwitch(transport);
   const record = require('../app/threads').emptyThread({ project: ctx.project, machine: 'hub' });
   Object.assign(record, { cli: 'codex', provider: 'gpt' });
   await hub.save(record);
   const lead = await sessions.startSession(hub, record, { role: 'lead', cli: 'codex' });
-  assert.equal(lead.transport, 'native');
+  assert.equal(lead.transport === 'native', transport === 'native');
   await hub.withCoordinatedThread(record.id, async () => {
     const fresh = await hub.thread(record.id);
     assert.ok(fresh.worktree);
@@ -2112,39 +2134,109 @@ test('handover follows the real machine switch from native to terminal', { timeo
     await sessions.enqueue(hub, fresh, lead.name, 'Settle the starting lead.', 'user', true, { deliver: false });
   });
   await until(async () => {
+    await finishTerminalTurn(ctx.instance.sessions[lead.name], { startup: true });
     await hub.retryQueues();
     const fresh = await hub.thread(record.id);
     const source = fresh.sessions.find(item => item.name === lead.name);
     return source.turn_ended && !source.queue.length;
-  }, 'native predecessor did not complete its first turn');
+  }, 'predecessor did not complete its first turn');
 
-  await setSwitch('terminal');
+  return lead;
+}
+
+async function reserveHandover({ hub }, lead, text = 'Work for the successor.') {
+  const sessions = require('../app/sessions');
+  const succession = require('../app/succession');
+  const usage = require('../app/usage');
   const now = Date.now();
   await usage.record(hub, { account: lead.account, provider: lead.provider, at: new Date(now).toISOString(),
     week: { used: 99, resets_at: new Date(now + 3600000).toISOString() } });
-  const worktree = await hub.withCoordinatedThread(record.id, async () => {
-    const fresh = await hub.thread(record.id);
+  return hub.withCoordinatedThread(lead.thread_id, async () => {
+    const fresh = await hub.thread(lead.thread_id);
     const source = fresh.sessions.find(item => item.name === lead.name);
     assert.ok(fresh.worktree);
-    await sessions.enqueue(hub, fresh, lead.name, 'Work for the successor.', 'user', false, { deliver: false });
+    await sessions.enqueue(hub, fresh, lead.name, text, 'user', false, { deliver: false });
     assert.equal(await succession.tryReserve(hub, fresh, source, { queueDeliverable: true, coordinated: true }), true);
-    return fresh.worktree;
+    return fresh;
   });
-  await until(() => requests[0], 'machine did not receive handover start');
-  assert.equal(requests[0].worktree, worktree);
-  assert.equal(requests[0].required, undefined);
+}
+
+async function finishHandover(f, lead) {
+  const { ctx, hub, finishTerminalTurn } = f;
+  const succession = require('../app/succession');
   const saved = await until(async () => {
-    const fresh = await hub.thread(record.id);
+    const fresh = await hub.thread(lead.thread_id);
     const op = fresh._succession;
     assert.notEqual(op.decision, 'aborted', op.abort_reason);
     await finishTerminalTurn(ctx.instance.sessions[op.candidate]);
-    await succession.reconcile(hub, record.id, op.attempt_id);
+    await succession.reconcile(hub, lead.thread_id, op.attempt_id);
     return op.predecessor_stopped_at && fresh.sessions.find(item => item.name === op.candidate)?.init_gate?.state === 'open' && fresh;
   }, 'handover did not activate the successor and stop the predecessor');
-  const successor = saved.sessions.find(item => item.name === saved.active_lead);
-  assert.equal(successor.name, requests[0].name);
-  assert.notEqual(successor.transport, 'native');
+  assert.equal(saved.active_lead, saved._succession.candidate);
   assert.equal(saved.sessions.find(item => item.name === lead.name).live, false);
   assert.equal(ctx.instance.sessions[lead.name].status, 'stopped');
   assert.deepEqual(f.eventErrors, []);
+  return saved;
+}
+
+test('handover follows the real machine switch from native to terminal', { timeout: 45000 }, async t => {
+  const f = await switchFixture(t);
+  const { ctx } = f;
+  const lead = await switchLead(f, 'native');
+  const account = await handoverAccount(f);
+  const requests = [];
+  const startNamed = ctx.instance.startNamed.bind(ctx.instance);
+  t.mock.method(ctx.instance, 'startNamed', (input, ...args) => {
+    if (input.idle_start) requests.push({ name: input.name, worktree: input.worktree, required: input.required_native_protocol });
+    return startNamed(input, ...args);
+  });
+
+  await f.setSwitch('terminal');
+  const reserved = await reserveHandover(f, lead);
+  await until(() => requests[0], 'machine did not receive handover start');
+  assert.equal(requests[0].worktree, reserved.worktree);
+  assert.equal(requests[0].required, undefined);
+  const saved = await finishHandover(f, lead);
+  const successor = saved.sessions.find(item => item.name === saved.active_lead);
+  assert.equal(successor.name, requests[0].name);
+  assert.equal(successor.account, account);
+  assert.notEqual(successor.transport, 'native');
+});
+
+async function fixturePlan(hub, threadId) {
+  const saved = await hub.thread(threadId);
+  const primary = saved.worktree;
+  const planDir = path.join(primary, 'docs', 'plans', 'fixture');
+  await fs.mkdir(planDir, { recursive: true });
+  await fs.writeFile(path.join(planDir, 'IDEA.md'), '# Fixture idea\n');
+  const git = require('node:child_process').execFileSync;
+  git('git', ['-C', primary, 'add', 'docs/plans/fixture']);
+  git('git', ['-C', primary, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'Fixture plan']);
+  saved.slug = 'fixture';
+  await hub.save(saved);
+}
+
+test('terminal lead hands over to a native lead whose mapper can read the existing plan', { timeout: 45000 }, async t => {
+  const f = await switchFixture(t);
+  const lead = await switchLead(f, 'terminal');
+  await handoverAccount(f);
+  await fixturePlan(f.hub, lead.thread_id);
+  await f.setSwitch('native');
+  const reserved = await reserveHandover(f, lead, 'Start the fixture mapper.');
+  const saved = await finishHandover(f, lead);
+  const successor = f.ctx.instance.sessions[saved.active_lead];
+  assert.equal(successor.transport, 'native');
+  assert.equal(successor.native_plan, 'fixture');
+  assert.equal(successor.worktree, reserved.worktree);
+  const read = await until(async () => {
+    await f.hub.retryQueues();
+    return fs.readFile(path.join(f.ctx.root, 'mapper-result-read-plan'), 'utf8')
+      .then(JSON.parse, error => { if (error.code !== 'ENOENT') throw error; });
+  }, 'successor did not start a mapper that read the plan');
+  assert.equal(read.success, true);
+  assert.match(read.contentItems[0].text, /Fixture idea/);
+  const mapper = (await f.hub.thread(lead.thread_id)).sessions.find(item => item.role === 'mapper');
+  assert.equal(mapper.started_by, successor.name);
+  assert.equal(mapper.transport, 'native');
+  assert.equal(f.ctx.instance.sessions[mapper.name].native_plan, 'fixture');
 });
