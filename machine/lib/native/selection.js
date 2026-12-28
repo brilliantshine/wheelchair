@@ -163,8 +163,8 @@ async function matchesCheckout(project, cwd, expectedBranch, { detached = false 
 function isStopped(service, s) {
   if (s.status === 'stopped') return true;
   if (s.transport !== 'native') {
-    const live = service.liveTmux();
-    return live !== null && !live.has(s.name);
+    const live = service.liveTmux?.();
+    return live instanceof Set && !live.has(s.name);
   }
   if (!service.nativeOwners) return false;
   const owner = service.nativeOwners.owners.get(s.name);
