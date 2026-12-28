@@ -9,6 +9,11 @@ const { execFileSync } = require('node:child_process');
 const { setupRealMachine } = require('./helpers/real-machine.js');
 const { api, machinePost, thread } = require('./helpers/app.js');
 
+// The hub is a child process; this route calls usage.clearCache on that hub.
+async function refreshNativeOptions(context) {
+  assert.equal((await api(context, '/harnesses?fresh=1')).status, 200);
+}
+
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
@@ -151,12 +156,14 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
     const head = cwd => execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     return multi ? Object.fromEntries(['main', 'other'].map(alias => [alias, head(path.join(session.worktree, alias))])) : head(session.worktree);
   };
-  if (native) f.context.instance.options.nativePilotBuilds = true;
+  if (native) { f.context.instance.options.nativePilotBuilds = true; await refreshNativeOptions(f.context); }
   await f.save(native ? 'ready-for-review' : 'approved');
   const markerPath = name => path.join(f.context.root, 'bin', name);
   if (isolated) {
     f.context.instance.options.nativeShellProjects = [f.context.project];
+    await refreshNativeOptions(f.context);
     delete f.context.instance.options.nativePilotMembers;
+    await refreshNativeOptions(f.context);
     await fs.writeFile(markerPath('sandbox'), '');
     assert.equal((await api(f.context, '/settings/balancing', { method: 'PUT', body: { worker_order: ['claude'] } })).status, 200);
     assert.equal((await api(f.context, '/settings/preferences', { method: 'PUT',
@@ -202,7 +209,9 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
     // Worker checkout creation fetches from the fixture's local bare repository.
     if (!multi) f.git('remote', 'add', 'origin', f.origin);
     f.context.instance.options.nativePilotWorkerWrites = true;
+    await refreshNativeOptions(f.context);
     f.context.instance.options.nativePilotBuildMerges = true;
+    await refreshNativeOptions(f.context);
   }
   assert.ok(!Object.values(f.context.instance.sessions).some(s => s.role === 'sub-lead'));
   const pressed = await f.press(card);
@@ -317,8 +326,10 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   await assert.rejects(integrate({ commit: '0'.repeat(40) }), /expected accepted/);
   await assert.rejects(integrate({ repo: 'unknown' }), /invalid repository/);
   service.options.nativePilotBuildMerges = false;
+  await refreshNativeOptions(f.context);
   await assert.rejects(integrate({}), /unavailable/);
   service.options.nativePilotBuildMerges = true;
+  await refreshNativeOptions(f.context);
   if (multi) execFileSync('git', ['-C', child.repos.main.worktree, '-c', 'user.name=Test', '-c',
     'user.email=test@localhost', 'commit', '--allow-empty', '-m', 'later work']);
   // A polling child can see a file between open and write. Publish each
@@ -488,6 +499,7 @@ for (const [multi, replacement] of [[false, false], [true, false], [false, true]
   const { context: ctx } = f;
   const service = ctx.instance;
   Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
+  await refreshNativeOptions(ctx);
   assert.equal(service.options.nativePilotMembers, undefined);
   await f.save('approved');
   if (!multi) f.git('remote', 'add', 'origin', f.origin);
@@ -663,6 +675,7 @@ async function openVerifier(t) {
   const f = await fixture(t, true, false, 'gpt', 'codex', true);
   const evidence = reportEvidence(f);
   f.context.instance.options.nativePilotBuilds = true;
+  await refreshNativeOptions(f.context);
   await evidence.mark('hold-builder');
   await f.save('approved');
   f.git('remote', 'add', 'origin', f.origin);
@@ -860,6 +873,7 @@ test('a missing native verdict requires custody and confirmed exit before a repl
   const f = await fixture(t, true);
   const service = f.context.instance;
   service.options.nativePilotBuilds = true;
+  await refreshNativeOptions(f.context);
   const marker = name => path.join(f.context.root, 'bin', name);
   await fs.writeFile(marker('recover-verifier'), '');
   await f.save('approved');
@@ -1045,9 +1059,11 @@ for (const cli of ['codex', 'claude']) test('a native multi-repository lead rest
     body: { expected_lead: f.lead, attempt_id }, timeoutMs: 25000 });
   const members = instance.options.nativePilotMembers;
   instance.options.nativePilotMembers = members.slice(0, 1);
+  await refreshNativeOptions(f.context);
   assert.equal((await restart('missing-member')).status, 409);
   assert.equal(old.status, 'ready');
   instance.options.nativePilotMembers = members;
+  await refreshNativeOptions(f.context);
   const response = await restart('same-workspace');
   assert.ok([200, 202].includes(response.status), JSON.stringify(response.body).slice(0, 250));
   const replacement = await waitLead(f.lead);
@@ -1102,6 +1118,7 @@ test('a native lead shares a workspace file and its replacement builder inherits
   const marker = path.join(root, 'bin', 'capture-test');
   await fs.writeFile(marker, '');
   instance.options.nativePilotBuilds = true;
+  await refreshNativeOptions(f.context);
   await f.save('approved');
   assert.equal((await f.press(await f.approval())).status, 202);
   const session = body => machinePost(f.context, '/machine/session', { calling_session: f.lead, ...body });
@@ -1153,6 +1170,7 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   const service = f.context.instance;
   const commit = await f.save('planning');
   service.options.nativePilotPlanning = false;
+  await refreshNativeOptions(f.context);
   const create = t.mock.method(service, 'createWorktree');
   const tmux = t.mock.method(service, 'tmux');
   const launch = t.mock.method(service, 'start');
@@ -1163,6 +1181,7 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   while (!launch.mock.calls.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 30));
   await assert.rejects(launch.mock.calls[0].result, { status: 409, message: 'required native launch unavailable' });
   Object.assign(service.options, { nativePilotBuilds: true, nativePilotProviders: ['claude'] });
+  await refreshNativeOptions(f.context);
   for (let retry = 0; retry < 2; retry++) {
     await assert.rejects(service.startNamed({ role: 'verifier', project_dir: f.context.project,
       cli: 'claude', comparison_build: { mode: 'comparison' } }, 'wc-test-verifier'),

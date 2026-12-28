@@ -197,7 +197,7 @@ test('lead fallback is saved on success and restored on definite failure', async
   const sessions = require('../app/sessions');
   const threads = require('../app/threads');
   const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
-  for (const outcome of ['success', 'refusal', 'unmarked', 'outdated', 'unknown']) {
+  for (const outcome of ['success', 'refusal', 'unmarked', 'outdated', 'prelaunch', 'unknown']) {
     const hub = new Hub({ stateDir: await makeTemp('native-lead-'), codeVersion: 'test' });
     await hub.state.init();
     await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; });
@@ -218,22 +218,25 @@ test('lead fallback is saved on success and restored on definite failure', async
     const record = threads.emptyThread({ project: '/project', machine: 'hub' });
     record.provider = 'gpt'; record.cli = 'codex'; record.quota_pool = 'gemini';
     await hub.save(record);
+    const archive = require('../app/archive-confirmed');
+    const originalRefuse = archive.refuse;
+    if (outcome === 'prelaunch') archive.refuse = async () => { throw Object.assign(new Error('local launch gate failed'), { status: 503 }); };
     try {
       if (outcome === 'success') {
         const result = await sessions.startSession(hub, record, { role: 'lead' });
         assert.equal(result.note, 'Codex skipped: 0.170.0 is too old. Using Claude.');
       } else await assert.rejects(sessions.startSession(hub, record, { role: 'lead' }));
       const saved = await hub.state.thread(record.id);
-      const restored = ['refusal', 'unmarked', 'outdated'].includes(outcome);
+      const restored = ['refusal', 'unmarked', 'outdated', 'prelaunch'].includes(outcome);
       assert.equal(saved.provider, restored ? 'gpt' : 'claude');
       assert.equal(saved.cli, restored ? 'codex' : 'claude');
       assert.equal(saved.quota_pool, restored ? 'gemini' : undefined);
-      assert.equal(launches, outcome === 'outdated' ? 0 : outcome === 'unknown' ? 2 : 1);
+      assert.equal(launches, ['outdated', 'prelaunch'].includes(outcome) ? 0 : outcome === 'unknown' ? 2 : 1);
       if (saved.sessions[0]) {
         assert.equal(Object.hasOwn(sessions.publicSession(saved.sessions[0]), '_previous_lead'), false);
         assert.doesNotMatch(require('../app/chat-cache').serializeChatJson({ nested: saved.sessions[0] }), /_previous_lead/);
       }
-    } finally { await hub.close(); }
+    } finally { archive.refuse = originalRefuse; await hub.close(); }
   }
 });
 
@@ -298,6 +301,12 @@ test('settings and Ready expose the native minimum only when native is enabled',
     status = structuredClone(status); status.codex.version = 'codex-cli 1.0.0';
     result = await ready.check(hub, { ...thread(), machine: 'hub', cli: 'codex', provider: 'gpt' });
     assert.ok(result.missing.includes('hub: Wheelchair does not support Codex 1.0.0 yet'));
+    status.claude.version = '3.0.0 (Claude Code)';
+    result = await ready.check(hub, { ...thread(), machine: 'hub', cli: 'claude', provider: 'claude' });
+    assert.ok(result.missing.includes('hub: Wheelchair does not support Claude Code 3.0.0 yet'));
+    status.claude.version = '2.1.347 (Claude Code)';
+    result = await ready.check(hub, { ...thread(), machine: 'hub', cli: 'claude', provider: 'claude' });
+    assert.ok(result.missing.includes('hub: Claude Code 2.1.347 is too old; agents need 2.1.348 or newer'));
     status.codex.version = 'codex-cli 0.170.0'; delete status.native_starts;
     usage.clearCache(hub);
     described = await harnesses.describe(hub);
@@ -691,5 +700,102 @@ test('a waiting start retries itself after the native grant changes', async () =
     await sessions.retryWaiting(hub);
     const saved = (await hub.thread(record.id)).sessions.find(session => session.name === waiting.name);
     assert.equal(saved.status, 'ready'); assert.equal(saved.provider, 'claude'); assert.equal(launches, 1);
+  } finally { await hub.close(); }
+});
+
+test('an unanswered lead restores its saved selection after a hub restart settles a refusal', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const dir = await makeTemp('native-restart-selection-');
+  const hub = new Hub({ stateDir: dir, codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gpt', 'claude']; value.worker_order = ['gpt', 'claude']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async (_machine, route) => {
+    if (route === '/v1/status') return state.status;
+    throw Error('lost reply');
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  Object.assign(record, { provider: 'gpt', cli: 'codex', quota_pool: 'gemini' });
+  await hub.save(record);
+  await assert.rejects(sessions.startSession(hub, record, { role: 'lead' }));
+  let saved = await hub.thread(record.id);
+  assert.equal(saved.provider, 'claude');
+  assert.deepEqual(saved.sessions[0]._previous_lead, { provider: 'gpt', cli: 'codex', quota_pool: 'gemini' });
+  await hub.close();
+  const restarted = new Hub({ stateDir: dir, codeVersion: 'test' });
+  await restarted.state.init();
+  restarted.call = async () => { throw Object.assign(new Error('refused'), { status: 422, machine_response: true }); };
+  try {
+    saved = await restarted.thread(record.id);
+    await assert.rejects(sessions.resumeUnanswered(restarted, saved, saved.sessions[0]), /refused/);
+    saved = await restarted.thread(record.id);
+    assert.deepEqual([saved.provider, saved.cli, saved.quota_pool], ['gpt', 'codex', 'gemini']);
+    assert.equal(saved.sessions[0]._previous_lead, undefined);
+  } finally { await restarted.close(); }
+});
+
+test('replacement placement uses a limited worker build grant', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const { replacementPlacement } = require('../app/sessions');
+  const state = await machineState();
+  const hub = new Hub({ stateDir: await makeTemp('native-replacement-grant-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => {
+    value.accounts.push({ id: 'claude-other', provider: 'claude', name: 'other', plan: 'unknown', weight: 1, paused: false });
+    value.worker_order = ['claude', 'gpt']; value.save_for_leads = false;
+  });
+  let status = structuredClone(state.status);
+  status.accounts.push({ id: 'claude-other', cli: 'claude', logged_in: true });
+  status.native_starts.projects['/project']['worker:standalone'].clis = ['codex'];
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async () => status;
+  hub.allThreads = async () => [];
+  const build = { run_id: 'run', approval_id: 'approval', mode: 'standalone' };
+  const target = { name: 'worker', role: 'worker', provider: 'claude', cli: 'claude', account: 'default-claude', started_by: 'builder', comparison_build: build, _placement: { role: 'worker', provider: 'claude' } };
+  const record = { ...thread(), machine: 'hub', local_run_id: 'run', comparison_build: build, sessions: [target] };
+  try {
+    assert.equal(await replacementPlacement(hub, record, target), null);
+    status = structuredClone(status); status.native_starts.projects['/project']['worker:standalone'].clis.push('claude');
+    usage.clearCache(hub);
+    assert.equal((await replacementPlacement(hub, record, target)).account.id, 'claude-other');
+  } finally { await hub.close(); }
+});
+
+test('a waiting helper still requires native after its starter ends', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState();
+  const hub = new Hub({ stateDir: await makeTemp('native-ended-starter-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.worker_order = ['claude']; value.save_for_leads = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  let status = structuredClone(state.status); status.native_starts.projects['/project'].helper.clis = [];
+  const launches = [];
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return status;
+    if (route === '/v1/sessions' && method === 'POST') { launches.push(body); return { name: body.name, status: 'ready', transport: 'native' }; }
+    throw Error(`Unexpected ${method} ${route}`);
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  record.sessions.push({ name: 'starter', role: 'lead', live: true, status: 'ready', transport: 'native', native_runtime: { required: true }, queue: [] });
+  await hub.save(record);
+  try {
+    const waiting = await sessions.startSession(hub, record, { role: 'mapper', started_by: 'starter' });
+    assert.equal(waiting.waiting_kind, 'start_problem'); assert.equal(launches.length, 0);
+    record.sessions[0].live = false; record.sessions[0].status = 'stopped'; await hub.save(record);
+    status = state.status; usage.clearCache(hub);
+    await sessions.retryWaiting(hub);
+    assert.equal(launches.length, 1);
+    assert.equal(launches[0].required_native_protocol, 1);
   } finally { await hub.close(); }
 });

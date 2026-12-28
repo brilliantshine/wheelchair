@@ -489,11 +489,12 @@ function invalidateNativeProgram(hub, error) {
   return error;
 }
 
-async function startOnMachine(hub, machine, body, { retryOnTransportError = true } = {}) {
+async function startOnMachine(hub, machine, body, { retryOnTransportError = true, onDispatch } = {}) {
   let started;
   await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
   await assertLaunchQuota(hub, machine, body);
   try {
+    onDispatch?.();
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
     if (error.status || !retryOnTransportError) throw invalidateNativeProgram(hub, error);
@@ -1099,9 +1100,10 @@ function checkedBuildStart(body, started) {
   return started;
 }
 
-async function provisionBuild(hub, thread, body) {
+async function provisionBuild(hub, thread, body, onDispatch) {
   await require('./archive-confirmed.js').refuse(hub, thread.id, 'the start');
   await assertLaunchQuota(hub, thread.machine, body);
+  onDispatch?.();
   return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS).catch(error => { throw invalidateNativeProgram(hub, error); }));
 }
 
@@ -1446,11 +1448,9 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
     return heldSplitStart(session);
   }
   const startObservedAt = Date.now();
-  const launch = () => {
-    placementState.dispatched = true;
-    return binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody);
-  };
-  const context = { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, previousLead };
+  const onDispatch = () => { placementState.dispatched = true; };
+  const launch = () => binding ? provisionBuild(hub, thread, startBody, onDispatch) : startOnMachine(hub, thread.machine, startBody, { onDispatch });
+  const context = { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, placementState };
   if (backgroundLead && thread.project_lead && role === 'lead' && !binding) {
     // Start under the removal fence, then settle against the saved launch. Never
     // overwrite a message, stop or machine event that arrived during the POST.
@@ -1484,9 +1484,16 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
 }
 
 async function finishStart(hub, thread, session, context, { started, error }) {
-  const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, previousLead } = context;
+  const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, placementState } = context;
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   if (error) {
+    if (!placementState.dispatched) {
+      restoreLeadSelection(thread, session);
+      delete session.start_unconfirmed; delete session.unanswered_start;
+      Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
+      await hub.save(thread);
+      throw error;
+    }
     if (session._launch_binding) {
       launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
     }

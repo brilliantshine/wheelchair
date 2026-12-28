@@ -769,9 +769,26 @@ test('an unknown role after branch settlement is a marked start refusal', async 
       const settled = await machinePost(context, '/machine/session', { calling_session: made.sessions[0].name, action: 'start', role: 'mapper', attempt_id: 'settle-branch' });
       assert.equal(settled.status, 200);
       assert.equal((await hub.thread(made.id)).branch_wanted, undefined);
-      const invalid = await machinePost(context, '/machine/session', { calling_session: made.sessions[0].name, action: 'start', role: 'invalid', attempt_id: 'unknown-role' });
+      const builder = await startSublead(context, made, made.sessions[0], 'model-check-builder');
+      const launches = () => context.machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length;
+      const before = launches();
+      const invalid = await machinePost(context, '/machine/session', { calling_session: made.sessions[0].name, action: 'start', role: 'worker', attempt_id: 'unknown-role' });
       assert.equal(invalid.status, 403);
       assert.equal(invalid.body.agent_reason, true);
+      assert.match(invalid.body.detail, /lead may not start that session/);
+      assert.equal(launches(), before);
+      const savedAfter = await hub.thread(made.id);
+      await assert.rejects(require('../app/sessions').startSession(hub, savedAfter, { role: 'invalid' }), error => error.status === 400 && error.agent_reason === true);
+      assert.equal(launches(), before);
+      assert.equal((await hub.thread(made.id)).sessions.length, savedAfter.sessions.length);
+      execFileSync(path.join(__dirname, '../../codex/model.sh'), ['set', 'gpt', 'heavy', 'none'], {
+        env: { ...process.env, WHEELCHAIR_MODELS: context.models, WHEELCHAIR_MODELS_CACHE: context.modelsCache },
+      });
+      const disabled = await machinePost(context, '/machine/session', { calling_session: builder.name, action: 'start', role: 'worker', tier: 'heavy', provider: 'gpt', attempt_id: 'unused-model' });
+      assert.equal(disabled.status, 400, JSON.stringify(disabled.body));
+      assert.equal(disabled.body.agent_reason, true);
+      assert.match(disabled.body.detail, /not used at heavy/);
+      assert.equal(launches(), before);
     } finally { await hub.close(); }
   });
 });
