@@ -4,7 +4,7 @@ module.exports = function native(config) {
   const run = require('../native-stream')(config, require('./manifest'));
   if (config.roleFile) config = { ...config, provider: 'openrouter' };
   if (!config.provider || !config.model) throw Error('missing Pi profile');
-  const ownTools = module.exports.ownTools(config.commandAccess);
+  const ownTools = module.exports.ownTools(config.ownAccess === undefined ? config.commandAccess : config.ownAccess);
   const pending = new Map();
   let failed = false;
   return {
