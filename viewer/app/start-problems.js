@@ -82,17 +82,19 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
   const { addCard, resolveCard } = require('./cards');
   const waiting = (thread.sessions || []).filter(s => s.live && s.status === 'waiting' && s.waiting_kind === 'start_problem');
   const rows = [...waiting.flatMap(s => s.waiting_problems || []), ...extra];
-  const unique = [...new Map(rows.map(row => [`${row.provider}\0${row.machine}\0${row.cause}`, row])).values()];
+  const unique = [...new Map(rows.map(row => [`${row.provider}\0${row.machine}`, row])).values()];
   const cards = (thread.cards || []).filter(c => c.reason === 'start_problem' && !c.replaced && !c.retracted_at);
   const open = cards.filter(c => !c.answered);
   if (!unique.length || thread.archived) {
     for (const card of open) resolveCard(card, 'app', 'Wait ended');
     return;
   }
-  const signature = JSON.stringify(unique.map(r => [r.provider, r.machine, r.cause]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const signature = JSON.stringify([...new Set(rows.map(r => JSON.stringify([r.provider, r.machine, r.cause])))].sort());
   if (!open.length && cards.at(-1)?.resolved_note === 'Dismissed' && cards.at(-1).problem_signature === signature) return;
   const updates = await require('./harness-update').describe(hub);
   const lines = unique.map(row => {
+    const update = updates[`${row.machine}/${row.provider}`];
+    if (update?.unmanaged) row = { ...row, managed: false };
     const name = DISPLAY_NAMES[row.provider] || row.provider;
     const prefix = `${name} on ${row.machine}`;
     const text = {
@@ -102,9 +104,8 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
       unsupported: `Wheelchair does not support ${name} ${row.version} yet. Update Wheelchair.`,
       not_enabled: `${name} is not turned on for agents without a terminal on ${row.machine}. Choose another AI in Settings → Models.`,
     }[row.cause];
-    const update = updates[`${row.machine}/${row.provider}`];
-    const state = update?.request ? (update.waiting ? 'waiting' : 'updating') : update?.status === 'failed' ? 'failed' : null;
-    return { provider: row.provider, machine: row.machine, text, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail: state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null };
+    const state = update?.request ? (update.waiting ? 'waiting' : 'updating') : update?.request_result && update?.status === 'failed' ? 'failed' : null;
+    return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, machine: row.machine, text, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail: state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null };
   });
   const roles = new Set(waiting.map(s => s.role));
   const title = waiting.length === 1 && roles.has('lead') ? 'No AI can start the lead' : waiting.length === 1 && roles.has('worker') ? 'No AI can start a worker' : 'No AI can start agents';
@@ -115,9 +116,20 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
   for (const session of thread.sessions || []) if (session.sign_in_request) require('./signin-requests').closeRequest(thread, session);
 }
 
+function press(card, input) {
+  const { appError } = require('./state');
+  if (input.action === 'try-again' && (input.value === undefined || input.value === null)) return { action: 'try-again' };
+  if (input.action === 'update') {
+    const line = card.lines?.find(item => item.id === input.value && item.action === 'update');
+    if (!line) throw appError(422, 'That update is no longer available.');
+    return { action: 'update', machine: line.machine, provider: line.provider };
+  }
+  throw appError(400, 'This card takes Try again or Update.');
+}
+
 function closeForArchive(thread) {
   const { resolveCard } = require('./cards');
   for (const card of thread.cards || []) if (card.reason === 'start_problem' && !card.answered && !card.retracted_at && !card.replaced) resolveCard(card, 'app', 'Thread archived');
 }
 
-module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeForArchive };
+module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeForArchive, press };

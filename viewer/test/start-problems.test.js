@@ -17,7 +17,7 @@ async function machineState(changes = {}) {
   service.nativeOwners = { owners: new Map() };
   service.signInGeneration = { generation: null, observe() {} };
   service.sessionList = () => [];
-  service.managedStatus = (_cli, status) => ({ ...status, managed: false });
+  service.managedStatus = (_cli, status) => ({ ...status, managed: changes.managed === true });
   const defaults = Object.fromEntries(connectors.list().map(m => [m.cli, { logged_in: true, login_observation: 'signed_in' }]));
   const displayVersion = (cli, version) => version ? ({ codex: `codex-cli ${version}`, claude: `${version} (Claude Code)`, agy: `Antigravity ${version}` }[cli] || version) : version;
   const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, { installed: true, logged_in: true, version: displayVersion(m.cli, m.nativeMinVersion), tool_observation: 'ready' }]));
@@ -841,4 +841,54 @@ test('start problem card combines waits and stays dismissed until problems chang
     closeForArchive(record);
     assert.equal(card.answered, true);
   } finally { await hub.close(); }
+});
+
+test('card press routes retry after releasing the thread lock', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const { handle } = require('../app/routes');
+  const { Readable } = require('node:stream');
+  const state = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  const hub = new Hub({ stateDir: await makeTemp('problem-press-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; s.save_for_leads = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  let status = state.status, launches = 0, hold = null; const routes = [];
+  hub.call = async (_machine, route, method, body) => {
+    routes.push(route);
+    if (route === '/v1/status') { if (hold) await hold; return status; }
+    if (route === '/v1/preflight') return { ok: true };
+    if (route === '/v1/sessions' && method === 'POST') { launches++; return { name: body.name, status: 'ready', transport: 'native' }; }
+    throw Error(`Unexpected ${method} ${route}`);
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  await hub.save(record);
+  let release;
+  try {
+    await sessions.startSession(hub, record, { role: 'lead' });
+    const card = record.cards.find(c => c.reason === 'start_problem');
+    async function route(action, body = {}) {
+      const req = Readable.from([Buffer.from(JSON.stringify(body))]); req.method = 'POST'; req.headers = {};
+      const res = { writeHead(code) { this.status = code; }, end(raw) { this.body = JSON.parse(raw); } };
+      await handle(hub, req, res, new URL(`http://localhost/wheelchair/api/threads/${record.id}/cards/${card.id}/${action}`), false);
+      return res;
+    }
+    await assert.rejects(route('press', { action: 'update', value: 'unknown' }), /no longer available/);
+    status = structuredClone(status); status.codex.version = 'codex-cli 0.178.0';
+    hold = new Promise(resolve => { release = resolve; });
+    const [a, b] = await Promise.all([route('press', { action: 'try-again' }), route('press', { action: 'try-again' })]);
+    assert.equal(a.status, 202); assert.equal(b.status, 202);
+    const enteredBy = Date.now() + 1000;
+    while (routes.filter(route => route === '/v1/status').length < 2 && Date.now() < enteredBy) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.ok(routes.filter(route => route === '/v1/status').length >= 2);
+    assert.equal(launches, 0);
+    release(); hold = null;
+    const deadline = Date.now() + 1000;
+    while (hub._startProblemRetry && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(launches, 1, JSON.stringify(routes));
+    await assert.rejects(route('press', { action: 'try-again' }), /already answered/);
+  } finally { if (release) release(); await hub.close(); }
 });

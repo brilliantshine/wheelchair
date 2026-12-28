@@ -520,3 +520,30 @@ test('scheduler waits for versionCheck CLIs to finish probing before recording v
     }
   }
 });
+
+test('requested updates bypass the daily switch and wait for busy agents', async () => {
+  const f = await updateFixture();
+  await settings.update(f.hub, s => { s.agent_updates.enabled = false; });
+  f.setThreads([{ machine: 'host', sessions: [{ live: true, provider: 'gpt', ready: false }], asides: [] }]);
+  await Promise.all([f.scheduler.request(f.hub, 'host', 'gpt'), f.scheduler.request(f.hub, 'host', 'gpt')]);
+  assert.equal(f.posts(), 0);
+  assert.ok((await f.data()).request);
+  assert.equal((await f.data()).waiting, true);
+  f.setThreads([]);
+  await f.tick();
+  assert.equal(f.posts(), 1);
+  assert.ok((await f.data()).request);
+  f.status.codex.version = '2';
+  f.setJob({ state: 'succeeded' });
+  await f.tick();
+  assert.equal((await f.data()).request, undefined);
+  assert.equal(f.posts(), 1);
+});
+
+test('requested updates adopt a running machine job without sending an install', async () => {
+  const f = await updateFixture();
+  f.setJob({ state: 'running', started_at: '2026-01-01T00:00:00.000Z' });
+  await f.scheduler.request(f.hub, 'host', 'gpt');
+  assert.equal(f.posts(), 0);
+  assert.equal((await f.data()).job_started_at, '2026-01-01T00:00:00.000Z');
+});

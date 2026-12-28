@@ -667,6 +667,22 @@ class Hub {
         await sessions.cancelPostVerifySessions(this, id, skip.cardId).catch(() => {});
       });
     }
+    const problem = result._postStartProblem;
+    if (problem) {
+      delete result._postStartProblem;
+      if (problem.action === 'try-again') {
+        if (!this._startProblemRetry) {
+          this._startProblemRetry = true;
+          setImmediate(async () => {
+            try { require('./usage.js').clearCache(this); await sessions.retryWaiting(this); }
+            catch { /* The periodic retry will try again. */ }
+            finally { this._startProblemRetry = false; }
+          });
+        }
+      } else {
+        setImmediate(() => require('./harness-update.js').request(this, problem.machine, problem.provider).catch(() => {}));
+      }
+    }
     const restart = result._postLeadRestart;
     if (restart) {
       delete result._postLeadRestart;
