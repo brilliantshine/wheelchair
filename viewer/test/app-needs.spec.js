@@ -247,11 +247,17 @@ test('a start problem shows the hub card and waiting reason', async ({ page }) =
   await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Update Codex' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+  await expect.poll(async () => (await api(ctx, `/threads/${created.body.id}/chat`)).body.thread.sessions.find(s => s.role === 'lead')?.waiting_reason).toContain('Waiting:');
   await expect(page.locator('#lead-wait')).toContainText('Waiting:');
   if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.T6_SCREENSHOTS, 'card-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.T6_SCREENSHOTS, 'card-phone.png') });
+  const lead = (await api(ctx, `/threads/${created.body.id}/chat`)).body.thread.sessions.find(s => s.role === 'lead');
+  await page.goto(`${ctx.server.url}/app/agents?lead=${created.body.id}&agent=${lead.name}`);
+  await expect(page.locator('.agents-side')).toContainText(lead.waiting_reason);
+  await page.goto(`${ctx.server.url}/app/thread?id=${created.body.id}`);
+  await expect(card).toBeVisible();
   const retry = page.waitForRequest(r => r.url().endsWith('/press') && r.method() === 'POST');
   await card.getByRole('button', { name: 'Try again' }).click();
   expect((await retry).postDataJSON()).toEqual({ action: 'try-again' });
@@ -277,5 +283,30 @@ test('a skipped AI note appears in the thread and agent details', async ({ page 
     const lead = chat.body.thread.sessions.find(s => s.role === 'lead');
     await page.goto(`${ctx.server.url}/app/agents?lead=${made.body.id}&agent=${lead.name}`);
     await expect(page.locator('.agents-side')).toContainText('Codex skipped');
+  } finally { await ctx.close(); }
+});
+
+test('the helper strip counts each waiting kind and wraps the reason on a phone', async ({ page }) => {
+  const ctx = await startWorld({ allowReset: true });
+  try {
+    await signIn(page, ctx);
+    const made = await ctx.make({ cli: 'claude' });
+    const reason = 'Waiting: Codex on a-very-long-machine-name-that-must-wrap-without-moving-the-controls is too old.';
+    await ctx.patch(made.id, thread => {
+      const lead = thread.sessions[0];
+      const held = name => ({ name, role: 'worker', started_by: lead.name, live: true, status: 'waiting', created_at: new Date().toISOString(), queue: [], display_title: name });
+      thread.sessions.push({ ...held('problem'), waiting_kind: 'start_problem', waiting_reason: reason });
+      thread.sessions.push(held('account'));
+      thread.sessions.push({ ...held('confirmation'), unanswered_start: { body: {} } });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('#helpers-summary')).toContainText("1 waiting for launch confirmation · 1 waiting for an account · 1 can't start");
+    await page.locator('#helpers-toggle').click();
+    await expect(page.locator('#helpers-list')).toContainText(reason);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const send = page.locator('#send');
+    const bounds = await send.boundingBox();
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
   } finally { await ctx.close(); }
 });

@@ -7566,11 +7566,13 @@
     const working = open.filter((h) => h.state === 'working' || h.state === 'waiting');
     const confirming = open.filter((h) => h.state === 'not-started' && h.step === LAUNCH_STEP);
     const held = open.filter((h) => h.state === 'not-started' && h.step === ACCOUNT_STEP);
+    const problems = open.filter((h) => h.state === 'not-started' && h.waiting_kind === 'start_problem');
     const stuck = helpers.filter((h) => h.stuck);
     const parts = [];
     if (working.length) parts.push(working.length + (working.length === 1 ? ' agent working' : ' agents working'));
     if (confirming.length) parts.push(confirming.length + ' waiting for launch confirmation');
     if (held.length) parts.push(held.length + ' waiting for an account');
+    if (problems.length) parts.push(problems.length + " can't start");
     if (stuck.length) parts.push(stuck.length + ' may be stuck');
     // The latest step belongs to the helper that began its turn last among those actually working.
     let latest = null, latestAt = -Infinity;
@@ -7599,7 +7601,7 @@
   function renderHelpers() {
     if (!helpersEligible() || !helpers.length) { dropHelpers(); return; }
     const sum = helperSummary();
-    const sig = JSON.stringify([helpersOpen, helpers.map((h) => [h.name, h.title, h.role, h.state, h.step, h.since, h.stuck && h.stuck.reason])]);
+    const sig = JSON.stringify([helpersOpen, helpers.map((h) => [h.name, h.title, h.role, h.state, h.step, h.waiting_kind, h.since, h.stuck && h.stuck.reason])]);
     if (sig === helpersSig && !helpersEl.hidden) { for (const n of helpersList.querySelectorAll('[data-since]')) n.textContent = helperElapsed(n.dataset.since); return; }
     const place = chatPlace();
     const focusName = document.activeElement && helpersList.contains(document.activeElement) ? document.activeElement.dataset.name : null;
