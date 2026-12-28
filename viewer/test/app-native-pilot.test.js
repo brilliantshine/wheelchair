@@ -1918,7 +1918,7 @@ function terminalCodex(t, connector, machine) {
   };
 }
 
-async function switchFixture(t) {
+async function switchFixture(t, { group = false } = {}) {
   const connector = require('../../connectors').machine('codex');
   t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
@@ -1967,6 +1967,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 `, { mode: 0o755 });
 
   } });
+  const project = group ? await require('../../test-support/native-planning').group(ctx, 'hub', { enrollMembers: false }) : ctx.project;
   await ctx.server.stop();
   const { Hub, handle } = require('../app/hub');
   const { createServer } = require('node:http');
@@ -2004,7 +2005,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     });
     assert.equal(response.status, 200, await response.text());
   }
-  return { ctx, hub, setSwitch, finishTerminalTurn, eventErrors };
+  return { ctx, hub, project, setSwitch, finishTerminalTurn, eventErrors };
 }
 
 test('live and gated restarts follow the real machine switch in both directions', { timeout: 45000 }, async t => {
@@ -2119,11 +2120,14 @@ async function handoverAccount({ ctx, hub }) {
 
 }
 
-async function switchLead({ ctx, hub, setSwitch, finishTerminalTurn }, transport) {
+async function switchLead({ ctx, hub, project, setSwitch, finishTerminalTurn }, transport) {
   const sessions = require('../app/sessions');
   await setSwitch(transport);
   const record = require('../app/threads').emptyThread({ project: ctx.project, machine: 'hub' });
   Object.assign(record, { cli: 'codex', provider: 'gpt' });
+  if (project !== ctx.project) {
+    record.multi_repo = structuredClone(await require('../app/settings').getMultiRepoProject(hub, project.slice('multi:'.length)));
+  }
   await hub.save(record);
   const lead = await sessions.startSession(hub, record, { role: 'lead', cli: 'codex' });
   assert.equal(lead.transport === 'native', transport === 'native');
@@ -2205,7 +2209,7 @@ test('handover follows the real machine switch from native to terminal', { timeo
 
 async function fixturePlan(hub, threadId) {
   const saved = await hub.thread(threadId);
-  const primary = saved.worktree;
+  const primary = saved.multi_repo?.repos.find(repo => repo.alias === saved.multi_repo.primary)?.worktree || saved.worktree;
   const planDir = path.join(primary, 'docs', 'plans', 'fixture');
   await fs.mkdir(planDir, { recursive: true });
   await fs.writeFile(path.join(planDir, 'IDEA.md'), '# Fixture idea\n');
@@ -2239,4 +2243,19 @@ test('terminal lead hands over to a native lead whose mapper can read the existi
   assert.equal(mapper.started_by, successor.name);
   assert.equal(mapper.transport, 'native');
   assert.equal(f.ctx.instance.sessions[mapper.name].native_plan, 'fixture');
+});
+
+test('group terminal lead hands over its existing plan to a native lead', { timeout: 45000 }, async t => {
+  const f = await switchFixture(t, { group: true });
+  const lead = await switchLead(f, 'terminal');
+  await handoverAccount(f);
+  await fixturePlan(f.hub, lead.thread_id);
+  await f.setSwitch('native');
+  const reserved = await reserveHandover(f, lead);
+  const saved = await finishHandover(f, lead);
+  const successor = f.ctx.instance.sessions[saved.active_lead];
+  assert.equal(successor.transport, 'native');
+  assert.equal(successor.native_plan, 'fixture');
+  assert.equal(successor.worktree, reserved.worktree);
+  for (const repo of reserved.multi_repo.repos) assert.equal(successor.repos[repo.alias].worktree, repo.worktree);
 });
