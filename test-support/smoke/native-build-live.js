@@ -137,6 +137,9 @@ async function smoke() {
     res.once('finish', () => console.log(req.url.split('?')[0], res.statusCode));
   });
   try {
+    const viewerEnv = await fs.readFile('/proc/' + ctx.server.child.pid + '/environ');
+    assert.ok(viewerEnv.toString().split('\0').includes('WHEELCHAIR_SMOKE_PROCESS_MARKER=' + processMarker),
+      'Fixture viewer did not inherit the process marker');
     if (['pi', 'agy'].includes(cli)) assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
       body: { provider, slot: 'heavy', model: cli === 'agy' ? 'gemini-4-neon' : 'qwen/qwen3.5-9b', effort: 'low' } })).status, 200);
     // Only change the disposable hub when explicitly requested.
