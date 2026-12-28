@@ -2465,6 +2465,14 @@ for (const mode of ['ordinary start', 'live restart', 'gated restart', 'handover
     const saved = await hub.thread(id);
     const failed = saved.sessions.find(item => item.name === attempted);
     assert.deepEqual(failed?.start_failure, { code: 'native_settings', status: 422 });
+    const report = await require('../app/problem-report').baseReport(hub, { thread: saved }, {
+      hubTokens: ['fixture-token'], listThreads: async () => [], machineStatus: async () => ({ status: 200, body: { version: 'abcdef1' } }),
+      requestMachine: async (_, payload) => ({ status: 200, body: payload.sources
+        ? { known: {}, sources: Object.fromEntries(payload.sources.map(name => [name, { status: 'ok', timed: true, lines: [], dropped: 0 }])) }
+        : { known: {}, matches: payload.texts.map(() => []) } }),
+    });
+    const shown = report.parts.details.split('name: ' + attempted + '\n')[1]?.split('\nSession\n')[0];
+    assert.match(shown, /start refused: native_settings\n\s*HTTP status: 422/);
     if (mode === 'handover') {
       assert.equal(saved.active_lead, lead.name);
       assert.equal(ctx.instance.liveTmux().has(lead.name), true);
