@@ -129,6 +129,8 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/agy-catalog.js` | Authenticated Antigravity target model discovery, per-machine cache and Models options. |
 | `app/agy-admission.js` | Fixed-target Antigravity model and quota checks for launches, restart and asides. |
 | `app/agy-placement.js` | Antigravity entry selection and eligibility for the placement ladder and lead reserve. |
+| `app/start-problems.js` | Definite native start problems, skip notes, waiting text and the system start-problem card. |
+| `app/harness-update.js` | Provider update requests, job state and retry of waiting starts. |
 | `app/balancer.js` | Provider and account placement, constraints and waiting decisions. |
 | `app/usage-poll.js` | Account usage polling, including live weekly forecast probes, and machine selection. |
 | `app/usage.js` | Account usage persistence, machine sign-in state, forecasts and ranking. |
