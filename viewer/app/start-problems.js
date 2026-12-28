@@ -118,14 +118,14 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
 }
 
 function press(card, input) {
-  const { appError } = require('./state');
+  const { refusal } = require('./state');
   if (input.action === 'try-again' && (input.value === undefined || input.value === null)) return { action: 'try-again' };
   if (input.action === 'update') {
     const line = card.lines?.find(item => item.id === input.value && item.action === 'update');
-    if (!line) throw appError(422, 'That update is no longer available.');
+    if (!line) throw refusal(422, 'That update is no longer available.');
     return { action: 'update', machine: line.machine, provider: line.provider };
   }
-  throw appError(400, 'This card takes Try again or Update.');
+  throw refusal(400, 'This card takes Try again or Update.');
 }
 
 function closeForArchive(thread) {

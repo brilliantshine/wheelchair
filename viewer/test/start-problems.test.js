@@ -915,7 +915,7 @@ test('card press routes retry after releasing the thread lock', async () => {
       await handle(hub, req, res, new URL(`http://localhost/wheelchair/api/threads/${record.id}/cards/${card.id}/${action}`), false);
       return res;
     }
-    await assert.rejects(route('press', { action: 'update', value: 'unknown' }), /no longer available/);
+    await assert.rejects(route('press', { action: 'update', value: 'unknown' }), error => error.agent_reason === true && /no longer available/.test(error.message));
     status = structuredClone(status); status.codex.version = 'codex-cli 0.178.0';
     hold = new Promise(resolve => { release = resolve; });
     const [a, b] = await Promise.all([route('press', { action: 'try-again' }), route('press', { action: 'try-again' })]);
