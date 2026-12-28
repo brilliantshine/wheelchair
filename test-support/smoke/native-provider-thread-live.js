@@ -400,7 +400,7 @@ async function smoke() {
         assert.equal(args[7], prompt);
         require('node:fs').writeFileSync(prompt, connector.native.roleInput());
       } else assert.ok(((!drafting && input.cli === cli) || ((special || messaging || drafting) && input.cli === 'codex')) && input.role === 'lead');
-      return start({ ...input, required_native_protocol: 1 }, ...args).catch(error => {
+      return start(input, ...args).catch(error => {
         console.error('Launch failed', input.cli, input.role, input.model, error.message);
         throw error;
       });
