@@ -132,7 +132,8 @@ function effectiveFamilies(settings, machines, machineName, blocked = new Set())
 async function reviewFamilies(hub, thread) {
   const [settings, machines, machineName] = await Promise.all([settingsStore.load(hub), usage.machineAccounts(hub), machineNameOf(hub, thread)]);
   const startProblems = require('./start-problems');
-  const start = { ...startProblems.nativeStart(machines[machineName], thread, 'verifier', { comparison_build: thread.comparison_build }), accounts: settings.accounts };
+  const lead = (thread.sessions || []).findLast(session => session.role === 'lead' && session.live);
+  const start = { ...startProblems.nativeStart(machines[machineName], thread, 'verifier', { comparison_build: thread.comparison_build, started_by: lead?.name }), accounts: settings.accounts };
   const blocked = new Set(Object.keys(PROVIDERS).filter(provider => startProblems.startProblem(machines[machineName], start, provider)));
   return effectiveFamilies(settings, machines, machineName, blocked);
 }
