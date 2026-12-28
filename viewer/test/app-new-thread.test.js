@@ -1029,6 +1029,14 @@ test('a failure before saving the thread leaves no thread', async () => {
     assert.equal(made.status, 400);
     assert.match(made.body.detail, /not a git repository/);
     assert.equal((await api(context, '/threads')).body.threads.length, before);
+    const hub = new (require('../app/hub.js').Hub)({ stateDir: context.state });
+    try {
+      await require('../app/settings.js').update(hub, value => { value.disconnected_projects = [{ machine: 'hub', path: '/srv/disconnected' }]; });
+      const blocked = await api(context, '/threads', { method: 'POST', body: { project: '/srv/disconnected', message: 'still a draft' } });
+      assert.equal(blocked.status, 409);
+      assert.match(blocked.body.detail, /disconnected/);
+      assert.equal((await api(context, '/threads')).body.threads.length, before);
+    } finally { await hub.close(); }
   });
 });
 
