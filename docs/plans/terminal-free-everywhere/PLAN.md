@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-everywhere
-status: ready-for-review
+status: approved
 created: 2026-12-27
 ---
 
@@ -92,6 +92,23 @@ Not tried: Wheelchair's own receive code with any of these; Kimi or Antigravity 
 
 Short paths: `selection.js`, `lead.js`, `shell.js`, `runner.js`, `owners.js`, `documents.js`, `tools.js` are in `machine/lib/native/`; `service.js` is `machine/service.js`; `<cli>/native.js` is in `connectors/`; hub files are in `viewer/app/`. Line numbers are at commit 09b213c7d.
 
+How a start decides whether it uses a terminal:
+
+```mermaid
+flowchart TD
+  A[an agent is asked for] --> B{lead or helper?}
+  B -- helper --> C[same kind as the agent that started it]
+  B -- lead: new, restarted or taking over --> D{this machine's switch in Settings}
+  D -- terminals --> E{earlier leads confirmed stopped?}
+  E -- no --> F[refuse, try again in a minute]
+  E -- yes --> G[start in a terminal]
+  D -- on, the default --> H{is an AI ready to run without one?}
+  H -- this AI --> I[start without a terminal]
+  H -- another AI --> J[use the next AI in the order]
+  J --> I
+  H -- none --> K[wait, with a card saying why]
+```
+
 ### 1. The default
 
 **Rule.** `selection.js` alone answers "is this project on" and "does this start use a terminal". Everyone else asks it or reads status.
@@ -102,7 +119,7 @@ Short paths: `selection.js`, `lead.js`, `shell.js`, `runner.js`, `owners.js`, `d
 - **Registered projects.** The hub owns registration. It checks the folder and saves the project when a person starts a thread (`threads.js:296-328`), and refuses disconnected ones (`projectAdmission`). The machine starts agents only for hub-authenticated requests, and `selection.js` still checks checkout, branch, parent and group. So an unregistered folder gets no agent, and a new project needs no restart.
 - **Symlinks.** No configured path is compared; `matchesCheckout` already compares real paths (`selection.js:135-144`). A moved project fails as in a terminal.
 - **Hand-written block.** `native_runtime` in `machine.json` is left in the file but no longer read, with one log line. Hearth's one-project list stops limiting it; its `sandbox` value is not used by full-access agents.
-- **Hub setting.** `required_native_protocol` on a machine's record in the hub's `machines.json` is retired the same way: `machine-client.js` no longer reads it, so it cannot override the switch. Hearth has it today. `native-inventory.js --fleet` stops reading it too, and no longer reports a machine without it as blocked. Only a requirement in one start's own body picks `/v1/native/sessions`.
+- **Hub setting.** `required_native_protocol` on a machine's record in the hub's `machines.json` is retired the same way: `machine-client.js` no longer reads it, so it cannot override the switch. Hearth has it today. `native-inventory.js --fleet` stops reading it too, and no longer reports a machine without it as blocked. The machine's inventory says `enrolled: false` while its switch is on terminals, so that machine still shows as blocked; the fleet test in `native-runner.test.js` covers both. Only a requirement in one start's own body picks `/v1/native/sessions`.
 - **Startup flags** (`--nativePilot…`) stay for tests and smoke scripts, and win over the default and the switch. Smoke scripts that write a block move to these or to the default.
 
 The machine decides, not the hub, so new projects work at once. It trusts the hub's path, as terminal starts do.
@@ -144,7 +161,7 @@ The default is one constant with no platform test. **The pull request does not m
 - **Hub's view.** On a machine that reports `agent_transport`, `nativeStart` says `required` for a helper only when its starter has no terminal, and for a lead only when the switch is on (`native_starts.default` reports that). So a terminal lead's helpers get no native checks and no pin.
 - **Fresh status.** The hub route that forwards the switch calls `usage.clearCache(hub)`. `harnesses.js` returns `agent_transport` per machine and reads `native_starts.default` where it reads `projects` today.
 - **Pins.** `required()` stops pinning lead restarts to native (`selection.js:298-300`); children stay pinned to their parent. In the hub, `nativeStart` drops its "latest lead" pin, since the switch now decides for leads.
-- **Hub restarts and handovers** (`live-restart.js:1307,1728,2035`; `succession.js:197,236,1101-1124`). `replacementProtocol(status, lead)` in `start-problems.js` returns 1 only when the current lead has no terminal and the switch is on, otherwise null. When it is 1, today's path is unchanged: `checkNativeSource` runs and the start is pinned. When it is null, in either direction, `checkNativeSource` is skipped and the start is not pinned; the machine picks by its switch. A terminal lead must never go through `checkNativeSource`, which knows only leads without terminals. The value is read again before the stop and in the launch body.
+- **Hub restarts and handovers** (`live-restart.js:1307,1728,2035`; `succession.js:197,236,1101-1124`). `replacementProtocol(status, lead)` in `start-problems.js` returns 1 only when the current lead has no terminal and the switch is on, otherwise null. When it is 1, today's path is unchanged: `checkNativeSource` runs and the start is pinned. When it is null, in either direction, `checkNativeSource` is skipped and `replacementProtocol` adds no pin of its own; the machine picks by its switch. Placement may still pin any lead start while the switch is on, as it does for new leads, and the machine accepts a move from a terminal pinned or not. A terminal lead must never go through `checkNativeSource`, which knows only leads without terminals. The value is read again before the stop and in the launch body.
 - **Version check before the stop.** A gated restart of any live lead runs `checkMachineCompatibility` before it stops the lead, not only for a lead without a terminal. A mismatch leaves the lead running.
 - **Never two leads.** Before a terminal lead starts, the machine requires every earlier native lead of that thread to be confirmed stopped, using `isStopped` (`selection.js:156-163`), or refuses with "The previous lead is still running. Try again in a minute." A handover is the exception: its candidate starts idle behind the existing fence (`service.js:867-901`).
 - **Messages.** No new code. Unsent ones move to the new lead; one with an unresolved receipt stays with the old lead and is never resent (`lead-input.js:142-149`).
@@ -170,7 +187,7 @@ Helpers follow their starter, so a terminal lead keeps terminal helpers. "Restar
 
 The hub already refuses to start or restart agents on a machine running another version, until that machine is updated (`sessions.js:1316-1320`, `live-restart.js:312`). That stays, and a running agent there keeps running. So this update cannot mix rules, and no start needs translating between versions.
 
-Status gains `agent_transport`, `native_starts.default` (kinds as today) and keeps `native_starts.assistant`; the per-project map goes, and the hub reads only `default`. A status without `agent_transport` only disables the switch in Settings; no start can reach that machine.
+Status gains `agent_transport`, `native_starts.default` (kinds as today) and keeps `native_starts.assistant`; the per-project map goes, and the hub reads only `default`. A status without `agent_transport` only disables the switch in Settings.
 
 **One request, one agent:** the choice is made after the name is reserved and saved on the session. A retry joins or returns that session (`service.js:2555-2600`), even if the switch changed.
 
@@ -239,7 +256,7 @@ On an agent's first command, `shell.js` reads the login environment once and kee
 - **Hub:** `threadDetails` prints `stopped because`, `exit code` and `signal`, joined by session name, and for waiting starts and start-problem cards each `provider` and `cause`. Every value passes the existing `word()` allowlist, or is an integer 0-255; anything else prints `unknown`.
 - Never included: card text, `owner.json`, provider output, paths, keys.
 
-**Test:** `viewer/test/problem-report.test.js` with a planted key, path and unknown reason; each refusal code. On the real-machine fixture: a start refused for its settings, and a refused lead restart, each show their code in the report; and an agent that stopped by a fault shows its reason, read through the machine's own session list.
+**Test:** `viewer/test/problem-report.test.js` with a planted key, path and unknown reason; each refusal code. On the real-machine fixture: a start refused for its settings, and the same refusal through live restart, gated restart and handover, each show their code in the report; and an agent that stopped by a fault shows its reason, read through the machine's own session list.
 
 ### 9. Mac checks (W14)
 
@@ -286,7 +303,7 @@ An AI that fails one extra in P6 ships without that extra only if Collin agrees 
 | T1 | Sections 1, 3, 4, 5, machine half; `ownAccess` (6); the code list and `native_end` in the session list (8) | `selection.js`, `documents.js`, `service.js`, `native-inventory.js`, both test helpers, `app-planning-remote-single.test.js`, their machine tests | – |
 | T2 | Sections 1, 3, 4, 5, hub half and Settings; saving `start_failure` and `cause` (8) | `start-problems.js`, `live-restart.js`, `succession.js`, `sessions.js`, `harnesses.js`, `routes.js`, `balancer.js`, `machine-client.js`, `viewer/pages/settings.js`, their tests | – |
 | T3 | Section 6 | `connectors/`, `personal-tools.js`, `lead.js`, `tools.js`, `viewer/app/settings.js`, their tests | T1, T4, T5 |
-| T4 | Section 7; the `native_settings` code (8) | `shell.js`, `lead.js`, `tools.js`, shell tests in `native-runner.test.js` | – |
+| T4 | Section 7; the `native_settings` code (8); the fleet test (1), after T1 | `shell.js`, `lead.js`, `tools.js`, shell tests in `native-runner.test.js` | – |
 | T5 | Section 8 | `runner.js`, `owners.js`, `problem-report.js`, its test | T1, T2, T4 |
 | T6 | Sections 2 and 9 | `ci.yml`, `test-support/` | T1 |
 | T7 | Section 10 docs | `docs/guide/`, `protocol/`, `machine/API.md`, routers | T1-T6 |
@@ -306,6 +323,8 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 |------|--------------|-------|
 | The switch changes while a restart is between stop and launch: the start is refused | Pressing Restart lead again works | planning |
 | A project registered again under another spelling of its path mid-thread is refused as changed | Two unusual things together, and a new thread works | planning |
+| A hub update lands between saving a gated restart and stopping the lead, on a machine left on another version: the lead stops and its replacement waits for that machine's update | Seconds-wide window plus a version mismatch; updating the machine finishes it | review-round-3 |
+| A machine on another version fails its status check, then answers the start a moment later: it starts the agent by its own older rules | Two unlikely things together, and true today | review-round-3 |
 
 ## Check Once Built
 
@@ -364,9 +383,17 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 
 ### Round 3 — 2026-12-28
 **Input:** 1b24156005bcd0efffb899dab34e065e433d603f
-**State:** reserved
+**Outcome:** clean
 **Changed since Round 2** (`git diff 6a4018fa8..1b2415600`): when a restart is pinned and checked, version check before a stop, dropped "latest lead" pin (3); group checkout check (4); older-machine rules removed (5); researcher test (6); `tools.js` reader (7); refusal codes, where failures are saved, real-path report tests (8); fleet inventory (1); work order
-**Lanes:** intent, mechanics
+**Lanes:** intent (Claude), mechanics (GPT); cross-family: yes
+
+| # | Finding | Severity | Verdict |
+|---|---------|----------|---------|
+| 1 | Placement can still pin a terminal lead's restart, against section 3's wording (both lanes; mechanics said major) | minor | downgraded: section 4 accepts that move pinned or not, so nothing fails. Wording fixed |
+| 2 | A hub update between saving a gated restart and the stop skips the version check | major | accepted-risk, rare path |
+| 3 | A failed status check followed by a working start can reach a machine on another version | major | accepted-risk, rare path; same as today |
+| 4 | Fleet clearance must follow the switch | minor | upheld; section 1 |
+| 5 | Refusal tests must cover all three restart paths | minor | upheld; section 8 |
 
 ## Implementation Tasks
 
@@ -376,3 +403,4 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 ## Log
 
 - 2026-12-28 — At Collin's choice (card 5d2a5ea5) the lead removed Linear and all Claude skills from hearth, on both Claude accounts, and turned off Claude's skill and plugin syncing there (`syncClaudeAiSkills`, `syncClaudeAiPlugins`). No repository change. W19's inventory no longer applies.
+- 2026-12-28 — Ready check: hub and machine service answer, both at main 4384026ba; Codex sign-in passes with 89 hours left; Claude 2.1.358, Codex 0.180.0, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed.
