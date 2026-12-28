@@ -73,3 +73,5 @@ None yet.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-28 — At Collin's choice (card 5d2a5ea5) the lead removed Linear and all Claude skills from hearth, on both Claude accounts, and turned off Claude's skill and plugin syncing there (`syncClaudeAiSkills`, `syncClaudeAiPlugins`). No repository change. W19's inventory no longer applies.
