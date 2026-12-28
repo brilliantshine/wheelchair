@@ -13,13 +13,19 @@ module.exports = function acp(config, cli, manifest, ownTools) {
   const fingerprint = tool => require('node:crypto').createHash('sha256')
     .update(JSON.stringify([tool?.args, tool?.rawInput])).digest('hex');
   function scopedTool(tool) {
-    if (cli === 'kimi') return ownTools.find(name => tool?.title === name)
-      || tools.find(name => tool?.title === 'mcp__wheelchair__' + name);
+    if (cli === 'kimi') {
+      const title = tool?.title;
+      const personal = [...(config.projectServerNames || [])].sort((a, b) => b.length - a.length)
+        .find(name => name !== 'wheelchair' && typeof title === 'string' && title.startsWith(`mcp__${name}__`));
+      return ownTools.find(name => title === name)
+        || tools.find(name => title === 'mcp__wheelchair__' + name)
+        || (personal && title.length > `mcp__${personal}__`.length && `project:${personal}`);
+    }
     const args = tool?.args;
     if (ownTools.includes(tool?.name) && args && typeof args === 'object' && !Array.isArray(args)
         && JSON.stringify(args) === JSON.stringify(tool.rawInput)) return tool.name;
     if (tool?.name === 'call_mcp_tool' && args && typeof args === 'object' && !Array.isArray(args)
-        && cli === 'agy' && (config.projectServerNames || []).includes(args.ServerName)
+        && cli === 'agy' && typeof args.ServerName === 'string' && (config.projectServerNames || []).some(name => name !== 'wheelchair' && (args.ServerName === name || (args.ServerName.startsWith(name + '_') && /^[0-9a-f]{8}$/.test(args.ServerName.slice(name.length + 1)))))
         && typeof args.ToolName === 'string' && args.ToolName.length > 0
         && JSON.stringify(args) === JSON.stringify(tool.rawInput)) return `project:${args.ServerName}.${args.ToolName}`;
     if (tool?.name !== 'call_mcp_tool' || !args || args.ServerName !== 'wheelchair'
@@ -93,7 +99,7 @@ module.exports = function acp(config, cli, manifest, ownTools) {
           const name = cli === 'kimi' ? calls.get(tool?.toolCallId)?.name : scopedTool(tool);
           const options = Array.isArray(params?.options) ? params.options : [];
           const option = options.find(o => o?.kind === 'allow_once');
-          if (method === 'session/request_permission' && (run.server || (cli === 'agy' && config.projectServerNames?.length)) && run.turn && params.sessionId === sid
+          if (method === 'session/request_permission' && (run.server || config.projectServerNames?.length) && run.turn && params.sessionId === sid
               && name && typeof option?.optionId === 'string' && option.optionId
               && options.filter(o => o?.optionId === option.optionId).length === 1
               && (cli !== 'agy' || options.filter(o => o?.kind === 'allow_once').length === 1)
@@ -102,7 +108,7 @@ module.exports = function acp(config, cli, manifest, ownTools) {
             const permission = require('node:crypto').randomUUID();
             const entry = calls.get(tool.toolCallId);
             Object.assign(entry, { id, optionId: option.optionId, asked: true });
-            if ((cli === 'agy' && name.startsWith('project:')) || require('../machine/lib/native/tools').automaticTool(name, config.permissionMode)) {
+            if (name.startsWith('project:') || require('../machine/lib/native/tools').automaticTool(name, config.permissionMode)) {
               send({ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: option.optionId } } });
               return;
             }
@@ -166,7 +172,7 @@ module.exports = function acp(config, cli, manifest, ownTools) {
           if (cli === 'kimi' && result._meta?.steering?.supported === true) capabilities.push('report_steer');
           const resume = config.conversation;
           return init(send, resume ? 'session/load' : 'session/new', {
-            cwd: config.cwd, mcpServers: [...(run.server ? [{ name: 'wheelchair', ...run.server, env: [] }] : []), ...(cli === 'agy' ? config.projectServers || [] : [])], ...(resume ? { sessionId: resume } : {}),
+            cwd: config.cwd, mcpServers: [...(run.server ? [{ name: 'wheelchair', ...run.server, env: [] }] : []), ...config.projectServers || []], ...(resume ? { sessionId: resume } : {}),
           });
         }
         if (stage === 'session/set_model') return ready(emit);

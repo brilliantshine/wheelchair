@@ -19,3 +19,5 @@ module.exports.ownTools = access => access === 'full' ? ['read_file', 'write_fil
   access === 'read' ? ['read_file'] : [];
 
 module.exports.scoutHelper = 'invoke_subagent';
+
+module.exports.personalServers = { file: '.gemini/config/mcp_config.json', acp: true };

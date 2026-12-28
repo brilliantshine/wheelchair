@@ -1358,7 +1358,11 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
         if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--strict-mcp-config') + 1, 0, '--allowedTools', ownToolLists[cli][access].join(','));
       } else {
         if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
-        if (access === 'full') expected.splice(expected.indexOf('--no-skills'), 1);
+        if (access === 'full') {
+          expected[expected.indexOf('--tools') + 1] += ',codemode';
+          expected.splice(expected.indexOf('--no-extensions') + 1, 0, '-e', 'builtin:mcp', '-e', 'builtin:codemode', '--approve');
+          expected.splice(expected.indexOf('--no-skills'), 1);
+        }
       }
       const argv = factory({ ...config, commandAccess: access, ownAccess: access }).argv;
       assert.deepEqual(argv, expected);
@@ -1371,7 +1375,7 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
     const addedTools = ['wheelchair_read_attachment', 'wheelchair_shell', 'wheelchair_shell_wait']
       .map(name => cli === 'claude' ? 'mcp__wheelchair__' + name : name);
     assert.equal(granted[granted.indexOf(flag) + 1],
-      [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full].join(','));
+      [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full, ...(cli === 'pi' ? ['codemode'] : [])].join(','));
     if (cli === 'pi') {
       const reader = factory({ ...config, role: 'reviewer', agentTools: 'reviewer', commandAccess: 'read', ownAccess: 'read', toolFile: withServer.toolFile }).argv;
       assert.deepEqual(reader[reader.indexOf(flag) + 1].split(','),
@@ -2015,5 +2019,118 @@ test('Pi reviewer and assistant keep their existing tool profiles', () => {
     assert.deepEqual(argv[argv.indexOf('--tools') + 1].split(','), expected);
     assert.ok(argv.includes('--no-skills'));
     assert.ok(argv.includes('--no-extensions'));
+  }
+});
+
+test('ACP personal server permissions use passed names and exact doubled suffixes', () => {
+  for (const cli of ['kimi', 'agy']) for (const conversation of [undefined, 'sid']) {
+    const servers = [{ name: 'demo', command: 'server', args: [], env: [] }, { name: 'demo__long', command: 'server', args: [], env: [] }];
+    const adapter = connectors.machine(cli).native({ cli, versionString: cli === 'kimi' ? '2.11.0' : '1.6.4', cwd: '/fixture', sandbox: 'read-only', projectServers: servers, projectServerNames: servers.map(s => s.name), conversation });
+    const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+    adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    assert.equal(packets[1].method, conversation ? 'session/load' : 'session/new');
+    assert.deepEqual(packets[1].params.mcpServers, servers);
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+    let id = 50;
+    function ask(server, expected) {
+      const toolCallId = 'call' + id;
+      const args = { ServerName: server, ToolName: 'find', Arguments: {} };
+      const tool = cli === 'kimi' ? { toolCallId, title: server } : { toolCallId, name: 'call_mcp_tool', args, rawInput: args };
+      receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool, sessionUpdate: 'tool_call' } } });
+      receive({ id: id++, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+      assert.equal(packets.at(-1).result.outcome.outcome, expected, `${cli}: ${server}`);
+    }
+    if (cli === 'kimi') {
+      ask('mcp__demo__long__find', 'selected');
+      ask('mcp__unknown__find', 'cancelled');
+      ask('mcp__demo__', 'cancelled');
+      ask('mcp__demo__long__', 'cancelled');
+    } else {
+      ask('demo_1234abcd', 'selected');
+      for (const name of ['demo_1234abc', 'demo_1234abcde', 'demo_1234ABCD', 'other_1234abcd', 'wheelchair_1234abcd']) ask(name, 'cancelled');
+    }
+  }
+});
+
+
+test('Pi offers MCP and codemode only to full access and disables MCP for reviewers', () => {
+  const base = { cli: 'pi', versionString: '1.10.0', cwd: '/fixture', sandbox: 'read-only', model: 'model', provider: 'provider' };
+  const args = config => connectors.machine('pi').native({ ...base, ...config }).argv;
+  const lead = args({ role: 'lead', ownAccess: 'full' });
+  assert.ok(lead.includes('builtin:mcp')); assert.ok(lead.includes('builtin:codemode'));
+  assert.ok(lead.includes('--approve')); assert.ok(lead[lead.indexOf('--tools') + 1].split(',').includes('codemode'));
+  const reviewer = args({ role: 'reviewer', ownAccess: 'read' });
+  assert.ok(reviewer.includes('--no-mcp')); assert.ok(!reviewer.includes('builtin:mcp')); assert.ok(!reviewer.includes('--approve'));
+  for (const config of [{ role: 'lead', specialRole: 'project-lead' }, { role: 'researcher', ownAccess: 'helper' }, { role: 'lead', specialRole: 'assistant' }]) {
+    const argv = args(config); assert.ok(!argv.includes('builtin:mcp')); assert.ok(!argv.includes('--approve'));
+  }
+});
+
+test('native mapper and reviewer launch with personal servers but no project servers', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader, waitFor } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root), priorHome = process.env.HOME;
+  const thread = 'aa12bb34cc56', specialThread = 'aa12bb34cc57', assistantThread = 'aa12bb34cc58', secret = 'fixture-personal-secret-value';
+  process.env.HOME = root;
+  await fs.writeFile(path.join(root, '.claude.json'), JSON.stringify({ mcpServers: { personal: { command: 'server', env: { TEST_KEY: secret } }, bad: { command: 5, env: { TEST_KEY: secret } } } }));
+  const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
+  const captures = [], logLines = [];
+  t.mock.method(console, 'error', (...args) => logLines.push(args.join(' ')));
+  const originalStart = env.instance.nativeOwners.start.bind(env.instance.nativeOwners);
+  t.mock.method(env.instance.nativeOwners, 'start', (config, ...rest) => { captures.push(config); return originalStart(config, ...rest); });
+  t.mock.method(env.instance, 'versionGate', async () => ({ installed: true, version: '2.1.358' }));
+  t.mock.method(env.instance, 'cliStatus', () => ({ installed: true, logged_in: true, version: '2.1.358' }));
+  await fs.writeFile(path.join(env.fake.bin, 'claude'), `#!${process.execPath}\nconst send = x => console.log(JSON.stringify(x));\nrequire('node:readline').createInterface({input:process.stdin}).on('line', line => { const m=JSON.parse(line); if (m.type === 'control_request' && m.request_id === 'init') send({type:'control_response',response:{subtype:'success',request_id:'init'}}); if (m.type === 'user') { send(m); send({type:'result',subtype:'success',session_id:m.session_id}); } });\n`, { mode: 0o755 });
+  const request = { name: `wc-${thread}-lead`, role: 'lead', cli: 'claude', thread_id: thread, token: 'fixture', project_dir: repo, permission_mode: 'bypass' };
+  try {
+    const lead = await api(env, 'POST', '/v1/sessions', request, hubHeader);
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    await fs.writeFile(path.join(lead.body.worktree, '.mcp.json'), JSON.stringify({ mcpServers: { projectOnly: { command: 'server' } } }));
+    env.instance.options.nativePilotDocuments = false;
+    for (const role of ['mapper', 'reviewer']) {
+      const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-${role}`, role, started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      const config = captures.at(-1);
+      assert.equal(config.ownAccess, 'full');
+      assert.ok(config.projectServers.personal); assert.equal(config.projectServers.projectOnly, undefined);
+      const cli = connectors.machine('claude').native(config);
+      assert.deepEqual(JSON.parse(cli.serverFile).mcpServers.personal, config.projectServers.personal);
+      assert.ok(cli.argv.includes('--strict-mcp-config')); assert.ok(cli.argv.includes('/dev/fd/3'));
+      assert.match(cli.argv[cli.argv.indexOf('--allowedTools') + 1], /mcp__personal__\*/);
+      assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes('bad')));
+      assert.doesNotMatch(JSON.stringify(started.body), new RegExp(secret));
+    }
+    const assistant = await api(env, 'POST', '/v1/sessions', { name: `wc-${assistantThread}-lead`, role: 'lead', cli: 'claude', thread_id: assistantThread, token: 'assistant-fixture', assistant: true, prompt_role: 'assistant', permission_mode: 'bypass' }, hubHeader);
+    assert.equal(assistant.status, 201, JSON.stringify(assistant.body));
+    assert.equal(captures.at(-1).projectServers, undefined);
+    const projectLead = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${specialThread}-lead`, thread_id: specialThread, project_lead: true, prompt_role: 'project-lead', project: 'project', project_machine: 'local' }, hubHeader);
+    assert.equal(projectLead.status, 201, JSON.stringify(projectLead.body));
+    assert.equal(captures.at(-1).projectServers, undefined);
+    const helper = await api(env, 'POST', '/v1/sessions', { name: `wc-${specialThread}-researcher`, role: 'researcher', cli: 'claude', thread_id: specialThread, token: 'helper-fixture', project_lead_helper: true, project_machine: 'local', project_dir: repo, started_by: projectLead.body.name, permission_mode: 'bypass' }, hubHeader);
+    assert.equal(helper.status, 201, JSON.stringify(helper.body));
+    assert.equal(captures.at(-1).ownAccess, 'helper'); assert.equal(captures.at(-1).projectServers, undefined);
+    const file = path.join(root, '.claude.json');
+    await fs.writeFile(file, '{' + secret);
+    for (const [suffix, problem] of [['bad-json', 'invalid JSON'], ['unreadable', 'could not be read']]) {
+      if (suffix === 'unreadable') {
+        const open = fs.open;
+        t.mock.method(fs, 'open', (...args) => args[0] === file ? Promise.reject(Object.assign(new Error(secret), { code: 'EACCES' })) : open(...args));
+      }
+      const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-mapper-${suffix}`, role: 'mapper', started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      assert.equal(captures.at(-1).projectServers, undefined);
+      assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes(problem)));
+      assert.doesNotMatch(JSON.stringify(started.body), new RegExp(secret));
+    }
+    await env.instance.persistSessions();
+    const saved = await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8');
+    assert.doesNotMatch(saved, new RegExp(secret));
+    assert.doesNotMatch(logLines.join('\n'), new RegExp(secret));
+  } finally {
+    for (const id of [thread, specialThread, assistantThread]) await waitFor(() => env.instance.nativeOwners.stopThread(id));
+    await env.close();
+    if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
   }
 });

@@ -92,3 +92,5 @@ module.exports.ownTools = access => access === 'full' ? ['Read', 'Edit', 'Write'
 
 module.exports.scoutHelper = 'Agent';
 module.exports.programEnv = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' };
+
+module.exports.personalServers = { file: '.claude.json', account: true, projects: true };
