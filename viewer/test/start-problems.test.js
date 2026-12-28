@@ -1150,3 +1150,34 @@ test('one card follows a lead and helpers until the final wait ends', async () =
     }
   } finally { await hub.close(); }
 });
+
+test('native problems replace a terminal sign-in card and do not reopen it on retry', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const terminal = await machineState({ logins: { codex: { logged_in: false, login_observation: 'signed_out' } } });
+  const native = await machineState({ statuses: { codex: { version: '0.170.0' } }, logins: { codex: { logged_in: false, login_observation: 'signed_out' } } });
+  delete terminal.status.native_starts;
+  const hub = new Hub({ stateDir: await makeTemp('problem-signin-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  let status = terminal.status;
+  hub.call = async () => status;
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  await hub.save(record);
+  try {
+    const waiting = await sessions.startSession(hub, record, { role: 'lead' });
+    const signin = record.cards.find(card => card.blocker_type === 'sign_in');
+    assert.ok(signin); assert.equal(signin.answered, false);
+    status = native.status; usage.clearCache(hub);
+    await sessions.startSession(hub, record, { ...waiting.pending_start, _waiting: waiting });
+    assert.equal(signin.answered, true);
+    assert.equal(record.cards.filter(card => card.reason === 'start_problem' && !card.answered).length, 1);
+    usage.clearCache(hub);
+    await sessions.startSession(hub, record, { ...waiting.pending_start, _waiting: waiting });
+    assert.equal(record.cards.filter(card => card.blocker_type === 'sign_in' && !card.answered).length, 0);
+  } finally { await hub.close(); }
+});
