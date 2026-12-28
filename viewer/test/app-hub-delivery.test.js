@@ -772,15 +772,17 @@ test('an unknown role after branch settlement is a marked start refusal', async 
       const builder = await startSublead(context, made, made.sessions[0], 'model-check-builder');
       const launches = () => context.machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length;
       const before = launches();
+      assert.ok(before > 0);
       const invalid = await machinePost(context, '/machine/session', { calling_session: made.sessions[0].name, action: 'start', role: 'worker', attempt_id: 'unknown-role' });
       assert.equal(invalid.status, 403);
       assert.equal(invalid.body.agent_reason, true);
       assert.match(invalid.body.detail, /lead may not start that session/);
       assert.equal(launches(), before);
       const savedAfter = await hub.thread(made.id);
+      const savedCount = savedAfter.sessions.length;
       await assert.rejects(require('../app/sessions').startSession(hub, savedAfter, { role: 'invalid' }), error => error.status === 400 && error.agent_reason === true);
       assert.equal(launches(), before);
-      assert.equal((await hub.thread(made.id)).sessions.length, savedAfter.sessions.length);
+      assert.equal((await hub.thread(made.id)).sessions.length, savedCount);
       execFileSync(path.join(__dirname, '../../codex/model.sh'), ['set', 'gpt', 'heavy', 'none'], {
         env: { ...process.env, WHEELCHAIR_MODELS: context.models, WHEELCHAIR_MODELS_CACHE: context.modelsCache },
       });
