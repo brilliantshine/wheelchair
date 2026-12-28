@@ -40,7 +40,7 @@ module.exports = {
     "sensitivity": false
   },
   "settings": {
-    "compaction": {"mode": "runtime", "defaultLimit": 160000, "min": 100000, "max": 1000000, "placeholder": "Tool default (~510k)", "note": "Compacts between idle turns to stay below the 200k long-context zone. Changes apply at the next idle turn."},
+    "compaction": {"mode": "runtime", "defaultLimit": 160000, "min": 100000, "max": 1000000, "placeholder": "Tool default (~510k)", "note": "Compacts between idle turns to stay below the 200k long-context zone. In a terminal, changes apply at the next idle turn; without one, when the agent next starts."},
     "monoModelNames": true,
     "modelOptions": {"listedKey": "agy_visible", "listedShape": "objects", "includePins": true},
     "modelPattern": "^[a-z0-9][a-z0-9._-]*$",

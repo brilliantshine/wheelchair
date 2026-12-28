@@ -2259,3 +2259,112 @@ test('agents that can load personal servers start with the service environment, 
     for (const [name, value] of Object.entries(prior)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
   }
 });
+
+function compactFixture(extra = {}, cli = 'agy') {
+  const adapter = connectors.machine(cli).native({ cli, versionString: cli === 'agy' ? '1.6.4' : '2.11.0',
+    sandbox: 'read-only', cwd: '/fixture', compaction_limit: 100, ...extra });
+  const packets = [], events = [];
+  const send = packet => packets.push(packet);
+  const receive = frame => adapter.receive(frame, send, event => events.push(event));
+  adapter.start(send);
+  receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+  receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+  events.length = 0;
+  const update = update => receive({ method: 'session/update', params: { sessionId: 'sid', update } });
+  const prompt = (id = 'one') => adapter.encode({ op: 'submit', id, text: 'hello' });
+  const reply = (packet, result = { stopReason: 'end_turn' }) => receive({ id: packet.id, result });
+  const usage = used => update({ sessionUpdate: 'usage_update', used });
+  const message = text => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+  const compact = () => packets.filter(p => p.method === 'session/prompt' && p.params.prompt[0].text === '/compact');
+  return { adapter, packets, events, receive, update, prompt, reply, usage, message, compact };
+}
+
+test('Antigravity compacts once at the limit after emitting its reply and before settling', () => {
+  const f = compactFixture();
+  const first = f.prompt(); f.usage(100); f.message('answer'); f.reply(first);
+  assert.deepEqual(f.events.map(e => e.type), ['started', 'receipt', 'message']);
+  assert.equal(f.compact().length, 1);
+  assert.deepEqual(f.compact()[0].params.prompt, [{ type: 'text', text: '/compact' }]);
+  assert.throws(() => f.prompt('busy'), /busy/);
+  f.reply(f.compact()[0]);
+  assert.equal(f.events.at(-1).status, 'completed');
+  assert.equal(f.events.filter(e => e.type === 'message').length, 1);
+  const second = f.prompt('two'); f.reply(second);
+  assert.equal(f.compact().length, 2);
+  f.reply(f.compact()[1]);
+  assert.equal(f.events.filter(e => e.type === 'settled').length, 2);
+});
+
+test('Antigravity skips compaction without a qualifying completed turn or limit', () => {
+  for (const scenario of ['under', 'unset', 'no usage', 'report', 'interrupted', 'failed', 'refused', 'refused then text', 'limit']) {
+    const extra = scenario === 'unset' ? { compaction_limit: null } : scenario === 'report' ? { saveReport: () => ({}) } : {};
+    const f = compactFixture(extra);
+    const p = f.prompt();
+    if (scenario !== 'no usage') f.usage(scenario === 'under' ? 99 : 100);
+    f.message('reply');
+    if (scenario === 'interrupted') f.adapter.encode({ op: 'interrupt', id: 'stop' });
+    if (scenario.startsWith('refused')) f.receive({ id: 1000, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'danger' } } });
+    if (scenario === 'refused then text') f.message('recovered');
+    f.reply(p, { stopReason: scenario === 'interrupted' ? 'cancelled' : scenario === 'failed' ? 'error' : scenario === 'limit' ? 'max_tokens' : 'end_turn' });
+    assert.equal(f.compact().length, 0, scenario);
+    assert.equal(f.events.at(-1).type, 'settled', scenario);
+  }
+});
+
+test('Antigravity suppresses compaction updates and refuses its permissions', () => {
+  const f = compactFixture(); const p = f.prompt(); f.usage(101); f.message('original'); f.reply(p);
+  const before = JSON.stringify(f.events);
+  f.message('hidden');
+  f.update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thought' } });
+  f.update({ sessionUpdate: 'tool_call', toolCallId: 'x', name: 'read_file', args: {} });
+  f.receive({ id: 123, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { toolCallId: 'x' } } });
+  assert.equal(f.packets.at(-1).result.outcome.outcome, 'cancelled');
+  assert.equal(JSON.stringify(f.events), before);
+  f.reply(f.compact()[0]);
+  assert.equal(f.events.filter(e => e.type === 'message').length, 1);
+  assert.equal(f.events.find(e => e.type === 'message').digest, require('node:crypto').createHash('sha256').update('original').digest('hex'));
+  assert.equal(f.events.at(-1).status, 'completed');
+});
+
+test('Interrupt during compaction cancels once and keeps the original completed result', () => {
+  const f = compactFixture(); const p = f.prompt(); f.usage(100); f.reply(p);
+  const cancel = f.adapter.encode({ op: 'interrupt', id: 'stop' });
+  assert.equal(cancel.method, 'session/cancel');
+  f.reply(f.compact()[0], { stopReason: 'cancelled' });
+  assert.equal(f.events.filter(e => e.type === 'receipt' && e.submit === 'stop' && e.outcome === 'accepted').length, 1);
+  assert.equal(f.events.at(-1).status, 'completed');
+});
+
+test('Antigravity ignores failed or unusual compaction replies and accepts the next turn', () => {
+  for (const response of [{ error: { code: -32000 } }, { result: { stopReason: 'cancelled' } }]) {
+    const f = compactFixture(); const p = f.prompt(); f.usage(100); f.reply(p);
+    f.receive({ id: f.compact()[0].id, ...response });
+    assert.equal(f.events.at(-1).status, 'completed');
+    const next = f.prompt('next'); f.usage(1); f.reply(next);
+    assert.equal(f.events.at(-1).status, 'completed');
+  }
+});
+
+test('Compaction timeout cancels, settles after grace and ignores a late reply', t => {
+  const callbacks = [];
+  t.mock.method(global, 'setTimeout', (fn, ms) => { const timer = { fn, ms, unref() {} }; callbacks.push(timer); return timer; });
+  t.mock.method(global, 'clearTimeout', () => {});
+  const f = compactFixture(); const p = f.prompt(); f.usage(100); f.reply(p);
+  const compact = f.compact()[0];
+  assert.ok(callbacks[0].ms >= 90000);
+  callbacks[0].fn();
+  assert.equal(f.packets.filter(p => p.method === 'session/cancel').length, 1);
+  assert.equal(f.events.filter(e => e.type === 'settled').length, 0);
+  callbacks[1].fn();
+  assert.equal(f.events.at(-1).status, 'completed');
+  f.reply(compact);
+  assert.equal(f.events.filter(e => e.type === 'settled').length, 1);
+  const next = f.prompt('next'); f.usage(1); f.reply(next);
+  assert.equal(f.events.filter(e => e.type === 'settled').length, 2);
+});
+
+test('Kimi never compacts with an Antigravity compaction limit', () => {
+  const f = compactFixture({}, 'kimi'); const p = f.prompt(); f.usage(100); f.reply(p);
+  assert.equal(f.compact().length, 0);
+  assert.equal(f.events.at(-1).status, 'completed');
+});

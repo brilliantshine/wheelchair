@@ -6131,3 +6131,35 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const result = JSON.parse(await shell('turn', { command: 'printf "%s" "${CLAUDE_CODE_DISABLE_BACKGROUND_TASKS-unset}"' }));
   assert.equal(result.output, 'unset');
 });
+
+test('ACP agent death during compaction preserves the accepted receipt and reply evidence', async () => {
+  const root = makeTempSync('native-compact-death-');
+  const config = { ...identity, thread: 'example', cwd: root, cli: 'agy', env: { PATH: root },
+    versionString: '1.6.4', sandbox: 'read-only', compaction_limit: 100 };
+  fs.writeFileSync(path.join(root, 'agy'), `#!${process.execPath}
+const send = event => console.log(JSON.stringify(event));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
+  if (method === 'session/new') return send({ id, result: { sessionId: 'fixture' } });
+  if (method !== 'session/prompt') return;
+  if (params.prompt[0].text === '/compact') return process.exit(3);
+  send({ method: 'session/update', params: { sessionId: 'fixture', update: { sessionUpdate: 'usage_update', used: 100 } } });
+  send({ method: 'session/update', params: { sessionId: 'fixture', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'original reply' } } } });
+  send({ id, result: { stopReason: 'end_turn' } });
+});
+`, { mode: 0o700 });
+  const handle = launch(root, config);
+  try {
+    await ready(handle);
+    await call(handle, { op: 'submit', id: 'original', text: 'message' });
+    const state = await until(() => {
+      const saved = recover(handle.directory, config);
+      return saved.process === 'stopped' && saved;
+    });
+    assert.equal(state.receipts.get('original').outcome, 'accepted');
+    assert.equal(state.events.filter(row => row.type === 'message').length, 1);
+    assert.equal(state.events.find(row => row.type === 'message').digest,
+      require('node:crypto').createHash('sha256').update('original reply').digest('hex'));
+  } finally { await call(handle, { op: 'stop' }).catch(() => {}); }
+});

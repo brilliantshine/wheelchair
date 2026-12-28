@@ -1075,7 +1075,7 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
       && !terminalLeads.some(old => old.live && !(role === 'lead' && old.name === replacing))
       ? { resume_plan: thread.slug } : {}),
     cli,
-    ...(connectors.byProvider(provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[provider] ?? null } : {}),
+    ...(connectors.byProvider(provider)?.settings?.compaction ? { compaction_limit: settings.compaction_limits?.[provider] ?? null } : {}),
     account: { id: accountId, dir: accountId === `default-${provider}` ? null : `~/.wheelchair/accounts/${accountId}` },
     thread_id: thread.id,
     token: session.token,

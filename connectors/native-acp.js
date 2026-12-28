@@ -2,7 +2,7 @@
 
 // A session/update has no prompt ID. Never issue overlapping requests or
 // treat a chunk, a tool request, or a cancellation write as completion.
-module.exports = function acp(config, cli, manifest, ownTools) {
+module.exports = function acp(config, cli, manifest, ownTools, options = {}) {
   const run = require('./native-stream')(config, manifest);
   if (config.effort) throw Error('ACP effort not verified');
   const unverified = (message = 'unverified ACP model') =>
@@ -41,7 +41,19 @@ module.exports = function acp(config, cli, manifest, ownTools) {
       ? (typeof args.ServerName === 'string' && typeof args.ToolName === 'string' ? `${args.ServerName}.${args.ToolName}` : '') : typeof tool?.name === 'string' ? tool.name.trim() : ''; 
     return /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(raw) ? raw : 'a tool';
   }
-  let next = 0, request, sid, active, cancellation, refusal = null, text = '';
+  let next = 0, request, sid, active, cancellation, refusal = null, text = '', used, refused = false;
+  let compactTimer, compactGrace;
+  const compactTimeoutMs = 90000, compactGraceMs = 1000;
+  const cancelPacket = () => ({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: sid } });
+  function finishCompact(emit) {
+    if (!active?.compacting) return;
+    clearTimeout(compactTimer);
+    clearTimeout(compactGrace);
+    if (cancellation) run.receipt(emit, cancellation);
+    active = null;
+    cancellation = null;
+    run.end(emit, 'completed');
+  }
   const steering = new Map();
   const capabilities = ['submit', 'interrupt', ...(run.server ? ['answer'] : [])];
   const rpc = (method, params) => ({ jsonrpc: '2.0', method, params, id: ++next });
@@ -64,6 +76,7 @@ module.exports = function acp(config, cli, manifest, ownTools) {
         const entry = approvals.get(permission);
         if (!entry || !turn || turn !== run.turn) throw Error('stale permission');
         approvals.delete(permission);
+        if (decision !== 'allow') refused = true;
         if (refusalRecovery && decision !== 'allow') refusal = { tool: refusalLabel(null, entry.name), declined: true };
         const outcome = decision === 'allow' ? { outcome: 'selected', optionId: entry.optionId } : { outcome: 'cancelled' };
         entry.submit = id;
@@ -71,7 +84,8 @@ module.exports = function acp(config, cli, manifest, ownTools) {
       }
       if (op === 'interrupt') {
         cancellation = id;
-        return { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: sid } };
+        if (active?.compacting) active.cancelSent = true;
+        return cancelPacket();
       }
       if (op === 'steer') {
         if (!active || !capabilities.includes('report_steer')) throw Error('steering unavailable');
@@ -81,6 +95,7 @@ module.exports = function acp(config, cli, manifest, ownTools) {
       }
       if (active) throw Error('session busy');
       refusal = null;
+      refused = false;
       const packet = rpc('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text }] });
       active = { submit: id, id: packet.id };
       return packet;
@@ -94,6 +109,14 @@ module.exports = function acp(config, cli, manifest, ownTools) {
     receive(event, send, emit) {
       const { id, method, params, result, error } = event;
       if (method) {
+        if (method === 'session/update' && params?.sessionId === sid && params.update?.sessionUpdate === 'usage_update'
+            && Number.isFinite(params.update.used)) used = params.update.used;
+        if (active?.compacting) {
+          if (id != null) send({ jsonrpc: '2.0', id, ...(method === 'session/request_permission'
+            ? { result: { outcome: { outcome: 'cancelled' } } }
+            : { error: { code: -32601, message: 'Unsupported client request' } }) });
+          return;
+        }
         if (id != null) {
           const tool = params?.toolCall;
           const name = cli === 'kimi' ? calls.get(tool?.toolCallId)?.name : scopedTool(tool);
@@ -116,6 +139,7 @@ module.exports = function acp(config, cli, manifest, ownTools) {
             emit({ type: 'permission', turn: run.turn, permission });
             return;
           }
+          if (method === 'session/request_permission' && active && params?.sessionId === sid) refused = true;
           if (method === 'session/request_permission' && refusalRecovery && active && params?.sessionId === sid) {
             if (text) {
               if (!run.turn) {
@@ -212,6 +236,7 @@ module.exports = function acp(config, cli, manifest, ownTools) {
         return;
       }
       if (!active || id !== active.id) return;
+      if (active.compacting) return finishCompact(emit);
       const { submit } = active;
       const promptRefusal = refusalRecovery ? refusal : null;
       active = null;
@@ -234,6 +259,22 @@ module.exports = function acp(config, cli, manifest, ownTools) {
       run.message(emit, text);
       const refusalEnded = Boolean(!error && promptRefusal && (result?.stopReason === 'end_turn' || (cancelled && !cancellation)));
       const status = requestedCancel ? 'interrupted' : (!error && result?.stopReason === 'end_turn') || refusalEnded ? 'completed' : 'failed';
+      if (options.compactAtTurnEnd && status === 'completed' && !cancellation && !refused && !promptRefusal
+          && !config.saveReport && Number.isInteger(config.compaction_limit) && config.compaction_limit > 0
+          && Number.isFinite(used) && used >= config.compaction_limit) {
+        const packet = rpc('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: '/compact' }] });
+        active = { id: packet.id, compacting: true, cancelSent: false };
+        text = '';
+        compactTimer = setTimeout(() => {
+          if (!active?.compacting) return;
+          if (!active.cancelSent) { active.cancelSent = true; send(cancelPacket()); }
+          compactGrace = setTimeout(() => finishCompact(emit), compactGraceMs);
+          compactGrace.unref();
+        }, compactTimeoutMs);
+        compactTimer.unref();
+        send(packet);
+        return;
+      }
       run.end(emit, status, refusalEnded ? { refusal: promptRefusal } : undefined);
       cancellation = null;
       text = '';
