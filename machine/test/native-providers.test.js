@@ -2024,7 +2024,7 @@ test('Pi reviewer and assistant keep their existing tool profiles', () => {
 
 test('ACP personal server permissions use passed names and exact doubled suffixes', () => {
   for (const cli of ['kimi', 'agy']) for (const conversation of [undefined, 'sid']) {
-    const servers = [{ name: 'demo', command: 'server', args: [], env: [] }, { name: 'demo__long', command: 'server', args: [], env: [] }];
+    const servers = [{ name: 'demo', command: 'server', args: [], env: [] }, { name: 'demo__long', command: 'server', args: [], env: [] }, { type: 'http', name: 'web', url: 'http://127.0.0.1:8000/mcp', headers: [{ name: 'Example', value: 'fixture' }] }, ...(cli === 'kimi' ? [{ type: 'sse', name: 'events', url: 'http://127.0.0.1:8000/sse', headers: [] }] : [])];
     const adapter = connectors.machine(cli).native({ cli, versionString: cli === 'kimi' ? '2.11.0' : '1.6.4', cwd: '/fixture', sandbox: 'read-only', projectServers: servers, projectServerNames: servers.map(s => s.name), conversation });
     const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
     adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });

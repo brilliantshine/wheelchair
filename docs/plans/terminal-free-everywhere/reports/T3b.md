@@ -1,6 +1,6 @@
 # T3b — personal tool servers
 
-Base: `ae073b9139132e93cdc5e74ec80d8bdbd9cb6a87`. Code and tests: `7c27e56bb`.
+Base: `ae073b9139132e93cdc5e74ec80d8bdbd9cb6a87`. Code and initial tests: `7c27e56bb`; transport fixture follow-up: `533173df4`.
 
 | Brief item | Evidence | Result |
 |---|---|---|
@@ -18,13 +18,13 @@ Base: `ae073b9139132e93cdc5e74ec80d8bdbd9cb6a87`. Code and tests: `7c27e56bb`.
 | 3. Unreadable, invalid JSON and entry, agent starts | `machine/test/native-providers.test.js:2077`, `machine/test/native-providers.test.js:2114` | Passed; `EACCES` is injected on the file open and its message contains the planted value. |
 | 4. No planted value in logs, problems, status or saved sessions | `machine/test/native-providers.test.js:2102`, `machine/test/native-providers.test.js:2124`, `machine/test/native-providers.test.js:2127` | Passed. |
 | 5. Claude arguments and descriptor by role | `machine/test/native-providers.test.js:1498`, `machine/test/native-providers.test.js:2092`, `machine/test/native-runner.test.js:5087` | Passed; real runner descriptor fixture and real mapper/reviewer launch with strict mode and personal data. |
-| 6. Kimi new/load and titles | `machine/test/native-providers.test.js:2030`, `machine/test/native-providers.test.js:2044` | Passed, including unpassed and overlapping names. |
-| 7. Antigravity doubled-name limits | `machine/test/native-providers.test.js:2049` | Passed. |
+| 6. Kimi new/load and titles | `machine/test/native-providers.test.js:2030`, `machine/test/native-providers.test.js:2044`, `machine/test/personal-tools.test.js:61` | Passed, including stdio, HTTP and SSE, unpassed and overlapping names. |
+| 7. Antigravity doubled-name limits | `machine/test/native-providers.test.js:2049`, `machine/test/personal-tools.test.js:61` | Passed; stdio and HTTP are carried, and SSE is skipped and named. |
 | 8. Pi lead, reviewer, project lead | `machine/test/native-providers.test.js:2057` | Passed. |
 | 9. Assistant, project lead, researcher helper | `machine/test/native-providers.test.js:2105` | Passed through native launch. |
 | 10. Real launch mapper and reviewer | `machine/test/native-providers.test.js:2092` | Passed; no project server. |
 
-Each new test was deliberately broken and observed to fail, then restored: formats, bad entry, clashes, ACP conversion, ACP permissions, Pi arguments, and real launch; the Kimi transport/SSE changes and restricted-role/unreadable checks were broken and checked separately. The mutations each exited 1 with one failed test. The last real-launch unreadable mutation also failed after changing the fixture to inject `EACCES`.
+Each new test was deliberately broken and observed to fail, then restored: formats, bad entry, clashes, ACP conversion, ACP permissions, Pi arguments, and real launch; the Kimi transport/SSE changes and restricted-role/unreadable checks were broken and checked separately. The mutations each exited 1 with one failed test. The last real-launch unreadable mutation also failed after changing the fixture to inject `EACCES`. The transport follow-up also failed when HTTP was mapped to the wrong type and when typed servers were removed from the session request; both mutations were restored.
 
 ## Validation
 
@@ -280,12 +280,30 @@ PASS secret-helper installer, renewal, sleep lifecycle, uninstall, and refusals
 # duration_ms 1291.086722
 ```
 
+`node --test machine/test/personal-tools.test.js machine/test/native-providers.test.js` — exit 0; 87 pass, 0 fail; tested transport fixture follow-up `533173df4`.
+
+```text
+1..87
+# tests 87
+# suites 0
+# pass 87
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4423.288218
+```
+
+## P6 live transport checks
+
+The lead's ACP initialize checks advertised HTTP and SSE for Kimi 2.11.0 and HTTP for Antigravity 1.6.4; the earlier live trial called only a stdio server. P6 still needs a real call to a throwaway local HTTP server from each AI and a real call to a throwaway local SSE server from Kimi. Advertisement and fixture coverage do not prove those calls work.
+
 ## Choices
 
 - `personal-tools.js`: where a Claude project path and its worktree both define the same personal name, the worktree entry wins.
 - `personal-tools.js`: a missing personal file is silent; a non-regular file is reported as unreadable. A Kimi entry without `transport` infers stdio from `command` or HTTP from `url`, matching the installed program.
 - `personal-tools.js`: ACP personal entries with names outside letters, digits, underscore and hyphen are skipped and named; Antigravity SSE is skipped, while Kimi SSE is carried.
 - `lead.js`: personal problems use the existing per-session keyed problem lines so they are visible for mappers and reviewers as well as project-tool roles.
-- `connectors/*/native.js`: connector metadata describes the personal file and transport capabilities, keeping provider-name dispatch in connectors.
+- `connectors/*/native.js`: connector metadata describes the personal file and supported transports, keeping provider-name dispatch in connectors. Entries are prepared before ACP `initialize` returns capabilities, so the supported list is static at that preparation point.
 - Tests: the native launch fixture disables plan-document assignment so mapper and reviewer server access can be exercised without creating a plan; `EACCES` is injected to make unreadability deterministic.
 - Tests: the broad suites used an empty HOME outside `/tmp` when needed for the Codex sandbox fixture; the first combined command used a temporary Kimi home, which altered one unrelated terminal fixture expectation.
