@@ -804,6 +804,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       chunks.push(chunk);
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (!response.ok && value?.error === 'app-error' && typeof value.detail === 'string' && value.detail.trim()) value.error = value.detail;
     if (!response.ok && value?.agent_reason === true && !refused && !specialRefused && !cardOrCompareRefused && !attachmentRefused && !galleryRefused) return refusal(safeReason(value.error, 'The request was refused.'));
     if (!response.ok && !refused && !galleryRefused && !attachmentRefused && !specialRefused && !cardOrCompareRefused) throw Error('unconfirmed tool request');
     if (cardOrCompareRefused) {
