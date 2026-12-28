@@ -92,7 +92,7 @@ Open **Followed threads** in the project-lead pop-up or in the header of the ful
 
 If the app cannot confirm whether a background update reached the project lead, the delivery status area in both the pop-up and full thread shows a short explanation and a **Resume chat** button, even when your queue is empty. You can still send chat or answer a card, and the app saves both in order until you select **Resume chat**. That action rechecks the delivery and, if it remains uncertain, confirms the old session stopped before starting a replacement with your queued messages and card answers. While an update turn is active or uncertain, **Send now** is hidden.
 
-Source: `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:162-165`, `protocol/app/project-lead.md:223-231`, `viewer/app/routes.js:1641-1658`, `viewer/app/routes.js:1855-1857`, `viewer/app/project-follow-recovery.js:620-1004`, `viewer/pages/assistant-popup.js:162-414`, `viewer/pages/thread.js:1502-1718`, `viewer/pages/thread.js:3429-3431`, `viewer/pages/thread.js:6727-6735`, `viewer/pages/thread.js:7520-7545`
+Source: `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:162-165`, `protocol/app/project-lead.md:224-232`, `viewer/app/routes.js:1641-1658`, `viewer/app/routes.js:1855-1857`, `viewer/app/project-follow-recovery.js:620-1004`, `viewer/pages/assistant-popup.js:162-414`, `viewer/pages/thread.js:1502-1718`, `viewer/pages/thread.js:3429-3431`, `viewer/pages/thread.js:6727-6735`, `viewer/pages/thread.js:7520-7545`
 
 ### How do I schedule work for a project lead?
 
@@ -104,7 +104,7 @@ A run can report in project chat and work only on the threads named in its sched
 
 If the lead is busy or your messages are queued, a due run waits. Missed repeats become one late run, and chat says how many were missed. A run with nothing new leaves a short line without an unread dot; a report appears after it finishes. An interrupted run says it stopped before finishing. If delivery cannot be confirmed, **Resume chat** releases it and chat says it could not be confirmed and will not be repeated. Turning project leads off makes due work wait; disconnecting the project cancels its schedules.
 
-Source: `viewer/pages/project-schedule.js:285-467`, `protocol/app/project-lead.md:211-219`
+Source: `viewer/pages/project-schedule.js:285-467`, `protocol/app/project-lead.md:212-220`
 
 ### How do I hand a thread to the project lead, and how do I stop it?
 
@@ -120,13 +120,13 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:232-247`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:241-245`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:597`, `viewer/app/assistant-actions.js:221-224`, `machine/lib/native/tools.js:14`
+Source: `protocol/app/project-lead.md:233-248`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:242-246`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:597`, `viewer/app/assistant-actions.js:221-224`, `machine/lib/native/tools.js:14`
 
 ### Can a project lead start its own research helpers?
 
-Yes, from project chat (never during a background follow-update turn), a project lead can start read-only `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on providers with an enforced read-only mode (Codex, Claude, or OpenRouter); coding always stays in ordinary threads.
+Yes, from project chat (never during a background follow-update turn), a project lead can start `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on Codex, Claude, and OpenRouter through Pi. Claude and OpenRouter helpers get only reading tools. A Codex helper is told only to read, but nothing in Codex enforces it. Coding always stays in ordinary threads.
 
-Source: `protocol/app/project-lead.md:194-209`, `viewer/app/sessions.js:881-882`, `viewer/app/sessions.js:5037-5046`
+Source: `protocol/app/project-lead.md:194-210`, `viewer/app/sessions.js:881-882`, `viewer/app/sessions.js:5037-5046`
 
 ### What does a project lead remember, and how can I correct it?
 
