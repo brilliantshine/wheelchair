@@ -390,7 +390,13 @@ test('a chosen base keeps the thread when machine status cannot be read', async 
     const refused = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', cli: 'codex', base_choice: { primary: 'dev' } } });
     assert.equal(refused.status, 201);
     assert.equal(refused.body.sessions[0].status, 'failed');
+    assert.match(refused.body.sessions[0].error, /machine service status unavailable/);
     assert.equal(startBodies(context).length, before + 1);
+    context.machine.statusOverride = null;
+    const restarted = await api(context, `/threads/${refused.body.id}/restart`, { method: 'POST', body: {} });
+    assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
+    assert.equal(startBodies(context).length, before + 2);
+    assert.equal(startBodies(context).at(-1).base_branch, 'dev');
   });
 });
 
