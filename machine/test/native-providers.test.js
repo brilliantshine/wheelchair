@@ -2296,14 +2296,15 @@ test('Antigravity compacts once at the limit after emitting its reply and before
 });
 
 test('Antigravity skips compaction without a qualifying completed turn or limit', () => {
-  for (const scenario of ['under', 'unset', 'no usage', 'report', 'interrupted', 'failed', 'refused', 'limit']) {
+  for (const scenario of ['under', 'unset', 'no usage', 'report', 'interrupted', 'failed', 'refused', 'refused then text', 'limit']) {
     const extra = scenario === 'unset' ? { compaction_limit: null } : scenario === 'report' ? { saveReport: () => ({}) } : {};
     const f = compactFixture(extra);
     const p = f.prompt();
     if (scenario !== 'no usage') f.usage(scenario === 'under' ? 99 : 100);
     f.message('reply');
     if (scenario === 'interrupted') f.adapter.encode({ op: 'interrupt', id: 'stop' });
-    if (scenario === 'refused') f.receive({ id: 1000, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'danger' } } });
+    if (scenario.startsWith('refused')) f.receive({ id: 1000, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'danger' } } });
+    if (scenario === 'refused then text') f.message('recovered');
     f.reply(p, { stopReason: scenario === 'interrupted' ? 'cancelled' : scenario === 'failed' ? 'error' : scenario === 'limit' ? 'max_tokens' : 'end_turn' });
     assert.equal(f.compact().length, 0, scenario);
     assert.equal(f.events.at(-1).type, 'settled', scenario);
@@ -2321,6 +2322,7 @@ test('Antigravity suppresses compaction updates and refuses its permissions', ()
   assert.equal(JSON.stringify(f.events), before);
   f.reply(f.compact()[0]);
   assert.equal(f.events.filter(e => e.type === 'message').length, 1);
+  assert.equal(f.events.find(e => e.type === 'message').digest, require('node:crypto').createHash('sha256').update('original').digest('hex'));
   assert.equal(f.events.at(-1).status, 'completed');
 });
 

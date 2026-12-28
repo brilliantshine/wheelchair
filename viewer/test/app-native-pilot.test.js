@@ -2551,6 +2551,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       await until(async () => (await chat(id)).thread.sessions.find(s => s.name === lead.name)?.turn_ended, 'initial turn');
       assert.equal((await api(ctx, '/threads/' + id + '/messages', { method: 'POST', body: { text: 'first input', client_id: 'first', intent: 'next' } })).status, 202);
       await until(() => fs.access(log + '-compacting').then(() => true, () => false), 'compaction started');
+      const owner = ctx.instance.nativeOwners.owners.get(lead.name);
+      assert.equal((await ctx.instance.nativeOwners.inspect(owner.launch)).work, 'active');
       if (mode === 'finish') {
         assert.equal((await api(ctx, '/threads/' + id + '/messages', { method: 'POST', body: { text: 'queued input', client_id: 'queued', intent: 'next' } })).status, 202);
         assert.equal((await inputs()).filter(row => row.text.startsWith('queued input')).length, 0);
