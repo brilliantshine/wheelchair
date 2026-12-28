@@ -376,10 +376,10 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (!adapter.native.pilotLead) config.sandbox = 'read-only';
     if (session.repos) config.buildRepos = Object.keys(session.repos);
   }
-  let windowsTools = false;
+  let windowsTools = false, preparedTools;
   if (config.commandAccess === 'full' && require('../project-mcp').TOOL_ROLES.has(input.role)) {
     const preparation = require('../tool-preparation');
-    const prepared = await preparation.prepare(service, { input: { ...input, cli, thread_id: session.thread_id }, session, adapter, worktree, promptPath, rolePrompt });
+    const prepared = preparedTools = await preparation.prepare(service, { input: { ...input, cli, thread_id: session.thread_id }, session, adapter, worktree, promptPath, rolePrompt });
     const removed = preparation.removedNames(adapter);
     const built = adapter.nativeServers(session, prepared.context, { version: versionString, removed });
     const recorded = preparation.record(service, prepared, { ...built, native: { version: versionString || null } });
@@ -412,18 +412,25 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   }
   if (config.ownAccess === 'full' && ['claude', 'kimi', 'agy'].includes(cli)) {
     const personalTools = require('../personal-tools');
-    let personal = await personalTools.readPersonalTools({ cli, home: process.env.HOME, accountDir: session.account_dir,
+    let personal = await personalTools.readPersonalTools({ cli, home: process.env.HOME || require('node:os').homedir(), accountDir: session.account_dir,
       kimiHome: cli === 'kimi' ? adapter.loginEnv(session.account_dir).KIMI_CODE_HOME : undefined,
       project: input.project_dir, worktree: session.primary_worktree || worktree });
     if (cli !== 'claude') personal = personalTools.acpPersonalTools(personal, cli);
     const project = cli === 'claude' ? config.projectServers || {} : Object.fromEntries((config.projectServers || []).map(server => [server.name, server]));
     const merged = personalTools.mergePersonalTools(personal, project);
     const names = Object.keys(merged.servers);
+    const originals = new Map((config.projectServerNames || []).map((name, i) => [name, config.projectServerOriginalNames?.[i] || name]));
     config.projectServers = names.length ? (cli === 'claude' ? merged.servers : Object.values(merged.servers)) : undefined;
     config.projectServerNames = names;
-    config.projectServerOriginalNames = names;
+    config.projectServerOriginalNames = names.map(name => Object.hasOwn(personal.project, name) || !Object.hasOwn(project, name) ? name : (originals.get(name) || name));
     if (names.length && manifest.nativeAcp) config.startupMs = 25000;
     for (const warning of merged.warnings) console.error(`${session.name}: project tools: ${warning.text}`);
+    if (merged.warnings.length) {
+      // Per-session problem lines are already reported by the project-tools status path.
+      service.updateProjectTools({ ...input, cli, thread_id: session.thread_id }, session, worktree, promptPath, rolePrompt,
+        { mcp: null, warnings: [], hash: null }, { warnings: [] }, false, [], [], [],
+        [...(preparedTools?.keyedLines || []), ...merged.warnings]);
+    }
   }
   Object.assign(config.env, adapter.native.programEnv);
   if (agentTools === 'lead' && service.options.nativePilotChildren === true

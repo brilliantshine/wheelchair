@@ -16,10 +16,10 @@ module.exports = function acp(config, cli, manifest, ownTools) {
     if (cli === 'kimi') {
       const title = tool?.title;
       const personal = [...(config.projectServerNames || [])].sort((a, b) => b.length - a.length)
-        .find(name => name !== 'wheelchair' && typeof title === 'string' && title.startsWith(`mcp__${name}__`) && title.length > `mcp__${name}__`.length);
+        .find(name => name !== 'wheelchair' && typeof title === 'string' && title.startsWith(`mcp__${name}__`));
       return ownTools.find(name => title === name)
         || tools.find(name => title === 'mcp__wheelchair__' + name)
-        || (personal && `project:${personal}`);
+        || (personal && title.length > `mcp__${personal}__`.length && `project:${personal}`);
     }
     const args = tool?.args;
     if (ownTools.includes(tool?.name) && args && typeof args === 'object' && !Array.isArray(args)

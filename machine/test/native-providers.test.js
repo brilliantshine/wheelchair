@@ -2041,6 +2041,7 @@ test('ACP personal server permissions use passed names and exact doubled suffixe
       ask('mcp__demo__long__find', 'selected');
       ask('mcp__unknown__find', 'cancelled');
       ask('mcp__demo__', 'cancelled');
+      ask('mcp__demo__long__', 'cancelled');
     } else {
       ask('demo_1234abcd', 'selected');
       for (const name of ['demo_1234abc', 'demo_1234abcde', 'demo_1234ABCD', 'other_1234abcd', 'wheelchair_1234abcd']) ask(name, 'cancelled');
@@ -2059,5 +2060,47 @@ test('Pi offers MCP and codemode only to full access and disables MCP for review
   assert.ok(reviewer.includes('--no-mcp')); assert.ok(!reviewer.includes('builtin:mcp')); assert.ok(!reviewer.includes('--approve'));
   for (const config of [{ role: 'lead', specialRole: 'project-lead' }, { role: 'researcher', ownAccess: 'helper' }, { role: 'lead', specialRole: 'assistant' }]) {
     const argv = args(config); assert.ok(!argv.includes('builtin:mcp')); assert.ok(!argv.includes('--approve'));
+  }
+});
+
+test('native mapper and reviewer launch with personal servers but no project servers', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader, waitFor } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root), priorHome = process.env.HOME;
+  const thread = 'aa12bb34cc56', secret = 'fixture-personal-secret-value';
+  process.env.HOME = root;
+  await fs.writeFile(path.join(root, '.claude.json'), JSON.stringify({ mcpServers: { personal: { command: 'server', env: { TEST_KEY: secret } }, bad: { command: 5, env: { TEST_KEY: secret } } } }));
+  const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
+  const captures = [], logLines = [];
+  t.mock.method(console, 'error', (...args) => logLines.push(args.join(' ')));
+  const originalStart = env.instance.nativeOwners.start.bind(env.instance.nativeOwners);
+  t.mock.method(env.instance.nativeOwners, 'start', (config, ...rest) => { captures.push(config); return originalStart(config, ...rest); });
+  t.mock.method(env.instance, 'versionGate', async () => ({ installed: true, version: '2.1.358' }));
+  t.mock.method(env.instance, 'cliStatus', () => ({ installed: true, logged_in: true, version: '2.1.358' }));
+  await fs.writeFile(path.join(env.fake.bin, 'claude'), `#!${process.execPath}\nconst send = x => console.log(JSON.stringify(x));\nrequire('node:readline').createInterface({input:process.stdin}).on('line', line => { const m=JSON.parse(line); if (m.type === 'control_request' && m.request_id === 'init') send({type:'control_response',response:{subtype:'success',request_id:'init'}}); if (m.type === 'user') { send(m); send({type:'result',subtype:'success',session_id:m.session_id}); } });\n`, { mode: 0o755 });
+  const request = { name: `wc-${thread}-lead`, role: 'lead', cli: 'claude', thread_id: thread, token: 'fixture', project_dir: repo, permission_mode: 'bypass' };
+  try {
+    const lead = await api(env, 'POST', '/v1/sessions', request, hubHeader);
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    await fs.writeFile(path.join(lead.body.worktree, '.mcp.json'), JSON.stringify({ mcpServers: { projectOnly: { command: 'server' } } }));
+    env.instance.options.nativePilotDocuments = false;
+    for (const role of ['mapper', 'reviewer']) {
+      const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-${role}`, role, started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      const config = captures.at(-1);
+      assert.equal(config.ownAccess, 'full');
+      assert.ok(config.projectServers.personal); assert.equal(config.projectServers.projectOnly, undefined);
+      assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes('bad')));
+      assert.doesNotMatch(JSON.stringify(started.body), new RegExp(secret));
+    }
+    await env.instance.persistSessions();
+    const saved = await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8');
+    assert.doesNotMatch(saved, new RegExp(secret));
+    assert.doesNotMatch(logLines.join('\n'), new RegExp(secret));
+  } finally {
+    await waitFor(() => env.instance.nativeOwners.stopThread(thread));
+    await env.close();
+    if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
   }
 });

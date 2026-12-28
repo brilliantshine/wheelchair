@@ -55,3 +55,19 @@ test('personal project entries win over project and general entries, and reserve
     { a: 'personal-project', b: 'personal-project', c: 'project', wheelchair: 'bad' });
   assert.equal(result.warnings.length, 2);
 });
+
+test('ACP carries supported personal transports and names skipped transports without values', () => {
+  const { acpPersonalTools } = require('../lib/personal-tools');
+  for (const cli of ['kimi', 'agy']) {
+    const result = acpPersonalTools({ project: {}, general: {
+      local: { command: 'server', args: ['one'], env: { TOKEN: 'fixture-secret' } },
+      remote: { type: 'http', url: 'https://example.test', headers: { Authorization: 'fixture-secret' } },
+      old: { type: 'sse', url: 'https://example.test/fixture-secret' },
+    }, warnings: [] }, cli);
+    assert.deepEqual(result.general.local.env, [{ name: 'TOKEN', value: 'fixture-secret' }]);
+    assert.deepEqual(result.general.remote.headers, [{ name: 'Authorization', value: 'fixture-secret' }]);
+    assert.equal(result.general.old, undefined);
+    assert.match(result.warnings[0].text, /old/);
+    assert.doesNotMatch(JSON.stringify(result.warnings), /fixture-secret/);
+  }
+});
