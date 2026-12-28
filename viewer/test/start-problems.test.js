@@ -23,7 +23,7 @@ async function machineState(changes = {}) {
   const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, { installed: true, logged_in: true, version: displayVersion(m.cli, m.nativeMinVersion), tool_observation: 'ready' }]));
   for (const [cli, status] of Object.entries(changes.statuses || {})) Object.assign(statuses[cli], status, Object.hasOwn(status, 'version') ? { version: displayVersion(cli, status.version) } : {});
   for (const [cli, login] of Object.entries(changes.logins || {})) { defaults[cli] = login; statuses[cli].logged_in = login.logged_in; }
-  const status = service.status(defaults, { entries: [], inventoryComplete: true, slots: [] }, [], statuses);
+  const status = service.status(defaults, changes.inventory || { entries: [], inventoryComplete: true, slots: [] }, [], statuses);
   if (changes.native_starts !== undefined) status.native_starts = changes.native_starts;
   const hub = { machines: async () => ({ hub: {} }), call: async () => status };
   return (await usage.machineAccounts(hub)).hub;
@@ -89,6 +89,46 @@ test('native start problems use certain version and sign-in observations', async
     assert.equal(startProblem({ reachable: false }, start, provider), null);
     assert.equal(startProblem(missing, { ...start, required: false }, provider), null);
   }
+});
+
+test('only a named Kimi account whose folder is confirmed absent is skipped as signed out', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const { choose } = require('../app/balancer');
+  // The real adapter reports no sign-in observation for an empty default home.
+  const login = connectors.machine('kimi').loginStatus(await makeTemp('kimi-empty-home-'));
+  const named = { id: 'work-kimi', provider: 'kimi', paused: false };
+  const problem = async (inventory, list) => {
+    const state = await machineState({ logins: { kimi: login }, inventory });
+    const start = { ...nativeStart(state, thread(), 'lead'), accounts: list, clis: connectors.list().map(m => m.cli) };
+    return startProblem(state, start, 'kimi')?.cause || null;
+  };
+  const absent = { entries: [], inventoryComplete: true, slots: [] };
+  const present = { entries: [], inventoryComplete: true, slots: ['work-kimi'] };
+  const unread = { entries: [], inventoryComplete: false, slots: [] };
+  assert.equal(await problem(absent, [named]), 'signed_out');
+  assert.equal(await problem(present, [named]), null);
+  assert.equal(await problem(unread, [named]), null);
+  assert.equal(await problem(absent, accounts()), null, 'the default account stays unknown');
+
+  const state = await machineState({ logins: { kimi: login }, inventory: absent });
+  const hub = new Hub({ stateDir: await makeTemp('kimi-named-placement-') });
+  await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async () => state.status;
+  hub.allThreads = async () => [];
+  await settings.update(hub, value => {
+    value.lead_order = ['kimi', 'claude']; value.worker_order = ['kimi', 'claude']; value.save_for_leads = false; value.review_families = 'both';
+    for (const p of ['gemini', 'gpt', 'openrouter']) value.harnesses[p] = false;
+    value.accounts.find(account => account.id === 'default-kimi').paused = true;
+    value.accounts.push({ ...named, name: 'Work', plan: value.accounts.find(account => account.id === 'default-kimi').plan });
+  });
+  try {
+    const picked = await choose(hub, { ...thread(), machine: 'hub' }, 'mapper');
+    assert.equal(picked.provider, 'claude');
+    assert.match(picked.note, /^Kimi.* skipped: is signed out\. Using Claude\.$/);
+  } finally { await hub.close(); }
 });
 
 test('build placement uses the machine grants for each role and mode', async () => {
