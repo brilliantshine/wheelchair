@@ -768,6 +768,17 @@ test('first message waits with the account and is delivered once after the start
       assert.equal(waiting.status, 'waiting');
       let saved = await hub.thread(record.id);
       assert.equal(saved.sessions[0].queue.filter(entry => entry.id === first.id).length, 1);
+      assert.equal(saved.user_at, first.at);
+      let callbackCalled = false;
+      await hub.withThread(record.id, async () => {
+        const current = await hub.thread(record.id);
+        await sessions.enqueue(hub, current, waiting.name, first.text, first.source, false, {
+          _entry: { ...first }, save: false, deliver: false, onEnqueued: () => { callbackCalled = true; },
+        });
+        assert.equal(current.sessions[0].queue.filter(entry => entry.id === first.id).length, 1);
+        assert.equal(current.user_at, first.at);
+      });
+      assert.equal(callbackCalled, false);
       assert.equal(Object.hasOwn(saved.sessions[0].pending_start, '_first_message'), false);
       await settings.update(hub, value => { value.accounts.forEach(account => { account.paused = false; }); });
       await sessions.retryWaiting(hub);
@@ -779,6 +790,8 @@ test('first message waits with the account and is delivered once after the start
         return current.sessions[0].queue.some(entry => entry.id === first.id) ? null : current;
       }, 'first message queue drain', 1000);
       assert.equal(saved.sessions[0].queue.filter(entry => entry.id === first.id).length, 0);
+      assert.equal(saved.user_at, first.at);
+      assert.equal(saved.follow_through.filter(item => item.input_id === first.id && item.text === first.text).length, 1);
       const post = c.machine.calls.find(call => call.path === '/v1/sessions' && call.body?.name === waiting.name);
       assert.equal(Object.hasOwn(post.body, '_first_message'), false);
     } finally { await hub.close(); }
@@ -899,6 +912,8 @@ test('a failed first lead keeps the first and later messages for restart', async
     assert.match(saved.sessions[0].error, /cannot start/);
     assert.equal(saved.lead_start_error, undefined);
     assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['first message']);
+    const first = saved.sessions[0].queue[0];
+    assert.equal(saved.user_at, first.at);
     const later = await api(context, `/threads/${id}/messages`, { method: 'POST', body: { text: 'later message' } });
     assert.equal(later.status, 202);
     saved = await stored();
@@ -907,6 +922,8 @@ test('a failed first lead keeps the first and later messages for restart', async
     const restarted = await api(context, `/threads/${id}/restart`, { method: 'POST', body: {} });
     assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
     assert.deepEqual((await delivered(context, id, restarted.body.name)).filter(text => !text.startsWith('[wc:context restart]')), ['first message', 'later message']);
+    saved = await stored();
+    assert.equal(saved.follow_through.filter(item => item.input_id === first.id && item.text === 'first message').length, 1);
   });
 });
 
@@ -987,6 +1004,11 @@ test('a successful first start delivers its message once in a terminal project',
     const lead = made.body.sessions[0];
     assert.notEqual(lead.transport, 'native');
     assert.deepEqual(await delivered(context, made.body.id, lead.name), ['successful first']);
+    const saved = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.body.id}.json`), 'utf8'));
+    const records = saved.follow_through.filter(item => item.text === 'successful first');
+    assert.equal(records.length, 1);
+    assert.equal(saved.user_at, records[0].at);
+    assert.ok(records[0].input_id);
   });
 });
 
@@ -998,5 +1020,31 @@ test('a failure before saving the thread leaves no thread', async () => {
     assert.equal(made.status, 400);
     assert.match(made.body.detail, /not a git repository/);
     assert.equal((await api(context, '/threads')).body.threads.length, before);
+  });
+});
+
+test('a ready-made queue entry gets the normal follow-through side effects once', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { enqueue } = require('../app/sessions.js');
+  await withContext(async context => {
+    const hub = new Hub({ stateDir: context.state });
+    try {
+      const lead = { name: 'wc-entry-lead', role: 'lead', live: true, queue: [], turn_visibility: 'private' };
+      const record = { id: 'prior', lead: lead.name, state: 'confirmed', delivered_at: '2026-01-01T00:00:00Z', budget: 1,
+        offers: { offer1: { actions: { yes: 'plan' } } } };
+      const thread = { id: 'entry-effects', machine: 'hub', project: '/tmp/project', sessions: [lead], queues: {},
+        cards: [{ id: 'offer1', options: [{ id: 'yes', label: 'Yes' }] }], follow_through: [record] };
+      const first = { id: 'switch-entry', text: '[wc:context switch] continue', source: 'user', at: '2026-01-02T00:00:00Z' };
+      await enqueue(hub, thread, lead.name, first.text, first.source, false, { _entry: first, save: false, deliver: false });
+      assert.equal(record.interrupted, 'limit');
+      assert.equal(first.private, true);
+      const reply = { id: 'answer-entry', text: 'yes', source: 'user', at: '2026-01-03T00:00:00Z' };
+      await enqueue(hub, thread, lead.name, reply.text, reply.source, false, { _entry: reply, save: false, deliver: false });
+      assert.deepEqual(reply.follow, { offer_candidates: ['offer1'], answers: 'offer1' });
+      assert.equal(thread.user_at, reply.at);
+      const before = structuredClone(thread);
+      await enqueue(hub, thread, lead.name, reply.text, reply.source, false, { _entry: { ...reply }, save: false, deliver: false });
+      assert.deepEqual(thread, before);
+    } finally { await hub.close(); }
   });
 });

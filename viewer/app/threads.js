@@ -166,8 +166,7 @@ async function keepFailedFirst(hub, thread, error, entry) {
   if (entry && !(thread._base_held || []).some(item => item.id === entry.id)
       && !(lead.queue || []).some(item => item.id === entry.id)) {
     await hub.enqueue(thread, lead.name, entry.text, entry.source, false, {
-      save: false, deliver: false, onEnqueued: message => Object.assign(message, entry),
-      ...(entry.follow ? { followThrough: { first: entry.follow.kind === 'first', text: entry.follow.text } } : {}),
+      _entry: entry, save: false, deliver: false,
     });
   }
   thread.queues ||= {};
