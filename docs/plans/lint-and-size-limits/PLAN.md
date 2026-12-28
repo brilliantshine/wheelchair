@@ -377,7 +377,7 @@ None.
 | T4 | Run the check from the test picker, the full run and pull requests, and write the rules down | `test-support/pick-tests.js`, `test-support/full-run.sh`, `test-support/test/pick-tests.test.js`, `test-support/test/full-run.test.js`, `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `AGENTS.md`, `viewer/AGENTS.md` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker-4 | `node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js` | done |
 | T5 | Point the user guide's source references at the lines that moved | `docs/guide/` | light | | remap script reports every moved reference | pending |
 | T6 | Let a long unnamed wrapper be given a name, and make size messages clearer | `test-support/code-size.js`, `test-support/test/code-size.test.js` | standard, effort high (gpt-6.1-terra) | wc-b8bb98c428a2-worker-6 | `node --test test-support/test/code-size.test.js` | done |
-| T7 | Make the check's messages and the written rules clearer | `test-support/code-checks.js`, `test-support/code-size.js`, `test-support/pick-tests.js` and their tests, `test-support/test/full-run.test.js`, `CONTRIBUTING.md` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker-9 | `node --test` on the four test-support files and `viewer/test/protocol-rules.test.js` | in_progress |
+| T7 | Make the check's messages and the written rules clearer | `test-support/code-checks.js`, `test-support/code-size.js`, `test-support/pick-tests.js` and their tests, `test-support/test/full-run.test.js`, `CONTRIBUTING.md` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker-9 | `node --test` on the four test-support files and `viewer/test/protocol-rules.test.js` | done |
 
 ## Log
 
@@ -410,3 +410,6 @@ None.
 - 2026-12-28: Choice: T2, eslint.config.js: reports about unused disable comments are off, because `viewer/pages/md.js` has one for a rule we do not run.
 - 2026-12-28: Choice: T2, eslint.config.js: `viewer/doc.js` is the only browser script directly under `viewer/`.
 - 2026-12-28: Choice: T2, code-size.js: `readAtBase` is exported and shared, instead of a second reader.
+- 2026-12-28: T7 accepted (band: scout): the four test-support files and the protocol rules rerun by the sub-lead, 199 tests pass.
+- 2026-12-28: Choice: T7, code-size.js: an approvals file without its `files` or `functions` section is invalid; an invalid file counts as empty for the comparison and fails the check.
+- 2026-12-28: Choice: T7, pick-tests.js: the larger read buffer applies to every git call in the picker.
