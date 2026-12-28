@@ -78,7 +78,7 @@ module.exports = { staleEntries };
 if (require.main === module) {
 try {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   const args = process.argv.slice(2);
   let base, head, json = false, full = false, reuse = false;
   for (let i = 0; i < args.length; i++) {

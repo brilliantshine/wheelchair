@@ -140,7 +140,7 @@ function main() {
     return;
   }
   const { files, untracked } = listFiles(root);
-  if (untracked.length) console.log(`warning: untracked code files are not checked: ${untracked.slice(0, 5).join(', ')}${untracked.length > 5 ? ` (and ${untracked.length - 5} more)` : ''}`);
+  if (untracked.length) console.log(`warning: untracked code files are not checked; commit them first: ${untracked.slice(0, 5).join(', ')}${untracked.length > 5 ? ` (and ${untracked.length - 5} more)` : ''}`);
   if (!base) {
     console.log('warning: skipped comparisons: no base could be resolved');
     if (requireAll) fail('comparisons');

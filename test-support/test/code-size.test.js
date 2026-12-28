@@ -232,3 +232,23 @@ test('size failures explain the allowance and remedies', () => {
   assert.match(out.files.failures[0].message, /it may have at most 1000; put new code in another file, or move code out first/);
   if (espree) assert.match(out.functions.failures[0].message, /it may have at most 200; put new code in another function, or move code out first/);
 });
+functionTest('moves reserve their sources before renames', () => {
+  const r = repo(); r.write('a.js', fn('move', 201) + fn('other', 201)); r.write('b.js', 'void 0;\n'); const base = r.commit();
+  r.write('a.js', fn('renamed', 201)); r.write('b.js', fn('move', 201));
+  assert.equal(r.check(base).functions.failures.length, 0);
+});
+functionTest('invalid approvals fail both checks and preserve other findings', () => {
+  const r = repo(); r.write('a.js', fn('large', 201)); r.git('add', '.');
+  for (const text of ['{', JSON.stringify({ files: { a: { lines: 0, reason: 'yes' } }, functions: {} }), JSON.stringify({ files: {}, functions: { a: { lines: 201, reason: 2 } } })]) {
+    r.write('test-support/size-approvals.json', text);
+    const out = r.check();
+    for (const result of [out.files, out.functions]) assert.match(result.failures[0].message, /^invalid approvals: /);
+    assert.ok(out.functions.failures.some(x => /large/.test(x.message)));
+  }
+  const base = r.commit(); r.write('test-support/size-approvals.json', '{"files":{},"functions":{}}');
+  for (const result of Object.values(r.check(base))) assert.match(result.failures[0].message, new RegExp(`invalid approvals at base ${base}:`));
+});
+functionTest('internal SyntaxError is not a parser diagnostic', () => {
+  const r = repo(); r.write('a.js', 'void 0;\n'); r.git('add', '.');
+  assert.throws(() => size.checkFunctions({ root: r.root, files: scope.listFiles(r.root).files, base: r.base, espree: { parse() { throw new SyntaxError('internal bug'); } } }), /internal bug/);
+});

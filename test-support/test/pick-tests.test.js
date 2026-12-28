@@ -334,3 +334,7 @@ test('full includes the direct code check and maps cannot select it', () => {
   assert.equal(result.suites.at(-1).command, 'node test-support/supervised-run.js --timeout-ms 300000 --label code-checks -- node test-support/code-checks.js');
   assert.equal(require('../pick-tests').staleEntries([{ glob: 'a', tests: ['code-checks'] }], ['a']).length, 1);
 });
+test('large extensionless code is read without exhausting the git buffer', () => {
+  const f = fixture(); f.write('machine/large', '#!/bin/sh\n' + 'x'.repeat(1024 * 1024 + 1));
+  assert.ok(names(f.pick()).includes('code-checks'));
+});

@@ -78,9 +78,11 @@ someone with write access). The Mac end-to-end check is
 
 ## Code size and linting
 
-Run `node test-support/code-checks.js` (add `--require-all` to require every tool). Files over 500 lines and JavaScript functions over 100 own lines warn; over 1,000 and 200 respectively fail. A function's own lines span its first through last line, less each directly nested multiline function's full span. Sizes are compared with main. When a file is frozen, put new code in another file.
+Run `node test-support/code-checks.js` (add `--require-all` to fail when a tool is missing). It checks tracked JavaScript, Python, shell, CSS and HTML; `viewer/vendor/`, `docs/`, `fixtures/` directories and data files are exempt. ESLint, pyflakes and ShellCheck look for mistakes, not style. Remove unused names instead of recording new ones.
 
-`viewer/vendor/`, `docs/` and `fixtures/` directories are exempt. Remove unused names instead of recording new ones. Raising a limit needs the user's approval: a worker asks its lead, the lead asks the user, and the size and reason go in `test-support/size-approvals.json`.
+A file over 500 lines, or a JavaScript function over 100 lines of its own, gives a warning. A new file over 1,000 lines or a new function over 200 fails. A function's own lines run from its first line to its last, minus the full span of each multi-line function nested directly inside it. Sizes are compared with main: a file or function already over the failing limit is frozen, so it passes at its size on main or smaller and fails if it grows. A long function may be renamed or moved to another file at the same size. When a file or function is frozen, put new code in another file or function, or move code out first.
+
+**Raising a limit needs the user's approval.** A worker asks its lead, the lead asks the user, and the size and reason go in `test-support/size-approvals.json`.
 
 ## Validation
 
