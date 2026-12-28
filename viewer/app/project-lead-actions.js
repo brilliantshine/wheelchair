@@ -511,7 +511,7 @@ async function runAction(hub, input, source, deps = {}) {
       if (scope.run) { scope.run.must_report = true; require('./project-follow.js').authorizeFollowWrite(current); await hub.save(current); }
       const existing = await hub.threadSnapshot(input.thread);
       if (existing?.package_of) throw appError(409, 'the coordinator opens this part');
-      const result = await hub.openStub(input.thread, { start_now: Boolean(input.start_now) });
+      const result = await hub.openStub(input.thread, { start_now: Boolean(input.start_now), _throw_start_error: true });
       const thread = result?.waiting && result?.thread ? result.thread : result;
       const waitingOnParent = Boolean(result?.waiting || (!thread.sessions?.length && thread.waiting_on_parent));
       const status = waitingOnParent ? 'waiting' : (thread.sessions?.length ? 'open' : 'stub');

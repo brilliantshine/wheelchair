@@ -159,9 +159,10 @@ async function keepFailedFirst(hub, thread, error, entry) {
   let lead = [...thread.sessions].reverse().find(session => session.role === 'lead');
   if (!lead) {
     lead = { name: newSessionName(thread, 'lead'), role: 'lead', live: false, status: 'failed',
-      error: error.message, created_at: new Date().toISOString(), ended_at: new Date().toISOString(), queue: [] };
+      error: error.message, launch_confirmed: false, created_at: new Date().toISOString(), ended_at: new Date().toISOString(), queue: [] };
     thread.sessions.push(lead);
   }
+  if (lead.launch_confirmed !== true) lead.launch_confirmed = false;
   if (entry && !(thread._base_held || []).some(item => item.id === entry.id)
       && !(lead.queue || []).some(item => item.id === entry.id)) (lead.queue ||= []).push(entry);
   thread.queues ||= {};
@@ -172,8 +173,8 @@ async function keepFailedFirst(hub, thread, error, entry) {
 // A failed first lead owns input until a replacement can start.
 function firstStartQueueTarget(thread) {
   const leads = (thread.sessions || []).filter(session => session.role === 'lead');
-  if (leads.some(session => session.launch_confirmed || session.first_message || session.worktree)) return null;
-  return [...leads].reverse().find(session => !session.live && session.status === 'failed') || null;
+  if (!leads.length || leads.some(session => session.launch_confirmed !== false)) return null;
+  return [...leads].reverse().find(session => !session.live) || null;
 }
 
 // A message written while the start waits for another branch joins the ones already held.
@@ -327,25 +328,20 @@ async function createThread(hub, input) {
     return thread;
   }
   const first = input.message ? { id: crypto.randomUUID(), text: input.message, source: 'user', at: new Date().toISOString() } : null;
-  try { await hub.withThread(thread.id, async () => {
+  await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
     await resolveThreadBases(hub, current);
     const constraints = antigravityStartConstraints(input);
-    const started = await startSession(hub, current, {
-      role: 'lead',
-      cli: current.cli,
-      ...constraints,
-      brief: '',
-      tier: 'top',
-      ...(first ? { _first_message: first } : {}),
-    }).catch(error => holdFailedStart(hub, current, error, first, constraints));
-    return started;
+    try {
+      await startSession(hub, current, {
+        role: 'lead', cli: current.cli, ...constraints, brief: '', tier: 'top',
+        ...(first ? { _first_message: first } : {}),
+      }).catch(error => holdFailedStart(hub, current, error, first, constraints));
+    } catch (error) {
+      if (!error.baseProblem) await keepFailedFirst(hub, current, error, first);
+      if (input._throw_start_error) { error.savedThread = thread.id; throw error; }
+    }
   });
-  } catch (error) {
-    const current = await hub.thread(thread.id);
-    await keepFailedFirst(hub, current, error, first);
-    if (input._assistant_title !== undefined) { error.savedThread = thread.id; throw error; }
-  }
   Object.assign(thread, await hub.thread(thread.id));
   return thread;
 }
@@ -545,19 +541,19 @@ async function openStub(hub, id, input = {}) {
   }
   await require('./boards.js').setThreadLane(hub, thread, input._lane || 'active');
   delete thread.saving_files;
+  await resolveThreadBases(hub, thread);
   const commits = stubCommits(thread);
   const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
   const constraints = antigravityStartConstraints(input);
   const first = { id: crypto.randomUUID(), text: context, source: 'context', at: new Date().toISOString() };
   require('./follow-through.js').prepare(first, { kind: 'first', text: thread.context });
   try {
-    await resolveThreadBases(hub, thread);
     await startSession(hub, thread, {
       role: 'lead', cli: thread.cli, ...constraints, brief: '', tier: 'top', _first_message: first,
     }).catch(error => holdFailedStart(hub, thread, error, first, constraints));
   } catch (error) {
-    await keepFailedFirst(hub, thread, error, first);
-    if (error.baseProblem || input.by === 'assistant' || input.by === 'project-lead') throw error;
+    if (!error.baseProblem) await keepFailedFirst(hub, thread, error, first);
+    if (error.baseProblem || input._throw_start_error) throw error;
   }
   return thread;
 }
