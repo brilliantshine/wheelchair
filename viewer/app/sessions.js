@@ -407,6 +407,7 @@ function publicSession(session) {
   delete value._idle_nudged;
   delete value._helper_task;
   delete value._helper_replacement;
+  delete value._previous_lead;
   delete value._launch_binding;
   delete value._launch_failure;
   delete value._first_message_id;
@@ -712,6 +713,7 @@ async function resumeSplitStart(hub, thread, session) {
       if (error.machine_response && error.status >= 400 && error.status < 500 && error.status !== 409) {
         Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: reason });
         delete session.start_unconfirmed;
+        restoreLeadSelection(thread, session);
         delete session.unanswered_start; clearWait(session);
         await hub.save(thread);
         throw error;
@@ -747,7 +749,7 @@ async function resumeUnanswered(hub, thread, session) {
   const repeatStart = async (body) => {
     try { return await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, body)); }
     catch (error) {
-      if (error.machine_response && error.status >= 400 && error.status < 500) delete session.start_unconfirmed;
+      if (error.machine_response && error.status >= 400 && error.status < 500) { delete session.start_unconfirmed; restoreLeadSelection(thread, session); }
       throw error;
     }
   };
@@ -826,6 +828,7 @@ function applyProjectLeadCapabilities(session, started) {
 
 async function adoptUnanswered(hub, thread, session, pending, started) {
   const build = hasUnansweredBuild(session); delete session.unanswered_start;
+  delete session._previous_lead;
   delete session.start_unconfirmed;
   delete session.error;
   delete session.pending_start; clearWait(session);
@@ -918,6 +921,7 @@ async function replacementPlacement(hub, thread, target) {
     const requiredProvider = request.provider ?? (target._placement ? null : target.provider);
     const constraints = {
       ...request,
+      started_by: target.started_by, comparison_build: target.comparison_build, purpose: target.purpose,
       freshInventory: true,
       providerFilter: provider => (!requiredProvider || provider === requiredProvider) && provider !== request.not_provider,
       ...(splitProvider(target.provider)
@@ -1148,17 +1152,31 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
   session._comparison_plan = plan;
 }
 
+function restoreLeadSelection(thread, session) {
+  const previous = session?._previous_lead;
+  if (!previous) return;
+  for (const field of ['provider', 'cli', 'quota_pool']) {
+    if (previous[field] === undefined) delete thread[field]; else thread[field] = previous[field];
+  }
+  delete session._previous_lead;
+}
+
 async function startSession(hub, thread, input, options = {}) {
+  const placementState = {};
   try {
-    return await startSessionAttempt(hub, thread, input, options);
+    return await startSessionAttempt(hub, thread, input, { ...options, placementState });
   } catch (error) {
+    if (!placementState.dispatched && placementState.previousLead) {
+      restoreLeadSelection(thread, placementState.session || { _previous_lead: placementState.previousLead });
+      await hub.save(thread);
+    }
     // An existing reservation may still run, or already have an unanswered launch.
     if (input._waiting && (input._waiting.unanswered_start || (input._waiting.live && input._waiting.pending_start))) delete error.agent_reason;
     throw error;
   }
 }
 
-async function startSessionAttempt(hub, thread, input, { backgroundLead = false } = {}) {
+async function startSessionAttempt(hub, thread, input, { backgroundLead = false, placementState = {} } = {}) {
   if (input.role !== 'lead' && require('./round-start.js').pending(thread)) throw refusal(409, 'a new round is starting');
   if (input.role !== 'lead' && require('./base-switch.js').preparing(thread)) throw refusal(409, require('./base-switch.js').refusal(thread));
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
@@ -1290,6 +1308,7 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false 
     return waiting;
   }
   const { selection, cli, resolved, settings, layers, sessionEffort, previousLead } = placement;
+  placementState.previousLead = previousLead;
   // Spec "Machine service on the hub": no new sessions while that service runs another commit.
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
@@ -1339,6 +1358,8 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false 
     template_id: layers.template?.id || null,
     ...(role === 'lead' ? { style_version: settings.style_version } : {}),
   };
+  if (previousLead) session._previous_lead ||= previousLead;
+  placementState.session = session;
   session._placement ??= placementRequest(input);
   if (input._launch_binding) session._launch_binding = input._launch_binding;
   if (input.task) session._helper_task = input.task;
@@ -1425,7 +1446,10 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false 
     return heldSplitStart(session);
   }
   const startObservedAt = Date.now();
-  const launch = () => binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody);
+  const launch = () => {
+    placementState.dispatched = true;
+    return binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody);
+  };
   const context = { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, previousLead };
   if (backgroundLead && thread.project_lead && role === 'lead' && !binding) {
     // Start under the removal fence, then settle against the saved launch. Never
@@ -1466,10 +1490,8 @@ async function finishStart(hub, thread, session, context, { started, error }) {
     if (session._launch_binding) {
       launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
     }
-    if (previousLead && (isAgentRefusal(error) || ['native_program', 'base_missing', 'unreachable'].includes(error.code)) && !(split && error.status === 409)) {
-      thread.provider = previousLead.provider; thread.cli = previousLead.cli;
-      if (previousLead.quota_pool === undefined) delete thread.quota_pool; else thread.quota_pool = previousLead.quota_pool;
-    }
+    if ((error.status >= 400 && error.status < 500 && !(split && error.status === 409))
+        || ['base_missing', 'unreachable'].includes(error.code)) restoreLeadSelection(thread, session);
     // Spec S5: a first start that cannot get its branch is a definite refusal the user can answer.
     const baseProblem = role === 'lead' && !thread.worktree && !special(thread) && Boolean(error.status)
       && ['base_missing', 'unreachable'].includes(error.code);
@@ -1513,6 +1535,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   delete session.start_unconfirmed;
   delete session.unanswered_start;
+  delete session._previous_lead;
   applyProjectTools(thread, started);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue };
   Object.assign(session, started, {
@@ -5524,7 +5547,7 @@ async function pollDead(hub) {
           if (target.succession_candidate || succession.ownsStartup(thread, target) || hasUnansweredBuild(target)) continue;
           const remote = listed.find((item) => item.name === target.name);
           require('./native-activity').remember(hub, thread, target, remote);
-          if (target.live && early.has(target.name) && (!target.launch_confirmed || target.start_unconfirmed)) { target.launch_confirmed = true; delete target.start_unconfirmed; changed = true; }
+          if (target.live && early.has(target.name) && (!target.launch_confirmed || target.start_unconfirmed)) { target.launch_confirmed = true; delete target.start_unconfirmed; delete target._previous_lead; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
           if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
           if (recoverRosterReady(hub, thread, target, remote, observedAt)) {

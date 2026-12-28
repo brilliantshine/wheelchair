@@ -131,7 +131,10 @@ function effectiveFamilies(settings, machines, machineName, blocked = new Set())
 }
 async function reviewFamilies(hub, thread) {
   const [settings, machines, machineName] = await Promise.all([settingsStore.load(hub), usage.machineAccounts(hub), machineNameOf(hub, thread)]);
-  return effectiveFamilies(settings, machines, machineName);
+  const startProblems = require('./start-problems');
+  const start = { ...startProblems.nativeStart(machines[machineName], thread, 'verifier', { comparison_build: thread.comparison_build }), accounts: settings.accounts };
+  const blocked = new Set(Object.keys(PROVIDERS).filter(provider => startProblems.startProblem(machines[machineName], start, provider)));
+  return effectiveFamilies(settings, machines, machineName, blocked);
 }
 function providerAccounts(settings, threads, provider) {
   return settings.accounts.filter(a => a.provider === provider).map(a => ({ ...a, live_sessions: threads.reduce((n, t) => n + t.sessions.filter(s => s.live && s.account === a.id).length, 0) }));
@@ -214,7 +217,9 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const blocked = new Set(Object.keys(problems));
   if (constraints.inherited_pool && blocked.has(PHYSICAL_PROVIDER)) { requestedKey = undefined; provider = undefined; quotaPool = undefined; explicitPool = false; }
   const now = constraints.now ?? hub.now?.() ?? Date.now();
-  const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top', preview: constraints.preview, blocked });
+  const leadStart = { ...startProblems.nativeStart(machines[machineName], thread, 'lead'), accounts: settings.accounts };
+  const leadBlocked = constraints._recovery ? new Set() : new Set(Object.keys(PROVIDERS).filter(provider => startProblems.startProblem(machines[machineName], leadStart, provider)));
+  const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top', preview: constraints.preview, blocked: leadBlocked });
   let fallbackReview = null, droppedProvider = null, strictReview = null;
   const families = effectiveFamilies(settings, machines, machineName, blocked);
   if (!explicitPool && ['reviewer', 'verifier'].includes(role) && families !== 'both') {
@@ -260,7 +265,8 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const eligibleEntry = entry => harnessEnabled(settings, entry)
     && (!constraints.excludeQuotaPool || poolForKey(entry) !== constraints.excludeQuotaPool)
     && (!constraints.providerFilter || constraints.providerFilter(physicalProviderFor(entry)));
-  order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter(eligibleEntry);
+  const allOrder = [...new Set(order.filter(Boolean))].filter(eligibleEntry);
+  order = strictReview ? [strictReview].filter(eligibleEntry) : [...allOrder];
   if (requestedKey && role === 'worker' && !explicitPool) {
     try { await settingsStore.modelCommand(hub, [requestedKey, slot]); }
     catch (e) {
@@ -271,7 +277,6 @@ async function choose(hub, thread, role, tier, constraints = {}) {
       throw e;
     }
   }
-  const allOrder = [...order];
   const available = {};
   const margin = {};
   const appendRequested = requestedKey && eligibleEntry(requestedKey) && connectors.byProvider(physicalProviderFor(requestedKey))?.placement.appendWhenRequested && !order.includes(requestedKey);
@@ -418,7 +423,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     if (blocked.has(physicalProviderFor(entry))) continue;
     if (isAntigravityKey(entry)) {
       const blocked = Date.parse(agyResults[entry]?.blocked_until);
-      if (blocked > now) resets.push(new Date(blocked).toISOString());
+      if (blocked > now) resets.push({ at: new Date(blocked).toISOString(), provider: physicalProviderFor(entry) });
       continue;
     }
     for (const a of settings.accounts) {
@@ -437,17 +442,17 @@ async function choose(hub, thread, role, tier, constraints = {}) {
         }
         blockers.push(reset);
       }
-      if (!unknownReset && blockers.length) resets.push(new Date(Math.max(...blockers)).toISOString());
+      if (!unknownReset && blockers.length) resets.push({ at: new Date(Math.max(...blockers)).toISOString(), provider: physicalProviderFor(entry) });
     }
   }
-  resets.sort();
+  resets.sort((a, b) => a.at.localeCompare(b.at));
   const waitingEntry = strictReview || (pinned ? pinnedKey : (role === 'worker' || explicitPool) && requestedKey && !margin[requestedKey] ? requestedKey : role === 'lead' ? order[0] || null : null);
   const waitingProvider = waitingEntry ? physicalProviderFor(waitingEntry) : null;
   const agyWaitEntry = waitingEntry && isAntigravityKey(waitingEntry)
     ? waitingEntry
     : (relevant.length === 1 && isAntigravityKey(relevant[0]) ? relevant[0] : null);
   const agyWait = agyWaitEntry ? agyResults[agyWaitEntry] : null;
-  const waitUntil = resets[0] || agyWait?.retry_at || new Date(now + 60000).toISOString();
+  const waitUntil = resets[0]?.at || agyWait?.retry_at || new Date(now + 60000).toISOString();
   const problemWait = startProblems.problemWait(problems, configuredAll.filter(entry => relevant.includes(entry)), machineName, machines[machineName], waitUntil, resets[0]);
   if (problemWait) return { wait: problemWait };
   const forecastHeld = relevant.some((entry) => margin[entry] === 'forecast' && available[entry]);

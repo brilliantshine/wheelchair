@@ -28,7 +28,8 @@ function nativeStart(state, thread, role, input = {}) {
   const project = primaryRepo(thread).path;
   const starts = state?.status?.native_starts;
   const available = kind === 'assistant' ? starts?.assistant : starts?.projects?.[project]?.[kind];
-  const inherited = (parent?.live === true && requiredSession(parent)) || (role === 'lead' && (thread.sessions || []).some(session => session.role === 'lead' && requiredSession(session)));
+  const latestLead = (thread.sessions || []).findLast(session => session.role === 'lead');
+  const inherited = requiredSession(parent) || (role === 'lead' && requiredSession(latestLead));
   return { kind, required: available?.required === true || inherited, clis: Array.isArray(available?.clis) ? available.clis : [], known: Boolean(available) || (inherited && state?.reachable === true) };
 }
 
@@ -70,7 +71,9 @@ function problemWait(problems, entries, machine, state, until, reset) {
   const row = rows[0];
   const label = DISPLAY_NAMES[row.provider];
   const why = { missing: 'is not installed', not_enabled: 'is not enabled for agents without a terminal', too_old: 'is too old', unsupported: 'is not supported', signed_out: 'is signed out' }[row.cause];
-  return { kind: 'start_problem', problems: rows, provider: row.provider, until, reason: `Waiting: ${label} on ${machine} ${why}${reset ? `; another account resets at ${reset}` : ''}` };
+  const when = reset && new Date(reset.at);
+  const date = when && `${when.getDate()} ${when.toLocaleString('en-GB', { month: 'short' })}, ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
+  return { kind: 'start_problem', problems: rows, provider: row.provider, until, reason: `Waiting: ${label} on ${machine} ${why}.${reset ? ` ${PROVIDERS[reset.provider].label} has room again ${date}.` : ''}` };
 }
 
 module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait };

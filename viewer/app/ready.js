@@ -50,7 +50,9 @@ async function checkWithStatus(hub, thread) {
   const start = native.nativeStart(machineState, thread, 'lead');
   const problem = native.startProblem(machineState, start, ownProvider);
   if (problem && ['too_old', 'unsupported'].includes(problem.cause)) {
-    absent.push(missing(thread.machine, `${DISPLAY_NAMES[ownProvider]} ${problem.version} ${problem.cause === 'too_old' ? 'is too old' : 'is not supported'}; agents need ${problem.minimum} or newer`));
+    absent.push(missing(thread.machine, problem.cause === 'too_old'
+      ? `${DISPLAY_NAMES[ownProvider]} ${problem.version} is too old; agents need ${problem.minimum} or newer`
+      : `Wheelchair does not support ${DISPLAY_NAMES[ownProvider]} ${problem.version} yet`));
   }
   let preflight = null;
   for (const cli of [thread.cli]) {
