@@ -1024,6 +1024,7 @@ test('terminal group lead restarts natively only in its saved workspace', async 
   try {
     const lead = await started(f.start('lead', 'wc-group-terminal'));
     enableNative(f);
+    f.machine.liveTmux = () => new Set([lead.name]);
     const restart = (label, extra = {}) => f.start('lead', `wc-group-${label}`, {
       cli: 'codex', model: 'gpt-5', worktree: lead.worktree, branch: lead.branch,
       restart_attempt: label, ...extra,
