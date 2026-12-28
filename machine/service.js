@@ -2843,6 +2843,9 @@ class MachineService {
     if (profile) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt, profile);
     }
+    if (input.role === 'lead' && !input.idle_start && Object.values(this.sessions).some(s =>
+      s.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native' && !selection.isStopped(this, s)))
+      throw Object.assign(new Error('The previous lead is still running. Try again in a minute.'), { status: 409 });
     session.transport = 'terminal';
     delete session.replaced_checkout;
     delete session.replaced_checkout_from;
