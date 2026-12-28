@@ -18,17 +18,17 @@ const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
 async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex', reportProof = false, { fullShell = false, firstIdea = false, installedDefault = false } = {}) {
+  const useDefault = firstIdea || installedDefault;
   const context = await setupRealMachine({
-    installedDefault: native,
-    async beforeViewerStart({ instance, project, root }) {
+    installedDefault: native && useDefault,
+    machineOptions: native && !useDefault ? ({ project }) => ({ nativePilotProject: project, nativeRequired: true,
+      nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true,
+      ...(drafter === 'claude' || leadCli === 'claude' ? { nativePilotProviders: ['claude'] } : {}),
+      ...(fullShell ? { nativeShellProjects: [project] } : {}) }) : undefined,
+    async beforeViewerStart({ root }) {
       if (!native) return;
       require('../../test-support/native-planning')(t, path.join(root, 'bin'));
-      if (drafter === 'claude' || leadCli === 'claude') {
-        if (!firstIdea && !installedDefault) instance.options.nativePilotProviders = ['claude'];
-        await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
-      }
-      if (!firstIdea && !installedDefault) Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
-      if (fullShell && !firstIdea && !installedDefault) instance.options.nativeShellProjects = [project];
+      if (drafter === 'claude' || leadCli === 'claude') await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
       if (reportProof) {
         await fs.writeFile(path.join(root, 'bin', 'record-turns'), '');
         return { env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
@@ -607,7 +607,7 @@ for (const multi of [false, true]) test('a native lead saves its first IDEA.md a
   await assert.rejects(fs.stat(path.join(f.worktree, file)), { code: 'ENOENT' });
   assert.equal(lead.native_plan, '@thread');
   assert.equal(service.options.nativePilotMembers, undefined);
-  assert.deepEqual(service.options.nativeShellProjects, [ctx.project]);
+  assert.equal(service.options.nativeEveryProject, true);
   assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
     body: { provider_orders: { mapper: ['claude'] } } })).status, 200);
   assert.equal((await api(ctx, '/threads/' + f.id + '/messages', { method: 'POST',

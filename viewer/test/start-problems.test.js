@@ -13,6 +13,8 @@ async function machineState(changes = {}) {
   service.version = 'test';
   service.options = { nativePilotProject: ['/project'], nativeRequired: true, nativePilotChildren: true, nativePilotBuilds: true, nativePilotSpecial: true, nativePilotPlanning: true, nativePilotWorkerWrites: true, nativePilotProviders: connectors.list().map(m => m.cli) };
   Object.assign(service.options, changes.options || {});
+  service.nativeStartupOptions = true;
+  service.config = {};
   service.sessions = {};
   service.nativeOwners = { owners: new Map() };
   service.signInGeneration = { generation: null, observe() {} };
@@ -24,9 +26,6 @@ async function machineState(changes = {}) {
   for (const [cli, status] of Object.entries(changes.statuses || {})) Object.assign(statuses[cli], status, Object.hasOwn(status, 'version') ? { version: displayVersion(cli, status.version) } : {});
   for (const [cli, login] of Object.entries(changes.logins || {})) { defaults[cli] = login; statuses[cli].logged_in = login.logged_in; }
   const status = service.status(defaults, changes.inventory || { entries: [], inventoryComplete: true, slots: [] }, [], statuses);
-  // The real machine in this checkout still emits the old map until T1 lands.
-  if (status.native_starts?.projects) status.native_starts = { default: status.native_starts.projects['/project'], assistant: status.native_starts.assistant };
-  status.agent_transport = 'native';
   if (changes.native_starts !== undefined) status.native_starts = changes.native_starts;
   const hub = { machines: async () => ({ hub: {} }), call: async () => status };
   return (await usage.machineAccounts(hub)).hub;

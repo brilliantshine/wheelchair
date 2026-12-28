@@ -401,7 +401,7 @@ async function updateFixture({ realStatus = false } = {}) {
   if (realStatus) {
     const connectors = require('../../connectors');
     const { MachineService } = require('../../machine/service');
-    const service = Object.create(MachineService.prototype);
+    const service = Object.create(MachineService.prototype); service.config = {};
     service.version = 'v'; service.options = {}; service.sessions = {};
     service.signInGeneration = { generation: null, observe() {} }; service.nativeOwners = { owners: new Map() };
     service.sessionList = () => []; service.managedStatus = (_cli, entry) => ({ ...entry, managed: true });
