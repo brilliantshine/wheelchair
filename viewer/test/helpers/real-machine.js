@@ -26,7 +26,7 @@ async function buildTemplate() {
   return root;
 }
 
-async function setupRealMachine({ machineOptions, machineConfig, beforeViewerStart } = {}) {
+async function setupRealMachine({ machineOptions, machineConfig, beforeViewerStart, installedDefault = false } = {}) {
   const root = await makeDir('real-machine-');
   const state = path.join(root, 'machine');
   const hubState = path.join(root, 'hub');
@@ -107,7 +107,8 @@ esac
     const secretFile = path.join(root, 'secret');
     await fs.writeFile(secretFile, secret);
     if (typeof machineConfig === 'function') machineConfig = machineConfig({ project, root });
-    await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secretFile, host: '127.0.0.1', port, ...machineConfig }));
+    const nativeOptions = Object.keys(machineOptions || {}).some(key => key.startsWith('native'));
+    await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secretFile, host: '127.0.0.1', port, ...(!installedDefault && !nativeOptions ? { agent_transport: 'terminal' } : {}), ...machineConfig }));
     instance = new MachineService({ stateDir: state, host: '127.0.0.1', port, handoffSettleMs: 0, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10, ...machineOptions });
     await instance.listen();
     await fs.writeFile(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port, secret } }));
