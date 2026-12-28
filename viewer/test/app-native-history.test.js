@@ -20,8 +20,7 @@ async function until(read) {
 for (const profile of ['read-only', 'messaging', 'lead']) test(profile + ' profile Claude lead receives role and tool profile, accepts a correction and settles once', { timeout: 40000 }, async t => {
   const messaging = profile !== 'read-only';
   const full = profile === 'lead';
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    Object.assign(instance.options, { nativePilotProject: project, ...(full ? { nativePilotProviders: ['claude'], nativePilotChildren: true } : messaging ? { nativeMessagingProvider: 'claude' } : { nativeReadOnlyTools: true, nativeHistoryProvider: 'claude' }) });
+  const ctx = await setupRealMachine({ machineOptions: ({ project }) => ({ nativePilotProject: project, ...(full ? { nativePilotProviders: ['claude'], nativePilotChildren: true } : messaging ? { nativeMessagingProvider: 'claude' } : { nativeReadOnlyTools: true, nativeHistoryProvider: 'claude' }) }), beforeViewerStart: async ({ root }) => {
     await fs.writeFile(path.join(root, 'bin', 'claude'), `#!${process.execPath}
 const fs = require('node:fs');
 const argv = process.argv;
@@ -171,8 +170,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
 test('a Kimi researcher reads its handoff without a decision while its native lead is idle', { timeout: 35000 }, async t => {
   const connector = require('../../connectors').machine('kimi');
   t.mock.method(connector, 'loginStatus', () => ({ logged_in: true, authenticated: true }));
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    Object.assign(instance.options, { nativePilotProject: project, nativePilotChildren: true, nativePilotProviders: ['kimi'] });
+  const ctx = await setupRealMachine({ machineOptions: ({ project }) => ({ nativePilotProject: project, nativePilotChildren: true, nativePilotProviders: ['kimi'] }), beforeViewerStart: async ({ instance, root }) => {
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
     await fs.writeFile(path.join(root, 'bin', 'kimi'), `#!${process.execPath}
 if (process.argv[2] === '--version') { console.log('2.10.1'); process.exit(0); }
@@ -239,7 +237,7 @@ for (const cli of ['kimi', 'agy']) test(cli + ' queues identical follow-ups visi
     const connector = require('../../connectors').machine(cli);
     t.mock.method(connector, 'loginStatus', () => ({ logged_in: true, authenticated: true }));
     const ctx = await setupRealMachine({
-      machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: [cli] } }),
+      installedDefault: true,
       beforeViewerStart: async ({ instance, root }) => {
       await fs.writeFile(path.join(root, 'bin', cli), `#!${process.execPath}
 const fs = require('node:fs'), root = ${JSON.stringify(root)};
