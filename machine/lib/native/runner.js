@@ -11,6 +11,8 @@ const { Journal, identity, digest, version } = require('./journal');
 const { Runtime } = require('./protocol');
 const connectors = require('../../../connectors');
 
+const FAULT_REASONS = Object.freeze(['unexpected thread', 'initialization refused', 'unexpected initialization', 'oversized line', 'CLI unavailable', 'model_unverified', 'unavailable']);
+
 const MAX = 1024 * 1024;
 const MAX_MEDIA = 16 * 1024 * 1024;
 const MAX_OUTBOUND = 4 * MAX_MEDIA;
@@ -231,9 +233,8 @@ function serve({ handle, config }) {
   }
   const fail = error => {
     if (stopping) return;
-    const safe = ['unexpected thread', 'initialization refused', 'unexpected initialization', 'oversized line', 'CLI unavailable'];
     const reason = runtime.work === 'starting' && error?.code === 'NATIVE_MODEL_UNVERIFIED'
-      ? 'model_unverified' : safe.includes(error?.message) ? error.message : 'unavailable';
+      ? 'model_unverified' : FAULT_REASONS.includes(error?.message) ? error.message : 'unavailable';
     try { journal.append('fault', { reason }); } catch { /* a failed journal already fences writes */ }
     stop();
   };
@@ -461,4 +462,4 @@ function serve({ handle, config }) {
 }
 
 if (require.main === module) process.once('message', serve);
-module.exports = { launch, reconnect, call, lines, groupGone };
+module.exports = { launch, reconnect, call, lines, groupGone, FAULT_REASONS };
