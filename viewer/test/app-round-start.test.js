@@ -1333,13 +1333,12 @@ async function shipped(t, { native = false, state = 'MERGED', dev = false, on = 
   const { api, thread: makeThread } = require('./helpers/app');
   const fsp = require('node:fs/promises');
   const { onto } = require('./helpers/finished-round');
-  const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
+  const context = await setupRealMachine({ machineOptions: native ? ({ project }) => ({ nativePilotProject: project, nativeRequired: true, nativePilotDocuments: '@thread', nativePilotChildren: true, nativePilotPlanning: true }) : undefined, async beforeViewerStart({ project, root }) {
     await fsp.writeFile(path.join(root, 'bin', 'gh'), `#!/bin/sh\ncat '${root}/pr.json'\n`, { mode: 0o755 });
     if (dev) pushBranch(project, 'dev');
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
     if (leadBase) nameBaseInLead(path.join(root, 'bin'), leadBase);
-    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: '@thread', nativePilotChildren: true, nativePilotPlanning: true });
   } });
   t.after(async () => {
     try { for (const { launch } of context.instance.nativeOwners.owners.values()) await eventually(() => context.instance.nativeOwners.stop(launch), 'the native lead never stopped'); }
@@ -1617,12 +1616,11 @@ async function shippedMulti(t, { native = false, leadBase } = {}) {
   const { api, thread: makeThread } = require('./helpers/app');
   const fsp = require('node:fs/promises');
   const { onto } = require('./helpers/finished-round');
-  const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
+  const context = await setupRealMachine({ machineOptions: native ? ({ project }) => ({ nativePilotProject: project, nativeRequired: true, nativePilotDocuments: '@thread', nativePilotChildren: true, nativePilotPlanning: true }) : undefined, async beforeViewerStart({ project, root }) {
     await fsp.writeFile(path.join(root, 'bin', 'gh'), `#!/bin/sh\ncase "$*" in *example/other/*) cat '${root}/other.json' ;; *) cat '${root}/pr.json' ;; esac\n`, { mode: 0o755 });
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
     if (leadBase) nameBaseInLead(path.join(root, 'bin'), leadBase);
-    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: '@thread', nativePilotChildren: true, nativePilotPlanning: true });
   } });
   t.after(async () => {
     try { for (const { launch } of context.instance.nativeOwners.owners.values()) await eventually(() => context.instance.nativeOwners.stop(launch), 'the native lead never stopped'); }

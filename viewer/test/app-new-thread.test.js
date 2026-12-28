@@ -1181,7 +1181,7 @@ test('gated restart wait is public for automatic recovery and an attempted resta
     await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub', ...entry(machine) } }));
     Object.assign(machine.status, {
       live_restart: 1, lead_succession: 1, lead_input_protocol: 1,
-      native_starts: { projects: { '/srv/proj': { lead: { required: true, clis: ['claude'] } } } },
+      native_starts: { default: { lead: { required: true, clis: ['claude'] } } },
       claude: { installed: false, logged_in: true, tool_observation: 'missing' },
     });
     const hub = new Hub({ stateDir: dir, codeVersion: machine.status.version });

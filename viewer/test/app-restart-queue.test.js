@@ -1717,7 +1717,7 @@ test('ordinary restart drops an inherited blocked Antigravity pool for a usable 
   thread.active_lead = thread.sessions[0].name;
   await hub.save(thread);
   Object.assign(machine.status, {
-    native_starts: { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } },
+    native_starts: { default: { lead: { required: true, clis: ['claude'] } } },
     claude: { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' },
     agy: { installed: false, logged_in: true, tool_observation: 'missing' },
     accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],

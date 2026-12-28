@@ -18,16 +18,14 @@ async function until(read, description) {
   assert.fail(description);
 }
 
-for (const children of [false, true]) test('scratch thread creates a native lead with ' + (children ? 'native' : 'legacy') + ' children', { timeout: 90000 }, async t => {
+for (const required of [false, true]) test('scratch thread with ' + (required ? 'required' : 'optional') + ' native lead starts native children', { timeout: 90000 }, async t => {
+  const children = true;
   const connector = require('../../connectors').machine('codex');
   t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const priorHome = process.env.CODEX_HOME;
   delete process.env.CODEX_HOME;
   t.after(() => { if (priorHome !== undefined) process.env.CODEX_HOME = priorHome; });
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    instance.options.nativePilotProject = project;
-    instance.options.nativeRequired = children;
-    if (children) Object.assign(instance.options, { nativePilotChildren: true, nativePilotDocuments: '@thread' });
+  const ctx = await setupRealMachine({ machineOptions: ({ project }) => ({ nativePilotProject: project, nativeRequired: required, ...(children ? { nativePilotChildren: true, nativePilotDocuments: '@thread' } : {}) }), beforeViewerStart: async ({ root }) => {
     const script = `#!${process.execPath}
 if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
 if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
@@ -321,12 +319,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (children) require('node:child_process').execFileSync('git', ['clone', '--quiet', path.join(ctx.root, 'origin.git'), otherProject]);
   const replacementMachine = new (require('../../machine/service').MachineService)({
     stateDir: ctx.machineState, host: '127.0.0.1', port: ctx.machine.port,
-    hubUrl: ctx.server.url, nativePilotProject: children ? [otherProject, ctx.project] : ctx.project, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10,
+    hubUrl: ctx.server.url, nativePilotProject: children ? [otherProject, ctx.project] : ctx.project, nativePilotChildren: true, nativePilotDocuments: '@thread', nativePilotWorkerWrites: true, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10,
   });
   await replacementMachine.listen();
   current = replacementMachine;
   assert.equal(replacementMachine.sessions[lead.name].transport, 'native');
-  assert.equal(replacementMachine.sessions[lead.name].native_runtime.required === true, children);
+  assert.equal(replacementMachine.sessions[lead.name].native_runtime.required === true, required);
   assert.equal(replacementMachine.options.nativeRequired, undefined);
   await until(async () => {
     const { items } = (await api(ctx, '/threads/' + made.id + '/chat')).body;
@@ -362,16 +360,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal((await calls()).length, 7);
   // CLI commands go through the real machine proxy with each actor's token.
   // Only the terminal processes are simulated for the two legacy roles.
-  current.options.nativePilotChildren = children;
   if (children) {
-    current.options.nativePilotDocuments = '@thread';
     const session = current.sessions[lead.name];
     const docs = require('../../machine/lib/native/documents');
     assert.equal(await docs.launchPlan(current, session), 'test');
     assert.equal(await docs.launchPlan(current, { ...session, thread_id: 'bbbbbbbbbbbb' }), '@thread');
     await assert.rejects(docs.launchPlan(current, { ...session, branch: 'wrong' }), /assignment changed/);
   }
-  current.options.nativePilotWorkerWrites = children;
   const panes = new Set();
   const codexPanes = new Set();
   let peerInput;
@@ -436,7 +431,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   await until(() => current.sessions[builder]?.status === 'ready', 'builder ready');
   const worker = await start(builder, 'worker');
   assert.equal(current.sessions[worker].started_by, builder);
-  for (const name of [worker, builder]) assert.equal(current.sessions[name].native_runtime?.required === true, children);
+  for (const name of [worker, builder]) assert.equal(current.sessions[name].native_runtime?.required === true, required);
   assert.equal(current.nativeOwners.reserved(worker), children);
   assert.equal(current.nativeOwners.reserved(builder), children);
   const builderSession = current.sessions[builder];
@@ -1050,7 +1045,7 @@ test('native shell job survives a machine service restart and the next command i
   const connector = require('../../connectors').machine('codex');
   t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const ctx = await setupRealMachine({
-    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project] } }),
+    installedDefault: true,
     beforeViewerStart: async ({ root }) => {
       await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
 if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
@@ -1177,7 +1172,7 @@ test('native Antigravity command refusal delivers the granted tools in its follo
   const connector = require('../../connectors').machine('agy');
   t.mock.method(connector.native, 'roleInput', () => '[wc:role] Acknowledge fixture startup.');
   const ctx = await setupRealMachine({
-    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: ['agy'] } }),
+    installedDefault: true,
     beforeViewerStart: async ({ root }) => {
       const log = JSON.stringify(path.join(root, 'agy-exchange'));
       await fs.writeFile(path.join(root, 'bin', 'agy'), `#!${process.execPath}
@@ -1261,7 +1256,7 @@ test('native Antigravity server refusal names the call and keeps call_mcp_tool',
   const connector = require('../../connectors').machine('agy');
   t.mock.method(connector.native, 'roleInput', () => '[wc:role] Acknowledge fixture startup.');
   const ctx = await setupRealMachine({
-    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: ['agy'] } }),
+    installedDefault: true,
     beforeViewerStart: async ({ root, project }) => {
       await fs.writeFile(path.join(project, '.mcp.json'), JSON.stringify({ mcpServers: { sample: { command: 'example' } } }));
       require('node:child_process').execFileSync('git', ['-C', project, 'add', '.mcp.json']);
@@ -1727,7 +1722,7 @@ test('slow native Windows copy and server join the hub retry', { timeout: 45000 
   enteredCopy = () => { copyWaiting = true; };
   let starts = 0;
   const ctx = await setupRealMachine({
-    machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: ['agy'] } }),
+    installedDefault: true,
     beforeViewerStart: async ({ root, project, instance }) => {
       const mount = path.join(root, 'mnt'), proc = path.join(root, 'proc'), etc = path.join(root, 'etc');
       const write = async (p, data) => { await fs.mkdir(path.dirname(p), { recursive: true }); await fs.writeFile(p, data); };
@@ -1809,7 +1804,7 @@ test('restart settles an actual native lead whose start reply was lost or answer
     const connector = require('../../connectors').machine('codex');
     t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
     const ctx = await setupRealMachine({
-      machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project] } }),
+      installedDefault: true,
       beforeViewerStart: async ({ root }) => {
         await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
 if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }

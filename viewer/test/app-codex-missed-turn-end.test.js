@@ -229,6 +229,7 @@ async function createHarness(options = {}) {
   const worktree = path.join(root, 'project');
   await fsp.mkdir(hubStateDir, { recursive: true });
   await fsp.mkdir(machineStateDir, { recursive: true });
+  await fsp.writeFile(path.join(machineStateDir, 'machine.json'), JSON.stringify({ agent_transport: 'terminal' }));
   await fsp.mkdir(accountDir, { recursive: true });
   await fsp.mkdir(originDir, { recursive: true });
   await fsp.mkdir(worktree, { recursive: true });

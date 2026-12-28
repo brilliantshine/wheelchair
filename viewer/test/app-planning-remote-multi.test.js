@@ -61,7 +61,7 @@ esac
   process.env.PATH = `${bin}:${prior.PATH}`; process.env.HOME = path.join(root, 'home'); fs.mkdirSync(process.env.HOME);
   const hubPort = await freePort();
   write(path.join(root, 'secret'), `${SECRET}\n`, 0o600);
-  write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: path.join(root, 'secret'), host: '127.0.0.1', port: 0, hub_url: `http://127.0.0.1:${hubPort}` }));
+  write(path.join(state, 'machine.json'), JSON.stringify({ agent_transport: 'terminal', secret_file: path.join(root, 'secret'), host: '127.0.0.1', port: 0, hub_url: `http://127.0.0.1:${hubPort}` }));
   const machine = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0 });
   await machine.listen();
   const base = `http://127.0.0.1:${machine.server.address().port}`;
