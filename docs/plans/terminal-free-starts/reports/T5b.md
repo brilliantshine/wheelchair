@@ -181,14 +181,14 @@ not ok 36 - hub refusals reach Codex and MCP through the machine service
   error: |-
     Expected values to be strictly deep-equal:
     + actual - expected
-    
+
       {
         ok: false,
     +   reason: 'app-error',
     -   reason: 'this lead does not hold that request',
         status: 'refused'
       }
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
@@ -328,13 +328,13 @@ not ok 1 - roster reconciliation retains first messages and settles an interrupt
   error: |-
     Expected values to be strictly deep-equal:
     + actual - expected
-    
+
     + []
     - [
     -   'hello',
     -   'later'
     - ]
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
@@ -374,13 +374,13 @@ not ok 1 - roster reconciliation retains first messages and settles an interrupt
   error: |-
     Expected values to be strictly deep-equal:
     + actual - expected
-    
+
     + []
     - [
     -   'hello',
     -   'later'
     - ]
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
@@ -415,3 +415,551 @@ not ok 1 - roster reconciliation retains first messages and settles an interrupt
 ## Remaining
 
 Await lead answers on the `sessions.js` and `machine/lib/native/tools.js` owner fixes. Resolve the fails-twice fixture gate with the lead, complete tests 6 and 16 and the first-message queue-owner work, run every required validation and picker-selected viewer Node file, verify mutation sensitivity for the remaining tests, and replace this interim report before submitting a result.
+
+## Update: first-message enqueue grant
+
+The lead granted the narrow `viewer/app/sessions.js` changes in response to the ownership question. Commit `e78025935` implements them separately: `enqueue` accepts a prepared `_entry`, returns without side effects for an existing id, and both the initial and waiting starts call it before their existing save. `viewer/app/threads.js` uses the same entry option for a failure before the lead record existed. The lead did not grant other changes in `sessions.js`; the missing explicit false value for a hub restart is still an open question. The earlier work-item 4 status above is superseded by this update.
+
+Focused checks on `e78025935` covered successful delivery and `user_at`, account waiting and one record after retry, a saved idea retaining its prepared record, and a definite failure and restart. A ready-made entry test also checks the continuation and consent association effects and duplicate suppression. Mutating each first-message push, dropping saved-idea preparation, skipping duplicate detection, and skipping continuation and consent association each made the relevant tests fail; changes were restored.
+
+The picker-selected viewer Node run failed in five files. Two are the known uncommitted tests: the missing start confirmation value and the real hub disposition reason. The other three files are outside this worker's ownership and were rerun individually: the old expectations in `app-packages.test.js` assume no failed lead record or an error answer; `app-live-restart.test.js` expects an error instead of the saved thread. `project-board.test.js` has one old rejection expectation and an archive-visibility failure after opening, which needs the lead's review. These outside failures were reported to the lead; their tests were not changed.
+
+`node --test --test-name-pattern="ready-made queue entry|first message waits with|failed first lead keeps|successful first start|saved idea keeps its first" viewer/test/app-new-thread.test.js viewer/test/app-new-stub.test.js`
+
+```text
+exit 0
+TAP version 13
+# Subtest: a saved idea keeps its first context when the lead fails and restarts
+ok 1 - a saved idea keeps its first context when the lead fails and restarts
+  ---
+  duration_ms: 532.242951
+  type: 'test'
+  ...
+# Subtest: first message waits with the account and is delivered once after the start
+ok 2 - first message waits with the account and is delivered once after the start
+  ---
+  duration_ms: 301.036412
+  type: 'test'
+  ...
+# Subtest: a failed first lead keeps the first and later messages for restart
+ok 3 - a failed first lead keeps the first and later messages for restart
+  ---
+  duration_ms: 585.115269
+  type: 'test'
+  ...
+# Subtest: a successful first start delivers its message once in a terminal project
+ok 4 - a successful first start delivers its message once in a terminal project
+  ---
+  duration_ms: 484.747454
+  type: 'test'
+  ...
+# Subtest: a ready-made queue entry gets the normal follow-through side effects once
+ok 5 - a ready-made queue entry gets the normal follow-through side effects once
+  ---
+  duration_ms: 54.248436
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1490.961004
+```
+
+`node test-support/pick-tests.js --base 5db262044`
+
+```text
+exit 0
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- viewer/test/app-activity.test.js viewer/test/app-agy-balancer.test.js viewer/test/app-agy-succession.test.js viewer/test/app-archive-confirmed-gaps.test.js viewer/test/app-archive-confirmed.test.js viewer/test/app-asides.test.js viewer/test/app-auto-merge.test.js viewer/test/app-balancer.test.js viewer/test/app-base-switch.test.js viewer/test/app-chat.test.js viewer/test/app-check-card.test.js viewer/test/app-codex-missed-turn-end.test.js viewer/test/app-codex-stop.test.js viewer/test/app-compaction.test.js viewer/test/app-comparison-fallback.test.js viewer/test/app-comparison-launch-integration.test.js viewer/test/app-comparison-launch.test.js viewer/test/app-comparison-publication-integration.test.js viewer/test/app-comparison-verifier-delivery.test.js viewer/test/app-comparison-workflow-integration.test.js viewer/test/app-durable-delivery-admission.test.js viewer/test/app-durable-lead-delivery.test.js viewer/test/app-edit-stub.test.js viewer/test/app-ended.test.js viewer/test/app-follow-through-consent.test.js viewer/test/app-follow-through-http.test.js viewer/test/app-follow-through-publication.test.js viewer/test/app-follow-through-quota.test.js viewer/test/app-follow-through-restart.test.js viewer/test/app-follow-through.test.js viewer/test/app-follow-up-recovery.test.js viewer/test/app-follow-up-reservation.test.js viewer/test/app-gallery-recovery.test.js viewer/test/app-gallery.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-handoff.test.js viewer/test/app-hub-delivery.test.js viewer/test/app-hub-planning-typing.test.js viewer/test/app-hub-runtime.test.js viewer/test/app-idle-backstop.test.js viewer/test/app-internal-agents.test.js viewer/test/app-kimi-hub.test.js viewer/test/app-lead-messages.test.js viewer/test/app-lead-receipt-limits.test.js viewer/test/app-lead-succession-init.test.js viewer/test/app-lead-succession-routing.test.js viewer/test/app-lead-succession.test.js viewer/test/app-live-restart.test.js viewer/test/app-merged.test.js viewer/test/app-message-start-core.test.js viewer/test/app-message-start-recovery.test.js viewer/test/app-message-start.test.js viewer/test/app-native-history.test.js viewer/test/app-native-pilot.test.js viewer/test/app-native-special.test.js viewer/test/app-new-stub.test.js viewer/test/app-new-thread.test.js viewer/test/app-openrouter-hub.test.js viewer/test/app-packages.test.js viewer/test/app-planning-remote-single.test.js viewer/test/app-planning-split.test.js viewer/test/app-polling-admission.test.js viewer/test/app-polling-index.test.js viewer/test/app-post-verify.test.js viewer/test/app-pr-ci-wait.test.js viewer/test/app-project-delegation-ui.test.js viewer/test/app-project-delegation.test.js viewer/test/app-project-follow-delivery.test.js viewer/test/app-project-follow-recovery.test.js viewer/test/app-project-follow.test.js viewer/test/app-project-lead-helpers.test.js viewer/test/app-project-lead-parity.test.js viewer/test/app-project-schedule-delivery.test.js viewer/test/app-project-schedule-e2e.test.js viewer/test/app-project-tools-card.test.js viewer/test/app-queue-watchdog.test.js viewer/test/app-quiet.test.js viewer/test/app-remove-project.test.js viewer/test/app-repo-law.test.js viewer/test/app-report-retry.test.js viewer/test/app-restart-queue.test.js viewer/test/app-restart-routing.test.js viewer/test/app-round-start.test.js viewer/test/app-rounds.test.js viewer/test/app-scan-hot-paths.test.js viewer/test/app-session-history.test.js viewer/test/app-session-meta.test.js viewer/test/app-shared-tools-setting.test.js viewer/test/app-succession-policy.test.js viewer/test/app-switch.test.js viewer/test/app-thread-list.test.js viewer/test/app-thread-storage.test.js viewer/test/app-verification-options.test.js viewer/test/assistant.test.js viewer/test/branch-name.test.js viewer/test/char-hub-dispatch.test.js viewer/test/graph-auto-layout.test.js viewer/test/multi-repo-projects.test.js viewer/test/pi-project-lead-delivery.test.js viewer/test/problem-report.test.js viewer/test/project-board.test.js viewer/test/project-lead-attachment-history.test.js viewer/test/project-lead-handoffs.test.js viewer/test/project-lead-known-paths.test.js viewer/test/project-lead-memory.test.js viewer/test/project-lead.test.js viewer/test/report-default.test.js viewer/test/start-problems.test.js viewer/test/wc-cli.test.js
+node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser -- viewer/test/app-assistant-popup.spec.js viewer/test/app-message-start.spec.js viewer/test/app-project-lead.spec.js viewer/test/app-send-now.spec.js
+node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/lead-input.test.js machine/test/name-guard.test.js machine/test/session-compaction.test.js machine/test/switch-http.test.js
+```
+
+`picker-selected viewer Node command (first line of the picker output above)`
+
+```text
+exit 1
+  PASS viewer/test/app-asides.test.js (2.2s) [70/108]
+  PASS viewer/test/app-handoff-restart.test.js (2.2s) [71/108]
+  PASS viewer/test/app-remove-project.test.js (2.2s) [72/108]
+  PASS viewer/test/start-problems.test.js (2.9s) [73/108]
+  PASS viewer/test/app-verification-options.test.js (2.0s) [74/108]
+  PASS viewer/test/app-edit-stub.test.js (2.2s) [75/108]
+  PASS viewer/test/app-archive-confirmed-gaps.test.js (1.8s) [76/108]
+  FAIL viewer/test/project-board.test.js (exit 1, 2.0s) [77/108]
+  ...
+# Subtest: lane visibility rejects invalid lanes and non-boolean values
+ok 11 - lane visibility rejects invalid lanes and non-boolean values
+  ---
+  duration_ms: 16.517024
+  type: 'test'
+  ...
+# Subtest: lane visibility is isolated per project
+ok 12 - lane visibility is isolated per project
+  ---
+  duration_ms: 15.663006
+  type: 'test'
+  ...
+# Subtest: lane visibility supports multi-repo projects
+ok 13 - lane visibility supports multi-repo projects
+  ---
+  duration_ms: 25.474391
+  type: 'test'
+  ...
+# Subtest: auto-only moves place eligible stubs and skip existing choices or opened threads
+ok 14 - auto-only moves place eligible stubs and skip existing choices or opened threads
+  ---
+  duration_ms: 50.711896
+  type: 'test'
+  ...
+# Subtest: auto-only moves validate their flag and group combinations
+ok 15 - auto-only moves validate their flag and group combinations
+  ---
+  duration_ms: 13.722355
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 13
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1965.007702
+  PASS viewer/test/app-lead-messages.test.js (1.7s) [78/108]
+  PASS viewer/test/app-project-follow-delivery.test.js (1.9s) [79/108]
+  PASS viewer/test/app-project-lead-helpers.test.js (1.9s) [80/108]
+  PASS viewer/test/app-thread-list.test.js (1.7s) [81/108]
+  PASS viewer/test/app-archive-confirmed.test.js (1.7s) [82/108]
+  PASS viewer/test/app-repo-law.test.js (1.4s) [83/108]
+  PASS viewer/test/app-shared-tools-setting.test.js (1.6s) [84/108]
+  PASS viewer/test/app-internal-agents.test.js (1.4s) [85/108]
+  PASS viewer/test/app-post-verify.test.js (1.7s) [86/108]
+  PASS viewer/test/app-restart-queue.test.js (1.6s) [87/108]
+  PASS viewer/test/project-lead-memory.test.js (1.2s) [88/108]
+  PASS viewer/test/app-pr-ci-wait.test.js (1.2s) [89/108]
+  PASS viewer/test/app-project-delegation-ui.test.js (1.4s) [90/108]
+  PASS viewer/test/app-compaction.test.js (1.5s) [91/108]
+  PASS viewer/test/app-comparison-workflow-integration.test.js (1.6s) [92/108]
+  PASS viewer/test/graph-auto-layout.test.js (0.8s) [93/108]
+  PASS viewer/test/app-merged.test.js (0.8s) [94/108]
+  PASS viewer/test/app-lead-succession-routing.test.js (0.9s) [95/108]
+  PASS viewer/test/app-codex-stop.test.js (0.7s) [96/108]
+  PASS viewer/test/app-message-start-recovery.test.js (1.0s) [97/108]
+  PASS viewer/test/project-lead-handoffs.test.js (0.5s) [98/108]
+  PASS viewer/test/app-follow-through-quota.test.js (0.5s) [99/108]
+  PASS viewer/test/app-queue-watchdog.test.js (0.5s) [100/108]
+  PASS viewer/test/app-gallery-recovery.test.js (0.7s) [101/108]
+  PASS viewer/test/app-succession-policy.test.js (0.7s) [102/108]
+  PASS viewer/test/app-thread-storage.test.js (0.4s) [103/108]
+  PASS viewer/test/app-session-history.test.js (0.3s) [104/108]
+  PASS viewer/test/project-lead-known-paths.test.js (0.3s) [105/108]
+  PASS viewer/test/app-lead-receipt-limits.test.js (0.4s) [106/108]
+  PASS viewer/test/app-rounds.test.js (0.3s) [107/108]
+  PASS viewer/test/app-openrouter-hub.test.js (0.2s) [108/108]
+[cache] viewer-node: 103 passed, 5 failed, 1 cached
+```
+
+`npm --prefix viewer test -- test/app-packages.test.js`
+
+```text
+exit 1
+ok 61 - R17 startup replaces a stale historical stamp and keeps an equivalent historical repost
+  ---
+  duration_ms: 506.868355
+  type: 'test'
+  ...
+# Subtest: R18 confirmation interrupted before recompute recovers on restart
+ok 62 - R18 confirmation interrupted before recompute recovers on restart
+  ---
+  duration_ms: 533.564621
+  type: 'test'
+  ...
+# Subtest: R19 transiently blocked unopened dependents wake exactly once on reconciliation
+ok 63 - R19 transiently blocked unopened dependents wake exactly once on reconciliation
+  ---
+  duration_ms: 18.142931
+  type: 'test'
+  ...
+# Subtest: R20 no duplicate finish on replay and stale package_done refuses after re-finish including archive gate
+ok 64 - R20 no duplicate finish on replay and stale package_done refuses after re-finish including archive gate
+  ---
+  duration_ms: 126.976146
+  type: 'test'
+  ...
+# Subtest: an edited roadmap item starts with its current scope after an unlinked stub was saved
+ok 65 - an edited roadmap item starts with its current scope after an unlinked stub was saved
+  ---
+  duration_ms: 75.556621
+  type: 'test'
+  ...
+# Subtest: an archived member counts as Archived only once no export, import or undo can change its ownership
+ok 66 - an archived member counts as Archived only once no export, import or undo can change its ownership
+  ---
+  duration_ms: 0.45369
+  type: 'test'
+  ...
+# Subtest: a coordinator export carries a member as archived only when its ownership is settled
+ok 67 - a coordinator export carries a member as archived only when its ownership is settled
+  ---
+  duration_ms: 1.190984
+  type: 'test'
+  ...
+# Subtest: a member Archive notice is withheld until ownership resolves, then sent once
+ok 68 - a member Archive notice is withheld until ownership resolves, then sent once
+  ---
+  duration_ms: 0.406079
+  type: 'test'
+  ...
+# Subtest: a coordinator record with no persisted session or queue lists still takes its member Archive notice once
+ok 69 - a coordinator record with no persisted session or queue lists still takes its member Archive notice once
+  ---
+  duration_ms: 0.596424
+  type: 'test'
+  ...
+# Subtest: R21 a member archived during an unresolved export settles locally, and one restart yields one Archive outcome
+ok 70 - R21 a member archived during an unresolved export settles locally, and one restart yields one Archive outcome
+  ---
+  duration_ms: 633.243249
+  type: 'test'
+  ...
+# Subtest: R21b the last member is archived while its export is in flight; its exact rejection settles locally and one restart yields one Archive outcome
+ok 71 - R21b the last member is archived while its export is in flight; its exact rejection settles locally and one restart yields one Archive outcome
+  ---
+  duration_ms: 650.670498
+  type: 'test'
+  ...
+# Subtest: R22 an away member and a concurrent in-flight reconcile never count an unresolved member
+ok 72 - R22 an away member and a concurrent in-flight reconcile never count an unresolved member
+  ---
+  duration_ms: 83.263881
+  type: 'test'
+  ...
+1..72
+# tests 72
+# suites 0
+# pass 68
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9834.781441
+```
+
+`npm --prefix viewer test -- test/app-live-restart.test.js`
+
+```text
+exit 1
+    # Subtest: ended lead, archive
+    ok 3 - ended lead, archive
+      ---
+      duration_ms: 27.924379
+      type: 'test'
+      ...
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.501Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.501Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+    # Subtest: ended lead, archive-confirmed
+    ok 4 - ended lead, archive-confirmed
+      ---
+      duration_ms: 27.041757
+      type: 'test'
+      ...
+    1..4
+ok 102 - Archive closes the Restart lead card and a press waiting for admission starts nothing
+  ---
+  duration_ms: 111.769746
+  type: 'test'
+  ...
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.529Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.529Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.529Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
+# Subtest: Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure
+    # Subtest: slot start succeeds
+    ok 1 - slot start succeeds
+      ---
+      duration_ms: 30.743685
+      type: 'test'
+      ...
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.559Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.559Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.559Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.559Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
+# stall {"thread":"t1","at":"2026-12-28T04:37:50.559Z","session":"wc-t1-lead-2","reason":"startup","step":2,"outcome":"cleared","cause":"replaced"}
+    # Subtest: slot start fails
+    ok 2 - slot start fails
+      ---
+      duration_ms: 46.104723
+      type: 'test'
+      ...
+    1..2
+ok 103 - Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure
+  ---
+  duration_ms: 77.286359
+  type: 'test'
+  ...
+# Subtest: a start-problem placement refuses a live restart before stopping its lead
+ok 104 - a start-problem placement refuses a live restart before stopping its lead
+  ---
+  duration_ms: 4.935034
+  type: 'test'
+  ...
+# Subtest: a program becoming unavailable after the stop leaves one waiting card until restart succeeds
+ok 105 - a program becoming unavailable after the stop leaves one waiting card until restart succeeds
+  ---
+  duration_ms: 34.21351
+  type: 'test'
+  ...
+# Subtest: live restart drops an inherited blocked Antigravity pool for a usable AI
+ok 106 - live restart drops an inherited blocked Antigravity pool for a usable AI
+  ---
+  duration_ms: 70.663308
+  type: 'test'
+  ...
+# Subtest: quota alone leaves a live restart waiting after its original lead stops
+ok 107 - quota alone leaves a live restart waiting after its original lead stops
+  ---
+  duration_ms: 9.49113
+  type: 'test'
+  ...
+1..107
+# tests 131
+# suites 0
+# pass 130
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4900.274565
+```
+
+`npm --prefix viewer test -- test/project-board.test.js`
+
+```text
+exit 1
+  ...
+# Subtest: agent start and failed launch retain up next; failed stub launch moves to active
+not ok 6 - agent start and failed launch retain up next; failed stub launch moves to active
+  ---
+  duration_ms: 57.902196
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:122:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected rejection.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:135:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: explicit and automatic group state survives board operations
+ok 7 - explicit and automatic group state survives board operations
+  ---
+  duration_ms: 31.261609
+  type: 'test'
+  ...
+# Subtest: setThreadBoard and setThreadLane preserve explicit choices and handle deleted groups
+ok 8 - setThreadBoard and setThreadLane preserve explicit choices and handle deleted groups
+  ---
+  duration_ms: 16.45257
+  type: 'test'
+  ...
+# Subtest: board visibility defaults for new and existing entries and normalizes stored values
+ok 9 - board visibility defaults for new and existing entries and normalizes stored values
+  ---
+  duration_ms: 18.252612
+  type: 'test'
+  ...
+# Subtest: lane visibility persists toggles including all unchecked and re-enabled
+ok 10 - lane visibility persists toggles including all unchecked and re-enabled
+  ---
+  duration_ms: 12.750302
+  type: 'test'
+  ...
+# Subtest: lane visibility rejects invalid lanes and non-boolean values
+ok 11 - lane visibility rejects invalid lanes and non-boolean values
+  ---
+  duration_ms: 10.978231
+  type: 'test'
+  ...
+# Subtest: lane visibility is isolated per project
+ok 12 - lane visibility is isolated per project
+  ---
+  duration_ms: 6.778018
+  type: 'test'
+  ...
+# Subtest: lane visibility supports multi-repo projects
+ok 13 - lane visibility supports multi-repo projects
+  ---
+  duration_ms: 18.52301
+  type: 'test'
+  ...
+# Subtest: auto-only moves place eligible stubs and skip existing choices or opened threads
+ok 14 - auto-only moves place eligible stubs and skip existing choices or opened threads
+  ---
+  duration_ms: 31.06885
+  type: 'test'
+  ...
+# Subtest: auto-only moves validate their flag and group combinations
+ok 15 - auto-only moves validate their flag and group combinations
+  ---
+  duration_ms: 11.021616
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 13
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1367.911311
+```
+
+Failure excerpts from `packages-rerun.log`:
+
+```text
+not ok 20 - 13 open reuses an unstarted member and refuses a member with a session
+  ---
+  duration_ms: 41.561541
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:357:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:364:27)
+not ok 21 - 14 failed member start recovers by ordinary restart with stub summary
+  ---
+  duration_ms: 43.776988
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:373:1'
+  failureType: 'testCodeFailure'
+  error: 'Expected "actual" to be strictly unequal to: 200'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 200
+  actual: 200
+  operator: 'notStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:378:76)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+not ok 49 - R7 restart after a saved link succeeds with no session, a reopened prerequisite and newer unconfirmed roadmap
+  ---
+  duration_ms: 94.18861
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:1128:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:1142:12)
+not ok 51 - R9 linked start with zero sessions blocks coordinator archive
+  ---
+  duration_ms: 47.785526
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:1177:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-packages.test.js:1186:12)
+```
+
+Failure excerpts from `live-restart-rerun.log`:
+
+```text
+not ok 94 - the first start still returns its error before the user message is queued
+  ---
+  duration_ms: 12.727898
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-live-restart.test.js:3983:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+
+      {
+        body: {
+    +     archived: false,
+    +     asides: [],
+    +     cards: [],
+    +     cli: 'claude',
+    +     context: '',
+    +     created_at: '2026-12-28T04:37:50.168Z',
+```
+
+Failure excerpts from `project-board-rerun.log`:
+
+```text
+not ok 3 - browser stub lane is protected, opening preserves group and archive hides placement
+  ---
+  duration_ms: 314.228472
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:62:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    true !== false
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:73:10)
+not ok 6 - agent start and failed launch retain up next; failed stub launch moves to active
+  ---
+  duration_ms: 57.902196
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:122:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected rejection.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/project-board.test.js:135:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: explicit and automatic group state survives board operations
+ok 7 - explicit and automatic group state survives board operations
+  ---
+```
