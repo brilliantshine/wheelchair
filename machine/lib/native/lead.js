@@ -362,6 +362,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   const versionString = program.version;
   const unrestrictedCodex = Boolean(adapter.native.pilotLead && session.codex_mode === 'unrestricted');
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
+    ...(Number.isInteger(session.compaction_limit) ? { compaction_limit: session.compaction_limit } : {}),
     planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
     restartProject: ['lead', 'project-lead'].includes(agentTools) ? input.project_dir : undefined,
     restartSpecial: ['assistant', 'project-lead'].includes(agentTools) ? agentTools : undefined,

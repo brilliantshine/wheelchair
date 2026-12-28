@@ -34,9 +34,10 @@ module.exports = function native(config) {
   function openThread() {
     return rpc(conversation ? 'thread/resume' : 'thread/start', {
       ...(tools.length && !conversation ? { dynamicTools: tools } : {}),
-      ...(writable || config.projectServers ? { config: {
+      ...(writable || config.projectServers || Number.isInteger(config.compaction_limit) ? { config: {
         ...(writable ? { sandbox_workspace_write: { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true, writable_roots: [] } } : {}),
         ...(config.projectServers ? { mcp_servers: config.projectServers } : {}),
+        ...(Number.isInteger(config.compaction_limit) ? { model_auto_compact_token_limit: config.compaction_limit } : {}),
       } } : {}),
       cwd, model, sandbox: config.sandbox, approvalPolicy: config.reviewCommands ? 'on-request' : 'never',
       ...(conversation ? { threadId: conversation } : {}),
