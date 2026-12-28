@@ -26,6 +26,18 @@ async function buildTemplate() {
   return root;
 }
 
+// A machine service leaves its native agents running when it closes, so that a restart can find
+// them again. A fixture has no next service, so it must stop them itself, or they outlive the test.
+async function stopAgents(instance) {
+  const deadline = Date.now() + 10000;
+  for (const owner of instance.nativeOwners.owners.values()) {
+    while (!await instance.nativeOwners.stop(owner.launch)) {
+      if (Date.now() > deadline) throw Error(`fixture agent ${owner.launch.name} did not stop`);
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+}
+
 async function setupRealMachine({ machineOptions, machineConfig, beforeViewerStart, installedDefault = false } = {}) {
   const root = await makeDir('real-machine-');
   const state = path.join(root, 'machine');
@@ -153,8 +165,10 @@ esac
       try { await server.stop(); } finally {
         try {
           while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
-          instance.server.closeAllConnections();
-          await new Promise(resolve => instance.server.close(resolve));
+          try { await stopAgents(instance); } finally {
+            instance.server.closeAllConnections();
+            await new Promise(resolve => instance.server.close(resolve));
+          }
         } finally {
           process.env.PATH = priorPath;
           if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
