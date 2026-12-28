@@ -942,11 +942,32 @@ test('only explicitly unconfirmed first leads accept messages after ending', () 
   assert.equal(firstStartQueueTarget({ sessions: [lead] }), lead);
   assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, status: 'failed' }] }).status, 'failed');
   assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, launch_confirmed: true }] }), null);
-  assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, first_message: true }] }), null);
-  assert.equal(firstStartQueueTarget({ sessions: [{ ...lead, worktree: '/existing' }] }), null);
+  const prepared = { ...lead, first_message: true, worktree: '/existing' };
+  assert.equal(firstStartQueueTarget({ sessions: [prepared] }), prepared);
+  assert.equal(firstStartQueueTarget({ sessions: [lead, { ...prepared, live: true }] }), lead);
   const historical = { ...lead }; delete historical.launch_confirmed;
   assert.equal(firstStartQueueTarget({ sessions: [historical] }), null);
   assert.equal(firstStartQueueTarget({ sessions: [lead, { ...lead, launch_confirmed: true }] }), null);
+});
+
+test('a failure while choosing the base keeps the first message on a failed lead', async t => {
+  await withContext(async context => {
+    const { Hub } = require('../app/hub.js');
+    const threads = require('../app/threads.js');
+    const settings = require('../app/settings.js');
+    const hub = new Hub({ stateDir: context.state });
+    await hub.init();
+    const load = settings.load;
+    const mock = t.mock.method(settings, 'load', async (...args) => {
+      if (new Error().stack.includes('resolveThreadBases')) throw Object.assign(new Error('settings could not be read'), { status: 500 });
+      return load(...args);
+    });
+    const made = await threads.createThread(hub, { project: '/tmp/project', message: 'keep this' });
+    mock.mock.restore();
+    const saved = await hub.thread(made.id);
+    assert.deepEqual(saved.sessions.map(session => [session.role, session.live, session.status, session.error]), [['lead', false, 'failed', 'settings could not be read']]);
+    assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['keep this']);
+  });
 });
 
 test('an attachment sent after a failed first start is delivered with the kept message', async () => {

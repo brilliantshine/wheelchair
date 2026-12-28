@@ -177,7 +177,7 @@ async function keepFailedFirst(hub, thread, error, entry) {
 // A failed first lead owns input until a replacement can start.
 function firstStartQueueTarget(thread) {
   const leads = (thread.sessions || []).filter(session => session.role === 'lead');
-  if (!leads.length || leads.some(session => session.launch_confirmed !== false || session.first_message || session.worktree)) return null;
+  if (!leads.length || leads.some(session => session.launch_confirmed !== false)) return null;
   return [...leads].reverse().find(session => !session.live) || null;
 }
 
@@ -334,9 +334,9 @@ async function createThread(hub, input) {
   const first = input.message ? { id: crypto.randomUUID(), text: input.message, source: 'user', at: new Date().toISOString() } : null;
   await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
-    await resolveThreadBases(hub, current);
     const constraints = antigravityStartConstraints(input);
     try {
+      await resolveThreadBases(hub, current);
       await startSession(hub, current, {
         role: 'lead', cli: current.cli, ...constraints, brief: '', tier: 'top',
         ...(first ? { _first_message: first } : {}),

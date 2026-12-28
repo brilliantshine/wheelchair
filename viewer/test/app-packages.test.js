@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { itemStates } = require('../app/packages.js');
 const { Hub } = require('../app/hub.js');
-const { api, card, sharedSetup, thread } = require('./helpers/app.js');
+const { api, card, event, sharedSetup, thread } = require('./helpers/app.js');
 const { finishedRound } = require('./helpers/finished-round.js');
 const { setup, close } = sharedSetup();
 
@@ -361,11 +361,12 @@ test('13 open reuses an unstarted member and refuses a member with a session', a
     ctx.machine.preflightOk = false;
     await command(ctx, lead, 'open', { item: 'a' });
     let parent = await h.thread(t.id), id = parent.package.items[0].thread;
-    assert.ok(id); assert.equal((await h.thread(id)).sessions.length, 0);
+    assert.ok(id); assert.deepEqual((await h.thread(id)).sessions.map(s => [s.role, s.live, s.status]), [['lead', false, 'failed']]);
     const before = (await h.allThreads()).length;
     ctx.machine.preflightOk = true;
     const opened = await command(ctx, lead, 'open', { item: 'a' }); assert.equal(opened.status, 200, JSON.stringify(opened.body)); assert.equal(opened.body.thread, id);
-    assert.equal((await h.allThreads()).length, before); assert.equal((await h.thread(id)).sessions.length, 1);
+    assert.equal((await h.allThreads()).length, before);
+    assert.deepEqual((await h.thread(id)).sessions.map(s => s.live), [false, true]);
     const again = await command(ctx, lead, 'open', { item: 'a' }); assert.equal(again.status, 422); assert.equal(again.body.error, 'already open');
   } finally { await close(ctx); }
 });
@@ -382,7 +383,41 @@ test('14 failed member start recovers by ordinary restart with stub summary', as
     const restarted = await api(ctx, `/threads/${id}/restart`, { method: 'POST', body: {} }); assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
     const current = await h.thread(id);
     const text = [...current.sessions.flatMap(s => s.queue || []).map(q => q.text), ...ctx.machine.calls.filter(c => c.path.includes('/input')).map(c => JSON.stringify(c.body))].join('\n');
-    assert.ok(text.includes('stub_summary')); assert.ok(text.includes('a scope'));
+    // The kept first message carries the request, so the restart context names it as history.
+    assert.ok(text.includes('[wc:context stub]')); assert.ok(text.includes('stub_history')); assert.ok(text.includes('a scope'));
+  } finally { await close(ctx); }
+});
+
+test('opening a part again after its first start failed restarts it and delivers its message once', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx), t = await coordinator(ctx, h, [part('a')]), lead = t.sessions[0].name;
+    ctx.machine.startOk = false;
+    const failed = await command(ctx, lead, 'open', { item: 'a' });
+    assert.notEqual(failed.status, 200); assert.ok(failed.body.error);
+    const id = (await h.thread(t.id)).package.items[0].thread;
+    const again = await command(ctx, lead, 'open', { item: 'a' });
+    assert.notEqual(again.status, 200, 'a second failure is still an error answer');
+    ctx.machine.startOk = true;
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body)); assert.deepEqual(opened.body, { thread: id });
+    let current;
+    const texts = () => (ctx.machine.sessions.get(current.sessions.find(s => s.live).name).submits || []).filter(text => text.startsWith('[wc:context stub]'));
+    for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+      current = await h.thread(id);
+      const live = current.sessions.find(s => s.live);
+      if (live && !live.queue?.length) break;
+      if (live) await event(ctx, id, live.name, 'turn-ended');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(current.sessions.filter(s => s.live).length, 1);
+    assert.equal(texts().length, 1, JSON.stringify(texts()));
+    const refused = await command(ctx, lead, 'open', { item: 'a' });
+    assert.deepEqual([refused.status, refused.body.error], [422, 'already open']);
+    // A lead that started once is not a failed first start, even after it ended.
+    await edit(h, id, r => { for (const s of r.sessions) s.live = false; });
+    const ended = await command(ctx, lead, 'open', { item: 'a' });
+    assert.deepEqual([ended.status, ended.body.error], [422, 'already open']);
   } finally { await close(ctx); }
 });
 
@@ -1139,7 +1174,7 @@ test('R7 restart after a saved link succeeds with no session, a reopened prerequ
     await command(ctx, lead, 'open', { item: 'b' });
     const bId = (await h.thread(coord.id)).package.items.find(i => i.id === 'b').thread;
     assert.ok(bId);
-    assert.equal((await h.thread(bId)).sessions.length, 0);
+    assert.deepEqual((await h.thread(bId)).sessions.map(s => [s.role, s.live, s.status]), [['lead', false, 'failed']]);
 
     // Reopen prerequisite a AND bump roadmap rev without confirming it.
     assert.equal((await card(ctx, mId, mLead, { kind: 'progress', stage: 'build', done: 0, total: 1, machines: ['hub'], choice_waiting: false })).status, 202);
@@ -1150,7 +1185,7 @@ test('R7 restart after a saved link succeeds with no session, a reopened prerequ
     const retryB = await command(ctx, lead, 'restart', { thread: bId });
     assert.equal(retryB.status, 200, JSON.stringify(retryB.body));
     assert.equal((await h.thread(coord.id)).package.items.find(i => i.id === 'b').thread, bId);
-    assert.equal((await h.thread(bId)).sessions.length, 1);
+    assert.deepEqual((await h.thread(bId)).sessions.map(s => s.live), [false, true]);
   } finally { await close(ctx); }
 });
 
@@ -1183,7 +1218,7 @@ test('R9 linked start with zero sessions blocks coordinator archive', async () =
     await command(ctx, lead, 'open', { item: 'a' });
     const aId = (await h.thread(coord.id)).package.items[0].thread;
     assert.ok(aId);
-    assert.equal((await h.thread(aId)).sessions.length, 0);
+    assert.deepEqual((await h.thread(aId)).sessions.map(s => [s.role, s.live, s.status]), [['lead', false, 'failed']]);
     const arch = await api(ctx, `/threads/${coord.id}/archive`, { method: 'POST', body: {} });
     assert.equal(arch.status, 409);
   } finally { await close(ctx); }
