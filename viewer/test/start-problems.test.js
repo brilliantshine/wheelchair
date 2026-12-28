@@ -1083,3 +1083,37 @@ test('requested updates isolate machines, wait offline and consume unmanaged ins
     assert.deepEqual(posts, ['second']);
   } finally { await hub.close(); }
 });
+
+test('failed and still-old requested installs can be requested again', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const updates = require('../app/harness-update');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  machine.status.recipes.gpt = true;
+  const hub = new Hub({ stateDir: await makeTemp('problem-update-result-') });
+  await hub.state.init();
+  await settings.update(hub, s => { s.agent_updates.enabled = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } }); hub.call = async () => machine.status;
+  let posts = 0, job = { state: 'idle', started_at: null };
+  hub.client.passThrough = async (_name, _route, method) => {
+    if (method === 'GET') return { status: 200, body: { ...job } };
+    posts++; job = { state: 'running', started_at: `2030-01-01T00:00:0${posts}.000Z` };
+    return { status: 202, body: { ...job } };
+  };
+  try {
+    await updates.request(hub, 'hub', 'gpt');
+    job = { ...job, state: 'failed', explanation: 'Install failed' };
+    await updates.tick(hub);
+    let saved = (await updates.describe(hub))['hub/gpt'];
+    assert.equal(saved.request, undefined); assert.equal(saved.error, 'Install failed');
+    await updates.request(hub, 'hub', 'gpt');
+    assert.equal(posts, 2);
+    job = { ...job, state: 'succeeded' };
+    await updates.tick(hub);
+    saved = (await updates.describe(hub))['hub/gpt'];
+    assert.equal(saved.request, undefined); assert.match(saved.error, /still too old/);
+    await updates.request(hub, 'hub', 'gpt');
+    assert.equal(posts, 3);
+  } finally { await hub.close(); }
+});
