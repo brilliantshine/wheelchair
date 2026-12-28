@@ -1,6 +1,7 @@
 ---
 slug: terminal-free-everywhere
 status: draft
+mode: thorough
 created: 2026-12-27
 ---
 
