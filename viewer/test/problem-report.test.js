@@ -752,3 +752,92 @@ test('native failure details allow only fixed reasons, refusal codes, providers 
   for (const value of ['HTTP status: 400', 'HTTP status: unknown', 'start refused: unknown', 'stopped because: oversized line', 'stopped because: unknown', 'exit code: 255', 'exit code: 0', 'exit code: unknown', 'signal: SIGTERM', 'signal: SIGKILL', 'signal: unknown', 'waiting provider: gpt', 'provider: claude', 'cause: missing', 'cause: too_old', 'cause: signed_out', 'cause: unknown']) assert.ok(result.includes(value), value);
 });
 
+test('real machine reports settings refusals for starts and restarts', { timeout: 45000 }, async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { setupRealMachine } = require('./helpers/real-machine');
+  const connector = require('../../connectors').machine('codex');
+  t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+  const savedCodexHome = process.env.CODEX_HOME;
+  const savedModels = process.env.WHEELCHAIR_MODELS;
+  delete process.env.CODEX_HOME;
+  const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
+    process.env.WHEELCHAIR_MODELS = path.join(root, 'models');
+    await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
+if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (process.argv[2] !== 'app-server') process.exit(1);
+const send = value => console.log(JSON.stringify(value));
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+ const {id,method,params} = JSON.parse(line);
+ if (method === 'initialize') send({id,result:{}});
+ if (method === 'configRequirements/read') send({id,result:{requirements:null}});
+ if (method === 'config/read') send({id,result:{config:{features:{hooks:false}}}});
+ if (method === 'hooks/list') send({id,result:{data:[]}});
+ if (method === 'account/rateLimits/read') send({id,result:{rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+300}}}});
+ if (method === 'thread/start') send({id,result:{thread:{id:'thread'},model:params.model,cwd:process.cwd(),approvalPolicy:'never',sandbox:{type:'dangerFullAccess'}}});
+ if (method === 'turn/start') {
+   if (require('node:fs').existsSync(${JSON.stringify(path.join(root, 'fault'))})) return console.log('x'.repeat(1100000));
+   const turn = {id:'turn',status:'inProgress'}; send({method:'turn/started',params:{threadId:'thread',turn}}); send({id,result:{turn}}); turn.status='completed'; send({method:'turn/completed',params:{threadId:'thread',turn}});
+ }
+});
+`, { mode: 0o755 });
+  } });
+  await ctx.server.stop();
+  const { Hub } = require('../app/hub');
+  const threads = require('../app/threads');
+  const sessions = require('../app/sessions');
+  const hub = new Hub({ stateDir: ctx.state, root: path.resolve(__dirname, '../..') });
+  await hub.state.init();
+  t.after(async () => {
+    for (const owner of ctx.instance.nativeOwners.owners.values()) await ctx.instance.nativeOwners.stop(owner.launch).catch(() => {});
+    await hub.close(); await ctx.close();
+    if (savedCodexHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = savedCodexHome;
+    if (savedModels === undefined) delete process.env.WHEELCHAIR_MODELS; else process.env.WHEELCHAIR_MODELS = savedModels;
+  });
+  let badSettings = true;
+  const originalNative = connector.native;
+  const mockNative = Object.assign(function (...args) {
+    if (badSettings) throw new Error('fixture settings refusal');
+    return originalNative.apply(this, args);
+  }, originalNative);
+  t.mock.method(connector, 'native', mockNative);
+  const makeThread = async () => { const value = threads.emptyThread({ project: ctx.project, machine: 'hub' }); Object.assign(value, { cli: 'codex', provider: 'gpt' }); await hub.save(value); return value; };
+  const refused = await makeThread();
+  await assert.rejects(sessions.startSession(hub, refused, { role: 'lead', cli: 'codex' }), { code: 'native_settings' });
+  const failed = await hub.thread(refused.id);
+  assert.deepEqual(failed.sessions[0].start_failure, { code: 'native_settings', status: 422 });
+  const report = async thread => (await baseReport(hub, { thread }, { ...baseOptions(), hubTokens: ['fixture-token'] })).parts.details;
+  assert.match(await report(failed), /start refused: native_settings\n\s*HTTP status: 422/);
+  badSettings = false;
+  const liveThread = await makeThread();
+  const liveLead = await sessions.startSession(hub, liveThread, { role: 'lead', cli: 'codex' });
+  const gatedThread = await makeThread();
+  const gatedLead = await sessions.startSession(hub, gatedThread, { role: 'lead', cli: 'codex' });
+  badSettings = true;
+  const restart = require('../app/live-restart');
+  await restart.startOrReplay(hub, liveThread.id, { expected_lead: liveLead.name, attempt_id: 'refused-live' });
+  const waitFailure = async (threadId, drive) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      await drive();
+      const thread = await hub.thread(threadId);
+      if (thread.sessions.some(s => s.start_failure)) return thread;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const current = await hub.thread(threadId);
+    assert.fail(`replacement did not save its machine refusal: gated ${JSON.stringify(current._gated_restart)}, sessions ${current.sessions.map(s => `${s.status}:${s.live}:${s.start_failure?.code || '-'}`).join(',')}`);
+  };
+  const liveFailed = await waitFailure(liveThread.id, () => restart.reconcileThread(hub, liveThread.id));
+  assert.match(await report(liveFailed), /start refused: native_settings\n\s*HTTP status: 422/);
+  const succession = require('../app/succession');
+  await hub.withCoordinatedThread(gatedThread.id, async () => {
+    const thread = await hub.thread(gatedThread.id);
+    thread.active_lead = gatedLead.name;
+    await hub.save(thread);
+    await succession.requestGatedRestart(hub, thread, thread.sessions.find(s => s.name === gatedLead.name), { by: 'user', attemptId: 'refused-gated' });
+  });
+  const gatedFailed = await waitFailure(gatedThread.id, () => succession.reconcileGated(hub, gatedThread.id));
+  assert.match(await report(gatedFailed), /start refused: native_settings\n\s*HTTP status: 422/);
+  badSettings = false;
+});
