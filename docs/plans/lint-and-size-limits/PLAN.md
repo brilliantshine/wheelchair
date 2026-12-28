@@ -376,7 +376,7 @@ None.
 | T3 | Clean up what the linters find today and record unused names in tests (tricky) | Files with S7 findings, `test-support/lint-suppressions.json` | standard | | `node test-support/code-checks.js --require-all`; the picker's commands | pending |
 | T4 | Run the check from the test picker, the full run and pull requests, and write the rules down | `test-support/pick-tests.js`, `test-support/full-run.sh`, `test-support/test/pick-tests.test.js`, `test-support/test/full-run.test.js`, `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `AGENTS.md`, `viewer/AGENTS.md` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker-4 | `node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js` | in_progress |
 | T5 | Point the user guide's source references at the lines that moved | `docs/guide/` | light | | remap script reports every moved reference | pending |
-| T6 | Let a long unnamed wrapper be given a name, and make size messages clearer | `test-support/code-size.js`, `test-support/test/code-size.test.js` | standard | | `node --test test-support/test/code-size.test.js` | pending |
+| T6 | Let a long unnamed wrapper be given a name, and make size messages clearer | `test-support/code-size.js`, `test-support/test/code-size.test.js` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker-5 | `node --test test-support/test/code-size.test.js` | in_progress |
 
 ## Log
 
