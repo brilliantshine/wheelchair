@@ -23,6 +23,26 @@ Enrollment compares the input project string exactly with a normalized configure
 
 Status includes per-kind available CLI lists and required bits, protocol 1 and eligible native restart identities; absent enrollment advertises none (`machine/lib/native/selection.js:342-400`, `machine/service.js:7868`). A newer hub pins required launches to `/v1/native/sessions`: an older machine's 404 becomes a 409 instead of a terminal start; malformed success remains unconfirmed (`viewer/app/machine-client.js:73-102`). An older hub using the ordinary endpoint cannot use this protection, but the newer machine applies its local preflight and final selection there too (`machine/service.js:2666-2667,2831-2838`).
 
+## Start matrix
+
+For each row the five columns mean Codex, Claude, Antigravity, Kimi, Pi in that order. **D** means eligible as direct Codex pilot; **S** means eligible only when explicitly selected in `additional_clis` (or direct startup provider list); **N** means this is not a native session. Eligibility is not a guarantee: installed config makes an enrolled launch required, so failure of any condition is a refusal, whereas without required policy a failed selection falls through to tmux (`machine/lib/native/selection.js:177-189,289-330`, `machine/service.js:2831-2852`). All S adapters must be installed and pass their own version/profile checks. All grouped rows additionally require the primary enrolled, planning enabled, exact workspace/group and parent bindings (`selection.js:97-112,209-227`).
+
+| Role / launch | Codex | Claude | Antigravity | Kimi | Pi | Conditions, single and grouped |
+|---|---|---|---|---|---|---|
+| Lead; package coordinator | D | S | S | S | S | Enrolled project; new checkout or validated stopped restart. Package coordinator is still role lead (`selection.js:209-227,271-286`, `machine/service.js:2519-2520`, `viewer/app/sessions.js:1054`). |
+| Sub-lead, planning | D | S | S | S | S | Native lead parent, children and planning, newly created checkout and planning purpose (`selection.js:250-254`). |
+| Sub-lead, build | D | S | S | S | S | Native lead parent, children and builds; bound build, checkout and instance; selected non-Codex needs coordinator conditions or command grant (`selection.js:127-132,229-249`). |
+| Worker | D | S | S | S | S | Native parent and children; writes need worker_writes and own checkout; build worker also needs builds and bound build/report (`selection.js:229-245,281-285`). |
+| Reviewer, researcher | D | S | S | S | S | Native parent and children; selected non-Codex reader profile needs planning and matching lead checkout, unless command grant (`selection.js:194-208`, `machine/lib/native/snapshot.js:10-13`). |
+| Mapper, designer | D | S | S | S | S | As reviewer plus documents for non-Codex reader; same lead instance and checkout (`selection.js:194-208`). |
+| Verifier, including steps-only | D | S | S | S | S | Native parent and children; own checkout with command grant for selected providers; role selection does not distinguish steps-only (`selection.js:229-245,281-286`). |
+| Comparison verifier | D | S | S | S | S | Bound comparison, parent and separate checkout; selected provider requires command grant or isolated check profile and revision (`selection.js:117-125,229-239`). |
+| Assistant; project lead | D | S | S | S | S | `special` enabled; assistant independent of enrolled path, project lead requires it. Grouped special starts are refused (`selection.js:209-227,256-269`). |
+| Aside | N | N | N | N | N | Separate fork/resume process with pipes, not native-session selection or tmux; availability and provider model rules apply (`viewer/app/asides.js:87-105,223-237`, `machine/lib/aside-turns.js:217`). |
+| Account sign-in | N | N | N | N | N | Separate login terminal and tmux keys (`machine/service.js:7719-7733,8602-8613`). |
+
+The machine rejects a required native child of a terminal parent before checkout; the hub presents “Restart the lead first” (`machine/lib/native/selection.js:358-373`, `viewer/app/balancer.js:215`). Native selection also refuses changed project, unsupported adapter/profile, stale parent instance, wrong workspace, invalid build or disabled feature; required final selection returns 409 instead of terminal fallback (`selection.js:182-227,229-286`, `machine/service.js:2831-2838`). Sign-in uses a terminal; ordinary sessions that do not select a native profile use tmux (`machine/service.js:2842-2852,7719-7733`).
+
 ## Platform and providers
 
 The legacy isolated check is Linux-only, requires an absolute executable named `bwrap`, and validates a real namespace probe. It unshares user and network namespaces, clears the environment and exposes a pinned Git tree rather than the host checkout (`machine/lib/native/check.js:14-16,39-50,71-106`). This is not a general description of every native agent: the installed shell grant does not require this legacy sandbox (`machine/API.md:533,540`). The terminal launcher tries a user systemd scope on Linux and falls back on failure; Darwin skips it (`machine/service.js:2805-2806,2869`).
