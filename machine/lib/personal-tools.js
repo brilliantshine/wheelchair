@@ -33,7 +33,10 @@ async function readPersonalTools({ cli, home, accountDir, kimiHome, project, wor
     const result = Object.create(null);
     if (value === undefined) return result;
     if (!object(value)) { warnings.push({ names: [], text: `${path.basename(file)}: invalid server list` }); return result; }
-    for (const [name, entry] of Object.entries(value)) {
+    for (const [name, original] of Object.entries(value)) {
+      // Kimi's file uses transport, and infers it from command or URL when absent.
+      const entry = cli === 'kimi' && object(original) ? { ...original,
+        type: original.transport ?? original.type ?? (typeof original.command === 'string' ? 'stdio' : typeof original.url === 'string' ? 'http' : undefined) } : original;
       if (entryReason(name, entry)) warnings.push({ names: [name], text: `${serverLabel(name)}: skipped: invalid server entry` });
       else Object.defineProperty(result, name, { value: entry, enumerable: true });
     }
@@ -69,12 +72,12 @@ function acpPersonalTools(personal, cli) {
   const convert = entries => {
     const result = Object.create(null);
     for (const [name, entry] of Object.entries(entries)) {
-      if (!/^[A-Za-z0-9_-]+$/.test(name) || entry.type === 'sse') {
+      if (!/^[A-Za-z0-9_-]+$/.test(name) || (cli === 'agy' && entry.type === 'sse')) {
         warnings.push({ names: [name], text: `${serverLabel(name)}: skipped: unsupported server name or transport` });
         continue;
       }
-      const mapped = entry.type === 'http'
-        ? { type: 'http', name, url: entry.url, headers: Object.entries(entry.headers || {}).map(([name, value]) => ({ name, value })) }
+      const mapped = entry.type === 'http' || entry.type === 'sse'
+        ? { type: entry.type, name, url: entry.url, headers: Object.entries(entry.headers || {}).map(([name, value]) => ({ name, value })) }
         : { name, command: entry.command, args: entry.args || [], env: Object.entries(entry.env || {}).map(([name, value]) => ({ name, value })) };
       Object.defineProperty(result, name, { value: mapped, enumerable: true });
     }

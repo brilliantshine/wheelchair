@@ -18,11 +18,12 @@ test('reads each personal server file and Claude project and worktree entries', 
   const data = { mcpServers: { general: entry }, projects: { '/project': { mcpServers: { project: entry } }, '/worktree': { mcpServers: { worktree: entry } } } };
   await write(path.join(home, '.claude.json'), data);
   await write(path.join(accountDir, '.claude.json'), data);
-  await write(path.join(kimiHome, 'mcp.json'), data);
+  await write(path.join(kimiHome, 'mcp.json'), { mcpServers: { general: { transport: 'http', url: 'https://example.test' }, sse: { transport: 'sse', url: 'https://example.test/events' }, inferred: { url: 'https://example.test' } } });
   await write(path.join(home, '.gemini/config/mcp_config.json'), data);
   for (const options of [{ cli: 'claude' }, { cli: 'claude', accountDir }, { cli: 'kimi', kimiHome }, { cli: 'agy' }]) {
     const result = await readPersonalTools({ home, project: '/project', worktree: '/worktree', ...options });
-    assert.deepEqual(Object.keys(result.general), ['general']);
+    assert.deepEqual(Object.keys(result.general), options.cli === 'kimi' ? ['general', 'sse', 'inferred'] : ['general']);
+    if (options.cli === 'kimi') assert.deepEqual(Object.values(result.general).map(entry => entry.type), ['http', 'sse', 'http']);
     assert.deepEqual(Object.keys(result.project), options.cli === 'claude' ? ['project', 'worktree'] : []);
     assert.deepEqual(result.warnings, []);
   }
@@ -66,8 +67,13 @@ test('ACP carries supported personal transports and names skipped transports wit
     }, warnings: [] }, cli);
     assert.deepEqual(result.general.local.env, [{ name: 'TOKEN', value: 'fixture-secret' }]);
     assert.deepEqual(result.general.remote.headers, [{ name: 'Authorization', value: 'fixture-secret' }]);
-    assert.equal(result.general.old, undefined);
-    assert.match(result.warnings[0].text, /old/);
+    if (cli === 'kimi') {
+      assert.equal(result.general.old.type, 'sse');
+      assert.deepEqual(result.warnings, []);
+    } else {
+      assert.equal(result.general.old, undefined);
+      assert.match(result.warnings[0].text, /old/);
+    }
     assert.doesNotMatch(JSON.stringify(result.warnings), /fixture-secret/);
   }
 });
