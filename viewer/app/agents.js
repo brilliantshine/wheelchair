@@ -290,7 +290,8 @@ function helpers(thread, now = Date.now(), hub) {
     if (node.state === 'waiting' && !onChildren) continue;
     const held = node.state === 'not-started' && node.status === 'waiting';
     const confirming = held && !node.waiting_provider && thread.sessions.find(s => s.name === node.name)?.unanswered_start;
-    const waitLabel = confirming ? 'Waiting for launch confirmation' : 'Waiting for an account';
+    const problem = held && !confirming && node.waiting_kind === 'start_problem' && node.waiting_reason;
+    const waitLabel = confirming ? 'Waiting for launch confirmation' : problem || 'Waiting for an account';
     const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !waitingOnChildren(thread, node)
       && !waitingOnUser(thread, node, hub?.quietEscalateMs, now);
     let stuck = null;
@@ -307,6 +308,7 @@ function helpers(thread, now = Date.now(), hub) {
       name: node.name, title: node.display_title, role: node.role, state: node.state,
       step: held ? waitLabel : node.activity?.current?.label || node.waiting_on?.label || null,
       since: node.turn_started_at || node.created_at || null, stuck,
+      ...(problem ? { waiting_kind: 'start_problem' } : {}),
     });
   }
   out.sort((a, b) => String(a.since || '').localeCompare(String(b.since || '')) || a.name.localeCompare(b.name));
