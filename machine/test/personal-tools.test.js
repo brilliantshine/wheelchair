@@ -52,6 +52,6 @@ test('personal project entries win over project and general entries, and reserve
     general: { a: entry('general'), b: entry('general'), c: entry('general'), 'wheelchair-private-tools': entry('bad') }, warnings: [] };
   const result = mergePersonalTools(personal, { a: entry('project'), c: entry('project'), wheelchair: entry('bad') });
   assert.deepEqual(Object.fromEntries(Object.entries(result.servers).map(([name, value]) => [name, value.command])),
-    { a: 'personal-project', b: 'personal-project', c: 'project' });
+    { a: 'personal-project', b: 'personal-project', c: 'project', wheelchair: 'bad' });
   assert.equal(result.warnings.length, 2);
 });

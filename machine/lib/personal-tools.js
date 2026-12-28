@@ -55,8 +55,8 @@ function mergePersonalTools(personal, projectServers = {}) {
   const reserved = new Set(['wheelchair', 'wheelchair-private-tools']);
   for (const source of [personal.project, projectServers, personal.general]) {
     for (const [name, entry] of Object.entries(source)) {
-      if (reserved.has(name)) {
-        if (source !== projectServers) warnings.push({ names: [name], text: `${serverLabel(name)}: reserved for Wheelchair; personal server ignored` });
+      if (reserved.has(name) && source !== projectServers) {
+        warnings.push({ names: [name], text: `${serverLabel(name)}: reserved for Wheelchair; personal server ignored` });
         continue;
       }
       if (!Object.hasOwn(servers, name)) Object.defineProperty(servers, name, { value: entry, enumerable: true });

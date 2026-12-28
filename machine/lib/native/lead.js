@@ -410,6 +410,17 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       }
     }
   }
+  if (config.ownAccess === 'full' && cli === 'claude') {
+    const personalTools = require('../personal-tools');
+    const personal = await personalTools.readPersonalTools({ cli, home: process.env.HOME, accountDir: session.account_dir,
+      project: input.project_dir, worktree: session.primary_worktree || worktree });
+    const merged = personalTools.mergePersonalTools(personal, config.projectServers || {});
+    const names = Object.keys(merged.servers);
+    config.projectServers = names.length ? merged.servers : undefined;
+    config.projectServerNames = names;
+    config.projectServerOriginalNames = names;
+    for (const warning of merged.warnings) console.error(`${session.name}: project tools: ${warning.text}`);
+  }
   Object.assign(config.env, adapter.native.programEnv);
   if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
