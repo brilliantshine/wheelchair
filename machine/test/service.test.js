@@ -3762,26 +3762,20 @@ test('round relay permits only a thread lead and forwards its request', async ()
 });
 
 test('native start availability appears identically in both status paths', async () => {
-  const env = await service(await temp());
+  const env = await service(await temp(), { installedDefault: true });
   try {
-    for (const projects of [[], ['/one'], ['/one', '/two']]) {
-      env.instance.options.nativePilotProject = projects;
-      env.instance.options.nativeRequired = true;
-      env.instance.options.nativePilotSpecial = true;
+    for (const transport of ['native', 'terminal']) {
+      assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport }, hubHeader)).status, 200);
       const sync = env.instance.status();
       const response = await api(env, 'GET', '/v1/status', undefined, hubHeader);
       assert.equal(response.status, 200);
+      assert.equal(response.body.agent_transport, transport);
       assert.deepEqual(response.body.native_starts, sync.native_starts);
-      if (!projects.length) assert.equal(response.body.native_starts, undefined);
-      else {
-        assert.deepEqual(Object.keys(response.body.native_starts.projects), projects);
-        assert.equal(response.body.native_starts.assistant.required, true);
-        for (const project of projects) {
-          assert.equal(response.body.native_starts.projects[project].lead.required, true);
-          assert.equal(Object.keys(response.body.native_starts.projects[project]).length, 11);
-          assert.ok(response.body.native_starts.projects[project].lead.clis.includes('codex'));
-        }
-      }
+      assert.equal(response.body.native_starts.projects, undefined);
+      assert.equal(response.body.native_starts.assistant.required, transport === 'native');
+      assert.equal(response.body.native_starts.default.lead.required, transport === 'native');
+      assert.equal(Object.keys(response.body.native_starts.default).length, 11);
+      assert.ok(response.body.native_starts.default.lead.clis.includes('codex'));
     }
   } finally { await env.close(); }
 });

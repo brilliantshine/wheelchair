@@ -34,6 +34,7 @@ async function service(wsl = true, options = {}) {
   Object.assign(process.env, { HOME: home, PATH: `${bin}:${prior.PATH}`, FAKE_LOG: log, FAKE_SESSIONS: '', WC_FAKE_MOUNT: mount, WC_FAKE_LOCALAPPDATA: 'C:\\Users\\Test', WC_FAKE_GIT_PATH: 'C:\\tools\\git.exe', WC_FAKE_APP_DIR: path.join(root, 'apps'), WHEELCHAIR_SESSION_TOKEN: 'secret-not-for-windows' });
   const secret = path.join(root, 'secret'); write(secret, 'correct-secret\n');
   const listen = await port();
+  write(path.join(state, 'machine.json'), JSON.stringify({ agent_transport: 'terminal' }));
   const winEnv = createWinEnv({ mount, runRoot, env: { ...process.env } });
   const instance = new MachineService({ stateDir: state, host: '127.0.0.1', port: listen, secretFile: secret, win: { procRoot, etcRoot, runRoot, winEnv, ...options } });
   const tmux = instance.tmux.bind(instance);

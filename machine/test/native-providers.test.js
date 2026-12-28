@@ -508,7 +508,7 @@ test('Pi only offers the original handoff tools during a private handoff', async
 
 test('strict enrollment follows native parents and keeps other projects outside the pilot', () => {
   const { required, startup } = require('../lib/native/selection');
-  const service = { options: startup({ nativePilotProject: '/scratch', nativeRequired: 'true' }),
+  const service = { nativeStartupOptions: true, options: startup({ nativePilotProject: '/scratch', nativeRequired: 'true' }),
     sessions: { parent: { thread_id: 'one', transport: 'native' } } };
   assert.equal(required(service, { project_dir: '/scratch' }), true);
   assert.equal(required(service, { project_dir: '/other' }), false);
@@ -524,7 +524,7 @@ test('strict enrollment follows native parents and keeps other projects outside 
   const child = { role: 'researcher', started_by: 'parent', thread_id: 'one', cli: 'codex' };
   assert.equal(required(service, child), true);
   assert.equal(required(service, { ...child, thread_id: 'other' }), false);
-  assert.equal(required(service, { role: 'lead', thread_id: 'one', restart_attempt: 'replacement' }), true);
+  assert.equal(required(service, { role: 'lead', thread_id: 'one', restart_attempt: 'replacement' }), false);
   assert.equal(required(service, { role: 'lead', thread_id: 'two', restart_attempt: 'replacement' }), false);
   assert.throws(() => require('../lib/native/selection').preflight(service, child, connectors.machine('codex')), { status: 409 });
 });
@@ -580,27 +580,26 @@ test('enrolled projects stay separate across native starts, descendants and rest
   assert.equal(required(service, { ...input, started_by: 'p', role: 'mapper' }), true);
 });
 
-test('installed runtime policy fails closed and preserves local authorization boundaries', () => {
-  const { configured, required } = require('../lib/native/selection');
+test('installed runtime ignores old blocks and preserves explicit startup options', () => {
+  const { INSTALLED, configured, enrolled, commandAccess, ownAccess, required } = require('../lib/native/selection');
   const base = { host: '127.0.0.1', port: 0 };
-  assert.equal(configured(undefined, base), base);
-  const policy = { protocol: 1, projects: ['/work/a', '/work/b/.'], additional_clis: ['pi', 'claude'],
-    children: true, documents: '@thread', special: false, builds: true, worker_writes: true, build_merges: true };
-  const options = configured(policy, base);
-  assert.deepEqual(options.nativePilotProject, ['/work/a', '/work/b']);
-  assert.deepEqual(options.nativePilotProviders, ['pi', 'claude']);
-  assert.equal(options.nativePilotSpecial, false);
-  assert.equal(options.nativePilotBuildMerges, true);
-  assert.equal(options.port, 0);
-  assert.equal(required({ options }, { project_dir: '/work/b' }), true);
-  assert.equal(required({ options }, { project_dir: '/work/c' }), false);
-  assert.equal(required({ options }, { assistant: true }), false);
-  for (const change of [{ protocol: 2 }, { projects: [] }, { projects: 'all' }, { projects: ['relative'] },
-    { projects: ['/a', '/a/.'] }, { special: 'false' }, { children: false }, { worker_writes: false },
-    { additional_clis: ['pi,claude'] }, { additional_clis: ['unknown'] }, { required: false }, { port: 1234 }])
-    assert.throws(() => configured({ ...policy, ...change }, base));
-  assert.throws(() => configured(policy, { nativePilotProject: '/elsewhere' }), /either/);
-  assert.throws(() => configured(null, base));
+  for (const policy of [undefined, null, { protocol: 'invalid', projects: ['/other'] }]) {
+    const options = configured(policy, base);
+    assert.equal(options.port, 0);
+    assert.equal(options.nativeEveryProject, true);
+    assert.equal(options.nativePilotDocuments, '@thread');
+    assert.equal(options.nativePilotSandbox, undefined);
+    for (const project of ['/one', '/two']) {
+      assert.equal(enrolled(options, project), true);
+      assert.equal(required({ options, sessions: {} }, { project_dir: project }), true);
+      assert.equal(commandAccess(options, { cli: 'codex', role: 'lead', project, permission_mode: 'bypass', codex_mode: 'unrestricted' }), 'full');
+    }
+    for (const project of ['', 'relative', '*']) assert.equal(enrolled(options, project), false);
+  }
+  const options = { ...base, nativePilotProject: '/specific' };
+  assert.equal(configured({ invalid: true }, options), options);
+  assert.equal(ownAccess(INSTALLED, { project_lead_helper: true, role: 'researcher' }), 'helper');
+  assert.equal(commandAccess(INSTALLED, { project_lead_helper: true, role: 'researcher' }), null);
 });
 
 test('automatic Wheelchair calls cover scoped reads and internal receipts only', () => {
@@ -1255,29 +1254,14 @@ test('enrolled groups admit granted builds and bind each checkout to the parent'
   assert.equal(start({ ...input, role: 'lead' }, lead), null);
 });
 
-test('machine runtime ignores legacy group and shell lists and handles platform sandbox', () => {
-  const { configured, startup } = require('../lib/native/selection');
+test('installed runtime ignores legacy sandbox and group settings on every platform', () => {
+  const { configured } = require('../lib/native/selection');
   const base = { host: 'localhost' };
-  assert.equal(configured(undefined, base), base);
-  const members = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
-  const policy = { protocol: 1, projects: ['/one/.', '/other'], children: true, planning: true,
-    members, coordinator_shell_projects: ['/unused'], sandbox: '/missing/bwrap' };
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-  try {
-    Object.defineProperty(process, 'platform', { value: 'darwin' });
-    const options = configured(policy, base);
-    assert.deepEqual(options.nativeShellProjects, ['/one', '/other']);
-    assert.equal(options.nativePilotMembers, undefined);
-    assert.equal(options.nativePilotSandbox, undefined);
-    assert.throws(() => startup({ nativePilotProject: '/one', nativePilotSandbox: '/missing/bwrap' }));
-    Object.defineProperty(process, 'platform', { value: 'linux' });
-    assert.throws(() => configured(policy, base));
-    assert.throws(() => startup({ nativePilotProject: '/one', nativePilotSandbox: '/missing/bwrap' }));
-  } finally { Object.defineProperty(process, 'platform', platform); }
-  assert.throws(() => configured({ ...policy, sandbox: 1 }, base));
-  assert.throws(() => configured({ ...policy, members: [{}] }, base));
-  const { sandbox, ...withoutSandbox } = policy;
-  assert.throws(() => configured({ ...withoutSandbox, planning: false }, base), /members require native planning/);
+  const policy = { protocol: 1, projects: ['/one'], members: [{}], sandbox: '/missing/bwrap' };
+  const options = configured(policy, base);
+  assert.equal(options.nativeEveryProject, true);
+  assert.equal(options.nativePilotMembers, undefined);
+  assert.equal(options.nativePilotSandbox, undefined);
 });
 
 test('registered group leads remain discoverable without a member list', () => {
@@ -1605,15 +1589,15 @@ test('native start discovery follows project enrollment and provider grants', ()
   const { starts, availability, preflight } = require('../lib/native/selection');
   const options = { nativeRequired: true, nativePilotProject: ['/one', '/two'], nativePilotChildren: true,
     nativePilotProviders: ['claude'], nativePilotPlanning: true, nativePilotSpecial: true };
-  const service = { options, sessions: {} };
+  const service = { options, sessions: {}, nativeStartupOptions: true };
   const report = starts(service).native_starts;
-  assert.deepEqual(Object.keys(report.projects), ['/one', '/two']);
-  assert.equal(report.projects['/one'].lead.required, true);
-  assert.ok(report.projects['/one'].lead.clis.includes('claude'));
+  assert.equal(report.default.lead.required, true);
+  assert.ok(report.default.lead.clis.includes('claude'));
+  assert.equal(report.projects, undefined);
   assert.equal(report.assistant.required, true);
   assert.equal(availability(options, { project: '/missing', kind: 'lead', cli: 'codex' }), false);
   assert.throws(() => preflight(service, { cli: 'codex', role: 'lead', project_dir: '/missing', required_native_protocol: 1 }, connectors.machine('codex')), { status: 409 });
-  assert.deepEqual(starts({ options: {}, sessions: {} }), {});
+  assert.deepEqual(starts({ options: {}, sessions: {}, nativeStartupOptions: true }).native_starts.default.lead.clis, []);
 });
 
 test('start availability and preflight share settings across roles and grants', () => {
@@ -1636,7 +1620,7 @@ test('start availability and preflight share settings across roles and grants', 
       ...(kind === 'project-lead-helper' && { project_lead_helper: true }), ...(kind === 'planning' && { purpose: 'planning' }),
       ...(mode && { comparison_build: { mode }, comparison_report: role === 'worker' ? { task: 't', acceptance_id: 'a' } : { revision: 'r' } }) };
     let passed = true;
-    try { preflight({ options, sessions: {} }, input, connectors.machine(cli)); } catch (error) { assert.equal(error.status, 409); passed = false; }
+    try { preflight({ options, sessions: {}, nativeStartupOptions: true }, input, connectors.machine(cli)); } catch (error) { assert.equal(error.status, 409); passed = false; }
     assert.equal(passed, availability(options, { project: '/one', kind, cli }), `${kind} ${cli} ${JSON.stringify(options)}`);
   }
   for (const kind of ['helper', 'planning', 'sub-lead:comparison', 'worker:comparison', 'verifier:comparison'])
@@ -1657,7 +1641,7 @@ test('start availability and preflight share settings across roles and grants', 
     const input = { role, cli: 'claude', project_dir: '/one', permission_mode: 'auto', required_native_protocol: 1,
       comparison_build: { mode: 'standalone' }, comparison_report: role === 'worker' ? { task: 't', acceptance_id: 'a' } : { revision: 'r' } };
     assert.equal(availability(base, { project: '/one', kind: `${role}:standalone`, cli: 'claude' }), true);
-    assert.throws(() => preflight({ options: base, sessions: {} }, input, connectors.machine('claude')), { status: 409 });
+    assert.throws(() => preflight({ options: base, sessions: {}, nativeStartupOptions: true }, input, connectors.machine('claude')), { status: 409 });
   }
   if (process.platform === 'linux') for (const kind of ['worker:comparison', 'verifier:comparison']) {
     const restricted = { ...base, nativeShellProjects: [] };
@@ -1703,4 +1687,115 @@ test('Kimi ACP advertises and maps report steering without ending the prompt', (
     assert.equal(f.events.find(e => e.type === 'settled').turn, turn);
     assert.ok(f.events.some(e => e.type === 'message' && e.turn === turn));
   }
+});
+
+test('installed transport follows the switch for leads and the recorded starter for helpers', () => {
+  const { configured, transport, starts } = require('../lib/native/selection');
+  const service = { options: configured(undefined, {}), config: {}, sessions: {
+    native: { thread_id: 't', transport: 'native' }, terminal: { thread_id: 't', transport: 'terminal' },
+  } };
+  const lead = { role: 'lead', thread_id: 't' };
+  for (const setting of ['native', 'terminal']) {
+    service.config.agent_transport = setting;
+    for (const variant of [{}, { restart_attempt: 'r' }, { restart_attempt: 'r', idle_start: true },
+      { assistant: true }, { project_lead: true }])
+      assert.equal(transport(service, { ...lead, ...variant }), setting);
+    for (const role of ['sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher']) {
+      assert.equal(transport(service, { role, thread_id: 't', started_by: 'native' }), 'native');
+      assert.equal(transport(service, { role, thread_id: 't', started_by: 'terminal' }), 'terminal');
+      assert.equal(transport(service, { role, thread_id: 't', started_by: 'missing' }), 'terminal');
+    }
+    const status = starts(service).native_starts;
+    for (const row of Object.values(status.default)) {
+      assert.equal(row.required, setting === 'native');
+      assert.deepEqual(row.clis.sort(), ['agy', 'claude', 'codex', 'kimi', 'pi']);
+    }
+    assert.equal(status.assistant.required, setting === 'native');
+  }
+});
+
+test('transport route authenticates and saves before changing the active setting', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, service, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await temp();
+  const env = await service(root, { installedDefault: true, config: { unknown_setting: 'kept', native_runtime: { invalid: true } } });
+  try {
+    assert.equal((await api(env, 'GET', '/v1/agent-transport')).status, 401);
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'other' }, hubHeader)).status, 400);
+    assert.equal(env.instance.config.agent_transport, undefined);
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'terminal' }, hubHeader)).status, 200);
+    const configPath = env.instance.configPath;
+    env.instance.configPath = root;
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'native' }, hubHeader)).status, 500);
+    assert.equal(env.instance.config.agent_transport, 'terminal');
+    env.instance.configPath = configPath;
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'native' }, hubHeader)).status, 200);
+    const saved = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    assert.equal(saved.agent_transport, undefined);
+    assert.equal(saved.unknown_setting, 'kept');
+    assert.deepEqual(saved.native_runtime, { invalid: true });
+  } finally { await env.close(); }
+});
+
+test('real starts keep their chosen transport across a switch and fence older native leads', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await temp();
+  await fs.mkdir(path.join(root, 'a'));
+  await fs.mkdir(path.join(root, 'b'));
+  const first = await project(path.join(root, 'a'));
+  const second = await project(path.join(root, 'b'));
+  const link = path.join(root, 'linked-project');
+  await fs.symlink(second, link);
+  const env = await service(root, { installedDefault: true, realGit: true, config: { native_runtime: { protocol: 1, projects: ['/elsewhere'] } } });
+  const native = require('../lib/native/lead');
+  t.mock.method(native, 'start', async (machine, session, input) => {
+    Object.assign(session, { transport: 'native', native_project: input.project_dir, native_runtime: { version: 1, required: true }, status: 'ready' });
+    machine.sessions[session.name] = session;
+    await machine.persistSessions();
+    return session;
+  });
+  t.mock.method(env.instance, 'versionGate', async () => '0.180.0');
+  try {
+    const request = (id, dir) => ({ name: `wc-${id}-lead`, role: 'lead', cli: 'codex', thread_id: id, token: `token-${id}`, project_dir: dir, permission_mode: 'bypass', codex_mode: 'unrestricted' });
+    const initial = request('aa11bb22cc33', first);
+    const one = await api(env, 'POST', '/v1/sessions', initial, hubHeader);
+    assert.equal(one.status, 201, JSON.stringify(one.body));
+    assert.equal(one.body.transport, 'native');
+    const two = await api(env, 'POST', '/v1/sessions', request('aa11bb22cc44', link), hubHeader);
+    assert.equal(two.status, 201, JSON.stringify(two.body));
+    assert.equal(two.body.transport, 'native');
+    assert.equal(await require('../lib/native/selection').matchesCheckout(first, two.body.worktree, two.body.branch), false);
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'terminal' }, hubHeader)).status, 200);
+    const retry = await api(env, 'POST', '/v1/sessions', initial, hubHeader);
+    assert.equal(retry.status, 201);
+    assert.equal(retry.body.session_instance, one.body.session_instance);
+    const session = env.instance.sessions[initial.name];
+    const owner = { commandAccess: 'full', restartProject: first, stopped: false };
+    env.instance.nativeOwners.owners.set(initial.name, owner);
+    t.mock.method(env.instance.nativeOwners, 'matches', (candidate, current) => candidate === owner && current === session);
+    const shell = require('../lib/native/shell');
+    const authorization = await shell.authorize(env.instance, session);
+    const abort = new AbortController();
+    const run = shell.create({ cwd: authorization.cwd, env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: 'test-token' } }, abort.signal, () => abort.signal);
+    const result = JSON.parse(await run('turn', { command: 'printf shell-still-works' }));
+    assert.equal(result.output, 'shell-still-works');
+    assert.equal(result.exit, 0);
+    const helper = await api(env, 'POST', '/v1/sessions', { ...initial, name: 'wc-aa11bb22cc33-researcher', role: 'researcher', started_by: initial.name, worktree: one.body.worktree, branch: one.body.branch }, hubHeader);
+    assert.equal(helper.status, 201, JSON.stringify(helper.body));
+    assert.equal(helper.body.transport, 'native');
+    const replacement = { ...initial, name: 'wc-aa11bb22cc33-lead-2', worktree: one.body.worktree, branch: one.body.branch };
+    const pinned = await api(env, 'POST', '/v1/sessions', { ...replacement, required_native_protocol: 1 }, hubHeader);
+    assert.equal(pinned.status, 409);
+    const blocked = await api(env, 'POST', '/v1/sessions', replacement, hubHeader);
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.error, 'The previous lead is still running. Try again in a minute.');
+    assert.doesNotMatch(await fs.readFile(env.fake.log, 'utf8'), /tmux new-session/);
+    env.instance.sessions[initial.name].status = 'stopped';
+    const terminal = await api(env, 'POST', '/v1/sessions', replacement, hubHeader);
+    assert.equal(terminal.status, 201, JSON.stringify(terminal.body));
+    assert.equal(env.instance.sessions[replacement.name].transport, 'terminal');
+  } finally { await env.close(); }
 });
