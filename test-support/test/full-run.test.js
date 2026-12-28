@@ -453,7 +453,7 @@ test('code checks run directly in both cache modes', async t => {
     else f.env.WHEELCHAIR_NO_CACHE = '1';
     const result = await run(f).done;
     assert.equal(result.code, 0, result.output);
-    assert.match(events(f), /code-checks start .*node .*code-checks\.js/);
+    assert.match(events(f), /^code-checks start .*\/node [^\n ]*\/test-support\/code-checks\.js$/m);
     assert.match(fs.readFileSync(path.join(f.log, 'summary.txt'), 'utf8'), /^suite code-checks exit 0 seconds \d+$/m);
   }
 });

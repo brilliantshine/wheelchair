@@ -103,7 +103,7 @@ test('no base and named untracked files warn', () => {
   const r = run();
   assert.equal(r.status, 0);
   assert.match(r.stdout, /warning: skipped comparisons: no base could be resolved/);
-  assert.match(r.stdout, /warning: untracked code files.*untracked.js/);
+  assert.match(r.stdout, /warning: untracked code files are not checked; commit them first: untracked\.js/);
   assert.equal((r.stdout.match(/warning: untracked code files/g) || []).length, 1);
   assert.match(run('--require-all').stdout, /failed \(comparisons\)\n$/);
 });

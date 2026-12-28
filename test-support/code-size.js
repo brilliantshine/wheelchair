@@ -38,10 +38,30 @@ function context(root, base) {
     }
   }
   const readBase = file => readAtBase(root, base, file);
-  const readApprovals = text => text === null ? { files: {}, functions: {} } : JSON.parse(text);
-  const current = readApprovals(fs.existsSync(path.join(root, 'test-support/size-approvals.json')) ? fs.readFileSync(path.join(root, 'test-support/size-approvals.json'), 'utf8') : null);
-  const previous = readApprovals(readBase('test-support/size-approvals.json'));
-  return { changes, readBase, current, previous, base };
+  const failures = [];
+  const readApprovals = (text, label) => {
+    const empty = { files: {}, functions: {} };
+    if (text === null) return empty;
+    try {
+      const data = JSON.parse(text);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('expected an object');
+      for (const type of ['files', 'functions']) {
+        if (!data[type] || typeof data[type] !== 'object' || Array.isArray(data[type])) throw new Error(`${type} must be an object`);
+        for (const [key, item] of Object.entries(data[type])) {
+          if (!item || !Number.isInteger(item.lines) || item.lines <= 0) throw new Error(`${type}.${key}.lines must be a positive integer`);
+          if (typeof item.reason !== 'string') throw new Error(`${type}.${key}.reason must be a string`);
+        }
+      }
+      return data;
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && error.constructor !== Error) throw error;
+      failures.push({ file: 'test-support/size-approvals.json', line: 1, message: `invalid approvals${label}: ${error.message}` });
+      return empty;
+    }
+  };
+  const current = readApprovals(fs.existsSync(path.join(root, 'test-support/size-approvals.json')) ? fs.readFileSync(path.join(root, 'test-support/size-approvals.json'), 'utf8') : null, '');
+  const previous = readApprovals(readBase('test-support/size-approvals.json'), ` at base ${base}`);
+  return { changes, readBase, current, previous, base, failures };
 }
 const lines = text => text ? (text.match(/\n/g) || []).length + (text.endsWith('\n') ? 0 : 1) : 0;
 function approval(ctx, type, key) {
@@ -57,7 +77,7 @@ function emitApprovals(ctx, type, result) {
 }
 function checkFiles({ root, files, base }) {
   const ctx = context(root, base);
-  const result = { failures: [], warnings: [] };
+  const result = { failures: [...ctx.failures], warnings: [] };
   let count = 0;
   if (!base) result.skipped = 'no base could be resolved';
   for (const entry of files) {
@@ -74,7 +94,7 @@ function checkFiles({ root, files, base }) {
   emitApprovals(ctx, 'files', result);
   return result;
 }
-function isParseError(error) { return error instanceof SyntaxError; }
+function isParseError(error) { return error instanceof SyntaxError && typeof error.lineNumber === 'number'; }
 function parseFunctions(text, espree) {
   let ast;
   const options = { ecmaVersion: 'latest', loc: true, range: true, ecmaFeatures: { globalReturn: true }, allowHashBang: true };
@@ -152,7 +172,7 @@ function oldTextLabel(record, fn) {
 }
 function checkFunctions({ root, files, base, espree }) {
   const ctx = context(root, base);
-  const result = { failures: [], warnings: [] };
+  const result = { failures: [...ctx.failures], warnings: [] };
   const records = [];
   if (!base) result.skipped = 'no base could be resolved';
   for (const { path: file, kind } of files) {
