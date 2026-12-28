@@ -389,7 +389,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     if (request.method === 'POST' && url.pathname === '/v1/preflight') {
       const ok = typeof preflightOk === 'function' ? preflightOk(input) : preflightOk;
-      return send(response, ok ? 200 : 409, { ok });
+      if (ok === 'drop') return response.destroy();
+      return send(response, ok ? 200 : 409, ok ? { ok: true, status: 0, stdout: '', stderr: '' } : { ok: false, status: 2, stdout: '', stderr: '', error: 'Codex is signed out. Sign in under Settings → AI providers → Accounts.' });
     }
     return send(response, 404, { error: 'not found' });
   });

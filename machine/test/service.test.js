@@ -1622,10 +1622,10 @@ test('preflight preserves its wire shape for success, refusal and spawn failure'
     (async () => {
       await service.listen();
       const responses = [];
-      for (const mode of ['success', 'refusal', 'spawn']) {
+      for (const mode of ['success', 'refusal', 'renew', 'spawn']) {
         adapter.preflightCommand = () => mode === 'spawn'
           ? { file: root + '/missing-preflight', args: [] }
-          : { file: process.execPath, args: ['-e', mode === 'success' ? "process.stdout.write('passed')" : "process.stderr.write('refused'); process.exit(2)"] };
+          : { file: process.execPath, args: ['-e', mode === 'success' ? "process.stdout.write('passed')" : "process.stdout.write('secret-out'); process.stderr.write('secret-err'); process.exit(" + (mode === 'refusal' ? 2 : 1) + ")"] };
         const response = await fetch('http://127.0.0.1:' + service.server.address().port + '/v1/preflight', {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': 'correct-secret' }, body: JSON.stringify({ dir: '~/.wheelchair/accounts/test' })
         });
@@ -1639,11 +1639,13 @@ test('preflight preserves its wire shape for success, refusal and spawn failure'
   assert.equal(child.status, 0, child.stderr);
   const line = child.stdout.split('\n').find(value => value.startsWith('RESULT '));
   assert.ok(line, child.stdout);
-  const [success, refusal, failure] = JSON.parse(line.slice(7));
+  const [success, refusal, renew, failure] = JSON.parse(line.slice(7));
   assert.deepEqual(success, { status: 200, body: { ok: true, status: 0, stdout: 'passed', stderr: '' } });
-  assert.deepEqual(refusal, { status: 409, body: { ok: false, status: 2, stdout: '', stderr: 'refused' } });
+  assert.deepEqual(refusal, { status: 409, body: { ok: false, status: 2, stdout: 'secret-out', stderr: 'secret-err', error: 'Codex is signed out. Sign in under Settings → AI providers → Accounts.' } });
+  assert.deepEqual(renew, { status: 409, body: { ok: false, status: 1, stdout: 'secret-out', stderr: 'secret-err', error: 'Codex could not renew its sign-in. Try again in a minute.' } });
+  for (const result of [refusal, renew, failure]) assert.doesNotMatch(result.body.error, /secret|missing-preflight/);
   assert.equal(failure.status, 409);
-  assert.deepEqual(failure.body, { ok: false, status: 127, stdout: '', stderr: `spawnSync ${root}/missing-preflight ENOENT` });
+  assert.deepEqual(failure.body, { ok: false, status: 127, stdout: '', stderr: `spawnSync ${root}/missing-preflight ENOENT`, error: 'Codex could not renew its sign-in. Try again in a minute.' });
 });
 test('login sessions start, expose state, accept code and stay out of session recovery', async () => {
   const root = await temp(), previous = process.env.HOME; process.env.HOME = root;
