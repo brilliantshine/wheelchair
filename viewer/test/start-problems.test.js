@@ -984,6 +984,13 @@ test('update and dismiss use the card route and coalesce presses', async () => {
     const deadline = Date.now() + 1000;
     while (!posts && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(posts, 1);
+    let displayed;
+    while (Date.now() < deadline) {
+      displayed = (await hub.thread(record.id)).cards.find(item => item.id === card.id).lines[0];
+      if (displayed.state === 'updating') break;
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(displayed.state, 'updating');
     assert.equal((await route('dismiss')).status, 200);
     await assert.rejects(route('press', { action: 'update', value: line.id }), /already answered/);
     release();

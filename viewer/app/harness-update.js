@@ -28,6 +28,8 @@ async function request(hub, machine, provider) {
         await atomicWrite(file(hub), JSON.stringify(data));
       }
     });
+    usage.clearCache(hub);
+    await refreshCards(hub);
     await tick(hub);
   })().finally(() => active.delete(key));
   active.set(key, work);
@@ -59,7 +61,13 @@ async function tick(hub) {
       for (const a of t.asides || []) if (asideBusy(a)) busy.add(`${await canonical(a.machine || t.machine)}/${physicalProviderFor(a.provider)}`);
     }
     const save = async () => atomicWrite(file(hub), JSON.stringify(data));
-    const bump = () => { changed = true; hub.bumpSettingsRevision('settings'); };
+    const bump = () => {
+      changed = true; hub.bumpSettingsRevision('settings');
+      if (!hub._harnessCardRefresh) {
+        hub._harnessCardRefresh = true;
+        setImmediate(() => refreshCards(hub).catch(() => {}).finally(() => { hub._harnessCardRefresh = false; }));
+      }
+    };
     const manual = new Set(Object.entries(data).filter(([, e]) => e.request).map(([key]) => key));
     for (const [key, e] of Object.entries(data)) {
       if (!e.last_attempt_at || e.finished_at) continue;
