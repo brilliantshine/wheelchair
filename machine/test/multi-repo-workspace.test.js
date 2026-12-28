@@ -1057,3 +1057,21 @@ test('terminal group lead restarts natively only in its saved workspace', async 
     });
   } finally { await f.close(); }
 });
+
+test('terminal assistant and project leads restart with their original special identity', async () => {
+  const f = await fixture();
+  try {
+    const single = { multi_repo: undefined, project: 'a', project_dir: f.a };
+    const assistant = { ...single, thread_id: 'assistant', assistant: true, prompt_role: 'assistant' };
+    const project = { ...single, thread_id: 'project', project_lead: true, prompt_role: 'project-lead', project_machine: 'local' };
+    await started(f.start('lead', 'wc-assistant-old', assistant));
+    await started(f.start('lead', 'wc-project-old', project));
+    enableNative(f);
+    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['codex'] });
+    const next = (name, input) => f.start('lead', name, { ...input, cli: 'codex', model: 'gpt-5', restart_attempt: name });
+    assert.equal((await started(next('wc-assistant-new', assistant))).transport, 'native');
+    assert.equal((await started(next('wc-project-new', project))).transport, 'native');
+    const wrong = await next('wc-project-wrong', { ...project, project_dir: f.b });
+    assert.equal(wrong.status, 409, JSON.stringify(wrong.body));
+  } finally { await f.close(); }
+});

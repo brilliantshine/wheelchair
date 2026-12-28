@@ -277,11 +277,14 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     const kind = input.assistant ? 'assistant' : 'project-lead';
     // Replacement selection runs after the old lead's stop is confirmed.
     if (restartAttempt && (input.project_lead_helper || (input.assistant && input.project_lead)
-        || ![...(service.nativeOwners?.owners.values() || [])].some(owner => {
+        || !([...(service.nativeOwners?.owners.values() || [])].some(owner => {
           const source = service.sessions[owner.launch.name];
           return source?.thread_id === input.thread_id
             && matchesSpecialSource(service, owner, source, kind, input.project_dir);
-        }))) return null;
+        }) || Object.values(service.sessions).some(source => source.role === 'lead'
+          && source.thread_id === input.thread_id && source.transport !== 'native' && !source.project_lead_helper
+          && (kind === 'assistant' ? source.assistant && !source.project_lead
+            : source.project_lead && !source.assistant && source.project_dir === input.project_dir))))) return null;
     if (input.project_lead_helper) return child && role === 'researcher' ? role : null;
     if (role !== 'lead') return null;
     return kind;
