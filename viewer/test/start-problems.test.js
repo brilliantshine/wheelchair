@@ -993,3 +993,52 @@ test('update and dismiss use the card route and coalesce presses', async () => {
     assert.equal(saved.cards.filter(item => item.reason === 'start_problem' && !item.answered).length, 0);
   } finally { release(); await hub.close(); }
 });
+
+test('requested install reconciles a hub restart before and after the machine receives it', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const updates = require('../app/harness-update');
+  for (const delivered of [false, true]) {
+    const dir = await makeTemp('problem-update-restart-');
+    const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+    machine.status.recipes.gpt = true;
+    let posts = 0, job = { state: 'idle', started_at: null };
+    const configure = async () => {
+      const hub = new Hub({ stateDir: dir, codeVersion: 'test' });
+      await hub.state.init();
+      hub.machines = async () => ({ hub: { name: 'hub' } });
+      hub.call = async () => machine.status;
+      hub.client.passThrough = async (_machine, _route, method) => {
+        if (method === 'GET') return { status: 200, body: { ...job } };
+        if (delivered) { posts++; job = { state: 'running', started_at: '2030-01-01T00:00:00.000Z' }; }
+        throw Error('connection lost');
+      };
+      return hub;
+    };
+    let hub = await configure();
+    await settings.update(hub, s => { s.agent_updates.enabled = false; });
+    await updates.request(hub, 'hub', 'gpt');
+    assert.ok((await updates.describe(hub))['hub/gpt'].request);
+    await hub.close();
+    hub = await configure();
+    try {
+      await updates.tick(hub);
+      let result = (await updates.describe(hub))['hub/gpt'];
+      assert.equal(posts, delivered ? 1 : 0);
+      if (delivered) {
+        assert.ok(result.request);
+        assert.equal(result.job_started_at, job.started_at);
+        job = { ...job, state: 'succeeded', finished_at: '2030-01-01T00:01:00.000Z' };
+        machine.status.codex.version = 'codex-cli 0.178.0';
+        await updates.tick(hub);
+        result = (await updates.describe(hub))['hub/gpt'];
+        assert.equal(result.request, undefined);
+      } else {
+        assert.equal(result.request, undefined);
+        assert.equal(result.error, 'The update did not start');
+      }
+      assert.equal(posts, delivered ? 1 : 0);
+    } finally { await hub.close(); }
+  }
+});
