@@ -20,6 +20,7 @@ module.exports = function native(config) {
       ...(run.server || ownTools.length || names.length ? ['--allowedTools', [...run.tools.map(name => 'mcp__wheelchair__' + name), ...ownTools, ...resources, ...names.map(name => 'mcp__' + name.replace(/[^A-Za-z0-9_-]/g, '_') + '__*')].join(',')] : []),
       ...(config.roleFile ? ['--append-system-prompt-file', config.roleFile] : []),
       ...(config.effort ? ['--effort', config.effort] : []),
+      ...(Number.isInteger(config.compaction_limit) ? ['--autocompact', String(config.compaction_limit)] : []),
       ...(config.model ? ['--model', config.model] : []), config.conversation ? '--resume' : '--session-id', run.conversation],
     start(send) { send({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize' } }); },
     encode({ op, id, text, turn }) {
