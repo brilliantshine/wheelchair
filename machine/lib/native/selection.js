@@ -33,6 +33,10 @@ function commandAccess(options, facts) {
   return connectors.machine(facts.cli).terminalAccess?.(facts.role) === 'read' ? 'read' : 'full';
 }
 
+function ownAccess(options, facts) {
+  return facts.project_lead_helper && facts.role === 'researcher' ? 'helper' : commandAccess(options, facts);
+}
+
 function commandFacts(input) {
   const { role, cli, permission_mode, codex_mode, assistant, project_lead, project_lead_helper } = input;
   return { role, cli, permission_mode, codex_mode, assistant, project_lead, project_lead_helper, project: input.project_dir };
@@ -495,4 +499,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { INSTALLED, availability, starts, commandAccess, groupBinding, matchesCheckout, isStopped, stoppedLeadRestart, configured, enrolled, machineEnrolled, recordedProject, sessionProject, select, required, transport, preflight, discovery, startup, workspace, checkRestart, sameRepositories };
+module.exports = { INSTALLED, availability, starts, commandAccess, ownAccess, groupBinding, matchesCheckout, isStopped, stoppedLeadRestart, configured, enrolled, machineEnrolled, recordedProject, sessionProject, select, required, transport, preflight, discovery, startup, workspace, checkRestart, sameRepositories };

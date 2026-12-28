@@ -9308,7 +9308,7 @@ class MachineService {
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
           ...(error.agent_reason && error.status < 500 ? { agent_reason: true } : {}),
-          ...(['typing_paused', 'typing_draft', 'native_role_pending', 'native_program'].includes(error.code) ? { code: error.code } : {}),
+          ...(['typing_paused', 'typing_draft', 'native_role_pending', 'native_program', 'native_settings', 'native_model', 'native_exit'].includes(error.code) ? { code: error.code } : {}),
           ...(['base_missing', 'unreachable'].includes(error.code) ? { code: error.code, branch: error.branch, ...(error.alias ? { alias: error.alias } : {}) } : {}),
           error: error.message || String(error),
         });
