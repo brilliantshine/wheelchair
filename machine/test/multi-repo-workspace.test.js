@@ -1156,6 +1156,11 @@ test('native group restart adopts only a matching terminal lead plan and preserv
       f.machine.liveTmux = () => new Set([p.old.name]);
       const next = await started(p.start('handover', { restart_attempt: 'handover', idle_start: true, resume_plan: 'example' }));
       assert.equal(next.native_plan, 'example');
+      f.machine.liveTmux = () => new Set();
+      const stopped = await f.call(`/v1/sessions/${p.old.name}/restart`, { action: 'stop', thread_id: p.thread_id });
+      assert.equal(stopped.body.state, 'stopped');
+      const activation = await f.call(`/v1/sessions/${next.name}/succession`, { action: 'activate', attempt_id: 'handover', thread_id: p.thread_id });
+      assert.equal(activation.body.state, 'activated');
       const mapper = await started(f.start('mapper', 'wc-plan-mapper', { thread_id: p.thread_id, cli: 'codex', model: 'gpt-5', worktree: next.worktree, branch: next.branch, started_by: next.name }));
       assert.equal(mapper.native_plan, 'example');
       f.machine.liveTmux = () => new Set();
@@ -1165,7 +1170,10 @@ test('native group restart adopts only a matching terminal lead plan and preserv
       f.machine.liveTmux = () => new Set([p.old.name]);
       const candidate = await started(p.start('dropped', { restart_attempt: 'dropped', idle_start: true, resume_plan: 'example' }));
       assert.equal(candidate.native_plan, 'example');
-      recordStopped(f.machine, candidate);
+      f.machine.nativeOwners.stop = async launch => { f.machine.nativeOwners.owners.get(launch.name).stopped = true; return true; };
+      const dropped = await f.call(`/v1/sessions/${candidate.name}/succession`, { action: 'abort', attempt_id: 'dropped', thread_id: p.thread_id });
+      assert.equal(dropped.body.state, 'aborted');
+      assert.equal(f.machine.sessions[candidate.name].status, 'stopped');
       f.machine.liveTmux = () => new Set();
       const next = await started(p.start('later', { restart_attempt: 'later' }));
       assert.equal(next.native_plan, 'example');
