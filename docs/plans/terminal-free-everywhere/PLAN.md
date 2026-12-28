@@ -87,6 +87,7 @@ Not tried: Wheelchair's own receive code with any of these; Kimi or Antigravity 
 | D16 | Each machine decides the default itself and trusts the project path the hub sends, instead of the hub sending a project list. Alternative weighed: a second list of projects on each machine | A second list can go stale and would make new projects wait | defaulted |
 | D17 | No mockups: the only new thing on screen is one switch with a line of text, in the style of the ones already on that page | Too small to need a drawing | defaulted |
 | D18 | The hub's per-machine `required_native_protocol` setting is ignored too, like D15's block | It would override the switch D2 promises; hearth has it set | review-round-1 |
+| D19 | Codex and Pi start with the machine service's environment, minus their own sign-in variables, whenever they may load personal servers (full access), as the other AIs do when Wheelchair passes them servers. Everyone else keeps the small environment | D3 promises the person's own servers work, and many need an exported variable. The same agents' shell already has this environment, so it is no new reach | defaulted |
 
 ## Spec
 
@@ -512,3 +513,4 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — Choice: T3b, `lead.js`: problems use the per-session problem lines, so mappers and reviewers show them too.
 - 2026-12-28 — Choice: T3b, `connectors/*/native.js`: file locations and transports are connector metadata; the transport list is fixed, because entries are prepared before the AI says what it supports.
 - 2026-12-28 — Choice: T3b, tests: the launch test switches off plan-document assignment and injects the unreadable-file error; broad suites ran with an empty home outside `/tmp`.
+- 2026-12-28 — D19 built by me. Sign-in names confirmed in the installed programs: Pi reads `OPENROUTER_API_KEY` and `PI_*`; Kimi reads `KIMI_*` and `MOONSHOT_API_KEY`. `signInEnv` is used only by starts without a terminal, so terminal starts are unchanged. One test covers all five AIs plus a Pi reviewer, Codex without full access and both assistants; it fails when any of the four rules is broken. An older test that required Codex not to see service variables now requires the opposite and still requires the session token to be absent.
