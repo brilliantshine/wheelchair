@@ -963,3 +963,135 @@ not ok 6 - agent start and failed launch retain up next; failed stub launch move
 ok 7 - explicit and automatic group state survives board operations
   ---
 ```
+
+## Update: ordinary lead launch state
+
+The lead explicitly granted initialization of `launch_confirmed: false` on ordinary lead attempts. Commit `313b806fe` adds it beside `start_unconfirmed` for a dispatched start, and on each new waiting ordinary lead, preserving true and excluding helpers, assistant and project leads. The earlier enqueue fix had already been committed as `e78025935` before this grant; the launch-state change therefore has its own cause-noted follow-up commit rather than rewriting the existing commit.
+
+`viewer/test/app-new-thread.test.js` now covers two failed attempts followed by a later accepted message and restart, the waiting and dispatch saves, an already-confirmed record remaining true, and special/helper exclusion. Removing both initializations makes the waiting and two-attempt tests fail; overwriting true or marking special leads makes the preservation and exclusion assertions fail. Restored code passes the focused checks below. The first-launch worktree/first-message exclusion requested by the lead conflicts with item 3 of the brief, and a clarification was sent; `firstStartQueueTarget` remains unchanged while awaiting that answer. The reopened-hub delivery test is still stopped under the fails-twice rule and the real-service reason fix is awaiting the separate ownership answer.
+
+`node --test --test-name-pattern="lead start saves its message|first message waits with|helper, project lead and assistant|messages remain accepted after two" viewer/test/app-new-thread.test.js`
+
+```text
+exit 0
+TAP version 13
+# Subtest: lead start saves its message and uncertainty before dispatch and clears on a definite result
+ok 1 - lead start saves its message and uncertainty before dispatch and clears on a definite result
+  ---
+  duration_ms: 240.733284
+  type: 'test'
+  ...
+# Subtest: first message waits with the account and is delivered once after the start
+ok 2 - first message waits with the account and is delivered once after the start
+  ---
+  duration_ms: 106.123256
+  type: 'test'
+  ...
+# Subtest: helper, project lead and assistant starts keep their existing request and no uncertainty mark
+ok 3 - helper, project lead and assistant starts keep their existing request and no uncertainty mark
+  ---
+  duration_ms: 291.220585
+  type: 'test'
+  ...
+# Subtest: messages remain accepted after two failed lead attempts
+ok 4 - messages remain accepted after two failed lead attempts
+  ---
+  duration_ms: 574.831937
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1276.70606
+```
+
+`npm --prefix viewer test -- test/app-new-thread.test.js test/app-new-stub.test.js`
+
+```text
+exit 0
+ok 57 - a marked machine refusal clears the saved lead start
+  ---
+  duration_ms: 63.782869
+  type: 'test'
+  ...
+# Subtest: a start refusal after branch settlement is marked
+ok 58 - a start refusal after branch settlement is marked
+  ---
+  duration_ms: 3.335086
+  type: 'test'
+  ...
+# Subtest: a saved waiting start that may still run does not report a definite refusal
+ok 59 - a saved waiting start that may still run does not report a definite refusal
+  ---
+  duration_ms: 1.568709
+  type: 'test'
+  ...
+# Subtest: a failed first lead keeps the first and later messages for restart
+ok 60 - a failed first lead keeps the first and later messages for restart
+  ---
+  duration_ms: 542.556569
+  type: 'test'
+  ...
+# Subtest: only explicitly unconfirmed first leads accept messages after ending
+ok 61 - only explicitly unconfirmed first leads accept messages after ending
+  ---
+  duration_ms: 0.467236
+  type: 'test'
+  ...
+# Subtest: an attachment sent after a failed first start is delivered with the kept message
+ok 62 - an attachment sent after a failed first start is delivered with the kept message
+  ---
+  duration_ms: 553.872019
+  type: 'test'
+  ...
+# Subtest: the browser cannot request an agent-style start error
+ok 63 - the browser cannot request an agent-style start error
+  ---
+  duration_ms: 401.789022
+  type: 'test'
+  ...
+# Subtest: an unanswered restart is settled before a second restart delivers retained input
+ok 64 - an unanswered restart is settled before a second restart delivers retained input
+  ---
+  duration_ms: 555.434877
+  type: 'test'
+  ...
+# Subtest: a successful first start delivers its message once in a terminal project
+ok 65 - a successful first start delivers its message once in a terminal project
+  ---
+  duration_ms: 474.083185
+  type: 'test'
+  ...
+# Subtest: a failure before saving the thread leaves no thread
+ok 66 - a failure before saving the thread leaves no thread
+  ---
+  duration_ms: 129.929633
+  type: 'test'
+  ...
+# Subtest: a ready-made queue entry gets the normal follow-through side effects once
+ok 67 - a ready-made queue entry gets the normal follow-through side effects once
+  ---
+  duration_ms: 58.423802
+  type: 'test'
+  ...
+# Subtest: messages remain accepted after two failed lead attempts
+ok 68 - messages remain accepted after two failed lead attempts
+  ---
+  duration_ms: 558.620657
+  type: 'test'
+  ...
+1..68
+# tests 68
+# suites 0
+# pass 68
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17208.129888
+```
