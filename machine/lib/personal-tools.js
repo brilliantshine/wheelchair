@@ -49,4 +49,19 @@ async function readPersonalTools({ cli, home, accountDir, kimiHome, project, wor
   }
   return { project: personalProject, general, warnings };
 }
-module.exports = { readPersonalTools };
+// Higher-priority sources claim a name even if a lower-priority source also has it.
+function mergePersonalTools(personal, projectServers = {}) {
+  const servers = Object.create(null), warnings = [...personal.warnings];
+  const reserved = new Set(['wheelchair', 'wheelchair-private-tools']);
+  for (const source of [personal.project, projectServers, personal.general]) {
+    for (const [name, entry] of Object.entries(source)) {
+      if (reserved.has(name)) {
+        if (source !== projectServers) warnings.push({ names: [name], text: `${serverLabel(name)}: reserved for Wheelchair; personal server ignored` });
+        continue;
+      }
+      if (!Object.hasOwn(servers, name)) Object.defineProperty(servers, name, { value: entry, enumerable: true });
+    }
+  }
+  return { servers, warnings };
+}
+module.exports = { readPersonalTools, mergePersonalTools };

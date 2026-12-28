@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
-const { readPersonalTools } = require('../lib/personal-tools');
+const { readPersonalTools, mergePersonalTools } = require('../lib/personal-tools');
 
 async function write(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true });
@@ -44,4 +44,14 @@ test('bad personal files and entries name the source without disclosing values',
   await fs.mkdir(file);
   result = await readPersonalTools({ cli: 'claude', home });
   assert.match(result.warnings[0].text, /\.claude\.json/);
+});
+
+test('personal project entries win over project and general entries, and reserved names stay reserved', () => {
+  const entry = command => ({ command });
+  const personal = { project: { a: entry('personal-project'), b: entry('personal-project'), wheelchair: entry('bad') },
+    general: { a: entry('general'), b: entry('general'), c: entry('general'), 'wheelchair-private-tools': entry('bad') }, warnings: [] };
+  const result = mergePersonalTools(personal, { a: entry('project'), c: entry('project'), wheelchair: entry('bad') });
+  assert.deepEqual(Object.fromEntries(Object.entries(result.servers).map(([name, value]) => [name, value.command])),
+    { a: 'personal-project', b: 'personal-project', c: 'project' });
+  assert.equal(result.warnings.length, 2);
 });
