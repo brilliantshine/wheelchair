@@ -71,3 +71,5 @@ module.exports.ownTools = access => access === 'full' ? ['read', 'edit', 'write'
   access === 'read' ? ['read', 'grep', 'find', 'ls'] : [];
 
 module.exports.scoutHelper = null;
+// Pi reads the person's own tool server file itself.
+module.exports.loadsOwnServers = true;

@@ -93,6 +93,7 @@ function unsupportedServerWarnings(context) {
     return warnings;
 }
 module.exports = {
+  signInEnv: ['OPENROUTER_', 'PI_'],
   terminalAccess(role) { if (role === 'reviewer') return 'read'; },
   native: require('./native'),
   nativeServers(session, context) { return { servers: null, names: [], loaded: [], warnings: unsupportedServerWarnings(context) }; },

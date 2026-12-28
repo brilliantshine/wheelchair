@@ -106,7 +106,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       return reply({ thread: { id: 'thread-1' }, model: params.model });
     }
     if (process.env.MODE === 'private-shell') {
-      if (process.env.WHEELCHAIR_SESSION_TOKEN || process.env.WC_FIXTURE_CODEX_SERVICE_ONLY
+      if (process.env.WC_FIXTURE_CODEX_SERVICE_ONLY) fs.writeFileSync('service-env', process.env.WC_FIXTURE_CODEX_SERVICE_ONLY);
+      if (process.env.WHEELCHAIR_SESSION_TOKEN
           || process.argv.some(arg => arg.includes('fixture-codex-token'))) process.exit(4);
       return reply({ thread: { id: 'thread-1' }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
         sandbox: { type: 'dangerFullAccess' } });
@@ -2583,7 +2584,7 @@ test('trusted shell runs once in the assigned checkout, bounds output, waits and
   assert.equal(aborted.signal, 'SIGTERM');
 });
 
-test('unrestricted Codex starts with a full shell grant and its short provider environment', async t => {
+test('unrestricted Codex starts with a full shell grant and the service environment without the session token', async t => {
   const { root } = prepare('private-shell');
   const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root] });
   const adapter = require('../../connectors').machine('codex');
@@ -2606,6 +2607,7 @@ test('unrestricted Codex starts with a full shell grant and its short provider e
     adapter, '/unreadable', 'Fixture role.', 'lead');
   const handle = service.nativeOwners.owner(identity);
   assert.equal(shellEnv.service.WC_FIXTURE_CODEX_SERVICE_ONLY, 'fixture-service');
+  assert.equal(fs.readFileSync(path.join(root, 'service-env'), 'utf8'), 'fixture-service');
   assert.equal(shellEnv.session.MODE, 'private-shell');
   assert.equal(shellEnv.session.WHEELCHAIR_SESSION_TOKEN, session.token);
   assert.equal(shellEnv.session.WHEELCHAIR_PROGRESS, '1');

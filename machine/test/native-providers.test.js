@@ -2143,3 +2143,78 @@ test('native mapper and reviewer launch with personal servers but no project ser
     if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
   }
 });
+
+test('agents that can load personal servers start with the service environment, without their own sign-in variables', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root), logLines = [], captures = [];
+  const folders = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', kimi: 'KIMI_CODE_HOME', pi: 'PI_CODING_AGENT_DIR' };
+  const signIn = { claude: 'ANTHROPIC_API_KEY', codex: 'OPENAI_API_KEY', kimi: 'KIMI_API_KEY', pi: 'OPENROUTER_API_KEY', agy: 'GEMINI_API_KEY' };
+  const versions = { claude: '2.1.358', codex: '0.180.0', kimi: '2.11.0', pi: '1.10.0', agy: '1.6.4' };
+  const added = { HOME: root, FIXTURE_SERVER_SETTING: 'kept', WHEELCHAIR_SESSION_TOKEN: 'service-token',
+    ...Object.fromEntries(Object.values(signIn).map(name => [name, 'planted-value'])),
+    ...Object.fromEntries(Object.values(folders).map(name => [name, path.join(root, 'service-folder')])) };
+  const prior = Object.fromEntries(Object.keys(added).map(name => [name, process.env[name]]));
+  Object.assign(process.env, added);
+  const personal = JSON.stringify({ mcpServers: { personal: { command: 'server' } } });
+  const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
+  try {
+    t.mock.method(console, 'error', (...args) => logLines.push(args.join(' ')));
+    t.mock.method(env.instance.nativeOwners, 'start', config => { captures.push(config); throw Object.assign(Error('captured'), { status: 422 }); });
+    t.mock.method(connectors.machine('codex'), 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+    let n = 0;
+    const launch = async (cli, extra = {}) => {
+      t.mock.method(env.instance, 'versionGate', async () => ({ installed: true, version: versions[cli] }));
+      t.mock.method(env.instance, 'cliStatus', () => ({ installed: true, logged_in: true, version: versions[cli] }));
+      const thread = 'aa12bb34cd' + String(10 + n++), dir = path.join(root, '.wheelchair/accounts', cli + '-work');
+      if (folders[cli]) {
+        await fs.mkdir(dir, { recursive: true });
+        for (const file of ['.claude.json', 'mcp.json']) await fs.writeFile(path.join(dir, file), personal);
+      } else {
+        await fs.mkdir(path.join(root, '.gemini/config'), { recursive: true });
+        await fs.writeFile(path.join(root, '.gemini/config/mcp_config.json'), personal);
+      }
+      if (extra.role) {
+        const name = `wc-${thread}-lead`;
+        const branch = require('node:child_process').execFileSync('git', ['branch', '--show-current'], { cwd: repo, encoding: 'utf8' }).trim();
+        env.instance.sessions[name] = { name, role: 'lead', cli, thread_id: thread, status: 'ready', transport: 'native', session_instance: 'parent',
+          native_project: repo, project_dir: repo, worktree: repo, branch };
+        extra = { ...extra, name: `wc-${thread}-${extra.role}`, started_by: name, worktree: repo, branch };
+      }
+      const before = captures.length;
+      const reply = await api(env, 'POST', '/v1/sessions', { name: `wc-${thread}-lead`, role: 'lead', cli, thread_id: thread, token: 'session-token', project_dir: repo,
+        permission_mode: 'bypass', model: { pi: 'vendor/model', codex: 'gpt-5', agy: 'gemini-helium' }[cli], ...(folders[cli] ? { account: { id: cli + '-work', dir: `~/.wheelchair/accounts/${cli}-work` } } : {}), ...extra }, hubHeader);
+      assert.equal(captures.length, before + 1, `${cli}: ${JSON.stringify(reply.body)}`);
+      return { config: captures.at(-1), dir };
+    };
+    for (const cli of Object.keys(versions)) {
+      logLines.length = 0;
+      const { config, dir } = await launch(cli);
+      assert.equal(config.ownAccess, 'full', cli);
+      assert.equal(config.env.FIXTURE_SERVER_SETTING, 'kept', cli);
+      assert.equal(config.env[signIn[cli]], undefined, cli);
+      if (folders[cli]) assert.equal(config.env[folders[cli]], dir, cli);
+      assert.equal(config.env.WHEELCHAIR_SESSION_TOKEN, 'session-token', cli);
+      assert.notEqual(config.env.TMPDIR, process.env.TMPDIR, cli);
+      const removed = logLines.filter(line => line.includes('removed environment names'));
+      assert.equal(removed.length, 1, cli);
+      assert.ok(removed[0].includes(signIn[cli]), cli);
+      assert.doesNotMatch(logLines.join('\n'), /planted-value/);
+    }
+    for (const [label, cli, extra] of [
+      ['Pi reviewer', 'pi', { role: 'reviewer' }],
+      ['Codex without full access', 'codex', { permission_mode: 'auto' }],
+      ['Codex assistant', 'codex', { assistant: true, prompt_role: 'assistant', project_dir: undefined }],
+      ['Pi assistant', 'pi', { assistant: true, prompt_role: 'assistant', project_dir: undefined }],
+    ]) {
+      const { config } = await launch(cli, extra);
+      assert.notEqual(config.ownAccess, 'full', label);
+      assert.equal(config.env.FIXTURE_SERVER_SETTING, undefined, label);
+      assert.equal(config.env[signIn[cli]], undefined, label);
+    }
+  } finally {
+    await env.close();
+    for (const [name, value] of Object.entries(prior)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
+});

@@ -226,5 +226,7 @@ module.exports = function native(config) {
 };
 
 module.exports.pilotLead = true;
+// Codex reads the person's own tool server file itself.
+module.exports.loadsOwnServers = true;
 
 module.exports.scoutHelper = 'spawn_agent';

@@ -339,9 +339,12 @@ async function interrupt(owners, handle, input) {
 // The pilot is enabled only in local machine configuration for enrolled
 // projects. HTTP clients never select the transport, executable or environment.
 // Tool servers see the machine service's environment, without this AI's sign-in variables.
-function serverEnv(adapter) {
+// Only the removed names are logged, never their values.
+function serverEnv(adapter, session) {
   const env = { ...process.env };
-  for (const name of require('../tool-preparation').removedNames(adapter)) delete env[name];
+  const removed = require('../tool-preparation').removedNames(adapter);
+  for (const name of removed) delete env[name];
+  if (removed.length) console.error(`${session.name}: project tools: removed environment names: ${removed.join(', ')}`);
   return env;
 }
 
@@ -383,7 +386,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (!adapter.native.pilotLead) config.sandbox = 'read-only';
     if (session.repos) config.buildRepos = Object.keys(session.repos);
   }
-  let windowsTools = false, preparedTools;
+  let windowsTools = false, preparedTools, serviceEnv;
   if (config.commandAccess === 'full' && require('../project-mcp').TOOL_ROLES.has(input.role)) {
     const preparation = require('../tool-preparation');
     const prepared = preparedTools = await preparation.prepare(service, { input: { ...input, cli, thread_id: session.thread_id }, session, adapter, worktree, promptPath, rolePrompt });
@@ -396,9 +399,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     const hasProject = built.loaded.some(row => row.name !== require('../private-secret').PRIVATE_TOOLS_RESERVED);
     let baseEnv = { ...env };
     if (hasProject) {
-      const inherited = serverEnv(adapter);
-      if (removed.length) console.error(`${session.name}: project tools: removed environment names: ${removed.join(', ')}`);
-      baseEnv = { ...inherited, ...env, ...keys };
+      serviceEnv = serverEnv(adapter, session);
+      baseEnv = { ...serviceEnv, ...env, ...keys };
     }
     const ready = await preparation.ready(service, prepared, recorded.loaded, { baseEnv, timeoutMs: 30000 });
     config.env = { ...baseEnv, ...ready.env };
@@ -433,8 +435,6 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     config.projectServerOriginalNames = names.map(name => added(name) ? name : (originals.get(name) || name));
     if (names.length && manifest.nativeAcp) config.startupMs = 25000;
     config.personalServers = names.some(added);
-    // Personal servers start with the same service environment as project servers.
-    if (config.personalServers) config.env = { ...serverEnv(adapter), ...config.env };
     for (const warning of merged.warnings) console.error(`${session.name}: project tools: ${warning.text}`);
     if (merged.warnings.length) {
       // Per-session problem lines are already reported by the project-tools status path.
@@ -443,6 +443,9 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
         [...(preparedTools?.keyedLines || []), ...merged.warnings]);
     }
   }
+  // A personal server starts with the same service environment as a project server.
+  if (!serviceEnv && (config.personalServers || (config.ownAccess === 'full' && adapter.native.loadsOwnServers)))
+    config.env = { ...serverEnv(adapter, session), ...config.env };
   Object.assign(config.env, adapter.native.programEnv);
   if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
