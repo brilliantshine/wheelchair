@@ -1,6 +1,6 @@
-# T4a — blocked on project-follow retry contract
+# T4a — hub refusals and lead start record
 
-Base: `fdb6309d1`. Code and focused tests: `4253d14bc`. The follow-on retry contract conflict below remains for the lead.
+Base: `fdb6309d1`. The lead resolved the retry instruction conflict; the final code commit is `d12a000c2`.
 
 ## Work
 
@@ -55,9 +55,9 @@ Base: `fdb6309d1`. Code and focused tests: `4253d14bc`. The follow-on retry cont
 | 5 | The session-request comparison and replacement checks at `viewer/app/sessions.js:5033`, `:5043` run before any save. `bindComparisonChild` is left unmarked at `:1128`: its placement path can already save an account choice. |
 | 6 | Real hub HTTP `viewer/test/app-follow-through.test.js:591`; second hub while the request is outstanding `viewer/test/app-restart-routing.test.js:791`; wait/delivery `viewer/test/app-new-thread.test.js:750`; special and helper requests `:784`; machine 422 `:823`. Machine-client tests moved to `viewer/test/app-machines.test.js:207`. |
 
-## Conflict outside ownership
+## Retry conflict, resolved
 
-`viewer/app/project-follow-recovery.js:919` and `:980` explicitly pass `{ retryOnTransportError: false }`. The brief also says remove that option everywhere and keep project leads' existing behavior; the base already has the option in `startOnMachine`. Removing it makes `viewer/test/app-project-follow-recovery.test.js:846` and `:1617` fail. This worker cannot edit that caller and has asked the lead to choose how its owner should preserve the no-retry contract. No workaround has been added.
+`viewer/app/project-follow-recovery.js:919` and `:980` explicitly pass `{ retryOnTransportError: false }`. Removing that option caused `viewer/test/app-project-follow-recovery.test.js:846` and `:1617` to fail. The lead directed that the option and its check remain byte-identical to `ea8e53fbe`, and that only the earlier T4a argument at the ordinary start call be removed. `viewer/app/sessions.js:486` now matches the base function byte for byte, `viewer/app/sessions.js:1404` uses the original default call, and `git diff ea8e53fbe -- viewer/app/project-follow-recovery.js` is empty. The focused retry run below passes the project-follow and native retry tests.
 
 ## Choices
 
@@ -67,13 +67,13 @@ Base: `fdb6309d1`. Code and focused tests: `4253d14bc`. The follow-on retry cont
 - `viewer/app/cards.js`: invalid Done stays unmarked because intake may already have settled a branch; other permission checks mark only pre-effect cases.
 - `viewer/app/sessions.js`: ambiguous historical attempts and checks after branch, placement, or settings writes stay unmarked; the role check runs before project admission to make its no-effect refusal accurate.
 - `viewer/test/`: used the real hub server and the existing fake machine, plus real second-hub state reuse and deliberate mutations; used the Claude idle-start path for the account-wait delivery check.
-- `viewer/app/sessions.js`: removed the retry option as explicitly requested despite the contradictory byte-identical instruction and the existing project-follow callers; lead decision requested.
+- `viewer/app/sessions.js`: after the lead resolved the conflicting instruction, preserved the base retry option and the project-follow callers; ordinary starts use the base default.
 
 ## Validation
 
 The earlier `http-wait` failure used a GPT lead whose role turn was still active; the corrected test uses an idle Claude lead. The initial restart fixture lacked the machine version; the second run added it. The HTTP 500 case expects 503 because a helper start with a 500 is deliberately recorded as unanswered. The broad Node run found a queue-drain timing race in the test; the final test waits for the saved drain.
 
-Below are the exit lines and last 80 output lines from every validation command; final code checks ran on `4253d14bc`. The initial broad browser run at `d6eb91a8d` had a chat visibility failure which passed in isolation; the final broad browser run at `4253d14bc` had a last-run-file ENOENT after all board assertions passed, and the board spec passed in isolation. The final Node run has the project-follow failure described above.
+The following historical checks ran before the retry correction, most recently on `4253d14bc`; the checks on final code `d12a000c2` follow them. The initial broad browser run at `d6eb91a8d` had a chat visibility failure which passed in isolation; the final broad browser run at `4253d14bc` had a last-run-file ENOENT after all board assertions passed, and the board spec passed in isolation. The final Node run has the project-follow failure described above.
 
 `npm --prefix viewer test -- test/app-new-thread.test.js test/app-restart-routing.test.js test/app-follow-through.test.js test/app-follow-through-consent.test.js test/char-hub-dispatch.test.js` (`focused.log`)
 
@@ -1997,4 +1997,486 @@ not ok 1 - lead start saves its message and uncertainty before dispatch and clea
 ambiguous historical attempt: exit 1, 1 test failed
 ```
 
-The picker also printed machine and secret-helper commands; the brief asked this worker to run its viewer commands only. No machine, connector, live service, or account state was changed. The project-follow retry conflict remains unresolved pending the lead.
+The picker also printed machine and secret-helper commands; the brief asked this worker to run its viewer commands only. No machine, connector, live service, or account state was changed. The lead resolved the project-follow retry conflict; the final checks are below.
+
+## Validation after the retry correction
+
+The required six-file suite and the focused project-follow/native retry suite passed. The broad Node run had one project-lead test-file failure; its isolated rerun passed all 127 tests. The browser picker run passed 80 files with three cached.
+
+`npm --prefix viewer test -- test/app-project-follow-recovery.test.js test/app-native-pilot.test.js test/app-ended.test.js`
+
+```text
+exit 0
+  type: 'test'
+  ...
+# stall {"thread":"8ce819d586c6","at":"2026-12-27T23:43:34.878Z","session":"wc-8ce819d586c6-lead-2","reason":"startup","step":0,"outcome":"reported"}
+# stall {"thread":"8ce819d586c6","at":"2026-12-27T23:43:34.884Z","session":"wc-8ce819d586c6-lead-2","reason":"startup","step":2,"outcome":"card"}
+# Subtest: C1: follow-update unexpected-end wake preserves decisions, accepts concurrent message once, and bounds auto retries
+ok 36 - C1: follow-update unexpected-end wake preserves decisions, accepts concurrent message once, and bounds auto retries
+  ---
+  duration_ms: 648.822878
+  type: 'test'
+  ...
+# Subtest: D19 Resume chat: pre-stop cancel, coalescing, holds, exact recovery stop wire, and non-ownership of generic paths
+ok 37 - D19 Resume chat: pre-stop cancel, coalescing, holds, exact recovery stop wire, and non-ownership of generic paths
+  ---
+  duration_ms: 540.077356
+  type: 'test'
+  ...
+# Subtest: C3: lost start reply + new Hub before queue transfer adopts exact replacement, preserves provenance, no second bubble, and tests slot-waiting
+ok 38 - C3: lost start reply + new Hub before queue transfer adopts exact replacement, preserves provenance, no second bubble, and tests slot-waiting
+  ---
+  duration_ms: 1324.598954
+  type: 'test'
+  ...
+# Subtest: replacement identity guard: rejects numeric attempt and never adopts or transfers on mismatching or incomplete identity
+ok 39 - replacement identity guard: rejects numeric attempt and never adopts or transfers on mismatching or incomplete identity
+  ---
+  duration_ms: 511.59962
+  type: 'test'
+  ...
+# Subtest: recovery stop binding & settled before admission: uses original binding across session mutation and cancels after hub restart with zero stop/launch
+ok 40 - recovery stop binding & settled before admission: uses original binding across session mutation and cancels after hub restart with zero stop/launch
+  ---
+  duration_ms: 58.593326
+  type: 'test'
+  ...
+# Subtest: D19 zero-input Resume, publicStatus privacy, failed-op background reconcile vs explicit retry, and no-live-lead durable queue
+ok 41 - D19 zero-input Resume, publicStatus privacy, failed-op background reconcile vs explicit retry, and no-live-lead durable queue
+  ---
+  duration_ms: 708.207761
+  type: 'test'
+  ...
+# Subtest: late evidence after an admitted stop with a lost reply completes the same recovery
+ok 42 - late evidence after an admitted stop with a lost reply completes the same recovery
+  ---
+  duration_ms: 425.702551
+  type: 'test'
+  ...
+# Subtest: stopped exact start replay holds recovery and retries only on explicit Resume
+    # Subtest: stopped
+    ok 1 - stopped
+      ---
+      duration_ms: 462.51765
+      type: 'test'
+      ...
+    # Subtest: ended
+    ok 2 - ended
+      ---
+      duration_ms: 510.047899
+      type: 'test'
+      ...
+    # Subtest: failed
+    ok 3 - failed
+      ---
+      duration_ms: 551.747963
+      type: 'test'
+      ...
+    1..3
+ok 43 - stopped exact start replay holds recovery and retries only on explicit Resume
+  ---
+  duration_ms: 1525.324707
+  type: 'test'
+  ...
+1..43
+# tests 66
+# suites 0
+# pass 66
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 46890.847781
+```
+
+`npm --prefix viewer test -- test/app-new-thread.test.js test/app-restart-routing.test.js test/app-restart-queue.test.js test/app-durable-lead-delivery.test.js test/app-native-pilot.test.js test/app-native-special.test.js`
+
+```text
+exit 0
+  ---
+  duration_ms: 0.729716
+  type: 'test'
+  ...
+# Subtest: only the current live lead reads, closes or supersedes a draft after succession
+ok 173 - only the current live lead reads, closes or supersedes a draft after succession
+  ---
+  duration_ms: 0.784912
+  type: 'test'
+  ...
+# Subtest: new messages on a replacement lead never hold back a later result
+ok 174 - new messages on a replacement lead never hold back a later result
+  ---
+  duration_ms: 0.40226
+  type: 'test'
+  ...
+# Subtest: a gated restart still counts its predecessor messages and held context as inherited
+ok 175 - a gated restart still counts its predecessor messages and held context as inherited
+  ---
+  duration_ms: 0.455331
+  type: 'test'
+  ...
+# Subtest: input a predecessor releases late is inherited, and adoption waits for it to move
+ok 176 - input a predecessor releases late is inherited, and adoption waits for it to move
+  ---
+  duration_ms: 0.544562
+  type: 'test'
+  ...
+# Subtest: the first newer delivery ends the inheritance even when no turn end announced it
+ok 177 - the first newer delivery ends the inheritance even when no turn end announced it
+  ---
+  duration_ms: 19.629813
+  type: 'test'
+  ...
+# Subtest: pending restart guards project lead background starts and queue consolidation
+ok 178 - pending restart guards project lead background starts and queue consolidation
+  ---
+  duration_ms: 24.336679
+  type: 'test'
+  ...
+# Subtest: special live migration preserves open cards and annotates queued answers
+ok 179 - special live migration preserves open cards and annotates queued answers
+  ---
+  duration_ms: 21.517535
+  type: 'test'
+  ...
+# Subtest: pending restart skips auto-group and holds direct project lead messages
+ok 180 - pending restart skips auto-group and holds direct project lead messages
+  ---
+  duration_ms: 37.638537
+  type: 'test'
+  ...
+# Subtest: assistant holds a receipt through live replacement and retains open and answered cards
+ok 181 - assistant holds a receipt through live replacement and retains open and answered cards
+  ---
+  duration_ms: 608.956037
+  type: 'test'
+  ...
+# Subtest: project_lead holds a receipt through live replacement and retains open and answered cards
+ok 182 - project_lead holds a receipt through live replacement and retains open and answered cards
+  ---
+  duration_ms: 123.062402
+  type: 'test'
+  ...
+# stall {"thread":"tttttttttttt","at":"2026-12-27T23:44:33.441Z","session":"wc-tttttttttttt-lead","reason":"ended","step":0,"outcome":"reported"}
+# Subtest: roster reconciliation retains first messages and settles an interrupted lead start
+ok 183 - roster reconciliation retains first messages and settles an interrupted lead start
+  ---
+  duration_ms: 88.714652
+  type: 'test'
+  ...
+1..183
+# tests 218
+# suites 0
+# pass 218
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 55054.319373
+```
+
+`node test-support/pick-tests.js --base fdb6309d1`
+
+```text
+exit 0
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node
+node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser
+node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/lead-input.test.js machine/test/name-guard.test.js machine/test/service.test.js machine/test/session-compaction.test.js machine/test/switch-http.test.js
+node test-support/supervised-run.js --timeout-ms 600000 --label secret-helper -- node test-support/cached-run.js --suite secret-helper
+```
+
+`node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node`
+
+```text
+exit 1
+  PASS viewer/test/app-remove-project.test.js (3.2s) [96/174]
+  PASS viewer/test/multi-repo-projects.test.js (3.4s) [97/174]
+  PASS viewer/test/project-setup.test.js (3.2s) [98/174]
+  PASS viewer/test/app-handoff-restart.test.js (3.4s) [99/174]
+  PASS viewer/test/project-lead-attachment-history.test.js (2.9s) [100/174]
+  PASS viewer/test/app-asides.test.js (3.2s) [101/174]
+  PASS viewer/test/app-agy-cold-restart.test.js (3.0s) [102/174]
+  PASS viewer/test/app-verification-options.test.js (2.8s) [103/174]
+  PASS viewer/test/project-board.test.js (3.0s) [104/174]
+  PASS viewer/test/app-openrouter-settings.test.js (3.6s) [105/174]
+  PASS viewer/test/app-terminal-typing-integration.test.js (3.2s) [106/174]
+  PASS viewer/test/app-post-verify.test.js (3.2s) [107/174]
+  PASS viewer/test/app-lead-messages.test.js (3.5s) [108/174]
+  PASS viewer/test/app-edit-stub.test.js (3.8s) [109/174]
+  PASS viewer/test/app-thread-list.test.js (2.4s) [110/174]
+  PASS viewer/test/app-project-lead-helpers.test.js (2.8s) [111/174]
+  PASS viewer/test/app-project-follow-delivery.test.js (2.9s) [112/174]
+  PASS viewer/test/app-archive-confirmed-gaps.test.js (2.6s) [113/174]
+  PASS viewer/test/app-archive-confirmed.test.js (2.5s) [114/174]
+  PASS viewer/test/app-diagram-sensitivity.test.js (2.6s) [115/174]
+  PASS viewer/test/app-comparison-workflow-integration.test.js (2.2s) [116/174]
+  PASS viewer/test/app-restart-queue.test.js (2.5s) [117/174]
+  PASS viewer/test/app-shared-tools-setting.test.js (2.3s) [118/174]
+  PASS viewer/test/app-follow-through.test.js (4.3s) [119/174]
+  PASS viewer/test/app-repo-law.test.js (2.4s) [120/174]
+  PASS viewer/test/theme.test.js (2.5s) [121/174]
+  PASS viewer/test/app-internal-agents.test.js (2.5s) [122/174]
+  PASS viewer/test/app-lessons.test.js (3.0s) [123/174]
+  PASS viewer/test/background-completion.test.js (2.0s) [124/174]
+  PASS viewer/test/app-machines.test.js (2.1s) [125/174]
+  PASS viewer/test/app-project-tools.test.js (1.8s) [126/174]
+  PASS viewer/test/app-compaction.test.js (1.9s) [127/174]
+  PASS viewer/test/app-project-delegation-ui.test.js (1.9s) [128/174]
+  PASS viewer/test/project-lead-memory.test.js (1.8s) [129/174]
+  PASS viewer/test/app-restart-routing.test.js (2.1s) [130/174]
+  PASS viewer/test/pages-r3.test.js (1.4s) [131/174]
+  PASS viewer/test/app-lead-succession-routing.test.js (1.7s) [132/174]
+  PASS viewer/test/app-slug.test.js (1.7s) [133/174]
+  PASS viewer/test/app-pr-ci-wait.test.js (1.7s) [134/174]
+  PASS viewer/test/app-chat-codex-tail.test.js (1.7s) [135/174]
+  PASS viewer/test/app-lessons-history.test.js (1.9s) [136/174]
+  PASS viewer/test/app-aside-retirement-integration.test.js (1.5s) [137/174]
+  PASS viewer/test/app-kimi-settings.test.js (1.5s) [138/174]
+  PASS viewer/test/app-thread-helpers.test.js (1.3s) [139/174]
+  PASS viewer/test/app-merged.test.js (1.3s) [140/174]
+  PASS viewer/test/app-message-start-recovery.test.js (1.9s) [141/174]
+  PASS viewer/test/graph-auto-layout.test.js (1.2s) [142/174]
+  PASS viewer/test/app-comparisons.test.js (1.3s) [143/174]
+  PASS viewer/test/app-kept-files.test.js (1.1s) [144/174]
+  PASS viewer/test/app-succession-policy.test.js (1.0s) [145/174]
+  PASS viewer/test/app-codex-stop.test.js (1.2s) [146/174]
+  PASS viewer/test/app-try.test.js (1.0s) [147/174]
+  PASS viewer/test/app-gallery-recovery.test.js (1.2s) [148/174]
+  PASS viewer/test/background.test.js (1.0s) [149/174]
+  PASS viewer/test/app-chat-tail.test.js (1.1s) [150/174]
+  PASS viewer/test/app-signin-diagnosis.test.js (1.1s) [151/174]
+  PASS viewer/test/project-lead-handoffs.test.js (0.9s) [152/174]
+  PASS viewer/test/app-auto-update.test.js (0.9s) [153/174]
+  PASS viewer/test/app-permit.test.js (0.9s) [154/174]
+  PASS viewer/test/app-queue-watchdog.test.js (0.7s) [155/174]
+  PASS viewer/test/app-reach.test.js (0.7s) [156/174]
+  PASS viewer/test/app-thread-storage.test.js (0.5s) [157/174]
+  PASS viewer/test/app-follow-through-quota.test.js (0.7s) [158/174]
+  PASS viewer/test/app-openrouter-usage.test.js (0.7s) [159/174]
+  PASS viewer/test/app-lead-receipt-limits.test.js (0.5s) [160/174]
+  PASS viewer/test/app-message-start-core.test.js (0.4s) [161/174]
+  PASS viewer/test/app-session-history.test.js (0.4s) [162/174]
+  PASS viewer/test/app-lead-list.test.js (0.4s) [163/174]
+  PASS viewer/test/app-mockup-access.test.js (0.6s) [164/174]
+  PASS viewer/test/app-agents.test.js (0.3s) [165/174]
+  PASS viewer/test/app-project-schedule.test.js (0.4s) [166/174]
+  PASS viewer/test/app-comparison-verifier-delivery.test.js (0.3s) [167/174]
+  PASS viewer/test/app-openrouter-hub.test.js (0.3s) [168/174]
+  PASS viewer/test/project-lead-known-paths.test.js (0.4s) [169/174]
+  PASS viewer/test/app-kimi-archive.test.js (0.3s) [170/174]
+  PASS viewer/test/app-rounds.test.js (0.3s) [171/174]
+  PASS viewer/test/app-activity.test.js (0.3s) [172/174]
+  PASS viewer/test/app-status.test.js (0.3s) [173/174]
+  PASS viewer/test/app-questions.test.js (0.3s) [174/174]
+[cache] viewer-node: 173 passed, 1 failed, 40 cached
+```
+
+`npm --prefix viewer test -- test/project-lead.test.js`
+
+```text
+exit 0
+  ---
+  duration_ms: 364.422755
+  type: 'test'
+  ...
+# Subtest: Codex receipt publishes wrapper-shaped file turns and excludes adjacent internal wrappers on both routes
+ok 118 - Codex receipt publishes wrapper-shaped file turns and excludes adjacent internal wrappers on both routes
+  ---
+  duration_ms: 123.588944
+  type: 'test'
+  ...
+# Subtest: regression: special restart keeps open cards and silent wake keeps card answers
+ok 119 - regression: special restart keeps open cards and silent wake keeps card answers
+  ---
+  duration_ms: 90.643865
+  type: 'test'
+  ...
+# Subtest: deterministic machine project-lead route rejects a caller without its current copy
+ok 120 - deterministic machine project-lead route rejects a caller without its current copy
+  ---
+  duration_ms: 19.054559
+  type: 'test'
+  ...
+# Subtest: deterministic project-lead dispatcher fences refresh through downstream completion
+ok 121 - deterministic project-lead dispatcher fences refresh through downstream completion
+  ---
+  duration_ms: 17.711798
+  type: 'test'
+  ...
+# Subtest: protocol negotiation: start and pending/waiting start record follow_update_protocol >= 1 and delete absent/invalid
+ok 122 - protocol negotiation: start and pending/waiting start record follow_update_protocol >= 1 and delete absent/invalid
+  ---
+  duration_ms: 225.410244
+  type: 'test'
+  ...
+# Subtest: a project lead saves the first receipt before startup and publishes a later failure once
+ok 123 - a project lead saves the first receipt before startup and publishes a later failure once
+  ---
+  duration_ms: 44.578869
+  type: 'test'
+  ...
+# Subtest: schedule conflict responses include only cleaned schedule and handoff fields
+ok 124 - schedule conflict responses include only cleaned schedule and handoff fields
+  ---
+  duration_ms: 77.256097
+  type: 'test'
+  ...
+# stall {"thread":"9000027c09f8","at":"2026-12-27T23:54:24.773Z","session":"wc-9000027c09f8-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"9000027c09f8","at":"2026-12-27T23:54:24.819Z","session":"wc-9000027c09f8-lead","reason":"ended","step":0,"outcome":"cleared","cause":"replaced"}
+# Subtest: Restart lead 4: automatic project lead recovery goes first and a failure exposes the card
+    # Subtest: successful recovery
+    ok 1 - successful recovery
+      ---
+      duration_ms: 112.475452
+      type: 'test'
+      ...
+# stall {"thread":"822e2eeb4379","at":"2026-12-27T23:54:24.887Z","session":"wc-822e2eeb4379-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"822e2eeb4379","at":"2026-12-27T23:54:24.910Z","session":"wc-822e2eeb4379-lead-2","reason":"startup","step":0,"outcome":"reported"}
+# stall {"thread":"822e2eeb4379","at":"2026-12-27T23:54:24.913Z","session":"wc-822e2eeb4379-lead","reason":"ended","step":0,"outcome":"cleared","cause":"replaced"}
+# stall {"thread":"822e2eeb4379","at":"2026-12-27T23:54:24.913Z","session":"wc-822e2eeb4379-lead-2","reason":"startup","step":2,"outcome":"card"}
+    # Subtest: failed recovery
+    ok 2 - failed recovery
+      ---
+      duration_ms: 94.183053
+      type: 'test'
+      ...
+    1..2
+ok 125 - Restart lead 4: automatic project lead recovery goes first and a failure exposes the card
+  ---
+  duration_ms: 207.19358
+  type: 'test'
+  ...
+1..125
+# tests 127
+# suites 0
+# pass 127
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 63221.686527
+```
+
+`node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser`
+
+```text
+exit 0
+  PASS viewer/test/app-message-start.spec.js (3.2s) [2/80]
+  PASS viewer/test/app-peer-lines.spec.js (3.4s) [3/80]
+  PASS viewer/test/app-file-preview.spec.js (3.7s) [4/80]
+  PASS viewer/test/app-fonts.spec.js (3.5s) [5/80]
+  PASS viewer/test/browser.spec.js (115.7s) [6/80]
+  PASS viewer/test/app-mockups.spec.js (264.3s) [7/80]
+  PASS viewer/test/app-threads.spec.js (198.0s) [8/80]
+  PASS viewer/test/app-assistant-popup.spec.js (186.3s) [9/80]
+  PASS viewer/test/app-thread-header-menu.spec.js (181.3s) [10/80]
+  PASS viewer/test/app-views.spec.js (146.4s) [11/80]
+  PASS viewer/test/app-picture-zoom.spec.js (106.3s) [12/80]
+  PASS viewer/test/app-voice.spec.js (106.4s) [13/80]
+  PASS viewer/test/app-thread-helpers.spec.js (157.6s) [14/80]
+  PASS viewer/test/app-agents-decks.spec.js (129.8s) [15/80]
+  PASS viewer/test/app-settings.spec.js (98.2s) [16/80]
+  PASS viewer/test/app-project-lead.spec.js (97.2s) [17/80]
+  PASS viewer/test/app-chat-stability.spec.js (110.8s) [18/80]
+  PASS viewer/test/app-project-schedule.spec.js (34.0s) [19/80]
+  PASS viewer/test/app-project-tools.spec.js (96.6s) [20/80]
+  PASS viewer/test/background-rendering.spec.js (73.7s) [21/80]
+  PASS viewer/test/app-project-board.spec.js (39.5s) [22/80]
+  PASS viewer/test/app-ui.spec.js (74.4s) [23/80]
+  PASS viewer/test/app-harnesses.spec.js (69.3s) [24/80]
+  PASS viewer/test/app-command-card.spec.js (65.6s) [25/80]
+  PASS viewer/test/problem-report.spec.js (38.1s) [26/80]
+  PASS viewer/test/app-spot-comment.spec.js (64.8s) [27/80]
+  PASS viewer/test/app-thread-search.spec.js (27.1s) [28/80]
+  PASS viewer/test/app-assistant.spec.js (29.5s) [29/80]
+  PASS viewer/test/app-terminal-controls.spec.js (42.8s) [30/80]
+  PASS viewer/test/theme-rendering.spec.js (44.9s) [31/80]
+  PASS viewer/test/app-multi-repo.spec.js (45.4s) [32/80]
+  PASS viewer/test/app-send-now.spec.js (42.1s) [33/80]
+  PASS viewer/test/app-private-secret-card.spec.js (26.2s) [34/80]
+  PASS viewer/test/app-merged.spec.js (33.5s) [35/80]
+  PASS viewer/test/app-try.spec.js (34.2s) [36/80]
+  PASS viewer/test/app-accounts.spec.js (28.9s) [37/80]
+  PASS viewer/test/app-handoff.spec.js (25.1s) [38/80]
+  PASS viewer/test/theme-editor.spec.js (30.2s) [39/80]
+  PASS viewer/test/background-editor.spec.js (22.9s) [40/80]
+  PASS viewer/test/app-remove-project.spec.js (19.8s) [41/80]
+  PASS viewer/test/app-new-thread.spec.js (16.9s) [42/80]
+  PASS viewer/test/app-verification-options.spec.js (20.3s) [43/80]
+  PASS viewer/test/background-settings-surfaces.spec.js (17.1s) [44/80]
+  PASS viewer/test/app-screenshot-view.spec.js (16.0s) [45/80]
+  PASS viewer/test/run.spec.js (17.6s) [46/80]
+  PASS viewer/test/app-doc.spec.js (14.5s) [47/80]
+  PASS viewer/test/app-asides.spec.js (16.9s) [48/80]
+  PASS viewer/test/app-settings-hold.spec.js (14.4s) [49/80]
+  PASS viewer/test/app-diagrams-uploads.spec.js (15.9s) [50/80]
+  PASS viewer/test/app-mockup-png.spec.js (12.4s) [51/80]
+  PASS viewer/test/app-pictures.spec.js (14.4s) [52/80]
+  PASS viewer/test/app-packages.spec.js (14.2s) [53/80]
+  PASS viewer/test/app-edit-stub.spec.js (14.9s) [54/80]
+  PASS viewer/test/touch.spec.js (10.5s) [55/80]
+  PASS viewer/test/app-files-followup.spec.js (11.3s) [56/80]
+  PASS viewer/test/app-updates.spec.js (11.2s) [57/80]
+  PASS viewer/test/project-setup.spec.js (12.0s) [58/80]
+  PASS viewer/test/app-check-card.spec.js (11.6s) [59/80]
+  PASS viewer/test/app-picture-download.spec.js (9.8s) [60/80]
+  PASS viewer/test/app-take-back.spec.js (11.8s) [61/80]
+  PASS viewer/test/app-lessons.spec.js (9.9s) [62/80]
+  PASS viewer/test/app-assistant-phone.spec.js (10.6s) [63/80]
+  PASS viewer/test/app-repo-law.spec.js (5.5s) [64/80]
+  PASS viewer/test/app-hidden-tabs.spec.js (11.0s) [65/80]
+  PASS viewer/test/app-diagram-sensitivity.spec.js (9.5s) [66/80]
+  PASS viewer/test/app-sudo.spec.js (8.2s) [67/80]
+  PASS viewer/test/app-archive-handoff.spec.js (6.1s) [68/80]
+  PASS viewer/test/pages.spec.js (4.5s) [69/80]
+  PASS viewer/test/app-files.spec.js (8.0s) [70/80]
+  PASS viewer/test/app-needs.spec.js (9.2s) [71/80]
+  PASS viewer/test/background-network.spec.js (6.7s) [72/80]
+  PASS viewer/test/app-post-verify.spec.js (3.7s) [73/80]
+  PASS viewer/test/app-drafts.spec.js (6.5s) [74/80]
+  PASS viewer/test/check-reorder.spec.js (4.1s) [75/80]
+  PASS viewer/test/app-pr-ci-wait.spec.js (3.3s) [76/80]
+  PASS viewer/test/background-readiness.spec.js (2.8s) [77/80]
+  PASS viewer/test/app-reach.spec.js (3.0s) [78/80]
+  PASS viewer/test/app-agents-account.spec.js (2.7s) [79/80]
+  PASS viewer/test/app-permit.spec.js (2.6s) [80/80]
+[cache] viewer-browser: 80 passed, 0 failed, 3 cached
+```
+
+The broad Node failure excerpt (the runner retained only the end of the failed file):
+
+```text
+12:  FAIL viewer/test/project-lead.test.js (exit 1, 208.2s) [11/174]
+13-# Subtest: schedule conflict responses include only cleaned schedule and handoff fields
+14-ok 124 - schedule conflict responses include only cleaned schedule and handoff fields
+15-  ---
+16-  duration_ms: 87.273465
+17-  type: 'test'
+18-  ...
+19-# stall {"thread":"c12a844c4a83","at":"2026-12-27T23:49:07.228Z","session":"wc-c12a844c4a83-lead","reason":"ended","step":0,"outcome":"reported"}
+20-# stall {"thread":"c12a844c4a83","at":"2026-12-27T23:49:07.311Z","session":"wc-c12a844c4a83-lead","reason":"ended","step":0,"outcome":"cleared","cause":"replaced"}
+21-# Subtest: Restart lead 4: automatic project lead recovery goes first and a failure exposes the card
+22-    # Subtest: successful recovery
+23-    ok 1 - successful recovery
+24-      ---
+25-      duration_ms: 195.149888
+26-      type: 'test'
+27-      ...
+28-# stall {"thread":"7654029120c1","at":"2026-12-27T23:49:07.426Z","session":"wc-7654029120c1-lead","reason":"ended","step":0,"outcome":"reported"}
+29-# stall {"thread":"7654029120c1","at":"2026-12-27T23:49:07.455Z","session":"wc-7654029120c1-lead-2","reason":"startup","step":0,"outcome":"reported"}
+30-# stall {"thread":"7654029120c1","at":"2026-12-27T23:49:07.459Z","session":"wc-7654029120c1-lead","reason":"ended","step":0,"outcome":"cleared","cause":"replaced"}
+31-# stall {"thread":"7654029120c1","at":"2026-12-27T23:49:07.459Z","session":"wc-7654029120c1-lead-2","reason":"startup","step":2,"outcome":"card"}
+32-    # Subtest: failed recovery
+33-    ok 2 - failed recovery
+34-      ---
+35-      duration_ms: 147.814416
+36-      type: 'test'
+37-      ...
+38-    1..2
+39-ok 125 - Restart lead 4: automatic project lead recovery goes first and a failure exposes the card
+40-  ---
+41-  duration_ms: 343.756
+42-  type: 'test'
+```
+
+The picker also prints machine and secret-helper commands; this worker was instructed to run the viewer commands only. No live service or machine state was touched.
