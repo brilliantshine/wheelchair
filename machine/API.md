@@ -516,7 +516,7 @@ runner yields plain `pending` when a missing row is the only evidence.
 
 A supporting runner advertises `report_notice` in `native_runtime.capabilities` and includes
 `report_steer` when its adapter advertises `steer`. The hub uses the capabilities recorded at session
-start. Kimi advertises report steering only when its ACP handshake confirms support. An uncertain receipt is not proof of delivery; the hub reconciles the same receipt before sending again.
+start. Kimi advertises report steering only when its ACP handshake confirms support. An uncertain receipt proves neither delivery nor loss. Once its turn has ended, the receipt adds `uncertain: true` and `turn_state: "ended"`; the hub then queues a report again as a new message that says it may already have been seen, and never resends the old submit.
 
 Agent tool errors marked `agent_reason: true` are confirmed refusals. Native tools return `{ok:false,status:"refused",reason}` after sanitizing the reason; unmarked or uncertain failures return an unknown result instead of exposing raw diagnostics.
 

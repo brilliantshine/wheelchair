@@ -35,7 +35,7 @@ Written for a hostile reviewer: every claim checkable, no claim without evidence
 | Kimi reports during a turn | this run (T3) | `connectors/native-acp.js:70`, `:166`, `:198`; `native/protocol.js:64`, `:203`; `native/lead.js:139`; `lead-input.js:920`; `turn-input.js:44` | Validation 14: `machine/test/native-providers.test.js`, `viewer/test/app-durable-lead-delivery.test.js`; C1 |
 | Settings row shows the minimum | this run (T4b, T6) | `harnesses.js:25`; `viewer/pages/settings.js:3437` | `viewer/test/app-harnesses.spec.js:754` |
 | Terminal projects unchanged | this run | `start-problems.js:37` returns nothing for a start that may use a terminal | Validation 15: `viewer/test/start-problems.test.js` |
-| Documents and the guide | this run (T7) | see Routers and the T7 report | T7's `Source:` check |
+| Documents and the guide | this run (T7) | see Routers and the T7 report | T7's `Source:` check: 1,526 cited spans keep their exact text, 25 re-picked, 0 out of range. The sub-lead read the 25 and the new citations against their claims |
 | Real checks, C1 and C2 | this run (T8) | report only | `reports/T8.md` and Check Once Built below |
 
 ## Deviations from plan
@@ -53,7 +53,10 @@ These were written by the sub-lead and nobody else has read them: `4549e290e`, `
 
 ## Routers
 
-Filled in when T7 lands.
+- `machine/AGENTS.md`: `lib/native/selection.js` owns native start availability, `service.js` settles unconfirmed lead starts, `lib/native/tools.js` owns agent refusals and reasons, and Kimi report steering is in `connectors/native-acp.js`.
+- `viewer/AGENTS.md`: `app/start-problems.js` and `app/harness-update.js` have rows.
+
+Other documents: `connectors/README.md`, `machine/API.md`, `viewer/app/API.md`, `protocol/app/cards-lead.md`, `docs/guide/` and its index.
 
 ## Validation evidence
 
