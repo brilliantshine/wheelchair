@@ -943,3 +943,53 @@ test('card lines explain each machine-observed problem and its action', async ()
     assert.equal(record.cards[0].lines[0].action, null);
   } finally { await hub.close(); }
 });
+
+test('update and dismiss use the card route and coalesce presses', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const { handle } = require('../app/routes');
+  const { Readable } = require('node:stream');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  machine.status.recipes.gpt = true;
+  const hub = new Hub({ stateDir: await makeTemp('problem-update-route-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; s.agent_updates.enabled = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async () => machine.status;
+  let posts = 0, release;
+  const held = new Promise(resolve => { release = resolve; });
+  hub.client.passThrough = async (_name, _route, method) => {
+    if (method === 'GET') return { status: 200, body: { state: 'idle', started_at: null } };
+    posts++; await held;
+    return { status: 202, body: { state: 'running', started_at: '2030-01-01T00:00:00.000Z' } };
+  };
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  await hub.save(record);
+  try {
+    await sessions.startSession(hub, record, { role: 'lead' });
+    const card = record.cards.find(item => item.reason === 'start_problem');
+    async function route(action, body = {}) {
+      const req = Readable.from([Buffer.from(JSON.stringify(body))]); req.method = 'POST'; req.headers = {};
+      const res = { writeHead(code) { this.status = code; }, end(raw) { this.body = JSON.parse(raw); } };
+      await handle(hub, req, res, new URL(`http://localhost/wheelchair/api/threads/${record.id}/cards/${card.id}/${action}`), false);
+      return res;
+    }
+    const line = card.lines[0];
+    assert.equal(line.action, 'update');
+    const presses = await Promise.all([route('press', { action: 'update', value: line.id }), route('press', { action: 'update', value: line.id })]);
+    assert.deepEqual(presses.map(r => r.status), [202, 202]);
+    const deadline = Date.now() + 1000;
+    while (!posts && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(posts, 1);
+    assert.equal((await route('dismiss')).status, 200);
+    await assert.rejects(route('press', { action: 'update', value: line.id }), /already answered/);
+    release();
+    while (hub._harnessRequests?.size && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    const saved = await hub.thread(record.id);
+    assert.equal(posts, 1);
+    assert.equal(saved.cards.filter(item => item.reason === 'start_problem' && !item.answered).length, 0);
+  } finally { release(); await hub.close(); }
+});
