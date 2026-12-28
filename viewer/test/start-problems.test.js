@@ -56,10 +56,16 @@ test('native starts follow the machine for leads and their starter for helpers',
   assert.equal(startProblem(state, helper(), 'gpt'), null);
   parent.transport = 'native';
   state.status.native_starts.default.lead.required = false;
+  state.status.native_starts.default.helper.required = false;
   assert.equal(helper().required, true);
   assert.equal(nativeStart(state, family, 'lead').required, false);
   state.status.native_starts.default.lead.required = true;
   assert.equal(nativeStart(state, family, 'lead').required, true);
+  for (const [flag, entry] of [['assistant', state.status.native_starts.assistant], ['project_lead', state.status.native_starts.default['project-lead']]]) {
+    const special = { ...family, [flag]: true };
+    entry.required = false; assert.equal(nativeStart(state, special, 'lead').required, false);
+    entry.required = true; assert.equal(nativeStart(state, special, 'lead').required, true);
+  }
 });
 
 test('native start problems use certain version and sign-in observations', async () => {
