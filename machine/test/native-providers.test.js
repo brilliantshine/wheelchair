@@ -2072,7 +2072,7 @@ test('native mapper and reviewer launch with personal servers but no project ser
   const path = require('node:path');
   const { temp, project, service, api, hubHeader, waitFor } = require('./helpers/service-fixture');
   const root = await temp(), repo = await project(root), priorHome = process.env.HOME;
-  const thread = 'aa12bb34cc56', secret = 'fixture-personal-secret-value';
+  const thread = 'aa12bb34cc56', specialThread = 'aa12bb34cc57', assistantThread = 'aa12bb34cc58', secret = 'fixture-personal-secret-value';
   process.env.HOME = root;
   await fs.writeFile(path.join(root, '.claude.json'), JSON.stringify({ mcpServers: { personal: { command: 'server', env: { TEST_KEY: secret } }, bad: { command: 5, env: { TEST_KEY: secret } } } }));
   const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
@@ -2095,7 +2095,30 @@ test('native mapper and reviewer launch with personal servers but no project ser
       const config = captures.at(-1);
       assert.equal(config.ownAccess, 'full');
       assert.ok(config.projectServers.personal); assert.equal(config.projectServers.projectOnly, undefined);
+      const cli = connectors.machine('claude').native(config);
+      assert.deepEqual(JSON.parse(cli.serverFile).mcpServers.personal, config.projectServers.personal);
+      assert.ok(cli.argv.includes('--strict-mcp-config')); assert.ok(cli.argv.includes('/dev/fd/3'));
+      assert.match(cli.argv[cli.argv.indexOf('--allowedTools') + 1], /mcp__personal__\*/);
       assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes('bad')));
+      assert.doesNotMatch(JSON.stringify(started.body), new RegExp(secret));
+    }
+    const assistant = await api(env, 'POST', '/v1/sessions', { name: `wc-${assistantThread}-lead`, role: 'lead', cli: 'claude', thread_id: assistantThread, token: 'assistant-fixture', assistant: true, prompt_role: 'assistant', permission_mode: 'bypass' }, hubHeader);
+    assert.equal(assistant.status, 201, JSON.stringify(assistant.body));
+    assert.equal(captures.at(-1).projectServers, undefined);
+    const projectLead = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${specialThread}-lead`, thread_id: specialThread, project_lead: true, prompt_role: 'project-lead', project: 'project', project_machine: 'local' }, hubHeader);
+    assert.equal(projectLead.status, 201, JSON.stringify(projectLead.body));
+    assert.equal(captures.at(-1).projectServers, undefined);
+    const helper = await api(env, 'POST', '/v1/sessions', { name: `wc-${specialThread}-researcher`, role: 'researcher', cli: 'claude', thread_id: specialThread, token: 'helper-fixture', project_lead_helper: true, project_machine: 'local', project_dir: repo, started_by: projectLead.body.name, permission_mode: 'bypass' }, hubHeader);
+    assert.equal(helper.status, 201, JSON.stringify(helper.body));
+    assert.equal(captures.at(-1).ownAccess, 'helper'); assert.equal(captures.at(-1).projectServers, undefined);
+    const file = path.join(root, '.claude.json');
+    await fs.writeFile(file, '{' + secret);
+    for (const [suffix, problem] of [['bad-json', 'invalid JSON'], ['unreadable', 'could not be read']]) {
+      if (suffix === 'unreadable') { await fs.unlink(file); await fs.mkdir(file); }
+      const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-mapper-${suffix}`, role: 'mapper', started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      assert.equal(captures.at(-1).projectServers, undefined);
+      assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes(problem)));
       assert.doesNotMatch(JSON.stringify(started.body), new RegExp(secret));
     }
     await env.instance.persistSessions();
@@ -2103,7 +2126,7 @@ test('native mapper and reviewer launch with personal servers but no project ser
     assert.doesNotMatch(saved, new RegExp(secret));
     assert.doesNotMatch(logLines.join('\n'), new RegExp(secret));
   } finally {
-    await waitFor(() => env.instance.nativeOwners.stopThread(thread));
+    for (const id of [thread, specialThread, assistantThread]) await waitFor(() => env.instance.nativeOwners.stopThread(id));
     await env.close();
     if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
   }
