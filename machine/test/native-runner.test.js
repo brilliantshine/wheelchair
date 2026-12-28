@@ -6064,3 +6064,28 @@ test('fault and exit evidence in the machine session list survives a service res
   restarted.nativeOwners.load();
   assert.deepEqual(restarted.sessionList()[0].native_end, { reason: 'oversized line', code: null, signal: 'SIGTERM' });
 });
+
+test('HTTP start returns native model and startup exit refusal codes', { timeout: 30000 }, async t => {
+  const fixture = require('./helpers/service-fixture');
+  const root = await fixture.temp();
+  const env = await fixture.service(root, { ownBin: true, installedDefault: true, realGit: true });
+  t.after(async () => {
+    for (const owner of env.instance.nativeOwners.owners.values()) await env.instance.nativeOwners.stop(owner.launch).catch(() => {});
+    await env.close();
+  });
+  env.instance.cliStatus = () => ({ version: '0.180.0' });
+  env.instance.launchEnv = () => [['PATH', env.fake.bin], ['MODE', 'changed-model']];
+  const scripted = prepare('changed-model');
+  const script = fs.readFileSync(path.join(scripted.root, 'codex'), 'utf8')
+    .replace("if (params.sandbox !== 'read-only' || params.approvalPolicy !== approvalPolicy) process.exit(1);", "if (process.env.MODE === 'exit-starting') process.exit(3);");
+  fs.writeFileSync(path.join(env.fake.bin, 'codex'), script, { mode: 0o755 });
+  const project = await fixture.project(root);
+  const body = { role: 'lead', cli: 'codex', model: 'test-model', thread_id: 'modelcase', token: 'fixture', project_dir: project, project: 'project', default_branch: 'main' };
+  const mismatch = await fixture.api(env, 'POST', '/v1/sessions', body, fixture.hubHeader);
+  assert.equal(mismatch.status, 422, JSON.stringify(mismatch.body));
+  assert.equal(mismatch.body.code, 'native_model');
+  env.instance.launchEnv = () => [['PATH', env.fake.bin], ['MODE', 'exit-starting']];
+  const exited = await fixture.api(env, 'POST', '/v1/sessions', { ...body, thread_id: 'exitcase' }, fixture.hubHeader);
+  assert.equal(exited.status, 422, JSON.stringify(exited.body));
+  assert.equal(exited.body.code, 'native_exit');
+});
