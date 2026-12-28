@@ -238,4 +238,9 @@ test('native program versions distinguish definite problems from unreadable obse
     assert.doesNotThrow(() => factory({ ...config, versionString: minimum }), manifest.cli);
     assert.equal(nativeProgram(manifest, minimum + '+build-test').problem, null);
   }
+  const kimi = connectors.manifest('kimi'), minimum = kimi.nativeMinVersion;
+  assert.deepStrictEqual(nativeProgram(kimi, 'kimi, version v' + minimum), { version: minimum, minimum, problem: null });
+  assert.deepStrictEqual(nativeProgram(kimi, 'kimi, version v2.6.4'), { version: '2.6.4', minimum, problem: 'too_old' });
+  assert.equal(nativeProgram(kimi, `kimi, version v${minimum}-rc.1`).problem, 'unsupported');
+  assert.deepStrictEqual(nativeProgram(kimi, 'dev' + minimum), { version: null, minimum, problem: null });
 });

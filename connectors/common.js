@@ -14,7 +14,7 @@ exports.nativeVersionSupported = (actual, min) => {
 // Parse a reported version without treating an unreadable observation as a problem.
 exports.nativeProgram = (manifest, text) => {
   const minimum = manifest.nativeMinVersion;
-  const match = typeof text === 'string' && text.match(/(?:^|\s)((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?=\s|$)/);
+  const match = typeof text === 'string' && text.match(/(?:^|\s)v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)(?=\s|$)/);
   const version = match && exports.strictSemver(match[1]) ? match[1] : null;
   if (!version) return { version: null, minimum, problem: null };
   const a = version.split(/[.+-]/).slice(0, 3).map(Number), b = minimum.split('.').map(Number);
