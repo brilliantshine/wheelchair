@@ -648,11 +648,17 @@ test('lead reservation follows lead grants independently of build worker grants'
   hub.call = async () => status;
   await settings.update(hub, value => {
     value.lead_order = ['claude', 'gpt']; value.worker_order = ['claude', 'gpt'];
-    value.margin = 50; value.held_back.worker = true; value.save_for_leads = true;
+    value.margin = 5; value.notify_below = 40; value.held_back.worker = true; value.save_for_leads = true;
   });
-  const reset = new Date(Date.now() + 3600000).toISOString();
-  await usage.record(hub, { account: 'default-gpt', at: new Date().toISOString(), week: { used: 70, resets_at: reset } });
+  const now = Date.now(), reset = new Date(now + 10 * 3600000).toISOString();
+  for (const [ago, used] of [[9.1, 31], [7.6, 37], [6.1, 43], [4.6, 49], [3.1, 55], [1.6, 61], [0.1, 67]]) {
+    await usage.recordProbe(hub, { account: 'default-gpt', at: new Date(now - ago * 3600000).toISOString(), week: { used, resets_at: reset } }, { publishCurrent: false });
+  }
+  await usage.record(hub, { account: 'default-gpt', at: new Date(now).toISOString(), week: { used: 70, resets_at: reset } });
   try {
+    const configured = await settings.load(hub);
+    const forecast = usage.forecast(configured.accounts.filter(account => account.provider === 'gpt'), await usage.placementReadings(hub), now);
+    assert.equal(usage.reserveHold(forecast, configured, now), 'forecast');
     const current = { ...thread(), machine: 'hub' };
     const input = { comparison_build: { mode: 'standalone' } };
     assert.equal((await choose(hub, current, 'worker', 'top', input)).provider, 'gpt');
