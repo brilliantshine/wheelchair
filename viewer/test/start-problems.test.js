@@ -1117,3 +1117,36 @@ test('failed and still-old requested installs can be requested again', async () 
     assert.equal(posts, 3);
   } finally { await hub.close(); }
 });
+
+test('one card follows a lead and helpers until the final wait ends', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('problem-many-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; s.worker_order = ['gpt']; s.save_for_leads = false; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  let launches = 0;
+  hub.call = async (_machine, route) => { if (route === '/v1/status') return machine.status; launches++; throw Error('unexpected launch'); };
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  const parent = { name: 'parent', role: 'lead', live: true, status: 'ready', transport: 'native', native_runtime: { required: true }, queue: [] };
+  record.sessions.push(parent);
+  await hub.save(record);
+  try {
+    const helpers = [];
+    for (const role of ['mapper', 'designer', 'researcher']) helpers.push(await sessions.startSession(hub, record, { role, started_by: parent.name }));
+    parent.live = false; parent.status = 'stopped';
+    const lead = await sessions.startSession(hub, record, { role: 'lead' });
+    let active = record.cards.filter(card => card.reason === 'start_problem' && !card.answered);
+    assert.equal(active.length, 1); assert.equal(active[0].title, 'No AI can start agents'); assert.equal(active[0].lines.length, 1);
+    assert.equal(launches, 0);
+    for (const target of [...helpers, lead]) {
+      await sessions.stopManagedSession(hub, record, target);
+      active = record.cards.filter(card => card.reason === 'start_problem' && !card.answered);
+      assert.equal(active.length, target === lead ? 0 : 1);
+    }
+  } finally { await hub.close(); }
+});
