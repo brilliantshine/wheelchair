@@ -1,6 +1,6 @@
 ---
 slug: lint-and-size-limits
-status: draft
+status: confirmed
 mode: two-part
 created: 2026-12-28
 ---
