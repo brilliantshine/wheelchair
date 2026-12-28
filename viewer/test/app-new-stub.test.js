@@ -458,3 +458,32 @@ test('an opened saved idea whose branch is gone keeps its context, and another p
     assert.deepEqual(context.machine.sessions.get(lead).submits, ['[wc:context stub] (saved from the New thread screen)\nthe idea']);
   });
 });
+
+test('a saved idea keeps its first context when the lead fails and restarts', async () => {
+  await withContext(async context => {
+    const made = await save(context, { message: 'Remember this idea' });
+    assert.equal(made.status, 201);
+    context.machine.startFailure = () => ({ status: 422, body: { error: 'start refused' } });
+    const opened = await post(context, `/threads/${made.body.id}/open`, {});
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    const hub = new Hub({ stateDir: context.state });
+    try {
+      const failed = await hub.thread(made.body.id);
+      assert.equal(failed.sessions.length, 1);
+      assert.equal(failed.sessions[0].status, 'failed');
+      assert.match(failed.sessions[0].error, /start refused/);
+      assert.equal(failed.sessions[0].queue.filter(item => item.text.includes('Remember this idea')).length, 1);
+      context.machine.startFailure = null;
+      const restarted = await post(context, `/threads/${made.body.id}/restart`, {});
+      assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
+      const name = restarted.body.name;
+      const { waitForHubEffect } = require('./helpers/app.js');
+      await waitForHubEffect(async () => {
+        await event(context, made.body.id, name, 'turn-ended');
+        return context.machine.sessions.get(name).submits.some(text => text.startsWith('[wc:context stub]') && text.includes('Remember this idea'));
+      }, 'saved idea delivery', 1000);
+      const messages = context.machine.sessions.get(name).submits;
+      assert.equal(messages.filter(text => text.startsWith('[wc:context stub]') && text.includes('Remember this idea')).length, 1);
+    } finally { await hub.close(); }
+  });
+});

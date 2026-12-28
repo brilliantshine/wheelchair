@@ -916,3 +916,23 @@ test('only explicitly unconfirmed first leads accept messages after ending', () 
   assert.equal(firstStartQueueTarget({ sessions: [historical] }), null);
   assert.equal(firstStartQueueTarget({ sessions: [lead, { ...lead, launch_confirmed: true }] }), null);
 });
+
+test('an attachment sent after a failed first start is delivered with the kept message', async () => {
+  await withContext(async context => {
+    context.machine.startFailure = () => ({ status: 422, body: { error: 'start refused' } });
+    const created = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', message: 'first with file' } });
+    assert.equal(created.status, 201);
+    const id = created.body.id;
+    const url = `${context.server.url}/api/threads/${id}/uploads?name=note.txt`;
+    const upload = await fetch(url, { method: 'POST', headers: { 'x-graph-token': context.server.token, origin: new URL(url).origin, 'content-type': 'application/octet-stream' }, body: 'note' });
+    assert.equal(upload.status, 201);
+    const file = await upload.json();
+    const text = `attached file\n[attached: ${file.path}]`;
+    assert.equal((await api(context, `/threads/${id}/messages`, { method: 'POST', body: { text } })).status, 202);
+    context.machine.startFailure = null;
+    const restarted = await api(context, `/threads/${id}/restart`, { method: 'POST', body: {} });
+    assert.equal(restarted.status, 201);
+    const messages = (await delivered(context, id, restarted.body.name)).filter(value => !value.startsWith('[wc:context restart]'));
+    assert.deepEqual(messages, ['first with file', text]);
+  });
+});
