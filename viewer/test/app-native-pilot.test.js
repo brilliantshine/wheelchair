@@ -2259,3 +2259,29 @@ test('group terminal lead hands over its existing plan to a native lead', { time
   assert.equal(successor.worktree, reserved.worktree);
   for (const repo of reserved.multi_repo.repos) assert.equal(successor.repos[repo.alias].worktree, repo.worktree);
 });
+
+async function liveRestartOutcome(hub, lead, attemptId) {
+  const restart = require('../app/live-restart');
+  await restart.startOrReplay(hub, lead.thread_id, { expected_lead: lead.name, attempt_id: attemptId });
+  return until(async () => {
+    await restart.reconcileThread(hub, lead.thread_id);
+    const outcome = restart.latestOutcome(await hub.thread(lead.thread_id));
+    return outcome?.state !== 'pending' && outcome;
+  }, 'live restart did not settle');
+}
+
+test('group live restart on the real machine resumes the plan without a terminal', { timeout: 45000 }, async t => {
+  const f = await switchFixture(t, { group: true });
+  const lead = await switchLead(f, 'terminal');
+  await fixturePlan(f.hub, lead.thread_id);
+  const source = await f.hub.thread(lead.thread_id);
+  await f.setSwitch('native');
+  const outcome = await liveRestartOutcome(f.hub, lead, 'group-switch-on');
+  assert.equal(outcome.state, 'succeeded', JSON.stringify(outcome));
+  const successor = f.ctx.instance.sessions[outcome.replacement];
+  assert.equal(successor.transport, 'native');
+  assert.equal(successor.native_plan, 'fixture');
+  assert.equal(successor.worktree, source.worktree);
+  for (const repo of source.multi_repo.repos) assert.equal(successor.repos[repo.alias].worktree, repo.worktree);
+  assert.equal(f.ctx.instance.sessions[lead.name].status, 'stopped');
+});
