@@ -4227,13 +4227,65 @@ test('a start-problem placement refuses a live restart before stopping its lead'
   const { hub, machine } = await makeFixture();
   t.after(() => hub.close());
   const thread = await seedLiveThread(hub);
-  const policy = require('../app/succession-policy.js');
-  t.mock.method(policy, 'checkStartPlacement', async () => ({ selection: { wait: { kind: 'start_problem', reason: 'Waiting: Codex is too old.' } }, blocked: {} }));
+  machine.status.native_starts = { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } };
+  machine.status.claude = { installed: false, logged_in: true, tool_observation: 'missing' };
   const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'blocked-start' });
   assert.equal(result.status, 409);
-  assert.match(result.body.error, /Codex is too old/);
+  assert.match(result.body.error, /Claude Code on hub is not installed/);
   const saved = await hub.thread(thread.id);
   assert.equal(saved.sessions[0].live, true);
   assert.equal(saved._live_restart, undefined);
   assert.equal(machine.calls.some(call => call.route.endsWith('/restart') && call.body?.action === 'stop'), false);
+});
+
+test('a program becoming unavailable after the stop leaves one waiting card until restart succeeds', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  machine.status.native_starts = { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } };
+  machine.status.claude = { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' };
+  machine.stopHandler = name => {
+    machine.sessions.delete(name);
+    machine.status.claude = { installed: false, logged_in: true, tool_observation: 'missing' };
+    require('../app/usage.js').clearCache(hub);
+    return { state: 'stopped' };
+  };
+  const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'status-changed' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  let saved = await hub.thread(thread.id);
+  const card = saved.cards.find(item => item.reason === 'start_problem' && !item.answered);
+  assert.ok(card);
+  assert.equal(saved.cards.filter(item => item.reason === 'start_problem' && !item.answered).length, 1);
+  assert.equal(saved.cards.some(item => item.blocker_type === 'sign_in' && !item.answered), false);
+  assert.equal(machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length, 0);
+  machine.status.claude = { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' };
+  require('../app/usage.js').clearCache(hub);
+  await hub.press(thread.id, card.id, { action: 'try-again' });
+  await until(async () => {
+    await require('../app/sessions.js').retryWaiting(hub);
+    saved = await hub.thread(thread.id);
+    return saved.cards.find(item => item.id === card.id)?.answered;
+  }, { timeoutMs: 1000 });
+  assert.equal(machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length, 1);
+});
+
+test('live restart drops an inherited blocked Antigravity pool for a usable AI', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  Object.assign(thread, { cli: 'agy', provider: 'gemini' });
+  Object.assign(thread.sessions[0], { cli: 'agy', provider: 'gemini', account: 'default-gemini', model: 'claude-sonnet-5', quota_pool: 'third-party' });
+  await hub.save(thread);
+  Object.assign(machine.status, {
+    native_starts: { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } },
+    claude: { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' },
+    agy: { installed: false, logged_in: true, tool_observation: 'missing' },
+    accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
+  });
+  const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'blocked-pool' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const posts = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.cli, 'claude');
+  assert.equal(posts[0].body.quota_pool, undefined);
 });
