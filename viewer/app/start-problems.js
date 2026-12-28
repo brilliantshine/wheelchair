@@ -30,6 +30,10 @@ function nativeStart(state, thread, role, input = {}) {
   return { kind, required, clis: Array.isArray(available?.clis) ? available.clis : [], known: Boolean(available) || (inherited && state?.reachable === true) };
 }
 
+function replacementProtocol(status, lead) {
+  return status?.agent_transport === 'native' && lead?.transport === 'native' ? 1 : null;
+}
+
 function startProblem(state, start, provider) {
   if (!start?.required || !state || state.reachable === false) return null;
   const manifest = connectors.byProvider(provider);
@@ -148,4 +152,4 @@ function closeForArchive(thread) {
   for (const card of thread.cards || []) if (card.reason === 'start_problem' && !card.answered && !card.retracted_at && !card.replaced) resolveCard(card, 'app', 'Thread archived');
 }
 
-module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeIfEnded, closeEnded, closeForArchive, press };
+module.exports = { loginState, nativeStart, replacementProtocol, startProblem, skipNote, problemWait, syncCard, closeIfEnded, closeEnded, closeForArchive, press };

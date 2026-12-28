@@ -331,7 +331,7 @@ for (const native of [true, false]) {
         return reply(200, {
           version: 'test-version', live_restart: 1, claude: { installed: true, logged_in: true },
           accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }], sessions: listed,
-          ...(native ? { native_restart_protocol: 1, native_restart_sessions: [{ name: source.name, instance: discoverInstance }] } : {}),
+          ...(native ? { agent_transport: 'native', native_restart_protocol: 1, native_restart_sessions: [{ name: source.name, instance: discoverInstance }] } : {}),
         });
       }
       if (request.method === 'GET' && route === '/v1/sessions') return reply(200, listed);

@@ -296,7 +296,7 @@ async function checkSourceLeadCell(hub, pool, thread) {
   if (!result.ok) throw appError(409, `${result.reason}; the lead remains running`);
 }
 
-async function checkMachineCompatibility(hub, machineName, nativeProtocol) {
+async function checkMachineCompatibility(hub, machineName, lead) {
   let status;
   try {
     status = await hub.call(machineName, '/v1/status', 'GET');
@@ -306,7 +306,8 @@ async function checkMachineCompatibility(hub, machineName, nativeProtocol) {
   if (!status || status.live_restart !== 1) {
     throw appError(409, 'machine service does not support live restart; update it first');
   }
-  if (nativeProtocol != null && (nativeProtocol !== 1 || status.native_restart_protocol !== nativeProtocol)) {
+  const nativeProtocol = require('./start-problems.js').replacementProtocol(status, lead);
+  if (nativeProtocol && (lead.native_runtime?.version !== nativeProtocol || status.native_restart_protocol !== nativeProtocol)) {
     throw appError(409, 'Native lead restart requires a compatible machine with the pilot enabled');
   }
   if (await outOfDate(hub, status)) {
@@ -387,6 +388,7 @@ async function failUnlaunchedReplacement(hub, thread, op, error) {
       replacement.status = 'failed';
       replacement.ended_at ||= now;
       replacement.error = error.message;
+      if (error.code || error.status || !replacement.start_failure) require('./sessions.js').recordStartFailure(replacement, error);
       delete replacement.restart_hold;
       delete replacement.pending_start;
       require('./sessions.js').clearWait(replacement);
@@ -534,6 +536,7 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
   if (op.placement.template_id !== undefined) replacement.template_id = op.placement.template_id;
   replacement.live = true;
   replacement.launch_confirmed = true;
+  delete replacement.start_failure;
   replacement.ready = becameReady;
   replacement.status = preservedStatus;
   replacement.first_message = firstMessage;
@@ -977,7 +980,7 @@ async function replayPooledReplacement(hub, id, attemptId, machineName, replacem
       await holdReplacementWait(hub, id, attemptId, replacementName, placement.selection?.wait || placement.wait);
       return latestOutcome(await hub.threadSnapshot(id).catch(() => null));
     }
-    await checkMachineCompatibility(hub, machine, op.native_protocol);
+    await checkMachineCompatibility(hub, machine, thread.sessions.find(s => s.name === op.expected_lead));
     if (!special(thread)) await projectAdmission(hub, thread);
     require('./handoff.js').refuseFrozen(hub, thread);
   } catch { return latestOutcome(await hub.threadSnapshot(id).catch(() => null)); }
@@ -1304,8 +1307,9 @@ async function stopStep(hub, thread, op) {
       refusal = await checkPermanentEligibility(hub, thread, op);
       if (!refusal) {
         await projectAdmission(hub, thread);
-        const status = await checkMachineCompatibility(hub, machine, op.native_protocol);
-        if (op.native_protocol) checkNativeSource(status, thread, thread.sessions.find(s => s.name === op.expected_lead));
+        const lead = thread.sessions.find(s => s.name === op.expected_lead);
+        const status = await checkMachineCompatibility(hub, machine, lead);
+        if (require('./start-problems.js').replacementProtocol(status, lead)) checkNativeSource(status, thread, lead);
       }
     } catch (error) { refusal = error.message; }
   }
@@ -1324,8 +1328,16 @@ async function stopStep(hub, thread, op) {
             const fresh = await hub.thread(id);
             if (fresh.machine !== machine || !needed(fresh)) return false;
             if ((refusal = await checkPermanentEligibility(hub, fresh, fresh._live_restart))) return false;
+            let protocol;
+            try {
+              const lead = fresh.sessions.find(s => s.name === op.expected_lead);
+              const status = await checkMachineCompatibility(hub, machine, lead);
+              protocol = require('./start-problems.js').replacementProtocol(status, lead);
+              if (protocol) checkNativeSource(status, fresh, lead);
+            } catch (error) { refusal = error.message; return false; }
             await hub.updateThread(id, next => {
               if (!next._live_restart) return;
+              if (protocol) next._live_restart.native_protocol = protocol; else delete next._live_restart.native_protocol;
               next._live_restart.stop_dispatched = true;
               next._live_restart.phase = 'stop_pending';
             }, {
@@ -1586,7 +1598,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     }
 
     try {
-      await checkMachineCompatibility(hub, thread.machine, op.native_protocol);
+      await checkMachineCompatibility(hub, thread.machine, thread.sessions.find(s => s.name === op.expected_lead));
     } catch (error) {
       await failUnlaunchedReplacement(hub, thread, op, error);
       await hub.save(thread);
@@ -1643,9 +1655,9 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       }
       try {
         await projectAdmission(hub, thread);
-        await checkMachineCompatibility(hub, thread.machine, op.native_protocol);
+        await checkMachineCompatibility(hub, thread.machine, thread.sessions.find(s => s.name === op.expected_lead));
       } catch (error) {
-        dispatch = { refused: true, error: error.message };
+        dispatch = { refused: true, error };
         return;
       }
 
@@ -1725,7 +1737,10 @@ async function advanceAttemptLocked(hub, id, attemptId) {
                 brief: '',
               },
             );
-            if (nextOp.native_protocol) startBody.required_native_protocol = nextOp.native_protocol;
+            const status = await checkMachineCompatibility(hub, next.machine, next.sessions.find(s => s.name === nextOp.expected_lead));
+            const protocol = require('./start-problems.js').replacementProtocol(status, next.sessions.find(s => s.name === nextOp.expected_lead));
+            if (protocol) { nextOp.native_protocol = protocol; startBody.required_native_protocol = protocol; }
+            else delete nextOp.native_protocol;
             if (startBody.quota_pool) nextOp.launch_body = startBody;
             nextOp.launch_permissions = {
               permission_mode: startBody.permission_mode,
@@ -1745,7 +1760,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
           },
         });
       } catch (error) {
-        dispatch = { refused: true, error: error.message };
+        dispatch = { refused: true, error };
         return;
       }
 
@@ -1783,7 +1798,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       const fresh = await hub.thread(id);
       const freshOp = fresh._live_restart;
       if (freshOp?.attempt_id === attemptId && freshOp.state === 'pending' && !freshOp.launch_dispatched) {
-        await failUnlaunchedReplacement(hub, fresh, freshOp, { message: dispatch.error });
+        await failUnlaunchedReplacement(hub, fresh, freshOp, typeof dispatch.error === 'string' ? { message: dispatch.error } : dispatch.error);
         await hub.save(fresh);
       }
       launchStep = { done: true, outcome: latestOutcome(fresh) };
@@ -1806,6 +1821,13 @@ async function advanceAttemptLocked(hub, id, attemptId) {
   if (started) {
     return reconcileDispatchedLaunch(hub, id, attemptId, started);
   }
+  await hub.withCoordinatedThread(id, async () => {
+    const current = await hub.thread(id);
+    const op = current._live_restart;
+    if (op?.attempt_id !== attemptId || op.state !== 'pending') return;
+    const replacement = current.sessions.find(session => session.name === op.replacement_name);
+    if (replacement) { require('./sessions.js').recordStartFailure(replacement, launchError); await hub.save(current); }
+  });
   if (special(thread)) {
     const outcome = await reconcileInFlightAttempt(hub, id, attemptId);
     const current = await hub.threadSnapshot(id);
@@ -2032,8 +2054,8 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     if (!thread.worktree && !special(thread)) {
       throw appError(409, 'lead has no checkout yet');
     }
-    const nativeProtocol = currentLead.transport === 'native' ? (currentLead.native_runtime?.version ?? 0) : null;
-    const status = await checkMachineCompatibility(hub, thread.machine, nativeProtocol);
+    const status = await checkMachineCompatibility(hub, thread.machine, currentLead);
+    const nativeProtocol = require('./start-problems.js').replacementProtocol(status, currentLead);
     if (nativeProtocol) checkNativeSource(status, thread, currentLead);
     if (!hasLaunchEvidence(currentLead)) {
       const liveEvidence = await findMachineLiveLead(hub, thread.machine, id, currentLead.name, status);

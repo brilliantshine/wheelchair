@@ -3799,6 +3799,7 @@ async function restartCardFixture({ ended = false, native = false, member = fals
   if (ended) Object.assign(lead, { live: false, ready: false, status: 'ended' });
   if (native) {
     Object.assign(lead, { transport: 'native', native_runtime: { version: 1 }, session_instance: 'old-instance', pane_generation: 1 });
+    machine.status.agent_transport = 'native';
     machine.status.native_restart_protocol = 1;
     machine.status.native_restart_sessions = [{ name: lead.name, instance: lead.session_instance }];
     machine.startHandler = body => ({
@@ -3954,6 +3955,22 @@ test('a failed ordinary waiting restart reports the latest lead when a slot open
   assert.equal(latest.status, 'failed');
   assert.equal(latest._stall.detail.error, 'slot launch refused');
   assert.deepEqual(saved.cards.filter(item => item.reason === 'lead_restart' && !item.answered).map(item => item.session), [latest.name]);
+});
+
+test('live restart saves a sanitized machine refusal on its replacement', async t => {
+  for (const [code, status] of [['native_program', 422], ['native_settings', 422], ['native_model', 422], ['native_exit', 422], ['unknown', 422], ['unknown', 600]]) await t.test(`${code} ${status}`, async t => {
+    const { hub, machine } = await makeFixture();
+    t.after(() => hub.close());
+    const thread = await seedLiveThread(hub);
+    const lead = thread.sessions[0];
+    machine.sessions.set(lead.name, { ...lead, thread_id: thread.id });
+    machine.startHandler = () => { throw Object.assign(new Error('private details'), { status, code }); };
+    const response = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: lead.name, attempt_id: 'refused' });
+    assert.equal(response.body.state, 'failed');
+    const saved = await hub.thread(thread.id);
+    assert.deepEqual(saved.sessions.find(item => item.name === response.body.replacement).start_failure,
+      { code: code === 'unknown' ? null : code, status: status <= 599 ? status : null });
+  });
 });
 
 test('an unlaunched live replacement exposes one Restart lead card', async t => {

@@ -5,7 +5,7 @@ require('./helpers/isolate-models');
 const connectors = require('../../connectors');
 const { MachineService } = require('../../machine/service');
 const usage = require('../app/usage');
-const { nativeStart, startProblem } = require('../app/start-problems');
+const { nativeStart, replacementProtocol, startProblem } = require('../app/start-problems');
 
 // Build the same status object as the machine, with controlled probe results.
 async function machineState(changes = {}) {
@@ -33,6 +33,28 @@ async function machineState(changes = {}) {
 const thread = () => ({ project: '/project', sessions: [] });
 const nativeParent = () => ({ name: 'starter', role: 'lead', live: true, transport: 'native' });
 const accounts = () => connectors.list().map(m => ({ id: `default-${m.provider}`, provider: m.provider, paused: false }));
+
+test('replacement protocol follows the switch and the current lead', () => {
+  for (const [switchValue, transport, expected] of [
+    ['native', 'native', 1], ['terminal', 'native', null],
+    ['native', 'terminal', null], ['terminal', 'terminal', null],
+    [undefined, 'native', null], ['native', undefined, null],
+  ]) assert.equal(replacementProtocol({ agent_transport: switchValue }, { transport }), expected);
+  assert.equal(replacementProtocol(null, null), null);
+});
+
+test('start failures retain only approved codes and HTTP status', () => {
+  const { recordStartFailure } = require('../app/sessions');
+  for (const [code, status, expected] of [
+    ...['native_program', 'native_settings', 'native_model', 'native_exit'].map(code => [code, 422, code]),
+    ['private-secret', 399, null], ['other', 600, null], ['native_model', 400.5, 'native_model'],
+  ]) {
+    const session = {};
+    recordStartFailure(session, { code, status, message: 'private-secret' });
+    assert.deepEqual(session.start_failure, { code: expected, status: Number.isInteger(status) && status >= 400 && status <= 599 ? status : null });
+    assert.doesNotMatch(JSON.stringify(session), /private-secret/);
+  }
+});
 
 test('native starts follow the machine for leads and their starter for helpers', async () => {
   const state = await machineState();
@@ -304,6 +326,37 @@ test('lead fallback is saved on success and restored on definite failure', async
   }
 });
 
+test('ordinary starts save each refusal code and reject out-of-range status', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState();
+  const hub = new Hub({ stateDir: await makeTemp('start-failures-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gpt']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.allThreads = async () => [];
+  let failure;
+  hub.call = async (_machine, route, method) => {
+    if (route === '/v1/status') return state.status;
+    if (route === '/v1/preflight') return { ok: true };
+    if (route === '/v1/sessions' && method === 'POST') throw failure;
+    throw new Error(`unexpected route ${route}`);
+  };
+  try {
+    for (const [code, status] of [['native_program', 422], ['native_settings', 422], ['native_model', 422], ['native_exit', 422], ['unknown', 422], ['unknown', 600]]) {
+      const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+      await hub.save(record);
+      failure = Object.assign(new Error('private details'), { code, status });
+      await assert.rejects(sessions.startSession(hub, record, { role: 'lead' }));
+      const saved = await hub.thread(record.id);
+      assert.deepEqual(saved.sessions[0].start_failure, { code: code === 'unknown' ? null : code, status: status <= 599 ? status : null });
+    }
+  } finally { await hub.close(); }
+});
+
 test('a native program refusal invalidates cached status for the next start', async () => {
   const { makeTemp } = require('../../test-support/run-dir');
   const { Hub } = require('../app/hub');
@@ -336,6 +389,7 @@ test('a native program refusal invalidates cached status for the next start', as
     await hub.save(first);
     await assert.rejects(sessions.startSession(hub, first, { role: 'lead' }), /too old/);
     assert.equal((await hub.state.thread(first.id)).sessions[0].error, 'Codex is too old');
+    assert.deepEqual((await hub.state.thread(first.id)).sessions[0].start_failure, { code: 'native_program', status: 422 });
     assert.deepEqual(launches, ['codex']);
     const second = threads.emptyThread({ project: '/project', machine: 'hub' });
     await hub.save(second);

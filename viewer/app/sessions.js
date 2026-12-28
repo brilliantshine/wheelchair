@@ -484,6 +484,14 @@ async function assertLaunchQuota(hub, machine, body) {
   if (pending) throw appError(503, pending.reason);
 }
 
+function recordStartFailure(session, error) {
+  const codes = ['native_program', 'native_settings', 'native_model', 'native_exit'];
+  session.start_failure = {
+    code: codes.includes(error?.code) ? error.code : null,
+    status: Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : null,
+  };
+}
+
 function invalidateNativeProgram(hub, error) {
   if (error.status === 422 && error.code === 'native_program') usage.clearCache(hub);
   return error;
@@ -710,6 +718,7 @@ async function resumeSplitStart(hub, thread, session) {
         started = await provisionBuild(hub, thread, pending.body);
       } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, machine, pending.body));
     } catch (error) {
+      recordStartFailure(session, error);
       const reason = error.body?.error || error.message;
       if (error.machine_response && error.status >= 400 && error.status < 500 && error.status !== 409) {
         Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: reason });
@@ -813,6 +822,7 @@ async function resumeUnanswered(hub, thread, session) {
     } else started = await repeatStart(pending.body);
   } catch (error) {
     session.error = error.message;
+    recordStartFailure(session, error);
     if (error.status && !pendingNativeRole(error) && !build && !session._launch_binding) delete session.unanswered_start;
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
@@ -832,6 +842,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   delete session._previous_lead;
   delete session.start_unconfirmed;
   delete session.error;
+  delete session.start_failure;
   delete session.pending_start; clearWait(session);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
   delete session._carry_on_at;
@@ -1049,14 +1060,19 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
   const model = placement.resolved ? placement.resolved.model : placement.model;
   const sessionEffort = placement.sessionEffort !== undefined ? placement.sessionEffort : placement.effort;
   const layersText = placement.layers ? placement.layers.text : placement.layersText;
+  const replacing = session.name && thread._succession?.candidate === session.name ? thread._succession.predecessor
+    : session.name && thread._gated_restart?.name === session.name ? thread._gated_restart.from
+    : session.name && thread._live_restart?.replacement_name === session.name ? thread._live_restart.expected_lead : null;
+  const terminalLeads = (thread.sessions || []).filter(old => old.role === 'lead' && old !== session && old.transport !== 'native'
+    && old.worktree === thread.worktree && old.branch === thread.branch);
   return {
     role,
     ...(role === 'lead' && thread.package ? { package_coordinator: true } : {}),
     // Never take an existing document assignment from agent-supplied launch arguments.
-    ...(thread.slug && !thread.multi_repo && !thread.assistant && !thread.project_lead
+    ...(thread.slug && !thread.assistant && !thread.project_lead
       && ['lead', 'sub-lead', 'mapper', 'designer'].includes(role)
-      && thread.sessions?.some(old => old.role === 'lead' && !old.live && old.transport !== 'native'
-        && old.worktree === thread.worktree && old.branch === thread.branch)
+      && terminalLeads.some(old => !old.live || (role === 'lead' && old.name === replacing))
+      && !terminalLeads.some(old => old.live && !(role === 'lead' && old.name === replacing))
       ? { resume_plan: thread.slug } : {}),
     cli,
     ...(connectors.byProvider(provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[provider] ?? null } : {}),
@@ -1493,6 +1509,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, placementState } = context;
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   if (error) {
+    recordStartFailure(session, error);
     const splitHeld = split && (!error.status || error.status >= 500 || error.status === 409);
     if (!placementState.dispatched && !splitHeld) {
       restoreLeadSelection(thread, session);
@@ -1548,6 +1565,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
     await hub.save(thread);
     throw error;
   }
+  delete session.start_failure;
   if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   delete session.start_unconfirmed;
   delete session.unanswered_start;
@@ -6206,6 +6224,7 @@ module.exports = {
   applyProjectTools,
   refreshProjectTools,
   startOnMachine,
+  recordStartFailure,
   splitTargetGate,
   admittedSplitReceipt,
   notifyEnded,

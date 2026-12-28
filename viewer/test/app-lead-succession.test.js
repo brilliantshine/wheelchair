@@ -89,7 +89,7 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
     hub.client.call = async (host, route, method, body, timeout) => {
       if (route === '/v1/sessions' && method === 'POST') {
         f.starts.push(structuredClone(body));
-        if (f.launchRefusal) throw appError(422, 'start refused');
+        if (f.launchRefusal) throw typeof f.launchRefusal === 'object' ? f.launchRefusal : appError(422, 'start refused');
         if (f.beforeStart) await f.beforeStart(body);
         if (f.aborted.has(body.restart_attempt)) {
           f.lateLaunchRefused = true;
@@ -1309,7 +1309,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   const native = { transport: 'native', native_runtime: { version: 1 } };
   await f.change((thread, lead) => Object.assign(lead, native));
   Object.assign(f.machine.sessions.get(leadName), native);
-  Object.assign(f.machine.status, { native_restart_protocol: 1,
+  Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
     native_restart_sessions: [{ name: leadName, instance: mode === 'ineligible' ? 'other' : 'lead-instance' }] });
   await f.low();
   await f.message('queued');
@@ -1338,6 +1338,36 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   }
 });
 
+test('handover and gated restart save sanitized machine refusals', async t => {
+  for (const mode of ['handover', 'gated']) for (const [code, status] of [['native_program', 422], ['native_settings', 422], ['native_model', 422], ['native_exit', 422], ['unknown', 422], ['unknown', 600]]) {
+    await t.test(`${mode} ${code} ${status}`, async t => {
+      const f = await fixture(t);
+      f.launchRefusal = Object.assign(new Error('private details'), { status, code });
+      if (mode === 'handover') { await f.low(); await f.message('queued'); }
+      else await f.change((thread, lead) => { thread.active_lead = lead.name; return succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'refused' }); });
+      const saved = await until(async () => {
+        const thread = await f.saved();
+        const found = thread.sessions.find(item => item.name !== leadName && item.start_failure);
+        return found && thread;
+      });
+      assert.deepEqual(saved.sessions.find(item => item.name !== leadName && item.start_failure).start_failure,
+        { code: code === 'unknown' ? null : code, status: status <= 599 ? status : null });
+    });
+  }
+});
+
+test('gated restart checks the machine version before stopping either kind of lead', async t => {
+  for (const transport of ['terminal', 'native']) await t.test(transport, async t => {
+    const f = await fixture(t);
+    await f.change((thread, lead) => { thread.active_lead = lead.name; lead.transport = transport; });
+    f.machine.status.version = 'another-version';
+    await assert.rejects(f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
+      { by: 'user', attemptId: 'version-mismatch' })), /out of date/);
+    assert.equal((await f.saved()).sessions[0].live, true);
+    assert.deepEqual(f.stopped, []);
+  });
+});
+
 test('gated native restart checks eligibility before stopping and refuses a terminal replacement', async t => {
   const f = await fixture(t);
   const native = { transport: 'native', native_runtime: { version: 1 } };
@@ -1348,9 +1378,10 @@ test('gated native restart checks eligibility before stopping and refuses a term
   Object.assign(f.machine.sessions.get(leadName), native);
   const restart = () => f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
     { by: 'user', attemptId: 'native-restart' }));
+  f.machine.status.agent_transport = 'native';
   await assert.rejects(restart(), /compatible machine/);
   assert.equal(f.stopped.length, 0);
-  Object.assign(f.machine.status, { native_restart_protocol: 1,
+  Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
     native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });
   await restart();
   await f.waitStart();
