@@ -2,6 +2,7 @@
 
 const path = require('node:path').posix;
 const { execFileSync } = require('node:child_process');
+const { kindOf } = require('./code-scope');
 
 const suiteMeta = [
   ['viewer-node', 900000],
@@ -20,6 +21,7 @@ const suiteCommand = (suite, timeoutMs, extraArgs, files = []) => {
   return `${supervisor} -- ${runner}`;
 };
 const suites = suiteMeta.map(([name, timeoutMs, extraArgs]) => [name, suiteCommand(name, timeoutMs, extraArgs), timeoutMs, extraArgs]);
+suites.push(['code-checks', 'node test-support/supervised-run.js --timeout-ms 300000 --label code-checks -- node test-support/code-checks.js', 300000]);
 const testSuite = p => /^viewer\/test\/[^/]+\.test\.js$/.test(p) ? 'viewer-node' : /^viewer\/test\/[^/]+\.spec\.js$/.test(p) ? 'viewer-browser' : /^machine\/test\/[^/]+\.test\.js$/.test(p) ? 'machine' : null;
 const glob = pattern => {
   let re = '^';
@@ -56,7 +58,7 @@ const plainModes = (before, after) => [before, after].every(mode => mode === '00
 
 function staleEntries(map, files) {
   const tracked = new Set(files);
-  const names = new Set(suites.map(([name]) => name));
+  const names = new Set(suiteMeta.map(([name]) => name));
   const problems = [];
   for (const entry of map) {
     if (![...tracked].some(file => glob(entry.glob).test(file))) {
@@ -129,7 +131,14 @@ try {
     changed = [...new Set(changed)].sort();
     const map = JSON.parse(git('show', `${head}:test-support/test-map.json`));
     const contents = new Map(tests.filter(p => testSuite(p) !== 'viewer-browser').map(p => [p, git('show', `${head}:${p}`)]));
+    const special = new Set(['eslint.config.js', 'test-support/size-approvals.json', 'test-support/lint-suppressions.json', 'viewer/package.json', 'viewer/package-lock.json']);
     for (const p of changed) {
+      const readFirstLine = file => {
+        const ref = files.has(file) ? head : base;
+        return git('show', `${ref}:${file}`).split('\n', 1)[0];
+      };
+      if (special.has(p) || kindOf(p, readFirstLine)) mark('code-checks', null, 'changed code');
+      if (p === 'eslint.config.js') { mark('test-support', null, 'lint configuration'); continue; }
       const ownTest = testSuite(p);
       if (ownTest) { if (files.has(p)) mark(ownTest, p, 'changed test'); continue; }
       let covered = false, mapped = false, mapEntry = false;
@@ -168,7 +177,7 @@ try {
         if (p.startsWith('viewer/')) { whole(['viewer-node', 'viewer-browser'], 'viewer fallback'); covered = true; }
         else if (p.startsWith('machine/')) { whole(['machine'], 'machine fallback'); covered = true; }
       }
-      if (!covered && !p.startsWith('docs/') && !p.endsWith('.md') && !['.gitignore'].includes(p)) whole(suites.map(s => s[0]), 'fallback');
+      if (!covered && !p.startsWith('docs/') && !p.endsWith('.md') && !['.gitignore'].includes(p)) whole(suiteMeta.map(s => s[0]), 'fallback');
     }
   }
   const result = suites.flatMap(([suite, command, timeoutMs, extraArgs]) => {

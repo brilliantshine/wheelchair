@@ -68,13 +68,19 @@ check the installer from a worktree, run `bash install/test/run.sh`.
 
 Role or card file edits reach sessions started after the edit, never running sessions: the machine copies these files into each session's starting instructions at start. For the delimited region in `protocol/sensitivity.md`, run `machine/sensitivity/set.sh` or `./install.sh` after changing it.
 
-CI is `.github/workflows/ci.yml`. Its `linux` job runs `test-support/portable-suites.sh`;
+CI is `.github/workflows/ci.yml`. Its `code-checks` job runs the size and lint checks; its `linux` job runs `test-support/portable-suites.sh`;
 its `macos` job runs those suites under macOS bash 3.2 and BSD tools, then installs and
 checks the services. Pull requests use an Intel Mac only; Apple Silicon runs after merge on
 `main`, or by hand from the Actions tab's "Run workflow" (once `ci.yml` is on `main`, for
 someone with write access). The Mac end-to-end check is
 `test-support/macos/check.sh`; `test-support/macos/` also holds its fake `claude` and
 `tailscale`.
+
+## Code size and linting
+
+Run `node test-support/code-checks.js` (add `--require-all` to require every tool). Files over 500 lines and JavaScript functions over 100 own lines warn; over 1,000 and 200 respectively fail. A function's own lines span its first through last line, less each directly nested multiline function's full span. Sizes are compared with main. When a file is frozen, put new code in another file.
+
+`viewer/vendor/`, `docs/` and `fixtures/` directories are exempt. Remove unused names instead of recording new ones. Raising a limit needs the user's approval: a worker asks its lead, the lead asks the user, and the size and reason go in `test-support/size-approvals.json`.
 
 ## Validation
 
@@ -86,6 +92,7 @@ cross-cutting change. `bash test-support/full-run.sh <log-dir>` runs the whole s
 except `./install.sh`, plus `node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js`, and writes `<log-dir>/summary.txt`:
 
 ```bash
+node test-support/code-checks.js
 bash machine/sensitivity/test/run.sh
 bash codex/test/run.sh
 bash install/test/run.sh
@@ -112,7 +119,7 @@ an older process. Use the suites, or start an isolated server with both `--port`
 
 - **Test at the lightest layer that proves the behavior.** Prefer pure Node unit tests (`viewer/test/*.test.js`, `machine/test/*.test.js`) over full-server integration tests, and both over Playwright specs (`viewer/test/*.spec.js`). Reserve Playwright for real browser rendering, DOM/CSS layout, focus/keyboard/touch input, and client-side wiring. Never duplicate server/state-machine permutations in browser specs or regex-scrape frontend source files from Node tests.
 - **Keep cross-engine and viewport scope tight.** List a whole spec in `viewer/test/firefox-specs.js` only when its core purpose is cross-engine rendering, drawing, pixels, touch/pinch gestures, zoom geometry, or scroll anchoring. For functional specs with 1–2 scroll, sticky, wheel, or geometry assertions, tag those individual tests with `{ tag: '@firefox' }` instead of adding the whole file. Never wrap non-layout functional tests in `phone`/`desktop` viewport loops when behavior does not differ across viewports; run horizontal-overflow (`scrollWidth <= innerWidth`) checks at phone width only.
-- **Extend existing test files and reuse fixtures.** Add tests to the existing test file for the module or feature being changed. Never create test files named after review/remediation rounds, gaps, fixes, follow-ups, or spec sections (such as `*-r18.test.js`, `*-gaps.test.js`, `*-corrections.test.js`, or `*-s3.test.js`). Reuse resettable harnesses (`setup({ allowReset: true })` + `ctx.reset()`, shared template repositories, `openPage`) instead of spawning a fresh server or git repository per test. Never leave unconditional `/tmp` debug screenshots in tests.
+- **Extend existing test files and reuse fixtures.** Add tests to the existing test file for the module or feature being changed. If that file is frozen, add a test file named for the behavior it covers. Never create test files named after review/remediation rounds, gaps, fixes, follow-ups, or spec sections (such as `*-r18.test.js`, `*-gaps.test.js`, `*-corrections.test.js`, or `*-s3.test.js`). Reuse resettable harnesses (`setup({ allowReset: true })` + `ctx.reset()`, shared template repositories, `openPage`) instead of spawning a fresh server or git repository per test. Never leave unconditional `/tmp` debug screenshots in tests.
 - **Keep tests fast and deterministic.** Do not wait out real multi-second production timeouts, polling intervals, or sleeps (`waitForTimeout(5500)`, `sleep 60`, `delay(2500)`). Expose injectable timeouts/clocks or poll hooks (`installPollHook`/`triggerPolls`, short `poll_interval` in Python HTTP test servers) and poll conditions at `<=50ms`. Keep multi-megabyte stress checks scaled to unit budgets by default, gating production-scale stress fixtures behind `WHEELCHAIR_PERF_TESTS=1`.
 - **Maintain `test-support/test-map.json` cleanly.** Add entries only for dependencies `pick-tests.js` cannot infer from imports or filename prefixes (such as `viewer/pages/*` → `.spec.js`, cross-suite contracts, or fixture files). Never self-map a test file to itself, and keep globs narrowly scoped.
 

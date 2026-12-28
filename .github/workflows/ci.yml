@@ -8,6 +8,20 @@ on:
 permissions:
   contents: read
 jobs:
+  code-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - run: npm ci --ignore-scripts
+        working-directory: viewer
+      - run: pipx install pyflakes==4.1.0
+      - run: node test-support/code-checks.js --require-all
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 20

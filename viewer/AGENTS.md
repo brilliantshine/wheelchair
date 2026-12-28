@@ -156,7 +156,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `vendor/` | Vendored browser libraries for the app pages (xterm.js; Mermaid, loaded by `pages/markdown.js` only when a document has a diagram), public assets under `/wheelchair/assets/vendor/`; a request with `?v=` is cacheable, so change the version in the page's URL when replacing a file. The app's fonts are not here: `/wheelchair/assets/fonts/<name>.woff2` serves four allowlisted files from `node_modules/@fontsource` (`FONT_FILES` in `server.js`) |
 | `signin.html` | What a browser with no remember cookie gets before it is signed in |
 | `playwright.config.js` | Every spec runs in Chromium; whole rendering/touch/pixel/zoom specs in `viewer/test/firefox-specs.js` and `{ tag: '@firefox' }` tests in other specs also run in Firefox (see `CONTRIBUTING.md#test-hygiene`). Workers from `test-support/browser-workers.js`: a full run alone gets up to 6, one starting beside n other live full runs gets `max(2, floor(6 / (n + 1)))` (fixed at its start), and non-full runs get 2; `--workers` still overrides |
-| `package.json` | Viewer dependencies (Playwright, the Inter and JetBrains Mono fonts) and the `test` and `test:browser` commands |
+| `package.json` | Viewer dependencies (Playwright, the Inter and JetBrains Mono fonts, and lint tools) and the `test` and `test:browser` commands |
 | `test/` | The suites. See below |
 
 ## Boundaries
