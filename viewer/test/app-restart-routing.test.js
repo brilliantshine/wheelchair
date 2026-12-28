@@ -817,7 +817,17 @@ test('roster reconciliation retains first messages and settles an interrupted le
     await Promise.race([started, launch.then(() => { throw Error('start completed before reaching machine'); })]);
     const restarted = new Hub({ stateDir: hub.state.dir });
     await restarted.state.init();
-    restarted.call = async (_machine, route) => route === '/v1/sessions' && listed ? [{ name, managed: true, running: true }] : [];
+    const submissions = [];
+    restarted.call = async (_machine, route, method, body) => {
+      if (route === '/v1/status') return { version: restarted.codeVersion, claude: { installed: true }, accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }] };
+      if (route.startsWith('/v1/lead-input/')) throw Object.assign(new Error('not found'), { status: 404 });
+      if (route === '/v1/sessions' && method === 'GET') return listed ? [{ name, managed: true, running: true }] : [];
+      if (route === '/v1/sessions' && method === 'POST') return { name: body.name, status: 'ready' };
+      if (route.endsWith('/submit')) { submissions.push(body.text); return { ok: true, turn_start_seq: 0 }; }
+      return {};
+    };
+    restarted.client.call = async (...args) => args[1].endsWith('/settle-start') ? { state: 'absent' } : restarted.call(...args);
+    restarted.client.prepareCall = async (...args) => () => restarted.call(...args);
     try {
       const saved = await waitForHubEffect(async () => {
         await sessions.pollDead(restarted);
@@ -829,6 +839,20 @@ test('roster reconciliation retains first messages and settles an interrupted le
       assert.equal(lead.live, listed);
       assert.equal(lead.start_unconfirmed, listed ? undefined : true);
       assert.deepEqual(lead.queue, [message]);
+      if (!listed) {
+        assert.equal(lead.launch_confirmed, false);
+        const later = await specialRestartApi(restarted, `/threads/${thread.id}/messages`, { text: 'later' });
+        assert.equal(later.status, 202, JSON.stringify(later.body));
+        const replacement = await specialRestartApi(restarted, `/threads/${thread.id}/restart`, {});
+        assert.equal(replacement.status, 201, JSON.stringify(replacement.body));
+        const userSubmissions = () => submissions.map(text => text.split('\n\n[wc:follow-through]')[0])
+          .filter(text => !text.startsWith('[wc:context restart]'));
+        for (let i = 0; i < 5 && userSubmissions().length < 2; i++) {
+          await restarted.event({ thread_id: thread.id, session: replacement.body.name, type: 'turn-ended', delivery_id: `reopened-${i}` });
+          await sessions.retryQueues(restarted);
+        }
+        assert.deepEqual(userSubmissions(), ['hello', 'later']);
+      }
     } finally { release(); await launch.catch(() => {}); await hub.close(); await restarted.close(); }
   }
 });
