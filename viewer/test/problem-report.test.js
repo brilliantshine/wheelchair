@@ -777,6 +777,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
  if (method === 'account/rateLimits/read') send({id,result:{rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+300}}}});
  if (method === 'thread/start') send({id,result:{thread:{id:'thread'},model:params.model,cwd:process.cwd(),approvalPolicy:'never',sandbox:{type:'dangerFullAccess'}}});
  if (method === 'turn/start') {
+   if (JSON.stringify(params.input).includes('ordinary-exit-fixture')) process.exit(0);
    if (require('node:fs').existsSync(${JSON.stringify(path.join(root, 'fault'))})) return console.log('x'.repeat(1100000));
    const turn = {id:'turn',status:'inProgress'}; send({method:'turn/started',params:{threadId:'thread',turn}}); send({id,result:{turn}}); turn.status='completed'; send({method:'turn/completed',params:{threadId:'thread',turn}});
  }
@@ -812,6 +813,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   badSettings = false;
   const faultThread = await makeThread();
   const faultLead = await sessions.startSession(hub, faultThread, { role: 'lead', cli: 'codex' });
+  const ordinaryThread = await makeThread();
+  const ordinaryLead = await sessions.startSession(hub, ordinaryThread, { role: 'lead', cli: 'codex' });
+  const userThread = await makeThread();
+  const userLead = await sessions.startSession(hub, userThread, { role: 'lead', cli: 'codex' });
   const liveThread = await makeThread();
   const liveLead = await sessions.startSession(hub, liveThread, { role: 'lead', cli: 'codex' });
   const gatedThread = await makeThread();
@@ -842,6 +847,16 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const gatedFailed = await waitFailure(gatedThread.id, () => succession.reconcileGated(hub, gatedThread.id));
   assert.match(await report(gatedFailed), /start refused: native_settings\n\s*HTTP status: 422/);
   badSettings = false;
+  const ordinaryOwner = ctx.instance.nativeOwners.owners.get(ordinaryLead.name);
+  await ctx.instance.nativeOwners.command(ordinaryOwner.launch, { op: 'submit', id: 'ordinary-exit', text: 'ordinary-exit-fixture' });
+  const ordinaryDeadline = Date.now() + 5000;
+  while (Date.now() < ordinaryDeadline && !ctx.instance.sessionList().find(s => s.name === ordinaryLead.name)?.native_end) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(ctx.instance.sessionList().find(s => s.name === ordinaryLead.name)?.native_end, { reason: null, code: 0, signal: null });
+  const endLines = text => text.split('\n').filter(line => /^(stopped because|exit code|signal):/.test(line));
+  assert.deepEqual(endLines(await report(await hub.thread(ordinaryThread.id))), ['stopped because: unknown', 'exit code: 0', 'signal: unknown']);
+  await ctx.instance.stop(userLead.name);
+  assert.deepEqual(ctx.instance.sessionList().find(s => s.name === userLead.name)?.native_end, { reason: null, code: null, signal: 'SIGTERM' });
+  assert.deepEqual(endLines(await report(await hub.thread(userThread.id))), ['stopped because: unknown', 'exit code: unknown', 'signal: SIGTERM']);
   const owner = ctx.instance.nativeOwners.owners.get(faultLead.name);
   await fs.writeFile(path.join(ctx.root, 'fault'), '');
   await ctx.instance.nativeOwners.command(owner.launch, { op: 'submit', id: 'cause-fault', text: 'fixture' });
