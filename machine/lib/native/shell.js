@@ -4,6 +4,8 @@
 // grant for a particular repository. Provider preferences alone never grant it.
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const os = require('node:os');
+const path = require('node:path');
 const { signalGroup } = require('../commands');
 
 async function authorize(service, session) {
@@ -47,17 +49,99 @@ async function authorize(service, session) {
     ...(session.native_pin !== undefined ? { pin: session.native_pin, head } : {}) };
 }
 
+const LOGIN_NOTICE = 'Your login files did not load, so tools they set up may be missing.';
+
+function loginEnvironment(service, abort, config) {
+  const candidate = config.loginShell ?? os.userInfo().shell;
+  const shell = ['bash', 'zsh'].includes(path.basename(candidate || '')) ? candidate : '/bin/bash';
+  const begin = randomUUID(), end = randomUUID();
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  const script = `process.stdout.write(${JSON.stringify(begin)}+JSON.stringify(process.env)+${JSON.stringify(end)})`;
+  return new Promise(resolve => {
+    const child = spawn(shell, ['-i', '-l', '-c', `${quote(process.execPath)} -e ${quote(script)}`],
+      { env: service, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let output = '', done = false;
+    const finish = value => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      abort.removeEventListener('abort', cancelled);
+      if (!value.env && child.pid) signalGroup(child.pid, 'SIGKILL');
+      resolve(value);
+    };
+    const cancelled = () => finish({ cancelled: true });
+    const timer = setTimeout(() => finish({ failed: true }), config.loginTimeoutMs ?? 10000);
+    abort.addEventListener('abort', cancelled, { once: true });
+    if (abort.aborted) cancelled();
+    child.stdout.on('data', data => {
+      output += data.toString();
+      if (output.length > 4 * 1024 * 1024) finish({ failed: true });
+    });
+    child.once('error', () => finish({ failed: true }));
+    child.once('close', code => {
+      if (code !== 0) return finish({ failed: true });
+      const start = output.indexOf(begin), stop = output.indexOf(end, start + begin.length);
+      try {
+        if (start < 0 || stop < 0) throw Error('missing markers');
+        const env = JSON.parse(output.slice(start + begin.length, stop));
+        if (!env || Array.isArray(env) || typeof env !== 'object' || Object.values(env).some(v => typeof v !== 'string')) throw Error('invalid environment');
+        finish({ env });
+      } catch { finish({ failed: true }); }
+    });
+  });
+}
+
 function create(config, signal, turnSignal) {
   const jobs = new Map();
   const polls = new Map();
   const wakes = new Set();
-  const env = { ...config.env };
+  const parts = config.shellEnv;
+  const separated = parts && parts.service && parts.session;
+  const service = separated ? parts.service : null;
+  const session = separated ? parts.session : null;
+  const legacyEnv = separated ? null : { ...(parts || config.env) };
+  const token = separated ? session.WHEELCHAIR_SESSION_TOKEN : legacyEnv.WHEELCHAIR_SESSION_TOKEN;
+  let loginRead, loginAbort, cached, noticePending = false;
+  async function environment(abort) {
+    if (!separated) return legacyEnv;
+    if (!cached) {
+      if (!loginRead) {
+        loginAbort = new AbortController();
+        const loginService = { ...service };
+        delete loginService.WHEELCHAIR_SESSION_TOKEN;
+        const reading = loginEnvironment(loginService, loginAbort.signal, config);
+        loginRead = reading;
+        reading.then(result => {
+          if (loginRead !== reading) return;
+          loginRead = null;
+          if (result.cancelled) return;
+          const login = result.env || {};
+          for (const key of Object.keys(session)) delete login[key];
+          const env = { ...service, ...login, ...session };
+          if (result.env && login.PATH !== undefined) {
+            const entries = login.PATH.split(path.delimiter);
+            for (const entry of (service.PATH || '').split(path.delimiter)) if (entry && !entries.includes(entry)) entries.push(entry);
+            env.PATH = entries.join(path.delimiter);
+          }
+          cached = env;
+          noticePending = !!result.failed;
+        });
+      }
+      const cancelRead = () => loginAbort?.abort();
+      abort.addEventListener('abort', cancelRead, { once: true });
+      if (abort.aborted) cancelRead();
+      let result;
+      try { result = await loginRead; } finally { abort.removeEventListener('abort', cancelRead); }
+      if (result.cancelled || abort.aborted) throw Error('inactive shell');
+    }
+    return cached;
+  }
   const stop = job => {
     if (job.finished || !job.child.pid) return;
     signalGroup(job.child.pid, 'SIGTERM');
     job.timer = setTimeout(() => signalGroup(job.child.pid, 'SIGKILL'), 3000);
   };
-  async function poll(job, waitMs) {
+  async function poll(job, waitMs, notice = '') {
     if (!wakes.delete(job.turn) && !job.finished) {
       if (!polls.has(job.turn)) polls.set(job.turn, new Set());
       const waiting = polls.get(job.turn);
@@ -74,7 +158,7 @@ function create(config, signal, turnSignal) {
         waiting.add(finish);
       });
     }
-    const output = job.output.toString().replaceAll(config.env.WHEELCHAIR_SESSION_TOKEN, '[redacted]');
+    const output = notice + job.output.toString().replaceAll(token, '[redacted]');
     return JSON.stringify({ job: job.id, running: !job.finished, exit: job.exit, signal: job.signal, output, truncated: job.truncated });
   }
   const run = async (turn, args) => {
@@ -87,6 +171,11 @@ function create(config, signal, turnSignal) {
     }
     if ([...jobs.values()].filter(j => !j.finished).length >= 4) return JSON.stringify({ error: 'Wait for a running command first.' });
     if (jobs.size >= 16) jobs.delete([...jobs.values()].find(j => j.finished).id);
+    const env = await environment(abort);
+    if (abort.aborted) throw Error('inactive shell');
+    if ([...jobs.values()].filter(j => !j.finished).length >= 4) return JSON.stringify({ error: 'Wait for a running command first.' });
+    const notice = noticePending ? LOGIN_NOTICE + '\n' : '';
+    noticePending = false;
     const child = spawn('/bin/bash', ['-c', args.command], { cwd: config.cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const started = Date.now();
     const job = { id: randomUUID(), child, turn, started, updated: started, bytes: 0,
@@ -124,7 +213,7 @@ function create(config, signal, turnSignal) {
       abort.removeEventListener('abort', cancel);
       for (const finish of job.waiting) finish();
     });
-    return poll(job, config.initialWaitMs ?? 20000);
+    return poll(job, config.initialWaitMs ?? 20000, notice);
   };
   run.wake = turn => {
     const waiting = polls.get(turn);
