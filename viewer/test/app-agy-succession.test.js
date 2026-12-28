@@ -968,14 +968,11 @@ test('a stopped gated restart shows a start problem until Try again admits one r
     assert.fail('gated restart did not advance');
   };
   const succession = require('../app/succession.js');
-  const policy = require('../app/succession-policy.js');
-  const choose = policy.chooseSuccessor;
-  let blocked = true;
-  const problem = { provider: 'gemini', machine: 'hub', cause: 'missing', version: null, minimum: '1.5.31' };
-  t.mock.method(policy, 'checkStartPlacement', async () => ({ blocked: blocked ? { gemini: problem } : {}, selection: null }));
-  t.mock.method(policy, 'chooseSuccessor', async (...args) => blocked
-    ? { none: true, reason: 'Waiting: Antigravity on hub is not installed.', wait: { kind: 'start_problem', problems: [problem] } }
-    : choose(...args));
+  Object.assign(f.machine.status, {
+    native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['agy'] } } } },
+    agy: { installed: false, logged_in: true, tool_observation: 'missing' },
+  });
+  usage.clearCache(f.hub);
   await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; });
   await f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead, { quotaPool: 'third-party', attemptId: 'blocked-stopped' }));
   const waiting = await waitBriefly(async () => {
@@ -988,7 +985,8 @@ test('a stopped gated restart shows a start problem until Try again admits one r
   assert.equal(waiting._gated_restart.request.waiting_reason, 'Waiting: Antigravity on hub is not installed.');
   assert.equal(waiting.cards.some(item => item.blocker_type === 'sign_in' && !item.answered), false);
   assert.equal(f.starts.length, 0);
-  blocked = false;
+  Object.assign(f.machine.status.agy, { installed: true, version: '1.6.4', tool_observation: 'ready' });
+  usage.clearCache(f.hub);
   await f.hub.press(threadId, card.id, { action: 'try-again' });
   await waitBriefly(async () => {
     await f.tick();
@@ -1122,4 +1120,28 @@ test('recovery closes the start-problem card in its save only when no other sess
     assert.equal(saved._gated_restart.waiting_problems, undefined);
     assert.equal(!!saved.cards.find(card => card.reason === 'start_problem').answered, !helper);
   });
+});
+
+test('archiving a stopped gated restart closes its waiting start-problem card', async t => {
+  const f = await fixture(t);
+  Object.assign(f.machine.status, {
+    native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['agy'] } } } },
+    agy: { installed: false, logged_in: true, tool_observation: 'missing' },
+  });
+  usage.clearCache(f.hub);
+  await f.change((_thread, lead) => { lead.live = false; lead.status = 'ended'; });
+  await f.change((thread, lead) => require('../app/succession.js').requestGatedRestart(f.hub, thread, lead,
+    { quotaPool: 'third-party', attemptId: 'archive-wait' }));
+  const waiting = await until(async () => {
+    await f.tick();
+    const saved = await f.saved();
+    return saved._gated_restart?.request?.waiting_kind === 'start_problem' && saved;
+  });
+  const card = waiting.cards.find(item => item.reason === 'start_problem' && !item.answered);
+  assert.ok(card);
+  await f.hub.archive(threadId, 'user');
+  const saved = await f.saved();
+  assert.equal(saved.cards.find(item => item.id === card.id).answered, true);
+  assert.equal(saved.cards.find(item => item.id === card.id).resolved_note, 'Thread archived');
+  assert.equal(f.starts.length, 0);
 });
