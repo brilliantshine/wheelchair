@@ -129,7 +129,7 @@ async function tick(hub) {
       catch (error) { if (!requested) { e.finished_at = stamp; e.ok = false; e.error = `Couldn't start the update: ${error.message}`; } bump(); }
       await save();
     }
-    for (const [key, e] of Object.entries(data)) if (!seen.has(key) && e.waiting) { e.waiting = false; await save(); bump(); }
+    for (const [key, e] of Object.entries(data)) if (!seen.has(key) && e.waiting && !e.request) { e.waiting = false; await save(); bump(); }
   });
   if (changed) await refreshCards(hub);
   if (retry) { usage.clearCache(hub); await require('./sessions.js').retryWaiting(hub); }

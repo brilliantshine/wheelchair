@@ -1049,3 +1049,37 @@ test('requested install reconciles a hub restart before and after the machine re
     } finally { await hub.close(); }
   }
 });
+
+test('requested updates isolate machines, wait offline and consume unmanaged installs', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const updates = require('../app/harness-update');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  machine.status.recipes.gpt = true;
+  const status = { first: structuredClone(machine.status), second: structuredClone(machine.status) };
+  const hub = new Hub({ stateDir: await makeTemp('problem-update-machines-') });
+  await hub.state.init();
+  await settings.update(hub, value => { value.agent_updates.enabled = false; });
+  hub.machines = async () => ({ first: { name: 'first' }, second: { name: 'second' } });
+  let offline = true;
+  hub.call = async name => { if (name === 'first' && offline) throw Error('offline'); return status[name]; };
+  const posts = [];
+  hub.client.passThrough = async (name, _route, method) => {
+    if (method === 'POST') { posts.push(name); return { status: 202, body: { state: 'running', started_at: '2030-01-01T00:00:00.000Z' } }; }
+    return { status: 200, body: { state: 'idle', started_at: null } };
+  };
+  try {
+    await updates.request(hub, 'first', 'gpt');
+    assert.ok((await updates.describe(hub))['first/gpt'].request);
+    assert.equal((await updates.describe(hub))['first/gpt'].waiting, true);
+    assert.deepEqual(posts, []);
+    await updates.request(hub, 'second', 'gpt');
+    assert.deepEqual(posts, ['second']);
+    offline = false; status.first.codex.managed = false;
+    await updates.tick(hub);
+    const first = (await updates.describe(hub))['first/gpt'];
+    assert.equal(first.request, undefined); assert.equal(first.unmanaged, true);
+    assert.deepEqual(posts, ['second']);
+  } finally { await hub.close(); }
+});
