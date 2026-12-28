@@ -469,10 +469,10 @@ makes this a feature. Then:
 ### Reading code through the scout
 
 Quick codebase questions needing more than a couple of files read go to your CLI's built-in helper
-(Claude Code's Agent tool, a Codex subagent, or an Antigravity subagent) on the scout
+(Claude Code's Agent tool, a Codex subagent, Kimi's Agent, or an Antigravity subagent) on the scout
 model named in your instructions. Ask for conclusions with `file:line` evidence, not file
 dumps. Act on the conclusions; open a file yourself only to confirm a specific line. With
-no scout model, read code yourself as before. Scout lookups use only the scout for code reading,
+no scout model, or on Pi, which has no built-in helper, read code yourself as before. Scout lookups use only the scout for code reading,
 never the bigger-changes scout. Use Scout for quick same-provider codebase lookups; use a
 researcher for heavier or broader research, such as cross-area digging, web or documentation
 research, project tools or comparing approaches, that benefits from its own lighter/faster
