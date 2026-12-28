@@ -2,7 +2,7 @@
 slug: terminal-free-everywhere
 date: 2026-12-28
 implemented-by: standard (gpt-6.1-terra, effort xhigh); T2b's last attempt heavy (gpt-6.2-sol); integration fixes by the sub-leads (claude opus)
-verified-by: []
+verified-by: [gemini-4-neon, attempt 2 at a12ce44d5]
 ---
 
 # Completion Report — Agents run without terminals everywhere
@@ -109,9 +109,35 @@ c7ff4edfe  app-native-special.test.js under load: 64 runs, 0 failures (7 of 48 b
 
 The one failure was a timing fault in the test itself, also on main; see the Log.
 
+### Verification
+
+Attempt 1 closed without a verdict (see the Log). Attempt 2, one Gemini verifier in a fresh round: **PASS** on `a12ce44d5e72a8656c9f91d43545e4af412fca66`, no gaps. It ran the Spec's targeted commands: machine 426 passed; native runner 175 passed, 1 skipped (no zsh); the Mac build step's test 1 passed; viewer Node 606 passed; test-support 1 passed; browser 155 passed, 1 skipped; 1,596 guide references, 0 invalid.
+
 ### Full run and later checks
 
-Pending.
+Second run, on the verified commit, `summary.txt`:
+
+```text
+commit a12ce44d5e72a8656c9f91d43545e4af412fca66
+suite viewer-browser exit 0 seconds 35
+suite viewer-node exit 0 seconds 18
+suite machine exit 0 seconds 14
+suite test-support exit 0 seconds 54
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
+
+The runner reused recorded passes for files whose inputs had not changed (most of them from the first run) and ran the rest, including the five below.
+
+The **first run**, on the same commit, was red in three suites, with one failing test in each of five files: `app-quiet.test.js`, `app-follow-through-http.test.js`, `service-live-restart.test.js`, `app-merged.spec.js` and `app-mockup-png.spec.js`. The branch changes none of these files.
+
+- All five passed in the second run. The first four had also passed when run alone.
+- The first run's log kept only the end of each Node file's output, so the names of its three failing Node tests are not known.
+- The three Node files were then run 90 times under load on each commit: 10 failing runs on `a12ce44d5`, 13 on the comparison commit `4384026ba`. Four tests failed on both, with the same error at the same line: "replayed result delivery leaves a later stall untouched", "multi-repo member change refuses Check before offer", "multi-repo url change refuses Check before working" and "succession idle candidate gates input and emits attempt readiness". Other tests failed once on one commit only. One run on the comparison commit finished its tests but never exited, and was stopped by hand; it counts among the 13.
+- The two browser failures were not repeated on the comparison commit. `app-merged.spec.js` timed out waiting for its Send button to be enabled. `app-mockup-png.spec.js` could not find Firefox's downloaded file.
 
 ## Known gaps / residual risks
 
@@ -119,7 +145,7 @@ Pending.
 - **A command a Codex helper already started can outlive the interrupted turn.** The helper itself stops. In two of three live runs its shell command was still running 30 seconds later. That is Codex's own rule for interrupted turns: with Codex 0.180.0 alone and none of Wheelchair's code, a command also survived `turn/interrupt`, in both of two runs. Stopping the agent ended it both times (one run with SIGTERM, one with SIGKILL).
 - **Codex gives a personal server only basic variables** plus the ones its entry lists in `env_vars`. The guide says so.
 - `app-codex-missed-turn-end`, `app-project-schedule-e2e` and `branch-name` fail with an empty home folder, on main too.
-- `screen.test.js` sometimes fails under load, on main too.
+- `screen.test.js` sometimes fails under load, on main too. So do `app-quiet`, `app-follow-through-http` and `service-live-restart` (see the full run).
 
 ## Remediation rounds
 
