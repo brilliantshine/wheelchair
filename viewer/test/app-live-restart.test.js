@@ -912,7 +912,7 @@ test('deterministic contention at final dispatch and durable adoption (settings 
     hub.client.call = async (machineName, route, method, body) => {
       if (route === '/v1/status' && method === 'GET') {
         statusCalls++;
-        if (statusCalls === 4) {
+        if (statusCalls === 5) {
           // Inside withProjectDispatch final compatibility check: publish marker via removeProject path before save!
           enteredCompat();
           await withTimeout(new Promise((r) => { releaseCompat = r; }), 5000, 'release compat');
@@ -956,7 +956,7 @@ test('deterministic contention at final dispatch and durable adoption (settings 
     const compatHit = withTimeout(new Promise((r) => { enteredCompat = r; }), 5000, 'final compat');
     const origCall = hub.client.call.bind(hub.client);
     hub.client.call = async (machineName, route, method, body) => {
-      if (route === '/v1/status' && method === 'GET' && ++statusCalls === 3) {
+      if (route === '/v1/status' && method === 'GET' && ++statusCalls === 5) {
         enteredCompat();
         await withTimeout(new Promise((r) => { releaseCompat = r; }), 5000, 'release final compat');
       }
@@ -3368,6 +3368,7 @@ test('a native lead stays live when its machine lacks the required restart proto
   const thread = await seedLiveThread(hub);
   const lead = thread.sessions[0];
   Object.assign(lead, { transport: 'native', native_runtime: { version: 1 } });
+  machine.status.agent_transport = 'native';
   await hub.save(thread);
   const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: lead.name, attempt_id: 'no-runtime' });
   assert.equal(response.status, 409);
