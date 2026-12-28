@@ -41,6 +41,7 @@ None.
 | D13 | MAP.md's Not checked items: inline scripts are deferred; the Python and shell function limit is deferred; exempt folders are named in S2; the rest do not affect the design | Final check before review | defaulted |
 | D14 | Compare with main instead of keeping a list of recorded sizes; only approved increases are written down. Supersedes D9 and D11 | The limit falls by itself when a file shrinks, and nothing can go stale | idea-change (card 08f78345-4d3f-20d0-7d9f-e03970251549) |
 | D15 | A new file over 1,000 lines always needs approval, even in a split; a moved function may stay as long as it was | Review showed a split could otherwise make several new giants | review-round-1 |
+| D16 | Naming a frozen unnamed function keeps its allowance even when the file has other unnamed functions | Nearly every page file has unnamed callbacks, and the later splits will name their wrappers | defaulted |
 
 ## Spec
 
@@ -101,7 +102,10 @@ the base (S4):
   the second the second, and so on. Position in the file does not matter.
 - **Renamed functions:** one that fails the rule above still passes when it matches, one to one, a
   function at least as long at the base in the same file, whose name that file no longer has. This
-  covers giving an unnamed wrapper a name.
+  covers giving an unnamed wrapper a name. An old function without its own or assigned name
+  (`anonymous`, or named after the function it is passed to) qualifies even though the file still
+  has other unnamed functions, as long as no current function over 200 own lines is already matched
+  to it.
 - **Moved functions:** it also passes when it matches, one to one, a function of the same name in
   another changed file, at least as long at the base, which that file no longer has. Only a
   function's own or assigned name counts here, never `anonymous` or the name of the function it is
