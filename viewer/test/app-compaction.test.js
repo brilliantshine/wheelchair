@@ -80,16 +80,17 @@ test('submit compact conflict silently re-arms hold and expiry releases it', asy
   assert.equal(sessions.isCompacting(f.target), false); assert.equal(f.target.compacting_since, undefined);
 });
 
-test('launch payload follows connector compaction mode', async () => {
+test('launch payload carries saved compaction limits only for configured connectors', async () => {
   const { setup, close, api } = require('./helpers/app.js');
   const c = await setup();
   try {
-    const providers = [['claude', 'claude', true], ['gpt', 'codex', true], ['gemini', 'agy', false], ['kimi', 'kimi', false]];
+    const providers = [['claude', 'claude', true], ['gpt', 'codex', true], ['gemini', 'agy', true], ['kimi', 'kimi', false]];
     for (const [provider, cli] of providers) {
       c.machine.status[cli] = { installed: true, logged_in: true };
       if (!c.machine.status.accounts.some(a => a.id === `default-${provider}`)) c.machine.status.accounts.push({ id: `default-${provider}`, cli, logged_in: true });
     }
     await require('node:fs/promises').writeFile(c.models, 'gemini.heavy = gemini-3.8-flash @medium\nkimi.heavy = kimi-k2.5\n');
+    assert.equal((await api(c, '/settings/preferences', { method: 'PUT', body: { compaction_limits: { gemini: null } } })).status, 200);
     for (const [provider, cli, expected] of providers) {
       const order = await api(c, '/settings/balancing', { method: 'PUT', body: { lead_order: [provider] } });
       assert.equal(order.status, 200);
@@ -100,6 +101,10 @@ test('launch payload follows connector compaction mode', async () => {
       assert.equal(Object.hasOwn(start, 'compaction_limit'), expected, provider);
       if (expected) assert.equal(start.compaction_limit, null);
     }
+    assert.equal((await api(c, '/settings/preferences', { method: 'PUT', body: { compaction_limits: { gemini: 100000 } } })).status, 200);
+    assert.equal((await api(c, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gemini'] } })).status, 200);
+    assert.equal((await api(c, '/threads', { method: 'POST', body: { project: '/tmp/compact-gemini-saved', cli: 'agy' } })).status, 201);
+    assert.equal(c.machine.calls.filter(call => call.path === '/v1/sessions').at(-1).body.compaction_limit, 100000);
   } finally { await close(c); }
 });
 
