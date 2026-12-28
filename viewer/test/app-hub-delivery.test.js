@@ -351,6 +351,7 @@ test('runs Codex preflight before a lead start and records its failure as a need
     assert.equal(stored.sessions[0].status, 'failed');
     assert.match(stored.sessions[0].error, /Codex preflight failed/);
     assert.deepEqual(stored.sessions[0].queue.map(item => item.text), ['first preflight message']);
+    assert.equal(stored.user_at, stored.sessions[0].queue[0].at);
     assert.equal(context.machine.calls.filter(call => call.path === '/v1/sessions' && call.method === 'POST').length, 0);
     assert.ok(context.machine.calls.some((call) => call.path === '/v1/preflight'));
   });
