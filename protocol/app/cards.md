@@ -265,7 +265,7 @@ chat, but an answer you already owe the user is still due.
 
 In a terminal, the app delivers a helper's report when your turn ends.
 
-The app types everything into a session as a message. A message starts with a marker the
+The app delivers input to a session as a message. A message starts with a marker the
 app uses to hide traffic the user did not write:
 
 | Starts with | Meaning | Thread shows |
