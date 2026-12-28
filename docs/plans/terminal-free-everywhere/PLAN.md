@@ -362,6 +362,12 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | 10 | No test for a switch change with cached status | minor | upheld; section 3 |
 | 11 | No test that a real researcher start gets web access | minor | upheld; section 6 |
 
+### Round 3 — 2026-12-28
+**Input:** 1b24156005bcd0efffb899dab34e065e433d603f
+**State:** reserved
+**Changed since Round 2** (`git diff 6a4018fa8..1b2415600`): when a restart is pinned and checked, version check before a stop, dropped "latest lead" pin (3); group checkout check (4); older-machine rules removed (5); researcher test (6); `tools.js` reader (7); refusal codes, where failures are saved, real-path report tests (8); fleet inventory (1); work order
+**Lanes:** intent, mechanics
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
