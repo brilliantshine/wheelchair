@@ -3799,6 +3799,7 @@ async function restartCardFixture({ ended = false, native = false, member = fals
   if (ended) Object.assign(lead, { live: false, ready: false, status: 'ended' });
   if (native) {
     Object.assign(lead, { transport: 'native', native_runtime: { version: 1 }, session_instance: 'old-instance', pane_generation: 1 });
+    machine.status.agent_transport = 'native';
     machine.status.native_restart_protocol = 1;
     machine.status.native_restart_sessions = [{ name: lead.name, instance: lead.session_instance }];
     machine.startHandler = body => ({

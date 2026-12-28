@@ -194,8 +194,9 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
 
   if (!await require('./branch-name.js').settleForAutomatic(hub, thread)) return false;
   const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
-  if (lead.transport === 'native') {
-    if (lead.native_runtime?.version !== 1 || machineStatus?.native_restart_protocol !== 1) return false;
+  const nativeProtocol = require('./start-problems.js').replacementProtocol(machineStatus, lead);
+  if (nativeProtocol) {
+    if (lead.native_runtime?.version !== nativeProtocol || machineStatus?.native_restart_protocol !== nativeProtocol) return false;
     try { require('./live-restart.js').checkNativeSource(machineStatus, thread, lead); }
     catch (error) { if (error.status === 409) return false; throw error; }
   }
@@ -233,7 +234,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   };
   thread._succession = {
     attempt_id: id, state: 'pending', phase: 'reserved', predecessor: lead.name, candidate: name,
-    ...(lead.transport === 'native' ? { native_protocol: lead.native_runtime.version } : {}),
+    ...(nativeProtocol ? { native_protocol: nativeProtocol } : {}),
     account: { id: account.id, name: account.name }, provider, model: candidate.model, effort: candidate.effort,
     ...(pool.quota_pool ? { quota_pool: pool.quota_pool, ...(pool.sign_in_generation ? { sign_in_generation: pool.sign_in_generation } : {}) } : {}),
     deadline_at: new Date(now + PREPARATION_MS).toISOString(), decision: null,
@@ -969,6 +970,9 @@ async function advance(hub, id, attemptId) {
     const body = sessions.buildStartBody(thread, candidate, {
       ...candidate, layers, effort: PROVIDERS[op.provider].effort ? candidate.effort : null,
     }, settings, { worktree: candidate.worktree, branch: candidate.branch });
+    const status = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS);
+    const protocol = require('./start-problems.js').replacementProtocol(status, predecessor);
+    if (protocol) op.native_protocol = protocol; else delete op.native_protocol;
     op.phase = 'launch_dispatched';
     await hub.save(thread);
     // Let the next sweep expire or cancel the attempt even if this POST hangs.
@@ -1098,12 +1102,11 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     if (selection?.wait?.kind === 'start_problem') throw appError(409, selection.wait.reason);
   }
   if (!automatic) quotaPool = await gatedQuotaPool(hub, thread, lead, { check: true, requestedPool });
-  const native = lead.transport === 'native';
-  if (native) {
-    const restart = require('./live-restart.js');
-    const status = await restart.checkMachineCompatibility(hub, thread.machine, lead.native_runtime?.version ?? 0);
-    if (lead.live) restart.checkNativeSource(status, thread, lead);
-  }
+  const restart = require('./live-restart.js');
+  const status = lead.transport === 'native' ? await restart.checkMachineCompatibility(hub, thread.machine, lead)
+    : await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS);
+  const nativeProtocol = require('./start-problems.js').replacementProtocol(status, lead);
+  if (nativeProtocol && lead.live) restart.checkNativeSource(status, thread, lead);
   const previous = thread._gated_restart;
   if (previous?.request) {
     const history = thread._live_restart_history ||= [];
@@ -1121,7 +1124,7 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
   if (thread._succession?.candidate === lead.name) delete thread._succession.recovery_required;
   thread._gated_restart = {
     from: lead.name, phase: 'stopping', by,
-    ...(native ? { native_protocol: lead.native_runtime.version } : {}),
+    ...(nativeProtocol ? { native_protocol: nativeProtocol } : {}),
     ...(quotaPool ? { quota_pool: quotaPool } : {}),
     ...(!lead.live && requestedPool === undefined && quotaPool ? { inherited_pool: true } : {}),
     ...(restartEntry ? { restart_entry: restartEntry } : {}),
@@ -1783,6 +1786,10 @@ async function advanceGated(hub, id) {
       worktree: target.worktree, branch: target.branch,
       ...(!target.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
     });
+    const status = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS);
+    const source = thread.sessions.find(session => session.name === op.from);
+    const protocol = require('./start-problems.js').replacementProtocol(status, source);
+    if (protocol) op.native_protocol = protocol; else delete op.native_protocol;
     Object.assign(target, { template_id: layers.template?.id || null, style_version: settings.style_version });
     op.phase = 'dispatched';
     const dispatch = { ...body, ...poolBody(target), ...requireTransport(op), idle_start: true };

@@ -1309,7 +1309,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   const native = { transport: 'native', native_runtime: { version: 1 } };
   await f.change((thread, lead) => Object.assign(lead, native));
   Object.assign(f.machine.sessions.get(leadName), native);
-  Object.assign(f.machine.status, { native_restart_protocol: 1,
+  Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
     native_restart_sessions: [{ name: leadName, instance: mode === 'ineligible' ? 'other' : 'lead-instance' }] });
   await f.low();
   await f.message('queued');
@@ -1348,9 +1348,10 @@ test('gated native restart checks eligibility before stopping and refuses a term
   Object.assign(f.machine.sessions.get(leadName), native);
   const restart = () => f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
     { by: 'user', attemptId: 'native-restart' }));
+  f.machine.status.agent_transport = 'native';
   await assert.rejects(restart(), /compatible machine/);
   assert.equal(f.stopped.length, 0);
-  Object.assign(f.machine.status, { native_restart_protocol: 1,
+  Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
     native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });
   await restart();
   await f.waitStart();
