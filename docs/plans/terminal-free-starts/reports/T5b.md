@@ -1095,3 +1095,289 @@ ok 68 - messages remain accepted after two failed lead attempts
 # todo 0
 # duration_ms 17208.129888
 ```
+
+## Update: hub refusal reason grant
+
+The lead granted the narrow `machine/lib/native/tools.js` relay fix; commit `defcded80` records the cause and normalizes a non-empty `detail` only when a non-success body has `error: app-error`. Refusal classification and `safeReason` remain in their original branches. The earlier item 8 and test 16 status above is superseded: `viewer/test/app-planning-remote-single.test.js:1239` now passes through the real hub and machine to Codex, MCP and Pi, for a refused disposition and refused session start. It uses a temporary fault server at the hub link for an unmarked 409 and a 500, which each remain unknown. `machine/test/native-runner.test.js:5673` checks a previously refused done card's reason, the unmarked disposition, and credential filtering.
+
+Removing the shared normalization made the unit and real-service tests fail with `app-error`. Additional mutations that bypassed normalization only for done, classified an unmarked disposition as refused, or returned a wrong redaction sentence made their respective assertions fail. All mutations were restored before validation.
+
+The picker-selected machine run passed ten files with one cache hit. The viewer selection passed seven files with one cache hit, including the full real-machine planning file; its sole failing file is outside this worker's ownership. `app-live-restart.test.js` was rerun alone and still has its old assertion that a first start returns 400 instead of the saved thread with 201. The lead was notified; the test was not edited. No browser suite was run, per the brief.
+
+`node --test machine/test/native-runner.test.js`
+
+```text
+exit 0
+ok 147 - owner distinguishes stopped startup from an unconfirmed startup
+  ---
+  duration_ms: 32.782431
+  type: 'test'
+  ...
+# Subtest: a definite build startup failure settles its saved receipt
+ok 148 - a definite build startup failure settles its saved receipt
+  ---
+  duration_ms: 8.798634
+  type: 'test'
+  ...
+# Subtest: a replacement verifier stopped while starting keeps its retired receipt
+ok 149 - a replacement verifier stopped while starting keeps its retired receipt
+  ---
+  duration_ms: 6.470038
+  type: 'test'
+  ...
+# Subtest: a replacement verifier stopped while starting keeps its starting receipt
+ok 150 - a replacement verifier stopped while starting keeps its starting receipt
+  ---
+  duration_ms: 6.187036
+  type: 'test'
+  ...
+# Subtest: native tool reasons are filtered before truncation and uncertain writes are stable
+ok 151 - native tool reasons are filtered before truncation and uncertain writes are stable
+  ---
+  duration_ms: 3.147356
+  type: 'test'
+  ...
+# Subtest: uncertain tool replies and disposition reminders preserve their evidence
+ok 152 - uncertain tool replies and disposition reminders preserve their evidence
+  ---
+  duration_ms: 24.985938
+  type: 'test'
+  ...
+# Subtest: Codex MCP and Pi relay native tool failure text
+ok 153 - Codex MCP and Pi relay native tool failure text
+  ---
+  duration_ms: 114.908212
+  type: 'test'
+  ...
+# Subtest: an unanswered steer releases its slot when its turn settles
+ok 154 - an unanswered steer releases its slot when its turn settles
+  ---
+  duration_ms: 0.541518
+  type: 'test'
+  ...
+# Subtest: uncertain input receipt reports its own settled turn from the saved journal
+ok 155 - uncertain input receipt reports its own settled turn from the saved journal
+  ---
+  duration_ms: 7.916232
+  type: 'test'
+  ...
+# Subtest: a silent Codex steer cannot block the prompt after that turn settles
+ok 156 - a silent Codex steer cannot block the prompt after that turn settles
+  ---
+  duration_ms: 92.800614
+  type: 'test'
+  ...
+# Subtest: settle-start confirms a running native owner without a saved session in one call
+ok 157 - settle-start confirms a running native owner without a saved session in one call
+  ---
+  duration_ms: 285.673799
+  type: 'test'
+  ...
+# Subtest: settle-start returns unknown promptly when a running native owner never confirms stop
+ok 158 - settle-start returns unknown promptly when a running native owner never confirms stop
+  ---
+  duration_ms: 240.388611
+  type: 'test'
+  ...
+1..158
+# tests 158
+# suites 0
+# pass 158
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 27510.490277
+```
+
+`node test-support/pick-tests.js --base ee81a5465`
+
+```text
+exit 0
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- viewer/test/app-comparison-launch.test.js viewer/test/app-comparison-verifier-delivery.test.js viewer/test/app-durable-lead-delivery.test.js viewer/test/app-lead-succession-init.test.js viewer/test/app-live-restart.test.js viewer/test/app-native-history.test.js viewer/test/app-native-pilot.test.js viewer/test/app-native-special.test.js viewer/test/app-planning-remote-single.test.js
+node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser -- viewer/test/app-send-now.spec.js
+node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/comparison-exact-entrypoint.test.js machine/test/comparison-fallback.test.js machine/test/comparison-launch.test.js machine/test/comparison-runtime.test.js machine/test/comparison-worker-cleanup.test.js machine/test/comparison-worker-results.test.js machine/test/name-guard.test.js machine/test/native-providers.test.js machine/test/native-runner.test.js machine/test/planning-sub-lead.test.js machine/test/project-lead-delegation.test.js
+```
+
+`picker-selected machine command (third line of the picker output)`
+
+```text
+exit 0
+[cache] machine: 1/11 cached (1 via executed-code match) (~1.1s CPU saved), 10 to run
+  PASS machine/test/comparison-worker-cleanup.test.js (0.6s) [1/10]
+  PASS machine/test/comparison-fallback.test.js (1.5s) [2/10]
+  PASS machine/test/comparison-exact-entrypoint.test.js (1.7s) [3/10]
+  PASS machine/test/name-guard.test.js (1.9s) [4/10]
+  PASS machine/test/native-providers.test.js (3.4s) [5/10]
+  PASS machine/test/project-lead-delegation.test.js (4.9s) [6/10]
+  PASS machine/test/planning-sub-lead.test.js (5.5s) [7/10]
+  PASS machine/test/comparison-launch.test.js (7.2s) [8/10]
+  PASS machine/test/comparison-runtime.test.js (10.2s) [9/10]
+  PASS machine/test/native-runner.test.js (38.7s) [10/10]
+[cache] machine: 10 passed, 0 failed, 1 cached
+```
+
+`picker-selected viewer Node command (first line of the picker output)`
+
+```text
+exit 1
+[cache] viewer-node: 1/9 cached (1 via executed-code match) (~0.2s CPU saved), 8 to run
+  PASS viewer/test/app-lead-succession-init.test.js (2.7s) [1/8]
+  PASS viewer/test/app-comparison-launch.test.js (4.5s) [2/8]
+  FAIL viewer/test/app-live-restart.test.js (exit 1, 8.2s) [3/8]
+      ...
+    1..2
+ok 103 - Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure
+  ---
+  duration_ms: 104.323084
+  type: 'test'
+  ...
+# Subtest: a start-problem placement refuses a live restart before stopping its lead
+ok 104 - a start-problem placement refuses a live restart before stopping its lead
+  ---
+  duration_ms: 6.933978
+  type: 'test'
+  ...
+# Subtest: a program becoming unavailable after the stop leaves one waiting card until restart succeeds
+ok 105 - a program becoming unavailable after the stop leaves one waiting card until restart succeeds
+  ---
+  duration_ms: 46.871271
+  type: 'test'
+  ...
+# Subtest: live restart drops an inherited blocked Antigravity pool for a usable AI
+ok 106 - live restart drops an inherited blocked Antigravity pool for a usable AI
+  ---
+  duration_ms: 77.698573
+  type: 'test'
+  ...
+# Subtest: quota alone leaves a live restart waiting after its original lead stops
+ok 107 - quota alone leaves a live restart waiting after its original lead stops
+  ---
+  duration_ms: 13.504009
+  type: 'test'
+  ...
+1..107
+# tests 131
+# suites 0
+# pass 130
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8181.196465
+  PASS viewer/test/app-durable-lead-delivery.test.js (11.9s) [4/8]
+  PASS viewer/test/app-native-special.test.js (15.8s) [5/8]
+  PASS viewer/test/app-native-history.test.js (16.9s) [6/8]
+  PASS viewer/test/app-native-pilot.test.js (49.4s) [7/8]
+  PASS viewer/test/app-planning-remote-single.test.js (147.7s) [8/8]
+[cache] viewer-node: 7 passed, 1 failed, 1 cached
+```
+
+`npm --prefix viewer test -- test/app-live-restart.test.js`
+
+```text
+exit 1
+    # Subtest: ended lead, archive
+    ok 3 - ended lead, archive
+      ---
+      duration_ms: 26.575335
+      type: 'test'
+      ...
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.725Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.725Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+    # Subtest: ended lead, archive-confirmed
+    ok 4 - ended lead, archive-confirmed
+      ---
+      duration_ms: 27.484897
+      type: 'test'
+      ...
+    1..4
+ok 102 - Archive closes the Restart lead card and a press waiting for admission starts nothing
+  ---
+  duration_ms: 113.011655
+  type: 'test'
+  ...
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.753Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.753Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.753Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
+# Subtest: Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure
+    # Subtest: slot start succeeds
+    ok 1 - slot start succeeds
+      ---
+      duration_ms: 131.411373
+      type: 'test'
+      ...
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.884Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.884Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.884Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.884Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
+# stall {"thread":"t1","at":"2026-12-28T04:47:36.884Z","session":"wc-t1-lead-2","reason":"startup","step":2,"outcome":"cleared","cause":"replaced"}
+    # Subtest: slot start fails
+    ok 2 - slot start fails
+      ---
+      duration_ms: 55.809624
+      type: 'test'
+      ...
+    1..2
+ok 103 - Restart lead C9: an ended lead waits for a slot, closes on success and can retry failure
+  ---
+  duration_ms: 187.68186
+  type: 'test'
+  ...
+# Subtest: a start-problem placement refuses a live restart before stopping its lead
+ok 104 - a start-problem placement refuses a live restart before stopping its lead
+  ---
+  duration_ms: 143.041198
+  type: 'test'
+  ...
+# Subtest: a program becoming unavailable after the stop leaves one waiting card until restart succeeds
+ok 105 - a program becoming unavailable after the stop leaves one waiting card until restart succeeds
+  ---
+  duration_ms: 28.852919
+  type: 'test'
+  ...
+# Subtest: live restart drops an inherited blocked Antigravity pool for a usable AI
+ok 106 - live restart drops an inherited blocked Antigravity pool for a usable AI
+  ---
+  duration_ms: 70.900982
+  type: 'test'
+  ...
+# Subtest: quota alone leaves a live restart waiting after its original lead stops
+ok 107 - quota alone leaves a live restart waiting after its original lead stops
+  ---
+  duration_ms: 8.794052
+  type: 'test'
+  ...
+1..107
+# tests 131
+# suites 0
+# pass 130
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5242.362193
+```
+
+Isolated failure excerpt:
+
+```text
+not ok 94 - the first start still returns its error before the user message is queued
+  ---
+  duration_ms: 18.74522
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w57/viewer/test/app-live-restart.test.js:3983:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+
+      {
+        body: {
+    +     archived: false,
+    +     asides: [],
+    +     cards: [],
+    +     cli: 'claude',
+    +     context: '',
+    +     created_at: '2026-12-28T04:47:36.394Z',
+```
