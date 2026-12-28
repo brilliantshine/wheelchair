@@ -621,6 +621,8 @@ class MachineService {
     this.sessionsPath = path.join(this.stateDir, 'sessions.json');
     this.nativeOwners = new (require('./lib/native/owners').NativeOwners)(this);
     this.config = {};
+    this.nativeStartupOptions = Object.keys(options).some(key => key.startsWith('native'));
+    this.agentTransportLock = Promise.resolve();
     this.signInGeneration = new SignInGeneration(this.stateDir);
     this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { scope: input => this.asideScope(input), gate: { enter: id => this.archiveConfirmed.enterAdmission(id), fenced: id => this.archiveFenced(id) }, admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
     this.sessions = {};
@@ -8421,6 +8423,22 @@ class MachineService {
         }
       }
       if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { ok: true, comparison_launch: 1 });
+      if (url.pathname === '/v1/agent-transport' && ['GET', 'POST'].includes(request.method)) {
+        await this.authorize(request, 'hub');
+        if (request.method === 'GET') return send(response, 200, { transport: this.config.agent_transport === 'terminal' ? 'terminal' : 'native' });
+        const input = await bodyOf(request);
+        if (!['native', 'terminal'].includes(input?.transport)) return send(response, 400, { error: 'transport must be native or terminal' });
+        const save = this.agentTransportLock.then(async () => {
+          const config = { ...this.config };
+          if (input.transport === 'terminal') config.agent_transport = 'terminal';
+          else delete config.agent_transport;
+          await atomicWrite(this.configPath, `${json(config)}\n`);
+          this.config = config;
+        });
+        this.agentTransportLock = save.catch(() => {});
+        await save;
+        return send(response, 200, { transport: input.transport });
+      }
       if (url.pathname === '/v1/diagram-sensitivity' && ['GET', 'POST'].includes(request.method)) {
         await this.authorize(request, 'hub');
         const script = this.options.sensitivityScript || path.join(ROOT, 'machine', 'sensitivity', 'set.sh');
