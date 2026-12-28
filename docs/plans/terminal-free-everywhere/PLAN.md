@@ -561,3 +561,4 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — Choice: T12, trials: two 40 KB files and a synthetic word; the bare `/compact` was sent by a small direct ACP client, because Wheelchair adds its own trailer to a typed message.
 - 2026-12-28 — Asked the lead: build Antigravity's limit in the adapter (compact at the end of the turn that passes it), or correct the Settings text.
 - 2026-12-28 — Decision (source: lead), D23: build Antigravity's limit in the adapter, under the seven rules now in section 6. Verification and the full run follow at once, unless the live trial fails.
+- 2026-12-28 — Decision (source: lead), T13: the proof that a compaction shrank the context is Antigravity's own usage before it and after the next real turn. The hub's `context_tokens` stays null for agents without a terminal, as on main: no page shows it, and its only use is the terminal compaction decision. Not a gap.
