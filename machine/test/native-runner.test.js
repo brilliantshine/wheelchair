@@ -5953,6 +5953,12 @@ test('login output outside markers is ignored with and without newlines', async 
   }
 });
 
+test('login read ends with the shell when a startup program keeps its output open', async () => {
+  const f = loginShellFixture('sleep 30 &\necho $! > "$HOME/child"\nexport LOGIN_VALUE=loaded\n');
+  try { assert.equal((await f.run('printf "%s" "$LOGIN_VALUE"')).output, 'loaded'); }
+  finally { process.kill(Number(fs.readFileSync(path.join(f.home, 'child'), 'utf8'))); }
+});
+
 test('failed login keeps service and session environment and warns once without retry', async () => {
   const f = loginShellFixture('echo read >> "$HOME/reads"\nexit 7\n');
   const first = await f.run('printf "%s:%s" "$PATH" "$WHEELCHAIR_PROGRESS"');
@@ -6014,7 +6020,6 @@ test('cancelled login starts no command and a later turn reads again', async () 
   assert.equal(fs.readFileSync(path.join(f.home, 'reads'), 'utf8'), 'read\nread\n');
 });
 
-
 test('bad login output uses the old environment without retry', async () => {
   const f = loginShellFixture('');
   const fake = path.join(f.home, 'bash');
@@ -6032,7 +6037,6 @@ test('overlapping commands survive a login shell startup output larger than a pi
   const results = await Promise.all([f.run('printf "$LOGIN_VALUE"'), f.run('printf "$LOGIN_VALUE"')]);
   assert.deepEqual(results.map(result => result.output), ['ready', 'ready']);
 });
-
 
 test('session Windows environment overrides the login PATH last', async () => {
   const f = loginShellFixture('export PATH="$HOME/login-bin"\n', { session: { PATH: '/windows/bin' } });

@@ -73,21 +73,33 @@ function loginEnvironment(service, abort, config) {
     const timer = setTimeout(() => finish({ failed: true }), config.loginTimeoutMs ?? 10000);
     abort.addEventListener('abort', cancelled, { once: true });
     if (abort.aborted) cancelled();
-    child.stdout.on('data', data => {
-      output += data.toString();
-      if (output.length > 4 * 1024 * 1024) finish({ failed: true });
-    });
-    child.once('error', () => finish({ failed: true }));
-    child.once('close', code => {
-      if (code !== 0) return finish({ failed: true });
+    // A startup file may leave a background program holding stdout open, so the
+    // shell's own exit and the end marker settle the read, not the pipe closing.
+    let exited = false;
+    const settle = closed => {
       const start = output.indexOf(begin), stop = output.indexOf(end, start + begin.length);
+      if (!closed && (start < 0 || stop < 0)) return;
       try {
         if (start < 0 || stop < 0) throw Error('missing markers');
         const env = JSON.parse(output.slice(start + begin.length, stop));
         if (!env || Array.isArray(env) || typeof env !== 'object' || Object.values(env).some(v => typeof v !== 'string')) throw Error('invalid environment');
         finish({ env });
       } catch { finish({ failed: true }); }
+      child.stdout.destroy();
+    };
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', data => {
+      output += data;
+      if (output.length > 4 * 1024 * 1024) finish({ failed: true });
+      if (exited) settle(false);
     });
+    child.once('error', () => finish({ failed: true }));
+    child.once('exit', code => {
+      if (code !== 0) return finish({ failed: true });
+      exited = true;
+      settle(false);
+    });
+    child.once('close', () => settle(true));
   });
 }
 
