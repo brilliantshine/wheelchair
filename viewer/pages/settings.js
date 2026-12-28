@@ -3434,6 +3434,7 @@
       h('div', { class: 'h-head' },
         h('div', { class: 'h-name' }, h('strong', { text: name }), h('span', { class: 'hint h-state', text: stateText })),
         sw),
+      st.native_minimum && h('p', { class: 'hint', text: `Agents without a terminal need ${st.native_minimum} or newer` }),
       st.installed && updateText && h('p', { class: 'hint', text: updateText }),
       actions,
       confirming && h('div', { class: 'actions h-confirm' },

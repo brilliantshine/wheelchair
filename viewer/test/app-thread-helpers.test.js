@@ -128,6 +128,21 @@ test('a start held for an account shows Waiting for an account and is not stuck'
   assert.equal(row.state, 'not-started'); assert.equal(row.step, 'Waiting for an account'); assert.equal(row.stuck, null);
 });
 
+test('a held start problem shows its reason without becoming stuck', () => {
+  const thread = fixture([child('held', { status: 'waiting', waiting_kind: 'start_problem', waiting_reason: 'Waiting: Codex is too old.', turn_ended: true, quiet_stage: 1, turn_started_at: undefined })], [card('held', 'startup_stuck')]);
+  const row = one(thread, 'held');
+  assert.equal(row.step, 'Waiting: Codex is too old.');
+  assert.equal(row.waiting_kind, 'start_problem');
+  assert.equal(row.stuck, null);
+  const confirming = child('confirming', { status: 'waiting', waiting_kind: 'start_problem', waiting_reason: 'blocked', unanswered_start: { body: {} }, turn_started_at: undefined });
+  const confirmation = one(fixture([confirming]), 'confirming');
+  assert.equal(confirmation.step, 'Waiting for launch confirmation');
+  assert.equal(Object.hasOwn(confirmation, 'waiting_kind'), false);
+  const account = one(fixture([child('account', { status: 'waiting' })]), 'account');
+  assert.equal(account.step, 'Waiting for an account');
+  assert.deepEqual(Object.keys(account), ['name', 'title', 'role', 'state', 'step', 'since', 'stuck']);
+});
+
 test('archived threads, including package coordinators, return nothing', () => {
   assert.deepEqual(helpers(fixture([child('w')], [], { archived: true }), NOW), { helpers: [] });
   assert.deepEqual(helpers(fixture([child('w')], [], { archived: true, package: { items: [] } }), NOW), { helpers: [] });

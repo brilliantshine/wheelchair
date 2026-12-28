@@ -998,6 +998,11 @@ function gatedPending(thread) {
   return ['stopping', 'placement', 'reserved', 'dispatched', 'retiring', 'initializing'].includes(thread?._gated_restart?.phase);
 }
 
+function gatedStartWait(thread) {
+  const op = thread?._gated_restart;
+  return gatedPending(thread) && Array.isArray(op.waiting_problems) && op.waiting_problems.length ? op.waiting_reason || null : null;
+}
+
 function ownsStartup(thread, lead) {
   const op = thread._gated_restart;
   return op?.name === lead.name && ['reserved', 'dispatched', 'retiring'].includes(op.phase);
@@ -1821,7 +1826,7 @@ module.exports = {
   pending, blocksDelivery, ownedLimit, recordOwnedLimit, assessApproval, tryReserve, needsReconcile, gateClosed,
   recoverInitialization, applyInitializationEvent, confirmPromotedExit, recordPromotedExit, childrenContext,
   candidateEvent, reconcile, afterCandidateReady, promote, withRestartAdmission, cancelForArchive, refreshOwnedLimit,
-  gatedPending, gatedRecoveryPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
+  gatedPending, gatedStartWait, gatedRecoveryPending, ownsStartup, inSuccessionLineage, syncRecoveryNotice, pressRecovery, requestGatedRestart,
   checkGuard, checkGuardNow,
   gatedEvent, needsGatedReconcile, reconcileGated, finishArchiveCancellation,
 };

@@ -42,6 +42,22 @@ test.describe('assistant pop-up', () => {
     await ctx.timedTranscript(id, [['human', 'hello', '2025-12-31T00:00:00.000Z'], ...lines]);
   };
 
+  test('shows the assistant start problem card', async ({ page }) => {
+    ctx.machine.status.native_starts = { assistant: { required: true, clis: ['claude'] } };
+    ctx.machine.status.claude = { installed: true, logged_in: true, version: '1.0.0 (Claude Code)', tool_observation: 'ready', managed: true };
+    await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    const assistant = await turnOn(page);
+    await api(ctx, `/threads/${assistant}/messages`, { method: 'POST', body: { text: 'hello' } });
+    await projectPage(page);
+    await page.locator('.wc-asst-float').click();
+    const card = page.locator('.wc-asst-panel [data-card]', { hasText: 'No AI can start' });
+    await expect(card).toContainText('Claude Code on hub is 1.0.0');
+    await expect(page.locator('.wc-asst-wait')).toContainText('Waiting:');
+    await expect(card.getByRole('button', { name: 'Update Claude Code' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+  });
+
   test('popup links keep their conversation IDs across the Assistant and Project lead switch', async ({ page }, testInfo) => {
     const assistant = await turnOn(page);
     const project = await ctx.make({ cli: 'claude' });

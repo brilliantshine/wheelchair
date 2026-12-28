@@ -165,7 +165,10 @@
       || null;
   }
   function deliveryWait(d) {
-    const lead = leadsOf(d).filter((s) => s.live).pop();
+    const lead = leadsOf(d).filter((s) => s.live || s.status === 'waiting').pop();
+    if (d?.thread?.restart_start_wait) return d.thread.restart_start_wait;
+    if (d?.thread?.restart?.state === 'pending' && d.thread.restart.waiting_kind === 'start_problem') return d.thread.restart.waiting_reason || '';
+    if (lead?.status === 'waiting' && lead.waiting_kind === 'start_problem') return lead.waiting_reason || '';
     if (waitingOf(d).some(entry => !entry.terminal_transferred)) {
       if (lead?.delivery?.state === 'typing_paused') return 'Queued chat is paused while Typing is on.';
       if (lead?.delivery?.state === 'typing_draft') return 'Queued chat is waiting for the terminal draft to be cleared.';
@@ -1131,16 +1134,29 @@
     } else if (card.kind === 'needs') {
       eyebrow('NEEDS YOU');
       box.append(el('h3', '', card.title || ''));
-      if (card.body) { const body = el('div'); if (card.blocker_type === 'sign_in') body.append(el('p', '', card.body)); else md(c, card.body, body); box.append(body); }
+      if (card.reason === 'start_problem') {
+        for (const line of card.lines || []) {
+          box.append(el('p', '', line.text));
+          if (line.detail) box.append(el('p', 'dim', line.detail));
+          if (line.action === 'update' && !card.answered) {
+            const label = (window.WHEELCHAIR_TOOLS || []).find(t => t.provider === line.provider)?.displayName || line.provider;
+            const update = el('button', '', 'Update ' + label); update.type = 'button';
+            update.disabled = Boolean(pressing[card.id] || line.state === 'waiting' || line.state === 'updating');
+            update.addEventListener('click', () => press(c, card, 'update', line.id)); box.append(update);
+          }
+        }
+      } else if (card.body) { const body = el('div'); if (card.blocker_type === 'sign_in') body.append(el('p', '', card.body)); else md(c, card.body, body); box.append(body); }
       if ((card.items || []).length) { const list = el('ul'); for (const item of card.items) list.append(el('li', '', item)); box.append(list); }
       if (card.resolved_by) box.append(el('p', '', card.resolved_note || (card.resolved_by === 'user' ? 'Dismissed' : 'Resolved')));
       if (card.system && !card.answered) {
-        if (card.reason === 'lead_restart') {
+        if (card.reason === 'start_problem') {
+          const retry = el('button', 'primary', 'Try again'); retry.type = 'button'; retry.disabled = Boolean(pressing[card.id]); retry.addEventListener('click', () => press(c, card, 'try-again')); box.append(retry);
+        } else if (card.reason === 'lead_restart') {
           const restart = el('button', 'primary', 'Restart lead'); restart.type = 'button';
           restart.disabled = Boolean(card.restarting || pressing[card.id] || data.thread.archived || data.thread.handed_off || data.thread.handoff_op);
           restart.addEventListener('click', () => press(c, card, 'stop-and-restart')); box.append(restart);
         } else if (card.session && data.thread.sessions?.some(s => s.name === card.session && s.transport !== 'native')) { const a = el('a', '', 'Open terminal'); a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session); box.append(a); }
-        if (!card.blocking || card.auto_merge) { const dismiss = el('button', '', 'Dismiss'); dismiss.type = 'button'; dismiss.addEventListener('click', async () => {
+        if (!card.blocking || card.auto_merge) { const dismiss = el('button', '', 'Dismiss'); dismiss.type = 'button'; dismiss.disabled = Boolean(pressing[card.id]); dismiss.addEventListener('click', async () => {
           const targetThread = c.thread;
           dismiss.disabled = true; try { await post(T + '/cards/' + encodeURIComponent(card.id) + '/dismiss', {}); delete cardErrors[card.id]; }
           catch (e) { cardErrors[card.id] = e.message; }
@@ -1198,7 +1214,7 @@
     pressing[card.id] = true;
     const once = card.kind === 'question';
     if (once && c === cur) { card.answered = true; sig = ''; render(); }
-    else if (card.reason === 'lead_restart' && c === cur) { sig = ''; render(); }
+    else if ((card.reason === 'lead_restart' || card.reason === 'start_problem') && c === cur) { sig = ''; render(); }
     try { await post(threadApi(c) + '/cards/' + encodeURIComponent(card.id) + '/press', value === undefined ? { action } : { action, value }); delete cardErrors[card.id]; }
     catch (e) { if (once && !/already answered/.test(e.message)) card.answered = false; cardErrors[card.id] = e.message; }
     finally { delete pressing[card.id]; }
@@ -1254,9 +1270,10 @@
     // A project lead starts when written to, so one never started is not "stopped".
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
-    const startError = (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || c.startError || '';
+    const lastLead = leadsOf(c.data).at(-1);
+    const startError = (c.data.thread?.first_start_waiting && !lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || c.startError || '';
     const followRecovery = followUpdate?.resume_chat || followUpdate?.state === 'recovering';
-    const dead = !live && !followRecovery && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
+    const dead = !live && !followRecovery && !c.data.thread?.restart_start_wait && !(c.data.thread?.restart?.state === 'pending' && c.data.thread.restart.waiting_kind === 'start_problem') && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
     stopped.hidden = !dead;
     if (dead) {
       const what = el('p', '', c.kind === 'lead' ? "The project lead isn't running" : "The assistant isn't running");
@@ -1304,7 +1321,7 @@
         }
       }
     }
-    const canSend = c.kind === 'lead' || live || observedPendingRestart || c.data.thread?.restart_can_queue;
+    const canSend = c.kind === 'lead' || live || observedPendingRestart || c.data.thread?.restart_can_queue || c.data.thread?.first_start_waiting;
     const busy = c.sending || c.plUploading;
     const locked = c.kind === 'lead' && !c.plDraftReady;
     const hasConflict = c.kind === 'lead' && Boolean(c.plSnap && Array.isArray(c.plSnap.conflicts) && c.plSnap.conflicts.length);

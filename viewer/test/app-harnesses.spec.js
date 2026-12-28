@@ -750,3 +750,20 @@ test.describe('phone', () => {
       await expect(page.locator('#onboarding')).toHaveCount(0, { timeout: 8000 });
     });
 });
+
+test('minimum versions follow the machine native enrollment', async ({ page }) => {
+  const { setup, close, api } = require('./helpers/app.js');
+  const { signIn } = require('./helpers/app-threads-world.js');
+  const ctx = await setup({ allowReset: true });
+  try {
+    ctx.machine.status.native_starts = { assistant: { required: true, clis: ['codex'] } };
+    await signIn(page, ctx);
+    await page.goto(ctx.server.url + '/app/settings#providers');
+    await expect(row(page, 'gpt')).toContainText('Agents without a terminal need 0.178.0 or newer');
+    if (process.env.T6_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.T6_SCREENSHOTS, 'settings.png') });
+    delete ctx.machine.status.native_starts;
+    await api(ctx, '/harnesses?fresh=1');
+    await page.reload();
+    await expect(row(page, 'gpt')).not.toContainText('Agents without a terminal need');
+  } finally { await close(ctx); }
+});

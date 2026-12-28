@@ -1116,3 +1116,93 @@ test('messages remain accepted after two failed lead attempts', async () => {
     assert.deepEqual(messages, ['first', 'later']);
   });
 });
+
+
+test('chat exposes whether the first lead can hold input in live and cached responses', async t => {
+  const { Hub } = require('../app/hub.js');
+  const { ChatResponseCache, conditionalChat, decorateChatResult } = require('../app/chat-cache.js');
+  const { emptyThread } = require('../app/threads.js');
+  const hub = new Hub({ stateDir: await require('./helpers/server.js').makeDir('first-chat-') });
+  await hub.state.init();
+  t.after(() => hub.close());
+  const thread = { ...emptyThread({ project: '/srv/proj', machine: 'hub' }), sessions: [{ name: 'first', role: 'lead', live: false, status: 'failed', launch_confirmed: false, queue: [] }] };
+  await hub.save(thread);
+  const cache = new ChatResponseCache();
+  const check = async expected => {
+    assert.equal((await hub.chat(thread.id)).thread.first_start_waiting, expected);
+    const result = await conditionalChat(hub, thread.id, { cache, decorate: decorateChatResult });
+    assert.equal(JSON.parse(result.bodyBytes.toString()).thread.first_start_waiting, expected);
+  };
+  await check(true);
+  await hub.updateThread(thread.id, item => { item.sessions[0].launch_confirmed = true; });
+  await check(false);
+});
+
+test('gated start wait follows the saved operation in live, cached, and Agents projections', async t => {
+  const { Hub } = require('../app/hub.js');
+  const { ChatResponseCache, conditionalChat, decorateChatResult } = require('../app/chat-cache.js');
+  const { emptyThread } = require('../app/threads.js');
+  const { projectThread } = require('../app/polling.js');
+  const { buildAgents } = require('../app/agents.js');
+  const hub = new Hub({ stateDir: await require('./helpers/server.js').makeDir('gated-chat-') });
+  await hub.state.init();
+  t.after(() => hub.close());
+  const thread = { ...emptyThread({ project: '/srv/proj', machine: 'hub' }), sessions: [{ name: 'lead', role: 'lead', live: false, status: 'ended', queue: [] }] };
+  await hub.save(thread);
+  const cache = new ChatResponseCache();
+  let etag;
+  const check = async expected => {
+    assert.equal((await hub.chat(thread.id)).thread.restart_start_wait, expected);
+    const result = await conditionalChat(hub, thread.id, { cache, decorate: decorateChatResult, ifNoneMatch: etag });
+    assert.equal(result.status, 200);
+    etag = result.etag;
+    assert.equal(JSON.parse(result.bodyBytes.toString()).thread.restart_start_wait, expected);
+    const saved = await hub.thread(thread.id);
+    assert.equal(buildAgents([saved])[0].restart_start_wait, expected);
+    assert.equal(buildAgents([projectThread(saved)])[0].restart_start_wait, expected);
+  };
+  await check(null);
+  await hub.updateThread(thread.id, item => { item._gated_restart = { phase: 'placement', waiting_reason: 'quota wait' }; });
+  assert.equal((await hub.chat(thread.id)).thread.restart_start_wait, null);
+  await hub.updateThread(thread.id, item => { Object.assign(item._gated_restart, { waiting_reason: 'Waiting: Codex is too old.', waiting_problems: [{ provider: 'gpt', machine: 'hub', cause: 'too_old' }] }); });
+  await check('Waiting: Codex is too old.');
+  await hub.updateThread(thread.id, item => { delete item._gated_restart.waiting_problems; });
+  await check(null);
+});
+
+test('gated restart wait is public for automatic recovery and an attempted restart', async t => {
+  const { Hub } = require('../app/hub.js');
+  const { emptyThread } = require('../app/threads.js');
+  const succession = require('../app/succession.js');
+  for (const automatic of [true, false]) await t.test(automatic ? 'automatic' : 'attempt', async t => {
+    const machine = await startMachine();
+    t.after(() => machine.stop());
+    const dir = await require('./helpers/server.js').makeDir('gated-auto-');
+    await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub', ...entry(machine) } }));
+    Object.assign(machine.status, {
+      live_restart: 1, lead_succession: 1, lead_input_protocol: 1,
+      native_starts: { projects: { '/srv/proj': { lead: { required: true, clis: ['claude'] } } } },
+      claude: { installed: false, logged_in: true, tool_observation: 'missing' },
+    });
+    const hub = new Hub({ stateDir: dir, codeVersion: machine.status.version });
+    await hub.state.init();
+    t.after(() => hub.close());
+    const lead = { name: 'lead', role: 'lead', provider: 'claude', cli: 'claude', account: 'default-claude', live: false, status: 'ended', created_at: new Date().toISOString(), init_gate: { state: 'open', submit_id: 'first' }, queue: [] };
+    const record = { ...emptyThread({ project: '/srv/proj', machine: 'hub' }), sessions: [lead], active_lead: lead.name };
+    await hub.save(record);
+    await hub.withThread(record.id, async () => {
+      const current = await hub.thread(record.id);
+      await succession.requestGatedRestart(hub, current, current.sessions[0], automatic ? { automatic: true } : { attemptId: 'attempt-one' });
+    });
+    const deadline = Date.now() + 3000;
+    let result;
+    do {
+      result = await hub.chat(record.id);
+      if (result.thread.restart_start_wait) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    } while (Date.now() < deadline);
+    assert.match(result.thread.restart_start_wait || '', /Waiting:/);
+    assert.ok(result.cards.some(card => card.reason === 'start_problem' && !card.answered));
+    assert.equal(result.thread.restart?.attempt_id || null, automatic ? null : 'attempt-one');
+  });
+});

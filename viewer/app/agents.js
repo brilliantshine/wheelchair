@@ -214,7 +214,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     const restart = liveRestart.latestOutcome(thread);
     const restartHistory = liveRestart.publicHistory(thread);
     const succession = positions.length > 1 ? positions.map((p, i) => ({ session: nodes.get(p.session.name), superseded_at: i < positions.length - 1 ? (p.session.superseded_at || positions[i + 1].edge?.at || null) : null, account_name: positions[i + 1]?.edge?.from_account?.name || nodes.get(p.session.name).account_name, edge_from_previous: p.edge ? { from_account_name: p.edge.from_account?.name || null, to_account_name: p.edge.to_account?.name || null, at: p.edge.at } : null })) : [];
-    return [{ ...(succession.length ? { succession } : {}), ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, ...require('./rounds.js').labels(thread), lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), restart_eligible: restartEligible, restart, restart_history: restartHistory, question_paths, rounds: { review, ...(workRound > 1 ? { earlier } : {}) }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
+    return [{ ...(succession.length ? { succession } : {}), ...(thread.package ? { package_items: require('./packages.js').itemStates(thread, byId).map(item => { const member = byId.get(item.thread_id); return { item_id: item.item_id, title: item.title, state: item.state, waiting_on: item.waiting_on, thread_id: item.thread_id, lead_name: member?.lead_name || null, stage: item.stage ?? stages[item.thread_id] ?? null, archived: !!member?.archived }; }) } : {}), ...(thread.archived ? { archived: true, archived_at: thread.archived_at || null, updated_at: thread.updated_at || null } : {}), thread_id: thread.id, thread_title: thread.title, ...require('./rounds.js').labels(thread), lead_name: thread.lead_name, machine: thread.machine, project: thread.multi_repo?.name || path.basename(thread.project || ''), stage: stages[thread.id] ?? null, finished, ...(finished && finishedAt ? { finished_at: finishedAt } : {}), restart_eligible: restartEligible, restart, restart_start_wait: require('./succession.js').gatedStartWait(thread), restart_history: restartHistory, question_paths, rounds: { review, ...(workRound > 1 ? { earlier } : {}) }, asides: (thread.asides || []).filter((a) => a.status === 'open').map((a) => ({ kind: 'aside', id: a.id, number: a.number, display_title: `Side conversation ${a.number}`, state: a.turn || a.pending?.length ? 'working' : 'idle' })), counts, session: root, children: root.children }];
   });
 }
 
@@ -290,7 +290,8 @@ function helpers(thread, now = Date.now(), hub) {
     if (node.state === 'waiting' && !onChildren) continue;
     const held = node.state === 'not-started' && node.status === 'waiting';
     const confirming = held && !node.waiting_provider && thread.sessions.find(s => s.name === node.name)?.unanswered_start;
-    const waitLabel = confirming ? 'Waiting for launch confirmation' : 'Waiting for an account';
+    const problem = held && !confirming && node.waiting_kind === 'start_problem' && node.waiting_reason;
+    const waitLabel = confirming ? 'Waiting for launch confirmation' : problem || 'Waiting for an account';
     const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !waitingOnChildren(thread, node)
       && !waitingOnUser(thread, node, hub?.quietEscalateMs, now);
     let stuck = null;
@@ -307,6 +308,7 @@ function helpers(thread, now = Date.now(), hub) {
       name: node.name, title: node.display_title, role: node.role, state: node.state,
       step: held ? waitLabel : node.activity?.current?.label || node.waiting_on?.label || null,
       since: node.turn_started_at || node.created_at || null, stuck,
+      ...(problem ? { waiting_kind: 'start_problem' } : {}),
     });
   }
   out.sort((a, b) => String(a.since || '').localeCompare(String(b.since || '')) || a.name.localeCompare(b.name));
