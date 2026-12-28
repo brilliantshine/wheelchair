@@ -944,7 +944,7 @@ test('a stopped lineage lead without a pool is refused whether Antigravity works
   for (const blocked of [false, true]) await t.test(blocked ? 'blocked' : 'working', async t => {
     const f = await fixture(t, { lead: { model: 'auto', quota_pool: undefined } });
     if (blocked) {
-      Object.assign(f.machine.status, { native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['agy'] } } } },
+      Object.assign(f.machine.status, { native_starts: { default: { lead: { required: true, clis: ['agy'] } } },
         agy: { installed: false, logged_in: true, tool_observation: 'missing' } });
       usage.clearCache(f.hub);
     }
@@ -969,7 +969,7 @@ test('a stopped gated restart shows a start problem until Try again admits one r
   };
   const succession = require('../app/succession.js');
   Object.assign(f.machine.status, {
-    native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['agy'] } } } },
+    native_starts: { default: { lead: { required: true, clis: ['agy'] } } },
     agy: { installed: false, logged_in: true, tool_observation: 'missing' },
   });
   usage.clearCache(f.hub);
@@ -1058,7 +1058,7 @@ test('a stopped lineage lead drops an inherited blocked pool but waits for an ex
   for (const explicit of [false, true]) await t.test(explicit ? 'explicit pool' : 'inherited pool', async t => {
     const f = await fixture(t);
     Object.assign(f.machine.status, {
-      native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['claude'] } } } },
+      native_starts: { default: { lead: { required: true, clis: ['claude'] } } },
       claude: { installed: true, logged_in: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' },
       agy: { installed: false, logged_in: true, tool_observation: 'missing' },
       accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
@@ -1094,7 +1094,7 @@ test('a stopped lineage lead drops an inherited blocked pool but waits for an ex
 test('a live gated restart keeps its blocked pool even when another AI can start', async t => {
   const f = await fixture(t);
   Object.assign(f.machine.status, {
-    native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['claude'] } } } },
+    native_starts: { default: { lead: { required: true, clis: ['claude'] } } },
     claude: { installed: true, logged_in: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' },
     agy: { installed: false, logged_in: true, tool_observation: 'missing' },
     accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
@@ -1125,7 +1125,7 @@ test('recovery closes the start-problem card in its save only when no other sess
 test('archiving a stopped gated restart closes its waiting start-problem card', async t => {
   const f = await fixture(t);
   Object.assign(f.machine.status, {
-    native_starts: { projects: { [f.dir]: { lead: { required: true, clis: ['agy'] } } } },
+    native_starts: { default: { lead: { required: true, clis: ['agy'] } } },
     agy: { installed: false, logged_in: true, tool_observation: 'missing' },
   });
   usage.clearCache(f.hub);
