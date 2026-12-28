@@ -2323,3 +2323,71 @@ for (const kind of ['assistant', 'project lead', 'group project lead']) {
     assert.deepEqual(f.eventErrors, []);
   });
 }
+
+test('handover waits for an uncertain receipt and delivers only the unsent message to the successor', { timeout: 45000 }, async t => {
+  const f = await switchFixture(t);
+  const { hub } = f;
+  const lead = await switchLead(f, 'native');
+  await handoverAccount(f);
+  await f.setSwitch('terminal');
+  const sessions = require('../app/sessions');
+  const succession = require('../app/succession');
+  const usage = require('../app/usage');
+  const call = hub.call.bind(hub);
+  const uncertain = 'Accepted but the reply was lost.';
+  const unsent = 'Deliver this after handover.';
+  const submits = [];
+  let missingReceipt;
+  let canReadReceipt = false;
+  t.mock.method(hub, 'call', async (machine, route, method, body, ...args) => {
+    if (route.includes('/receipts/') && missingReceipt && route.split('/').includes(missingReceipt) && !canReadReceipt)
+      throw Object.assign(new Error('Fixture receipt lookup unavailable'), { status: 503 });
+    const response = await call(machine, route, method, body, ...args);
+    if (route.endsWith('/submit') && [uncertain, unsent].some(text => body.text?.startsWith(text))) {
+      submits.push({ route, text: body.text.split('\n')[0] });
+      if (body.text.startsWith(uncertain) && !missingReceipt) {
+        assert.equal(response.disposition, 'accepted');
+        missingReceipt = body.id;
+        throw Object.assign(new Error('Fixture submit reply lost'), { status: 503 });
+      }
+    }
+    return response;
+  });
+
+  const ids = await hub.withCoordinatedThread(lead.thread_id, async () => {
+    const saved = await hub.thread(lead.thread_id);
+    const source = saved.sessions.find(item => item.name === lead.name);
+    await sessions.enqueue(hub, saved, lead.name, uncertain, 'user', false, { deliver: false });
+    await sessions.enqueue(hub, saved, lead.name, unsent, 'user', false, { deliver: false });
+    const ids = source.queue.map(item => item.id);
+    await sessions.deliver(hub, saved, source, { skipSuccession: true, coordinated: true });
+    assert.ok(missingReceipt);
+    assert.equal(source.queue[0].submit_id, missingReceipt);
+    assert.ok(require('../app/lead-input').hasUnresolvedDelivery(saved));
+    const now = Date.now();
+    await usage.record(hub, { account: lead.account, provider: lead.provider, at: new Date(now).toISOString(),
+      week: { used: 99, resets_at: new Date(now + 3600000).toISOString() } });
+    assert.equal(await succession.tryReserve(hub, saved, source, { queueDeliverable: true, coordinated: true }), false);
+    assert.equal(saved._succession, undefined);
+    return ids;
+  });
+  canReadReceipt = true;
+  await until(async () => {
+    await hub.retryQueues();
+    return (await hub.thread(lead.thread_id))._succession;
+  }, 'handover did not reserve after the machine receipt was recovered');
+  const saved = await finishHandover(f, lead);
+  const settled = await until(async () => {
+    await f.finishTerminalTurn(f.ctx.instance.sessions[saved.active_lead]);
+    await hub.retryQueues();
+    const current = await hub.thread(lead.thread_id);
+    const successor = current.sessions.find(item => item.name === saved.active_lead);
+    return successor.turn_ended && successor.queue.length === 0 && current;
+  }, 'successor did not receive the unsent message');
+  assert.deepEqual(settled.sent.filter(item => ids.includes(item.queue_id)).map(item => [item.queue_id, item.to]),
+    [[ids[0], lead.name], [ids[1], saved.active_lead]]);
+  assert.deepEqual(submits, [
+    { route: `/v1/lead-input/${lead.name}/submit`, text: uncertain },
+    { route: `/v1/lead-input/${saved.active_lead}/submit`, text: unsent },
+  ]);
+});
