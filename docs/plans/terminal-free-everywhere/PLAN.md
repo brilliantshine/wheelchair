@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-everywhere
-status: implementing
+status: verifying
 created: 2026-12-27
 ---
 
@@ -415,7 +415,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | T6 | Mac build step; smoke scripts test the default (sections 1, 2, 9) | `.github/workflows/ci.yml`, `test-support/`; after T1 | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-70 | the step's command, test-support tests | done |
 | T7 | Docs, routers and the guide (section 10) | `docs/guide/`, `protocol/`, `machine/{API,AGENTS}.md`, `viewer/app/API.md`; after all code | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-79 | picker, `Source:` check | done |
 | T8 | P5: the WSL build | report only; final code commit | standard | — | section 2 | pending |
-| T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-81 | Trials before merge | in_progress |
+| T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-81 | Trials before merge | done |
 
 ## Log
 
@@ -528,3 +528,8 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — `25a2a53c1` checked: viewer Node after T7, 214 of 215 files pass, and no fixture process outlives the run. The one failure was the open `app-native-special` one, now explained.
 - 2026-12-28 — Closed: the unexplained `app-native-special.test.js` failure. The test read a sent message's record as soon as the turn ended, but the hub may still be waiting for that message's receipt. Main has the same line. It now also waits for the queue to empty, as the test's other waits do. Under load it failed 7 of 48 runs before and 0 of 64 after.
 - 2026-12-28 — T9, Kimi's "no account has room": reproduced without starting an agent. The trial script rewrote Kimi's launcher after its version check, so the machine reported "Checking Kimi Code's version", and the hub counted the account as signed out until its cached answer expired. Placement accepts Kimi seconds later. Not a product fault; the worker has the fix for its script.
+- 2026-12-28 — T9 accepted (band: self, report only): merged by branch at `75ffbf624`, because it had sent more than one result. I read each trial's output, and stopped worker-81 with only queued wording requests left. P6 passes on every AI it names; Check Once Built 1 to 4 are in COMPLETION.md. No product code changed.
+- 2026-12-28 — Compaction is proven live on Kimi and Antigravity, so no accepted risk is needed. The first tries proved nothing: the scratch files were not in the lead's worktree. The skill trials had the same fault and were all repeated.
+- 2026-12-28 — Codex's personal server works from a config file. The earlier failure came from passing it with `-c`, which Codex drops once Wheelchair passes its own servers. Service variables reach it only if its entry lists them in `env_vars`; the guide now says so (text only, D22).
+- 2026-12-28 — T9 row 3: the Codex helper stops with its lead in all three runs. A command it had already started may outlive the turn. That is Codex's own rule, reproduced without Wheelchair, and stopping the agent ends it. Not changed; the lead was told. See the note at the end of `reports/T9.md`.
+- 2026-12-28 — Choice: T9, trials: synthetic words, Pi on `qwen/qwen3.5-9b`, Antigravity on `gemini-4-neon`, the scratch hub's reserve set to zero, and forwarding proxies that save only the events each row needs.

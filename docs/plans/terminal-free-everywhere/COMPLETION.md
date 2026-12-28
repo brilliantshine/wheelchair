@@ -72,11 +72,27 @@ Every row was built in this run. Prior work is not listed because the plan names
 
 | # | Owner | Result |
 |---|---|---|
-| 1 | T9 | pending: T9 is still running |
-| 2 | T9, T3a | pending: T9 is still running |
-| 3 | T9 | pending: T9 is still running |
-| 4 | T9 | pending: T9 is still running |
+| 1 | T9 | **Pass**, real accounts. Kimi: context fell from 191,988 to 23,881 tokens (window 262,144), the session recorded `full_compaction.begin` and `.complete`, and the thread answered two more reads and a further turn. Antigravity: 534,181 to 30,594 tokens (window 1,048,576), a checkpoint recorded, and the thread answered afterwards. `reports/T9.md`, Corrected compaction trials |
+| 2 | T9, T3a | **Pass by test; not seen live.** Neither AI asked permission for its helper in the live trials, so there was no request to approve. A live request for another tool (`run_command`) was refused. Approval by exact name is proven by the renamed-call and doubled-name cases in `native-providers.test.js`. `reports/T9.md`, sections 5 and Follow-up |
+| 3 | T9 | **Pass**, real account, two runs: the researcher called Codex's web search inside its `exec` tool and got results. Codex runs with full access in every role, as on main (D20). `reports/T9.md`, sections 6 and Codex follow-up |
+| 4 | T9 | **Pass**, the "shows as failed" half: a server that demanded a sign-in was reported failed and the lead carried on. No real sign-in was used. `reports/T9.md`, section 7 |
 | 5 | T4's zsh test, on the Mac jobs | pending; zsh is not installed on hearth |
+
+### Trials before merge
+
+P6, real accounts on hearth, in `reports/T9.md`:
+
+| What | Claude | Codex | Kimi | Antigravity | Pi |
+|---|---|---|---|---|---|
+| Helper; its word not shown as the lead's | pass | pass | pass | pass | has none; its instructions say so |
+| Skill | pass | pass | pass | pass | pass; one early miss, then passes |
+| Local personal server | pass | pass, file-configured | pass | pass | pass |
+| HTTP server | not tried | not tried | pass | pass | not tried |
+| SSE server | not tried | not tried | pass | skipped and named, as designed | not tried |
+
+- Switch off, restart, switch on, restart: pass on Pi, with the running lead answering in between.
+- Interrupted Codex lead: pass. In all three runs the helper's turn was aborted within 12 ms of the lead's.
+- P5, the WSL build: **pending**, T8, after the full run.
 
 ### Integrated runs before verification
 
@@ -95,6 +111,8 @@ Pending.
 ## Known gaps / residual risks
 
 - PLAN.md, Accepted Risks.
+- **A command a Codex helper already started can outlive the interrupted turn.** The helper itself stops. In two of three live runs its shell command was still running 30 seconds later. That is Codex's own rule for interrupted turns: with Codex 0.180.0 alone and none of Wheelchair's code, a command also survived `turn/interrupt`, in both of two runs. Stopping the agent ended it both times (one run with SIGTERM, one with SIGKILL).
+- **Codex gives a personal server only basic variables** plus the ones its entry lists in `env_vars`. The guide says so.
 - `app-codex-missed-turn-end`, `app-project-schedule-e2e` and `branch-name` fail with an empty home folder, on main too.
 - `screen.test.js` sometimes fails under load, on main too.
 
