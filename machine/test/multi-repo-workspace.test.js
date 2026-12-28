@@ -511,7 +511,7 @@ function nativeRunner(machine, handles = new Map()) {
   owners.start = async config => {
     const { name, version, role, thread, account, cli, buildBinding } = config;
     const launch = require('../lib/native/journal').identity(config);
-    const handle = { launch, role, thread, account, cli, buildBinding,
+    const handle = { launch, role, thread, account, cli, buildBinding, config,
       workerCheckout: role === 'worker' ? config.cwd : undefined, receipts: new Map() };
     handles.set(name, handle);
     return { version, capabilities: ['submit'], buildBinding, conversation: 'fixture-conversation' };
@@ -1076,24 +1076,35 @@ test('terminal assistant and project leads restart with their original special i
   } finally { await f.close(); }
 });
 
-test('group project lead restarts without a thread branch and starts its researcher', async () => {
+test('group project lead uses a terminal when its native profile cannot read member repositories', async t => {
   const f = await fixture();
   try {
     const special = { project_lead: true, prompt_role: 'project-lead', project_machine: 'local' };
     const old = await started(f.start('lead', 'wc-group-project-old', special));
     enableNative(f);
-    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['codex'] });
-    const lead = await started(f.start('lead', 'wc-group-project-new', { ...special, cli: 'codex', model: 'gpt-5', restart_attempt: 'group-project' }));
-    assert.equal(lead.transport, 'native');
+    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['claude', 'codex'] });
+    f.machine.cliStatus = () => ({ version: '2.1.348 (Claude Code)' });
+    const selection = require('../lib/native/selection');
+    const override = t.mock.method(selection, 'transport', () => 'native');
+    const probe = await started(f.start('lead', 'wc-group-project-probe', { ...special, cli: 'claude', model: 'sonnet', restart_attempt: 'probe' }));
+    const config = f.machine.nativeOwners.owners.get(probe.name).config;
+    const adapter = require('../../connectors').machine('claude').native(config);
+    assert.equal(adapter.argv[adapter.argv.indexOf('--tools') + 1], '');
+    assert.equal(require('../lib/native/tools').available('project-lead').some(tool => /snapshot|read_document/.test(tool.name)), false);
+    recordStopped(f.machine, probe);
+    override.mock.restore();
+    f.machine.nativeStartupOptions = false;
+    f.machine.config.agent_transport = 'native';
+    const lead = await started(f.start('lead', 'wc-group-project-new', { ...special, cli: 'claude', restart_attempt: 'group-project' }));
+    assert.notEqual(lead.transport, 'native');
     assert.equal(lead.branch, null);
     assert.equal(lead.worktree, old.worktree);
     for (const alias of ['a', 'b']) assert.equal(fs.readFileSync(path.join(lead.worktree, alias, 'readme'), 'utf8'), 'base\n');
-    const helper = await started(f.start('researcher', 'wc-group-project-researcher', { cli: 'codex', model: 'gpt-5', project_lead_helper: true, project_machine: 'local', started_by: lead.name }));
-    assert.equal(helper.transport, 'native');
+    const helper = await started(f.start('researcher', 'wc-group-project-researcher', { project_lead_helper: true, project_machine: 'local', started_by: lead.name }));
+    assert.notEqual(helper.transport, 'native');
     assert.equal(helper.worktree, lead.worktree);
   } finally { await f.close(); }
 });
-
 test('crashed terminal group lead restarts only when tmux confirms it absent', async () => {
   const f = await fixture();
   try {
