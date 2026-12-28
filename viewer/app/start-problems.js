@@ -2,7 +2,6 @@
 
 const connectors = require('../../connectors');
 const { nativeProgram } = require('../../connectors/common');
-const { primaryRepo } = require('./multi-repo');
 const { DISPLAY_NAMES, PROVIDERS } = require('./providers');
 
 // A missing observation is unknown, not evidence that the user is signed out.
@@ -18,20 +17,17 @@ function loginState(state, account) {
 
 function nativeStart(state, thread, role, input = {}) {
   const parent = (thread.sessions || []).find(session => session.name === input.started_by);
-  const requiredSession = session => session?.transport === 'native' && session.native_runtime?.required === true;
   const mode = input.comparison_build?.mode;
   const kind = thread.assistant ? 'assistant'
     : thread.project_lead ? (role === 'lead' ? 'project-lead' : 'project-lead-helper')
     : input.purpose === 'planning' ? 'planning'
     : ['sub-lead', 'worker', 'verifier'].includes(role) && ['standalone', 'comparison'].includes(mode) ? `${role}:${mode}`
     : role === 'lead' ? 'lead' : 'helper';
-  const project = primaryRepo(thread).path;
   const starts = state?.status?.native_starts;
-  const available = kind === 'assistant' ? starts?.assistant : starts?.projects?.[project]?.[kind];
-  // A lead that is waiting or never started has no transport to go by.
-  const latestLead = (thread.sessions || []).findLast(session => session.role === 'lead' && (session.launch_confirmed || session.transport));
-  const inherited = requiredSession(parent) || (role === 'lead' && requiredSession(latestLead));
-  return { kind, required: available?.required === true || inherited, clis: Array.isArray(available?.clis) ? available.clis : [], known: Boolean(available) || (inherited && state?.reachable === true) };
+  const available = kind === 'assistant' ? starts?.assistant : starts?.default?.[kind];
+  const inherited = role !== 'lead' && parent?.transport === 'native';
+  const required = role === 'lead' ? available?.required === true : inherited;
+  return { kind, required, clis: Array.isArray(available?.clis) ? available.clis : [], known: Boolean(available) || (inherited && state?.reachable === true) };
 }
 
 function startProblem(state, start, provider) {
