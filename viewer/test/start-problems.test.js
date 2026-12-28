@@ -233,6 +233,8 @@ test('lead fallback is saved on success and restored on definite failure', async
       assert.equal(saved.quota_pool, restored ? 'gemini' : undefined);
       assert.equal(launches, ['outdated', 'prelaunch'].includes(outcome) ? 0 : outcome === 'unknown' ? 2 : 1);
       if (saved.sessions[0]) {
+        if (outcome === 'prelaunch') { assert.equal(saved.sessions[0].start_unconfirmed, undefined); assert.equal(saved.sessions[0].unanswered_start, undefined); }
+        if (outcome === 'unknown') { assert.equal(saved.sessions[0].start_unconfirmed, true); assert.ok(saved.sessions[0].unanswered_start); }
         assert.equal(Object.hasOwn(sessions.publicSession(saved.sessions[0]), '_previous_lead'), false);
         assert.doesNotMatch(require('../app/chat-cache').serializeChatJson({ nested: saved.sessions[0] }), /_previous_lead/);
       }
