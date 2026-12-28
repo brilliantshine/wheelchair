@@ -912,7 +912,7 @@ test('deterministic contention at final dispatch and durable adoption (settings 
     hub.client.call = async (machineName, route, method, body) => {
       if (route === '/v1/status' && method === 'GET') {
         statusCalls++;
-        if (statusCalls === 3) {
+        if (statusCalls === 4) {
           // Inside withProjectDispatch final compatibility check: publish marker via removeProject path before save!
           enteredCompat();
           await withTimeout(new Promise((r) => { releaseCompat = r; }), 5000, 'release compat');
@@ -3224,7 +3224,7 @@ test('an absent normal live replacement waits visibly without a POST while place
   const posts = () => machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST');
   const prepare = sessions.preparePlacement;
   t.after(() => { sessions.preparePlacement = prepare; });
-  const wait = { reason: 'Gemini quota exhausted', until: null, provider: 'gemini', quota_pool: 'gemini', blocked_until: null, retry_at: '2099-01-01T00:00:00.000Z' };
+  const wait = { kind: 'start_problem', problems: [{ provider: 'gemini', machine: 'hub', cause: 'missing' }], reason: 'Antigravity is not installed', until: null, provider: 'gemini', quota_pool: 'gemini', blocked_until: null, retry_at: '2099-01-01T00:00:00.000Z' };
   sessions.preparePlacement = async () => ({ wait, selection: { wait } });
   await liveRestart.reconcilePending(hub);
   const waiting = (await hub.thread(thread.id)).sessions.find(item => item.name === oldName);
@@ -3234,6 +3234,19 @@ test('an absent normal live replacement waits visibly without a POST while place
   assert.deepEqual({ pool: waiting.waiting_quota_pool, blocked: waiting.waiting_blocked_until, retry: waiting.waiting_retry_at }, { pool: 'gemini', blocked: null, retry: wait.retry_at });
   assert.ok(Object.hasOwn(waiting, 'waiting_blocked_until'));
   assert.equal((await hub.thread(thread.id))._live_restart.launch_body.attempt_id, attempt);
+  let saved = await hub.thread(thread.id);
+  const card = saved.cards.find(item => item.reason === 'start_problem' && !item.answered);
+  assert.ok(card);
+  assert.equal(liveRestart.latestOutcome(saved).waiting_kind, 'start_problem');
+  assert.equal(saved.cards.some(item => item.blocker_type === 'sign_in' && !item.answered), false);
+  const quotaWait = { ...wait, reason: 'Gemini quota exhausted' };
+  delete quotaWait.kind; delete quotaWait.problems;
+  sessions.preparePlacement = async () => ({ wait: quotaWait, selection: { wait: quotaWait } });
+  await liveRestart.reconcilePending(hub);
+  saved = await hub.thread(thread.id);
+  assert.equal(liveRestart.latestOutcome(saved).waiting_kind, undefined);
+  assert.equal(liveRestart.latestOutcome(saved).waiting_reason, 'Gemini quota exhausted');
+  assert.equal(saved.cards.find(item => item.id === card.id).answered, true);
   // Already admitted under the exact identity: adopted from the read-only listing, no POST.
   sessions.preparePlacement = async () => ({ selection: { account: { id: body.account.id }, quota_pool: body.quota_pool, sign_in_generation: body.sign_in_generation }, resolved: { model: body.model }, sessionEffort: body.effort });
   await liveRestart.reconcilePending(hub);
@@ -4139,6 +4152,9 @@ test('Archive closes the Restart lead card and a press waiting for admission sta
     await t.test(`${ended ? 'ended' : 'live'} lead, ${route}`, async () => {
       const f = await restartCardFixture({ ended });
       f.hub.archiveAutoSchedule = false;
+      const seeded = await f.read();
+      seeded.cards.push({ id: 'start-problem-card', kind: 'needs', reason: 'start_problem', system: true, answered: false });
+      await f.hub.save(seeded);
       const save = f.hub.save.bind(f.hub);
       const openWhenArchived = [];
       f.hub.save = async (thread, ...rest) => {
@@ -4151,6 +4167,9 @@ test('Archive closes the Restart lead card and a press waiting for admission sta
         const reply = await api(f.hub, 'POST', `/threads/${f.thread.id}/${route}`, body);
         assert.ok([200, 202].includes(reply.status), JSON.stringify(reply.body));
         const card = await f.card();
+        const problem = (await f.read()).cards.find(item => item.id === 'start-problem-card');
+        assert.equal(problem.answered, true);
+        assert.equal(problem.resolved_note, 'Thread archived');
         assert.equal(card.answered, true);
         assert.equal(card.resolved_by, 'app');
         assert.equal(card.resolved_note, 'Thread archived');
@@ -4202,4 +4221,87 @@ test('Restart lead C9: an ended lead waits for a slot, closes on success and can
     await assertCardRestartSucceeded(f);
     assert.equal(f.countStarts(), fail ? 2 : 1);
   });
+});
+
+test('a start-problem placement refuses a live restart before stopping its lead', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  machine.status.native_starts = { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } };
+  machine.status.claude = { installed: false, logged_in: true, tool_observation: 'missing' };
+  const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'blocked-start' });
+  assert.equal(result.status, 409);
+  assert.match(result.body.error, /Claude Code on hub is not installed/);
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].live, true);
+  assert.equal(saved._live_restart, undefined);
+  assert.equal(machine.calls.some(call => call.route.endsWith('/restart') && call.body?.action === 'stop'), false);
+});
+
+test('a program becoming unavailable after the stop leaves one waiting card until restart succeeds', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  machine.status.native_starts = { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } };
+  machine.status.claude = { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' };
+  machine.stopHandler = name => {
+    machine.sessions.delete(name);
+    machine.status.claude = { installed: false, logged_in: true, tool_observation: 'missing' };
+    require('../app/usage.js').clearCache(hub);
+    return { state: 'stopped' };
+  };
+  const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'status-changed' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  let saved = await hub.thread(thread.id);
+  const card = saved.cards.find(item => item.reason === 'start_problem' && !item.answered);
+  assert.ok(card);
+  assert.equal(saved.cards.filter(item => item.reason === 'start_problem' && !item.answered).length, 1);
+  assert.equal(saved.cards.some(item => item.blocker_type === 'sign_in' && !item.answered), false);
+  assert.equal(machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length, 0);
+  machine.status.claude = { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' };
+  require('../app/usage.js').clearCache(hub);
+  await hub.press(thread.id, card.id, { action: 'try-again' });
+  await until(async () => {
+    await require('../app/sessions.js').retryWaiting(hub);
+    saved = await hub.thread(thread.id);
+    return saved.cards.find(item => item.id === card.id)?.answered;
+  }, { timeoutMs: 1000 });
+  assert.equal(machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length, 1);
+});
+
+test('live restart drops an inherited blocked Antigravity pool for a usable AI', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  Object.assign(thread, { cli: 'agy', provider: 'gemini' });
+  Object.assign(thread.sessions[0], { cli: 'agy', provider: 'gemini', account: 'default-gemini', model: 'claude-sonnet-5', quota_pool: 'third-party' });
+  await hub.save(thread);
+  Object.assign(machine.status, {
+    native_starts: { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } },
+    claude: { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' },
+    agy: { installed: false, logged_in: true, tool_observation: 'missing' },
+    accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
+  });
+  const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'blocked-pool' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const posts = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.cli, 'claude');
+  assert.equal(posts[0].body.quota_pool, undefined);
+});
+
+test('quota alone leaves a live restart waiting after its original lead stops', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  const wait = { reason: 'Claude quota exhausted', until: null, provider: 'claude' };
+  t.mock.method(require('../app/balancer.js'), 'choose', async () => ({ wait }));
+  const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'quota-only' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].live, false);
+  assert.equal(saved.sessions.find(item => item.role === 'lead' && item.live).status, 'waiting');
+  assert.equal(saved.cards.some(item => item.reason === 'start_problem' && !item.answered), false);
+  assert.equal(machine.calls.filter(call => call.route.endsWith('/restart') && call.body?.action === 'stop').length, 1);
+  assert.equal(machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length, 0);
 });

@@ -173,3 +173,52 @@ test('an Antigravity predecessor does not keep its model on a ranked Gemini acco
   assert.equal(choice.provider, 'claude');
   assert.equal(choice.reason, 'ladder');
 });
+
+test('successor skips a blocked same-provider account and reports a start-problem wait', async () => {
+  const hub = await fixture({ lead_order: ['gpt', 'claude'] });
+  const thread = { machine: 'hub', project: '/project', provider: 'gpt', sessions: [{ ...lead, name: 'source', transport: 'native', native_runtime: { required: true } }] };
+  let clis = ['codex', 'claude'];
+  hub.call = async () => ({
+    claude: { installed: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' },
+    codex: { installed: true, version: 'codex-cli 0.170.0', tool_observation: 'ready' },
+    accounts: [{ id: 'default-gpt', cli: 'codex', logged_in: true }, { id: 'gpt-two', cli: 'codex', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
+    native_starts: { projects: { '/project': { lead: { required: true, clis } } } },
+  });
+  try {
+    usage.clearCache(hub);
+    const choice = await policy.chooseSuccessor(hub, thread, lead, { machineStatus: status, now });
+    assert.equal(choice.provider, 'claude');
+    clis = ['codex'];
+    usage.clearCache(hub);
+    const wait = await policy.chooseSuccessor(hub, thread, lead, { machineStatus: status, now });
+    assert.equal(wait.none, true);
+    assert.equal(wait.wait.kind, 'start_problem');
+    assert.ok(wait.wait.problems.some(problem => problem.provider === 'gpt'));
+  } finally { await hub.close(); }
+});
+
+test('successor uses the real placement after checking blocked programs', async t => {
+  const hub = await fixture({}, {}, []);
+  t.after(() => hub.close());
+  const problems = require('../app/start-problems.js');
+  const balancer = require('../app/balancer.js');
+  const sessions = require('../app/sessions.js');
+  t.mock.method(problems, 'startProblem', (_status, _start, provider) => provider === 'gpt' ? { cause: 'too_old' } : null);
+  const thread = { machine: 'hub', provider: 'gpt', sessions: [{ ...lead, name: 'source', transport: 'native' }] };
+  const calls = [];
+  t.mock.method(balancer, 'choose', async (_hub, candidate, _role, _tier, constraints) => {
+    calls.push({ candidate, preview: constraints.preview });
+    return constraints.preview
+      ? { provider: 'gpt', account: { id: 'preview' }, slot: 'heavy' }
+      : { provider: 'claude', account: { id: 'actual' }, slot: 'heavy', note: 'Codex skipped.' };
+  });
+  t.mock.method(sessions, 'resolveModel', async () => ({ model: 'real-model', effort: 'high' }));
+  const choice = await policy.chooseSuccessor(hub, thread, lead, { machineStatus: status, now });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].preview, true);
+  assert.notEqual(calls[0].candidate, thread);
+  assert.equal(calls[1].candidate, thread);
+  assert.equal(calls[1].preview, undefined);
+  assert.equal(choice.account.id, 'actual');
+  assert.equal(choice.note, 'Codex skipped.');
+});

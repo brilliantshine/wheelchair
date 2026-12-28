@@ -67,17 +67,30 @@ function pooledChoice(selected, reason) {
   if (!selected.model) return { none: true, reason: `Antigravity (${selected.quota_pool}) has no model for the lead` };
   return {
     account: selected.account, provider: selected.provider, model: selected.model, effort: selected.effort ?? null,
-    quota_pool: selected.quota_pool, ...(selected.sign_in_generation ? { sign_in_generation: selected.sign_in_generation } : {}), reason,
+    quota_pool: selected.quota_pool, ...(selected.note ? { note: selected.note } : {}), ...(selected.sign_in_generation ? { sign_in_generation: selected.sign_in_generation } : {}), reason,
   };
 }
 
 // quotaPool keeps the choice inside one Antigravity entry. pinned resolves that entry from the
 // thread's own lead pin, so a ladder without the entry still finds it.
-async function chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts = [predecessor.account], now = Date.now(), quotaPool, pinned = false, requireModelAvailable = false } = {}) {
+// The same placement decision is used before a live stop and after it.
+async function checkStartPlacement(hub, thread, constraints = {}) {
+  const [settings, machines, machine] = await Promise.all([
+    settingsStore.load(hub), usage.machineAccounts(hub), balancer.machineNameOf(hub, thread),
+  ]);
+  const problems = require('./start-problems.js');
+  const start = { ...problems.nativeStart(machines[machine], thread, 'lead', constraints), accounts: settings.accounts };
+  const blocked = Object.fromEntries(Object.keys(require('./providers.js').PROVIDERS).map(provider => [provider, problems.startProblem(machines[machine], start, provider)]).filter(([, problem]) => problem));
+  const selection = Object.keys(blocked).length ? await balancer.choose(hub, structuredClone(thread), 'lead', 'top', { ...constraints, preview: true }) : null;
+  return { selection, blocked };
+}
+
+async function chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts = [predecessor.account], now = Date.now(), quotaPool, pinned = false, requireModelAvailable = false, inheritedPool = false } = {}) {
   if (!isReceiptCapableLead(predecessor.provider, machineStatus)) return { none: true, reason: 'machine or provider lacks receipts' };
   const providerFilter = provider => isReceiptCapableLead(provider, machineStatus);
-  if (quotaPool) {
-    const selected = await balancer.choose(hub, thread, 'lead', 'top', { quota_pool: quotaPool, ignorePin: !pinned, excludeAccounts, providerFilter, now, ...(requireModelAvailable ? { requireModelAvailable: true } : {}) });
+  const checked = await checkStartPlacement(hub, thread, { ...(quotaPool ? { quota_pool: quotaPool, inherited_pool: inheritedPool } : {}), ignorePin: !pinned, excludeAccounts, providerFilter, now, ...(requireModelAvailable ? { requireModelAvailable: true } : {}) });
+  if (quotaPool && !(inheritedPool && checked.blocked[PHYSICAL_PROVIDER])) {
+    const selected = await balancer.choose(hub, thread, 'lead', 'top', { quota_pool: quotaPool, inherited_pool: inheritedPool, ignorePin: !pinned, excludeAccounts, providerFilter, now, ...(requireModelAvailable ? { requireModelAvailable: true } : {}) });
     if (!selected.account || selected.quota_pool !== quotaPool) {
       return { none: true, reason: selected.wait?.reason || `Antigravity (${quotaPool}) is unavailable`, ...(selected.wait ? { wait: selected.wait } : {}) };
     }
@@ -94,14 +107,12 @@ async function chooseSuccessor(hub, thread, predecessor, { machineStatus, exclud
   // An Antigravity predecessor never keeps its model on a ranked Gemini account: that
   // ranking cannot tell which quota pool the model uses.
   const account = !isAntigravityLead(predecessor) && usage.rank(accounts, readings, machines, settings, machine, now, last).find(a => a.next);
-  if (account) return { account, provider: predecessor.provider, model: predecessor.model, effort: predecessor.effort, reason: 'same-model' };
-  const selected = await balancer.choose(hub, thread, 'lead', 'top', {
-    ignorePin: true, excludeAccounts, providerFilter, now,
-  });
-  if (!selected.account) return { none: true, reason: selected.wait?.reason || 'no eligible account' };
+  if (account && !checked.blocked[predecessor.provider]) return { account, provider: predecessor.provider, model: predecessor.model, effort: predecessor.effort, reason: 'same-model' };
+  const selected = await balancer.choose(hub, thread, 'lead', 'top', { ...(quotaPool ? { quota_pool: quotaPool, inherited_pool: inheritedPool } : {}), ignorePin: true, excludeAccounts, providerFilter, now, ...(requireModelAvailable ? { requireModelAvailable: true } : {}) });
+  if (!selected.account) return { none: true, reason: selected.wait?.reason || 'no eligible account', ...(selected.wait ? { wait: selected.wait } : {}) };
   if (selected.quota_pool) return pooledChoice(selected, 'ladder');
   const { model, effort } = await require('./sessions.js').resolveModel(hub, connectors.byProvider(selected.provider).cli, 'lead', 'top', thread, selected.slot);
-  return { account: selected.account, provider: selected.provider, model, effort, reason: 'ladder' };
+  return { account: selected.account, provider: selected.provider, model, effort, ...(selected.note ? { note: selected.note } : {}), reason: 'ladder' };
 }
 
 function shouldAttempt(thread, lead, { reading, settings, machineStatus, queueDeliverable, now = Date.now(), assessment } = {}) {
@@ -114,4 +125,4 @@ function shouldAttempt(thread, lead, { reading, settings, machineStatus, queueDe
   return { attempt: false, reason: 'usage has room' };
 }
 
-module.exports = { usageTrigger, isReceiptCapableLead, isAntigravityLead, leadQuotaPool, approvalHold, chooseSuccessor, shouldAttempt };
+module.exports = { usageTrigger, isReceiptCapableLead, isAntigravityLead, leadQuotaPool, approvalHold, checkStartPlacement, chooseSuccessor, shouldAttempt };

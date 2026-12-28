@@ -1595,3 +1595,177 @@ test('(3i) historical live lead cannot clear legacy sessionless failure card whe
   saved = await hub.thread('t-r12-hist-live');
   assert.equal(saved.cards.find((c) => c.id === 'card-legacy-hist').answered, true);
 });
+
+test('restart settles an unconfirmed lead before moving its queued messages', async () => {
+  const { hub, machine } = await makeFixture();
+  const entry = { id: 'kept-message', text: 'Keep this', source: 'user', at: new Date().toISOString() };
+  const thread = await seedPendingThread(hub, 't-unconfirmed', { _live_restart: null });
+  Object.assign(thread.sessions[0], { start_unconfirmed: true, unanswered_start: { body: {} }, queue: [entry] });
+  await hub.save(thread);
+  const call = hub.client.call;
+  let state = 'unknown';
+  hub.client.call = async (name, route, method, body) => {
+    if (route.endsWith('/settle-start')) {
+      machine.calls.push({ route, body });
+      return { state };
+    }
+    return call(name, route, method, body);
+  };
+  await assert.rejects(threads.restartLead(hub, thread.id), /Couldn't confirm the previous lead stopped/);
+  let saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].start_unconfirmed, true);
+  assert.deepEqual(saved.sessions[0].queue, [entry]);
+  assert.equal(machine.calls.some(c => c.route === '/v1/sessions' && c.method === 'POST'), false);
+  state = 'stopped';
+  const lead = await threads.restartLead(hub, thread.id);
+  saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].start_unconfirmed, undefined);
+  assert.equal(saved.sessions[0].unanswered_start, undefined);
+  assert.equal(saved.sessions.find(s => s.name === lead.name).queue.filter(e => e.id === entry.id).length, 1);
+});
+
+test('an unanswered settlement leaves a terminal lead and its queue unchanged until retry', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  machine.status.claude = { installed: true, logged_in: true };
+  machine.status.accounts = [{ id: 'default-claude', cli: 'claude', logged_in: true }];
+  const entry = { id: 'settle-timeout-input', text: 'Still queued', source: 'user', at: new Date().toISOString() };
+  const thread = await seedPendingThread(hub, 't-settle-timeout', { _live_restart: null });
+  Object.assign(thread.sessions[0], { transport: 'tmux', start_unconfirmed: true, unanswered_start: { body: {} }, queue: [entry] });
+  await hub.save(thread);
+  const call = hub.client.call;
+  let fail = true;
+  hub.client.call = async (name, route, method, body) => {
+    if (route.endsWith('/settle-start')) {
+      if (fail) throw new Error('machine did not answer');
+      return { state: 'absent' };
+    }
+    return call(name, route, method, body);
+  };
+  await assert.rejects(threads.restartLead(hub, thread.id), /Couldn't confirm the previous lead stopped\. Try again in a minute\./);
+  let saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].start_unconfirmed, true);
+  assert.deepEqual(saved.sessions[0].queue, [entry]);
+  assert.equal(machine.calls.filter(c => c.route === '/v1/sessions' && c.method === 'POST').length, 0);
+  fail = false;
+  const replacement = await threads.restartLead(hub, thread.id);
+  saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].start_unconfirmed, undefined);
+  assert.equal(saved.sessions[0].unanswered_start, undefined);
+  assert.equal(saved.sessions.find(s => s.name === replacement.name).queue.filter(item => item.id === entry.id).length, 1);
+  assert.equal(machine.calls.filter(c => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+});
+
+test('skipping post-verification closes the waiting verifier start-problem card', async t => {
+  const { hub } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedPendingThread(hub, 't-skip-waiting', { _live_restart: null });
+  thread.cards.push({ id: 'verify-card', kind: 'post_verify', state: 'running', answered: false },
+    { id: 'problem-card', kind: 'needs', reason: 'start_problem', system: true, answered: false });
+  thread.sessions.push({ name: 'waiting-verifier', role: 'verifier', live: true, status: 'waiting', post_verify_card: 'verify-card',
+    waiting_kind: 'start_problem', waiting_problems: [{ provider: 'gpt', machine: 'hub', cause: 'missing' }], pending_start: {}, queue: [] });
+  await hub.save(thread);
+  await threads.press(hub, thread.id, 'verify-card', { action: 'skip' }, 'user');
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions.find(session => session.name === 'waiting-verifier').status, 'stopped');
+  assert.equal(saved.cards.find(card => card.id === 'problem-card').answered, true);
+});
+
+test('a new hub reconciles a lead whose start was in flight', async t => {
+  for (const running of [true, false]) await t.test(running ? 'running on machine' : 'absent from machine', async t => {
+    const { dir, hub, machine } = await makeFixture();
+    const thread = await seedPendingThread(hub, `t-reopen-${running}`, { _live_restart: null });
+    const old = thread.sessions[0];
+    Object.assign(old, { live: true, status: 'starting', ready: false, restart_hold: false, start_unconfirmed: true });
+    thread.active_lead = old.name;
+    await hub.save(thread);
+    const call = hub.client.call;
+    await hub.close();
+    const reopened = new Hub({ stateDir: dir, root: path.resolve(__dirname, '../..'), codeVersion: 'v1' });
+    await reopened.state.init();
+    t.after(() => reopened.close());
+    machine.status.claude = { installed: true, logged_in: true };
+    machine.status.accounts = [{ id: 'default-claude', cli: 'claude', logged_in: true }];
+    reopened.client.call = async (host, route, method, body) => {
+      if (route === '/v1/sessions' && method === 'GET') return running ? [{ name: old.name, status: 'ready', managed: true }] : [];
+      if (route.endsWith('/settle-start')) { machine.calls.push({ route, method }); return { state: 'absent' }; }
+      return call(host, route, method, body);
+    };
+    reopened.client.prepareCall = async (...args) => () => reopened.client.call(...args);
+    await sessions.pollDead(reopened);
+    let saved = await reopened.thread(thread.id);
+    const recovered = saved.sessions.find(item => item.name === old.name);
+    assert.equal(recovered.live, running);
+    assert.equal(recovered.start_unconfirmed, running ? undefined : true);
+    assert.equal(saved.active_lead, old.name);
+    assert.equal(machine.calls.filter(c => c.route === '/v1/sessions' && c.method === 'POST').length, 0);
+    if (!running) {
+      const replacement = await threads.restartLead(reopened, thread.id);
+      saved = await reopened.thread(thread.id);
+      assert.equal(saved.sessions.find(item => item.name === old.name).start_unconfirmed, undefined);
+      assert.equal(replacement.live, true);
+      assert.equal(machine.calls.filter(c => c.route === '/v1/sessions' && c.method === 'POST').length, 1);
+    }
+  });
+});
+
+test('ordinary restart drops an inherited blocked Antigravity pool for a usable AI', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedPendingThread(hub, 't-blocked-pool', { _live_restart: null, provider: 'gemini', cli: 'agy' });
+  Object.assign(thread.sessions[0], { cli: 'agy', provider: 'gemini', model: 'claude-sonnet-5', quota_pool: 'third-party' });
+  thread.active_lead = thread.sessions[0].name;
+  await hub.save(thread);
+  Object.assign(machine.status, {
+    native_starts: { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } },
+    claude: { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' },
+    agy: { installed: false, logged_in: true, tool_observation: 'missing' },
+    accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
+  });
+  const replacement = await threads.restartLead(hub, thread.id);
+  assert.equal(replacement.cli, 'claude');
+  const posts = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.quota_pool, undefined);
+});
+
+test('project lead with a saved request checks that same request without settling', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  await settings.update(hub, value => { value.project_leads = 'on'; });
+  const thread = await seedPendingThread(hub, 't-project-saved', { _live_restart: null, project_lead: true });
+  const lead = thread.sessions[0];
+  const request = { name: lead.name, thread_id: thread.id, role: 'lead', cli: 'claude', token: 'saved-token' };
+  Object.assign(lead, { start_unconfirmed: true, unanswered_start: { body: request }, status: 'failed', live: false });
+  await hub.save(thread);
+  machine.status.claude = { installed: true, logged_in: true };
+  machine.status.accounts = [{ id: 'default-claude', cli: 'claude', logged_in: true }];
+  const current = await hub.thread(thread.id);
+  await require('../app/project-lead.js').startLead(hub, current);
+  assert.equal(machine.calls.some(call => call.route.endsWith('/settle-start')), false);
+  const posts = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, request);
+  assert.equal((await hub.thread(thread.id)).sessions.length, 1);
+});
+
+test('terminal project restart keeps its normal placement and launch request', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedPendingThread(hub, 't-terminal-parity', { _live_restart: null });
+  thread.active_lead = thread.sessions[0].name;
+  Object.assign(thread.sessions[0], { cli: 'claude', transport: 'tmux' });
+  await hub.save(thread);
+  Object.assign(machine.status, { claude: { installed: true, logged_in: true },
+    accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }] });
+  const lead = await threads.restartLead(hub, thread.id);
+  assert.equal(lead.live, true);
+  const posts = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.deepEqual({ role: posts[0].body.role, cli: posts[0].body.cli, thread_id: posts[0].body.thread_id,
+    project_dir: posts[0].body.project_dir, worktree: posts[0].body.worktree,
+    required_native_protocol: posts[0].body.required_native_protocol, quota_pool: posts[0].body.quota_pool },
+  { role: 'lead', cli: 'claude', thread_id: thread.id, project_dir: thread.project, worktree: thread.worktree,
+    required_native_protocol: undefined, quota_pool: undefined });
+  assert.equal(machine.calls.some(call => call.route.endsWith('/settle-start')), false);
+});

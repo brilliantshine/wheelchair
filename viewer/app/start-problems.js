@@ -77,20 +77,27 @@ function problemWait(problems, entries, machine, state, until, reset) {
   return { kind: 'start_problem', problems: rows, provider: row.provider, until, reason: `Waiting: ${label} on ${machine} ${why}.${reset ? ` ${PROVIDERS[reset.provider].label} has room again ${date}.` : ''}` };
 }
 
-// Cards hold their own problem signature so a dismissal remains effective until it changes.
-async function syncCard(hub, thread) {
-  const { addCard, resolveCard } = require('./cards');
+function closeIfEnded(thread) {
   const waiting = (thread.sessions || []).filter(s => s.live && s.status === 'waiting' && s.waiting_kind === 'start_problem');
   const gated = require('./succession.js').gatedPending(thread) ? thread._gated_restart.waiting_problems || [] : [];
   const rows = [...waiting.flatMap(s => s.waiting_problems || []), ...gated];
-  const unique = [...new Map(rows.map(row => [`${row.provider}\0${row.machine}`, row])).values()];
   const cards = (thread.cards || []).filter(c => c.reason === 'start_problem' && !c.replaced && !c.retracted_at);
   const open = cards.filter(c => !c.answered);
-  if (!unique.length || thread.archived) {
-    for (const card of open) resolveCard(card, 'app', 'Wait ended');
+  if (!rows.length || thread.archived) {
+    for (const card of open) require('./cards').resolveCard(card, 'app', 'Wait ended');
     if (cards.at(-1)?.resolved_note === 'Dismissed') cards.at(-1).problem_signature = null;
-    return;
+    return null;
   }
+  return { waiting, gated, rows, cards, open };
+}
+
+// Cards hold their own problem signature so a dismissal remains effective until it changes.
+async function syncCard(hub, thread) {
+  const state = closeIfEnded(thread);
+  if (!state) return;
+  const { waiting, gated, rows, cards, open } = state;
+  const { addCard, resolveCard } = require('./cards');
+  const unique = [...new Map(rows.map(row => [`${row.provider}\0${row.machine}`, row])).values()];
   for (const session of thread.sessions || []) if (session.waiting_kind === 'start_problem' && session.sign_in_request) require('./signin-requests').closeRequest(thread, session);
   const signature = JSON.stringify([...new Set(rows.map(r => JSON.stringify([r.provider, r.machine, r.cause])))].sort());
   if (!open.length && cards.at(-1)?.resolved_note === 'Dismissed' && cards.at(-1).problem_signature === signature) return;
@@ -142,4 +149,4 @@ function closeForArchive(thread) {
   for (const card of thread.cards || []) if (card.reason === 'start_problem' && !card.answered && !card.retracted_at && !card.replaced) resolveCard(card, 'app', 'Thread archived');
 }
 
-module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeEnded, closeForArchive, press };
+module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeIfEnded, closeEnded, closeForArchive, press };

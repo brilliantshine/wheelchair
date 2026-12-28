@@ -3594,10 +3594,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.equal((await env.instance.nativeOwners.inspect(owner.launch)).process, 'running');
     const settleStart = () => api(env, 'POST', '/v1/sessions/wc-aabbccddeeff-lead-2/settle-start', { thread_id: 'aabbccddeeff' }, hubHeader);
     const settledStart = await settleStart();
-    if (settledStart.body.state === 'unknown') {
-      assert.ok(await waitFor(async () => (await env.instance.nativeOwners.inspect(owner.launch)).process === 'stopped', 1000));
-      assert.deepEqual((await settleStart()).body, { state: 'stopped' });
-    } else assert.deepEqual(settledStart.body, { state: 'stopped' });
+    assert.deepEqual(settledStart.body, { state: 'stopped' });
     assert.equal(env.instance.sessions['wc-aabbccddeeff-lead-2'].status, 'stopped');
   } finally {
     assert.ok(await waitFor(() => env.instance.nativeOwners.stopThread('aabbccddeeff')));
@@ -3796,6 +3793,7 @@ test('settle-start waits, validates ownership, and needs confirmed stop', async 
     assert.equal((await call(thread, {})).status, 401);
     assert.deepEqual((await call()).body, { state: 'absent' });
     const nativeOwners = env.instance.nativeOwners;
+    env.instance.settleStopTimeoutMs = 30;
     const launch = { name, instance: 'instance', generation: 1, version: 1 };
     const owner = { launch, thread, role: 'lead' };
     nativeOwners.owners.set(name, owner);
@@ -3804,8 +3802,15 @@ test('settle-start waits, validates ownership, and needs confirmed stop', async 
     assert.deepEqual((await call()).body, { state: 'stopped' });
     assert.equal(stopped, launch);
     assert.deepEqual((await call('wrong')).body, { state: 'unknown' });
-    nativeOwners.stop = async () => false;
+    let attempts = 0;
+    nativeOwners.stop = async () => { attempts++; return false; };
+    const stopStarted = Date.now();
     assert.deepEqual((await call()).body, { state: 'unknown' });
+    assert.ok(attempts >= 1);
+    assert.ok(Date.now() - stopStarted < 1000);
+    nativeOwners.stop = async () => { nativeOwners.owners.set(name, { ...owner, launch: { ...launch } }); return false; };
+    assert.deepEqual((await call()).body, { state: 'unknown' });
+    nativeOwners.owners.set(name, owner);
     nativeOwners.invalid.add(require('../lib/native/journal').digest(name));
     assert.deepEqual((await call()).body, { state: 'unknown' });
     nativeOwners.invalid.clear(); nativeOwners.owners.delete(name);
@@ -3881,5 +3886,225 @@ test('adapter settings refusal returns a definite reason over HTTP before owner 
     const fixed = await api(env, 'POST', '/v1/sessions', {}, hubHeader);
     assert.equal(fixed.status, 400);
     assert.equal(fixed.body.agent_reason, true);
+  } finally { await env.close(); }
+});
+
+test('reusing a lead checkout preserves uncommitted work when the replacement fails', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { name: `wc-${thread}-lead-2`, role: 'lead', cli: 'claude', thread_id: thread,
+    token: 'fixture-token', project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const committed = path.join(created.worktree, 'committed.txt');
+    await fs.writeFile(committed, 'committed work');
+    git(['-C', created.worktree, 'add', 'committed.txt']);
+    git(['-C', created.worktree, 'commit', '-m', 'preserve work']);
+    const head = git(['-C', created.worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    const reused = await env.instance.createWorktree(input, input.name);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.created_branch, false);
+    assert.equal(reused.worktree, created.worktree);
+    assert.equal(reused.branch, created.branch);
+    env.instance.startIn = async () => { throw Object.assign(Error('fixture launch refused'), { status: 422 }); };
+    const answer = await api(env, 'POST', '/v1/sessions', input, hubHeader);
+    assert.equal(answer.status, 422);
+    assert.match(answer.body.error, /fixture launch refused/);
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(await fs.readFile(committed, 'utf8'), 'committed work');
+    assert.equal(git(['-C', created.worktree, 'rev-parse', 'HEAD']).stdout.trim(), head);
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    assert.equal(git(['-C', repo, 'worktree', 'list', '--porcelain']).stdout.includes(`worktree ${created.worktree}\n`), true);
+  } finally { await env.close(); }
+});
+
+test('a lead checkout on another branch or used by a live session is refused intact', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    git(['-C', created.worktree, 'checkout', '-b', 'other-branch']);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409 });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), 'other-branch');
+    git(['-C', created.worktree, 'checkout', created.branch]);
+    const name = `wc-${thread}-worker`;
+    env.instance.sessions[name] = { name, thread_id: thread, worktree: created.worktree, status: 'ready', role: 'worker' };
+    env.instance.liveTmux = () => new Set([name]);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409, message: /in use/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    delete env.instance.sessions[name];
+    const nativeName = `wc-${thread}-lead-native`;
+    const session = env.instance.sessions[nativeName] = { name: nativeName, role: 'lead', worktree: created.worktree,
+      status: 'ready', transport: 'native', thread_id: thread, account: 'default-gpt', session_instance: 'instance', pane_generation: 1 };
+    env.instance.nativeOwners.owners.set(nativeName, { launch: { name: nativeName, instance: 'instance', generation: 1 }, thread, account: session.account });
+    env.instance.nativeOwners.inspect = async () => ({ process: 'running' });
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409, message: /native session/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+  } finally { await env.close(); }
+});
+
+test('a lead branch without its checkout is not reused', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    git(['-C', repo, 'worktree', 'remove', created.worktree]);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), /already exists/);
+    assert.equal(git(['-C', repo, 'show-ref', '--verify', `refs/heads/${created.branch}`]).status, 0);
+  } finally { await env.close(); }
+});
+
+test('reused lead checkout remains owned when replacement fails after its session is saved', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  try {
+    const { repo, session, worktree } = await startedWorktree(env, root, thread);
+    await env.instance.stop(session.name);
+    await fs.writeFile(path.join(worktree, 'committed.txt'), 'committed work');
+    git(['-C', worktree, 'add', 'committed.txt']);
+    git(['-C', worktree, 'commit', '-m', 'preserve work']);
+    const head = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    await fs.writeFile(path.join(worktree, 'uncommitted.txt'), 'keep this work');
+    env.instance.checkReady = async () => { throw Object.assign(Error('failure after save'), { status: 422 }); };
+    const name = `wc-${thread}-lead-2`;
+    const answer = await api(env, 'POST', '/v1/sessions', { name, role: 'lead', cli: 'claude', thread_id: thread,
+      token: 'fixture-token', project_dir: repo, project: 'project', default_branch: 'main' }, hubHeader);
+    assert.equal(answer.status, 422);
+    assert.match(answer.body.error, /failure after save/);
+    const persisted = JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'));
+    assert.equal(persisted[session.name].created_worktree, true);
+    assert.equal(persisted[name].created_worktree, false);
+    assert.equal(Object.values(persisted).filter(item => item.worktree === worktree && item.created_worktree).length, 1);
+    assert.equal(await fs.readFile(path.join(worktree, 'uncommitted.txt'), 'utf8'), 'keep this work');
+    assert.equal(await fs.readFile(path.join(worktree, 'committed.txt'), 'utf8'), 'committed work');
+    assert.equal(git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim(), head);
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), session.branch);
+  } finally { await env.close(); }
+});
+
+test('archive finds a reused lead checkout exactly once with or without the original session record', async t => {
+  for (const prior of ['owned', 'unowned', 'absent']) await t.test(prior, async () => {
+    const root = await temp();
+    const env = await service(root, { realGit: true });
+    const thread = 'aabbccddeeff';
+    try {
+      const { repo, session, worktree } = await startedWorktree(env, root, thread);
+      await env.instance.stop(session.name);
+      if (prior === 'absent') delete env.instance.sessions[session.name];
+      else if (prior === 'unowned') env.instance.sessions[session.name].created_worktree = false;
+      const replacement = await start(env, { name: `wc-${thread}-lead-2`, thread_id: thread, project_dir: repo,
+        project: 'project', default_branch: 'main', serviceWorktree: true });
+      assert.equal(replacement.worktree, worktree);
+      const owners = Object.values(env.instance.sessions).filter(item => item.worktree === worktree && item.created_worktree);
+      assert.deepEqual(owners.map(item => item.name), [prior === 'absent' ? replacement.name : session.name]);
+      await fs.writeFile(path.join(worktree, 'uncommitted.txt'), 'archive this work');
+      const archived = await api(env, 'POST', '/v1/archive', { thread_id: thread }, hubHeader);
+      assert.equal(archived.status, 200, JSON.stringify(archived.body));
+      assert.equal(archived.body.removed.filter(item => item === worktree).length, 1);
+      assert.equal(git(['-C', repo, 'show', `${session.branch}:uncommitted.txt`]).stdout, 'archive this work');
+      await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
+    } finally { await env.close(); }
+  });
+});
+
+test('a lead checkout owned by another thread or repository is refused intact', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    env.instance.sessions['wc-foreign-lead'] = { name: 'wc-foreign-lead', role: 'lead', thread_id: '112233445566',
+      worktree: created.worktree, status: 'stopped', created_worktree: true };
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409, message: /another thread/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    delete env.instance.sessions['wc-foreign-lead'];
+    const otherRepo = path.join(root, 'other-project');
+    git(['clone', path.join(root, 'origin.git'), otherRepo]);
+    await assert.rejects(env.instance.createWorktree({ ...input, project_dir: otherRepo }, `wc-${thread}-lead-2`), { status: 409 });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+  } finally { await env.close(); }
+});
+
+test('a lead checkout is not reused while another session in its thread is starting', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const name = `wc-${thread}-lead-2`;
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    env.instance.startingMeta.set(name, { name, thread_id: thread, role: 'lead' });
+    env.instance.startingMeta.set(`wc-${thread}-worker`, { thread_id: thread, role: 'worker' });
+    await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /starting/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    env.instance.startingMeta.delete(`wc-${thread}-worker`);
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true, 'the current start does not block itself');
+  } finally { await env.close(); }
+});
+
+test('lead checkout reuse requires same-thread native owners to be confirmed stopped', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const name = `wc-${thread}-lead-2`;
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    const owners = env.instance.nativeOwners;
+    const orphan = { launch: { name: `wc-${thread}-lead` }, thread };
+    const other = { launch: { name: 'wc-112233445566-lead' }, thread: '112233445566' };
+    owners.owners.set(orphan.launch.name, orphan);
+    owners.owners.set(other.launch.name, other);
+    let process = 'running';
+    const inspected = [];
+    owners.inspect = async launch => { inspected.push(launch.name); if (process === 'error') throw Error('unavailable'); return { process }; };
+    for (const state of ['running', 'unknown', 'error']) {
+      process = state;
+      await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /native session/ });
+      assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    }
+    assert.deepEqual(inspected, [orphan.launch.name, orphan.launch.name, orphan.launch.name]);
+    process = 'stopped';
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true);
+    assert.equal(inspected.at(-1), orphan.launch.name);
+    orphan.stopped = true;
+    owners.owners.set(name, { launch: { name }, thread });
+    const before = inspected.length;
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true);
+    assert.equal(inspected.length, before, 'confirmed stopped owners, the current start and other threads are not inspected');
+    const lostName = `wc-${thread}-worker`;
+    env.instance.sessions[lostName] = { name: lostName, thread_id: thread, role: 'worker' };
+    owners.invalid.add(require('../lib/native/journal').digest(lostName));
+    await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /could not be checked/ });
+    delete env.instance.sessions[lostName];
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true, 'unassociated unreadable records do not block');
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
   } finally { await env.close(); }
 });

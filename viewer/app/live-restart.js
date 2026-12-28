@@ -51,7 +51,7 @@ function publicOutcome(op) {
     ...(op.error ? { error: op.error } : {}),
     ...(op.recovery !== undefined ? { recovery: Boolean(op.recovery) } : {}),
     ...(op.state === 'pending' && typeof op.waiting_reason === 'string' && op.waiting_reason
-      ? { waiting_reason: op.waiting_reason } : {}),
+      ? { waiting_reason: op.waiting_reason, ...(op.waiting_kind ? { waiting_kind: op.waiting_kind } : {}) } : {}),
   };
 }
 
@@ -390,6 +390,7 @@ async function failUnlaunchedReplacement(hub, thread, op, error) {
       delete replacement.restart_hold;
       delete replacement.pending_start;
       require('./sessions.js').clearWait(replacement);
+      await require('./start-problems.js').syncCard(hub, thread);
     }
   }
   const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
@@ -685,6 +686,7 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
         return;
       }
 
+      await require('./start-problems.js').syncCard(hub, candidate);
       let refusalReason = null;
       let pausedByPublish = false;
       const saved = await hub.save(candidate, {
@@ -912,7 +914,9 @@ async function clearReplacementWait(hub, id, attemptId, replacementName) {
     const target = thread._live_restart?.attempt_id === attemptId && (thread.sessions || []).find((item) => item.name === replacementName);
     if (!target || target.status !== 'waiting') return;
     require('./sessions.js').clearWait(target);
+    await require('./start-problems.js').syncCard(hub, thread);
     delete thread._live_restart.waiting_reason;
+    delete thread._live_restart.waiting_kind;
     target.status = 'starting';
     await hub.save(thread);
   });
@@ -934,7 +938,9 @@ async function holdReplacementWait(hub, id, attemptId, replacementName, wait) {
       ...(wait.provider ? { waiting_provider: wait.provider } : {}),
     });
     sessions.setWaitDetail(replacement, wait);
+    await require('./start-problems.js').syncCard(hub, thread);
     op.waiting_reason = wait.reason;
+    if (wait.kind) op.waiting_kind = wait.kind; else delete op.waiting_kind;
     if (op.phase !== 'reconciling_launch') op.phase = 'reconciling_launch';
     await hub.save(thread);
   });
@@ -1291,7 +1297,10 @@ async function stopStep(hub, thread, op) {
   if (first) {
     if (!special(thread) && await isRemovingProject(hub, machine, project)) return { done: true, outcome: publicOutcome(op) };
     try {
-      await checkSourceLeadCell(hub, op.quota_pool, thread);
+      if (op.quota_pool) {
+        const checked = await require('./succession-policy.js').checkStartPlacement(hub, thread, { quota_pool: op.quota_pool, inherited_pool: op.inherited_pool });
+        if (!(op.inherited_pool && checked.blocked[PHYSICAL_PROVIDER])) await checkSourceLeadCell(hub, op.quota_pool, thread);
+      }
       refusal = await checkPermanentEligibility(hub, thread, op);
       if (!refusal) {
         await projectAdmission(hub, thread);
@@ -1524,7 +1533,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         'lead',
         {
           role: 'lead', cli: thread.cli, _waiting: replacement,
-          ...(op.quota_pool ? { quota_pool: op.quota_pool } : {}),
+          ...(op.quota_pool ? { quota_pool: op.quota_pool, ...(op.inherited_pool ? { inherited_pool: true } : {}) } : {}),
           ...(validPool(op.quota_pool) ? { requireModelAvailable: true } : {}),
         },
         { saveOnError: false },
@@ -1561,7 +1570,9 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         },
       });
       sessions.setWaitDetail(replacement, placement.wait);
+      await require('./start-problems.js').syncCard(hub, thread);
       op.waiting_reason = placement.wait.reason;
+      if (placement.wait.kind) op.waiting_kind = placement.wait.kind; else delete op.waiting_kind;
       op.phase = 'waiting_slot';
       op.replacement = replacement.name;
       await require('./signin-requests.js').reconcileSelection(hub, thread, replacement, placement.selection);
@@ -1598,6 +1609,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     };
     op.phase = 'prepared';
     delete op.waiting_reason;
+    delete op.waiting_kind;
     op.launch_dispatched = false;
     op.replacement = replacement.name;
     Object.assign(replacement, {
@@ -1617,6 +1629,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     if (placement.selection.note) replacement.note = placement.selection.note;
     delete replacement.pending_start;
     require('./sessions.js').clearWait(replacement);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
 
     const canonicalMachineName = thread.assistant ? null : await settingsStore.canonicalMachine(hub, thread.machine);
@@ -2044,10 +2057,13 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     }
 
     const quotaPool = await sourceQuotaPool(hub, currentLead, explicitPool);
-    await checkSourceLeadCell(hub, quotaPool, thread);
+    const inheritedPool = Boolean(quotaPool && explicitPool === undefined);
+    const checked = await require('./succession-policy.js').checkStartPlacement(hub, thread, { ...(quotaPool ? { quota_pool: quotaPool, inherited_pool: inheritedPool } : {}) });
+    if (checked.selection?.wait?.kind === 'start_problem') throw appError(409, checked.selection.wait.reason);
+    if (!(inheritedPool && checked.blocked[PHYSICAL_PROVIDER])) await checkSourceLeadCell(hub, quotaPool, thread);
     await succession.checkGuardNow(hub, id, guard);
     thread._live_restart = {
-      ...(quotaPool ? { quota_pool: quotaPool } : {}),
+      ...(quotaPool ? { quota_pool: quotaPool, ...(inheritedPool ? { inherited_pool: true } : {}) } : {}),
       attempt_id: attemptId,
       expected_lead: targetLead,
       ...(nativeProtocol && { native_protocol: nativeProtocol }),

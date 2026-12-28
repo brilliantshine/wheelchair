@@ -1911,6 +1911,61 @@ class MachineService {
       if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
       const repositoryDefault = await this.checkoutDefault(input.role, repo);
       const defaultBranch = sent || repositoryDefault;
+      const exists = input.role === 'lead' && await fsp.lstat(destination).then(() => true, error => {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      });
+      if (exists) {
+        const refuse = message => { throw Object.assign(new Error(message), { status: 409 }); };
+        if (!matches(branch, thread)) refuse('The existing lead checkout does not belong to this thread.');
+        const [listed, top, symbolic] = await Promise.all([
+          commandAsync('git', ['-C', repo, 'worktree', 'list', '--porcelain', '-z']),
+          commandAsync('git', ['-C', destination, 'rev-parse', '--show-toplevel']),
+          commandAsync('git', ['-C', destination, 'symbolic-ref', '--quiet', '--short', 'HEAD']),
+        ]);
+        if (!listed.ok || !listed.stdout.split('\0').includes(`worktree ${path.resolve(destination)}`)
+            || !top.ok || path.resolve(top.stdout.trim()) !== path.resolve(destination)
+            || !symbolic.ok || symbolic.stdout.trim() !== branch) {
+          refuse('The existing lead checkout is unavailable or on a different branch.');
+        }
+        const checkout = this.checkoutKey(destination);
+        const others = Object.values(this.sessions).filter(session => session.name !== sessionName && session.worktree
+          && this.checkoutKey(session.worktree) === checkout);
+        if (others.some(session => session.thread_id !== input.thread_id)) {
+          refuse('The lead checkout belongs to another thread.');
+        }
+        const owners = others.filter(session => session.created_worktree);
+        if (owners.length > 1 || owners.some(session => session.role !== 'lead')) {
+          refuse('The lead checkout has conflicting ownership records.');
+        }
+        const terminal = others.filter(session => session.transport !== 'native');
+        if (terminal.length) {
+          const live = this.liveTmux();
+          if (!live || terminal.some(session => live.has(session.name))) refuse('The lead checkout is in use by another session.');
+        }
+        for (const session of others.filter(session => session.transport === 'native')) {
+          if (!this.nativeOwners.matches(this.nativeOwners.owners.get(session.name), session)) {
+            refuse('The lead checkout may still be in use by a native session.');
+          }
+        }
+        const { digest } = require('./lib/native/journal');
+        if (Object.values(this.sessions).some(session => session.thread_id === input.thread_id
+            && this.nativeOwners.invalid.has(digest(session.name)))) {
+          refuse('A native session in this thread could not be checked.');
+        }
+        for (const [name, owner] of this.nativeOwners.owners) {
+          if (name === sessionName || owner.thread !== input.thread_id || owner.stopped) continue;
+          let status;
+          try { status = await this.nativeOwners.inspect(owner.launch); } catch {}
+          if (status?.process !== 'stopped' || this.nativeOwners.owners.get(name) !== owner) {
+            refuse('A native session in this thread may still be running.');
+          }
+        }
+        if ([...this.startingMeta.entries()].some(([name, meta]) => name !== sessionName && meta.thread_id === input.thread_id)) {
+          refuse('Another session is starting in this thread. Try again.');
+        }
+        return { worktree: destination, defaultBranch, repository_default: repositoryDefault, branch, created_branch: false, reused: true };
+      }
       const base = input.base || `origin/${defaultBranch}`;
       const args = input.role === 'verifier'
         ? ['-C', repo, 'worktree', 'add', '--detach', destination, pinned || input.verify_ref || base]
@@ -2622,7 +2677,7 @@ class MachineService {
     const account = input.account || { id: defaultAccount(input.cli), dir: null };
     if (!account || typeof account.id !== 'string') die('invalid account');
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
-    const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
+    let createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
     const workerWorktree = prepared?.worktree || input.worktree;
     const reserved = input.role === 'worker' && workerWorktree ? this.checkoutKey(workerWorktree) : null;
     if (reserved) this.refuseSharedWorktree(reserved, name);
@@ -2661,6 +2716,23 @@ class MachineService {
         const { worktree, branch, default_branch: defaultBranch, repository_default: repositoryDefault, repos, primary_worktree } = prepared;
         created = { worktree, branch, defaultBranch, repository_default: repositoryDefault, repos, primary_worktree };
       } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor));
+      if (created.reused) {
+        const leads = Object.values(this.sessions).filter(session => session.name !== name && session.role === 'lead'
+          && session.thread_id === input.thread_id && session.worktree
+          && this.checkoutKey(session.worktree) === this.checkoutKey(created.worktree));
+        const prior = leads.find(session => session.created_worktree) || leads[0];
+        if (prior) {
+          if (!prior.created_worktree) {
+            const previous = prior.created_worktree;
+            prior.created_worktree = true;
+            try { await this.persistSessions(); } catch (error) {
+              if (previous === undefined) delete prior.created_worktree; else prior.created_worktree = previous;
+              throw error;
+            }
+          }
+          createdWorktree = false;
+        }
+      }
       // Later starts are sent each member's base, so the saved group carries it from the first.
       if (created.repos && input.multi_repo && !input.project_lead && !input.project_lead_helper) {
         input.multi_repo = { ...input.multi_repo, repos: input.multi_repo.repos.map(member => created.repos[member.alias]?.default_branch
@@ -2669,7 +2741,7 @@ class MachineService {
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared, stoppedGroupLead, predecessor?.name);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
-      if (createdWorktree && created?.worktree && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
+      if (createdWorktree && created?.worktree && !created.reused && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
         await this.inRepoQueue(input.project_dir, async () => {
           await commandAsync('git', ['-C', input.project_dir, 'worktree', 'remove', '--force', created.worktree]);
           if (created.created_branch && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
@@ -5767,19 +5839,39 @@ class MachineService {
       if (session.name !== name || session.thread_id !== thread || session.role !== 'lead'
           || (owner && !this.nativeOwners.matches(owner, session))) return { state: 'unknown' };
       try {
-        const result = await this.stop(name);
-        if (result !== undefined || this.sessions[name] !== session || session.status !== 'stopped') return { state: 'unknown' };
-        if (session.transport !== 'native') {
-          const live = this.liveTmux();
-          if (!live || live.has(name)) return { state: 'unknown' };
-        }
-        return { state: 'stopped' };
+        const deadline = Date.now() + (this.settleStopTimeoutMs ?? 4500);
+        do {
+          if (this.sessions[name] !== session || (owner && !this.nativeOwners.matches(this.nativeOwners.owners.get(name), session))) return { state: 'unknown' };
+          const result = await this.stop(name);
+          if (this.sessions[name] !== session) return { state: 'unknown' };
+          if (result === undefined && session.status === 'stopped') {
+            if (session.transport !== 'native') {
+              const live = this.liveTmux();
+              if (!live || live.has(name)) return { state: 'unknown' };
+            }
+            return { state: 'stopped' };
+          }
+          if (session.transport !== 'native' || Date.now() >= deadline) return { state: 'unknown' };
+          await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(0, deadline - Date.now()))));
+        } while (Date.now() < deadline);
+        return { state: 'unknown' };
       } catch { return { state: 'unknown' }; }
     }
     if (owner) {
       if (owner.launch?.name !== name || owner.thread !== thread || owner.role !== 'lead') return { state: 'unknown' };
-      try { return { state: await this.nativeOwners.stop(owner.launch) ? 'stopped' : 'unknown' }; }
-      catch { return { state: 'unknown' }; }
+      const launch = owner.launch;
+      try {
+        const deadline = Date.now() + (this.settleStopTimeoutMs ?? 4500);
+        do {
+          if (this.sessions[name] || this.nativeOwners.owners.get(name)?.launch !== launch) return { state: 'unknown' };
+          const stopped = await this.nativeOwners.stop(launch);
+          if (this.sessions[name] || this.nativeOwners.owners.get(name)?.launch !== launch) return { state: 'unknown' };
+          if (stopped) return { state: 'stopped' };
+          if (Date.now() >= deadline) return { state: 'unknown' };
+          await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(0, deadline - Date.now()))));
+        } while (Date.now() < deadline);
+        return { state: 'unknown' };
+      } catch { return { state: 'unknown' }; }
     }
     return { state: 'absent' };
   }

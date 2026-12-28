@@ -1492,3 +1492,50 @@ test('no start that waits for a start problem opens a sign-in card', async () =>
   assert.equal(record.cards[0].answered, true);
   assert.equal(waiting.sign_in_request, undefined);
 });
+
+test('stopped lead restart falls back to a usable AI or waits with a card', async t => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const threads = require('../app/threads');
+  for (const allowed of [true, false]) await t.test(allowed ? 'fallback' : 'no usable AI', async t => {
+    const hub = new Hub({ stateDir: await makeTemp('native-restart-choice-'), codeVersion: 'test' });
+    await hub.state.init();
+    t.after(() => hub.close());
+    await settings.update(hub, value => {
+      value.lead_order = ['gpt', 'claude'];
+      value.harnesses.gemini = false; value.harnesses.kimi = false; value.harnesses.openrouter = false;
+      if (!allowed) value.harnesses.claude = false;
+    });
+    const state = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+    hub.machines = async () => ({ hub: { name: 'hub' } });
+    hub.allThreads = async () => [];
+    let launches = 0;
+    hub.call = async (_machine, route, method, body) => {
+      if (route === '/v1/status') return state.status;
+      if (route === '/v1/sessions' && method === 'POST') {
+        launches++;
+        return { name: body.name, status: 'ready', transport: 'native' };
+      }
+      throw Error(`unexpected route ${route}`);
+    };
+    const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+    Object.assign(record, { provider: 'gpt', cli: 'codex' });
+    const lead = { name: `wc-${record.id}-lead`, role: 'lead', provider: 'gpt', cli: 'codex', live: false, status: 'ended',
+      transport: 'native', native_runtime: { required: true }, queue: [] };
+    record.sessions.push(lead); record.active_lead = lead.name;
+    await hub.save(record);
+    const replacement = await threads.restartLead(hub, record.id);
+    const saved = await hub.thread(record.id);
+    if (allowed) {
+      assert.equal(launches, 1);
+      assert.equal(saved.provider, 'claude');
+      assert.match(replacement.note, /Codex skipped: 0\.170\.0 is too old/);
+    } else {
+      assert.equal(launches, 0);
+      assert.equal(replacement.status, 'waiting');
+      assert.equal(replacement.waiting_kind, 'start_problem');
+      assert.ok(saved.cards.some(card => card.reason === 'start_problem' && !card.answered));
+    }
+  });
+});
