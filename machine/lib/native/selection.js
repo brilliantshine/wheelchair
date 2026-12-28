@@ -10,7 +10,8 @@ const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
 // never grants permission to combine them into a multi-repository workspace.
 function enrolled(options, project) {
   const scope = options?.nativePilotProject;
-  return typeof project === 'string' && !!project && (Array.isArray(scope) ? scope.includes(project) : scope === project);
+  return typeof project === 'string' && !!project && (options?.nativeEveryProject
+    ? path.isAbsolute(project) : Array.isArray(scope) ? scope.includes(project) : scope === project);
 }
 
 function commandAccess(options, facts) {
@@ -18,8 +19,8 @@ function commandAccess(options, facts) {
   const provider = connectors.manifest(facts.cli);
   if (!provider || facts.permission_mode !== 'bypass' || options.nativeReadOnlyTools
       || facts.assistant || facts.project_lead || facts.project_lead_helper
-      || !enrolled(options, facts.project) || !Array.isArray(options.nativeShellProjects)
-      || !options.nativeShellProjects.includes(facts.project)
+      || !enrolled(options, facts.project) || (!options.nativeEveryProject
+        && (!Array.isArray(options.nativeShellProjects) || !options.nativeShellProjects.includes(facts.project)))
       || (provider.capabilities.sandbox && connectors.machine(facts.cli).sandboxed(facts))) return null;
   return connectors.machine(facts.cli).terminalAccess?.(facts.role) === 'read' ? 'read' : 'full';
 }
@@ -298,7 +299,7 @@ function required(service, input) {
   if (input.restart_attempt && input.role === 'lead' && Object.values(service.sessions).some(s =>
     s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native'
     && s.native_runtime?.required === true)) return true;
-  if (options.nativeRequired !== true || !options.nativePilotProject) return false;
+  if (options.nativeRequired !== true || (!options.nativeEveryProject && !options.nativePilotProject)) return false;
   return enrolled(options, input.project_dir)
     || (input.assistant === true && options.nativePilotSpecial === true)
     || (parent?.transport === 'native' && parent.thread_id === input.thread_id);
@@ -373,7 +374,7 @@ function preflight(service, input, adapter) {
 }
 
 function discovery(service) {
-  if (!service.options?.nativePilotProject || (Array.isArray(service.options.nativePilotProject) && !service.options.nativePilotProject.length)) return {};
+  if (!service.options?.nativeEveryProject && (!service.options?.nativePilotProject || (Array.isArray(service.options.nativePilotProject) && !service.options.nativePilotProject.length))) return {};
   if (service.options.nativeReadOnlyTools) return { ...starts(service), native_runtime_protocol: 1 };
   const restartable = [];
   for (const owner of service.nativeOwners.owners.values()) {
