@@ -372,3 +372,4 @@ None.
 
 - 2026-12-28: looks at other threads before planning and before review: no live thread overlaps.
 - 2026-12-28: Ready check: machine service and hub answer, Claude, Codex, gh and npm present, Codex preflight passed.
+- 2026-12-28: Build accepted: approval 9ce1c712-0db1-ad28-5995-f7f9ca5272c2
