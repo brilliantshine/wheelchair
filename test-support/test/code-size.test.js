@@ -200,8 +200,8 @@ functionTest('callback rename consumes one old callback', () => {
 });
 functionTest('named source still present cannot excuse rename or copy', () => {
   const r = repo(); r.write('a.js', fn('old', 201)); r.write('b.js', 'void 0;\n'); const base = r.commit();
-  r.write('a.js', fn('old', 201) + fn('renamed', 201)); assert.equal(r.check(base).functions.failures.length, 1);
-  r.write('a.js', fn('old', 201) + 'void 1;\n'); r.write('b.js', fn('old', 201)); assert.equal(r.check(base).functions.failures.length, 1);
+  r.write('a.js', fn('old', 3) + fn('renamed', 201)); assert.equal(r.check(base).functions.failures.length, 1);
+  r.write('a.js', fn('old', 3) + 'void 1;\n'); r.write('b.js', fn('old', 201)); assert.equal(r.check(base).functions.failures.length, 1);
 });
 functionTest('warnings distinguish renamed, moved and new functions', () => {
   const r = repo(); r.write('a.js', fn('old', 150) + fn('move', 201)); r.write('b.js', 'void 0;\n'); const base = r.commit();
@@ -216,4 +216,19 @@ functionTest('non-parser errors propagate from current and base parsing', () => 
   const broken = { parse(text, options) { if (++calls === 2) throw new Error('internal bug'); return espree.parse(text, options); } };
   assert.throws(() => size.checkFunctions({ root: r.root, files, base, espree: broken }), /internal bug/);
   assert.throws(() => size.checkFunctions({ root: r.root, files, base, espree: { parse() { throw new Error('internal bug'); } } }), /internal bug/);
+});
+functionTest('smallest eligible old function is reserved for renames and moves', () => {
+  const r = repo(); r.write('a.js', fn('large', 240) + fn('small', 210)); r.write('b.js', 'void 0;\n'); r.write('c.js', 'void 0;\n'); const base = r.commit();
+  r.write('a.js', fn('first', 205) + fn('second', 230));
+  assert.equal(r.check(base).functions.failures.length, 0);
+  r.write('a.js', 'void 0;\n'); r.write('b.js', fn('move', 240) + 'void 1;\n'); r.write('c.js', 'void 2;\n');
+  r.write('a.js', fn('move', 240)); r.write('b.js', fn('move', 210)); const base2 = r.commit();
+  r.write('a.js', fn('renamed', 230)); r.write('b.js', 'void 1;\n'); r.write('c.js', fn('move', 205));
+  assert.equal(r.check(base2).functions.failures.length, 0);
+});
+test('size failures explain the allowance and remedies', () => {
+  const r = repo(); r.write('a.css', block(1002)); r.write('a.js', fn('large', 201)); r.git('add', '.');
+  const out = r.check();
+  assert.match(out.files.failures[0].message, /it may have at most 1000; put new code in another file, or move code out first/);
+  if (espree) assert.match(out.functions.failures[0].message, /it may have at most 200; put new code in another function, or move code out first/);
 });
