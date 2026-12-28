@@ -388,7 +388,7 @@ async function failUnlaunchedReplacement(hub, thread, op, error) {
       replacement.status = 'failed';
       replacement.ended_at ||= now;
       replacement.error = error.message;
-      require('./sessions.js').recordStartFailure(replacement, error);
+      if (error.code || error.status || !replacement.start_failure) require('./sessions.js').recordStartFailure(replacement, error);
       delete replacement.restart_hold;
       delete replacement.pending_start;
       require('./sessions.js').clearWait(replacement);
@@ -1821,6 +1821,13 @@ async function advanceAttemptLocked(hub, id, attemptId) {
   if (started) {
     return reconcileDispatchedLaunch(hub, id, attemptId, started);
   }
+  await hub.withCoordinatedThread(id, async () => {
+    const current = await hub.thread(id);
+    const op = current._live_restart;
+    if (op?.attempt_id !== attemptId || op.state !== 'pending') return;
+    const replacement = current.sessions.find(session => session.name === op.replacement_name);
+    if (replacement) { require('./sessions.js').recordStartFailure(replacement, launchError); await hub.save(current); }
+  });
   if (special(thread)) {
     const outcome = await reconcileInFlightAttempt(hub, id, attemptId);
     const current = await hub.threadSnapshot(id);

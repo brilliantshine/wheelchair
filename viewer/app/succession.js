@@ -909,17 +909,16 @@ async function launch(hub, thread, op, body) {
     await require('./archive-confirmed.js').refuse(hub, thread.id, 'the replacement launch');
     await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
   } catch (error) {
-    if (error.status >= 400 && error.status < 500) {
-      await hub.withCoordinatedThread(thread.id, async () => {
-        const fresh = await hub.thread(thread.id);
-        const current = matching(fresh, op.attempt_id);
-        if (current) {
-          const candidate = fresh.sessions.find(session => session.name === current.candidate);
-          if (candidate) require('./sessions.js').recordStartFailure(candidate, error);
-          await markAbort(hub, fresh, current, error.message);
-        }
-      });
-    }
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const fresh = await hub.thread(thread.id);
+      const current = matching(fresh, op.attempt_id);
+      if (current) {
+        const candidate = fresh.sessions.find(session => session.name === current.candidate);
+        if (candidate) require('./sessions.js').recordStartFailure(candidate, error);
+        if (error.status >= 400 && error.status < 500) await markAbort(hub, fresh, current, error.message);
+        else await hub.save(fresh);
+      }
+    });
   }
   // A lost response, including a timeout before registration, is ambiguous.
   // Subsequent sweeps inspect the exact attempt without firing another start.
@@ -1477,11 +1476,8 @@ async function reserveGatedLaunch(hub, thread, op) {
 async function performGatedStop(hub, thread, op, target, phase) {
   if (phase === 'stopping' && target.live && !op.cancel_for) {
     const restart = require('./live-restart.js');
-    let status;
-    try {
-      status = await restart.checkMachineCompatibility(hub, thread.machine, target);
-      if (require('./start-problems.js').replacementProtocol(status, target)) restart.checkNativeSource(status, thread, target);
-    } catch { return; }
+    const status = await restart.checkMachineCompatibility(hub, thread.machine, target);
+    if (require('./start-problems.js').replacementProtocol(status, target)) restart.checkNativeSource(status, thread, target);
   }
   const result = await retirement(hub, thread, target, { op, phase }).catch(() => null);
   if (!result || !(target.init_gate && target.restart_attempt ? result.state === 'retired' : ['stopped', 'absent'].includes(result.state))) return;
@@ -1560,13 +1556,14 @@ async function launchGated(hub, thread, op, body) {
     await require('./archive-confirmed.js').refuse(hub, thread.id, 'the replacement launch');
     await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
   } catch (error) {
-    if (error.status >= 400 && error.status < 500) {
+    {
       await hub.withCoordinatedThread(thread.id, async () => {
         const current = await hub.thread(thread.id);
         const active = current._gated_restart;
         if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
         const lead = current.sessions.find(item => item.name === op.name);
         if (lead) require('./sessions.js').recordStartFailure(lead, error);
+        if (!(error.status >= 400 && error.status < 500)) { await hub.save(current); return; }
         // Kept, not failed: retire-if-unadmitted settles a refused pooled start first.
         if (splitStart(lead) && !active.admitted) {
           active.unadmitted = String(error.message).slice(0, 300);

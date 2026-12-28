@@ -1889,3 +1889,141 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.deepEqual(Object.values(ctx.instance.sessions).filter(session => session.thread_id === record.id && session.status !== 'stopped').map(session => session.name), [replacement.name]);
   });
 });
+
+test('live restart follows the real machine switch in both directions', { timeout: 45000 }, async t => {
+  const connector = require('../../connectors').machine('codex');
+  t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+  const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
+    await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
+if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (process.argv[2] !== 'app-server') process.exit(1);
+const send = value => console.log(JSON.stringify(value));
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+ const {id,method,params} = JSON.parse(line);
+ if (method === 'initialize') send({id,result:{}});
+ if (method === 'configRequirements/read') send({id,result:{requirements:null}});
+ if (method === 'config/read') send({id,result:{config:{features:{hooks:false}}}});
+ if (method === 'hooks/list') send({id,result:{data:[]}});
+ if (method === 'account/rateLimits/read') send({id,result:{rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+300}}}});
+ if (method === 'thread/start') send({id,result:{thread:{id:'thread'},model:params.model,cwd:process.cwd(),approvalPolicy:'never',sandbox:{type:'dangerFullAccess'}}});
+ if (method === 'turn/start') { const turn={id:'turn',status:'inProgress'}; send({method:'turn/started',params:{threadId:'thread',turn}}); send({id,result:{turn}}); turn.status='completed'; send({method:'turn/completed',params:{threadId:'thread',turn}}); }
+});
+`, { mode: 0o755 });
+    // Track tmux's session list so machine-side restart inspection sees terminal launches.
+    const tmux = path.join(root, 'bin', 'tmux');
+    const shim = await fs.readFile(tmux, 'utf8');
+    const liveDir = path.join(root, 'tmux-live');
+    await fs.mkdir(liveDir);
+    await fs.writeFile(tmux, shim.replace('case "$(basename "$0"):$1" in', `case "$(basename "$0"):$1" in
+  tmux:new-session) touch '${liveDir}/'$4 ;;
+  tmux:kill-session) target=\${3#=}; rm -f '${liveDir}/'$target ;;
+  tmux:list-sessions) for entry in '${liveDir}'/*; do [ -f "$entry" ] && basename "$entry"; done; : ;;
+`));
+  } });
+  await ctx.server.stop();
+  const { Hub, handle } = require('../app/hub');
+  const { Readable } = require('node:stream');
+  const hub = new Hub({ stateDir: ctx.state, root: path.resolve(__dirname, '../..') });
+  await hub.state.init();
+  t.after(async () => {
+    for (const owner of ctx.instance.nativeOwners.owners.values()) await ctx.instance.nativeOwners.stop(owner.launch);
+    await hub.close();
+    await ctx.close();
+  });
+  const record = require('../app/threads').emptyThread({ project: ctx.project, machine: 'hub' });
+  Object.assign(record, { cli: 'codex', provider: 'gpt' });
+  await hub.save(record);
+  const lead = await require('../app/sessions').startSession(hub, record, { role: 'lead', cli: 'codex' });
+  assert.equal(lead.transport, 'native');
+  const switchRoute = '/wheelchair/api/machines/hub/agent-transport';
+  async function setSwitch(transport) {
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify({ transport }))]), { method: 'POST', url: switchRoute, headers: {} });
+    let status;
+    await handle(hub, request, { setHeader() {}, writeHead(value) { status = value; }, end() {} }, new URL(`http://localhost${switchRoute}`));
+    assert.equal(status, 200);
+  }
+  const save = hub.save.bind(hub);
+  let switchedBeforeStop = false;
+  hub.save = async (thread, ...options) => {
+    const result = await save(thread, ...options);
+    if (!switchedBeforeStop && thread._live_restart?.phase === 'stop_intent') {
+      switchedBeforeStop = true;
+      const fresh = await hub.thread(record.id);
+      const source = fresh.sessions.find(item => item.name === lead.name);
+      source.queue.push(
+        { id: 'uncertain', source: 'user', text: 'Uncertain', submit_id: 'unresolved', _lead_input: { id: 'unresolved', protocol: 'enrolled', session: lead.name, state: 'possible_dispatch' } },
+        { id: 'unsent', source: 'user', text: 'Unsent' },
+      );
+      fresh.queues[source.name] = source.queue;
+      await save(fresh);
+      await setSwitch('terminal');
+    }
+    return result;
+  };
+  const restart = require('../app/live-restart');
+  await restart.startOrReplay(hub, record.id, { expected_lead: lead.name, attempt_id: 'switch-off' });
+  const outcome = await until(async () => {
+    await restart.reconcileThread(hub, record.id);
+    const result = restart.latestOutcome(await hub.thread(record.id));
+    return result?.state !== 'pending' && result;
+  }, 'live restart did not settle');
+  assert.equal(outcome.state, 'succeeded', JSON.stringify(outcome));
+  assert.equal(switchedBeforeStop, true);
+  let saved = await hub.thread(record.id);
+  assert.notEqual(saved.sessions.find(item => item.name === outcome.replacement).transport, 'native');
+  const oldQueue = saved.sessions.find(item => item.name === lead.name).queue;
+  const newQueue = saved.sessions.find(item => item.name === outcome.replacement).queue;
+  assert.equal(oldQueue.filter(item => item.id === 'uncertain').length, 1);
+  assert.equal(newQueue.some(item => item.id === 'uncertain'), false);
+  assert.equal([...newQueue, ...(saved.sent || []).filter(item => item.session === outcome.replacement)].filter(item => item.id === 'unsent').length, 1);
+  const planDir = path.join(saved.worktree, 'docs', 'plans', 'fixture');
+  await fs.mkdir(planDir, { recursive: true });
+  await fs.writeFile(path.join(planDir, 'IDEA.md'), '# Fixture\n');
+  await fs.writeFile(path.join(planDir, 'PLAN.md'), '---\nslug: fixture\nstatus: planning\n---\n');
+  const git = require('node:child_process').execFileSync;
+  git('git', ['-C', saved.worktree, 'add', 'docs/plans/fixture']);
+  git('git', ['-C', saved.worktree, 'commit', '-m', 'Fixture plan']);
+  saved.slug = 'fixture';
+  await hub.save(saved);
+  await setSwitch('native');
+  await restart.startOrReplay(hub, record.id, { expected_lead: outcome.replacement, attempt_id: 'switch-on' });
+  const back = await until(async () => {
+    await restart.reconcileThread(hub, record.id);
+    const result = restart.latestOutcome(await hub.thread(record.id));
+    return result?.state !== 'pending' && result;
+  }, 'native restart did not settle');
+  assert.equal(back.state, 'succeeded', JSON.stringify(back));
+  saved = await hub.thread(record.id);
+  assert.equal(saved.sessions.find(item => item.name === back.replacement).transport, 'native');
+  const helper = await require('../app/sessions').startSession(hub, saved, { role: 'mapper', cli: 'codex', started_by: back.replacement, worktree: saved.worktree, branch: saved.branch, brief: 'Inspect the fixture.' });
+  assert.equal(helper.transport, 'native');
+
+  const succession = require('../app/succession');
+  async function gatedLaunch(threadId, leadName, attempt) {
+    await hub.withCoordinatedThread(threadId, async () => {
+      const thread = await hub.thread(threadId);
+      thread.active_lead = leadName;
+      await hub.save(thread);
+      await succession.requestGatedRestart(hub, thread, thread.sessions.find(item => item.name === leadName), { by: 'user', attemptId: attempt });
+    });
+    return until(async () => {
+      await succession.reconcileGated(hub, threadId);
+      const thread = await hub.thread(threadId);
+      const name = thread._gated_restart?.name;
+      return name && ctx.instance.sessions[name] && thread._gated_restart.phase !== 'reserved' && ctx.instance.sessions[name];
+    }, 'gated replacement did not start');
+  }
+  await setSwitch('terminal');
+  const gatedTerminal = await gatedLaunch(record.id, back.replacement, 'gated-off');
+  assert.notEqual(gatedTerminal.transport, 'native');
+
+  const terminalThread = require('../app/threads').emptyThread({ project: ctx.project, machine: 'hub' });
+  Object.assign(terminalThread, { cli: 'codex', provider: 'gpt' });
+  await hub.save(terminalThread);
+  const terminalLead = await require('../app/sessions').startSession(hub, terminalThread, { role: 'lead', cli: 'codex' });
+  assert.notEqual(terminalLead.transport, 'native');
+  await setSwitch('native');
+  const gatedNative = await gatedLaunch(terminalThread.id, terminalLead.name, 'gated-on');
+  assert.equal(gatedNative.transport, 'native');
+});

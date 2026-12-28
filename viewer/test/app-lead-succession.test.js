@@ -1339,10 +1339,10 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
 });
 
 test('handover and gated restart save sanitized machine refusals', async t => {
-  for (const mode of ['handover', 'gated']) for (const code of ['native_program', 'native_settings', 'native_model', 'native_exit', 'unknown']) {
-    await t.test(`${mode} ${code}`, async t => {
+  for (const mode of ['handover', 'gated']) for (const [code, status] of [['native_program', 422], ['native_settings', 422], ['native_model', 422], ['native_exit', 422], ['unknown', 422], ['unknown', 600]]) {
+    await t.test(`${mode} ${code} ${status}`, async t => {
       const f = await fixture(t);
-      f.launchRefusal = Object.assign(new Error('private details'), { status: 422, code });
+      f.launchRefusal = Object.assign(new Error('private details'), { status, code });
       if (mode === 'handover') { await f.low(); await f.message('queued'); }
       else await f.change((thread, lead) => { thread.active_lead = lead.name; return succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'refused' }); });
       const saved = await until(async () => {
@@ -1351,7 +1351,7 @@ test('handover and gated restart save sanitized machine refusals', async t => {
         return found && thread;
       });
       assert.deepEqual(saved.sessions.find(item => item.name !== leadName && item.start_failure).start_failure,
-        { code: code === 'unknown' ? null : code, status: 422 });
+        { code: code === 'unknown' ? null : code, status: status <= 599 ? status : null });
     });
   }
 });

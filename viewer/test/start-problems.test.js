@@ -326,6 +326,37 @@ test('lead fallback is saved on success and restored on definite failure', async
   }
 });
 
+test('ordinary starts save each refusal code and reject out-of-range status', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const state = await machineState();
+  const hub = new Hub({ stateDir: await makeTemp('start-failures-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, value => { value.lead_order = ['gpt']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.allThreads = async () => [];
+  let failure;
+  hub.call = async (_machine, route, method) => {
+    if (route === '/v1/status') return state.status;
+    if (route === '/v1/preflight') return { ok: true };
+    if (route === '/v1/sessions' && method === 'POST') throw failure;
+    throw new Error(`unexpected route ${route}`);
+  };
+  try {
+    for (const [code, status] of [['native_program', 422], ['native_settings', 422], ['native_model', 422], ['native_exit', 422], ['unknown', 422], ['unknown', 600]]) {
+      const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+      await hub.save(record);
+      failure = Object.assign(new Error('private details'), { code, status });
+      await assert.rejects(sessions.startSession(hub, record, { role: 'lead' }));
+      const saved = await hub.thread(record.id);
+      assert.deepEqual(saved.sessions[0].start_failure, { code: code === 'unknown' ? null : code, status: status <= 599 ? status : null });
+    }
+  } finally { await hub.close(); }
+});
+
 test('a native program refusal invalidates cached status for the next start', async () => {
   const { makeTemp } = require('../../test-support/run-dir');
   const { Hub } = require('../app/hub');

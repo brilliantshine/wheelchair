@@ -718,6 +718,7 @@ async function resumeSplitStart(hub, thread, session) {
         started = await provisionBuild(hub, thread, pending.body);
       } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, machine, pending.body));
     } catch (error) {
+      recordStartFailure(session, error);
       const reason = error.body?.error || error.message;
       if (error.machine_response && error.status >= 400 && error.status < 500 && error.status !== 409) {
         Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: reason });

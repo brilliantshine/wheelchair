@@ -3958,18 +3958,18 @@ test('a failed ordinary waiting restart reports the latest lead when a slot open
 });
 
 test('live restart saves a sanitized machine refusal on its replacement', async t => {
-  for (const code of ['native_program', 'native_settings', 'native_model', 'native_exit', 'unknown']) await t.test(code, async t => {
+  for (const [code, status] of [['native_program', 422], ['native_settings', 422], ['native_model', 422], ['native_exit', 422], ['unknown', 422], ['unknown', 600]]) await t.test(`${code} ${status}`, async t => {
     const { hub, machine } = await makeFixture();
     t.after(() => hub.close());
     const thread = await seedLiveThread(hub);
     const lead = thread.sessions[0];
     machine.sessions.set(lead.name, { ...lead, thread_id: thread.id });
-    machine.startHandler = () => { throw Object.assign(new Error('private details'), { status: 422, code }); };
+    machine.startHandler = () => { throw Object.assign(new Error('private details'), { status, code }); };
     const response = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: lead.name, attempt_id: 'refused' });
     assert.equal(response.body.state, 'failed');
     const saved = await hub.thread(thread.id);
     assert.deepEqual(saved.sessions.find(item => item.name === response.body.replacement).start_failure,
-      { code: code === 'unknown' ? null : code, status: 422 });
+      { code: code === 'unknown' ? null : code, status: status <= 599 ? status : null });
   });
 });
 
