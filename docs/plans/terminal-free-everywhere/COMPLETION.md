@@ -2,7 +2,7 @@
 slug: terminal-free-everywhere
 date: 2026-12-28
 implemented-by: standard (gpt-6.1-terra, effort xhigh); T2b's last attempt heavy (gpt-6.2-sol); integration fixes by the sub-leads (claude opus)
-verified-by: [gemini-4-neon, attempt 2 at a12ce44d5]
+verified-by: [gemini-4-neon (attempt 2 at a12ce44d5, attempt 3 at f75734a85)]
 ---
 
 # Completion Report — Agents run without terminals everywhere
@@ -114,9 +114,28 @@ The one failure was a timing fault in the test itself, also on main; see the Log
 
 Attempt 1 closed without a verdict (see the Log). Attempt 2, one Gemini verifier in a fresh round: **PASS** on `a12ce44d5e72a8656c9f91d43545e4af412fca66`, no gaps. It ran the Spec's targeted commands: machine 426 passed; native runner 175 passed, 1 skipped (no zsh); the Mac build step's test 1 passed; viewer Node 606 passed; test-support 1 passed; browser 155 passed, 1 skipped; 1,596 guide references, 0 invalid.
 
+Attempt 3, a fresh Gemini verifier on `f75734a85059077e9b960d5a8d95702d1166041f` after the build script fix: **PASS**, no gaps. Machine 338 passed; native runner 175 passed, 1 skipped (no zsh); viewer Node 198 passed; the Mac build step's test 1 passed.
+
 ### Full run and later checks
 
-Second run, on the verified commit, `summary.txt`:
+**The final code commit**, one run, `summary.txt`. The runner ran the files whose inputs had changed and reused recorded passes for the rest:
+
+```text
+commit f75734a85059077e9b960d5a8d95702d1166041f
+suite viewer-browser exit 0 seconds 88
+suite viewer-node exit 0 seconds 14
+suite machine exit 0 seconds 1
+suite test-support exit 0 seconds 57
+suite sensitivity exit 0 seconds 1
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
+
+**Before the script fix**, on `a12ce44d5`, there were two runs.
+
+The second, `summary.txt`:
 
 ```text
 commit a12ce44d5e72a8656c9f91d43545e4af412fca66
