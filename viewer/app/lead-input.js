@@ -917,9 +917,14 @@ function applyNativeUnacceptedReceipt(thread, target, entry, receipt, { error = 
     && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name);
   const oldState = rec.state;
   const oldError = target.delivery_error;
-  if (refused || (unrecorded && sameLaunch && receipt.current_turn_id !== rec.turn_id)
+  if (rec.report && disp === 'pending' && receipt.uncertain === true && receipt.turn_state === 'ended') {
+    clearEntryReservation(entry);
+    entry.id = crypto.randomUUID();
+    entry.text = `You may already have seen this report.\n\n${entry.text}`;
+  } else if (refused || (unrecorded && sameLaunch && receipt.current_turn_id !== rec.turn_id)
       || (error?.status === 409 && ['invalid steering target', 'receipt finalized unsent'].includes(error.message))) {
     clearEntryReservation(entry);
+    if (rec.report && refused) entry.report_refused_turn = rec.turn_id;
     if (rec.quiet_withdrawn) discardWithdrawnQuietNotice(thread, target, entry);
   } else if (disp === 'pending') {
     rec.state = unrecorded && sameLaunch ? 'mid_turn_unrecorded' : 'pending';

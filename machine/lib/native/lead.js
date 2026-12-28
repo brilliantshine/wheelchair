@@ -136,6 +136,10 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
       if (state?.type === 'settled') return { ...accepted, turn_state: 'ended', completion: completion(handle, state) };
       if (state?.type === 'started') return { ...accepted, turn_state: 'active' };
     }
+    if (record?.outcome === 'uncertain' && record.turn) {
+      const state = await owners.command(handle.launch, { op: 'turn', turn: record.turn });
+      if (state?.type === 'settled') return { ...base, ...pending, uncertain: true, turn_state: 'ended' };
+    }
     if (record?.outcome === 'refused') return { ...base, disposition: 'no_effect' };
     if (!record) {
       let stopped = false;

@@ -5805,3 +5805,64 @@ test('Codex MCP and Pi relay native tool failure text', async t => {
   assert.equal(await mcpCall('wheelchair_message', message), expected);
   assert.equal(await piCall('wheelchair_message', message), expected);
 });
+
+test('an unanswered steer releases its slot when its turn settles', t => {
+  const journal = new Journal(makeTempSync('native-steer-unanswered-'), identity);
+  t.after(() => journal.close());
+  const runtime = new Runtime(journal, { capabilities: ['submit', 'report_steer'], encode: x => x }, () => {});
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  runtime.observe({ type: 'started', turn: 'first' });
+  assert.throws(() => runtime.command({ op: 'steer', id: 'user', turn: 'first', text: 'user' }), /unsupported/);
+  runtime.command({ op: 'steer', id: 'report', turn: 'first', text: 'report', report: true });
+  runtime.observe({ type: 'settled', turn: 'first', status: 'completed' });
+  assert.equal(journal.receipts.get('report').outcome, 'uncertain');
+  assert.equal(runtime.command({ op: 'submit', id: 'next', text: 'next' }).outcome, 'uncertain');
+  runtime.observe({ type: 'receipt', submit: 'report', turn: 'first', outcome: 'accepted' });
+  assert.equal(runtime.inflight, 'next');
+  assert.equal(journal.receipts.get('report').outcome, 'accepted');
+});
+
+test('uncertain input receipt reports its own settled turn from the saved journal', async t => {
+  const directory = makeTempSync('native-ended-receipt-');
+  const journal = new Journal(directory, identity);
+  t.after(() => journal.close());
+  const runtime = new Runtime(journal, { capabilities: ['report_steer'], encode: x => x }, () => {});
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  runtime.observe({ type: 'started', turn: 'first' });
+  runtime.command({ op: 'steer', id: 'report', turn: 'first', text: 'report', report: true });
+  const { receipt } = require('../lib/native/lead');
+  const handle = { launch: identity, account: 'fixture' };
+  const owners = { command: async (_launch, command) => runtime.command(command) };
+  assert.equal((await receipt(owners, handle, 'report')).uncertain, undefined);
+  runtime.observe({ type: 'settled', turn: 'first', status: 'completed' });
+  const ended = await receipt(owners, handle, 'report');
+  assert.equal(ended.uncertain, true);
+  assert.equal(ended.turn_state, 'ended');
+  const { MachineService } = require('../service');
+  const restarted = new MachineService({ stateDir: directory });
+  const offline = { ...handle, directory, socket: path.join(directory, 'disconnected'), thread: 'fixture' };
+  restarted.nativeOwners.owners.set(identity.name, offline);
+  assert.deepEqual(await receipt(restarted.nativeOwners, offline, 'report'), ended);
+});
+
+test('a silent Codex steer cannot block the prompt after that turn settles', async t => {
+  const { handle } = fixture(t, 'steer-errors');
+  const wait = async read => {
+    const deadline = Date.now() + 900;
+    while (Date.now() < deadline) {
+      const value = await read().catch(() => null);
+      if (value) return value;
+      await delay(20);
+    }
+    assert.fail('timed out waiting for Codex');
+  };
+  await wait(async () => (await call(handle, { op: 'inspect' })).work === 'idle');
+  await call(handle, { op: 'submit', id: 'first', text: 'start' });
+  const first = await wait(async () => { const row = await call(handle, { op: 'receipt', id: 'first' }); return row?.outcome === 'accepted' && row; });
+  await call(handle, { op: 'steer', id: 'silent', turn: first.turn, text: 'silent' });
+  assert.equal((await call(handle, { op: 'receipt', id: 'silent' })).outcome, 'uncertain');
+  await call(handle, { op: 'interrupt', id: 'end', turn: first.turn });
+  await wait(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+  await call(handle, { op: 'submit', id: 'next', text: 'next' });
+  assert.ok(await wait(async () => (await call(handle, { op: 'receipt', id: 'next' }))?.outcome === 'accepted')); 
+});
