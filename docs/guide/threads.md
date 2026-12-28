@@ -103,7 +103,7 @@ In a trusted project [running without terminals](agents-and-models.md#do-agents-
 
 The same setup works for a project with several repositories. Agents can use project script tools; leads, sub-leads, workers, verifiers and researchers can also run scripts that need keys. Agents can read images from their checkout, temporary folder and thread uploads.
 
-Source: `machine/lib/native/lead.js:371-389`, `machine/lib/native/selection.js:25-33`, `machine/lib/native/selection.js:116-131`, `machine/lib/native/shell.js:11-48`, `machine/lib/project-mcp.js:9`, `machine/service.js:1158-1167`, `machine/lib/native/attachments.js:127-141`
+Source: `machine/lib/native/lead.js:372-390`, `machine/lib/native/selection.js:25-33`, `machine/lib/native/selection.js:116-131`, `machine/lib/native/shell.js:11-48`, `machine/lib/project-mcp.js:9`, `machine/service.js:1158-1167`, `machine/lib/native/attachments.js:127-141`
 
 ### How can I tell if an agent is still working?
 

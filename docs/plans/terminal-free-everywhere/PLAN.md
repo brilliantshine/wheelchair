@@ -419,7 +419,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | T7 | Docs, routers and the guide (section 10) | `docs/guide/`, `protocol/`, `machine/{API,AGENTS}.md`, `viewer/app/API.md`; after all code | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-79 | picker, `Source:` check | done |
 | T8 | P5: the WSL build | report only; final code commit | standard | — | section 2 | pending |
 | T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-81 | Trials before merge | done |
-| T11 | The saved compaction limit reaches Claude and Codex agents without a terminal (section 6, D23) | `connectors/{claude,codex}/native.js`, one config line in `lead.js`, `native-providers.test.js`, `session-compaction.test.js` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-82 | native-providers, session-compaction, native-runner; both real CLIs accept it | in_progress |
+| T11 | The saved compaction limit reaches Claude and Codex agents without a terminal (section 6, D23) | `connectors/{claude,codex}/native.js`, one config line in `lead.js`, `native-providers.test.js`, `session-compaction.test.js` | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-82 | native-providers, session-compaction, native-runner; both real CLIs accept it | done |
 | T12 | Evidence only: can an Antigravity agent without a terminal be compacted, and what would building it take (D23) | report only | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-83 | pasted trial output | in_progress |
 
 ## Log
@@ -540,3 +540,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — Choice: T9, trials: synthetic words, Pi on `qwen/qwen3.5-9b`, Antigravity on `gemini-4-neon`, the scratch hub's reserve set to zero, and forwarding proxies that save only the events each row needs.
 - 2026-12-28 — Decision (source: lead), D23: the saved compaction limit applies without a terminal too. Found through T9's Antigravity run, which reached 534k tokens. I confirmed it in the source: `lead.js` never carries the saved limit, and `viewer/app/sessions.js:4640` skips Antigravity when its transport is native.
 - 2026-12-28 — Verification attempt 1 (round 9cf172d4, verifier-15, on `5189b9dbb`) stopped before it reported, because D23 changes the code. It gave no verdict. A fresh round opens once T11 and T12 are settled.
+- 2026-12-28 — T11 accepted (band: scout, self read: no scout available): `2f3c3adea`. native-providers, session-compaction and native-runner pass again on the thread branch. My follow-up removes a viewer test helper the two machine test files did not need (my brief's wording caused it) and moves the guide's shifted line references.
+- 2026-12-28 — Choice: T11, `native-providers.test.js`: the real-start check extends the existing personal-server test instead of adding a second fixture.
+- 2026-12-28 — Choice: T11, `connectors/{claude,codex}/native.js`: each adapter also checks that the limit is an integer.
+- 2026-12-28 — Choice: T11, trials: the Codex check used the profile's own model after a turn on `gpt-5.4` did not finish; the cause was not captured.

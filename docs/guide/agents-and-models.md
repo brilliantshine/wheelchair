@@ -14,7 +14,7 @@ Source: `machine/lib/native/selection.js:11-14`, `machine/lib/native/selection.j
 
 Agents with full access can use Claude's, Codex's, Kimi's and Antigravity's built-in helpers. Claude's helper runs in the foreground. **Stop the lead** ends a Codex agent's current turn and its helpers, but a command Codex already moved to the background can keep running until the agent itself is stopped. Pi, the program behind OpenRouter, has no built-in helper, so it reads code itself. Claude, Codex, Kimi, Antigravity and Pi can use their own skills when the agent has full access; a skill does not grant the agent extra permissions.
 
-Source: `connectors/claude/native.js:89-94`, `connectors/codex/native.js:230`, `connectors/kimi/native.js:6-9`, `connectors/agy/native.js:18-21`, `connectors/pi/native.js:14-16`, `connectors/pi/native.js:73`, `machine/lib/native/selection.js:25-37`
+Source: `connectors/claude/native.js:90-95`, `connectors/codex/native.js:231`, `connectors/kimi/native.js:6-9`, `connectors/agy/native.js:18-21`, `connectors/pi/native.js:14-16`, `connectors/pi/native.js:73`, `machine/lib/native/selection.js:25-37`
 
 ### Can agents use my personal tool servers?
 
@@ -32,7 +32,7 @@ Personal servers see the environment of Wheelchair's machine service. They do no
 
 Sign-ins are never copied. A server that needs sign-in can fail to connect; sign in using that AI's own command.
 
-Source: `machine/lib/native/selection.js:25-37`, `machine/lib/native/lead.js:419-443`, `machine/lib/personal-tools.js:9-14`, `machine/lib/personal-tools.js:22-24`, `machine/lib/personal-tools.js:34-53`, `machine/lib/personal-tools.js:57-67`, `machine/lib/personal-tools.js:72-90`, `machine/lib/folder-tools.js:10`, `machine/lib/private-secret.js:7`, `connectors/claude/native.js:16-20`, `connectors/claude/native.js:96-97`, `connectors/codex/native.js:34-41`, `connectors/codex/machine.js:6-7`, `viewer/app/sessions.js:1103-1104`, `connectors/kimi/native.js:11-15`, `connectors/agy/native.js:23-27`, `connectors/pi/native.js:7-16`, `viewer/app/sessions.js:238-247`, `viewer/app/sessions.js:268-302`
+Source: `machine/lib/native/selection.js:25-37`, `machine/lib/native/lead.js:420-444`, `machine/lib/personal-tools.js:9-14`, `machine/lib/personal-tools.js:22-24`, `machine/lib/personal-tools.js:34-53`, `machine/lib/personal-tools.js:57-67`, `machine/lib/personal-tools.js:72-90`, `machine/lib/folder-tools.js:10`, `machine/lib/private-secret.js:7`, `connectors/claude/native.js:16-20`, `connectors/claude/native.js:97-98`, `connectors/codex/native.js:34-42`, `connectors/codex/machine.js:6-7`, `viewer/app/sessions.js:1103-1104`, `connectors/kimi/native.js:11-15`, `connectors/agy/native.js:23-27`, `connectors/pi/native.js:7-16`, `viewer/app/sessions.js:238-247`, `viewer/app/sessions.js:268-302`
 
 ### What environment do an agent's commands use?
 

@@ -88,7 +88,7 @@ Source: `machine/lib/builtin-tools.js:33`, `machine/lib/win-godot.js:130`, `view
 
 The lead running the thread, sub-leads coordinating work, workers building it, verifiers checking it and researchers investigating broader questions can get project tools with supported agents. Reviewers and mappers, who review plans and explore the project, do not. Agents without terminals get these tools too when they have full command access. Claude, Codex and Antigravity receive supported project and folder servers; Kimi Code and OpenRouter agents run folder scripts with `wc.js tool` but do not receive those project servers. Their [personal servers](agents-and-models.md#can-agents-use-my-personal-tool-servers) follow separate rules. Shared tools are included. Older versions may start without servers and show a warning. A changed tool or key takes effect the next time the agent starts.
 
-Source: `machine/lib/project-mcp.js:9`, `machine/lib/native/lead.js:376-391`, `connectors/kimi/machine.js:491`, `connectors/pi/machine.js:98`, `connectors/claude/manifest.js:4`, `connectors/codex/manifest.js:4`, `connectors/agy/manifest.js:4`
+Source: `machine/lib/project-mcp.js:9`, `machine/lib/native/lead.js:377-392`, `connectors/kimi/machine.js:491`, `connectors/pi/machine.js:98`, `connectors/claude/manifest.js:4`, `connectors/codex/manifest.js:4`, `connectors/agy/manifest.js:4`
 
 ### Where do I put a tool's API key?
 

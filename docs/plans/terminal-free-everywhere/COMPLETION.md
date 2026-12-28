@@ -40,14 +40,15 @@ Every row was built in this run. Prior work is not listed because the plan names
 | 5. Status fields; per-project map gone | this run | `machine/service.js:7889`, `selection.js:378` | `native-providers.test.js` |
 | 5. A retry keeps its first choice | this run | `machine/service.js` `startNamed` | `native-providers.test.js`: saved and in-flight |
 | 5. Line for an old AI program | this run | `start-problems.js:121` | `start-problems.test.js`, `app-needs.spec.js` |
-| 6. Claude helper and skills, foreground only | this run | `connectors/claude/native.js:89-94` | `native-providers.test.js`, `native-runner.test.js`; T9 |
+| 6. Claude helper and skills, foreground only | this run | `connectors/claude/native.js:90-95` | `native-providers.test.js`, `native-runner.test.js`; T9 |
 | 6. Helper text is never the lead's | this run | `connectors/claude/native.js:44` | `native-providers.test.js`; T9 |
-| 6. Codex helpers stop with the lead | this run | `connectors/codex/native.js:21-27`, `:128-131` | `native-providers.test.js`; T9 row 3 |
+| 6. Codex helpers stop with the lead | this run | `connectors/codex/native.js:21-27`, `:127-133` | `native-providers.test.js`; T9 row 3 |
 | 6. Kimi and Antigravity helpers by exact name | this run | `connectors/kimi/native.js:6`, `connectors/agy/native.js:18`, `connectors/native-acp.js` | `native-providers.test.js`; T9 |
 | 6. Pi skills | this run | `connectors/pi/native.js:16` | `native-providers.test.js`; T9 |
 | 6. `ownAccess`, web for a project lead's researcher | this run | `selection.js:36` | `app-native-special.test.js` |
 | 6. Instructions per AI | this run | `machine/lib/native/tools.js`, `viewer/app/settings.js` | `native-runner.test.js`, `app-settings.test.js` |
 | 6. Personal tool servers | this run | `machine/lib/personal-tools.js:10`, `:58`, `:74`; `machine/lib/native/lead.js:421-448` | `personal-tools.test.js`, `native-providers.test.js`; T9 |
+| 6. Compaction limit, Claude and Codex (D23) | this run | `machine/lib/native/lead.js:365`, `connectors/claude/native.js:23`, `connectors/codex/native.js:37-41` | `native-providers.test.js`: new, resumed, combined, no limit, real start; both installed CLIs accept it and refuse a bad value (`reports/T11.md`) |
 | 7. Login environment | this run | `machine/lib/native/shell.js:52-155` | `native-runner.test.js`; zsh on the Mac jobs |
 | 8. Why it did not start or stopped | this run | `runner.js:14`, `owners.js:142`, `machine/service.js:7798`, `:9324`, `viewer/app/sessions.js:487`, `viewer/app/problem-report.js:24-40` | `problem-report.test.js`, `app-native-pilot.test.js` (all four launch paths) |
 | 9. Mac build step; zero matches fail | this run | `.github/workflows/ci.yml:71-81` | command run locally by T6: passing, no-match and failing cases |
