@@ -340,6 +340,12 @@ T1, T2, T4 and T5 run in parallel. T3 follows them because it also edits `lead.j
 | 13 | No test joins the machine's stop reason to the report | major | upheld; section 8 |
 | 14 | Switch route must clear cached status; `harnesses.js` reads the old map | minor | upheld; section 3 |
 
+### Round 2 — 2026-12-28
+**Input:** 6a4018fa8e5cb07a4dceab218e991cdfa23b1e3d
+**State:** reserved
+**Changed since Round 1** (`git diff 9bff528f5..6a4018fa8`): the hub's own setting retired (1, D18); WSL fixture (2); what the hub requires per start, fresh status (3); group handover check and plan adoption in a handover (4); mixed versions rewritten (5); `ownAccess`, who gets personal servers (6); shell variables kept in two parts (7); refused starts and card causes (8); owners, work split and order
+**Lanes:** intent, mechanics
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
