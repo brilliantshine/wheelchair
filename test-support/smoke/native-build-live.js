@@ -290,6 +290,12 @@ test('the worker report matches the assignment', () => {
       assert.equal(archived.status, 200, archived.body?.error);
       return !archived.body.pending;
     });
+    for (const session of sessions) {
+      const owner = service.nativeOwners.owners.get(session.name);
+      const { events } = journal.recover(owner.directory, owner.launch);
+      assert.ok(Number.isInteger(events.find(event => event.type === 'launched')?.runner),
+        'Missing runner PID for ' + session.role);
+    }
     console.log('Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive');
   } finally {
     const runners = [];
