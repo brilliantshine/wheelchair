@@ -2123,13 +2123,12 @@ async function handoverAccount({ ctx, hub }) {
 async function switchLead({ ctx, hub, project, setSwitch, finishTerminalTurn }, transport) {
   const sessions = require('../app/sessions');
   await setSwitch(transport);
-  const record = require('../app/threads').emptyThread({ project: ctx.project, machine: 'hub' });
-  Object.assign(record, { cli: 'codex', provider: 'gpt' });
-  if (project !== ctx.project) {
-    record.multi_repo = structuredClone(await require('../app/settings').getMultiRepoProject(hub, project.slice('multi:'.length)));
-  }
-  await hub.save(record);
-  const lead = await sessions.startSession(hub, record, { role: 'lead', cli: 'codex' });
+  await require('../app/settings').update(hub, config => { config.lead_order = ['gpt', 'any']; });
+  const record = await require('../app/threads').createThread(hub, {
+    project, machine: 'hub', title: 'Switch fixture', _throw_start_error: true,
+  });
+  const lead = record.sessions[0];
+  assert.equal(lead.cli, 'codex');
   assert.equal(lead.transport === 'native', transport === 'native');
   await hub.withCoordinatedThread(record.id, async () => {
     const fresh = await hub.thread(record.id);
@@ -2222,6 +2221,7 @@ async function fixturePlan(hub, threadId) {
 
 test('terminal lead hands over to a native lead whose mapper can read the existing plan', { timeout: 45000 }, async t => {
   const f = await switchFixture(t);
+  await require('../app/settings').update(f.hub, config => { config.provider_orders.mapper = ['gpt']; });
   const lead = await switchLead(f, 'terminal');
   await handoverAccount(f);
   await fixturePlan(f.hub, lead.thread_id);
@@ -2232,8 +2232,13 @@ test('terminal lead hands over to a native lead whose mapper can read the existi
   assert.equal(successor.transport, 'native');
   assert.equal(successor.native_plan, 'fixture');
   assert.equal(successor.worktree, reserved.worktree);
-  const read = await until(async () => {
+  const tool = await until(async () => {
     await f.hub.retryQueues();
+    return fs.readFile(path.join(f.ctx.root, 'mapper-result-mapper'), 'utf8')
+      .then(JSON.parse, error => { if (error.code !== 'ENOENT') throw error; });
+  }, 'successor did not call its mapper tool');
+  assert.equal(tool.success, true);
+  const read = await until(async () => {
     return fs.readFile(path.join(f.ctx.root, 'mapper-result-read-plan'), 'utf8')
       .then(JSON.parse, error => { if (error.code !== 'ENOENT') throw error; });
   }, 'successor did not start a mapper that read the plan');
