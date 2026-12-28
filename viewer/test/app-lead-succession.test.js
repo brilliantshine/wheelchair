@@ -1542,8 +1542,7 @@ test('a handover candidate retains the placement note about a skipped program', 
 
 test('limit handover leaves the live lead alone when every eligible AI has a start problem', async t => {
   const f = await fixture(t, { alternate: true, fallback: true });
-  const project = (await f.saved()).project;
-  f.machine.status.native_starts = { projects: { [project]: { lead: { required: true, clis: [] } } } };
+  f.machine.status.native_starts = { default: { lead: { required: true, clis: [] } } };
   usage.clearCache(f.hub);
   await f.low();
   await f.message('work for the current lead');
