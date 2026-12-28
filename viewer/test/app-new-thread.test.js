@@ -937,6 +937,12 @@ test('an attachment sent after a failed first start is delivered with the kept m
     assert.equal(restarted.status, 201);
     const messages = (await delivered(context, id, restarted.body.name)).filter(value => !value.startsWith('[wc:context restart]'));
     assert.deepEqual(messages, ['first with file', text]);
+    const filePath = path.join(context.state, 'threads', `${id}.json`);
+    const ended = JSON.parse(await fs.readFile(filePath, 'utf8'));
+    Object.assign(ended.sessions.at(-1), { live: false, status: 'ended' });
+    await fs.writeFile(filePath, JSON.stringify(ended));
+    assert.equal((await fetch(url, { method: 'POST', headers: { 'x-graph-token': context.server.token, origin: new URL(url).origin, 'content-type': 'application/octet-stream' }, body: 'later' })).status, 409);
+    assert.equal((await api(context, `/threads/${id}/messages`, { method: 'POST', body: { text: 'too late' } })).status, 409);
   });
 });
 
@@ -948,5 +954,49 @@ test('the browser cannot request an agent-style start error', async () => {
     assert.equal(made.status, 201);
     assert.equal(made.body.sessions[0].status, 'failed');
     assert.deepEqual(made.body.sessions[0].queue.map(item => item.text), ['browser first']);
+  });
+});
+
+
+test('an unanswered restart is settled before a second restart delivers retained input', async () => {
+  await withContext(async context => {
+    context.machine.startFailure = () => ({ status: 422, body: { error: 'first failed' } });
+    const created = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', message: 'first retry input' } });
+    assert.equal(created.status, 201);
+    const id = created.body.id;
+    assert.equal((await api(context, `/threads/${id}/messages`, { method: 'POST', body: { text: 'second retry input' } })).status, 202);
+    context.machine.startFailure = null;
+    context.machine.dropNextStart = 2;
+    const uncertain = await api(context, `/threads/${id}/restart`, { method: 'POST', body: {} });
+    assert.equal(uncertain.status, 503);
+    const saved = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${id}.json`), 'utf8'));
+    assert.equal(saved.sessions.at(-1).start_unconfirmed, true);
+    const retried = await api(context, `/threads/${id}/restart`, { method: 'POST', body: {} });
+    assert.equal(retried.status, 201, JSON.stringify(retried.body));
+    assert.ok(context.machine.calls.some(call => call.path === `/v1/sessions/${saved.sessions.at(-1).name}/settle-start`));
+    assert.equal(context.machine.sessions.get(saved.sessions.at(-1).name).running, false);
+    const messages = (await delivered(context, id, retried.body.name)).filter(value => !value.startsWith('[wc:context restart]'));
+    assert.deepEqual(messages, ['first retry input', 'second retry input']);
+  });
+});
+
+test('a successful first start delivers its message once in a terminal project', async () => {
+  await withContext(async context => {
+    const made = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', message: 'successful first' } });
+    assert.equal(made.status, 201);
+    const lead = made.body.sessions[0];
+    assert.notEqual(lead.transport, 'native');
+    assert.deepEqual(await delivered(context, made.body.id, lead.name), ['successful first']);
+  });
+});
+
+test('a failure before saving the thread leaves no thread', async () => {
+  await withContext(async context => {
+    context.machine.projects = { bad: { '/srv/invalid': 'is not a git repository' } };
+    const before = (await api(context, '/threads')).body.threads.length;
+    const made = await api(context, '/threads', { method: 'POST', body: { project: '/srv/invalid', message: 'keep draft' } });
+    assert.equal(made.status, 400);
+    assert.match(made.body.detail, /not a git repository/);
+    assert.equal((await api(context, '/threads')).body.threads.length, before);
   });
 });
