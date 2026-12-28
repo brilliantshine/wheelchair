@@ -274,6 +274,7 @@ async function markReady(hub, thread, op, candidate, info) {
     await markAbort(hub, thread, op, 'preparation deadline expired');
     return;
   }
+  delete candidate.start_failure;
   Object.assign(candidate, {
     ready: true, status: 'ready', launch_confirmed: true, turn_ended: true,
     turn_ended_at: new Date().toISOString(),
@@ -912,7 +913,11 @@ async function launch(hub, thread, op, body) {
       await hub.withCoordinatedThread(thread.id, async () => {
         const fresh = await hub.thread(thread.id);
         const current = matching(fresh, op.attempt_id);
-        if (current) await markAbort(hub, fresh, current, error.message);
+        if (current) {
+          const candidate = fresh.sessions.find(session => session.name === current.candidate);
+          if (candidate) require('./sessions.js').recordStartFailure(candidate, error);
+          await markAbort(hub, fresh, current, error.message);
+        }
       });
     }
   }
@@ -1320,6 +1325,7 @@ async function gatedReady(hub, thread, op, lead, info) {
   } else if (expired(op)) {
     failGatedLaunch(thread, op, lead, 'Lead startup deadline expired');
   } else {
+    delete lead.start_failure;
     const origin = thread.sessions.find(session => session.name === op.from);
     const context = await handoffContext(hub, thread, origin);
     if (expired(op)) failGatedLaunch(thread, op, lead, 'Lead startup deadline expired');
@@ -1560,6 +1566,7 @@ async function launchGated(hub, thread, op, body) {
         const active = current._gated_restart;
         if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
         const lead = current.sessions.find(item => item.name === op.name);
+        if (lead) require('./sessions.js').recordStartFailure(lead, error);
         // Kept, not failed: retire-if-unadmitted settles a refused pooled start first.
         if (splitStart(lead) && !active.admitted) {
           active.unadmitted = String(error.message).slice(0, 300);

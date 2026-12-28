@@ -484,6 +484,14 @@ async function assertLaunchQuota(hub, machine, body) {
   if (pending) throw appError(503, pending.reason);
 }
 
+function recordStartFailure(session, error) {
+  const codes = ['native_program', 'native_settings', 'native_model', 'native_exit'];
+  session.start_failure = {
+    code: codes.includes(error?.code) ? error.code : null,
+    status: Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : null,
+  };
+}
+
 function invalidateNativeProgram(hub, error) {
   if (error.status === 422 && error.code === 'native_program') usage.clearCache(hub);
   return error;
@@ -813,6 +821,7 @@ async function resumeUnanswered(hub, thread, session) {
     } else started = await repeatStart(pending.body);
   } catch (error) {
     session.error = error.message;
+    recordStartFailure(session, error);
     if (error.status && !pendingNativeRole(error) && !build && !session._launch_binding) delete session.unanswered_start;
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
@@ -832,6 +841,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   delete session._previous_lead;
   delete session.start_unconfirmed;
   delete session.error;
+  delete session.start_failure;
   delete session.pending_start; clearWait(session);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
   delete session._carry_on_at;
@@ -1498,6 +1508,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt, placementState } = context;
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   if (error) {
+    recordStartFailure(session, error);
     const splitHeld = split && (!error.status || error.status >= 500 || error.status === 409);
     if (!placementState.dispatched && !splitHeld) {
       restoreLeadSelection(thread, session);
@@ -1553,6 +1564,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
     await hub.save(thread);
     throw error;
   }
+  delete session.start_failure;
   if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   delete session.start_unconfirmed;
   delete session.unanswered_start;
@@ -6211,6 +6223,7 @@ module.exports = {
   applyProjectTools,
   refreshProjectTools,
   startOnMachine,
+  recordStartFailure,
   splitTargetGate,
   admittedSplitReceipt,
   notifyEnded,

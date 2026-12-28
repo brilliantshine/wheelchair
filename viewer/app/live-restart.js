@@ -388,6 +388,7 @@ async function failUnlaunchedReplacement(hub, thread, op, error) {
       replacement.status = 'failed';
       replacement.ended_at ||= now;
       replacement.error = error.message;
+      require('./sessions.js').recordStartFailure(replacement, error);
       delete replacement.restart_hold;
       delete replacement.pending_start;
       require('./sessions.js').clearWait(replacement);
@@ -535,6 +536,7 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
   if (op.placement.template_id !== undefined) replacement.template_id = op.placement.template_id;
   replacement.live = true;
   replacement.launch_confirmed = true;
+  delete replacement.start_failure;
   replacement.ready = becameReady;
   replacement.status = preservedStatus;
   replacement.first_message = firstMessage;
@@ -1655,7 +1657,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         await projectAdmission(hub, thread);
         await checkMachineCompatibility(hub, thread.machine, thread.sessions.find(s => s.name === op.expected_lead));
       } catch (error) {
-        dispatch = { refused: true, error: error.message };
+        dispatch = { refused: true, error };
         return;
       }
 
@@ -1758,7 +1760,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
           },
         });
       } catch (error) {
-        dispatch = { refused: true, error: error.message };
+        dispatch = { refused: true, error };
         return;
       }
 
@@ -1796,7 +1798,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       const fresh = await hub.thread(id);
       const freshOp = fresh._live_restart;
       if (freshOp?.attempt_id === attemptId && freshOp.state === 'pending' && !freshOp.launch_dispatched) {
-        await failUnlaunchedReplacement(hub, fresh, freshOp, { message: dispatch.error });
+        await failUnlaunchedReplacement(hub, fresh, freshOp, typeof dispatch.error === 'string' ? { message: dispatch.error } : dispatch.error);
         await hub.save(fresh);
       }
       launchStep = { done: true, outcome: latestOutcome(fresh) };

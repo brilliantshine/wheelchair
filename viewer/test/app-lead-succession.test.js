@@ -89,7 +89,7 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
     hub.client.call = async (host, route, method, body, timeout) => {
       if (route === '/v1/sessions' && method === 'POST') {
         f.starts.push(structuredClone(body));
-        if (f.launchRefusal) throw appError(422, 'start refused');
+        if (f.launchRefusal) throw typeof f.launchRefusal === 'object' ? f.launchRefusal : appError(422, 'start refused');
         if (f.beforeStart) await f.beforeStart(body);
         if (f.aborted.has(body.restart_attempt)) {
           f.lateLaunchRefused = true;
@@ -1335,6 +1335,24 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   } else {
     assert.ok(!f.stopped.includes(leadName));
     assert.notEqual(saved.active_lead, op.candidate);
+  }
+});
+
+test('handover and gated restart save sanitized machine refusals', async t => {
+  for (const mode of ['handover', 'gated']) for (const code of ['native_program', 'native_settings', 'native_model', 'native_exit', 'unknown']) {
+    await t.test(`${mode} ${code}`, async t => {
+      const f = await fixture(t);
+      f.launchRefusal = Object.assign(new Error('private details'), { status: 422, code });
+      if (mode === 'handover') { await f.low(); await f.message('queued'); }
+      else await f.change((thread, lead) => { thread.active_lead = lead.name; return succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'refused' }); });
+      const saved = await until(async () => {
+        const thread = await f.saved();
+        const found = thread.sessions.find(item => item.name !== leadName && item.start_failure);
+        return found && thread;
+      });
+      assert.deepEqual(saved.sessions.find(item => item.name !== leadName && item.start_failure).start_failure,
+        { code: code === 'unknown' ? null : code, status: 422 });
+    });
   }
 });
 

@@ -43,6 +43,19 @@ test('replacement protocol follows the switch and the current lead', () => {
   assert.equal(replacementProtocol(null, null), null);
 });
 
+test('start failures retain only approved codes and HTTP status', () => {
+  const { recordStartFailure } = require('../app/sessions');
+  for (const [code, status, expected] of [
+    ...['native_program', 'native_settings', 'native_model', 'native_exit'].map(code => [code, 422, code]),
+    ['private-secret', 399, null], ['other', 600, null], ['native_model', 400.5, 'native_model'],
+  ]) {
+    const session = {};
+    recordStartFailure(session, { code, status, message: 'private-secret' });
+    assert.deepEqual(session.start_failure, { code: expected, status: Number.isInteger(status) && status >= 400 && status <= 599 ? status : null });
+    assert.doesNotMatch(JSON.stringify(session), /private-secret/);
+  }
+});
+
 test('native starts follow the machine for leads and their starter for helpers', async () => {
   const state = await machineState();
   for (const [role, input, kind] of [
@@ -345,6 +358,7 @@ test('a native program refusal invalidates cached status for the next start', as
     await hub.save(first);
     await assert.rejects(sessions.startSession(hub, first, { role: 'lead' }), /too old/);
     assert.equal((await hub.state.thread(first.id)).sessions[0].error, 'Codex is too old');
+    assert.deepEqual((await hub.state.thread(first.id)).sessions[0].start_failure, { code: 'native_program', status: 422 });
     assert.deepEqual(launches, ['codex']);
     const second = threads.emptyThread({ project: '/project', machine: 'hub' });
     await hub.save(second);
