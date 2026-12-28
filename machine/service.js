@@ -1917,6 +1917,7 @@ class MachineService {
       });
       if (exists) {
         const refuse = message => { throw Object.assign(new Error(message), { status: 409 }); };
+        if (!matches(branch, thread)) refuse('The existing lead checkout does not belong to this thread.');
         const [listed, top, symbolic] = await Promise.all([
           commandAsync('git', ['-C', repo, 'worktree', 'list', '--porcelain', '-z']),
           commandAsync('git', ['-C', destination, 'rev-parse', '--show-toplevel']),
@@ -1930,6 +1931,13 @@ class MachineService {
         const checkout = this.checkoutKey(destination);
         const others = Object.values(this.sessions).filter(session => session.name !== sessionName && session.worktree
           && this.checkoutKey(session.worktree) === checkout);
+        if (others.some(session => session.thread_id !== input.thread_id)) {
+          refuse('The lead checkout belongs to another thread.');
+        }
+        const owners = others.filter(session => session.created_worktree);
+        if (owners.length > 1 || owners.some(session => session.role !== 'lead')) {
+          refuse('The lead checkout has conflicting ownership records.');
+        }
         const terminal = others.filter(session => session.transport !== 'native');
         if (terminal.length) {
           const live = this.liveTmux();
@@ -2656,7 +2664,7 @@ class MachineService {
     const account = input.account || { id: defaultAccount(input.cli), dir: null };
     if (!account || typeof account.id !== 'string') die('invalid account');
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
-    const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
+    let createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
     const workerWorktree = prepared?.worktree || input.worktree;
     const reserved = input.role === 'worker' && workerWorktree ? this.checkoutKey(workerWorktree) : null;
     if (reserved) this.refuseSharedWorktree(reserved, name);
@@ -2695,6 +2703,23 @@ class MachineService {
         const { worktree, branch, default_branch: defaultBranch, repository_default: repositoryDefault, repos, primary_worktree } = prepared;
         created = { worktree, branch, defaultBranch, repository_default: repositoryDefault, repos, primary_worktree };
       } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor));
+      if (created.reused) {
+        const leads = Object.values(this.sessions).filter(session => session.name !== name && session.role === 'lead'
+          && session.thread_id === input.thread_id && session.worktree
+          && this.checkoutKey(session.worktree) === this.checkoutKey(created.worktree));
+        const prior = leads.find(session => session.created_worktree) || leads[0];
+        if (prior) {
+          if (!prior.created_worktree) {
+            const previous = prior.created_worktree;
+            prior.created_worktree = true;
+            try { await this.persistSessions(); } catch (error) {
+              if (previous === undefined) delete prior.created_worktree; else prior.created_worktree = previous;
+              throw error;
+            }
+          }
+          createdWorktree = false;
+        }
+      }
       // Later starts are sent each member's base, so the saved group carries it from the first.
       if (created.repos && input.multi_repo && !input.project_lead && !input.project_lead_helper) {
         input.multi_repo = { ...input.multi_repo, repos: input.multi_repo.repos.map(member => created.repos[member.alias]?.default_branch
