@@ -1,287 +1,72 @@
-# T2b — blocked partial report
+# T2b — blocked
 
-Base: `8da3b7a0a9aecdd4f0a775d1676741a85652d921`. Work commits: `882e17fb3`, `f521c8dc5`, `403b05f03`, `0516dbecd`, `6b90b27f9`, `08393b4ac`, `415e0eb5c`.
+This attempt has a machine-side blocker and two repeated failures in the requested validation. The machine rejects a native-to-terminal handover while its native predecessor is running. The Spec requires an idle handover candidate to be admitted while that predecessor remains running; I sent the evidence to the lead. Separately, the six-file validation failed two existing live-restart tests, and the focused rerun failed those same tests again after my attempted fixture edit did not apply. The brief requires stopping after the same gate fails twice. The experimental handover test was removed, so this branch does not leave a failing test behind. No machine code was changed.
 
-The real-machine handover test could not reserve a candidate twice. The diagnostic on the second run showed that the new thread's lead was not marked active and no alternate account had been made eligible in the fixture. Per the brief's twice-failed-gate rule, I stopped instead of iterating. The experimental failing handover addition was removed; this report does not claim that handovers follow both switch directions, or that the task is complete.
+## Earlier attempt: work still present
 
-## Brief items
+The first attempt implemented the hub's switch-dependent replacement protocol, plan resumption for groups and handovers, and sanitized `start_failure` recording on the ordinary start, live restart, gated restart and handover paths. It covered the protocol matrix and sanitized errors using stand-ins, and a real-machine live restart in both directions; handovers, real-machine failure recording, and gated completion were not proved in that attempt. The earlier report's fake tmux tracking has been removed in favor of the shared fixture. Earlier successful results do not replace final validation.
+
+## Brief work items
 
 | Item | File:line | Result |
 |---|---|---|
-| 1 | `viewer/app/start-problems.js:33` | Implemented; switch/transport matrix passed and was mutation-tested. |
-| 2 | `viewer/app/live-restart.js:1334`, `viewer/app/live-restart.js:1740`, `viewer/app/succession.js:197`, `viewer/app/succession.js:978`, `viewer/app/succession.js:1802` | Implemented; live and gated replacement launches tested on isolated machine both ways. Handover switch transitions remain unproved. |
-| 3 | `viewer/app/succession.js:1110`, `viewer/test/app-lead-succession.test.js:1359` | Implemented; both lead kinds rejected on version mismatch; mutation failed as expected. |
-| 4 | `viewer/app/sessions.js:1062`, `viewer/test/app-native-pilot.test.js:650` | Implemented; group and live-terminal-handover body tested. This is a plain hub body test because T1b's plan-adoption work is not merged here. |
-| 5 | `viewer/app/sessions.js:487`, `viewer/app/sessions.js:1512`, `viewer/app/live-restart.js:391`, `viewer/app/succession.js:917`, `viewer/app/succession.js:1565` | Implemented and tested with stand-ins across four paths; every code, unknown, and status 600. Successful-session clearing is implemented but not separately proven for every path. |
-| 6 | `viewer/test/app-native-pilot.test.js:1974` | No message code changed; isolated-machine live restart preserved unresolved input and moved unsent input once. |
+| 1 | `viewer/app/succession.js:1476`, `viewer/test/app-lead-succession.test.js:1371`, `viewer/test/app-lead-succession.test.js:1423` | Implemented: a pre-stop 409 fails the matching request and releases the live lead; no answer retries. Both pre-dispatch status-read retries passed with stand-ins. Both new test behaviors were mutation-tested. |
+| 2 | `viewer/app/succession.js:1576` | Removed the redundant block from `launchGated`. |
+| 3 | `viewer/test/app-native-pilot.test.js:1893` | Partial: shared tmux and gated restarts through completion pass. Real handover is blocked by `machine/service.js:1963`; remaining cases are unproved. |
 
 ## Numbered tests
 
 | Test | File:line | Result |
 |---|---|---|
-| 1 | `viewer/test/app-native-pilot.test.js:1893` | Pass on isolated machine both directions; mutated old-lead-only protocol failed. |
-| 2 | `viewer/test/app-native-pilot.test.js:2003` | Isolated-machine gated launch in each direction passed; test observes launched replacement rather than gate completion. Gated-specific mutation remains outstanding. |
-| 3 | `viewer/app/succession.js:197` | **Blocked:** real-machine handover reservation returned false on both attempts; both directions remain untested. |
-| 4 | `viewer/test/app-native-pilot.test.js:1974` | Pass on isolated-machine live restart; mutation of queue preservation failed. |
-| 5 | `viewer/test/app-lead-succession.test.js:1359` | Pass with machine stand-in for terminal and native leads, mutation-tested. Not run on real machine. |
-| 6 | `viewer/test/app-native-pilot.test.js:1948` | Pass: real route switches after restart request was saved and before stop. |
-| 7 | `viewer/test/app-native-pilot.test.js:650` | Pass as plain hub-body test for group and live terminal handover, plus unrelated live lead exclusion; mutation failed. |
-| 8 | `viewer/test/start-problems.test.js:329`, `viewer/test/app-live-restart.test.js:3960`, `viewer/test/app-lead-succession.test.js:1341` | Pass through all four hub paths with stand-ins, four codes, unknown and status 600; sanitization mutation failed. Real-machine refusal coverage remains outstanding. |
-| 9 | `viewer/test/app-native-pilot.test.js:1999` | Pass on isolated machine after terminal-to-native live restart; removing starter identity made it fail. |
+| 1 | `machine/service.js:1963`, `viewer/app/succession.js:983` | **Blocked:** real native-to-terminal handover reserved, then machine refused the idle candidate because its native predecessor was still running. The experimental test was not committed. |
+| 2 | `viewer/app/sessions.js:1076` | Not proved on a real handover or through the new lead's mapper. |
+| 3 | `viewer/test/app-native-pilot.test.js:650` | Group plan body has a prior unit test; real group handover not proved. |
+| 4 | `viewer/test/app-native-pilot.test.js:650` | Group live restart with a plan not proved. |
+| 5 | `viewer/test/app-native-pilot.test.js:2025` | Pass: both switch directions reached a succeeded gated request; terminal input evidence and completion use Codex stand-ins, with the real machine and its shared tmux fixture. Removing request completion made the test fail. |
+| 6 | `viewer/test/app-native-special.test.js:297` | Existing stand-in special restart coverage only; real-machine assistant and project-lead switch restarts not proved. |
+| 7 | `viewer/test/app-native-pilot.test.js:1983` | Earlier real-machine live restart checks uncertain and unsent messages; handover version not proved. |
+| 8 | `viewer/test/app-lead-succession.test.js:1341`, `viewer/app/sessions.js:487` | Existing stand-in matrix covers saved sanitized refusals; four real-machine `native_settings` paths and later-success clearing not proved. |
+| 9 | `viewer/test/app-lead-succession.test.js:1371`, `viewer/test/app-lead-succession.test.js:1423` | Pass: 409 compatibility/source failures preserve the live usable lead; no answer and pre-dispatch status reads retry. Mutants failed as expected. |
+| 10 | `viewer/test/app-native-pilot.test.js:1893` | Focused shared-tmux test passed, and passed again after the gated completion extension. Full requested validation did not pass because of the two live-restart failures below. |
 
-## Validation
+## Blockers and cause
 
-The requested three-file validation ran on the earlier commit and failed once: `app-native-special.test.js` had a native status stand-in missing `agent_transport`; the stand-in was updated and its focused test passed. The three-file command was not rerun after the blocker. The picker ran, but its listed Node, browser and machine commands were not run because the repeated handover gate stopped work. No full run was started.
+The handover dispatch sets `idle_start: true` at `viewer/app/succession.js:983`, but `machine/service.js:1959-1964` requires every native owner in the thread to have stopped while reusing the checkout. The real fixture's alternate account was listed as signed in and the lead was enrolled and idle. With unique synthetic Codex turn IDs the reservation succeeded; the machine then refused the candidate with `A native session in this thread may still be running.` This is outside the ownership boundary. The previous trial's `tryReserve` refusal was traced to `viewer/app/succession.js:219`, where idle enrollment is required; the synthetic Codex originally reused its turn ID and stayed in `starting_turn`. The experimental changes were removed after capturing the machine refusal.
 
-The handover experiment was not retained in the checkout. The first run was the failure; the second added only diagnostic observations and failed at the same assertion. Logs below are the command output tails. The request's gated test was then retained in its last passing form; no final-commit suite run was performed.
+The requested validation at commit `d9e8eae9a` failed `viewer/test/app-live-restart.test.js:898` (`stop_intent` instead of `waiting_removal`) and `viewer/test/app-live-restart.test.js:3366` (HTTP 200 instead of 409). My subsequent Python edit asserted before writing either change, then the focused command ran unchanged and reproduced both failures. This is the same validation gate twice; no further iteration was attempted. The cause has not been established, and neither failure is claimed fixed. Picker-selected tests were not run after the blockers.
 
-### Requested validation: `npm --prefix viewer test -- test/app-native-pilot.test.js test/app-native-special.test.js test/app-planning-remote-single.test.js` (exit 1)
+## Validation output
 
-```text
-  ---
-  duration_ms: 11741.09042
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:33333
-# Subtest: a native lead shares a workspace file and its replacement builder inherits only a registered image
-ok 52 - a native lead shares a workspace file and its replacement builder inherits only a registered image
-  ---
-  duration_ms: 3012.992409
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:41077
-# machine: launch hop=machine-start action=start attempt=strict elapsed_ms=1 outcome=terminal-refusal
-# Subtest: strict native pilot refuses an ineligible drafter without opening a terminal
-ok 53 - strict native pilot refuses an ineligible drafter without opening a terminal
-  ---
-  duration_ms: 2118.761083
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:40901
-# Subtest: a stream reviewer reports committed evidence to the lead
-ok 54 - a stream reviewer reports committed evidence to the lead
-  ---
-  duration_ms: 1788.970135
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:35873
-# Subtest: a stream reviewer reports committed evidence to the lead across repositories
-ok 55 - a stream reviewer reports committed evidence to the lead across repositories
-  ---
-  duration_ms: 2242.940335
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:39605
-# Subtest: a stream mapper reports committed evidence to the lead
-ok 56 - a stream mapper reports committed evidence to the lead
-  ---
-  duration_ms: 1699.049525
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:34061
-# Subtest: a stream mapper reports committed evidence to the lead across repositories
-ok 57 - a stream mapper reports committed evidence to the lead across repositories
-  ---
-  duration_ms: 1921.049857
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:38425
-# Subtest: a stream designer reports committed evidence to the lead
-ok 58 - a stream designer reports committed evidence to the lead
-  ---
-  duration_ms: 1873.761255
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:33593
-# Subtest: a stream designer reports committed evidence to the lead across repositories
-ok 59 - a stream designer reports committed evidence to the lead across repositories
-  ---
-  duration_ms: 1949.302447
-  type: 'test'
-  ...
-# machine service listening on 127.0.0.1:37981
-# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=7 outcome=terminal-refusal
-# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=3 outcome=terminal-refusal
-# machine: launch hop=machine-forward action=start attempt=refused-build elapsed_ms=3 outcome=terminal-refusal
-# Subtest: hub refusals reach Codex, MCP and Pi through the machine service
-ok 60 - hub refusals reach Codex, MCP and Pi through the machine service
-  ---
-  duration_ms: 786.760784
-  type: 'test'
-  ...
-1..60
-# tests 82
-# suites 0
-# pass 81
-# fail 1
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 185141.915452
-```
+Each block is the exit and final 80 lines of its logged command. Mutants were restored before the next test. The requested suite and picker ran on `d9e8eae9a`; the final report commit changes no code.
 
-### Special status fixture focused check (exit 0)
+### Pre-stop check: `node --test --test-name-pattern "gated pre-stop refusal" viewer/test/app-lead-succession.test.js`
 
 ```text
+exit 0
 TAP version 13
-# Subtest: assistant live restart uses the native-only request and adopts its receipt
-ok 1 - assistant live restart uses the native-only request and adopts its receipt
-  ---
-  duration_ms: 341.62238
-  type: 'test'
-  ...
-# Subtest: assistant live restart uses the tmux request and adopts its receipt
-ok 2 - assistant live restart uses the tmux request and adopts its receipt
-  ---
-  duration_ms: 52.764426
-  type: 'test'
-  ...
-1..2
-# tests 2
-# suites 0
-# pass 2
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 530.7368
-```
-
-### Protocol matrix focused check (exit 0)
-
-```text
-TAP version 13
-# Subtest: replacement protocol follows the switch and the current lead
-ok 1 - replacement protocol follows the switch and the current lead
-  ---
-  duration_ms: 0.898842
-  type: 'test'
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 1
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 120.693077
-```
-
-### Protocol mutation (exit 1, expected)
-
-```text
-TAP version 13
-# Subtest: replacement protocol follows the switch and the current lead
-not ok 1 - replacement protocol follows the switch and the current lead
-  ---
-  duration_ms: 1.352622
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/start-problems.test.js:37:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    Expected values to be strictly equal:
-    
-    null !== 1
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected: 1
-  actual: ~
-  operator: 'strictEqual'
-  stack: |-
-    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/start-problems.test.js:42:13)
-    Test.runInAsyncScope (node:async_hooks:214:14)
-    Test.run (node:internal/test_runner/test:1047:25)
-    Test.start (node:internal/test_runner/test:944:17)
-    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 0
-# fail 1
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 119.079816
-```
-
-### Succession native checks (exit 0)
-
-```text
-TAP version 13
-# Subtest: native succession checks the source and replacement transport: ineligible
-ok 1 - native succession checks the source and replacement transport: ineligible
-  ---
-  duration_ms: 78.506138
-  type: 'test'
-  ...
-# Subtest: native succession checks the source and replacement transport: terminal
-ok 2 - native succession checks the source and replacement transport: terminal
-  ---
-  duration_ms: 113.839252
-  type: 'test'
-  ...
-# Subtest: native succession checks the source and replacement transport: native
-ok 3 - native succession checks the source and replacement transport: native
-  ---
-  duration_ms: 76.311293
-  type: 'test'
-  ...
-# Subtest: gated native restart checks eligibility before stopping and refuses a terminal replacement
-ok 4 - gated native restart checks eligibility before stopping and refuses a terminal replacement
-  ---
-  duration_ms: 48.618532
-  type: 'test'
-  ...
-1..4
-# tests 4
-# suites 0
-# pass 4
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 433.476304
-```
-
-### Live restart existing check (exit 0)
-
-```text
-TAP version 13
-# stall {"thread":"t1","at":"2026-12-28T11:10:36.850Z","session":"wc-t1-lead","reason":"turn_failed","step":0,"outcome":"reported"}
-# stall {"thread":"t1","at":"2026-12-28T11:10:36.850Z","session":"wc-t1-lead","reason":"turn_failed","step":2,"outcome":"card"}
-# stall {"thread":"t1","at":"2026-12-28T11:10:36.850Z","session":"wc-t1-lead","reason":"turn_failed","step":2,"outcome":"cleared","cause":"replaced"}
-# Subtest: Restart lead 8: live terminal, live native and ended leads keep the queued message once
-    # Subtest: terminal
-    ok 1 - terminal
+# Subtest: gated pre-stop refusal releases the live lead while an unanswered check retries
+    # Subtest: version
+    ok 1 - version
       ---
-      duration_ms: 224.357178
+      duration_ms: 96.821417
       type: 'test'
       ...
-# stall {"thread":"t1","at":"2026-12-28T11:10:37.068Z","session":"wc-t1-lead","reason":"turn_failed","step":0,"outcome":"reported"}
-# stall {"thread":"t1","at":"2026-12-28T11:10:37.068Z","session":"wc-t1-lead","reason":"turn_failed","step":2,"outcome":"card"}
-# stall {"thread":"t1","at":"2026-12-28T11:10:37.068Z","session":"wc-t1-lead","reason":"turn_failed","step":2,"outcome":"cleared","cause":"replaced"}
-    # Subtest: native
-    ok 2 - native
+    # Subtest: source
+    ok 2 - source
       ---
-      duration_ms: 58.030329
+      duration_ms: 43.095828
       type: 'test'
       ...
-# stall {"thread":"t1","at":"2026-12-28T11:10:37.126Z","session":"wc-t1-lead","reason":"ended","step":0,"outcome":"reported"}
-# stall {"thread":"t1","at":"2026-12-28T11:10:37.126Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"card"}
-# stall {"thread":"t1","at":"2026-12-28T11:10:37.126Z","session":"wc-t1-lead","reason":"ended","step":2,"outcome":"cleared","cause":"replaced"}
-    # Subtest: ended
-    ok 3 - ended
+    # Subtest: offline
+    ok 3 - offline
       ---
-      duration_ms: 37.525624
+      duration_ms: 33.683893
       type: 'test'
       ...
     1..3
-ok 1 - Restart lead 8: live terminal, live native and ended leads keep the queued message once
+ok 1 - gated pre-stop refusal releases the live lead while an unanswered check retries
   ---
-  duration_ms: 320.8621
+  duration_ms: 174.606467
   type: 'test'
   ...
 1..1
@@ -292,30 +77,102 @@ ok 1 - Restart lead 8: live terminal, live native and ended leads keep the queue
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 445.2785
+# duration_ms 281.416517
 ```
 
-### Version check (exit 0)
+### Pre-stop mutation, same command
 
 ```text
+exit 1
 TAP version 13
-# Subtest: gated restart checks the machine version before stopping either kind of lead
-    # Subtest: terminal
-    ok 1 - terminal
+# Subtest: gated pre-stop refusal releases the live lead while an unanswered check retries
+    # Subtest: version
+    not ok 1 - version
       ---
-      duration_ms: 55.251764
+      duration_ms: 5085.676278
+      type: 'test'
+      location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1372:67'
+      failureType: 'testCodeFailure'
+      error: 'succession did not reach the expected state within five seconds'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      operator: 'fail'
+      stack: |-
+        until (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:28:10)
+        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1408:21)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1372:59)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: source
+    not ok 2 - source
+      ---
+      duration_ms: 5038.623639
+      type: 'test'
+      location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1372:67'
+      failureType: 'testCodeFailure'
+      error: 'succession did not reach the expected state within five seconds'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      operator: 'fail'
+      stack: |-
+        until (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:28:10)
+        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1408:21)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1372:59)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: offline
+    ok 3 - offline
+      ---
+      duration_ms: 40.918155
       type: 'test'
       ...
-    # Subtest: native
-    ok 2 - native
+    1..3
+not ok 1 - gated pre-stop refusal releases the live lead while an unanswered check retries
+  ---
+  duration_ms: 10166.484472
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1371:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 4
+# suites 0
+# pass 1
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10274.867358
+```
+
+### Status retry: `node --test --test-name-pattern "unanswered status before dispatch" viewer/test/app-lead-succession.test.js`
+
+```text
+exit 0
+TAP version 13
+# Subtest: unanswered status before dispatch preserves gated and handover reservations for retry
+    # Subtest: gated
+    ok 1 - gated
       ---
-      duration_ms: 14.388615
+      duration_ms: 135.461861
+      type: 'test'
+      ...
+    # Subtest: handover
+    ok 2 - handover
+      ---
+      duration_ms: 64.98436
       type: 'test'
       ...
     1..2
-ok 1 - gated restart checks the machine version before stopping either kind of lead
+ok 1 - unanswered status before dispatch preserves gated and handover reservations for retry
   ---
-  duration_ms: 70.474397
+  duration_ms: 201.224174
   type: 'test'
   ...
 1..1
@@ -326,528 +183,351 @@ ok 1 - gated restart checks the machine version before stopping either kind of l
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 187.588603
+# duration_ms 309.10847
 ```
 
-### Version check mutation (exit 1, expected)
+### Status read mutation, same command
 
 ```text
+exit 1
 TAP version 13
-# Subtest: gated restart checks the machine version before stopping either kind of lead
-    # Subtest: terminal
-    not ok 1 - terminal
+# Subtest: unanswered status before dispatch preserves gated and handover reservations for retry
+    # Subtest: gated
+    not ok 1 - gated
       ---
-      duration_ms: 70.472533
+      duration_ms: 5072.418656
       type: 'test'
-      location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-lead-succession.test.js:1342:59'
+      location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1424:53'
       failureType: 'testCodeFailure'
-      error: 'Missing expected rejection.'
+      error: 'succession did not reach the expected state within five seconds'
       code: 'ERR_ASSERTION'
       name: 'AssertionError'
-      expected:
-      operator: 'rejects'
+      operator: 'fail'
       stack: |-
-        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-lead-succession.test.js:1346:5)
+        until (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:28:10)
+        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1441:5)
         async Test.run (node:internal/test_runner/test:1054:7)
-        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-lead-succession.test.js:1342:51)
+        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1424:45)
         async Test.run (node:internal/test_runner/test:1054:7)
         async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
       ...
-    # Subtest: native
-    ok 2 - native
+    # Subtest: handover
+    not ok 2 - handover
       ---
-      duration_ms: 14.806244
+      duration_ms: 5042.649198
       type: 'test'
+      location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1424:53'
+      failureType: 'testCodeFailure'
+      error: 'succession did not reach the expected state within five seconds'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      operator: 'fail'
+      stack: |-
+        until (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:28:10)
+        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1441:5)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1424:45)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
       ...
     1..2
-not ok 1 - gated restart checks the machine version before stopping either kind of lead
+not ok 1 - unanswered status before dispatch preserves gated and handover reservations for retry
   ---
-  duration_ms: 86.898922
+  duration_ms: 10116.216539
   type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-lead-succession.test.js:1341:1'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-lead-succession.test.js:1423:1'
   failureType: 'subtestsFailed'
-  error: '1 subtest failed'
+  error: '2 subtests failed'
   code: 'ERR_TEST_FAILURE'
   ...
 1..1
 # tests 3
 # suites 0
+# pass 0
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10227.17536
+```
+
+### Shared tmux: `node --test --test-name-pattern "live and gated restarts follow the real machine switch" viewer/test/app-native-pilot.test.js`
+
+```text
+exit 0
+TAP version 13
+# machine service listening on 127.0.0.1:41395
+# Subtest: live and gated restarts follow the real machine switch in both directions
+ok 1 - live and gated restarts follow the real machine switch in both directions
+  ---
+  duration_ms: 4625.822965
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
 # pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4758.063172
+```
+
+### Gated request-completion mutation, same command
+
+```text
+exit 1
+TAP version 13
+# machine service listening on 127.0.0.1:40055
+# Subtest: live and gated restarts follow the real machine switch in both directions
+not ok 1 - live and gated restarts follow the real machine switch in both directions
+  ---
+  duration_ms: 15208.712424
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-native-pilot.test.js:1893:1'
+  failureType: 'testCodeFailure'
+  error: 'gated replacement did not finish'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    until (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-native-pilot.test.js:18:10)
+    async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-native-pilot.test.js:2029:25)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 15334.006741
+```
+
+### Restored gated completion, same command
+
+```text
+exit 0
+TAP version 13
+# machine service listening on 127.0.0.1:40555
+# Subtest: live and gated restarts follow the real machine switch in both directions
+ok 1 - live and gated restarts follow the real machine switch in both directions
+  ---
+  duration_ms: 5032.242568
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5179.993736
+```
+
+### Handover real-machine diagnostic, same command with uncommitted handover test
+
+```text
+exit 1
+TAP version 13
+# machine service listening on 127.0.0.1:43761
+# machine: launch hop=machine-start action=start attempt=- elapsed_ms=29 outcome=terminal-refusal
+# Subtest: live and gated restarts follow the real machine switch in both directions
+not ok 1 - live and gated restarts follow the real machine switch in both directions
+  ---
+  duration_ms: 5461.098877
+  type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-native-pilot.test.js:1893:1'
+  failureType: 'testCodeFailure'
+  error: 'A native session in this thread may still be running.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'aborted'
+  actual: 'aborted'
+  operator: 'notStrictEqual'
+  stack: |-
+    /home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-native-pilot.test.js:2076:12
+    async until (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-native-pilot.test.js:14:20)
+    async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-native-pilot.test.js:2070:20)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5591.307703
+```
+
+### Requested six-file validation: `npm --prefix viewer test -- test/app-native-pilot.test.js test/app-native-special.test.js test/app-planning-remote-single.test.js test/app-lead-succession.test.js test/app-live-restart.test.js test/start-problems.test.js`
+
+```text
+exit 1
+  ---
+  duration_ms: 13.164828
+  type: 'test'
+  ...
+# Subtest: two retry presses start every waiting session once
+ok 289 - two retry presses start every waiting session once
+  ---
+  duration_ms: 158.814456
+  type: 'test'
+  ...
+# Subtest: one update press does not run daily installs on other machines
+ok 290 - one update press does not run daily installs on other machines
+  ---
+  duration_ms: 9.892412
+  type: 'test'
+  ...
+# Subtest: update state reaches every thread waiting on the same machine and AI
+ok 291 - update state reaches every thread waiting on the same machine and AI
+  ---
+  duration_ms: 42.969758
+  type: 'test'
+  ...
+# Subtest: a gated restart keeps its card across helper stops and retry wakes reconciliation
+ok 292 - a gated restart keeps its card across helper stops and retry wakes reconciliation
+  ---
+  duration_ms: 22.153977
+  type: 'test'
+  ...
+# Subtest: a successful requested update retries a waiting start exactly once
+ok 293 - a successful requested update retries a waiting start exactly once
+  ---
+  duration_ms: 24.579359
+  type: 'test'
+  ...
+# Subtest: a retry that ends a waiting start closes its card
+ok 294 - a retry that ends a waiting start closes its card
+  ---
+  duration_ms: 11.138021
+  type: 'test'
+  ...
+# Subtest: an update asked for during a running update shows that it is updating
+ok 295 - an update asked for during a running update shows that it is updating
+  ---
+  duration_ms: 12.156173
+  type: 'test'
+  ...
+# Subtest: no start that waits for a start problem opens a sign-in card
+ok 296 - no start that waits for a start problem opens a sign-in card
+  ---
+  duration_ms: 0.296338
+  type: 'test'
+  ...
+# Subtest: stopped lead restart falls back to a usable AI or waits with a card
+    # Subtest: fallback
+    ok 1 - fallback
+      ---
+      duration_ms: 23.426498
+      type: 'test'
+      ...
+    # Subtest: no usable AI
+    ok 2 - no usable AI
+      ---
+      duration_ms: 10.170025
+      type: 'test'
+      ...
+    1..2
+ok 297 - stopped lead restart falls back to a usable AI or waits with a card
+  ---
+  duration_ms: 34.138722
+  type: 'test'
+  ...
+1..297
+# tests 372
+# suites 0
+# pass 370
 # fail 2
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 226.800238
+# duration_ms 145733.203055
 ```
 
-### Plan body (exit 0)
+### Repeated gate: `node --test --test-name-pattern "deterministic contention at final dispatch|a native lead stays live when its machine lacks" viewer/test/app-live-restart.test.js`
 
 ```text
+exit 1
 TAP version 13
-# Subtest: native resumption carries the saved legacy plan rather than an agent-supplied slug
-ok 1 - native resumption carries the saved legacy plan rather than an agent-supplied slug
+# Subtest: deterministic contention at final dispatch and durable adoption (settings & project marker)
+not ok 1 - deterministic contention at final dispatch and durable adoption (settings & project marker)
   ---
-  duration_ms: 29.625634
+  duration_ms: 44.830188
   type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-live-restart.test.js:898:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'stop_intent'
+    - 'waiting_removal'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'waiting_removal'
+  actual: 'stop_intent'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-live-restart.test.js:934:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
   ...
-# Subtest: plan resumption includes groups and a handover from the live terminal lead only
-ok 2 - plan resumption includes groups and a handover from the live terminal lead only
+# Subtest: a native lead stays live when its machine lacks the required restart protocol
+not ok 2 - a native lead stays live when its machine lacks the required restart protocol
   ---
-  duration_ms: 0.296488
+  duration_ms: 156.560804
   type: 'test'
+  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-live-restart.test.js:3366:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    200 !== 409
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 409
+  actual: 200
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w73/viewer/test/app-live-restart.test.js:3373:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
   ...
 1..2
 # tests 2
 # suites 0
-# pass 2
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 145.439488
-```
-
-### Plan body mutation (exit 1, expected)
-
-```text
-TAP version 13
-# Subtest: plan resumption includes groups and a handover from the live terminal lead only
-not ok 1 - plan resumption includes groups and a handover from the live terminal lead only
-  ---
-  duration_ms: 35.282775
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:650:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    Expected values to be strictly equal:
-    + actual - expected
-    
-    + undefined
-    - 'plan'
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected: 'plan'
-  operator: 'strictEqual'
-  stack: |-
-    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:657:10)
-    Test.runInAsyncScope (node:async_hooks:214:14)
-    Test.run (node:internal/test_runner/test:1047:25)
-    Test.start (node:internal/test_runner/test:944:17)
-    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
-  ...
-1..1
-# tests 1
-# suites 0
 # pass 0
-# fail 1
+# fail 2
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 177.863034
+# duration_ms 310.902314
 ```
 
-### Four-path failure sanitization (exit 0)
+### Picker: `node test-support/pick-tests.js --base a43dc3879`
 
 ```text
-      ---
-      duration_ms: 23.468373
-      type: 'test'
-      ...
-    # Subtest: gated unknown 600
-    ok 12 - gated unknown 600
-      ---
-      duration_ms: 26.202343
-      type: 'test'
-      ...
-    1..12
-ok 1 - handover and gated restart save sanitized machine refusals
-  ---
-  duration_ms: 468.019625
-  type: 'test'
-  ...
-# stall {"thread":"t1","at":"2026-12-28T11:21:33.785Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
-# Subtest: live restart saves a sanitized machine refusal on its replacement
-    # Subtest: native_program 422
-    ok 1 - native_program 422
-      ---
-      duration_ms: 192.103916
-      type: 'test'
-      ...
-# stall {"thread":"t1","at":"2026-12-28T11:21:33.818Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
-    # Subtest: native_settings 422
-    ok 2 - native_settings 422
-      ---
-      duration_ms: 29.332712
-      type: 'test'
-      ...
-# stall {"thread":"t1","at":"2026-12-28T11:21:33.846Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
-    # Subtest: native_model 422
-    ok 3 - native_model 422
-      ---
-      duration_ms: 27.560234
-      type: 'test'
-      ...
-# stall {"thread":"t1","at":"2026-12-28T11:21:33.864Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
-    # Subtest: native_exit 422
-    ok 4 - native_exit 422
-      ---
-      duration_ms: 17.912917
-      type: 'test'
-      ...
-# stall {"thread":"t1","at":"2026-12-28T11:21:33.886Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
-    # Subtest: unknown 422
-    ok 5 - unknown 422
-      ---
-      duration_ms: 21.766883
-      type: 'test'
-      ...
-# stall {"thread":"t1","at":"2026-12-28T11:21:33.911Z","session":"wc-t1-lead-2","reason":"startup","step":0,"outcome":"reported"}
-    # Subtest: unknown 600
-    ok 6 - unknown 600
-      ---
-      duration_ms: 25.180745
-      type: 'test'
-      ...
-    1..6
-ok 2 - live restart saves a sanitized machine refusal on its replacement
-  ---
-  duration_ms: 315.07461
-  type: 'test'
-  ...
-# Subtest: ordinary starts save each refusal code and reject out-of-range status
-ok 3 - ordinary starts save each refusal code and reject out-of-range status
-  ---
-  duration_ms: 257.366691
-  type: 'test'
-  ...
-1..3
-# tests 21
-# suites 0
-# pass 21
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 580.343845
+exit 0
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- viewer/test/app-agy-succession.test.js viewer/test/app-comparison-launch.test.js viewer/test/app-comparison-verifier-delivery.test.js viewer/test/app-durable-lead-delivery.test.js viewer/test/app-follow-through-http.test.js viewer/test/app-follow-up-recovery.test.js viewer/test/app-lead-succession-init.test.js viewer/test/app-lead-succession-routing.test.js viewer/test/app-lead-succession.test.js viewer/test/app-live-restart.test.js viewer/test/app-native-history.test.js viewer/test/app-native-pilot.test.js viewer/test/app-native-special.test.js viewer/test/app-new-thread.test.js viewer/test/app-planning-remote-single.test.js viewer/test/app-project-lead-parity.test.js viewer/test/app-restart-routing.test.js viewer/test/app-scan-hot-paths.test.js viewer/test/start-problems.test.js
+node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser -- viewer/test/app-send-now.spec.js
+node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/name-guard.test.js
 ```
 
-### Failure sanitization mutation (exit 1, expected)
+## List each decision you made that this brief did not settle, one line each, naming the file or piece of the design it affected. Write 'none' if there were none.
 
-```text
-  duration_ms: 288.912003
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-live-restart.test.js:3960:1'
-  failureType: 'subtestsFailed'
-  error: '4 subtests failed'
-  code: 'ERR_TEST_FAILURE'
-  ...
-# Subtest: start failures retain only approved codes and HTTP status
-not ok 3 - start failures retain only approved codes and HTTP status
-  ---
-  duration_ms: 26.520212
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/start-problems.test.js:46:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    Expected values to be strictly deep-equal:
-    + actual - expected
-    
-      {
-    +   code: null,
-    -   code: 'native_program',
-        status: 422
-      }
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected:
-    code: 'native_program'
-    status: 422
-  actual:
-    code: ~
-    status: 422
-  operator: 'deepStrictEqual'
-  stack: |-
-    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/start-problems.test.js:54:12)
-    Test.runInAsyncScope (node:async_hooks:214:14)
-    Test.run (node:internal/test_runner/test:1047:25)
-    Test.start (node:internal/test_runner/test:944:17)
-    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
-  ...
-# Subtest: a native program refusal invalidates cached status for the next start
-not ok 4 - a native program refusal invalidates cached status for the next start
-  ---
-  duration_ms: 220.325616
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/start-problems.test.js:329:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    Expected values to be strictly deep-equal:
-    + actual - expected
-    
-      {
-    +   code: null,
-    -   code: 'native_program',
-        status: 422
-      }
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected:
-    code: 'native_program'
-    status: 422
-  actual:
-    code: ~
-    status: 422
-  operator: 'deepStrictEqual'
-  stack: |-
-    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/start-problems.test.js:361:12)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
-  ...
-1..4
-# tests 19
-# suites 0
-# pass 3
-# fail 16
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 531.165252
-```
-
-### Real-machine switch and gated launches (exit 0)
-
-```text
-TAP version 13
-# machine service listening on 127.0.0.1:41937
-# Subtest: live restart follows the real machine switch in both directions
-ok 1 - live restart follows the real machine switch in both directions
-  ---
-  duration_ms: 4417.78064
-  type: 'test'
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 1
-# fail 0
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 4548.976978
-```
-
-### Real-machine switch mutation (exit 1, expected)
-
-```text
-TAP version 13
-# machine service listening on 127.0.0.1:38389
-# machine: launch hop=machine-start action=start attempt=switch-off elapsed_ms=1 outcome=terminal-refusal
-# stall {"thread":"1f08aedeea41","at":"2026-12-28T11:19:46.017Z","session":"wc-1f08aedeea41-lead-2","reason":"startup","step":0,"outcome":"reported"}
-# Subtest: live restart follows the real machine switch in both directions
-not ok 1 - live restart follows the real machine switch in both directions
-  ---
-  duration_ms: 1437.000839
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:1893:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    {"attempt_id":"switch-off","expected_lead":"wc-1f08aedeea41-lead","state":"failed","replacement":"wc-1f08aedeea41-lead-2","error":"required native launch unavailable","recovery":true}
-    + actual - expected
-    
-    + 'failed'
-    - 'succeeded'
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected: 'succeeded'
-  actual: 'failed'
-  operator: 'strictEqual'
-  stack: |-
-    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:1954:10)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 0
-# fail 1
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 1556.741995
-```
-
-### Real-machine queue mutation (exit 1, expected)
-
-```text
-TAP version 13
-# machine service listening on 127.0.0.1:34921
-# Subtest: live restart follows the real machine switch in both directions
-not ok 1 - live restart follows the real machine switch in both directions
-  ---
-  duration_ms: 1567.538343
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:1893:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    Expected values to be strictly equal:
-    
-    0 !== 1
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected: 1
-  actual: 0
-  operator: 'strictEqual'
-  stack: |-
-    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:1977:10)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 0
-# fail 1
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 1686.188675
-```
-
-### Real-machine helper mutation (exit 1, expected)
-
-```text
-TAP version 13
-# machine service listening on 127.0.0.1:37977
-# machine: launch hop=machine-start action=start attempt=- elapsed_ms=3 outcome=terminal-refusal
-# Subtest: live restart follows the real machine switch in both directions
-not ok 1 - live restart follows the real machine switch in both directions
-  ---
-  duration_ms: 2791.204083
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:1893:1'
-  failureType: 'testCodeFailure'
-  error: 'required native launch unavailable'
-  code: 'ERR_TEST_FAILURE'
-  stack: |-
-    appError (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/app/state.js:16:17)
-    /home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/app/machine-client.js:91:23
-    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-    async Hub.call (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/app/hub.js:382:20)
-    async startOnMachine (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/app/sessions.js:506:15)
-    async startSessionAttempt (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/app/sessions.js:1504:19)
-    async Object.startSession (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/app/sessions.js:1185:12)
-    async TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:1986:18)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 0
-# fail 1
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 2913.206311
-```
-
-### Handover gate attempt 1 (exit 1)
-
-```text
-TAP version 13
-# machine service listening on 127.0.0.1:35647
-# Subtest: restarts and handovers follow the real machine switch in both directions
-not ok 1 - restarts and handovers follow the real machine switch in both directions
-  ---
-  duration_ms: 5485.341905
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:1893:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    Expected values to be strictly equal:
-    
-    false !== true
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected: true
-  actual: false
-  operator: 'strictEqual'
-  stack: |-
-    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:2049:10)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 0
-# fail 1
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 5613.831465
-```
-
-### Handover gate attempt 2 with diagnostics (exit 1)
-
-```text
-TAP version 13
-# machine service listening on 127.0.0.1:39301
-# handover fixture diagnostic {"selected":false,"reason":"no gpt account has room","hasInstance":true,"hasGeneration":true,"ready":true,"ended":true,"active":false}
-# Subtest: restarts and handovers follow the real machine switch in both directions
-not ok 1 - restarts and handovers follow the real machine switch in both directions
-  ---
-  duration_ms: 4981.154582
-  type: 'test'
-  location: '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:1893:1'
-  failureType: 'testCodeFailure'
-  error: |-
-    Expected values to be strictly equal:
-    
-    false !== true
-    
-  code: 'ERR_ASSERTION'
-  name: 'AssertionError'
-  expected: true
-  actual: false
-  operator: 'strictEqual'
-  stack: |-
-    TestContext.<anonymous> (/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-c2933bae8877-w72/viewer/test/app-native-pilot.test.js:2052:10)
-    async Test.run (node:internal/test_runner/test:1054:7)
-    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
-  ...
-1..1
-# tests 1
-# suites 0
-# pass 0
-# fail 1
-# cancelled 0
-# skipped 0
-# todo 0
-# duration_ms 5115.902553
-```
-
-### Test picker: `node test-support/pick-tests.js --base 8da3b7a0a9aecdd4f0a775d1676741a85652d921` (exit 0)
-
-```text
-node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node test-support/cached-run.js --suite viewer-node -- viewer/test/app-activity.test.js viewer/test/app-agy-balancer.test.js viewer/test/app-agy-succession.test.js viewer/test/app-archive-confirmed-gaps.test.js viewer/test/app-balancer.test.js viewer/test/app-codex-missed-turn-end.test.js viewer/test/app-codex-stop.test.js viewer/test/app-compaction.test.js viewer/test/app-comparison-fallback.test.js viewer/test/app-comparison-launch-integration.test.js viewer/test/app-comparison-launch.test.js viewer/test/app-comparison-publication-integration.test.js viewer/test/app-comparison-verifier-delivery.test.js viewer/test/app-comparison-workflow-integration.test.js viewer/test/app-durable-delivery-admission.test.js viewer/test/app-durable-lead-delivery.test.js viewer/test/app-ended.test.js viewer/test/app-follow-through-http.test.js viewer/test/app-follow-through-publication.test.js viewer/test/app-follow-through-quota.test.js viewer/test/app-follow-through-restart.test.js viewer/test/app-follow-through.test.js viewer/test/app-follow-up-recovery.test.js viewer/test/app-handoff-restart.test.js viewer/test/app-handoff.test.js viewer/test/app-hub-delivery.test.js viewer/test/app-hub-planning-typing.test.js viewer/test/app-hub-runtime.test.js viewer/test/app-idle-backstop.test.js viewer/test/app-internal-agents.test.js viewer/test/app-kimi-hub.test.js viewer/test/app-lead-messages.test.js viewer/test/app-lead-receipt-limits.test.js viewer/test/app-lead-succession-init.test.js viewer/test/app-lead-succession-routing.test.js viewer/test/app-lead-succession.test.js viewer/test/app-live-restart.test.js viewer/test/app-message-start-core.test.js viewer/test/app-message-start-recovery.test.js viewer/test/app-message-start.test.js viewer/test/app-native-history.test.js viewer/test/app-native-pilot.test.js viewer/test/app-native-special.test.js viewer/test/app-new-thread.test.js viewer/test/app-openrouter-hub.test.js viewer/test/app-planning-remote-single.test.js viewer/test/app-planning-split.test.js viewer/test/app-polling-index.test.js viewer/test/app-post-verify.test.js viewer/test/app-project-delegation.test.js viewer/test/app-project-follow-delivery.test.js viewer/test/app-project-follow-recovery.test.js viewer/test/app-project-lead-helpers.test.js viewer/test/app-project-lead-parity.test.js viewer/test/app-project-schedule-delivery.test.js viewer/test/app-project-schedule-e2e.test.js viewer/test/app-project-tools-card.test.js viewer/test/app-queue-watchdog.test.js viewer/test/app-quiet.test.js viewer/test/app-remove-project.test.js viewer/test/app-repo-law.test.js viewer/test/app-report-retry.test.js viewer/test/app-restart-queue.test.js viewer/test/app-restart-routing.test.js viewer/test/app-round-start.test.js viewer/test/app-rounds.test.js viewer/test/app-scan-hot-paths.test.js viewer/test/app-session-history.test.js viewer/test/app-shared-tools-setting.test.js viewer/test/app-succession-policy.test.js viewer/test/app-switch.test.js viewer/test/app-verification-options.test.js viewer/test/assistant.test.js viewer/test/branch-name.test.js viewer/test/char-hub-dispatch.test.js viewer/test/multi-repo-projects.test.js viewer/test/project-lead-handoffs.test.js viewer/test/project-lead.test.js viewer/test/report-default.test.js viewer/test/start-problems.test.js viewer/test/wc-cli.test.js
-node test-support/supervised-run.js --timeout-ms 3600000 --label viewer-browser -- node test-support/cached-run.js --suite viewer-browser -- viewer/test/app-assistant-popup.spec.js viewer/test/app-message-start.spec.js viewer/test/app-project-lead.spec.js viewer/test/app-send-now.spec.js
-node test-support/supervised-run.js --timeout-ms 1200000 --label machine --setup test-support/machine-hooks-setup.sh --finalize test-support/machine-hooks-finalize.sh -- node test-support/cached-run.js --suite machine -- machine/test/lead-input.test.js machine/test/name-guard.test.js machine/test/session-compaction.test.js machine/test/switch-http.test.js
-```
-
-## Choices
-
-- `start-problems.js`: absent switch status yields no protocol requirement.
-- `sessions.js`: a live terminal lead other than the named predecessor prevents attaching `resume_plan`, even if an earlier terminal lead stopped.
-- `sessions.js`: retain sanitized error data during uncertain replies and clear it on a later successful receipt.
-- `app-native-pilot.test.js`: track fake tmux session names inside this test, and commit a fixture plan in the temporary checkout so the replacement can start a mapper.
-- `app-native-pilot.test.js`: gated switch tests inspect actual replacement starts without asserting gate initialization completes.
-- `app-native-special.test.js`: add the switch field to the existing native status stand-in.
-- `start-problems.test.js`, `app-live-restart.test.js`, `app-lead-succession.test.js`: use stand-ins to exercise the complete failure-code and status matrix.
+- `succession.js`: a pre-stop refusal uses the existing `cancelled` terminal phase and releases only a matching lead's restart hold and restart stop decision.
+- `app-lead-succession.test.js`: status outage checks exercise both gated and handover reservations with stand-ins.
+- `app-native-pilot.test.js`: the gated completion test relays machine events into the in-process hub and simulates the terminal Codex rollout evidence and completion while keeping the real machine and shared tmux fixture.
