@@ -8,4 +8,8 @@ module.exports.ownTools = access => access === 'full' ? ['Read', 'Write', 'Edit'
 
 module.exports.scoutHelper = 'Agent';
 
-module.exports.personalServers = { file: 'mcp.json', homeEnv: 'KIMI_CODE_HOME', defaultHome: '.kimi-code', transportField: true, acp: true, allowSse: true };
+module.exports.personalServers = { file: 'mcp.json', homeEnv: 'KIMI_CODE_HOME', defaultHome: '.kimi-code', acp: true, allowSse: true,
+  off: entry => entry.enabled === false,
+  // Kimi's file uses transport, and infers it from command or URL when absent.
+  normalize: entry => ({ ...entry, type: entry.transport ?? entry.type
+    ?? (typeof entry.command === 'string' ? 'stdio' : typeof entry.url === 'string' ? 'http' : undefined) }) };

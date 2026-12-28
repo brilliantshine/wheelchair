@@ -23,20 +23,24 @@ async function readPersonalTools({ profile, home, accountDir, environment = {}, 
     if (error.code === 'ENOENT') return { project: {}, general: {}, warnings: [] };
     return { project: {}, general: {}, warnings: [{ names: [], text: `${path.basename(file)}: could not be read` }] };
   }
+  // The AI's own programs can leave an empty file behind.
+  if (!text.trim()) return { project: {}, general: {}, warnings: [] };
   let data;
   try { data = JSON.parse(text); } catch {
     return { project: {}, general: {}, warnings: [{ names: [], text: `${path.basename(file)}: invalid JSON` }] };
   }
   if (!object(data)) return { project: {}, general: {}, warnings: [{ names: [], text: `${path.basename(file)}: invalid configuration` }] };
   const warnings = [];
+  const keys = profile.projects && object(data.projects) ? [...new Set([project, worktree].filter(Boolean))] : [];
+  const off = new Set(keys.flatMap(key => Array.isArray(data.projects[key]?.disabledMcpServers) ? data.projects[key].disabledMcpServers : []));
   function entries(value) {
     const result = Object.create(null);
     if (value === undefined) return result;
     if (!object(value)) { warnings.push({ names: [], text: `${path.basename(file)}: invalid server list` }); return result; }
     for (const [name, original] of Object.entries(value)) {
-      // Kimi's file uses transport, and infers it from command or URL when absent.
-      const entry = profile.transportField && object(original) ? { ...original,
-        type: original.transport ?? original.type ?? (typeof original.command === 'string' ? 'stdio' : typeof original.url === 'string' ? 'http' : undefined) } : original;
+      // A server the person switched off stays off, without a problem line.
+      if (off.has(name) || (object(original) && profile.off?.(original))) continue;
+      const entry = object(original) && profile.normalize ? profile.normalize(original) : original;
       if (entryReason(name, entry)) warnings.push({ names: [name], text: `${serverLabel(name)}: skipped: invalid server entry` });
       else Object.defineProperty(result, name, { value: entry, enumerable: true });
     }
@@ -44,11 +48,9 @@ async function readPersonalTools({ profile, home, accountDir, environment = {}, 
   }
   const general = entries(data.mcpServers);
   const personalProject = Object.create(null);
-  if (profile.projects && object(data.projects)) {
-    for (const key of new Set([project, worktree].filter(Boolean))) {
-      const rows = entries(data.projects[key]?.mcpServers);
-      for (const [name, entry] of Object.entries(rows)) Object.defineProperty(personalProject, name, { value: entry, enumerable: true, configurable: true });
-    }
+  for (const key of keys) {
+    const rows = entries(data.projects[key]?.mcpServers);
+    for (const [name, entry] of Object.entries(rows)) Object.defineProperty(personalProject, name, { value: entry, enumerable: true, configurable: true });
   }
   return { project: personalProject, general, warnings };
 }
@@ -67,6 +69,8 @@ function mergePersonalTools(personal, projectServers = {}) {
   }
   return { servers, warnings };
 }
+// Settings an ACP session has no field for. Dropping one could widen a server's tools or start it wrongly.
+const UNCARRIED = ['cwd', 'enabledTools', 'disabledTools', 'bearerTokenEnvVar', 'authProviderType', 'oauth'];
 function acpPersonalTools(personal, profile) {
   const warnings = [...personal.warnings];
   const convert = entries => {
@@ -74,6 +78,11 @@ function acpPersonalTools(personal, profile) {
     for (const [name, entry] of Object.entries(entries)) {
       if (!/^[A-Za-z0-9_-]+$/.test(name) || (!profile.allowSse && entry.type === 'sse')) {
         warnings.push({ names: [name], text: `${serverLabel(name)}: skipped: unsupported server name or transport` });
+        continue;
+      }
+      const field = UNCARRIED.find(key => entry[key] != null && !(key === 'disabledTools' && entry[key].length === 0));
+      if (field) {
+        warnings.push({ names: [name], text: `${serverLabel(name)}: skipped: its ${field} setting cannot be passed to this AI` });
         continue;
       }
       const mapped = entry.type === 'http' || entry.type === 'sse'

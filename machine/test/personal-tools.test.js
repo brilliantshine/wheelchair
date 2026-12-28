@@ -87,3 +87,37 @@ test('every AI that Wheelchair passes personal servers to names its sign-in vari
   const names = { agy: 'GEMINI_API_KEY', claude: 'ANTHROPIC_API_KEY', kimi: 'KIMI_API_KEY' };
   for (const cli of passed) assert.deepEqual(removedNames(connectors.machine(cli), { [names[cli]]: 'x', SAFE: 'y' }), [names[cli]]);
 });
+
+test('each AI keeps its own remote format, switched-off servers and empty file', async () => {
+  const read = async (cli, file, value) => {
+    const home = await makeTemp('personal-tools-own-');
+    await write(path.join(home, file), value);
+    return readPersonalTools({ profile: profile(cli), home, project: '/project', worktree: '/worktree' });
+  };
+  const files = { claude: '.claude.json', kimi: '.kimi-code/mcp.json', agy: '.gemini/config/mcp_config.json' };
+  const url = 'https://example.test';
+  for (const [cli, file] of Object.entries(files)) assert.deepEqual((await read(cli, file, '')).warnings, [], cli);
+
+  const agy = await read('agy', files.agy, { mcpServers: { remote: { serverUrl: url }, alias: { url }, off: { serverUrl: url, disabled: true }, on: { command: 'server', disabled: false } } });
+  assert.deepEqual(Object.entries(agy.general).map(([name, e]) => [name, e.type, e.url]), [['remote', 'http', url], ['alias', 'http', url], ['on', undefined, undefined]]);
+  const kimi = await read('kimi', files.kimi, { mcpServers: { off: { url, enabled: false }, on: { url, enabled: true } } });
+  assert.deepEqual(Object.keys(kimi.general), ['on']);
+  const claude = await read('claude', files.claude, { mcpServers: { off: { command: 'server' }, on: { type: 'streamable-http', url } },
+    projects: { '/project': { disabledMcpServers: ['off'], mcpServers: {} }, '/worktree': { disabledMcpServers: ['own'], mcpServers: { own: { command: 'server' } } }, '/other': { disabledMcpServers: ['on'] } } });
+  assert.deepEqual(Object.keys(claude.general), ['on']);
+  assert.equal(claude.general.on.type, 'http');
+  assert.deepEqual(Object.keys(claude.project), []);
+  for (const result of [agy, kimi, claude]) assert.deepEqual(result.warnings, []);
+});
+
+test('ACP names and skips a server whose limits or settings it cannot pass', () => {
+  const { acpPersonalTools } = require('../lib/personal-tools');
+  const settings = { cwd: '/x', enabledTools: ['a'], disabledTools: ['a'], bearerTokenEnvVar: 'planted-secret', authProviderType: 'x', oauth: { clientSecret: 'planted-secret' } };
+  for (const [key, value] of Object.entries(settings)) {
+    const result = acpPersonalTools({ project: {}, general: { limited: { command: 'server', [key]: value } }, warnings: [] }, profile('kimi'));
+    assert.deepEqual(Object.keys(result.general), [], key);
+    assert.equal(result.warnings[0].text.includes('limited') && result.warnings[0].text.includes(key), true);
+    assert.doesNotMatch(result.warnings[0].text, /planted-secret/);
+  }
+  assert.deepEqual(Object.keys(acpPersonalTools({ project: {}, general: { open: { command: 'server', disabledTools: [] } }, warnings: [] }, profile('agy')).general), ['open']);
+});

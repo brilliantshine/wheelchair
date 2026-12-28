@@ -20,4 +20,8 @@ module.exports.ownTools = access => access === 'full' ? ['read_file', 'write_fil
 
 module.exports.scoutHelper = 'invoke_subagent';
 
-module.exports.personalServers = { file: '.gemini/config/mcp_config.json', acp: true };
+// Antigravity writes a remote server as serverUrl (or url) and has no SSE field.
+module.exports.personalServers = { file: '.gemini/config/mcp_config.json', acp: true,
+  off: entry => entry.disabled === true,
+  normalize: entry => entry.command === undefined && (entry.serverUrl ?? entry.url) !== undefined
+    ? { ...entry, type: entry.type ?? 'http', url: entry.serverUrl ?? entry.url } : entry };

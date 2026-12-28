@@ -2103,6 +2103,9 @@ test('native mapper and reviewer launch with personal servers but no project ser
       assert.match(config.sessionInstructions, /Project and personal servers: personal\./);
       assert.ok(cli.argv.includes('--strict-mcp-config')); assert.ok(cli.argv.includes('/dev/fd/3'));
       assert.match(cli.argv[cli.argv.indexOf('--allowedTools') + 1], /mcp__personal__\*/);
+      // A personal server alone adds the two resource tools to the exact list.
+      assert.deepEqual(cli.argv[cli.argv.indexOf('--tools') + 1].split(','),
+        [...require('../../connectors/claude/native').ownTools('full'), 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
       assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes('bad')));
       assert.doesNotMatch(JSON.stringify(started.body), new RegExp(secret));
     }
