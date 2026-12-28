@@ -3888,3 +3888,75 @@ test('adapter settings refusal returns a definite reason over HTTP before owner 
     assert.equal(fixed.body.agent_reason, true);
   } finally { await env.close(); }
 });
+
+test('reusing a lead checkout preserves uncommitted work when the replacement fails', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { name: `wc-${thread}-lead-2`, role: 'lead', cli: 'claude', thread_id: thread,
+    token: 'fixture-token', project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    const reused = await env.instance.createWorktree(input, input.name);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.created_branch, false);
+    assert.equal(reused.worktree, created.worktree);
+    assert.equal(reused.branch, created.branch);
+    env.instance.startIn = async () => { throw Object.assign(Error('fixture launch refused'), { status: 422 }); };
+    const answer = await api(env, 'POST', '/v1/sessions', input, hubHeader);
+    assert.equal(answer.status, 422);
+    assert.match(answer.body.error, /fixture launch refused/);
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    assert.equal(git(['-C', repo, 'worktree', 'list', '--porcelain']).stdout.includes(`worktree ${created.worktree}\n`), true);
+  } finally { await env.close(); }
+});
+
+test('a lead checkout on another branch or used by a live session is refused intact', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    git(['-C', created.worktree, 'checkout', '-b', 'other-branch']);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409 });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), 'other-branch');
+    git(['-C', created.worktree, 'checkout', created.branch]);
+    const name = `wc-${thread}-worker`;
+    env.instance.sessions[name] = { name, worktree: created.worktree, status: 'ready', role: 'worker' };
+    env.instance.liveTmux = () => new Set([name]);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409 });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    delete env.instance.sessions[name];
+    const nativeName = `wc-${thread}-lead-native`;
+    const session = env.instance.sessions[nativeName] = { name: nativeName, role: 'lead', worktree: created.worktree,
+      status: 'ready', transport: 'native', thread_id: thread, account: 'default-gpt', session_instance: 'instance', pane_generation: 1 };
+    env.instance.nativeOwners.owners.set(nativeName, { launch: { name: nativeName, instance: 'instance', generation: 1 }, thread, account: session.account });
+    env.instance.nativeOwners.saved = () => ({ process: 'running' });
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409 });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+  } finally { await env.close(); }
+});
+
+test('a lead branch without its checkout is not reused', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    git(['-C', repo, 'worktree', 'remove', created.worktree]);
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), /already exists/);
+    assert.equal(git(['-C', repo, 'show-ref', '--verify', `refs/heads/${created.branch}`]).status, 0);
+  } finally { await env.close(); }
+});

@@ -1911,6 +1911,40 @@ class MachineService {
       if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
       const repositoryDefault = await this.checkoutDefault(input.role, repo);
       const defaultBranch = sent || repositoryDefault;
+      const exists = input.role === 'lead' && await fsp.lstat(destination).then(() => true, error => {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      });
+      if (exists) {
+        const refuse = message => { throw Object.assign(new Error(message), { status: 409 }); };
+        const [listed, top, symbolic] = await Promise.all([
+          commandAsync('git', ['-C', repo, 'worktree', 'list', '--porcelain', '-z']),
+          commandAsync('git', ['-C', destination, 'rev-parse', '--show-toplevel']),
+          commandAsync('git', ['-C', destination, 'symbolic-ref', '--quiet', '--short', 'HEAD']),
+        ]);
+        if (!listed.ok || !listed.stdout.split('\0').includes(`worktree ${path.resolve(destination)}`)
+            || !top.ok || path.resolve(top.stdout.trim()) !== path.resolve(destination)
+            || !symbolic.ok || symbolic.stdout.trim() !== branch) {
+          refuse('The existing lead checkout is unavailable or on a different branch.');
+        }
+        const checkout = this.checkoutKey(destination);
+        const others = Object.values(this.sessions).filter(session => session.name !== sessionName && session.worktree
+          && this.checkoutKey(session.worktree) === checkout);
+        const terminal = others.filter(session => session.transport !== 'native');
+        if (terminal.length) {
+          const live = this.liveTmux();
+          if (!live || terminal.some(session => live.has(session.name))) refuse('The lead checkout is in use by another session.');
+        }
+        for (const session of others.filter(session => session.transport === 'native')) {
+          const owner = this.nativeOwners.owners.get(session.name);
+          if (!this.nativeOwners.matches(owner, session)) refuse('The lead checkout may still be in use by a native session.');
+          if (!owner.stopped) {
+            try { if (this.nativeOwners.saved(owner).process === 'stopped') continue; } catch {}
+            refuse('The lead checkout is in use by a native session.');
+          }
+        }
+        return { worktree: destination, defaultBranch, repository_default: repositoryDefault, branch, created_branch: false, reused: true };
+      }
       const base = input.base || `origin/${defaultBranch}`;
       const args = input.role === 'verifier'
         ? ['-C', repo, 'worktree', 'add', '--detach', destination, pinned || input.verify_ref || base]
@@ -2669,7 +2703,7 @@ class MachineService {
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared, stoppedGroupLead, predecessor?.name);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
-      if (createdWorktree && created?.worktree && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
+      if (createdWorktree && created?.worktree && !created.reused && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
         await this.inRepoQueue(input.project_dir, async () => {
           await commandAsync('git', ['-C', input.project_dir, 'worktree', 'remove', '--force', created.worktree]);
           if (created.created_branch && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
