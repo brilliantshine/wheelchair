@@ -6042,3 +6042,25 @@ test('session Windows environment overrides the login PATH last', async () => {
   const f = loginShellFixture('export PATH="$HOME/login-bin"\n', { session: { PATH: '/windows/bin' } });
   assert.equal((await f.run('printf "%s" "$PATH"')).output, '/windows/bin');
 });
+
+test('fault and exit evidence in the machine session list survives a service restart', async t => {
+  const { root, config } = prepare('oversize');
+  config.account = 'default-gpt';
+  const nativeRoot = path.join(root, 'native');
+  fs.mkdirSync(nativeRoot);
+  const handle = launch(nativeRoot, config);
+  t.after(() => call(handle, { op: 'stop' }).catch(() => {}));
+  const session = { name: config.name, thread_id: config.thread, account: config.account, transport: 'native', session_instance: config.instance, pane_generation: config.generation, status: 'stopped' };
+  await until(() => fs.existsSync(path.join(handle.directory, 'events.jsonl')) && recover(handle.directory, config).process === 'stopped');
+  const machine = new MachineService({ stateDir: root });
+  machine.liveTmux = () => new Set();
+  machine.sessions[config.name] = session;
+  machine.nativeOwners.load();
+  assert.deepEqual(machine.sessionList()[0].native_end, { reason: 'oversized line', code: null, signal: 'SIGTERM' });
+  await machine.persistSessions();
+  const restarted = new MachineService({ stateDir: root });
+  restarted.liveTmux = () => new Set();
+  restarted.sessions = JSON.parse(fs.readFileSync(restarted.sessionsPath));
+  restarted.nativeOwners.load();
+  assert.deepEqual(restarted.sessionList()[0].native_end, { reason: 'oversized line', code: null, signal: 'SIGTERM' });
+});
