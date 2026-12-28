@@ -736,3 +736,19 @@ test('stall history prints named safe fields and rejects forged values', async (
   for (const value of ['Stall', 'time: 2026-01-01T00:00:00Z', 'session: wc-abc123abc123-lead', 'reason: prompt', 'step: 1', 'outcome: cleared', 'cause: screen', 'reason: unknown', 'outcome: unknown']) assert.ok(result.includes(value), value);
   assert.doesNotMatch(result, /private message fixture|forged (session|reason|step|outcome|cause) fixture/);
 });
+
+test('native failure details allow only fixed reasons, refusal codes, providers and bounded numbers', async () => {
+  const planted = ['invented-key-value', '/private/planted/path', 'unknown planted reason'];
+  const codes = ['native_program', 'native_settings', 'native_model', 'native_exit'];
+  const sessions = codes.map((code, i) => ({ name: `wc-test-${i}`, start_failure: { code, status: 400 + i }, waiting_problems: [{ provider: 'gpt', cause: 'too_old', text: planted[0] }] }));
+  for (const [i, value] of planted.entries()) sessions.push({ name: `wc-test-bad-${i}`, start_failure: { code: value, status: value }, waiting_problems: [{ provider: value, cause: value, text: value }] });
+  sessions.push({ name: 'wc-test-bounds', start_failure: { code: 'other', status: 600 } });
+  const thread = { id: 'abc123abc123', sessions, cards: [{ kind: 'needs', reason: 'start_problem', text: planted[0], lines: [{ provider: 'claude', cause: 'missing', text: planted[1] }, ...planted.map(value => ({ provider: value, cause: value, text: value }))] }], _gated_restart: { waiting_problems: [{ provider: 'gpt', cause: 'signed_out' }] } };
+  const hub = fakeHub();
+  hub.call = async () => sessions.map((s, i) => ({ name: s.name, native_end: i === 0 ? { reason: 'oversized line', code: 255, signal: 'SIGTERM' } : i === 1 ? { reason: 'unavailable', code: 0, signal: 'SIGKILL' } : { reason: planted[(i - 2) % 3], code: i === 2 ? 256 : -1, signal: planted[(i - 2) % 3] } }));
+  const result = (await baseReport(hub, { thread }, baseOptions())).parts.details;
+  for (const value of planted) assert.ok(!result.includes(value));
+  for (const code of codes) assert.ok(result.includes(`start refused: ${code}`));
+  for (const value of ['HTTP status: 400', 'HTTP status: unknown', 'start refused: unknown', 'stopped because: oversized line', 'stopped because: unknown', 'exit code: 255', 'exit code: 0', 'exit code: unknown', 'signal: SIGTERM', 'signal: SIGKILL', 'signal: unknown', 'waiting provider: gpt', 'provider: claude', 'cause: missing', 'cause: too_old', 'cause: signed_out', 'cause: unknown']) assert.ok(result.includes(value), value);
+});
+
