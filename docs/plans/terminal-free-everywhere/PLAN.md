@@ -13,13 +13,6 @@ the north star this plan serves.
 
 Ordered by leverage; discussed one at a time.
 
-### Q2: Which personal extras must work before the switch?
-- **Context:** three things a terminal agent has are missing without one: built-in helper agents
-  (leads and sub-leads use them for cheap code reading), Claude and Pi skills, and tool servers a
-  person set up only for themselves (including Pi's `.pi/mcp.json`).
-- **Options:** all three; helpers and skills only; none, stated as limits.
-- **Recommendation:** all three, wherever a trial shows the AI supports it safely.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -42,7 +35,7 @@ Ordered by leverage; discussed one at a time.
 | W16 | No real WSL build without terminals has been run; round 3 tried tools there only | A real build on WSL before the WSL default is on | no | |
 | W17 | Claude is given an explicit tool list without `Agent` or `Skill`, and `--strict-mcp-config` drops personal servers (`connectors/claude/native.js:16-23,88-89`). A helper's text would pass through the same event reader as the lead's (`connectors/claude/native.js:62-69`) | How each AI exposes helpers, skills and personal servers in the mode Wheelchair uses, tried on the installed versions; helper text and activity must not be taken for the lead's | yes | |
 | W18 | Pi runs with `--no-extensions --no-skills` (`connectors/pi/native.js:312-316`). Codex reads its own config, so it may already load personal servers; not confirmed | Same trial as W17 | yes | |
-| W19 | Installed on hearth: 14 personal Claude skills; one personal Codex tool server (Linear); Claude's Linear entry belongs to the home folder only, so terminals in projects do not load it. Antigravity's personal servers could not be read | Use these in the live trial, reading only | no | |
+| W19 | Installed on hearth: 14 personal Claude skills; one personal Codex tool server (Linear); Claude's Linear entry belongs to the home folder only, so terminals in projects do not load it. Antigravity's personal servers could not be read | Whether a trial can use them | no | No: D4, trials use throwaway ones |
 | W20 | Claude and Antigravity read-only helpers have no web access without a terminal (`connectors/claude/native.js:88-89`, `connectors/agy/native.js:14-19`), which matters most for researchers | Compare with the terminal launch and match it | no | |
 | W21 | No Open terminal button and no app-triggered compaction (`machine/service.js:4193`) for these agents | Whether the app needs compaction for long threads, given each AI compacts by itself | no | |
 
@@ -52,6 +45,8 @@ Ordered by leverage; discussed one at a time.
 |---|----------|-----------|--------|
 | D1 | The live thread fe85c7628f70 (splitting large files) was asked about in round 1 and the answer was to keep the plan as it is. It still has no plan | An overlap already asked is not asked again | defaulted |
 | D2 | Settings gets a switch per machine for going back to terminals, shown for every machine (Linux, WSL, Mac). New agents follow it right away; a running thread follows it when its lead restarts | One tap to recover on any machine, for about the cost of a Mac-only switch (card 6b11d908) | user |
+| D3 | Built-in helper agents, Claude and Pi skills, and personal tool servers all work before the switch, wherever a trial shows the AI supports it safely; any that cannot is told to Collin before the build | Friends would lose them silently in an automatic update (card f98843e7) | user |
+| D4 | No trial or test uses Linear. Collin wants it gone from hearth, along with Claude skills unrelated to Wheelchair; that cleanup is separate from this plan's code. Trials use a throwaway tool server and skill | Collin's words on card f98843e7 | user |
 
 ## Spec
 
