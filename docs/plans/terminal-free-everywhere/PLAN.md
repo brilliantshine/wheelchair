@@ -399,8 +399,23 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky: the machine decides: default on, the switch, one rule per start, status, inventory, `ownAccess`, refusal codes, test fixtures (sections 1, 3, 5) | `machine/lib/native/{selection,documents}.js`, `machine/service.js`, `machine/native-inventory.js`, both test helpers, `app-planning-remote-single.test.js`, machine tests | standard / gpt-6.1-terra, effort xhigh | — | native-providers, service, native-runner, `machine/test/run.sh` | pending |
+| T2 | The hub follows each machine's switch; Settings; `cause` on card lines (sections 1, 3, 5, 8) | `viewer/app/{start-problems,harnesses,routes,balancer,machine-client,ready,succession-policy}.js`, `viewer/pages/settings.js`, their tests | standard / gpt-6.1-terra, effort xhigh | — | app-harnesses, Settings spec, picker | pending |
+| T4 | Commands see the login environment; `native_settings` code; zsh test (sections 7, 8; Check Once Built 5) | `machine/lib/native/{shell,lead,tools}.js` (named parts), shell tests in `native-runner.test.js` | standard / gpt-6.1-terra, effort xhigh | — | native-runner, native-providers | pending |
+| T1b | tricky: running group, assistant and project leads move over; plans adopted (section 4, machine half) | as T1, after it | standard | — | native-providers, service-live-restart, real-machine tests | pending |
+| T2b | tricky: restart and handover follow the switch; version check first; `resume_plan`; `start_failure` on every path (sections 3, 4, 8) | `viewer/app/{live-restart,succession,sessions,start-problems}.js`, their tests; after T1, T2 | standard | — | restart, handover and real-machine tests | pending |
+| T5 | The problem report says why an agent did not start or why it stopped (section 8) | `machine/lib/native/{runner,owners}.js`, `viewer/app/problem-report.js`, the session list line in `service.js`, their tests; after T1b, T2b, T4 | standard | — | problem-report, native-runner, real-machine tests | pending |
+| T3a | Helpers, skills, web access and their instructions per AI (section 6) | `connectors/`, `machine/lib/native/{lead,tools,runner}.js`, `viewer/app/settings.js`, their tests; after T5 | standard | — | native-providers, app-native-special | pending |
+| T3b | Personal tool servers (section 6) | `machine/lib/personal-tools.js`, `connectors/`, `lead.js`, their tests; after T3a | standard | — | personal-tools, native-providers | pending |
+| T6 | Mac build step; smoke scripts test the default (sections 1, 2, 9) | `.github/workflows/ci.yml`, `test-support/`; after T1 | standard | — | the step's command, test-support tests | pending |
+| T7 | Docs, routers and the guide (section 10) | `docs/guide/`, `protocol/`, `machine/{API,AGENTS}.md`, `viewer/app/API.md`; after all code | standard | — | picker, `Source:` check | pending |
+| T8 | P5: the WSL build | report only; final code commit | standard | — | section 2 | pending |
+| T9 | P6: real accounts on hearth, and Check Once Built 1-4 | report only; final code commit | standard | — | Trials before merge | pending |
 
 ## Log
 
 - 2026-12-28 — At Collin's choice (card 5d2a5ea5) the lead removed Linear and all Claude skills from hearth, on both Claude accounts, and turned off Claude's skill and plugin syncing there (`syncClaudeAiSkills`, `syncClaudeAiPlugins`). No repository change. W19's inventory no longer applies.
 - 2026-12-28 — Ready check: hub and machine service answer, both at main 4384026ba; Codex sign-in passes with 89 hours left; Claude 2.1.358, Codex 0.180.0, Kimi 2.11.0, Antigravity 1.6.4 and Pi 1.10.0 installed.
+- 2026-12-28 — Build started by sub-lead-14. T1, T2 and T3 of the work split are each two tasks, because earlier rounds' large briefs came back partial. T1 also takes the fleet inventory test from T4: its code changes that test, so the suite would otherwise be red in between.
+- 2026-12-28 — Check Once Built owners: rows 1, 2, 3 and 4 go to T9 (real accounts); row 2 also gets a scripted test in T3a; row 5 goes to T4's zsh test, whose result comes from the lead's Mac checks.
+- 2026-12-28 — Choice (sub-lead): workers start at effort xhigh, because Standard at medium and high stopped early in rounds 2 and 3.
