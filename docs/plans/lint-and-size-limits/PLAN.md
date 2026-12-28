@@ -372,11 +372,12 @@ None.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Choose which files are checked and check file and function sizes against main | `test-support/code-scope.js`, `test-support/code-size.js`, `test-support/size-approvals.json`, `test-support/test/code-size.test.js` | standard, effort high (gpt-6.1-terra) | wc-b8bb98c428a2-worker-2 | `node --test test-support/test/code-size.test.js` | done |
-| T2 | The one check command, the ESLint rules and the pinned linter packages | `test-support/code-checks.js`, `eslint.config.js`, `viewer/package.json`, `viewer/package-lock.json`, `test-support/test/code-checks.test.js` | standard, effort high (gpt-6.1-terra) | wc-b8bb98c428a2-worker-7 | `node --test test-support/test/code-checks.test.js` | in_progress |
+| T2 | The one check command, the ESLint rules and the pinned linter packages | `test-support/code-checks.js`, `eslint.config.js`, `viewer/package.json`, `viewer/package-lock.json`, `test-support/test/code-checks.test.js` | standard, effort high (gpt-6.1-terra) | wc-b8bb98c428a2-worker-7 | `node --test test-support/test/code-checks.test.js` | done |
 | T3 | Clean up what the linters find today and record unused names in tests (tricky) | Files with S7 findings, `test-support/lint-suppressions.json` | standard | | `node test-support/code-checks.js --require-all`; the picker's commands | pending |
-| T4 | Run the check from the test picker, the full run and pull requests, and write the rules down | `test-support/pick-tests.js`, `test-support/full-run.sh`, `test-support/test/pick-tests.test.js`, `test-support/test/full-run.test.js`, `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `AGENTS.md`, `viewer/AGENTS.md` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker-4 | `node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js` | in_progress |
+| T4 | Run the check from the test picker, the full run and pull requests, and write the rules down | `test-support/pick-tests.js`, `test-support/full-run.sh`, `test-support/test/pick-tests.test.js`, `test-support/test/full-run.test.js`, `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `AGENTS.md`, `viewer/AGENTS.md` | standard (gpt-6.1-terra) | wc-b8bb98c428a2-worker-4 | `node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js viewer/test/protocol-rules.test.js` | done |
 | T5 | Point the user guide's source references at the lines that moved | `docs/guide/` | light | | remap script reports every moved reference | pending |
-| T6 | Let a long unnamed wrapper be given a name, and make size messages clearer | `test-support/code-size.js`, `test-support/test/code-size.test.js` | standard, effort high (gpt-6.1-terra) | wc-b8bb98c428a2-worker-6 | `node --test test-support/test/code-size.test.js` | in_progress |
+| T6 | Let a long unnamed wrapper be given a name, and make size messages clearer | `test-support/code-size.js`, `test-support/test/code-size.test.js` | standard, effort high (gpt-6.1-terra) | wc-b8bb98c428a2-worker-6 | `node --test test-support/test/code-size.test.js` | done |
+| T7 | Make the check's messages and the written rules clearer | `test-support/code-checks.js`, `test-support/code-size.js`, `test-support/pick-tests.js` and their tests, `test-support/test/full-run.test.js`, `CONTRIBUTING.md` | standard | | `node --test` on the four test-support files and `viewer/test/protocol-rules.test.js` | pending |
 
 ## Log
 
@@ -394,3 +395,18 @@ None.
 - 2026-12-28: Choice: T1, code-size.test.js: one small repository per test, not a shared one; the whole file takes about a second.
 - 2026-12-28: T6 attempt 1 (worker-5) stopped with one failing test: a renamed function used up the old function a moved one needed. Second attempt from its patch with the cause named; step: effort raised to high.
 - 2026-12-28: T2 attempt 1 (worker-3) stopped on two mistakes in its own test fixtures, with part of the tests missing. Second attempt from its files, told what the tools print and which command is the gate; step: effort raised to high.
+- 2026-12-28: T4 accepted (band: bigger-scout): picker, full-run and protocol-rules tests rerun by the sub-lead and pass. Small leftovers go to T7.
+- 2026-12-28: Choice: T4, pick-tests.js: `code-checks` is kept out of the nine-suite list the fallback uses, and `staleEntries` rejects it as a map target.
+- 2026-12-28: Choice: T4, full-run.sh: `code-checks` runs last in the sequential group, beside the browser suite.
+- 2026-12-28: Choice: T4, ci.yml: the new job has a ten-minute timeout.
+- 2026-12-28: Choice: T4, full-run.test.js: the command shim labels cache calls, so both cache modes are tested.
+- 2026-12-28: T6 accepted (band: scout): 35 tests pass with espree, 14 pass and 21 skip without.
+- 2026-12-28: Choice: T6, code-size.js: moves are matched before renames, and each new function takes the smallest old one that is long enough, across all changed files.
+- 2026-12-28: Choice: T6, code-size.js: renamed and moved functions of 101 to 200 own lines are matched too, so they give no warning.
+- 2026-12-28: Choice: T6, code-size.js: excused functions still count in the total of functions over 100 lines.
+- 2026-12-28: T2 accepted (band: self): 14 tests pass with the tools, 12 pass and 2 skip without; the package files equal the scratch lockfile update.
+- 2026-12-28: Choice: T2, code-checks.js: bad suppression JSON or counts fail the check while later checks still run.
+- 2026-12-28: Choice: T2, code-checks.js: up to five untracked files are named, then a count.
+- 2026-12-28: Choice: T2, eslint.config.js: reports about unused disable comments are off, because `viewer/pages/md.js` has one for a rule we do not run.
+- 2026-12-28: Choice: T2, eslint.config.js: `viewer/doc.js` is the only browser script directly under `viewer/`.
+- 2026-12-28: Choice: T2, code-size.js: `readAtBase` is exported and shared, instead of a second reader.
