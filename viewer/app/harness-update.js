@@ -24,7 +24,7 @@ async function request(hub, machine, provider) {
       const data = await read(hub), e = data[key] ||= {};
       if (!e.request) {
         e.request = { id: crypto.randomUUID(), at: new Date(hub.state.now()).toISOString() };
-        e.waiting = true; e.error = null; e.request_result = false;
+        e.waiting = !e.last_attempt_at || Boolean(e.finished_at); e.error = null; e.request_result = false;
         await atomicWrite(file(hub), JSON.stringify(data));
       }
     });

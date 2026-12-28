@@ -1304,7 +1304,7 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
     try {
       bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by }, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
-    if (role === 'lead' && selection.wait.kind !== 'start_problem') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
+    if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     await require('./start-problems.js').syncCard(hub, thread);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
     else await hub.save(thread);
@@ -5697,6 +5697,7 @@ async function retryWaiting(hub) {
         let started;
         try { started = await startSession(hub, thread, { ...target.pending_start, _waiting: target }); }
         catch (error) { await projectLead.waitingStart(hub, thread.id, item.name, error).catch(() => {}); throw error; }
+        finally { await require('./start-problems.js').closeEnded(hub, thread.id); }
         await projectLead.waitingStart(hub, thread.id, item.name, null);
         if (thread.imported && started.role === 'lead' && started.status !== 'waiting') await deliver(hub, thread, started);
       }

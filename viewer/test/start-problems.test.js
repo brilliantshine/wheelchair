@@ -1424,3 +1424,71 @@ test('a successful requested update retries a waiting start exactly once', async
     assert.equal(launches, 1);
   } finally { await hub.close(); }
 });
+
+test('a retry that ends a waiting start closes its card', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const settings = require('../app/settings');
+  const sessions = require('../app/sessions');
+  const threads = require('../app/threads');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } } });
+  const hub = new Hub({ stateDir: await makeTemp('problem-retry-ends-'), codeVersion: 'test' });
+  await hub.state.init();
+  await settings.update(hub, s => { s.lead_order = ['gpt']; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.call = async () => machine.status;
+  const record = threads.emptyThread({ project: '/project', machine: 'hub' });
+  await hub.save(record);
+  try {
+    const waiting = await sessions.startSession(hub, record, { role: 'lead' });
+    // The post-verification this start was for has been skipped.
+    waiting.pending_start.post_verify = 'gone';
+    await hub.save(record);
+    assert.equal(record.cards.filter(card => card.reason === 'start_problem' && !card.answered).length, 1);
+    await sessions.retryWaiting(hub);
+    const saved = await hub.thread(record.id);
+    assert.equal(saved.sessions[0].status, 'stopped');
+    assert.equal(saved.cards.filter(card => card.reason === 'start_problem' && !card.answered).length, 0);
+  } finally { await hub.close(); }
+});
+
+test('an update asked for during a running update shows that it is updating', async () => {
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { Hub } = require('../app/hub');
+  const updates = require('../app/harness-update');
+  const machine = await machineState({ statuses: { codex: { version: '0.170.0' } }, managed: true });
+  machine.status.recipes.gpt = true;
+  const hub = new Hub({ stateDir: await makeTemp('problem-update-running-') });
+  await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } }); hub.call = async () => machine.status;
+  let posts = 0, job = { state: 'idle', started_at: null };
+  hub.client.passThrough = async (_name, route, method) => {
+    if (!route.includes('/gpt/')) return { status: 503, body: {} };
+    if (method === 'GET') return { status: 200, body: { ...job } };
+    posts++; job = { state: 'running', started_at: '2030-01-01T00:00:00.000Z' };
+    return { status: 202, body: { ...job } };
+  };
+  try {
+    await updates.tick(hub);
+    assert.equal(posts, 1);
+    await updates.request(hub, 'hub', 'gpt');
+    const saved = (await updates.describe(hub))['hub/gpt'];
+    assert.ok(saved.request); assert.equal(saved.waiting, false); assert.equal(posts, 1);
+    job = { ...job, state: 'failed', explanation: 'Install failed' };
+    await updates.tick(hub);
+    assert.equal((await updates.describe(hub))['hub/gpt'].request, undefined);
+    assert.equal(posts, 1);
+  } finally { await hub.close(); }
+});
+
+test('no start that waits for a start problem opens a sign-in card', async () => {
+  const { reconcileSelection } = require('../app/signin-requests');
+  const record = { cards: [{ id: 'signin', kind: 'needs' }], sessions: [] };
+  const waiting = { name: 'lead', sign_in_request: { active: true, card_id: 'signin', provider: 'gpt', account: 'default-gpt', machine: 'hub' } };
+  const target = { provider: 'gpt', account: 'default-gpt', machine: 'hub' };
+  const hub = {};
+  await reconcileSelection(hub, record, waiting, { wait: { kind: 'start_problem' }, signIn: { target } });
+  assert.equal(record.cards.length, 1);
+  assert.equal(record.cards[0].answered, true);
+  assert.equal(waiting.sign_in_request, undefined);
+});

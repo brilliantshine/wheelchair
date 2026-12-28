@@ -118,6 +118,14 @@ async function syncCard(hub, thread) {
   for (const duplicate of open) resolveCard(duplicate, 'app', 'Replaced');
 }
 
+// A retry can end a wait without starting anything. The caller holds the thread lock.
+async function closeEnded(hub, threadId) {
+  const thread = await hub.thread(threadId);
+  if (!(thread.cards || []).some(c => c.reason === 'start_problem' && !c.answered && !c.replaced && !c.retracted_at)) return;
+  await syncCard(hub, thread);
+  await hub.save(thread);
+}
+
 function press(card, input) {
   const { refusal } = require('./state');
   if (input.action === 'try-again' && (input.value === undefined || input.value === null)) return { action: 'try-again' };
@@ -134,4 +142,4 @@ function closeForArchive(thread) {
   for (const card of thread.cards || []) if (card.reason === 'start_problem' && !card.answered && !card.retracted_at && !card.replaced) resolveCard(card, 'app', 'Thread archived');
 }
 
-module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeForArchive, press };
+module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeEnded, closeForArchive, press };
