@@ -5,7 +5,7 @@ require('./helpers/isolate-models');
 const connectors = require('../../connectors');
 const { MachineService } = require('../../machine/service');
 const usage = require('../app/usage');
-const { nativeStart, startProblem } = require('../app/start-problems');
+const { nativeStart, replacementProtocol, startProblem } = require('../app/start-problems');
 
 // Build the same status object as the machine, with controlled probe results.
 async function machineState(changes = {}) {
@@ -33,6 +33,15 @@ async function machineState(changes = {}) {
 const thread = () => ({ project: '/project', sessions: [] });
 const nativeParent = () => ({ name: 'starter', role: 'lead', live: true, transport: 'native' });
 const accounts = () => connectors.list().map(m => ({ id: `default-${m.provider}`, provider: m.provider, paused: false }));
+
+test('replacement protocol follows the switch and the current lead', () => {
+  for (const [switchValue, transport, expected] of [
+    ['native', 'native', 1], ['terminal', 'native', null],
+    ['native', 'terminal', null], ['terminal', 'terminal', null],
+    [undefined, 'native', null], ['native', undefined, null],
+  ]) assert.equal(replacementProtocol({ agent_transport: switchValue }, { transport }), expected);
+  assert.equal(replacementProtocol(null, null), null);
+});
 
 test('native starts follow the machine for leads and their starter for helpers', async () => {
   const state = await machineState();
