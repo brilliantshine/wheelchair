@@ -902,7 +902,7 @@ test('start problem card combines waits and stays dismissed until problems chang
     await syncCard(hub, record);
     let card = record.cards.at(-1);
     assert.equal(card.title, 'No AI can start the lead');
-    assert.equal(card.lines[0].text, 'Codex on hub is 0.170.0. Agents need 0.178.0 or newer.');
+    assert.equal(card.lines[0].text, 'Codex on hub is 0.170.0. Agents need 0.178.0 or newer. Or turn off Run agents without terminals in Settings → AI providers.');
     assert.equal(card.lines[0].action, 'update');
     resolveCard(card, 'user', 'Dismissed');
     const signin = require('../app/cards').addCard(record, { kind: 'needs', title: 'Sign in', body: 'Sign in', blocker_type: 'sign_in' }, { system: true });
@@ -929,7 +929,7 @@ test('start problem card combines waits and stays dismissed until problems chang
   } finally { await hub.close(); }
 });
 
-test('a saved card shows the terminal switch advice once only for old programs', async () => {
+test('a saved card places terminal switch advice on its last old program only', async () => {
   const { makeTemp } = require('../../test-support/run-dir');
   const { Hub } = require('../app/hub');
   const { emptyThread } = require('../app/threads');
@@ -937,19 +937,27 @@ test('a saved card shows the terminal switch advice once only for old programs',
   const hub = new Hub({ stateDir: await makeTemp('problem-advice-') });
   await hub.state.init();
   const record = emptyThread({ project: '/project', machine: 'hub' });
-  const old = provider => ({ provider, machine: 'hub', cause: 'too_old', version: '1', minimum: '2', managed: false });
+  const old = provider => ({ provider, machine: 'hub', cause: 'too_old', version: '1', minimum: '2', managed: true });
   const missing = { provider: 'kimi', machine: 'hub', cause: 'missing' };
-  record.sessions.push({ live: true, status: 'waiting', role: 'lead', waiting_kind: 'start_problem', waiting_problems: [old('gpt'), old('claude'), missing] });
+  const session = { live: true, status: 'waiting', role: 'lead', waiting_kind: 'start_problem', waiting_problems: [old('gpt'), missing] };
+  record.sessions.push(session);
+  const advice = 'Or turn off Run agents without terminals in Settings → AI providers.';
+  const saved = async () => { await syncCard(hub, record); await hub.save(record); return (await hub.state.thread(record.id)).cards[0]; };
   try {
-    await syncCard(hub, record); await hub.save(record);
-    const card = (await hub.state.thread(record.id)).cards[0];
-    const advice = 'Or turn off Run agents without terminals in Settings → AI providers.';
-    assert.equal(card.lines.filter(line => line.detail === advice).length, 1);
+    const single = await saved();
+    assert.equal(single.lines[0].text.split(advice).length - 1, 1);
+    assert.equal(single.lines[0].action, 'update');
+    assert.equal(single.problem_signature.includes(advice), false);
+    session.waiting_problems = [old('gpt'), old('claude'), missing];
+    const card = await saved();
+    assert.equal(card.lines[0].id, single.lines[0].id);
+    assert.equal(card.lines[0].text.includes(advice), false);
+    assert.equal(card.lines[1].text.split(advice).length - 1, 1);
     assert.equal(card.body.split(advice).length - 1, 1);
-    assert.deepEqual(card.lines.map(line => [line.provider, line.cause]), [['gpt', 'too_old'], ['claude', 'too_old'], ['kimi', 'missing']]);
-    record.sessions[0].waiting_problems = [missing];
-    await syncCard(hub, record); await hub.save(record);
-    const onlyMissing = (await hub.state.thread(record.id)).cards[0];
+    assert.deepEqual(card.lines.map(line => [line.provider, line.cause, line.action]), [['gpt', 'too_old', 'update'], ['claude', 'too_old', 'update'], ['kimi', 'missing', null]]);
+    assert.equal(card.problem_signature.includes(advice), false);
+    session.waiting_problems = [missing];
+    const onlyMissing = await saved();
     assert.equal(onlyMissing.body.includes(advice), false);
     assert.equal(onlyMissing.lines[0].cause, 'missing');
   } finally { await hub.close(); }
@@ -1030,9 +1038,9 @@ test('card lines explain each machine-observed problem and its action', async ()
       record.sessions.push({ role: 'lead', live: true, status: 'waiting', waiting_kind: wait.kind, waiting_problems: wait.problems });
       await syncCard(hub, record);
       const line = record.cards[0].lines[0];
-      assert.equal(line.text, expected); assert.equal(line.action, action); assert.equal(line.state, null);
-      assert.equal(line.cause, cause);
-      assert.equal(line.detail, cause === 'too_old' ? 'Or turn off Run agents without terminals in Settings → AI providers.' : null);
+      assert.equal(line.text, expected + (cause === 'too_old' ? ' Or turn off Run agents without terminals in Settings → AI providers.' : ''));
+      assert.equal(line.action, action); assert.equal(line.state, null);
+      assert.equal(line.cause, cause); assert.equal(line.detail, null);
     }
     const state = await machineState();
     const start = { ...nativeStart(state, thread(), 'lead'), accounts: accounts(), clis: [] };
@@ -1412,7 +1420,7 @@ test('update state reaches every thread waiting on the same machine and AI', asy
     await updates.tick(hub);
     for (const record of records) {
       const line = (await hub.thread(record.id)).cards[0].lines[0];
-      assert.equal(line.state, 'failed'); assert.match(line.text, /still too old/); assert.equal(line.action, 'update');
+      assert.equal(line.state, 'failed'); assert.match(line.detail, /still too old/); assert.equal(line.action, 'update');
     }
   } finally { await hub.close(); }
 });

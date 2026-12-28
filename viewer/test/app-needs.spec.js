@@ -246,7 +246,7 @@ test('a start problem shows the hub card and waiting reason', async ({ page }) =
   await page.goto(`${ctx.server.url}/app/thread?id=${created.body.id}`);
   const card = page.locator('.card-needs', { hasText: 'No AI can start' });
   await expect(card).toContainText('Codex on hub is 0.170.0');
-  await expect(card.getByText('Or turn off Run agents without terminals in Settings → AI providers.', { exact: true })).toHaveCount(1);
+  await expect(card.locator('p').filter({ hasText: 'Or turn off Run agents without terminals in Settings → AI providers.' })).toHaveCount(1);
   await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Update Codex' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible();

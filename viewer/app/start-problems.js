@@ -98,8 +98,8 @@ async function syncCard(hub, thread) {
   const signature = JSON.stringify([...new Set(rows.map(r => JSON.stringify([r.provider, r.machine, r.cause])))].sort());
   if (!open.length && cards.at(-1)?.resolved_note === 'Dismissed' && cards.at(-1).problem_signature === signature) return;
   const updates = await require('./harness-update').describe(hub);
-  let switchAdviceAdded = false;
-  const lines = unique.map(row => {
+  const lastOld = unique.findLastIndex(row => row.cause === 'too_old');
+  const lines = unique.map((row, index) => {
     const update = updates[`${row.machine}/${row.provider}`];
     if (update?.unmanaged) row = { ...row, managed: false };
     const name = DISPLAY_NAMES[row.provider] || row.provider;
@@ -113,9 +113,8 @@ async function syncCard(hub, thread) {
     }[row.cause];
     const state = update?.request ? (update.waiting ? 'waiting' : 'updating') : update?.request_result && update?.status === 'failed' ? 'failed' : null;
     const detail = state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null;
-    const showAdvice = row.cause === 'too_old' && !switchAdviceAdded;
-    if (showAdvice) switchAdviceAdded = true;
-    return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, cause: row.cause, machine: row.machine, text: showAdvice && detail ? `${text} ${detail}` : text, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail: showAdvice ? 'Or turn off Run agents without terminals in Settings → AI providers.' : detail };
+    const message = index === lastOld ? `${text} Or turn off Run agents without terminals in Settings → AI providers.` : text;
+    return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, cause: row.cause, machine: row.machine, text: message, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail };
   });
   const roles = [...waiting.map(s => s.role), ...(gated.length ? ['lead'] : [])];
   const title = roles.length === 1 && roles[0] === 'lead' ? 'No AI can start the lead' : roles.length === 1 && roles[0] === 'worker' ? 'No AI can start a worker' : 'No AI can start agents';
