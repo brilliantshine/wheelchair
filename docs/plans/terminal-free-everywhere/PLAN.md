@@ -443,3 +443,4 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 - 2026-12-28 — Choice: T2, `start-problems.js`: the added line sits in the first old program's detail text, and any update state joins its main text.
 - 2026-12-28 — Choice: T2, `balancer.js`: which AIs can review is judged as if the current live lead started the verifier.
 - 2026-12-28 — Choice: T2, tests: the machine stand-in offers the switch route only when a test asks; one desktop width for Settings.
+- 2026-12-28 — T2 follow-up merged (`ca497285f`, band: self read): at the lead's direction the terminal-switch advice sits at the end of the last old-program line, so an update's state is no longer hidden. `start-problems` and `app-harnesses` 91/91 after the merge.
