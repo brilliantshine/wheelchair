@@ -1307,3 +1307,23 @@ test('real-machine fixture tracks terminal lead liveness through start and stop'
     assert.deepEqual([...f.instance.liveTmux()], []);
   } finally { await f.close(); }
 });
+
+test('real-machine tmux fixtures keep sessions in separate roots', async () => {
+  const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
+  const { spawnSync } = require('node:child_process');
+  const first = await setupRealMachine();
+  let second;
+  try {
+    second = await setupRealMachine();
+    const tmux = (fixture, ...args) => spawnSync(path.join(fixture.root, 'bin', 'tmux'), args, { encoding: 'utf8' });
+    assert.notEqual(first.root, second.root);
+    assert.equal(tmux(first, 'new-session', '-d', '-s', 'wc-shared-name').status, 0);
+    assert.equal(tmux(second, 'list-sessions', '-F', '#S').status, 1);
+    assert.equal(tmux(second, 'new-session', '-d', '-s', 'wc-shared-name').status, 0);
+    assert.equal(tmux(first, 'kill-session', '-t', '=wc-shared-name').status, 0);
+    assert.equal(tmux(first, 'has-session', '-t', '=wc-shared-name').status, 1);
+    assert.equal(tmux(second, 'has-session', '-t', '=wc-shared-name').status, 0);
+    assert.equal(tmux(second, 'list-sessions', '-F', '#S').stdout.trim(), 'wc-shared-name');
+    assert.equal(tmux(second, 'kill-session', '-t', '=wc-shared-name').status, 0);
+  } finally { if (second) await second.close(); await first.close(); }
+});
