@@ -1890,7 +1890,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   });
 });
 
-test('live restart follows the real machine switch in both directions', { timeout: 45000 }, async t => {
+test('live and gated restarts follow the real machine switch in both directions', { timeout: 45000 }, async t => {
   const connector = require('../../connectors').machine('codex');
   t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
@@ -2026,4 +2026,5 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   await setSwitch('native');
   const gatedNative = await gatedLaunch(terminalThread.id, terminalLead.name, 'gated-on');
   assert.equal(gatedNative.transport, 'native');
+
 });
