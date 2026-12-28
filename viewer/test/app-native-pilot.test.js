@@ -2285,3 +2285,41 @@ test('group live restart on the real machine resumes the plan without a terminal
   for (const repo of source.multi_repo.repos) assert.equal(successor.repos[repo.alias].worktree, repo.worktree);
   assert.equal(f.ctx.instance.sessions[lead.name].status, 'stopped');
 });
+
+for (const kind of ['assistant', 'project lead', 'group project lead']) {
+  test(`${kind} live restart follows the real machine switch to native`, { timeout: 45000 }, async t => {
+    const f = await switchFixture(t, { group: kind === 'group project lead' });
+    const { ctx, hub } = f;
+    await f.setSwitch('terminal');
+    await require('../app/settings').update(hub, config => {
+      config.assistant = 'on';
+      config.project_leads = 'on';
+      config.provider_orders.assistant = ['gpt'];
+      config.provider_orders['project-lead'] = ['gpt'];
+      config.saved_dirs.push({ path: ctx.project, machine: 'hub', name: 'Fixture project' });
+    });
+    let lead;
+    if (kind === 'assistant') {
+      await require('../app/assistant').change(hub, true);
+      const { thread: id } = await require('../app/assistant').status(hub);
+      lead = (await hub.thread(id)).sessions[0];
+    } else {
+      const projectLead = require('../app/project-lead');
+      const record = await projectLead.ensure(hub, { machine: 'hub', path: f.project });
+      await hub.withThread(record.id, () => projectLead.startLead(hub, record));
+      lead = (await hub.thread(record.id)).sessions[0];
+    }
+    assert.equal(lead.cli, 'codex');
+    assert.notEqual(lead.transport, 'native');
+    assert.equal(ctx.instance.liveTmux().has(lead.name), true);
+    await f.setSwitch('native');
+    const outcome = await liveRestartOutcome(hub, lead, 'special-switch-on');
+    assert.equal(outcome.state, 'succeeded', JSON.stringify(outcome));
+    const successor = ctx.instance.sessions[outcome.replacement];
+    assert.equal(successor.transport, 'native');
+    assert.equal(Boolean(successor.assistant), kind === 'assistant');
+    assert.equal(Boolean(successor.project_lead), kind !== 'assistant');
+    assert.equal(ctx.instance.sessions[lead.name].status, 'stopped');
+    assert.deepEqual(f.eventErrors, []);
+  });
+}
