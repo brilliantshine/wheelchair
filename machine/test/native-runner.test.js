@@ -5921,7 +5921,7 @@ function loginShellFixture(rc, { shell = '/bin/bash', timeout = 2000, session = 
   const stop = new AbortController();
   const turns = new Map();
   const run = require('../lib/native/shell').create({ cwd: home, loginShell: shell, loginTimeoutMs: timeout,
-    shellEnv: { service: { HOME: home, ZDOTDIR: home, PATH: `${servicePath}:/usr/bin:/bin` },
+    shellEnv: { service: { HOME: home, ZDOTDIR: home, PATH: `${servicePath}:/usr/bin:/bin`, WHEELCHAIR_SESSION_TOKEN: 'service-secret' },
       session: { WHEELCHAIR_SESSION_TOKEN: 'test-session-secret', WHEELCHAIR_PROGRESS: 'session', ...session } } },
   stop.signal, turn => {
     if (!turns.has(turn)) turns.set(turn, new AbortController());
@@ -5986,9 +5986,11 @@ test('old flat shell environment still runs commands', async () => {
   assert.equal(JSON.parse(await run('one', { command: 'printf "$OLD_VALUE"' })).output, 'preserved');
 });
 
-test('zsh login reads interactive PATH', { skip: !fs.existsSync('/bin/zsh') && process.platform !== 'darwin' ? 'zsh is not installed' : false }, async () => {
-  assert.ok(fs.existsSync('/bin/zsh'), 'zsh must be installed on macOS');
-  const f = loginShellFixture('export PATH="$HOME/zsh-bin"\n', { shell: '/bin/zsh' });
+const zshPath = [...new Set(['/bin', '/usr/bin', ...(process.env.PATH || '').split(path.delimiter)])]
+  .map(dir => path.join(dir, 'zsh')).find(file => { try { fs.accessSync(file, fs.constants.X_OK); return true; } catch { return false; } });
+test('zsh login reads interactive PATH', { skip: !zshPath && process.platform !== 'darwin' ? 'zsh is not installed' : false }, async () => {
+  assert.ok(zshPath, 'zsh must be installed on macOS');
+  const f = loginShellFixture('export PATH="$HOME/zsh-bin"\n', { shell: zshPath });
   assert.equal((await f.run('printf "%s" "$PATH"')).output, `${f.home}/zsh-bin:${f.servicePath}:/usr/bin:/bin`);
 });
 
@@ -6002,4 +6004,23 @@ test('cancelled login starts no command and a later turn reads again', async () 
   fs.writeFileSync(path.join(f.home, 'release'), '');
   assert.equal((await f.run('printf retried', 'two')).output, 'retried');
   assert.equal(fs.readFileSync(path.join(f.home, 'reads'), 'utf8'), 'read\nread\n');
+});
+
+
+test('bad login output uses the old environment without retry', async () => {
+  const f = loginShellFixture('');
+  const fake = path.join(f.home, 'bash');
+  fs.writeFileSync(fake, '#!/bin/sh\necho bad-output\n', { mode: 0o755 });
+  const stop = new AbortController();
+  const run = require('../lib/native/shell').create({ cwd: f.home, loginShell: fake,
+    shellEnv: { service: { PATH: '/usr/bin:/bin' }, session: { WHEELCHAIR_SESSION_TOKEN: 'fake' } } }, stop.signal, () => stop.signal);
+  assert.match(JSON.parse(await run('one', { command: 'printf first' })).output, /missing\.\nfirst$/);
+  fs.writeFileSync(fake, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(JSON.parse(await run('one', { command: 'printf second' })).output, 'second');
+});
+
+test('overlapping commands survive a login shell startup output larger than a pipe buffer', async () => {
+  const f = loginShellFixture('printf "%070000d" 1\nexport LOGIN_VALUE=ready\n');
+  const results = await Promise.all([f.run('printf "$LOGIN_VALUE"'), f.run('printf "$LOGIN_VALUE"')]);
+  assert.deepEqual(results.map(result => result.output), ['ready', 'ready']);
 });
