@@ -18,15 +18,15 @@ Source: `connectors/claude/native.js:89-94`, `connectors/codex/native.js:230`, `
 
 ### Can agents use my personal tool servers?
 
-Agents with full access can use personal tool servers. Mappers, designers and reviewers can have that access; a Pi reviewer is read-only and gets no personal servers. Wheelchair does not pass personal servers to the assistant, project lead or its helpers. Codex loads its own configuration, and whether its personal servers are unavailable to those roles is still unconfirmed. Project tools have their own rules; see [which agents get project tools](projects-and-tools.md#which-agents-get-project-tools).
+Personal tool servers are available according to the AI and the agent’s access. Mappers, designers and reviewers can have full access. Project tools have their own rules; see [which agents get project tools](projects-and-tools.md#which-agents-get-project-tools).
 
 - **Claude:** Wheelchair reads `.claude.json` in the session's account folder, or `~/.claude.json` for the default account, including its general and project entries. It carries the server types in that file. Servers connected through Claude's online account or plugins are not carried.
-- **GPT / Codex:** Codex reads its own `config.toml` in its Codex home.
+- **GPT / Codex:** Codex reads `config.toml` in its Codex home. Every Codex agent can have those servers, including the assistant, project lead, its helpers and read-only agents. Read-only mode limits Codex's own commands and file edits; it does not limit what a personal server does. To keep a server away from all Codex agents, set `enabled = false` for it in `config.toml`.
 - **Kimi Code:** Wheelchair reads `mcp.json` in `KIMI_CODE_HOME`, or `~/.kimi-code/mcp.json`. Command, HTTP and SSE servers can be carried.
 - **Antigravity:** Wheelchair reads `~/.gemini/config/mcp_config.json`. Command and HTTP servers can be carried; SSE servers are skipped.
-- **OpenRouter / Pi:** Pi loads its own personal servers. Its project server file is also approved for eligible agents.
+- **OpenRouter / Pi:** Agents with full access load Pi’s own personal servers; Pi reviewers never get them. Its project server file is also approved for eligible agents.
 
-For the files Wheelchair reads, a server you switched off stays off. A personal project entry wins over a project server of the same name, which wins over a general personal entry. Wheelchair reserves `wheelchair`, `wheelchair-tools` and `wheelchair-private-tools`. Kimi and Antigravity skip and name servers with unsupported names, transports, or settings they cannot carry, such as a working folder, tool limits or special sign-in settings. Invalid entries and unreadable files are also noted. Look for the skipped-server note in the thread's project-tools problems; the agent still starts.
+For Claude, Kimi and Antigravity, Wheelchair passes personal servers only to agents with full access, so the assistant, project lead and its helpers do not receive them. For the files Wheelchair reads, a server you switched off stays off. A personal project entry wins over a project server of the same name, which wins over a general personal entry. Wheelchair reserves `wheelchair`, `wheelchair-tools` and `wheelchair-private-tools`. Kimi and Antigravity skip and name servers with unsupported names, transports, or settings they cannot carry, such as a working folder, tool limits or special sign-in settings. Invalid entries and unreadable files are also noted. Look for the skipped-server note in the thread's project-tools problems; the agent still starts.
 
 Sign-ins are never copied. A server that needs sign-in can fail to connect; sign in using that AI's own command.
 
