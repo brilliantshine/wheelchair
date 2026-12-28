@@ -2587,6 +2587,9 @@ test('unrestricted Codex starts with a full shell grant and its short provider e
   const { root } = prepare('private-shell');
   const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root] });
   const adapter = require('../../connectors').machine('codex');
+  const native = adapter.native;
+  let shellEnv;
+  t.mock.method(adapter, 'native', function(config) { shellEnv = config.shellEnv; return native.call(this, config); });
   service.cliStatus = () => ({ version: '0.178.0' });
   service.launchEnv = () => [['PATH', root], ['MODE', 'private-shell']];
   const prior = process.env.WC_FIXTURE_CODEX_SERVICE_ONLY;
@@ -2602,6 +2605,11 @@ test('unrestricted Codex starts with a full shell grant and its short provider e
   await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true },
     adapter, '/unreadable', 'Fixture role.', 'lead');
   const handle = service.nativeOwners.owner(identity);
+  assert.equal(shellEnv.service.WC_FIXTURE_CODEX_SERVICE_ONLY, 'fixture-service');
+  assert.equal(shellEnv.session.MODE, 'private-shell');
+  assert.equal(shellEnv.session.WHEELCHAIR_SESSION_TOKEN, session.token);
+  assert.equal(shellEnv.session.WHEELCHAIR_PROGRESS, '1');
+  assert.equal(Object.hasOwn(shellEnv.session, 'PATH'), false);
   assert.equal(handle.commandAccess, 'full');
   assert.match(handle.sessionInstructions, /Commands and tools in this session/);
   assert.equal((await call(handle, { op: 'inspect' })).work, 'idle');
