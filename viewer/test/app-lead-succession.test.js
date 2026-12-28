@@ -1368,6 +1368,32 @@ test('gated restart checks the machine version before stopping either kind of le
   });
 });
 
+test('an ended terminal lead recovers without the version check that guards a stop', async t => {
+  for (const failure of ['version', 'offline']) await t.test(failure, async t => {
+    const f = await fixture(t);
+    const original = f.hub.call.bind(f.hub);
+    let checks = 0;
+    let requested = false;
+    f.hub.call = async (...args) => {
+      if (args[1] !== '/v1/status' || requested) return original(...args);
+      checks++;
+      if (failure === 'offline') throw new Error('machine offline');
+      return { ...await original(...args), version: 'another-version' };
+    };
+    await f.change(async (thread, lead) => {
+      thread.active_lead = lead.name;
+      Object.assign(lead, { transport: 'terminal', live: false, status: 'ended' });
+      const op = await succession.requestGatedRestart(f.hub, thread, lead, { automatic: true });
+      requested = true;
+      assert.equal(op.from, leadName);
+      assert.equal(op.native_protocol, undefined);
+    });
+    assert.equal(checks, 0);
+    await f.waitStart();
+    assert.equal(f.starts.length, 1);
+  });
+});
+
 test('gated pre-stop refusal releases the live lead while an unanswered check retries', async t => {
   for (const failure of ['version', 'source', 'offline']) await t.test(failure, async t => {
     const f = await fixture(t);

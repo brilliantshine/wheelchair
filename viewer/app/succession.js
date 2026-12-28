@@ -1107,7 +1107,9 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
   }
   if (!automatic) quotaPool = await gatedQuotaPool(hub, thread, lead, { check: true, requestedPool });
   const restart = require('./live-restart.js');
-  const status = await restart.checkMachineCompatibility(hub, thread.machine, lead);
+  // A terminal lead that already ended has nothing to stop, so its recovery waits for no version check.
+  const status = lead.live || lead.transport === 'native'
+    ? await restart.checkMachineCompatibility(hub, thread.machine, lead) : null;
   const nativeProtocol = require('./start-problems.js').replacementProtocol(status, lead);
   if (nativeProtocol && lead.live) restart.checkNativeSource(status, thread, lead);
   const previous = thread._gated_restart;
