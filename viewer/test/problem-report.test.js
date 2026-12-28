@@ -855,6 +855,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const endLines = text => text.split('\n').filter(line => /^(stopped because|exit code|signal):/.test(line));
   assert.deepEqual(endLines(await report(await hub.thread(ordinaryThread.id))), ['stopped because: unknown', 'exit code: 0', 'signal: unknown']);
   await ctx.instance.stop(userLead.name);
+  const userDeadline = Date.now() + 5000;
+  while (Date.now() < userDeadline && !ctx.instance.sessionList().find(s => s.name === userLead.name)?.native_end) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(ctx.instance.sessionList().find(s => s.name === userLead.name)?.native_end, { reason: null, code: null, signal: 'SIGTERM' });
   assert.deepEqual(endLines(await report(await hub.thread(userThread.id))), ['stopped because: unknown', 'exit code: unknown', 'signal: SIGTERM']);
   const owner = ctx.instance.nativeOwners.owners.get(faultLead.name);
