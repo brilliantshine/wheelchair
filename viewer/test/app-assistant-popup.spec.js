@@ -52,6 +52,7 @@ test.describe('assistant pop-up', () => {
     await page.locator('.wc-asst-float').click();
     const card = page.locator('.wc-asst-panel [data-card]', { hasText: 'No AI can start' });
     await expect(card).toContainText('Claude Code on hub is 1.0.0');
+    await expect(page.locator('.wc-asst-wait')).toContainText('Waiting:');
     await expect(card.getByRole('button', { name: 'Update Claude Code' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible();

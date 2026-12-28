@@ -743,4 +743,8 @@ test('failed first start keeps the message and accepts more input', async ({ pag
   await input.fill('with attachment');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('with attachment', { exact: false }).first()).toBeVisible();
+  const id = new URL(page.url()).searchParams.get('id');
+  const lead = (await api(ctx, `/threads/${id}/chat`)).body.thread.sessions.find(s => s.role === 'lead');
+  await page.goto(`${ctx.server.url}/app/agents?lead=${id}&agent=${lead.name}`);
+  await expect(page.locator('.agents-side')).toContainText('program unavailable');
 });
