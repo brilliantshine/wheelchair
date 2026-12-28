@@ -2680,7 +2680,7 @@ class MachineService {
     if (choice === 'terminal') this.requireStoppedNativeLeads(input, name);
     selection.preflight(this, { ...input, ...options }, adapter, choice);
     const nativeRequired = input.required_native_protocol === 1 || choice === 'native';
-    if (restartAttempt && choice === 'native') selection.checkRestart(this, input);
+    if (restartAttempt && choice === 'native' && !input.assistant && !input.project_lead) selection.checkRestart(this, input);
     let stoppedGroupLead = false;
     if (nativeRequired && input.role === 'lead' && input.multi_repo && input.worktree && !restartAttempt && !input.started_by
         && !input.assistant && !input.project_lead && !input.project_lead_helper) {

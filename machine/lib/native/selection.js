@@ -224,6 +224,27 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     && !input.assistant && !input.project_lead && session.worktree && session.worktree === parent.worktree
     && session.branch && session.branch === parent.branch && session.started_by_instance
     && session.started_by_instance === parent.session_instance;
+  if (input.assistant || input.project_lead || input.project_lead_helper) {
+    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected)
+        || (!input.assistant && !project)) return null;
+    if (input.multi_repo && (input.assistant || !Array.isArray(input.multi_repo.repos)
+        || !input.multi_repo.repos.some(repo => repo.alias === input.multi_repo.primary && repo.path === input.project_dir)
+        || (input.project_lead_helper && !sameRepositories(input.multi_repo, parent?.multi_repo)))) return null;
+    const kind = input.assistant ? 'assistant' : 'project-lead';
+    // Replacement selection runs after the old lead's stop is confirmed.
+    if (restartAttempt && (input.project_lead_helper || (input.assistant && input.project_lead)
+        || !([...(service.nativeOwners?.owners.values() || [])].some(owner => {
+          const source = service.sessions[owner.launch.name];
+          return source?.thread_id === input.thread_id
+            && matchesSpecialSource(service, owner, source, kind, input.project_dir);
+        }) || Object.values(service.sessions).some(source => source.role === 'lead'
+          && source.thread_id === input.thread_id && source.transport !== 'native' && !source.project_lead_helper
+          && (kind === 'assistant' ? source.assistant && !source.project_lead
+            : source.project_lead && !source.assistant && source.project_dir === input.project_dir))))) return null;
+    if (input.project_lead_helper) return child && role === 'researcher' ? role : null;
+    if (role !== 'lead') return null;
+    return kind;
+  }
   if (input.multi_repo) {
     const { primary, repos } = input.multi_repo;
     const helper = child && ['mapper', 'designer', 'reviewer', 'researcher'].includes(role)
@@ -270,24 +291,6 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
       && !input.assistant && !input.project_lead && !input.project_lead_helper
       && !parent.assistant && !parent.project_lead && session.created_worktree && input.purpose === 'planning' && !options.nativeReadOnlyTools
       && options.nativePilotPlanning === true ? 'planning' : null;
-  }
-  if (input.assistant || input.project_lead || input.project_lead_helper) {
-    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected)
-        || (!input.assistant && !project)) return null;
-    const kind = input.assistant ? 'assistant' : 'project-lead';
-    // Replacement selection runs after the old lead's stop is confirmed.
-    if (restartAttempt && (input.project_lead_helper || (input.assistant && input.project_lead)
-        || !([...(service.nativeOwners?.owners.values() || [])].some(owner => {
-          const source = service.sessions[owner.launch.name];
-          return source?.thread_id === input.thread_id
-            && matchesSpecialSource(service, owner, source, kind, input.project_dir);
-        }) || Object.values(service.sessions).some(source => source.role === 'lead'
-          && source.thread_id === input.thread_id && source.transport !== 'native' && !source.project_lead_helper
-          && (kind === 'assistant' ? source.assistant && !source.project_lead
-            : source.project_lead && !source.assistant && source.project_dir === input.project_dir))))) return null;
-    if (input.project_lead_helper) return child && role === 'researcher' ? role : null;
-    if (role !== 'lead') return null;
-    return kind;
   }
   if (!project || !(child || (role === 'lead' && (!input.worktree || restartAttempt || stoppedRestart)))) return null;
   if (restartAttempt && (options.nativeReadOnlyTools || (!direct && options.nativeMessagingProvider === cli))) return null;

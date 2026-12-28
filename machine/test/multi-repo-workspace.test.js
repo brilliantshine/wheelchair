@@ -1075,3 +1075,21 @@ test('terminal assistant and project leads restart with their original special i
     assert.equal(wrong.status, 409, JSON.stringify(wrong.body));
   } finally { await f.close(); }
 });
+
+test('group project lead restarts without a thread branch and starts its researcher', async () => {
+  const f = await fixture();
+  try {
+    const special = { project_lead: true, prompt_role: 'project-lead', project_machine: 'local' };
+    const old = await started(f.start('lead', 'wc-group-project-old', special));
+    enableNative(f);
+    Object.assign(f.machine.options, { nativePilotSpecial: true, nativePilotProviders: ['codex'] });
+    const lead = await started(f.start('lead', 'wc-group-project-new', { ...special, cli: 'codex', model: 'gpt-5', restart_attempt: 'group-project' }));
+    assert.equal(lead.transport, 'native');
+    assert.equal(lead.branch, null);
+    assert.equal(lead.worktree, old.worktree);
+    for (const alias of ['a', 'b']) assert.equal(fs.readFileSync(path.join(lead.worktree, alias, 'readme'), 'utf8'), 'base\n');
+    const helper = await started(f.start('researcher', 'wc-group-project-researcher', { cli: 'codex', model: 'gpt-5', project_lead_helper: true, project_machine: 'local', started_by: lead.name }));
+    assert.equal(helper.transport, 'native');
+    assert.equal(helper.worktree, lead.worktree);
+  } finally { await f.close(); }
+});
