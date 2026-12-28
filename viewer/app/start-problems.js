@@ -90,6 +90,7 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
     if (cards.at(-1)?.resolved_note === 'Dismissed') cards.at(-1).problem_signature = null;
     return;
   }
+  for (const session of thread.sessions || []) if (session.waiting_kind === 'start_problem' && session.sign_in_request) require('./signin-requests').closeRequest(thread, session);
   const signature = JSON.stringify([...new Set(rows.map(r => JSON.stringify([r.provider, r.machine, r.cause])))].sort());
   if (!open.length && cards.at(-1)?.resolved_note === 'Dismissed' && cards.at(-1).problem_signature === signature) return;
   const updates = await require('./harness-update').describe(hub);
@@ -114,7 +115,6 @@ async function syncCard(hub, thread, { extra = [] } = {}) {
   const card = open.shift() || addCard(thread, { kind: 'needs', reason: 'start_problem', ...fields }, { system: true });
   Object.assign(card, fields);
   for (const duplicate of open) resolveCard(duplicate, 'app', 'Replaced');
-  for (const session of thread.sessions || []) if (session.waiting_kind === 'start_problem' && session.sign_in_request) require('./signin-requests').closeRequest(thread, session);
 }
 
 function press(card, input) {

@@ -859,8 +859,11 @@ test('start problem card combines waits and stays dismissed until problems chang
     assert.equal(card.lines[0].text, 'Codex on hub is 0.170.0. Agents need 0.178.0 or newer.');
     assert.equal(card.lines[0].action, 'update');
     resolveCard(card, 'user', 'Dismissed');
+    const signin = require('../app/cards').addCard(record, { kind: 'needs', title: 'Sign in', body: 'Sign in', blocker_type: 'sign_in' }, { system: true });
+    record.sessions[0].sign_in_request = { active: true, card_id: signin.id };
     await syncCard(hub, record);
-    assert.equal(record.cards.length, 1);
+    assert.equal(signin.answered, true);
+    assert.equal(record.cards.filter(item => item.reason === 'start_problem').length, 1);
     await syncCard(hub, record, { extra });
     card = record.cards.at(-1);
     assert.equal(card.lines.length, 2);
