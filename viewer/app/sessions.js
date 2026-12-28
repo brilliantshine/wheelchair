@@ -1297,6 +1297,7 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
     Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
     setWaitDetail(waiting, selection.wait);
     if (!input._waiting) thread.sessions.push(waiting);
+    if (!input._waiting && role === 'lead' && !special(thread)) waiting.launch_confirmed ??= false;
     try {
       bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by }, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
@@ -1435,7 +1436,10 @@ async function startSessionAttempt(hub, thread, input, { backgroundLead = false,
     await enqueue(hub, thread, session.name, input._first_message.text, input._first_message.source, false, { _entry: input._first_message, save: false, deliver: false });
     session._first_message_id = input._first_message.id;
   }
-  if (role === 'lead' && !special(thread)) session.start_unconfirmed = true;
+  if (role === 'lead' && !special(thread)) {
+    session.launch_confirmed ??= false;
+    session.start_unconfirmed = true;
+  }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
 
