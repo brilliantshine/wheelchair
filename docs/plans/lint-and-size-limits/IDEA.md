@@ -24,7 +24,7 @@ this package split the biggest files; without a limit they would grow back.
 - A pull request with an undefined name in JavaScript fails its checks, and the message
   names the file and line.
 - A file over 500 lines gives a warning. A new file over 1,000 lines fails.
-- A file already over 1,000 lines passes at its recorded size or smaller, and fails if it grows.
+- A file already over 1,000 lines passes at its size on main or smaller, and fails if it grows.
 - Very long functions are held to a limit in the same way.
 - Python and shell files get the lightest check that catches real mistakes.
 - The test picker chooses these checks for the changes they cover.
@@ -42,4 +42,4 @@ this package split the biggest files; without a limit they would grow back.
 
 - The app keeps no build step and gains no new runtime dependency.
 - App behaviour stays the same.
-- The later splits must be able to update the recorded sizes easily.
+- The later splits must not have to maintain a list of sizes.

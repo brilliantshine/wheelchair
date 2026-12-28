@@ -19,7 +19,7 @@ None.
 | W1 | Page scripts share names across files through script order | How the linter learns each page's shared names without hiding real misspellings | yes | Settled: a trial with browser-only names found no false reports in page scripts; pages share names through `window` |
 | W2 | Page-wide wrapper functions | Whether a wrapper that holds a whole file counts as a long function | yes | Settled by D7 |
 | W3 | Inline script in `viewer/index.html`, not covered by a file-extension scan | Lint it or leave it out | yes | Deferred |
-| W4 | A pull request opened before this lands can merge later and push main over a recorded size | Later pull requests must not fail for growth they did not cause | yes | Settled by D9 |
+| W4 | A pull request opened before this lands can merge later and push main over a recorded size | Later pull requests must not fail for growth they did not cause | yes | Settled by D14 |
 | W5 | The picker skips map entries for changed test files | How the new checks get selected for changed tests | yes | Settled by D10 |
 
 ## Decision Log
@@ -39,12 +39,14 @@ None.
 | D11 | Splits and renames may move recorded lines to new entries without asking; raising an entry needs an `approved` reason | The three later splits must not need approval for every moved function | defaulted |
 | D12 | A missing tool is skipped with a warning locally and fails in the pull request check | Machines get ESLint only after their next update; Python and shell tools are not part of the installer | defaulted |
 | D13 | MAP.md's Not checked items: inline scripts are deferred; the Python and shell function limit is deferred; exempt folders are named in S2; the rest do not affect the design | Final check before review | defaulted |
+| D14 | Compare with main instead of keeping a list of recorded sizes; only approved increases are written down. Supersedes D9 and D11 | The limit falls by itself when a file shrinks, and nothing can go stale | idea-change (card 08f78345-4d3f-20d0-7d9f-e03970251549) |
+| D15 | A new file over 1,000 lines always needs approval, even in a split; a moved function may stay as long as it was | Review showed a split could otherwise make several new giants | review-round-1 |
 
 ## Spec
 
 ### S1. One command
 
-`node test-support/code-checks.js [--require-all] [--base <ref>] [--update]` runs every check
+`node test-support/code-checks.js [--require-all] [--base <ref>]` runs every check
 below on the checkout, prints all findings, and exits 1 if any check fails, 0 otherwise.
 
 - It runs, in order: file sizes, function lengths, ESLint, pyflakes, ShellCheck. A failure in
@@ -61,7 +63,8 @@ below on the checkout, prints all findings, and exits 1 if any check fails, 0 ot
 ### S2. Which files
 
 `test-support/code-scope.js` is the only list of what is checked. It reads `git ls-files` and
-uses working-tree contents (skipping tracked files deleted from the tree).
+uses working-tree contents, skipping tracked files deleted from the tree and adding new files git
+does not know yet and does not ignore, so an agent can check before committing.
 
 - Kinds: `.js`/`.mjs`/`.cjs` (js), `.py` (python), `.sh` (shell), `.css`, `.html`; an
   extensionless file whose first line is a Python, sh or bash shebang counts as that kind.
@@ -81,49 +84,44 @@ Owned by `test-support/code-size.js`. App and test files follow the same rules.
   nested function's own nested functions are subtracted from it, not again from the outer one.
   Over 100 warns; over 200 fails unless allowed. Methods, arrows, callbacks and immediately
   called wrappers all count. A file that does not parse fails, naming the file.
-- **Function names** for the record: the function's own name, else the variable, property or
-  method it is assigned to, else `<callee>(<first string argument>)` for a callback such as
-  `test('...')`, else `anonymous`; prefixed with the names of its enclosing functions joined by
-  ` > `. A repeated name in one file gets ` #2`, ` #3` in source order.
-- Files already over 500 lines warn on every run. To keep output readable, print those and
-  long-function warnings as one summary line each unless the item changed against the base
-  (S4), in which case it prints in full.
+- Existing items over a warning limit print as one count per check. Items this change adds or
+  makes longer print in full.
 
-**The record** is `test-support/size-limits.json`:
-`{"files": {"<path>": <entry>}, "functions": {"<path>::<name>": <entry>}}`, keys sorted, one
-entry per line. An entry is a line count, or `{"lines": n, "approved": "<reason>"}`.
+**Main is the record.** There is no list of sizes. An item over a failing limit is judged against
+the base (S4):
 
-- An item over the failing limit is allowed up to the larger of its recorded size and its size
-  at the base (S4). Beyond that it fails, naming its size, its limit and that code should go in
-  another file or function, or be moved out first.
-- An item allowed only by its base size prints a warning that main outgrew the record.
-- An item smaller than its record prints a warning to run `--update`; it does not fail, so two
-  changes that shrink the same file never break each other.
+- **Unchanged file:** nothing in it can fail.
+- **File over 1,000 lines:** passes when it is no longer than the same path at the base, or, for a
+  rename git detects (`-M`), than the old path. Otherwise it fails.
+- **Functions over 200 own lines:** a function's name is its own name, else the variable, property
+  or method it is assigned to, else the name of the function it is passed to, else `anonymous`.
+  Within a file (following a detected rename), take each name's functions as a list of own-line
+  counts, longest first, in the base and now. The first now may not exceed the first at the base,
+  the second the second, and so on. Position in the file does not matter.
+- **Moved functions:** one that fails the rule above still passes when it matches, one to one, a
+  function of the same name (not `anonymous`) in another changed file, at least as long at the
+  base, which that file no longer has. This is how a split moves an existing giant function.
+  A new file over 1,000 lines gets no such allowance.
+- A failure names the item, its size, what it may be, and that code should go in another file or
+  function, or be moved out first.
 
-**Changing the record.** When the base has a record, compare it with the working one:
-
-- Raising an entry above both its base record and its size at the base fails unless it carries a
-  non-empty `approved` reason that is new or changed in this change.
-- A new entry passes without `approved` when the change frees at least as many recorded lines of
-  the same kind (files or functions) as all its new unapproved entries add. Freed lines are
-  those of entries lowered or removed. This is how a split or rename moves an existing giant.
-  A new entry no larger than the item's size at the base also passes.
-- Otherwise a new entry needs `approved`.
-
-`--update` rewrites the record: it lowers entries to current sizes, drops entries now within
-the limit or gone, raises an entry only as far as its size at the base, and adds new entries only
-as the rules above allow without approval. It keeps an existing `approved` reason. It never
-writes `approved`; whatever still needs approval is printed and still fails. When the base has no
-record (this pull request), it records every item over the limit at its current size.
+**Approved increases** live in `test-support/size-approvals.json`:
+`{"files": {"<path>": {"lines": n, "reason": "<text>"}}, "functions": {"<path>::<name>": {...}}}`,
+starting empty. An entry lets the item reach `lines`, but only when the entry is new or changed
+against the base; after it lands, main holds the new size and the entry does nothing. `reason` must
+be non-empty. A function entry covers the longest function of that name in that file. Every entry
+in effect prints a warning, so an increase is never silent.
 
 ### S4. The base to compare with
 
 The base is the commit named by `--base`; else, when `GITHUB_ACTIONS` is `true`, `HEAD^1`; else
 the merge-base of `HEAD` with `origin/main`, or with `main` when `origin/main` is absent. In CI a
 pull request is checked out as a merge commit, so `HEAD^1` is current main, and a push to main
-compares with main before it. When no base resolves, print a warning and use the record alone.
-Base contents come from git. Growth that is already on main therefore never fails the next pull
-request.
+compares with main before it. Growth already on main therefore never fails a later pull request,
+and a branch behind main is judged on the merged result. Base contents come from git; the current
+side is the working tree.
+
+When no base resolves, the comparisons are skipped with a warning, and fail with `--require-all`.
 
 ### S5. ESLint
 
@@ -157,10 +155,10 @@ adding names to the config.
 ESLint gets its ignore list from `code-scope.js`. Inline scripts in HTML are not linted (Deferred).
 
 **Recorded findings** use ESLint's own suppressions file, `test-support/lint-suppressions.json`,
-which counts findings per file and rule and fails when a file gains one. Only `no-unused-vars` in
-test files may be recorded. Pass `--pass-on-unpruned-suppressions` in normal runs. `--update`
-prunes it, and adds to it only when the base has no such file. `code-checks.js` fails if it
-holds another rule or an app file.
+which counts findings per file and rule and fails when a file goes over its count. Runs pass
+`--pass-on-unpruned-suppressions`. `code-checks.js` also fails when the file holds a rule other than
+`no-unused-vars`, an app file, or, when the base has this file, a new path or a higher count than
+the base. A renamed or split test file has its unused names removed instead.
 
 ### S6. Python and shell
 
@@ -200,10 +198,12 @@ findings.
   `supervised-run.js` and never through `cached-run.js`, because its answer depends on the base.
   In a normal (non-reuse) query it is selected for any changed path, including deleted ones,
   changed tests and both ends of a rename, that `code-scope.js` counts as code by path, or that
-  is `eslint.config.js`, `test-support/size-limits.json`, `test-support/lint-suppressions.json`,
+  is `eslint.config.js`, `test-support/size-approvals.json`, `test-support/lint-suppressions.json`,
   `viewer/package.json` or `viewer/package-lock.json`. An extensionless path is judged by its
-  contents at the head. Selecting it never counts as covering a file, so every existing choice
-  stays the same. `--full` includes it. `--reuse` is unchanged: only prose qualifies there.
+  contents at the head, or at the base when the head lacks it. Selecting it does not count as
+  covering a file, except `eslint.config.js`, which selects only `code-checks` and `test-support`.
+  The fallback for an unknown file keeps choosing the nine existing suites and does not add this
+  one, so every other choice stays the same. `--full` includes it. `--reuse` is unchanged: only prose qualifies there.
 - **Full run:** `full-run.sh` runs it as a tenth suite, directly, and lists it in `summary.txt`.
 
 ### S9. Dependencies
@@ -222,28 +222,26 @@ Update the lockfile in a scratch copy of the two package files (`npm install
 ### S10. Written rules
 
 - `CONTRIBUTING.md` gets a section "Code size and linting": the command, the limits, how own lines
-  are counted, what is exempt, how to record a shrink or a split (`--update`), that new code goes
-  in another file when one is frozen, and that **raising a limit needs the user's approval: a
-  worker asks its lead, the lead asks the user, and the reason goes in `approved`**. It also says
+  are counted, what is exempt, that sizes are compared with main, that new code goes in another file
+  when one is frozen, and that **raising a limit needs the user's approval: a
+  worker asks its lead, the lead asks the user, and the size and reason go in
+  `size-approvals.json`**. It also says
   to remove unused names instead of recording new ones. Its Validation and CI text names the new
-  check.
+  check. The Test hygiene rule to extend existing test files gains one exception: when that file is
+  frozen, add a test file named for the behaviour it covers. Names after rounds, gaps or fixes stay
+  banned.
 - Root `AGENTS.md`: the Verification list, the `test-support/` row, the `ci.yml` row, and a row
   for `eslint.config.js`. Update `viewer/AGENTS.md` only if its dependency text becomes untrue.
-
-### S11. Landing
-
-Sizes are recorded last. After merging current main and before the final check, the builder runs
-`--update` again, so the record matches what will land. The same holds if main moves while the
-pull request waits: a merge that grew a frozen file is refreshed with `--update`.
 
 ### Owners
 
 - Which files are checked, and what is a test: `test-support/code-scope.js`; used by
   `code-size.js`, `code-checks.js`, `eslint.config.js` and `pick-tests.js`.
-- Size limits and record rules: `test-support/code-size.js`; called by `code-checks.js`.
-- Recorded sizes: `test-support/size-limits.json`; written by `--update` and by hand for `approved`.
+- Size limits and comparison rules: `test-support/code-size.js`; called by `code-checks.js`.
+- Approved increases: `test-support/size-approvals.json`; edited by hand after the user agrees.
 - Lint rules and known names: `eslint.config.js`; read by ESLint.
-- Recorded lint findings: `test-support/lint-suppressions.json`; written by `--update`.
+- Recorded lint findings: `test-support/lint-suppressions.json`; written by ESLint's
+  `--suppress-rule` once here and `--prune-suppressions` later.
 - When the suite is selected: `test-support/pick-tests.js`.
 
 ### Not in scope
@@ -257,9 +255,9 @@ small temporary git repositories. Existing `pick-tests.test.js` and `full-run.te
 
 | Covers | Command | Must show |
 |---|---|---|
-| S2, S3, S4 | `node --test test-support/test/code-size.test.js` | limits at 500/501 and 1,000/1,001; own-line counting with nested, one-line and wrapper functions; frozen item same, smaller, larger; growth already on the base does not fail; raise with and without `approved`; a split funded by freed lines and one that is not; rename; `--update` never raises past the base; first recording; no base |
-| S1, S5, S6 | `node --test test-support/test/code-checks.test.js` | skip against `--require-all` for each missing tool; one failure does not stop the rest; suppressions file with another rule or an app file fails. Cases needing real ESLint skip when it is absent |
-| S8 | `node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js` | selection for a changed app file, test, stylesheet, deleted file, extensionless script and record file; none for prose; ten suites; earlier selections unchanged |
+| S2, S3, S4 | `node --test test-support/test/code-size.test.js` | limits at 500/501 and 1,000/1,001; own-line counting with nested, one-line and wrapper functions; frozen file and function same, smaller, larger; growth already on the base does not fail; a merge larger than current main does; file rename; a small same-named function added before a frozen one, and two reordered; a moved function, and one copied while the original stays; a new file over 1,000 beside a shrunk giant fails; approval new, unchanged and without a reason; no base; no `espree`: file sizes still checked and function cases skipped |
+| S1, S5, S6 | `node --test test-support/test/code-checks.test.js` | skip against `--require-all` for each missing tool; one failure does not stop the rest; a suppressions file with another rule, an app file, a new path or a raised count fails. Cases needing real ESLint skip when it is absent |
+| S8 | `node --test test-support/test/pick-tests.test.js test-support/test/full-run.test.js` | selection for a changed app file, test, stylesheet, deleted file, extensionless script, deleted extensionless script and approvals file; `eslint.config.js` alone; none for prose or an unmapped non-code file; ten suites in `--full`; earlier selections unchanged |
 | S5, S6, S7 | `node test-support/code-checks.js --require-all` with the scratch tools | passes on the branch |
 | S5 | the same command after adding, in a scratch copy, a misspelled name to a Node file and to a page script | fails naming file and line for both |
 | S7 | the picker's commands for the branch | pass |
@@ -282,14 +280,34 @@ small temporary git repositories. Existing `pick-tests.test.js` and `full-run.te
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | With `espree` absent, `full-run.sh`'s `code-checks` and `test-support` suites still run: file sizes are checked, the function check reports its skip, and the function tests skip instead of failing | 1 |
+| C2 | Commit a 1,001-line scratch file, run the command the picker prints and the full run with other suites stubbed: both exit nonzero, the first names the file, and `summary.txt` has a failed `code-checks` row | 1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-28
 
-**Input:** `25e8995e263b08cdd67d46b7055f29fed2fd9082`. **State:** reserved.
+**Input:** `25e8995e263b08cdd67d46b7055f29fed2fd9082`. **Outcome:** unclean.
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Freed lines let unrelated new giants in | upheld | Budget rule removed; D14, D15 |
+| intent | major | Test hygiene law says to extend test files that are now frozen | upheld | S10 amends that rule |
+| intent | minor | A split that forgets `--update` leaves the old limit | upheld | No record to forget; D14 |
+| intent | minor | `eslint.config.js` alone selects all suites | upheld | S8 |
+| mechanics | blocking | A split can spend lines it never removed | upheld | Same as the first; D14, D15 |
+| mechanics | blocking | Source-order names move an allowance to the wrong function | upheld | S3 compares sizes per name, longest first |
+| mechanics | blocking | Suppression counts can be raised by hand | upheld | S5 compares counts with the base |
+| mechanics | major | Concurrent shrinks undo the limit | upheld | Judged against current main; S4 |
+| mechanics | major | Update has no recovery if the new packages fail to install | declined | `install.sh:183` already runs `npm install` on every update, the failure is recorded and shown (`machine/update-runner.js:88-97`), and running the update again repeats it. This adds packages to an existing step and no new failure path |
+| mechanics | minor | A deleted extensionless script has no head contents | upheld | S8 uses the base |
+| mechanics | minor | The catch-all would add `code-checks` to unrelated files | upheld | S8 |
+| mechanics | minor | Missing `espree` in the normal full run | check-once-built | C1 |
+| mechanics | minor | Prove a real failure reaches the picker command and full run | check-once-built | C2 |
 
 ## Prior Work
 
@@ -302,5 +320,4 @@ None.
 
 ## Log
 
-- 2026-12-28: first look at other threads: no live thread overlaps. PR 437 is open and should be
-  checked for growth of recorded files when sizes are recorded.
+- 2026-12-28: looks at other threads before planning and before review: no live thread overlaps.
