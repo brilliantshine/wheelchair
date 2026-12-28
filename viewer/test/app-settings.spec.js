@@ -2725,3 +2725,43 @@ test.describe('Antigravity split models and discovery', () => {
     await expect(tpSelect.locator('option[value="gemini-remote-only"]')).toHaveCount(0);
   });
 });
+
+test.describe('agent transport per machine', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('shows each machine state and restores the value after a refused save', async ({ page }) => {
+    const machines = [
+      { name: 'on', reachable: true, agent_transport: 'native', harnesses: {} },
+      { name: 'off', reachable: true, agent_transport: 'terminal', harnesses: {} },
+      { name: 'offline', reachable: false, harnesses: {} },
+      { name: 'old', reachable: true, harnesses: {} },
+    ];
+    await page.route('**/api/harnesses**', route => route.fulfill({ json: { switches: {}, threads_using: {}, machines, can_start: { machine: 'on', lead: { ok: true }, worker: { ok: true } } } }));
+    await page.route('**/api/machines/*/harnesses/*/install', route => route.fulfill({ json: { state: 'idle' } }));
+    let refuse = true;
+    await page.route('**/api/machines/*/agent-transport', route => {
+      if (refuse) return route.fulfill({ status: 409, json: { error: 'Machine refused' } });
+      machines.find(machine => machine.name === 'on').agent_transport = route.request().postDataJSON().transport;
+      return route.fulfill({ json: { transport: machines[0].agent_transport } });
+    });
+    await openPage(page, context, '/app/settings#providers');
+    const sw = page.getByRole('switch', { name: 'Run agents without terminals' });
+    const picker = page.getByLabel('Machine', { exact: true });
+    await expect(sw).toBeEnabled(); await expect(sw).toBeChecked();
+    await expect(page.getByText('New agents on on run without terminals.', { exact: true })).toBeVisible();
+    await sw.focus(); await page.keyboard.press('Space');
+    await expect(page.getByRole('alert').filter({ hasText: 'Could not save: Machine refused' })).toBeVisible();
+    await expect(sw).toBeChecked(); await expect(sw).toBeEnabled();
+    if (process.env.WC_T2_SCREENSHOT) await page.screenshot({ path: process.env.WC_T2_SCREENSHOT });
+    refuse = false; await sw.click();
+    await expect(sw).not.toBeChecked();
+    await expect(page.getByText('New agents on on use terminals. A running thread changes when its lead restarts.', { exact: true })).toBeVisible();
+    await picker.selectOption('off');
+    await expect(sw).toBeEnabled(); await expect(sw).not.toBeChecked();
+    await expect(page.getByText('New agents on off use terminals. A running thread changes when its lead restarts.', { exact: true })).toBeVisible();
+    await picker.selectOption('offline');
+    await expect(sw).toBeDisabled(); await expect(page.getByText("offline isn't reachable.", { exact: true })).toBeVisible();
+    await picker.selectOption('old');
+    await expect(sw).toBeDisabled(); await expect(page.getByText('Update Wheelchair on old to change this.', { exact: true })).toBeVisible();
+  });
+});

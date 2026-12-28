@@ -401,7 +401,7 @@ async function updateFixture({ realStatus = false } = {}) {
   if (realStatus) {
     const connectors = require('../../connectors');
     const { MachineService } = require('../../machine/service');
-    const service = Object.create(MachineService.prototype);
+    const service = Object.create(MachineService.prototype); service.config = {};
     service.version = 'v'; service.options = {}; service.sessions = {};
     service.signInGeneration = { generation: null, observe() {} }; service.nativeOwners = { owners: new Map() };
     service.sessionList = () => []; service.managedStatus = (_cli, entry) => ({ ...entry, managed: true });
@@ -559,4 +559,67 @@ test('requested updates adopt a running machine job without sending an install',
   await f.scheduler.request(f.hub, 'host', 'gpt');
   assert.equal(f.posts(), 0);
   assert.equal((await f.data()).job_started_at, '2026-01-01T00:00:00.000Z');
+});
+
+test('transport switch invalidates cached status and the next lead follows it', async () => {
+  const c = await setup();
+  try {
+    Object.assign(c.machine.status, {
+      agent_transport: 'native',
+      native_starts: { default: { lead: { required: true, clis: ['codex'] }, helper: { required: true, clis: ['codex'] } }, assistant: { required: true, clis: ['codex'] } },
+      codex: { installed: true, logged_in: true, version: 'codex-cli 0.170.0', tool_observation: 'ready' },
+    });
+    await api(c, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'], worker_order: ['gpt'] } });
+    const before = (await api(c, '/harnesses?fresh=1')).body;
+    assert.equal(before.machines[0].agent_transport, 'native');
+    assert.equal(before.can_start.lead.ok, false);
+    const result = await api(c, '/machines/hub/agent-transport', { method: 'POST', body: { transport: 'terminal' } });
+    assert.deepEqual(result.body, { transport: 'terminal' }); assert.equal(result.status, 200);
+    const after = (await api(c, '/harnesses')).body;
+    assert.equal(after.machines[0].agent_transport, 'terminal');
+    assert.equal(after.can_start.lead.ok, true);
+    const created = await api(c, '/threads', { method: 'POST', body: { project: '/tmp/transport-switch' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const start = c.machine.calls.findLast(call => call.method === 'POST' && call.path === '/v1/sessions');
+    assert.equal(start.body.role, 'lead'); assert.equal(start.body.required_native_protocol, undefined);
+  } finally { await close(c); }
+});
+
+test('transport switch route checks authentication, machine, value and machine refusal', async () => {
+  const c = await setup();
+  try {
+    c.machine.status.agent_transport = 'native';
+    const route = '/machines/hub/agent-transport';
+    const unsigned = await fetch(`${c.server.url}/api${route}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(c.server.url).origin }, body: JSON.stringify({ transport: 'terminal' }), redirect: 'manual' });
+    assert.ok([401, 403].includes(unsigned.status), `status ${unsigned.status}`);
+    assert.equal((await api(c, '/machines/unknown/agent-transport', { method: 'POST', body: { transport: 'terminal' } })).status, 404);
+    assert.equal((await api(c, route, { method: 'POST', body: { transport: 'bad' } })).status, 400);
+    c.machine.transportReply = { status: 409, body: { error: 'Machine refused' } };
+    const refused = await api(c, route, { method: 'POST', body: { transport: 'terminal' } });
+    assert.equal(refused.status, 409); assert.equal(refused.body.error, 'Machine refused');
+    assert.equal(c.machine.status.agent_transport, 'native');
+    c.machine.transportReply = 'drop';
+    const offline = await api(c, route, { method: 'POST', body: { transport: 'terminal' } });
+    assert.equal(offline.status, 502); assert.match(offline.body.error, /isn't reachable/);
+    assert.equal(c.machine.status.agent_transport, 'native');
+  } finally { await close(c); }
+});
+
+test('a terminal lead starts a helper without native checks or a pin when the switch is on', async () => {
+  const c = await setup();
+  try {
+    const created = await api(c, '/threads', { method: 'POST', body: { project: '/tmp/terminal-family' } });
+    const lead = created.body.sessions[0].name;
+    Object.assign(c.machine.status, {
+      agent_transport: 'native',
+      native_starts: { default: { lead: { required: true, clis: [] }, helper: { required: true, clis: [] } } },
+    });
+    await api(c, '/harnesses?fresh=1');
+    const result = await machinePost(c, '/machine/session', { calling_session: lead, action: 'start', role: 'mapper', attempt_id: 'terminal-helper' });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.notEqual(result.body.session.status, 'waiting');
+    assert.doesNotMatch(result.body.note || '', /skipped/);
+    const start = c.machine.calls.findLast(call => call.method === 'POST' && call.path === '/v1/sessions' && call.body.role === 'mapper');
+    assert.ok(start); assert.equal(start.body.required_native_protocol, undefined);
+  } finally { await close(c); }
 });

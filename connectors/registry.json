@@ -448,7 +448,7 @@
           "min": 100000,
           "max": 1000000,
           "placeholder": "Tool default (~510k)",
-          "note": "Compacts between idle turns to stay below the 200k long-context zone. Changes apply at the next idle turn."
+          "note": "Compacts between idle turns to stay below the 200k long-context zone. In a terminal, changes apply at the next idle turn; without one, when the agent next starts."
         },
         "monoModelNames": true,
         "modelOptions": {

@@ -545,7 +545,7 @@ test('a split lead start restores its saved selection after restart and definite
     if (route === '/v1/status') return { ...response,
       codex: { installed: true, version: 'codex-cli 0.170.0', tool_observation: 'ready' },
       agy: { installed: true, version: 'Antigravity 1.6.4', tool_observation: 'ready' },
-      native_starts: { projects: { '/project': { lead: { required: true, clis: ['codex', 'agy'] } } } },
+      native_starts: { default: { lead: { required: true, clis: ['codex', 'agy'] } } },
     };
     return response;
   };

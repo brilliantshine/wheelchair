@@ -6,7 +6,7 @@ Settings controls how wheelchair chooses agents and how the app looks and commun
 
 Under **Settings → You → Help**, choose **Report a problem** to make an app-wide report. See [reporting a problem](threads.md#how-do-i-report-a-problem) for what it contains and how to review and save it.
 
-Source: `viewer/pages/settings.js:3952`
+Source: `viewer/pages/settings.js:3984`
 ### What do the Voice settings do?
 
 These settings apply to this browser only. **Spoken replies** turns reading aloud on or off (off by default). **Review before sending** keeps dictated words in the box for you to check (on by default); turn it off to send when you stop. **Push-to-talk shortcut** changes the computer shortcut. A shortcut must include **Ctrl**, **Alt** or **Meta** and one other key; combinations without one of those modifiers are refused. Choose the **Voice** and set **Speed** from 0.75× to 1.5×.
@@ -29,7 +29,7 @@ Source: `viewer/pages/projects.html:113`, `viewer/pages/projects.html:114`, `vie
 
 Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/app/balancer.js:365`
+Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/app/balancer.js:364`
 
 ### Can I set model tiers and escalation?
 
@@ -47,7 +47,7 @@ Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`,
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider reserved for leads. The checkboxes choose which roles go elsewhere or wait when current capacity is below the margin and a refill is known. Once current capacity falls below **Warn me below (%)**, a forecast of capacity below the margin at refill can also hold those roles. Forecast warnings may appear earlier. **Save for leads** changes which provider is tried first for sessions without a provider preference.
 
-Source: `viewer/pages/settings.js:2768`, `viewer/pages/settings.js:2899-2905`, `viewer/app/balancer.js:142-144`, `viewer/app/usage.js:258-267`
+Source: `viewer/pages/settings.js:2768`, `viewer/pages/settings.js:2899-2905`, `viewer/app/balancer.js:143-145`, `viewer/app/usage.js:258-267`
 
 ### How often will agents draw diagrams?
 
@@ -85,4 +85,4 @@ Under **Settings → AI providers → Harnesses**, **Keep agent programs updated
 
 Each installed program shows its version and, when available, whether it was updated, already current, failed, is updating, is waiting for agents to finish, or was installed outside wheelchair. Failed updates show the error.
 
-Source: `viewer/pages/settings.js:3378-3387`, `viewer/pages/settings.js:3459-3466`, `viewer/app/harness-update.js:54-71`, `viewer/app/harness-update.js:110-124`, `machine/lib/harness-recipes.js:15-24`
+Source: `viewer/pages/settings.js:3378-3387`, `viewer/pages/settings.js:3476-3483`, `viewer/app/harness-update.js:54-71`, `viewer/app/harness-update.js:110-124`, `machine/lib/harness-recipes.js:15-24`

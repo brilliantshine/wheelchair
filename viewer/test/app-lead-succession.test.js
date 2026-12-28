@@ -89,7 +89,7 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
     hub.client.call = async (host, route, method, body, timeout) => {
       if (route === '/v1/sessions' && method === 'POST') {
         f.starts.push(structuredClone(body));
-        if (f.launchRefusal) throw appError(422, 'start refused');
+        if (f.launchRefusal) throw typeof f.launchRefusal === 'object' ? f.launchRefusal : appError(422, 'start refused');
         if (f.beforeStart) await f.beforeStart(body);
         if (f.aborted.has(body.restart_attempt)) {
           f.lateLaunchRefused = true;
@@ -1309,7 +1309,7 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   const native = { transport: 'native', native_runtime: { version: 1 } };
   await f.change((thread, lead) => Object.assign(lead, native));
   Object.assign(f.machine.sessions.get(leadName), native);
-  Object.assign(f.machine.status, { native_restart_protocol: 1,
+  Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
     native_restart_sessions: [{ name: leadName, instance: mode === 'ineligible' ? 'other' : 'lead-instance' }] });
   await f.low();
   await f.message('queued');
@@ -1338,6 +1338,179 @@ for (const mode of ['ineligible', 'terminal', 'native']) test('native succession
   }
 });
 
+test('handover and gated restart save sanitized machine refusals', async t => {
+  for (const mode of ['handover', 'gated']) for (const [code, status] of [['native_program', 422], ['native_settings', 422], ['native_model', 422], ['native_exit', 422], ['unknown', 422], ['unknown', 600]]) {
+    await t.test(`${mode} ${code} ${status}`, async t => {
+      const f = await fixture(t);
+      f.launchRefusal = Object.assign(new Error('private details'), { status, code });
+      if (mode === 'handover') { await f.low(); await f.message('queued'); }
+      else await f.change((thread, lead) => { thread.active_lead = lead.name; return succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'refused' }); });
+      const saved = await until(async () => {
+        const thread = await f.saved();
+        const found = thread.sessions.find(item => item.name !== leadName && item.start_failure);
+        return found && thread;
+      });
+      assert.deepEqual(saved.sessions.find(item => item.name !== leadName && item.start_failure).start_failure,
+        { code: code === 'unknown' ? null : code, status: status <= 599 ? status : null });
+    });
+  }
+});
+
+test('gated restart checks the machine version before stopping either kind of lead', async t => {
+  for (const transport of ['terminal', 'native']) await t.test(transport, async t => {
+    const f = await fixture(t);
+    await f.change((thread, lead) => { thread.active_lead = lead.name; Object.assign(lead, { transport, native_runtime: { version: 1 } }); });
+    Object.assign(f.machine.status, { version: 'another-version', native_restart_protocol: 1 });
+    await assert.rejects(f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
+      { by: 'user', attemptId: 'version-mismatch' })), /out of date/);
+    assert.equal((await f.saved()).sessions[0].live, true);
+    assert.deepEqual(f.stopped, []);
+  });
+});
+
+test('an ended terminal lead recovers without the version check that guards a stop', async t => {
+  for (const failure of ['version', 'offline']) await t.test(failure, async t => {
+    const f = await fixture(t);
+    const original = f.hub.call.bind(f.hub);
+    let checks = 0;
+    let requested = false;
+    f.hub.call = async (...args) => {
+      if (args[1] !== '/v1/status' || requested) return original(...args);
+      checks++;
+      if (failure === 'offline') throw new Error('machine offline');
+      return { ...await original(...args), version: 'another-version' };
+    };
+    await f.change(async (thread, lead) => {
+      thread.active_lead = lead.name;
+      Object.assign(lead, { transport: 'terminal', live: false, status: 'ended' });
+      const op = await succession.requestGatedRestart(f.hub, thread, lead, { automatic: true });
+      requested = true;
+      assert.equal(op.from, leadName);
+      assert.equal(op.native_protocol, undefined);
+    });
+    assert.equal(checks, 0);
+    await f.waitStart();
+    assert.equal(f.starts.length, 1);
+  });
+});
+
+test('gated pre-stop refusal releases the live lead while an unanswered check retries', async t => {
+  for (const failure of ['version', 'source', 'offline']) await t.test(failure, async t => {
+    const f = await fixture(t);
+    const original = f.hub.call.bind(f.hub);
+    let fail = false;
+    let checks = 0;
+    f.hub.call = async (...args) => {
+      if (args[1] === '/v1/status' && fail) {
+        checks++;
+        if (failure === 'offline') throw new Error('machine offline');
+        const status = await original(...args);
+        return failure === 'version' ? { ...status, version: 'another-version' }
+          : { ...status, native_restart_sessions: [] };
+      }
+      return original(...args);
+    };
+    await f.change(async (thread, lead) => {
+      thread.active_lead = lead.name;
+      if (failure === 'source') {
+        Object.assign(lead, { transport: 'native', native_runtime: { version: 1 } });
+        Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
+          native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });
+      }
+      await succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'pre-stop' });
+      fail = true;
+    });
+    await until(() => checks > 0);
+    if (failure === 'offline') {
+      const waiting = await f.saved();
+      assert.equal(waiting._gated_restart.phase, 'stopping');
+      assert.equal(waiting._gated_restart.request.state, 'pending');
+      assert.equal(waiting.sessions[0].restart_hold, true);
+      assert.deepEqual(f.stopped, []);
+      fail = false;
+      await succession.reconcileGated(f.hub, 't1');
+      await until(() => f.stopped.includes(leadName));
+    } else {
+      const saved = await until(async () => {
+        const thread = await f.saved();
+        return thread._gated_restart.request.state === 'failed' && thread;
+      });
+      assert.match(saved._gated_restart.request.error, failure === 'version' ? /out of date/ : /not on its list of leads/);
+      assert.equal(saved._gated_restart.phase, 'cancelled');
+      assert.equal(saved.sessions[0].live, true);
+      assert.equal(saved.sessions[0].restart_hold, undefined);
+      assert.deepEqual(f.stopped, []);
+      await f.message('still usable');
+      assert.match(f.submits()[0], /^still usable/);
+    }
+  });
+});
+
+test('a gated stop that is still closing the lead is not refused by a second check', async t => {
+  const f = await fixture(t);
+  const call = f.hub.client.call;
+  let stops = 0;
+  f.hub.client.call = async (host, route, method, body, ...args) => {
+    if (route.endsWith('/restart') && body.action === 'stop' && ++stops === 1) {
+      // The machine is closing the lead, so it no longer lists it, but this reply is lost.
+      f.machine.status.native_restart_sessions = [];
+      throw new Error('stop reply lost');
+    }
+    return call(host, route, method, body, ...args);
+  };
+  Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
+    native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });
+  await f.change((thread, lead) => {
+    thread.active_lead = lead.name;
+    Object.assign(lead, { transport: 'native', native_runtime: { version: 1 } });
+    return succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'slow-stop' });
+  });
+  await until(() => stops === 1);
+  const waiting = await f.saved();
+  assert.equal(waiting._gated_restart.phase, 'stopping');
+  assert.equal(waiting._gated_restart.request.state, 'pending');
+  await until(async () => { await succession.reconcileGated(f.hub, 't1'); return f.stopped.includes(leadName); });
+  await f.waitStart();
+  const saved = await f.saved();
+  assert.notEqual(saved._gated_restart.phase, 'cancelled');
+  assert.equal(saved._gated_restart.request.error, undefined);
+  assert.equal(f.starts.length, 1);
+});
+
+test('unanswered status before dispatch preserves gated and handover reservations for retry', async t => {
+  for (const mode of ['gated', 'handover']) await t.test(mode, async t => {
+    const f = await fixture(t);
+    const call = f.hub.call.bind(f.hub);
+    let blocked = true, misses = 0;
+    f.hub.call = async (...args) => {
+      if (blocked && args[1] === '/v1/status') {
+        const thread = await f.saved();
+        const op = mode === 'gated' ? thread._gated_restart : thread._succession;
+        if (op?.phase === 'reserved') { misses++; throw new Error('offline'); }
+      }
+      return call(...args);
+    };
+    if (mode === 'gated') await f.change((thread, lead) => {
+      thread.active_lead = lead.name;
+      return succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'status-offline' });
+    });
+    else { await f.low(); await f.message('waiting for handover'); }
+    await until(() => misses > 0);
+    let saved = await f.saved();
+    const op = mode === 'gated' ? saved._gated_restart : saved._succession;
+    assert.equal(op.phase, 'reserved');
+    assert.equal(f.starts.length, 0);
+    assert.ok(saved.sessions.some(session => session.name === (op.name || op.candidate)));
+    blocked = false;
+    if (mode === 'gated') await succession.reconcileGated(f.hub, 't1');
+    else await succession.reconcile(f.hub, 't1', op.attempt_id);
+    await f.waitStart();
+    saved = await f.saved();
+    assert.equal(f.starts.length, 1);
+    assert.equal(f.starts[0].name, op.name || op.candidate);
+  });
+});
+
 test('gated native restart checks eligibility before stopping and refuses a terminal replacement', async t => {
   const f = await fixture(t);
   const native = { transport: 'native', native_runtime: { version: 1 } };
@@ -1348,9 +1521,10 @@ test('gated native restart checks eligibility before stopping and refuses a term
   Object.assign(f.machine.sessions.get(leadName), native);
   const restart = () => f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
     { by: 'user', attemptId: 'native-restart' }));
-  await assert.rejects(restart(), /compatible machine/);
+  f.machine.status.agent_transport = 'native';
+  await assert.rejects(restart(), /without a terminal; update it first/);
   assert.equal(f.stopped.length, 0);
-  Object.assign(f.machine.status, { native_restart_protocol: 1,
+  Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
     native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });
   await restart();
   await f.waitStart();
@@ -1542,8 +1716,7 @@ test('a handover candidate retains the placement note about a skipped program', 
 
 test('limit handover leaves the live lead alone when every eligible AI has a start problem', async t => {
   const f = await fixture(t, { alternate: true, fallback: true });
-  const project = (await f.saved()).project;
-  f.machine.status.native_starts = { projects: { [project]: { lead: { required: true, clis: [] } } } };
+  f.machine.status.native_starts = { default: { lead: { required: true, clis: [] } } };
   usage.clearCache(f.hub);
   await f.low();
   await f.message('work for the current lead');

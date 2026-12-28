@@ -318,24 +318,37 @@ async function smoke() {
     ? '[wc:role] This is an isolated synthetic messaging test. Reply READY. When asked, use wheelchair_message exactly once. No files, commands or other tools. If a peer replies, end your turn with ACK and no tools.'
     : '[wc:role] You are a synthetic queue fixture. No commands, tools or files after confirming the handoff. ' +
     ' '.repeat(18000) + 'Answer the first turn with READY. For subsequent turns return only the marker requested by the user.';
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    instance.options.nativePilotProject = project;
-    if (shellProbe) Object.assign(instance.options, { nativePilotBuilds: true, nativeShellProjects: [project] });
-    if (author) instance.options.nativePilotDocuments = 'example';
+  const ctx = await setupRealMachine({ machineOptions: ({ project, root }) => {
+    const options = { nativePilotProject: crossProject ? [project, path.join(root, 'peer-project')] : project,
+      nativeRequired: true };
+    if (shellProbe) Object.assign(options, { nativePilotBuilds: true, nativeShellProjects: [project] });
+    if (author) options.nativePilotDocuments = 'example';
+    if (livePeer) {
+      if (gallery) Object.assign(options, { nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
+      else if (crossProject) options.nativePilotProviders = [cli];
+      else options.nativeMessagingProvider = cli;
+    } else if (special || messaging || drafting) {
+      if (special) Object.assign(options, { nativePilotSpecial: true, nativePilotProviders: [cli], nativePilotChildren: true });
+      else if (drafting) Object.assign(options, { nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
+      else options.nativeMessagingProvider = cli;
+    } else if (aside) options.nativePilotProviders = [cli];
+    else if (multi) Object.assign(options, { nativePilotChildren: true, nativePilotProviders: [cli], nativePilotPlanning: true, nativePilotDocuments: 'example' });
+    else if (disposition) Object.assign(options, { nativePilotChildren: true, nativePilotProviders: [cli] });
+    else if (documents) Object.assign(options, { nativePilotChildren: true, nativePilotProviders: [cli], nativePilotDocuments: threadPlan ? '@thread' : 'example' });
+    else Object.assign(options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
+    return options;
+  }, beforeViewerStart: async ({ instance, root }) => {
     if (delegation) {
-      instance.options.nativeRequired = true;
       process.env.CODEX_HOME = codexHome;
       const researcher = require('../../connectors').machine('codex');
       researcher.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
       researcher.native.roleInput = connector.native.roleInput;
     }
     if (livePeer) {
-      if (gallery) Object.assign(instance.options, { nativeRequired: true, nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
-      else if (crossProject) {
+      if (crossProject) {
         const other = path.join(root, 'peer-project');
         require('node:child_process').execFileSync('git', ['clone', '--quiet', path.join(root, 'origin.git'), other]);
-        Object.assign(instance.options, { nativeRequired: true, nativePilotProject: [project, other], nativePilotProviders: [cli] });
-      } else Object.assign(instance.options, { nativeRequired: true, nativeMessagingProvider: cli });
+      }
       process.env.CODEX_HOME = codexHome;
       const peer = require('../../connectors').machine('codex');
       peer.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
@@ -346,9 +359,6 @@ async function smoke() {
       instance.launchEnv = (session, ...args) => session.cli === 'codex'
         ? [...env(session, ...args), ['CODEX_HOME', codexHome]] : env(session, ...args);
     } else if (special || messaging || drafting) {
-      if (special) Object.assign(instance.options, { nativePilotSpecial: true, nativePilotProviders: [cli], nativePilotChildren: true });
-      else if (drafting) Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
-      else instance.options.nativeMessagingProvider = cli;
       const peer = require('../../connectors').machine('codex');
       if (!codex && !delegation) peer.preflightCommand = () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] });
       const bin = path.join(root, codex || delegation ? 'scripted' : 'bin');
@@ -365,13 +375,7 @@ async function smoke() {
         : session.cli === cli && (!codex || session.assistant || session.project_lead)
         ? (codex ? [...env(session, ...args), ['CODEX_HOME', codexHome]] : env(session, ...args))
         : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint], ['RECORD_REPORT', special || reader ? '1' : '0']];
-    } else if (aside) Object.assign(instance.options, { nativeRequired: true, nativePilotProviders: [cli] });
-    else if (multi) Object.assign(instance.options, { nativeRequired: true, nativePilotChildren: true,
-      nativePilotProviders: [cli], nativePilotPlanning: true, nativePilotDocuments: 'example' });
-    else if (disposition) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true, nativePilotProviders: [cli] });
-    else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
-      nativePilotProviders: [cli], nativePilotDocuments: threadPlan ? '@thread' : 'example' });
-    else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
+    }
     if (!codex) await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home, aside });
     else if (!special) {
       const env = instance.launchEnv.bind(instance);
@@ -400,7 +404,7 @@ async function smoke() {
         assert.equal(args[7], prompt);
         require('node:fs').writeFileSync(prompt, connector.native.roleInput());
       } else assert.ok(((!drafting && input.cli === cli) || ((special || messaging || drafting) && input.cli === 'codex')) && input.role === 'lead');
-      return start({ ...input, required_native_protocol: 1 }, ...args).catch(error => {
+      return start(input, ...args).catch(error => {
         console.error('Launch failed', input.cli, input.role, input.model, error.message);
         throw error;
       });

@@ -43,12 +43,11 @@ cat "$f"
 // A thread with a live lead on `on`, one commit of its own (pushed unless told not to) in each
 // repository, and the Done that recorded its pull request. `live` keeps the server as the hub.
 async function world(t, { on = 'dev', multi = false, live = false, native = false, push = true, conflict = false, ignore } = {}) {
-  const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
+  const context = await setupRealMachine({ machineOptions: native ? ({ project }) => ({ nativePilotProject: project, nativeRequired: true, nativePilotDocuments: 'no-origin', nativePilotChildren: true, nativePilotPlanning: true }) : undefined, async beforeViewerStart({ project, root }) {
     fs.writeFileSync(path.join(root, 'bin', 'gh'), ghScript(root), { mode: 0o755 });
     pushBranch(project, 'dev', conflict ? 'dev\n' : undefined, ignore);
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
-    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: 'no-origin', nativePilotChildren: true, nativePilotPlanning: true });
   } });
   t.after(async () => {
     try { for (const { launch } of context.instance.nativeOwners.owners.values()) await eventually(() => context.instance.nativeOwners.stop(launch), 'the native lead never stopped'); }

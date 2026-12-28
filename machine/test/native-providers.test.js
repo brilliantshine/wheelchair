@@ -508,7 +508,7 @@ test('Pi only offers the original handoff tools during a private handoff', async
 
 test('strict enrollment follows native parents and keeps other projects outside the pilot', () => {
   const { required, startup } = require('../lib/native/selection');
-  const service = { options: startup({ nativePilotProject: '/scratch', nativeRequired: 'true' }),
+  const service = { nativeStartupOptions: true, options: startup({ nativePilotProject: '/scratch', nativeRequired: 'true' }),
     sessions: { parent: { thread_id: 'one', transport: 'native' } } };
   assert.equal(required(service, { project_dir: '/scratch' }), true);
   assert.equal(required(service, { project_dir: '/other' }), false);
@@ -524,7 +524,7 @@ test('strict enrollment follows native parents and keeps other projects outside 
   const child = { role: 'researcher', started_by: 'parent', thread_id: 'one', cli: 'codex' };
   assert.equal(required(service, child), true);
   assert.equal(required(service, { ...child, thread_id: 'other' }), false);
-  assert.equal(required(service, { role: 'lead', thread_id: 'one', restart_attempt: 'replacement' }), true);
+  assert.equal(required(service, { role: 'lead', thread_id: 'one', restart_attempt: 'replacement' }), false);
   assert.equal(required(service, { role: 'lead', thread_id: 'two', restart_attempt: 'replacement' }), false);
   assert.throws(() => require('../lib/native/selection').preflight(service, child, connectors.machine('codex')), { status: 409 });
 });
@@ -575,32 +575,33 @@ test('enrolled projects stay separate across native starts, descendants and rest
     if (project_dir !== '/one') assert.throws(() => preflight(service, restart, adapter), /project changed/);
   }
   assert.deepEqual(discovery(service).native_restart_sessions, [{ name: 'p', instance: 'i' }]);
+  service.config = { agent_transport: 'terminal' };
+  assert.deepEqual(discovery(service).native_restart_sessions, [{ name: 'p', instance: 'i' }]);
   options.nativePilotProject = ['/two projects'];
   assert.deepEqual(discovery(service).native_restart_sessions, []);
   assert.equal(required(service, { ...input, started_by: 'p', role: 'mapper' }), true);
 });
 
-test('installed runtime policy fails closed and preserves local authorization boundaries', () => {
-  const { configured, required } = require('../lib/native/selection');
+test('installed runtime ignores old blocks and preserves explicit startup options', () => {
+  const { INSTALLED, configured, enrolled, commandAccess, ownAccess, required } = require('../lib/native/selection');
   const base = { host: '127.0.0.1', port: 0 };
-  assert.equal(configured(undefined, base), base);
-  const policy = { protocol: 1, projects: ['/work/a', '/work/b/.'], additional_clis: ['pi', 'claude'],
-    children: true, documents: '@thread', special: false, builds: true, worker_writes: true, build_merges: true };
-  const options = configured(policy, base);
-  assert.deepEqual(options.nativePilotProject, ['/work/a', '/work/b']);
-  assert.deepEqual(options.nativePilotProviders, ['pi', 'claude']);
-  assert.equal(options.nativePilotSpecial, false);
-  assert.equal(options.nativePilotBuildMerges, true);
-  assert.equal(options.port, 0);
-  assert.equal(required({ options }, { project_dir: '/work/b' }), true);
-  assert.equal(required({ options }, { project_dir: '/work/c' }), false);
-  assert.equal(required({ options }, { assistant: true }), false);
-  for (const change of [{ protocol: 2 }, { projects: [] }, { projects: 'all' }, { projects: ['relative'] },
-    { projects: ['/a', '/a/.'] }, { special: 'false' }, { children: false }, { worker_writes: false },
-    { additional_clis: ['pi,claude'] }, { additional_clis: ['unknown'] }, { required: false }, { port: 1234 }])
-    assert.throws(() => configured({ ...policy, ...change }, base));
-  assert.throws(() => configured(policy, { nativePilotProject: '/elsewhere' }), /either/);
-  assert.throws(() => configured(null, base));
+  for (const policy of [undefined, null, { protocol: 'invalid', projects: ['/other'] }]) {
+    const options = configured(policy, base);
+    assert.equal(options.port, 0);
+    assert.equal(options.nativeEveryProject, true);
+    assert.equal(options.nativePilotDocuments, '@thread');
+    assert.equal(options.nativePilotSandbox, undefined);
+    for (const project of ['/one', '/two']) {
+      assert.equal(enrolled(options, project), true);
+      assert.equal(required({ options, sessions: {} }, { project_dir: project }), true);
+      assert.equal(commandAccess(options, { cli: 'codex', role: 'lead', project, permission_mode: 'bypass', codex_mode: 'unrestricted' }), 'full');
+    }
+    for (const project of ['', 'relative', '*']) assert.equal(enrolled(options, project), false);
+  }
+  const options = { ...base, nativePilotProject: '/specific' };
+  assert.equal(configured({ invalid: true }, options), options);
+  assert.equal(ownAccess(INSTALLED, { project_lead_helper: true, role: 'researcher' }), 'helper');
+  assert.equal(commandAccess(INSTALLED, { project_lead_helper: true, role: 'researcher' }), null);
 });
 
 test('automatic Wheelchair calls cover scoped reads and internal receipts only', () => {
@@ -646,6 +647,16 @@ test('a detached ACP runner can finish a routine request after the machine upgra
   service.nativeOwners.matches = () => false;
   await pump(service, handle);
   assert.equal(answers.length, 2);
+});
+
+test('special roles do not bypass planning or guarded admission', () => {
+  const { select, INSTALLED } = require('../lib/native/selection');
+  const adapter = connectors.machine('codex');
+  const service = { options: INSTALLED, sessions: {} };
+  const input = { cli: 'codex', role: 'lead', assistant: true };
+  assert.equal(select(service, input, adapter, {}, {}), 'assistant');
+  assert.equal(select(service, input, adapter, {}, { guarded: true }), null);
+  assert.equal(select(service, input, adapter, {}, { planning: true }), null);
 });
 
 test('special restarts require the marked kind and project of an exact native source', () => {
@@ -1255,29 +1266,14 @@ test('enrolled groups admit granted builds and bind each checkout to the parent'
   assert.equal(start({ ...input, role: 'lead' }, lead), null);
 });
 
-test('machine runtime ignores legacy group and shell lists and handles platform sandbox', () => {
-  const { configured, startup } = require('../lib/native/selection');
+test('installed runtime ignores legacy sandbox and group settings on every platform', () => {
+  const { configured } = require('../lib/native/selection');
   const base = { host: 'localhost' };
-  assert.equal(configured(undefined, base), base);
-  const members = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
-  const policy = { protocol: 1, projects: ['/one/.', '/other'], children: true, planning: true,
-    members, coordinator_shell_projects: ['/unused'], sandbox: '/missing/bwrap' };
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-  try {
-    Object.defineProperty(process, 'platform', { value: 'darwin' });
-    const options = configured(policy, base);
-    assert.deepEqual(options.nativeShellProjects, ['/one', '/other']);
-    assert.equal(options.nativePilotMembers, undefined);
-    assert.equal(options.nativePilotSandbox, undefined);
-    assert.throws(() => startup({ nativePilotProject: '/one', nativePilotSandbox: '/missing/bwrap' }));
-    Object.defineProperty(process, 'platform', { value: 'linux' });
-    assert.throws(() => configured(policy, base));
-    assert.throws(() => startup({ nativePilotProject: '/one', nativePilotSandbox: '/missing/bwrap' }));
-  } finally { Object.defineProperty(process, 'platform', platform); }
-  assert.throws(() => configured({ ...policy, sandbox: 1 }, base));
-  assert.throws(() => configured({ ...policy, members: [{}] }, base));
-  const { sandbox, ...withoutSandbox } = policy;
-  assert.throws(() => configured({ ...withoutSandbox, planning: false }, base), /members require native planning/);
+  const policy = { protocol: 1, projects: ['/one'], members: [{}], sandbox: '/missing/bwrap' };
+  const options = configured(policy, base);
+  assert.equal(options.nativeEveryProject, true);
+  assert.equal(options.nativePilotMembers, undefined);
+  assert.equal(options.nativePilotSandbox, undefined);
 });
 
 test('registered group leads remain discoverable without a member list', () => {
@@ -1331,16 +1327,16 @@ test('Pi terminal reviewer arguments remain unchanged without native runtime', (
 });
 
 const ownToolLists = {
-  claude: { full: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'], read: ['Read', 'Glob', 'Grep'] },
+  claude: { full: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Skill'], helper: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], read: ['Read', 'Glob', 'Grep'] },
   pi: { full: ['read', 'edit', 'write', 'grep', 'find', 'ls'], read: ['read', 'grep', 'find', 'ls'] },
-  kimi: { full: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'ReadMediaFile', 'WebSearch', 'FetchURL'], read: ['Read', 'Glob', 'Grep', 'ReadMediaFile'] },
-  agy: { full: ['read_file', 'write_file', 'edit_file', 'search_web'], read: ['read_file'] },
+  kimi: { full: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'ReadMediaFile', 'WebSearch', 'FetchURL', 'Agent', 'Skill'], read: ['Read', 'Glob', 'Grep', 'ReadMediaFile'] },
+  agy: { full: ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent'], read: ['read_file'] },
 };
 
 test('native adapters own exactly the granted file and web tools', () => {
   for (const [cli, expected] of Object.entries(ownToolLists)) {
     const ownTools = connectors.machine(cli).native.ownTools;
-    for (const access of ['full', 'read']) assert.deepEqual(ownTools(access), expected[access], cli + ' ' + access);
+    for (const access of ['full', 'read', 'helper']) assert.deepEqual(ownTools(access), expected[access] || [], cli + ' ' + access);
     for (const access of [undefined, null, '', 'other']) assert.deepEqual(ownTools(access), [], cli);
   }
 });
@@ -1355,26 +1351,33 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
         '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config', '--resume', 'conversation']
       : ['pi', '--mode', 'rpc', '--provider', 'provider', '--model', 'model', '--no-tools', '--no-extensions', '--no-skills', '--session-id', 'conversation'];
     assert.deepEqual(factory(config).argv, base);
-    for (const access of cli === 'pi' ? ['full', 'read'] : ['full']) {
+    for (const access of ['full', 'read', 'helper']) {
       const expected = [...base];
       if (cli === 'claude') {
-        expected[expected.indexOf('--tools') + 1] = ownToolLists[cli][access].join(',');
-        expected.splice(expected.indexOf('--strict-mcp-config') + 1, 0, '--allowedTools', ownToolLists[cli][access].join(','));
-      } else expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
-      const argv = factory({ ...config, commandAccess: access }).argv;
+        expected[expected.indexOf('--tools') + 1] = (ownToolLists[cli][access] || []).join(',');
+        if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--strict-mcp-config') + 1, 0, '--allowedTools', ownToolLists[cli][access].join(','));
+      } else {
+        if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
+        if (access === 'full') {
+          expected[expected.indexOf('--tools') + 1] += ',codemode';
+          expected.splice(expected.indexOf('--no-extensions') + 1, 0, '-e', 'builtin:mcp', '-e', 'builtin:codemode', '--approve');
+          expected.splice(expected.indexOf('--no-skills'), 1);
+        }
+      }
+      const argv = factory({ ...config, commandAccess: access, ownAccess: access }).argv;
       assert.deepEqual(argv, expected);
       assert.ok(!argv.some(arg => /(^|,)(Bash|bash)(,|$)/.test(arg)));
     }
     const withServer = { ...config, agentTools: 'messaging', toolFile: '/private/tools.json' };
     const oldArgs = factory(withServer).argv;
-    const granted = factory({ ...withServer, commandAccess: 'full' }).argv;
+    const granted = factory({ ...withServer, commandAccess: 'full', ownAccess: 'full' }).argv;
     const flag = cli === 'claude' ? '--allowedTools' : '--tools';
     const addedTools = ['wheelchair_read_attachment', 'wheelchair_shell', 'wheelchair_shell_wait']
       .map(name => cli === 'claude' ? 'mcp__wheelchair__' + name : name);
     assert.equal(granted[granted.indexOf(flag) + 1],
-      [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full].join(','));
+      [oldArgs[oldArgs.indexOf(flag) + 1], ...addedTools, ...ownToolLists[cli].full, ...(cli === 'pi' ? ['codemode'] : [])].join(','));
     if (cli === 'pi') {
-      const reader = factory({ ...config, role: 'reviewer', agentTools: 'reviewer', commandAccess: 'read', toolFile: withServer.toolFile }).argv;
+      const reader = factory({ ...config, role: 'reviewer', agentTools: 'reviewer', commandAccess: 'read', ownAccess: 'read', toolFile: withServer.toolFile }).argv;
       assert.deepEqual(reader[reader.indexOf(flag) + 1].split(','),
         ['wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_read_attachment', ...ownToolLists.pi.read]);
     }
@@ -1383,7 +1386,7 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
 
 function ownAcpFixture(cli, commandAccess, permissionMode = 'bypass') {
   const versionString = cli === 'kimi' ? '2.10.1' : '1.6.2';
-  const adapter = connectors.machine(cli).native({ cli, versionString, commandAccess, permissionMode,
+  const adapter = connectors.machine(cli).native({ cli, versionString, commandAccess, ownAccess: commandAccess, permissionMode,
     sandbox: 'read-only', cwd: '/fixture', agentTools: 'messaging', toolFile: '/private/tools.json' });
   const packets = [], events = [];
   const send = packet => packets.push(packet);
@@ -1411,7 +1414,7 @@ for (const cli of ['kimi', 'agy']) {
     const own = f.tool('own', name);
     f.update({ ...own, sessionUpdate: 'tool_call' });
     assert.deepEqual(f.ask(1, own).result.outcome, { outcome: 'selected', optionId: 'approve_once' });
-    for (const [index, bad] of (cli === 'kimi' ? ['Bash', 'WriteExtra', 'Agent'] : ['run_command', 'write_file_extra', 'swarm']).entries()) {
+    for (const [index, bad] of (cli === 'kimi' ? ['Bash', 'WriteExtra', 'AgentExtra'] : ['run_command', 'write_file_extra', 'swarm']).entries()) {
       const call = f.tool('bad' + index, bad);
       f.update({ ...call, sessionUpdate: 'tool_call' });
       assert.equal(f.ask(2 + index, call).result.outcome.outcome, 'cancelled');
@@ -1491,6 +1494,43 @@ for (const cli of ['kimi', 'agy']) {
     assert.equal(f.adapter.review(permission.permission).command, 'Tool ' + (cli === 'kimi' ? 'Write' : 'write_file') + '()');
   });
 }
+
+test('Claude passes the saved compaction limit for new and resumed conversations', () => {
+  const base = { cli: 'claude', versionString: '2.1.358', sandbox: 'read-only', cwd: '/fixture' };
+  for (const conversation of [undefined, 'existing']) {
+    const without = connectors.machine('claude').native({ ...base, conversation }).argv;
+    const withLimit = connectors.machine('claude').native({ ...base, conversation, compaction_limit: 150000 }).argv;
+    assert.equal(without.includes('--autocompact'), false);
+    assert.equal(withLimit.filter(arg => arg === '--autocompact').length, 1);
+    const index = withLimit.indexOf('--autocompact');
+    assert.equal(withLimit[index + 1], '150000');
+    assert.deepEqual(withLimit.toSpliced(index, 2).slice(0, -1), without.slice(0, -1));
+    assert.equal(withLimit.at(-2), conversation ? '--resume' : '--session-id');
+  }
+});
+
+test('Codex combines compaction with existing thread configuration', () => {
+  const base = { cli: 'codex', versionString: '0.180.0', cwd: '/fixture', model: 'model', sandbox: 'read-only' };
+  const servers = { project_demo: { command: 'tool' } };
+  const worker = { sandbox: 'workspace-write', agentTools: 'worker-write' };
+  const sandbox = { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true, writable_roots: [] };
+  function params(config) {
+    const adapter = connectors.machine('codex').native({ ...base, ...config });
+    const packets = [], send = p => packets.push(p);
+    adapter.start(send); adapter.receive({ id: packets[0].id, result: {} }, send, () => {});
+    assert.equal(packets.at(-1).method, config.conversation ? 'thread/resume' : 'thread/start');
+    return packets.at(-1).params;
+  }
+  for (const conversation of [undefined, 'thread']) {
+    assert.deepEqual(params({ conversation, compaction_limit: 150000 }).config, { model_auto_compact_token_limit: 150000 });
+    assert.equal(Object.hasOwn(params({ conversation }), 'config'), false);
+    assert.deepEqual(params({ conversation, projectServers: servers }).config, { mcp_servers: servers });
+  }
+  assert.deepEqual(params(worker).config, { sandbox_workspace_write: sandbox });
+  assert.deepEqual(params({ ...worker, projectServers: servers }).config, { sandbox_workspace_write: sandbox, mcp_servers: servers });
+  assert.deepEqual(params({ ...worker, projectServers: servers, compaction_limit: 150000 }).config,
+    { sandbox_workspace_write: sandbox, mcp_servers: servers, model_auto_compact_token_limit: 150000 });
+});
 
 test('Claude sends project servers by descriptor and grants their resources', () => {
   const servers = { 'project.name': { command: 'sentinel-command' } };
@@ -1605,15 +1645,15 @@ test('native start discovery follows project enrollment and provider grants', ()
   const { starts, availability, preflight } = require('../lib/native/selection');
   const options = { nativeRequired: true, nativePilotProject: ['/one', '/two'], nativePilotChildren: true,
     nativePilotProviders: ['claude'], nativePilotPlanning: true, nativePilotSpecial: true };
-  const service = { options, sessions: {} };
+  const service = { options, sessions: {}, nativeStartupOptions: true };
   const report = starts(service).native_starts;
-  assert.deepEqual(Object.keys(report.projects), ['/one', '/two']);
-  assert.equal(report.projects['/one'].lead.required, true);
-  assert.ok(report.projects['/one'].lead.clis.includes('claude'));
+  assert.equal(report.default.lead.required, true);
+  assert.ok(report.default.lead.clis.includes('claude'));
+  assert.equal(report.projects, undefined);
   assert.equal(report.assistant.required, true);
   assert.equal(availability(options, { project: '/missing', kind: 'lead', cli: 'codex' }), false);
   assert.throws(() => preflight(service, { cli: 'codex', role: 'lead', project_dir: '/missing', required_native_protocol: 1 }, connectors.machine('codex')), { status: 409 });
-  assert.deepEqual(starts({ options: {}, sessions: {} }), {});
+  assert.deepEqual(starts({ options: {}, sessions: {}, nativeStartupOptions: true }).native_starts.default.lead.clis, []);
 });
 
 test('start availability and preflight share settings across roles and grants', () => {
@@ -1636,7 +1676,7 @@ test('start availability and preflight share settings across roles and grants', 
       ...(kind === 'project-lead-helper' && { project_lead_helper: true }), ...(kind === 'planning' && { purpose: 'planning' }),
       ...(mode && { comparison_build: { mode }, comparison_report: role === 'worker' ? { task: 't', acceptance_id: 'a' } : { revision: 'r' } }) };
     let passed = true;
-    try { preflight({ options, sessions: {} }, input, connectors.machine(cli)); } catch (error) { assert.equal(error.status, 409); passed = false; }
+    try { preflight({ options, sessions: {}, nativeStartupOptions: true }, input, connectors.machine(cli)); } catch (error) { assert.equal(error.status, 409); passed = false; }
     assert.equal(passed, availability(options, { project: '/one', kind, cli }), `${kind} ${cli} ${JSON.stringify(options)}`);
   }
   for (const kind of ['helper', 'planning', 'sub-lead:comparison', 'worker:comparison', 'verifier:comparison'])
@@ -1657,7 +1697,7 @@ test('start availability and preflight share settings across roles and grants', 
     const input = { role, cli: 'claude', project_dir: '/one', permission_mode: 'auto', required_native_protocol: 1,
       comparison_build: { mode: 'standalone' }, comparison_report: role === 'worker' ? { task: 't', acceptance_id: 'a' } : { revision: 'r' } };
     assert.equal(availability(base, { project: '/one', kind: `${role}:standalone`, cli: 'claude' }), true);
-    assert.throws(() => preflight({ options: base, sessions: {} }, input, connectors.machine('claude')), { status: 409 });
+    assert.throws(() => preflight({ options: base, sessions: {}, nativeStartupOptions: true }, input, connectors.machine('claude')), { status: 409 });
   }
   if (process.platform === 'linux') for (const kind of ['worker:comparison', 'verifier:comparison']) {
     const restricted = { ...base, nativeShellProjects: [] };
@@ -1703,4 +1743,628 @@ test('Kimi ACP advertises and maps report steering without ending the prompt', (
     assert.equal(f.events.find(e => e.type === 'settled').turn, turn);
     assert.ok(f.events.some(e => e.type === 'message' && e.turn === turn));
   }
+});
+
+test('installed transport follows the switch for leads and the recorded starter for helpers', () => {
+  const { configured, transport, starts } = require('../lib/native/selection');
+  const service = { options: configured(undefined, {}), config: {}, sessions: {
+    native: { thread_id: 't', transport: 'native' }, terminal: { thread_id: 't', transport: 'terminal' },
+  } };
+  const lead = { role: 'lead', thread_id: 't' };
+  for (const setting of ['native', 'terminal']) {
+    service.config.agent_transport = setting;
+    for (const variant of [{}, { restart_attempt: 'r' }, { restart_attempt: 'r', idle_start: true },
+      { assistant: true }, { project_lead: true }])
+      assert.equal(transport(service, { ...lead, ...variant }), setting);
+    for (const role of ['sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher']) {
+      assert.equal(transport(service, { role, thread_id: 't', started_by: 'native' }), 'native');
+      assert.equal(transport(service, { role, thread_id: 't', started_by: 'terminal' }), 'terminal');
+      assert.equal(transport(service, { role, thread_id: 't', started_by: 'missing' }), 'terminal');
+    }
+    const status = starts(service).native_starts;
+    for (const row of Object.values(status.default)) {
+      assert.equal(row.required, setting === 'native');
+      assert.deepEqual(row.clis.sort(), ['agy', 'claude', 'codex', 'kimi', 'pi']);
+    }
+    assert.equal(status.assistant.required, setting === 'native');
+  }
+  assert.equal(transport(service, { role: 'worker' }), 'terminal');
+  service.nativeStartupOptions = true;
+  service.config.agent_transport = 'terminal';
+  assert.equal(transport(service, { ...lead, project_dir: '/project' }), 'native');
+  service.options.nativeRequired = false;
+  assert.equal(transport(service, { ...lead, project_dir: '/project' }), 'auto');
+});
+
+test('transport route authenticates and saves before changing the active setting', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, service, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await temp();
+  const env = await service(root, { installedDefault: true, config: { unknown_setting: 'kept', native_runtime: { invalid: true } } });
+  try {
+    assert.equal((await api(env, 'GET', '/v1/agent-transport')).status, 401);
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'other' }, hubHeader)).status, 400);
+    assert.equal(env.instance.config.agent_transport, undefined);
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'terminal' }, hubHeader)).status, 200);
+    await env.instance.persistSessions();
+    const inventory = await api(env, 'GET', '/v1/native/inventory', undefined, hubHeader);
+    assert.equal(inventory.status, 200);
+    assert.equal(inventory.body.enrolled, false);
+    const configPath = env.instance.configPath;
+    env.instance.configPath = root;
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'native' }, hubHeader)).status, 500);
+    assert.equal(env.instance.config.agent_transport, 'terminal');
+    env.instance.configPath = configPath;
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'native' }, hubHeader)).status, 200);
+    const saved = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    assert.equal(saved.agent_transport, undefined);
+    assert.equal(saved.unknown_setting, 'kept');
+    assert.deepEqual(saved.native_runtime, { invalid: true });
+    assert.equal((await api(env, 'GET', '/v1/native/inventory', undefined, hubHeader)).body.enrolled, true);
+  } finally { await env.close(); }
+});
+
+test('real starts keep their chosen transport across a switch and fence older native leads', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await temp();
+  await fs.mkdir(path.join(root, 'a'));
+  await fs.mkdir(path.join(root, 'b'));
+  const first = await project(path.join(root, 'a'));
+  const second = await project(path.join(root, 'b'));
+  const link = path.join(root, 'linked-project');
+  await fs.symlink(second, link);
+  const env = await service(root, { installedDefault: true, realGit: true, config: { native_runtime: { protocol: 1, projects: ['/elsewhere'] } } });
+  const native = require('../lib/native/lead');
+  t.mock.method(native, 'start', async (machine, session, input) => {
+    Object.assign(session, { transport: 'native', native_project: input.project_dir, native_runtime: { version: 1, required: true }, status: 'ready' });
+    machine.sessions[session.name] = session;
+    await machine.persistSessions();
+    return session;
+  });
+  t.mock.method(env.instance, 'versionGate', async () => '0.180.0');
+  try {
+    const request = (id, dir) => ({ name: `wc-${id}-lead`, role: 'lead', cli: 'codex', thread_id: id, token: `token-${id}`, project_dir: dir, permission_mode: 'bypass', codex_mode: 'unrestricted' });
+    const initial = request('aa11bb22cc33', first);
+    const one = await api(env, 'POST', '/v1/sessions', initial, hubHeader);
+    assert.equal(one.status, 201, JSON.stringify(one.body));
+    assert.equal(one.body.transport, 'native');
+    const two = await api(env, 'POST', '/v1/sessions', request('aa11bb22cc44', link), hubHeader);
+    assert.equal(two.status, 201, JSON.stringify(two.body));
+    assert.equal(two.body.transport, 'native');
+    assert.equal(await require('../lib/native/selection').matchesCheckout(first, two.body.worktree, two.body.branch), false);
+    const nativeHelperOn = await api(env, 'POST', '/v1/sessions', { ...initial, name: 'wc-aa11bb22cc33-researcher-on', role: 'researcher', started_by: initial.name, worktree: one.body.worktree, branch: one.body.branch }, hubHeader);
+    assert.equal(nativeHelperOn.status, 201, JSON.stringify(nativeHelperOn.body));
+    assert.equal(nativeHelperOn.body.transport, 'native');
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'terminal' }, hubHeader)).status, 200);
+    const noStarterOff = await api(env, 'POST', '/v1/sessions', { ...initial, name: 'wc-aa11bb22cc33-mapper-off', role: 'mapper', worktree: one.body.worktree, branch: one.body.branch }, hubHeader);
+    assert.equal(noStarterOff.status, 201, JSON.stringify(noStarterOff.body));
+    assert.equal(env.instance.sessions[noStarterOff.body.name].transport, 'terminal');
+    const retry = await api(env, 'POST', '/v1/sessions', initial, hubHeader);
+    assert.equal(retry.status, 201);
+    assert.equal(retry.body.session_instance, one.body.session_instance);
+    const session = env.instance.sessions[initial.name];
+    const owner = { launch: { name: initial.name }, commandAccess: 'full', restartProject: first, stopped: false };
+    env.instance.nativeOwners.owners.set(initial.name, owner);
+    t.mock.method(env.instance.nativeOwners, 'matches', (candidate, current) => candidate === owner && current === session);
+    const shell = require('../lib/native/shell');
+    const authorization = await shell.authorize(env.instance, session);
+    const abort = new AbortController();
+    const run = shell.create({ cwd: authorization.cwd, env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: 'test-token' } }, abort.signal, () => abort.signal);
+    const result = JSON.parse(await run('turn', { command: 'printf shell-still-works' }));
+    assert.equal(result.output, 'shell-still-works');
+    assert.equal(result.exit, 0);
+    const helper = await api(env, 'POST', '/v1/sessions', { ...initial, name: 'wc-aa11bb22cc33-researcher', role: 'researcher', started_by: initial.name, worktree: one.body.worktree, branch: one.body.branch }, hubHeader);
+    assert.equal(helper.status, 201, JSON.stringify(helper.body));
+    assert.equal(helper.body.transport, 'native');
+    const replacement = { ...initial, name: 'wc-aa11bb22cc33-lead-2', worktree: one.body.worktree, branch: one.body.branch };
+    const pinned = await api(env, 'POST', '/v1/sessions', { ...replacement, required_native_protocol: 1 }, hubHeader);
+    assert.equal(pinned.status, 409);
+    const blocked = await api(env, 'POST', '/v1/sessions', replacement, hubHeader);
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.error, 'The previous lead is still running. Try again in a minute.');
+    const launchesBefore = (await fs.readFile(env.fake.log, 'utf8')).match(/^tmux new-session/gm) || [];
+    assert.equal(launchesBefore.length, 1);
+    env.instance.sessions[initial.name].status = 'stopped';
+    const terminal = await api(env, 'POST', '/v1/sessions', replacement, hubHeader);
+    assert.equal(terminal.status, 201, JSON.stringify(terminal.body));
+    assert.equal(env.instance.sessions[replacement.name].transport, 'terminal');
+    const terminalHelperOff = await api(env, 'POST', '/v1/sessions', { ...replacement, name: 'wc-aa11bb22cc33-researcher-off', role: 'researcher', started_by: replacement.name }, hubHeader);
+    assert.equal(terminalHelperOff.status, 201, JSON.stringify(terminalHelperOff.body));
+    assert.equal(env.instance.sessions[terminalHelperOff.body.name].transport, 'terminal');
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'native' }, hubHeader)).status, 200);
+    const terminalHelper = await api(env, 'POST', '/v1/sessions', { ...replacement, name: 'wc-aa11bb22cc33-researcher-2', role: 'researcher', started_by: replacement.name }, hubHeader);
+    assert.equal(terminalHelper.status, 201, JSON.stringify(terminalHelper.body));
+    assert.equal(env.instance.sessions[terminalHelper.body.name].transport, 'terminal');
+    const noStarter = await api(env, 'POST', '/v1/sessions', { ...replacement, name: 'wc-aa11bb22cc33-mapper', role: 'mapper' }, hubHeader);
+    assert.equal(noStarter.status, 201, JSON.stringify(noStarter.body));
+    assert.equal(env.instance.sessions[noStarter.body.name].transport, 'terminal');
+  } finally { await env.close(); }
+});
+
+test('a machine with no legacy block starts a lead without a terminal', async t => {
+  const { temp, project, service, api, hubHeader, waitFor } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root);
+  const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
+  require('../../test-support/native-planning')(t, env.fake.bin);
+  t.mock.method(env.instance, 'versionGate', async () => ({ installed: true, version: '0.178.0' }));
+  t.mock.method(env.instance, 'cliStatus', () => ({ installed: true, logged_in: true, version: '0.178.0' }));
+  const thread = 'bb11cc22dd33';
+  try {
+    const result = await api(env, 'POST', '/v1/sessions', { name: `wc-${thread}-lead`, role: 'lead', cli: 'codex', model: 'fixture', thread_id: thread, token: 'fixture', project_dir: repo, permission_mode: 'bypass', codex_mode: 'unrestricted' }, hubHeader);
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    assert.equal(result.body.transport, 'native');
+    assert.equal(env.instance.config.native_runtime, undefined);
+    assert.doesNotMatch(await require('node:fs/promises').readFile(env.fake.log, 'utf8'), /tmux new-session/);
+  } finally {
+    assert.equal(await waitFor(() => env.instance.nativeOwners.stopThread(thread)), true);
+    await env.close();
+  }
+});
+
+test('a terminal lead waits for an earlier native start and a retry joins it', async t => {
+  const { temp, project, service, api, hubHeader, waitFor } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root);
+  const env = await service(root, { installedDefault: true, realGit: true });
+  let release, entered = false, launches = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  t.mock.method(require('../lib/native/lead'), 'start', async (machine, session, input) => {
+    launches++; entered = true; await gate;
+    Object.assign(session, { transport: 'native', native_project: input.project_dir, native_runtime: { version: 1 }, status: 'ready' });
+    machine.sessions[session.name] = session;
+    await machine.persistSessions();
+    return session;
+  });
+  t.mock.method(env.instance, 'versionGate', async () => '0.180.0');
+  const input = { name: 'wc-aa11bb22cc55-lead', role: 'lead', cli: 'codex', thread_id: 'aa11bb22cc55', token: 'fixture', project_dir: repo, permission_mode: 'bypass', codex_mode: 'unrestricted' };
+  let first, retry;
+  try {
+    first = api(env, 'POST', '/v1/sessions', input, hubHeader);
+    assert.equal(await waitFor(() => entered), true);
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'terminal' }, hubHeader)).status, 200);
+    retry = api(env, 'POST', '/v1/sessions', input, hubHeader);
+    const replacement = await api(env, 'POST', '/v1/sessions', { ...input, name: 'wc-aa11bb22cc55-lead-2' }, hubHeader);
+    assert.equal(replacement.status, 409);
+    assert.equal(replacement.body.error, 'The previous lead is still running. Try again in a minute.');
+    release();
+    const [original, joined] = await Promise.all([first, retry]);
+    assert.equal(original.status, 201);
+    assert.equal(joined.status, 201);
+    assert.equal(joined.body.session_instance, original.body.session_instance);
+    assert.equal(launches, 1);
+  } finally { release(); await Promise.allSettled([first, retry]); await env.close(); }
+});
+
+test('explicit native startup options override the switch and retain optional terminal fallback', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await temp();
+  await fs.mkdir(path.join(root, 'a')); await fs.mkdir(path.join(root, 'b'));
+  const first = await project(path.join(root, 'a')), second = await project(path.join(root, 'b'));
+  const env = await service(root, { realGit: true, config: { agent_transport: 'terminal', native_runtime: { invalid: true } },
+    serviceOptions: { nativePilotProject: first, nativePilotProviders: ['codex'] } });
+  t.mock.method(env.instance, 'versionGate', async () => '0.180.0');
+  t.mock.method(require('../lib/native/lead'), 'start', async (machine, session, input) => {
+    Object.assign(session, { transport: 'native', native_project: input.project_dir, native_runtime: { version: 1 }, status: 'ready' });
+    machine.sessions[session.name] = session; await machine.persistSessions(); return session;
+  });
+  try {
+    const request = (thread, dir) => ({ name: `wc-${thread}-lead`, role: 'lead', cli: 'codex', thread_id: thread, token: 'fixture', project_dir: dir });
+    const selected = await api(env, 'POST', '/v1/sessions', request('bb11cc22dd44', first), hubHeader);
+    assert.equal(selected.status, 201, JSON.stringify(selected.body));
+    assert.equal(selected.body.transport, 'native');
+    const fallback = await api(env, 'POST', '/v1/sessions', request('bb11cc22dd55', second), hubHeader);
+    assert.equal(fallback.status, 201, JSON.stringify(fallback.body));
+    assert.equal(env.instance.sessions[fallback.body.name].transport, 'terminal');
+  } finally { await env.close(); }
+});
+
+test('Claude helper frames count as activity but never alter the lead turn', () => {
+  const { adapter, events, receive } = fixture('claude', '2.1.348');
+  receive({ type: 'control_response', response: { request_id: 'init', subtype: 'success' } });
+  const session_id = events.shift().conversation;
+  const input = adapter.encode({ op: 'submit', id: 'one', text: 'work' });
+  const helper = { session_id, parent_tool_use_id: 'helper' };
+  const helperStart = { ...helper, type: 'stream_event', event: { type: 'message_start' } };
+  assert.equal(adapter.isProviderEvent(helperStart), true);
+  receive(helperStart);
+  assert.equal(events.length, 0);
+  receive(input);
+  const turn = events.find(e => e.type === 'started').turn;
+  const text = [];
+  const send = () => {}, emit = e => events.push(e);
+  adapter.receive({ ...helper, type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text: 'helper words' }] } }, send, emit, { text: (...args) => text.push(args) });
+  adapter.receive({ session_id, type: 'assistant', message: { content: [{ type: 'text', text: 'lead words' }] } }, send, emit, { text: (...args) => text.push(args) });
+  receive({ ...helper, type: 'result', subtype: 'error', is_error: true, result: 'helper failure' });
+  receive({ type: 'result', session_id, subtype: 'success', result: 'lead answer' });
+  assert.deepEqual(text, [[turn, 'lead words']]);
+  assert.equal(events.filter(e => e.type === 'settled').length, 1);
+  assert.equal(events.at(-1).status, 'completed');
+  assert.equal(events.filter(e => e.type === 'message').length, 1);
+});
+
+test('Kimi binds a renamed helper to its first title and original arguments', () => {
+  const f = ownAcpFixture('kimi', 'full');
+  f.start();
+  const good = { ...f.tool('good', 'Agent'), rawInput: { task: 'read' } };
+  f.update({ ...good, sessionUpdate: 'tool_call' });
+  f.update({ sessionUpdate: 'tool_call_update', toolCallId: 'good', title: 'Launching researcher' });
+  assert.equal(f.ask(1, { ...good, title: 'Launching researcher' }).result.outcome.outcome, 'selected');
+  const wrong = { ...f.tool('wrong', 'Other'), rawInput: { task: 'read' } };
+  f.update({ ...wrong, sessionUpdate: 'tool_call' });
+  assert.equal(f.ask(2, { ...wrong, title: 'Agent' }).result.outcome.outcome, 'cancelled');
+  const changed = { ...f.tool('changed', 'Agent'), rawInput: { task: 'read' } };
+  f.update({ ...changed, sessionUpdate: 'tool_call' });
+  assert.equal(f.ask(3, { ...changed, title: 'Launching', rawInput: { task: 'write' } }).result.outcome.outcome, 'cancelled');
+});
+
+test('Antigravity approves only its exact helper name', () => {
+  const f = ownAcpFixture('agy', 'full');
+  f.start();
+  for (const [id, name, outcome] of [[1, 'invoke_subagent', 'selected'], [2, 'invoke_subagent_extra', 'cancelled']]) {
+    const call = f.tool('call' + id, name);
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    assert.equal(f.ask(id, call).result.outcome.outcome, outcome);
+  }
+});
+
+for (const ending of ['interrupt', 'completed']) test('Codex stops active and late helpers when the lead ' + ending + 's', () => {
+  const adapter = connectors.machine('codex').native({ versionString: '0.178.0', model: 'model', cwd: '/fixture', sandbox: 'read-only' });
+  const packets = [], events = [], text = [];
+  const send = packet => packets.push(packet), emit = event => events.push(event);
+  const receive = frame => adapter.receive(frame, send, emit, { text: (...args) => text.push(args) });
+  adapter.start(send);
+  receive({ id: packets[0].id, result: {} });
+  receive({ id: packets.at(-1).id, result: { thread: { id: 'lead' }, model: 'model' } });
+  const start = adapter.encode({ op: 'submit', id: 'submit', text: 'work' });
+  receive({ method: 'turn/started', params: { threadId: 'lead', turn: { id: 'lead-turn' } } });
+  receive({ id: start.id, result: { turn: { id: 'lead-turn' } } });
+  const helper = (method, threadId, id) => receive({ method, params: { threadId, turn: { id, status: 'completed' } } });
+  helper('turn/started', 'active', 'a');
+  helper('turn/started', 'finished', 'f');
+  helper('turn/completed', 'finished', 'f');
+  receive({ method: 'item/completed', params: { threadId: 'active', turnId: 'a', item: { type: 'agentMessage', text: 'private' } } });
+  if (ending === 'interrupt') {
+    const interrupt = adapter.encode({ op: 'interrupt', id: 'stop', turn: 'lead-turn' });
+    receive({ id: interrupt.id, result: {} });
+    assert.equal(events.find(e => e.submit === 'stop').outcome, 'accepted');
+  } else helper('turn/completed', 'lead', 'lead-turn');
+  let stops = packets.filter(p => p.method === 'turn/interrupt');
+  assert.deepEqual(stops.map(p => p.params), [{ threadId: 'active', turnId: 'a' }]);
+  receive({ id: stops[0].id, error: { message: 'refused' } });
+  helper('turn/started', 'late', 'l');
+  stops = packets.filter(p => p.method === 'turn/interrupt');
+  assert.deepEqual(stops.map(p => p.params), [{ threadId: 'active', turnId: 'a' }, { threadId: 'late', turnId: 'l' }]);
+  if (ending === 'interrupt') receive({ method: 'turn/completed', params: { threadId: 'lead', turn: { id: 'lead-turn', status: 'interrupted' } } });
+  assert.equal(events.filter(e => e.type === 'receipt').length, ending === 'interrupt' ? 2 : 1);
+  assert.equal(events.findLast(e => e.type === 'settled').status, ending === 'interrupt' ? 'interrupted' : 'completed');
+  assert.deepEqual(text, []);
+});
+
+test('Pi reviewer and assistant keep their existing tool profiles', () => {
+  const factory = connectors.machine('pi').native;
+  const base = { cli: 'pi', versionString: '1.10.0', sandbox: 'read-only', cwd: '/fixture', provider: 'openrouter', model: 'model', toolFile: '/private/tools.json' };
+  for (const [role, commandAccess, expected] of [
+    ['reviewer', 'read', ['wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_read_attachment', 'read', 'grep', 'find', 'ls']],
+    ['assistant', undefined, require('../lib/native/tools').available('assistant').map(tool => tool.name)],
+  ]) {
+    const argv = factory({ ...base, role: role === 'assistant' ? 'lead' : role, agentTools: role, commandAccess, ownAccess: commandAccess,
+      ...(role === 'assistant' ? { specialRole: role, roleFile: '/role' } : {}) }).argv;
+    assert.deepEqual(argv[argv.indexOf('--tools') + 1].split(','), expected);
+    assert.ok(argv.includes('--no-skills'));
+    assert.ok(argv.includes('--no-extensions'));
+  }
+});
+
+test('ACP personal server permissions use passed names and exact doubled suffixes', () => {
+  for (const cli of ['kimi', 'agy']) for (const conversation of [undefined, 'sid']) {
+    const servers = [{ name: 'demo', command: 'server', args: [], env: [] }, { name: 'demo__long', command: 'server', args: [], env: [] }, { type: 'http', name: 'web', url: 'http://127.0.0.1:8000/mcp', headers: [{ name: 'Example', value: 'fixture' }] }, ...(cli === 'kimi' ? [{ type: 'sse', name: 'events', url: 'http://127.0.0.1:8000/sse', headers: [] }] : [])];
+    const adapter = connectors.machine(cli).native({ cli, versionString: cli === 'kimi' ? '2.11.0' : '1.6.4', cwd: '/fixture', sandbox: 'read-only', projectServers: servers, projectServerNames: servers.map(s => s.name), conversation });
+    const packets = [], events = [], send = p => packets.push(p), receive = f => adapter.receive(f, send, e => events.push(e));
+    adapter.start(send); receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    assert.equal(packets[1].method, conversation ? 'session/load' : 'session/new');
+    assert.deepEqual(packets[1].params.mcpServers, servers);
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    adapter.encode({ op: 'submit', id: 'submit', text: 'go' });
+    let id = 50;
+    function ask(server, expected) {
+      const toolCallId = 'call' + id;
+      const args = { ServerName: server, ToolName: 'find', Arguments: {} };
+      const tool = cli === 'kimi' ? { toolCallId, title: server } : { toolCallId, name: 'call_mcp_tool', args, rawInput: args };
+      receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool, sessionUpdate: 'tool_call' } } });
+      receive({ id: id++, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+      assert.equal(packets.at(-1).result.outcome.outcome, expected, `${cli}: ${server}`);
+    }
+    if (cli === 'kimi') {
+      ask('mcp__demo__long__find', 'selected');
+      ask('mcp__unknown__find', 'cancelled');
+      ask('mcp__demo__', 'cancelled');
+      ask('mcp__demo__long__', 'cancelled');
+    } else {
+      ask('demo_1234abcd', 'selected');
+      for (const name of ['demo_1234abc', 'demo_1234abcde', 'demo_1234ABCD', 'other_1234abcd', 'wheelchair_1234abcd']) ask(name, 'cancelled');
+    }
+  }
+});
+
+
+test('Pi offers MCP and codemode only to full access and disables MCP for reviewers', () => {
+  const base = { cli: 'pi', versionString: '1.10.0', cwd: '/fixture', sandbox: 'read-only', model: 'model', provider: 'provider' };
+  const args = config => connectors.machine('pi').native({ ...base, ...config }).argv;
+  const lead = args({ role: 'lead', ownAccess: 'full' });
+  assert.ok(lead.includes('builtin:mcp')); assert.ok(lead.includes('builtin:codemode'));
+  assert.ok(lead.includes('--approve')); assert.ok(lead[lead.indexOf('--tools') + 1].split(',').includes('codemode'));
+  const reviewer = args({ role: 'reviewer', ownAccess: 'read' });
+  assert.ok(reviewer.includes('--no-mcp')); assert.ok(!reviewer.includes('builtin:mcp')); assert.ok(!reviewer.includes('--approve'));
+  for (const config of [{ role: 'lead', specialRole: 'project-lead' }, { role: 'researcher', ownAccess: 'helper' }, { role: 'lead', specialRole: 'assistant' }]) {
+    const argv = args(config); assert.ok(!argv.includes('builtin:mcp')); assert.ok(!argv.includes('--approve'));
+  }
+});
+
+test('native mapper and reviewer launch with personal servers but no project servers', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader, waitFor } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root), priorHome = process.env.HOME;
+  const thread = 'aa12bb34cc56', specialThread = 'aa12bb34cc57', assistantThread = 'aa12bb34cc58', secret = 'fixture-personal-secret-value';
+  process.env.HOME = root;
+  const added = { FIXTURE_SERVER_SETTING: 'kept', ANTHROPIC_FIXTURE_KEY: 'removed' };
+  Object.assign(process.env, added);
+  await fs.writeFile(path.join(root, '.claude.json'), JSON.stringify({ mcpServers: { personal: { command: 'server', env: { TEST_KEY: secret } }, bad: { command: 5, env: { TEST_KEY: secret } } } }));
+  const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
+  const captures = [], logLines = [];
+  t.mock.method(console, 'error', (...args) => logLines.push(args.join(' ')));
+  const originalStart = env.instance.nativeOwners.start.bind(env.instance.nativeOwners);
+  t.mock.method(env.instance.nativeOwners, 'start', (config, ...rest) => { captures.push(config); return originalStart(config, ...rest); });
+  t.mock.method(env.instance, 'versionGate', async () => ({ installed: true, version: '2.1.358' }));
+  t.mock.method(env.instance, 'cliStatus', () => ({ installed: true, logged_in: true, version: '2.1.358' }));
+  await fs.writeFile(path.join(env.fake.bin, 'claude'), `#!${process.execPath}\nconst send = x => console.log(JSON.stringify(x));\nrequire('node:readline').createInterface({input:process.stdin}).on('line', line => { const m=JSON.parse(line); if (m.type === 'control_request' && m.request_id === 'init') send({type:'control_response',response:{subtype:'success',request_id:'init'}}); if (m.type === 'user') { send(m); send({type:'result',subtype:'success',session_id:m.session_id}); } });\n`, { mode: 0o755 });
+  const request = { name: `wc-${thread}-lead`, role: 'lead', cli: 'claude', thread_id: thread, token: 'fixture', project_dir: repo, permission_mode: 'bypass', compaction_limit: 150000 };
+  try {
+    const lead = await api(env, 'POST', '/v1/sessions', request, hubHeader);
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    assert.equal(env.instance.sessions[request.name].compaction_limit, 150000);
+    assert.equal(captures.at(-1).compaction_limit, 150000);
+    await fs.writeFile(path.join(lead.body.worktree, '.mcp.json'), JSON.stringify({ mcpServers: { projectOnly: { command: 'server' } } }));
+    env.instance.options.nativePilotDocuments = false;
+    for (const role of ['mapper', 'reviewer']) {
+      const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-${role}`, role, compaction_limit: null, started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      const config = captures.at(-1);
+      assert.equal(env.instance.sessions[started.body.name].compaction_limit, null);
+      assert.equal(Object.hasOwn(config, 'compaction_limit'), false);
+      assert.equal(config.ownAccess, 'full');
+      assert.ok(config.projectServers.personal); assert.equal(config.projectServers.projectOnly, undefined);
+      const cli = connectors.machine('claude').native(config);
+      assert.deepEqual(JSON.parse(cli.serverFile).mcpServers.personal, config.projectServers.personal);
+      assert.equal(config.env.FIXTURE_SERVER_SETTING, 'kept'); assert.equal(config.env.ANTHROPIC_FIXTURE_KEY, undefined);
+      assert.match(config.sessionInstructions, /Project and personal servers: personal\./);
+      assert.ok(cli.argv.includes('--strict-mcp-config')); assert.ok(cli.argv.includes('/dev/fd/3'));
+      assert.match(cli.argv[cli.argv.indexOf('--allowedTools') + 1], /mcp__personal__\*/);
+      // A personal server alone adds the two resource tools to the exact list.
+      assert.deepEqual(cli.argv[cli.argv.indexOf('--tools') + 1].split(','),
+        [...require('../../connectors/claude/native').ownTools('full'), 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
+      assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes('bad')));
+      assert.doesNotMatch(JSON.stringify(started.body), new RegExp(secret));
+    }
+    const assistant = await api(env, 'POST', '/v1/sessions', { name: `wc-${assistantThread}-lead`, role: 'lead', cli: 'claude', thread_id: assistantThread, token: 'assistant-fixture', assistant: true, prompt_role: 'assistant', permission_mode: 'bypass' }, hubHeader);
+    assert.equal(assistant.status, 201, JSON.stringify(assistant.body));
+    assert.equal(captures.at(-1).projectServers, undefined);
+    const projectLead = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${specialThread}-lead`, thread_id: specialThread, project_lead: true, prompt_role: 'project-lead', project: 'project', project_machine: 'local' }, hubHeader);
+    assert.equal(projectLead.status, 201, JSON.stringify(projectLead.body));
+    assert.equal(captures.at(-1).projectServers, undefined);
+    const helper = await api(env, 'POST', '/v1/sessions', { name: `wc-${specialThread}-researcher`, role: 'researcher', cli: 'claude', thread_id: specialThread, token: 'helper-fixture', project_lead_helper: true, project_machine: 'local', project_dir: repo, started_by: projectLead.body.name, permission_mode: 'bypass' }, hubHeader);
+    assert.equal(helper.status, 201, JSON.stringify(helper.body));
+    assert.equal(captures.at(-1).ownAccess, 'helper'); assert.equal(captures.at(-1).projectServers, undefined);
+    assert.equal(captures.at(-1).env.FIXTURE_SERVER_SETTING, undefined);
+    const file = path.join(root, '.claude.json');
+    await fs.writeFile(file, '{' + secret);
+    for (const [suffix, problem] of [['bad-json', 'invalid JSON'], ['unreadable', 'could not be read']]) {
+      if (suffix === 'unreadable') {
+        const open = fs.open;
+        t.mock.method(fs, 'open', (...args) => args[0] === file ? Promise.reject(Object.assign(new Error(secret), { code: 'EACCES' })) : open(...args));
+      }
+      const started = await api(env, 'POST', '/v1/sessions', { ...request, name: `wc-${thread}-mapper-${suffix}`, role: 'mapper', started_by: request.name, worktree: lead.body.worktree, branch: lead.body.branch }, hubHeader);
+      assert.equal(started.status, 201, JSON.stringify(started.body));
+      assert.equal(captures.at(-1).projectServers, undefined);
+      assert.ok(started.body.project_tools.keyed[started.body.name].some(line => line.text.includes(problem)));
+      assert.doesNotMatch(JSON.stringify(started.body), new RegExp(secret));
+    }
+    await env.instance.persistSessions();
+    const saved = await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8');
+    assert.doesNotMatch(saved, new RegExp(secret));
+    assert.doesNotMatch(logLines.join('\n'), new RegExp(secret));
+  } finally {
+    for (const id of [thread, specialThread, assistantThread]) await waitFor(() => env.instance.nativeOwners.stopThread(id));
+    await env.close();
+    for (const name of Object.keys(added)) delete process.env[name];
+    if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
+  }
+});
+
+test('agents that can load personal servers start with the service environment, without their own sign-in variables', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { temp, project, service, api, hubHeader } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root), logLines = [], captures = [];
+  const folders = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', kimi: 'KIMI_CODE_HOME', pi: 'PI_CODING_AGENT_DIR' };
+  const signIn = { claude: 'ANTHROPIC_API_KEY', codex: 'OPENAI_API_KEY', kimi: 'KIMI_API_KEY', pi: 'OPENROUTER_API_KEY', agy: 'GEMINI_API_KEY' };
+  const versions = { claude: '2.1.358', codex: '0.180.0', kimi: '2.11.0', pi: '1.10.0', agy: '1.6.4' };
+  const added = { HOME: root, FIXTURE_SERVER_SETTING: 'kept', WHEELCHAIR_SESSION_TOKEN: 'service-token',
+    ...Object.fromEntries(Object.values(signIn).map(name => [name, 'planted-value'])),
+    ...Object.fromEntries(Object.values(folders).map(name => [name, path.join(root, 'service-folder')])) };
+  const prior = Object.fromEntries(Object.keys(added).map(name => [name, process.env[name]]));
+  Object.assign(process.env, added);
+  const personal = JSON.stringify({ mcpServers: { personal: { command: 'server' } } });
+  const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
+  try {
+    t.mock.method(console, 'error', (...args) => logLines.push(args.join(' ')));
+    t.mock.method(env.instance.nativeOwners, 'start', config => { captures.push(config); throw Object.assign(Error('captured'), { status: 422 }); });
+    t.mock.method(connectors.machine('codex'), 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+    let n = 0;
+    const launch = async (cli, extra = {}) => {
+      t.mock.method(env.instance, 'versionGate', async () => ({ installed: true, version: versions[cli] }));
+      t.mock.method(env.instance, 'cliStatus', () => ({ installed: true, logged_in: true, version: versions[cli] }));
+      const thread = 'aa12bb34cd' + String(10 + n++), dir = path.join(root, '.wheelchair/accounts', cli + '-work');
+      if (folders[cli]) {
+        await fs.mkdir(dir, { recursive: true });
+        for (const file of ['.claude.json', 'mcp.json']) await fs.writeFile(path.join(dir, file), personal);
+      } else {
+        await fs.mkdir(path.join(root, '.gemini/config'), { recursive: true });
+        await fs.writeFile(path.join(root, '.gemini/config/mcp_config.json'), personal);
+      }
+      if (extra.role) {
+        const name = `wc-${thread}-lead`;
+        const branch = require('node:child_process').execFileSync('git', ['branch', '--show-current'], { cwd: repo, encoding: 'utf8' }).trim();
+        env.instance.sessions[name] = { name, role: 'lead', cli, thread_id: thread, status: 'ready', transport: 'native', session_instance: 'parent',
+          native_project: repo, project_dir: repo, worktree: repo, branch };
+        extra = { ...extra, name: `wc-${thread}-${extra.role}`, started_by: name, worktree: repo, branch };
+      }
+      const before = captures.length;
+      const reply = await api(env, 'POST', '/v1/sessions', { name: `wc-${thread}-lead`, role: 'lead', cli, thread_id: thread, token: 'session-token', project_dir: repo,
+        permission_mode: 'bypass', model: { pi: 'vendor/model', codex: 'gpt-5', agy: 'gemini-helium' }[cli], ...(folders[cli] ? { account: { id: cli + '-work', dir: `~/.wheelchair/accounts/${cli}-work` } } : {}), ...extra }, hubHeader);
+      assert.equal(captures.length, before + 1, `${cli}: ${JSON.stringify(reply.body)}`);
+      return { config: captures.at(-1), dir };
+    };
+    for (const cli of Object.keys(versions)) {
+      logLines.length = 0;
+      const { config, dir } = await launch(cli);
+      assert.equal(config.ownAccess, 'full', cli);
+      assert.equal(config.env.FIXTURE_SERVER_SETTING, 'kept', cli);
+      assert.equal(config.env[signIn[cli]], undefined, cli);
+      if (folders[cli]) assert.equal(config.env[folders[cli]], dir, cli);
+      assert.equal(config.env.WHEELCHAIR_SESSION_TOKEN, 'session-token', cli);
+      assert.notEqual(config.env.TMPDIR, process.env.TMPDIR, cli);
+      const removed = logLines.filter(line => line.includes('removed environment names'));
+      assert.equal(removed.length, 1, cli);
+      assert.ok(removed[0].includes(signIn[cli]), cli);
+      assert.doesNotMatch(logLines.join('\n'), /planted-value/);
+    }
+    for (const [label, cli, extra] of [
+      ['Pi reviewer', 'pi', { role: 'reviewer' }],
+      ['Codex without full access', 'codex', { permission_mode: 'auto' }],
+      ['Codex assistant', 'codex', { assistant: true, prompt_role: 'assistant', project_dir: undefined }],
+      ['Pi assistant', 'pi', { assistant: true, prompt_role: 'assistant', project_dir: undefined }],
+    ]) {
+      const { config } = await launch(cli, extra);
+      assert.notEqual(config.ownAccess, 'full', label);
+      assert.equal(config.env.FIXTURE_SERVER_SETTING, undefined, label);
+      assert.equal(config.env[signIn[cli]], undefined, label);
+    }
+  } finally {
+    await env.close();
+    for (const [name, value] of Object.entries(prior)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
+});
+
+function compactFixture(extra = {}, cli = 'agy') {
+  const adapter = connectors.machine(cli).native({ cli, versionString: cli === 'agy' ? '1.6.4' : '2.11.0',
+    sandbox: 'read-only', cwd: '/fixture', compaction_limit: 100, ...extra });
+  const packets = [], events = [];
+  const send = packet => packets.push(packet);
+  const receive = frame => adapter.receive(frame, send, event => events.push(event));
+  adapter.start(send);
+  receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+  receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+  events.length = 0;
+  const update = update => receive({ method: 'session/update', params: { sessionId: 'sid', update } });
+  const prompt = (id = 'one') => adapter.encode({ op: 'submit', id, text: 'hello' });
+  const reply = (packet, result = { stopReason: 'end_turn' }) => receive({ id: packet.id, result });
+  const usage = used => update({ sessionUpdate: 'usage_update', used });
+  const message = text => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+  const compact = () => packets.filter(p => p.method === 'session/prompt' && p.params.prompt[0].text === '/compact');
+  return { adapter, packets, events, receive, update, prompt, reply, usage, message, compact };
+}
+
+test('Antigravity compacts once at the limit after emitting its reply and before settling', () => {
+  const f = compactFixture();
+  const first = f.prompt(); f.usage(100); f.message('answer'); f.reply(first);
+  assert.deepEqual(f.events.map(e => e.type), ['started', 'receipt', 'message']);
+  assert.equal(f.compact().length, 1);
+  assert.deepEqual(f.compact()[0].params.prompt, [{ type: 'text', text: '/compact' }]);
+  assert.throws(() => f.prompt('busy'), /busy/);
+  f.reply(f.compact()[0]);
+  assert.equal(f.events.at(-1).status, 'completed');
+  assert.equal(f.events.filter(e => e.type === 'message').length, 1);
+  const second = f.prompt('two'); f.reply(second);
+  assert.equal(f.compact().length, 2);
+  f.reply(f.compact()[1]);
+  assert.equal(f.events.filter(e => e.type === 'settled').length, 2);
+});
+
+test('Antigravity skips compaction without a qualifying completed turn or limit', () => {
+  for (const scenario of ['under', 'unset', 'no usage', 'report', 'interrupted', 'failed', 'refused', 'refused then text', 'limit']) {
+    const extra = scenario === 'unset' ? { compaction_limit: null } : scenario === 'report' ? { saveReport: () => ({}) } : {};
+    const f = compactFixture(extra);
+    const p = f.prompt();
+    if (scenario !== 'no usage') f.usage(scenario === 'under' ? 99 : 100);
+    f.message('reply');
+    if (scenario === 'interrupted') f.adapter.encode({ op: 'interrupt', id: 'stop' });
+    if (scenario.startsWith('refused')) f.receive({ id: 1000, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'danger' } } });
+    if (scenario === 'refused then text') f.message('recovered');
+    f.reply(p, { stopReason: scenario === 'interrupted' ? 'cancelled' : scenario === 'failed' ? 'error' : scenario === 'limit' ? 'max_tokens' : 'end_turn' });
+    assert.equal(f.compact().length, 0, scenario);
+    assert.equal(f.events.at(-1).type, 'settled', scenario);
+  }
+});
+
+test('Antigravity suppresses compaction updates and refuses its permissions', () => {
+  const f = compactFixture(); const p = f.prompt(); f.usage(101); f.message('original'); f.reply(p);
+  const before = JSON.stringify(f.events);
+  f.message('hidden');
+  f.update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thought' } });
+  f.update({ sessionUpdate: 'tool_call', toolCallId: 'x', name: 'read_file', args: {} });
+  f.receive({ id: 123, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { toolCallId: 'x' } } });
+  assert.equal(f.packets.at(-1).result.outcome.outcome, 'cancelled');
+  assert.equal(JSON.stringify(f.events), before);
+  f.reply(f.compact()[0]);
+  assert.equal(f.events.filter(e => e.type === 'message').length, 1);
+  assert.equal(f.events.find(e => e.type === 'message').digest, require('node:crypto').createHash('sha256').update('original').digest('hex'));
+  assert.equal(f.events.at(-1).status, 'completed');
+});
+
+test('Interrupt during compaction cancels once and keeps the original completed result', () => {
+  const f = compactFixture(); const p = f.prompt(); f.usage(100); f.reply(p);
+  const cancel = f.adapter.encode({ op: 'interrupt', id: 'stop' });
+  assert.equal(cancel.method, 'session/cancel');
+  f.reply(f.compact()[0], { stopReason: 'cancelled' });
+  assert.equal(f.events.filter(e => e.type === 'receipt' && e.submit === 'stop' && e.outcome === 'accepted').length, 1);
+  assert.equal(f.events.at(-1).status, 'completed');
+});
+
+test('Antigravity ignores failed or unusual compaction replies and accepts the next turn', () => {
+  for (const response of [{ error: { code: -32000 } }, { result: { stopReason: 'cancelled' } }]) {
+    const f = compactFixture(); const p = f.prompt(); f.usage(100); f.reply(p);
+    f.receive({ id: f.compact()[0].id, ...response });
+    assert.equal(f.events.at(-1).status, 'completed');
+    const next = f.prompt('next'); f.usage(1); f.reply(next);
+    assert.equal(f.events.at(-1).status, 'completed');
+  }
+});
+
+test('Compaction timeout cancels, settles after grace and ignores a late reply', t => {
+  const callbacks = [];
+  t.mock.method(global, 'setTimeout', (fn, ms) => { const timer = { fn, ms, unref() {} }; callbacks.push(timer); return timer; });
+  t.mock.method(global, 'clearTimeout', () => {});
+  const f = compactFixture(); const p = f.prompt(); f.usage(100); f.reply(p);
+  const compact = f.compact()[0];
+  assert.ok(callbacks[0].ms >= 90000);
+  callbacks[0].fn();
+  assert.equal(f.packets.filter(p => p.method === 'session/cancel').length, 1);
+  assert.equal(f.events.filter(e => e.type === 'settled').length, 0);
+  callbacks[1].fn();
+  assert.equal(f.events.at(-1).status, 'completed');
+  f.reply(compact);
+  assert.equal(f.events.filter(e => e.type === 'settled').length, 1);
+  const next = f.prompt('next'); f.usage(1); f.reply(next);
+  assert.equal(f.events.filter(e => e.type === 'settled').length, 2);
+});
+
+test('Kimi never compacts with an Antigravity compaction limit', () => {
+  const f = compactFixture({}, 'kimi'); const p = f.prompt(); f.usage(100); f.reply(p);
+  assert.equal(f.compact().length, 0);
+  assert.equal(f.events.at(-1).status, 'completed');
 });

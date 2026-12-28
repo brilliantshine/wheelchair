@@ -2,7 +2,6 @@
 
 const connectors = require('../../connectors');
 const { nativeProgram } = require('../../connectors/common');
-const { primaryRepo } = require('./multi-repo');
 const { DISPLAY_NAMES, PROVIDERS } = require('./providers');
 
 // A missing observation is unknown, not evidence that the user is signed out.
@@ -18,20 +17,22 @@ function loginState(state, account) {
 
 function nativeStart(state, thread, role, input = {}) {
   const parent = (thread.sessions || []).find(session => session.name === input.started_by);
-  const requiredSession = session => session?.transport === 'native' && session.native_runtime?.required === true;
   const mode = input.comparison_build?.mode;
   const kind = thread.assistant ? 'assistant'
     : thread.project_lead ? (role === 'lead' ? 'project-lead' : 'project-lead-helper')
     : input.purpose === 'planning' ? 'planning'
     : ['sub-lead', 'worker', 'verifier'].includes(role) && ['standalone', 'comparison'].includes(mode) ? `${role}:${mode}`
     : role === 'lead' ? 'lead' : 'helper';
-  const project = primaryRepo(thread).path;
   const starts = state?.status?.native_starts;
-  const available = kind === 'assistant' ? starts?.assistant : starts?.projects?.[project]?.[kind];
-  // A lead that is waiting or never started has no transport to go by.
-  const latestLead = (thread.sessions || []).findLast(session => session.role === 'lead' && (session.launch_confirmed || session.transport));
-  const inherited = requiredSession(parent) || (role === 'lead' && requiredSession(latestLead));
-  return { kind, required: available?.required === true || inherited, clis: Array.isArray(available?.clis) ? available.clis : [], known: Boolean(available) || (inherited && state?.reachable === true) };
+  const available = kind === 'assistant' ? starts?.assistant : starts?.default?.[kind];
+  const inherited = role !== 'lead' && parent?.transport === 'native';
+  const required = role === 'lead' ? available?.required === true : inherited;
+  return { kind, required, clis: Array.isArray(available?.clis) ? available.clis : [], known: Boolean(available) || (inherited && state?.reachable === true) };
+}
+
+function replacementProtocol(status, lead) {
+  // A status that does not say, or no status, keeps the checks a lead without a terminal needs.
+  return lead?.transport === 'native' && status?.agent_transport !== 'terminal' ? 1 : null;
 }
 
 function startProblem(state, start, provider) {
@@ -102,7 +103,8 @@ async function syncCard(hub, thread) {
   const signature = JSON.stringify([...new Set(rows.map(r => JSON.stringify([r.provider, r.machine, r.cause])))].sort());
   if (!open.length && cards.at(-1)?.resolved_note === 'Dismissed' && cards.at(-1).problem_signature === signature) return;
   const updates = await require('./harness-update').describe(hub);
-  const lines = unique.map(row => {
+  const lastOld = unique.findLastIndex(row => row.cause === 'too_old');
+  const lines = unique.map((row, index) => {
     const update = updates[`${row.machine}/${row.provider}`];
     if (update?.unmanaged) row = { ...row, managed: false };
     const name = DISPLAY_NAMES[row.provider] || row.provider;
@@ -115,7 +117,9 @@ async function syncCard(hub, thread) {
       not_enabled: `${name} is not turned on for agents without a terminal on ${row.machine}. Choose another AI in Settings → Models.`,
     }[row.cause];
     const state = update?.request ? (update.waiting ? 'waiting' : 'updating') : update?.request_result && update?.status === 'failed' ? 'failed' : null;
-    return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, machine: row.machine, text, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail: state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null };
+    const detail = state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null;
+    const message = index === lastOld ? `${text} Or turn off Run agents without terminals in Settings → AI providers.` : text;
+    return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, cause: row.cause, machine: row.machine, text: message, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail };
   });
   const roles = [...waiting.map(s => s.role), ...(gated.length ? ['lead'] : [])];
   const title = roles.length === 1 && roles[0] === 'lead' ? 'No AI can start the lead' : roles.length === 1 && roles[0] === 'worker' ? 'No AI can start a worker' : 'No AI can start agents';
@@ -149,4 +153,4 @@ function closeForArchive(thread) {
   for (const card of thread.cards || []) if (card.reason === 'start_problem' && !card.answered && !card.retracted_at && !card.replaced) resolveCard(card, 'app', 'Thread archived');
 }
 
-module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeIfEnded, closeEnded, closeForArchive, press };
+module.exports = { loginState, nativeStart, replacementProtocol, startProblem, skipNote, problemWait, syncCard, closeIfEnded, closeEnded, closeForArchive, press };

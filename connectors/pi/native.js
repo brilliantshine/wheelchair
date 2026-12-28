@@ -4,14 +4,16 @@ module.exports = function native(config) {
   const run = require('../native-stream')(config, require('./manifest'));
   if (config.roleFile) config = { ...config, provider: 'openrouter' };
   if (!config.provider || !config.model) throw Error('missing Pi profile');
-  const ownTools = module.exports.ownTools(config.commandAccess);
+  const ownTools = module.exports.ownTools(config.ownAccess);
+  const personalMcp = config.ownAccess === 'full';
   const pending = new Map();
   let failed = false;
   return {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: [config.executable || 'pi', '--mode', 'rpc', '--provider', config.provider, '--model', config.model,
-      ...(config.effort ? ['--thinking', config.effort] : []), ...(run.server || ownTools.length ? ['--tools', [...run.tools, ...ownTools].join(',')] : ['--no-tools']),
-      '--no-extensions', '--no-skills', ...(config.sessionDir ? ['--session-dir', config.sessionDir] : []),
+      ...(config.effort ? ['--thinking', config.effort] : []), ...(run.server || ownTools.length ? ['--tools', [...run.tools, ...ownTools, ...(personalMcp ? ['codemode'] : [])].join(',')] : ['--no-tools']),
+      '--no-extensions', ...(config.role === 'reviewer' ? ['--no-mcp'] : []),
+      ...(personalMcp ? ['-e', 'builtin:mcp', '-e', 'builtin:codemode', '--approve'] : []), ...(config.ownAccess === 'full' ? [] : ['--no-skills']), ...(config.sessionDir ? ['--session-dir', config.sessionDir] : []),
       ...(config.roleFile ? ['--append-system-prompt', config.roleFile] : []),
       '--session-id', run.conversation, ...(run.server ? ['-e', require.resolve('./native-extension.mjs')] : [])],
     start(send) { send({ type: 'get_state', id: 'init' }); },
@@ -67,3 +69,7 @@ module.exports = function native(config) {
 
 module.exports.ownTools = access => access === 'full' ? ['read', 'edit', 'write', 'grep', 'find', 'ls'] :
   access === 'read' ? ['read', 'grep', 'find', 'ls'] : [];
+
+module.exports.scoutHelper = null;
+// Pi reads the person's own tool server file itself.
+module.exports.loadsOwnServers = true;

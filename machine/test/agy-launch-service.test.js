@@ -17,7 +17,7 @@ test('fresh Antigravity start sends fixed model and effort to tmux while retaini
   adapter.prepare = () => {};
   try {
     const machine = new MachineService({ stateDir: path.join(dir, 'state') });
-    machine.config = { host: '127.0.0.1', port: 1 }; machine.checkReady = async () => {}; machine.persistSessions = async () => {}; machine.createWorktree = async () => ({ worktree }); machine.liveTmux = () => new Set();
+    machine.config = { agent_transport: 'terminal', host: '127.0.0.1', port: 1 }; machine.checkReady = async () => {}; machine.persistSessions = async () => {}; machine.createWorktree = async () => ({ worktree }); machine.liveTmux = () => new Set();
     const session = await machine.start({ name: 'wc-test-worker', role: 'worker', cli: 'agy', thread_id: 'test', token: 'token', worktree, model: 'gemini-4-neon-low', effort: 'xhigh' });
     const argv = fs.readFileSync(log, 'utf8');
     assert.match(argv, /--model' 'gemini-4-neon' '--effort' 'high/);
@@ -40,7 +40,7 @@ test('service round trip fences stale admissions, retains accepted receipt, and 
   adapter.modelCatalog = async () => [{ value: 'claude-test', label: 'Claude test', efforts: ['high'] }];
   const machine = new MachineService({ stateDir: path.join(dir, 'state') });
   const secret = path.join(dir, 'secret'); fs.writeFileSync(secret, 'fixture');
-  machine.config = { host: '127.0.0.1', port: 1, secret_file: secret }; machine.checkReady = async () => {}; machine.createWorktree = async () => ({ worktree }); machine.liveTmux = () => new Set();
+  machine.config = { agent_transport: 'terminal', host: '127.0.0.1', port: 1, secret_file: secret }; machine.checkReady = async () => {}; machine.createWorktree = async () => ({ worktree }); machine.liveTmux = () => new Set();
   const server = http.createServer((req, res) => machine.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const api = async (method, url, body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'x-wheelchair-machine-secret': 'fixture', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json() }; };
   try {
@@ -102,7 +102,7 @@ test('a catalog-named opaque model that disappears is refused as unavailable bef
   adapter.modelCatalog = async () => rows;
   const machine = new MachineService({ stateDir: path.join(dir, 'state') });
   const secret = path.join(dir, 'secret'); fs.writeFileSync(secret, 'fixture');
-  machine.config = { host: '127.0.0.1', port: 1, secret_file: secret }; machine.checkReady = async () => {}; machine.createWorktree = async () => ({ worktree }); machine.liveTmux = () => new Set();
+  machine.config = { agent_transport: 'terminal', host: '127.0.0.1', port: 1, secret_file: secret }; machine.checkReady = async () => {}; machine.createWorktree = async () => ({ worktree }); machine.liveTmux = () => new Set();
   const server = http.createServer((req, res) => machine.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const api = async (method, url, body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'x-wheelchair-machine-secret': 'fixture', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json() }; };
   try {

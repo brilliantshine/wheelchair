@@ -18,6 +18,14 @@ module.exports = function native(config) {
   const requests = new Map();
   const approvals = new Map();
   const seen = new Set();
+  const helpers = new Map();
+  let leadEnded = false;
+  function stopHelpers(send) {
+    for (const [threadId, turnId] of helpers) {
+      send({ id: ++next, method: 'turn/interrupt', params: { threadId, turnId } });
+    }
+    helpers.clear();
+  }
   let finalAnswer;
   let next = 0, thread, active, inFlight = 0;
   const tools = config.agentTools
@@ -26,9 +34,10 @@ module.exports = function native(config) {
   function openThread() {
     return rpc(conversation ? 'thread/resume' : 'thread/start', {
       ...(tools.length && !conversation ? { dynamicTools: tools } : {}),
-      ...(writable || config.projectServers ? { config: {
+      ...(writable || config.projectServers || Number.isInteger(config.compaction_limit) ? { config: {
         ...(writable ? { sandbox_workspace_write: { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true, writable_roots: [] } } : {}),
         ...(config.projectServers ? { mcp_servers: config.projectServers } : {}),
+        ...(Number.isInteger(config.compaction_limit) ? { model_auto_compact_token_limit: config.compaction_limit } : {}),
       } } : {}),
       cwd, model, sandbox: config.sandbox, approvalPolicy: config.reviewCommands ? 'on-request' : 'never',
       ...(conversation ? { threadId: conversation } : {}),
@@ -115,6 +124,15 @@ module.exports = function native(config) {
           send({ id, error: { code: -32601, message: 'Unsupported request' } });
           return;
         }
+        if (thread && params?.threadId && params.threadId !== thread) {
+          if (method === 'turn/started' && params.turn?.id) {
+            helpers.set(params.threadId, params.turn.id);
+            if (leadEnded) stopHelpers(send);
+          } else if (method === 'turn/completed' && helpers.get(params.threadId) === params.turn?.id) {
+            helpers.delete(params.threadId);
+          }
+          return;
+        }
         if (!thread || params?.threadId !== thread) return;
         if (method === 'serverRequest/resolved') {
           for (const [permission, entry] of approvals) {
@@ -138,6 +156,7 @@ module.exports = function native(config) {
             digest: require('node:crypto').createHash('sha256').update(params.item.text.trim()).digest('hex') });
         }
         if (method === 'turn/started') {
+          leadEnded = false;
           if (active !== params.turn.id) finalAnswer = undefined;
           active = params.turn.id;
           emit({ type: 'started', turn: active });
@@ -145,6 +164,8 @@ module.exports = function native(config) {
         if (method === 'turn/completed') {
           let report;
           if (active === params.turn.id) {
+            leadEnded = true;
+            stopHelpers(send);
             if (config.saveReport && params.turn.status === 'completed') report = config.saveReport(active, finalAnswer);
             finalAnswer = undefined;
             active = null;
@@ -194,6 +215,10 @@ module.exports = function native(config) {
         const turn = request.method === 'turn/start' ? result?.turn?.id
           : request.method === 'turn/steer' ? result?.turnId : request.turn;
         const accepted = !error && result && turn && (!request.turn || turn === request.turn);
+        if (request.method === 'turn/interrupt' && accepted && active === request.turn) {
+          leadEnded = true;
+          stopHelpers(send);
+        }
         const refused = request.method === 'turn/steer' && error?.code === -32600;
         emit({ type: 'receipt', submit: request.submit, turn, outcome: refused ? 'refused' : accepted ? 'accepted' : 'uncertain' });
       }
@@ -202,3 +227,7 @@ module.exports = function native(config) {
 };
 
 module.exports.pilotLead = true;
+// Codex reads the person's own tool server file itself.
+module.exports.loadsOwnServers = true;
+
+module.exports.scoutHelper = 'spawn_agent';

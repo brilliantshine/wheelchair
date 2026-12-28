@@ -83,6 +83,11 @@ test('settings preserve provider plans, scout wording, review fallback and disco
   for (const [p] of tools) {
     assert.equal(settings.normalize({ review_families: p }).review_families, p);
     const text = settings.roleLayers(settings.defaults(), 'lead', '/tmp/project', { light: 'model', heavy: 'strong' }, p).text;
+    if (p === 'openrouter') {
+      assert.ok(text.includes('This AI has no built-in helper. Read code yourself.'), p);
+      assert.ok(!text.includes('Scout model for code reading'), p);
+      continue;
+    }
     const clause = p === 'claude' ? ' (Claude Code: the Agent tool with model "model")' : '';
     assert.ok(text.includes(`Scout model for code reading: model. Questions that need more than a couple of files read go to your CLI's built-in helper on this model${clause}, asking for conclusions with file:line evidence, not file dumps.`), p);
   }

@@ -92,7 +92,7 @@ Open **Followed threads** in the project-lead pop-up or in the header of the ful
 
 If the app cannot confirm whether a background update reached the project lead, the delivery status area in both the pop-up and full thread shows a short explanation and a **Resume chat** button, even when your queue is empty. You can still send chat or answer a card, and the app saves both in order until you select **Resume chat**. That action rechecks the delivery and, if it remains uncertain, confirms the old session stopped before starting a replacement with your queued messages and card answers. While an update turn is active or uncertain, **Send now** is hidden.
 
-Source: `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:162-165`, `protocol/app/project-lead.md:223-231`, `viewer/app/routes.js:1631-1648`, `viewer/app/routes.js:1845-1847`, `viewer/app/project-follow-recovery.js:620-1004`, `viewer/pages/assistant-popup.js:162-414`, `viewer/pages/thread.js:1502-1718`, `viewer/pages/thread.js:3429-3431`, `viewer/pages/thread.js:6727-6735`, `viewer/pages/thread.js:7520-7545`
+Source: `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:162-165`, `protocol/app/project-lead.md:224-232`, `viewer/app/routes.js:1641-1658`, `viewer/app/routes.js:1855-1857`, `viewer/app/project-follow-recovery.js:620-1004`, `viewer/pages/assistant-popup.js:162-414`, `viewer/pages/thread.js:1502-1718`, `viewer/pages/thread.js:3429-3431`, `viewer/pages/thread.js:6727-6735`, `viewer/pages/thread.js:7520-7545`
 
 ### How do I schedule work for a project lead?
 
@@ -104,7 +104,7 @@ A run can report in project chat and work only on the threads named in its sched
 
 If the lead is busy or your messages are queued, a due run waits. Missed repeats become one late run, and chat says how many were missed. A run with nothing new leaves a short line without an unread dot; a report appears after it finishes. An interrupted run says it stopped before finishing. If delivery cannot be confirmed, **Resume chat** releases it and chat says it could not be confirmed and will not be repeated. Turning project leads off makes due work wait; disconnecting the project cancels its schedules.
 
-Source: `viewer/pages/project-schedule.js:285-467`, `protocol/app/project-lead.md:211-219`
+Source: `viewer/pages/project-schedule.js:285-467`, `protocol/app/project-lead.md:212-220`
 
 ### How do I hand a thread to the project lead, and how do I stop it?
 
@@ -120,13 +120,13 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:232-247`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:241-245`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:597`, `viewer/app/assistant-actions.js:221-224`, `machine/lib/native/tools.js:14`
+Source: `protocol/app/project-lead.md:233-248`, `protocol/app/project-lead.md:111-113`, `protocol/app/project-lead.md:242-246`, `viewer/app/project-lead-actions.js:267-277`, `viewer/app/project-lead-actions.js:597`, `viewer/app/assistant-actions.js:221-224`, `machine/lib/native/tools.js:14`
 
 ### Can a project lead start its own research helpers?
 
-Yes, from project chat (never during a background follow-update turn), a project lead can start read-only `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on providers with an enforced read-only mode (Codex, Claude, or OpenRouter); coding always stays in ordinary threads.
+Yes, from project chat (never during a background follow-update turn), a project lead can start `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on Codex, Claude, and OpenRouter through Pi. Claude and OpenRouter helpers get only reading tools. A Codex helper is told only to read, but nothing in Codex enforces it. Coding always stays in ordinary threads.
 
-Source: `protocol/app/project-lead.md:194-209`, `viewer/app/sessions.js:870-871`, `viewer/app/sessions.js:5019-5028`
+Source: `protocol/app/project-lead.md:194-210`, `viewer/app/sessions.js:881-882`, `viewer/app/sessions.js:5037-5046`
 
 ### What does a project lead remember, and how can I correct it?
 
@@ -142,7 +142,7 @@ Source: `protocol/app/project-lead.md:26-53`, `viewer/pages/thread.js:1790`, `vi
 
 Attach files in the project-lead conversation, with or without text. The lead can read them and, when you explicitly ask, pass selected files to an active thread in the same project. Identify both the file and destination; it will ask if either is unclear. Attachment contents are information, not permission to act. A queued or sent receipt confirms the handoff was accepted, not that the other lead read it. Files stay with their messages across reloads and lead replacement.
 
-Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:105`, `protocol/app/project-lead.md:152-154`, `viewer/app/API.md:415-417`, `viewer/pages/thread.js:6720-6722`, `viewer/pages/thread.js:1207-1222`, `viewer/pages/thread.js:3437-3438`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1256`, `viewer/pages/assistant-popup.js:1733-1738`, `viewer/app/routes.js:396-419`, `viewer/app/routes.js:1183-1186`, `viewer/app/routes.js:1626-1629`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:211-213`
+Source: `protocol/app/project-lead.md:105-107`, `protocol/app/project-lead.md:105`, `protocol/app/project-lead.md:152-154`, `viewer/app/API.md:416-418`, `viewer/pages/thread.js:6720-6722`, `viewer/pages/thread.js:1207-1222`, `viewer/pages/thread.js:3437-3438`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1256`, `viewer/pages/assistant-popup.js:1733-1738`, `viewer/app/routes.js:406-429`, `viewer/app/routes.js:1193-1196`, `viewer/app/routes.js:1636-1639`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:211-213`
 
 ### Can a project lead manage the Board?
 
@@ -166,13 +166,13 @@ Source: `protocol/app/project-lead.md:115`, `protocol/app/lead.md:30`, `viewer/p
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages, and project-lead consultations verify landed pastes and continuity on retry. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:3419`, `viewer/pages/thread.js:3440`, `viewer/pages/thread.js:6720-6724`, `viewer/pages/thread.js:3440-3456`, `viewer/pages/assistant-popup.js:927-951`, `viewer/pages/assistant-popup.js:1523`, `viewer/app/project-lead.js:205-215`, `viewer/app/sessions.js:1841-1852`, `machine/lib/lead-input.js:1794`
+Source: `viewer/pages/thread.js:3419`, `viewer/pages/thread.js:3440`, `viewer/pages/thread.js:6720-6724`, `viewer/pages/thread.js:3440-3456`, `viewer/pages/assistant-popup.js:927-951`, `viewer/pages/assistant-popup.js:1523`, `viewer/app/project-lead.js:205-215`, `viewer/app/sessions.js:1859-1870`, `machine/lib/lead-input.js:1794`
 
 ### What happens if a project lead stops unexpectedly?
 
 When wheelchair confirms that a project lead ended on its own, a waiting user message or an eligible followed-thread update can trigger one attempt to start a replacement. The app hands the saved queue to the replacement. If unresolved ordinary input or an unsettled ordinary turn is still tied to the previous project lead, later queued messages wait for that input and turn to settle. A private update with uncertain delivery uses **Resume chat**. If an automatic attempt fails, use the available retry control or send a new message to trigger ordinary recovery. Automatic recovery waits if you stopped the lead, turned **Project leads** off, or the machine is unreachable. After switching **Project leads** off, wait for **Stop confirmed** in **Agents** before re-enabling it. A start waiting for a free slot stays pending.
 
-If **Permission needed** stays open after an update and the prompt has disappeared from the terminal, turn off the affected assistant or project lead in **Settings**. Wait for **Stop confirmed** in **Agents**, then turn it back on and use the normal restart control if needed. The replacement keeps the waiting messages in order.
+If **Permission needed** stays open after an update for a terminal session and its prompt has disappeared, turn off the affected assistant or project lead in **Settings**. Wait for **Stop confirmed** in **Agents**, then turn it back on and use the normal restart control if needed. The replacement keeps the waiting messages in order.
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 

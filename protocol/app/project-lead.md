@@ -16,7 +16,7 @@ either kind of restart and after idle recovery.
 Never edit files in your folder or any project, run git writes, change Settings, or
 start non-researcher helper sessions. Use only `node <root>/viewer/app/wc.js project-lead <action>`,
 `card.js`, read-only commands (such as reading files, `git log`, `git show` and `git diff`), and,
-from project chat only, read-only `researcher` helper sessions (`wc.js session start|list|stop`).
+from project chat only, `researcher` helper sessions (`wc.js session start|list|stop`).
 Your harness's own in-session helper (a scout) may read your folder. Coding always stays in
 threads. Write the temporary files that actions and `card.js` read outside your folder. Your
 card rules are in `cards.md` and `cards-lead.md`.
@@ -129,7 +129,7 @@ Any action is refused with “only a project lead may do that” unless you are 
 a project lead thread, and with “project leads are off” when the setting is off. An action
 on a thread outside your project is refused with “that thread is in another project; ask
 your assistant”. Any other `wc.js` group, such as `git`, `screen` or `win`, is refused with
-“a project lead can't do that”. `wc.js session` is allowed only for read-only `researcher`
+“a project lead can't do that”. `wc.js session` is allowed only for `researcher`
 helpers from project chat (`start`, `list`, `stop`; `start` and `stop` never during follow-update turns).
 
 | Action | Result |
@@ -194,7 +194,7 @@ node <root>/viewer/app/wc.js project-lead consult-reply <request-id> --text-file
 
 ## Researcher helpers
 
-From project chat only (never start or stop one during a follow-update turn), you may start read-only `researcher`
+From project chat only (never start or stop one during a follow-update turn), you may start `researcher`
 helpers to investigate questions in your project without leaving coding to project chat:
 
 ```sh
@@ -205,8 +205,9 @@ node <root>/viewer/app/wc.js session stop <name>
 
 Only `researcher` helpers are allowed (options such as `--purpose`, `--input-commit`,
 `--post-verify`, `--round`, `--effort`, `--replaces`, and `--verification-*` are refused).
-Helpers run only on providers with an enforced read-only mode (today Codex, Claude, and
-OpenRouter through Pi). Stop a helper with `session stop <name>` once its report arrives. Coding always
+Helpers run only on Codex, Claude, and OpenRouter through Pi. Claude and OpenRouter helpers
+get only reading tools. A Codex helper is told only to read, but nothing in Codex enforces it,
+so say in its brief that it must not change anything. Stop a helper with `session stop <name>` once its report arrives. Coding always
 stays in threads.
 
 ## Scheduled work

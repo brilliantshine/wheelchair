@@ -255,7 +255,7 @@ test('version timeout and nonzero exit make authenticated Kimi accounts ineligib
   try {
     process.env.HOME = root; process.env.PATH = `${bin}:/usr/bin:/bin`; process.env.KIMI_CODE_HOME = fixture();
     assert.equal(kimi.loginStatus(null).logged_in, true);
-    const machine = Object.create(MachineService.prototype); machine.options = { kimiVersionTimeoutMs: 100 }; machine.sessions = {}; machine.liveTmux = () => new Set();
+    const machine = Object.create(MachineService.prototype); machine.options = { kimiVersionTimeoutMs: 100 }; machine.config = { agent_transport: 'terminal' }; machine.sessions = {}; machine.liveTmux = () => new Set();
     machine.signInGeneration = new SignInGeneration(path.join(root, 'state'));
     fs.writeFileSync(file, '#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\necho 2.6.3\nexec sleep 2\n', { mode: 0o755 });
     await machine.checkVersion('kimi');
@@ -386,7 +386,7 @@ test('status lists multiple Kimi accounts and version problem suppresses account
       fs.writeFileSync(path.join(dir, 'wheelchair-account.json'), JSON.stringify({ id, cli: 'kimi' }));
       fs.mkdirSync(path.join(dir, 'credentials')); fs.writeFileSync(path.join(dir, 'credentials', 'dummy.json'), '{}'); fs.writeFileSync(path.join(dir, 'config.toml'), '[providers."managed:kimi-code".oauth]\nkey = "oauth/dummy"\noauth_host = "https://auth.kimi.ai"\n');
     }
-    const machine = Object.create(MachineService.prototype); machine.sessions = {}; machine.liveTmux = () => new Set();
+    const machine = Object.create(MachineService.prototype); machine.config = { agent_transport: 'terminal' }; machine.sessions = {}; machine.liveTmux = () => new Set();
     machine.signInGeneration = new SignInGeneration(path.join(root, 'state'));
     await machine.checkVersion('kimi'); const status = machine.status(); assert.ok(status.accounts.every(entry => !('authenticated' in entry))); const entries = status.accounts.filter(a => a.cli === 'kimi');
     assert.equal(entries.length, 3); assert.match(status.kimi.problem, /found 2.6.2/);

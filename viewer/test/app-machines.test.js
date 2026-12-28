@@ -166,7 +166,7 @@ test('wc.js sends provider constraints and prints waiting and notice output', as
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
-test('native-only machine and session pins cannot reach an older terminal launcher', async t => {
+test('only session pins select the native launcher despite a retired machine pin', async t => {
   const { MachineClient } = require('../app/machine-client');
   const calls = [];
   let reply;
@@ -189,18 +189,20 @@ test('native-only machine and session pins cannot reach an older terminal launch
   machines.hearth.required_native_protocol = 1;
   await fs.writeFile(state.machinesPath, JSON.stringify(machines));
   await state.markMachineSeen('hub', new Date().toISOString());
-  await assert.rejects(start(body), { status: 409 });
+  assert.deepEqual(await start(body), {});
+  machines.hearth.required_native_protocol = 2;
+  await fs.writeFile(state.machinesPath, JSON.stringify(machines));
+  assert.deepEqual(await start(body), {});
   await assert.rejects(start({ ...body, required_native_protocol: 2 }), { status: 409 });
-  assert.equal(calls.length, 2);
-  for (const call of calls) assert.deepEqual(call, ['/v1/native/sessions', 'POST', pinned]);
+  assert.deepEqual(calls.map(call => call[0]), ['/v1/native/sessions', '/v1/sessions', '/v1/sessions']);
   assert.equal(body.required_native_protocol, undefined);
   const valid = { ...body, transport: 'native', native_runtime: { version: 1 } };
   for (const change of [{ transport: 'tmux' }, { name: 'wrong' }, { native_runtime: { version: 2 } }]) {
     reply = { ...valid, ...change };
-    await assert.rejects(start(body), error => !error.status && error.message === 'unconfirmed native launch');
+    await assert.rejects(start(pinned), error => !error.status && error.message === 'unconfirmed native launch');
   }
   reply = valid;
-  assert.deepEqual(await start(body), valid);
+  assert.deepEqual(await start(pinned), valid);
   await client.call('hub', '/v1/sessions', 'GET');
   assert.deepEqual(calls.at(-1), ['/v1/sessions', 'GET', null]);
 });

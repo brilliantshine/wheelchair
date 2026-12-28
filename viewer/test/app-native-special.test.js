@@ -24,13 +24,17 @@ const argv = process.argv;
 if (argv[2] === '--version') { console.log('2.1.348 (Claude Code)'); process.exit(0); }
 if (argv[2] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0); }
 const value = flag => argv[argv.indexOf(flag) + 1];
-if (process.env.WHEELCHAIR_SESSION_TOKEN || value('--tools') !== '' || !fs.statSync(value('--append-system-prompt-file')).size) process.exit(1);
+if (process.env.WHEELCHAIR_SESSION_TOKEN || !fs.statSync(value('--append-system-prompt-file')).size) process.exit(1);
 const session_id = value('--session-id');
 const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const tool = require(entry.args[0]).connect(entry.args[1]);
 const root = ${JSON.stringify(root)};
 const names = tool.tools.map(t => t.name);
 const mode = names.includes('wheelchair_assistant_threads') ? 'assistant' : names.includes('wheelchair_project_lead_threads') ? 'project_lead' : names.includes('wheelchair_session_history') ? 'ordinary' : 'helper';
+// Only a researcher or a lead with command access has tools of its own.
+const own = mode === 'helper' ? ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']
+  : mode === 'ordinary' && names.includes('wheelchair_shell') ? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Skill'] : [];
+if (value('--tools').split(',').filter(Boolean).sort().join() !== own.sort().join()) process.exit(1);
 const log = text => fs.appendFileSync(root + '/' + mode + '.log', text + '\\n');
 log(JSON.stringify(names));
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
@@ -76,10 +80,8 @@ for (const cli of ['codex', 'claude']) test(cli + ' native assistant and project
   const priorHome = process.env.CODEX_HOME;
   delete process.env.CODEX_HOME;
   t.after(() => { if (priorHome !== undefined) process.env.CODEX_HOME = priorHome; });
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    Object.assign(instance.options, { nativePilotProject: project, nativePilotSpecial: true, nativePilotChildren: true });
+  const ctx = await setupRealMachine({ machineOptions: ({ project }) => ({ nativePilotProject: project, nativePilotSpecial: true, nativePilotChildren: true, ...(cli === 'claude' ? { nativePilotProviders: [cli] } : {}) }), beforeViewerStart: async ({ root }) => {
     if (cli === 'claude') {
-      instance.options.nativePilotProviders = [cli];
       return fs.writeFile(path.join(root, 'bin', cli), claudeFixture(root), { mode: 0o755 });
     }
     await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
@@ -226,7 +228,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.ok((await log()).includes(ordinary.id), mode + ' thread visibility');
     await send('correction');
     await until(async () => (await log()).includes('steered correction'), mode + ' correction');
-    await until(async () => (await lead()).turn_ended, mode + ' settled');
+    // The turn can end before the hub has the correction's receipt; it leaves the queue once it is recorded as sent.
+    await until(async () => { const s = await lead(); return s.turn_ended && !s.queue.length; }, mode + ' settled');
     if (cli === 'claude') {
       const echoes = (await fs.readFile(path.join(ctx.root, mode + '.echo'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
       const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.body.thread + '.json'), 'utf8'));
@@ -295,6 +298,39 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   await until(async () => { const s = await projectSession(); return s.turn_ended && !s.queue.length; }, 'resumed normal chat');
 });
 
+
+test('a project lead starts a Claude researcher with web access and no shell', { timeout: 60000 }, async t => {
+  const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
+    const script = claudeFixture(root)
+      .replace('log(JSON.stringify(names));', "log(JSON.stringify({ names, own: value('--tools') }));");
+    await fs.writeFile(path.join(root, 'bin', 'claude'), script, { mode: 0o755 });
+  } });
+  const { instance } = ctx;
+  t.after(async () => {
+    try {
+      for (const owner of instance.nativeOwners.owners.values()) await until(() => instance.nativeOwners.stop(owner.launch), 'stop');
+    } finally { await ctx.close(); }
+  });
+  instance.config.hub_url = ctx.server.url;
+  await thread(ctx, { project: ctx.project, cli: 'claude' });
+  assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on', provider_orders: { 'project-lead': ['claude'], researcher: ['claude'] } } })).status, 200);
+  const made = await api(ctx, '/project-leads', { method: 'POST', body: { machine: 'hub', path: ctx.project } });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const route = '/threads/' + made.body.thread;
+  const lead = async () => (await api(ctx, route + '/chat')).body.thread.sessions[0];
+  const send = async text => assert.equal((await api(ctx, route + '/messages', { method: 'POST', body: { text, client_id: text } })).status, 202);
+  await send('initialize');
+  await until(async () => { const s = await lead(); return s?.ready && s.turn_ended; }, 'project lead ready');
+  await send('helper-fixture');
+  await until(async () => fs.readFile(path.join(ctx.root, 'helper.log'), 'utf8').catch(() => ''), 'researcher launched');
+  const row = JSON.parse((await fs.readFile(path.join(ctx.root, 'helper.log'), 'utf8')).split('\n')[0]);
+  assert.deepEqual(row.own.split(','), ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']);
+  assert.ok(!row.names.includes('wheelchair_shell'));
+  const helper = await until(() => Object.values(instance.sessions).find(s => s.project_lead_helper), 'researcher registered');
+  assert.equal(helper.role, 'researcher');
+  assert.equal(helper.cli, 'claude');
+});
+
 for (const native of [true, false]) {
   test(`assistant live restart uses the ${native ? 'native-only' : 'tmux'} request and adopts its receipt`, async t => {
     const { createServer } = require('node:http');
@@ -333,7 +369,7 @@ for (const native of [true, false]) {
         return reply(200, {
           version: 'test-version', live_restart: 1, claude: { installed: true, logged_in: true },
           accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }], sessions: listed,
-          ...(native ? { native_restart_protocol: 1, native_restart_sessions: [{ name: source.name, instance: discoverInstance }] } : {}),
+          ...(native ? { agent_transport: 'native', native_restart_protocol: 1, native_restart_sessions: [{ name: source.name, instance: discoverInstance }] } : {}),
         });
       }
       if (request.method === 'GET' && route === '/v1/sessions') return reply(200, listed);

@@ -91,11 +91,11 @@ esac
   });
   await listen(hub);
   write(path.join(root, 'secret'), 'correct-secret\n', 0o600);
-  write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: path.join(root, 'secret'), host: '127.0.0.1', port: 0, hub_url: `http://127.0.0.1:${hub.address().port}` }));
+  write(path.join(state, 'machine.json'), JSON.stringify({ ...(native ? {} : { agent_transport: 'terminal' }), secret_file: path.join(root, 'secret'), host: '127.0.0.1', port: 0, hub_url: `http://127.0.0.1:${hub.address().port}` }));
 
   const f = { root, state, live, log, hold, broken, relayed };
   const boot = async () => {
-    f.machine = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0 });
+    f.machine = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0, ...(native ? { nativePilotProject: path.join(root, 'a'), nativePilotChildren: true, nativePilotPlanning: true } : {}) });
     await f.machine.listen();
     f.base = `http://127.0.0.1:${f.machine.server.address().port}`;
   };

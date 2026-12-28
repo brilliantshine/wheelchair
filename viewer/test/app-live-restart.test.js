@@ -912,7 +912,7 @@ test('deterministic contention at final dispatch and durable adoption (settings 
     hub.client.call = async (machineName, route, method, body) => {
       if (route === '/v1/status' && method === 'GET') {
         statusCalls++;
-        if (statusCalls === 4) {
+        if (statusCalls === 5) {
           // Inside withProjectDispatch final compatibility check: publish marker via removeProject path before save!
           enteredCompat();
           await withTimeout(new Promise((r) => { releaseCompat = r; }), 5000, 'release compat');
@@ -956,7 +956,7 @@ test('deterministic contention at final dispatch and durable adoption (settings 
     const compatHit = withTimeout(new Promise((r) => { enteredCompat = r; }), 5000, 'final compat');
     const origCall = hub.client.call.bind(hub.client);
     hub.client.call = async (machineName, route, method, body) => {
-      if (route === '/v1/status' && method === 'GET' && ++statusCalls === 3) {
+      if (route === '/v1/status' && method === 'GET' && ++statusCalls === 5) {
         enteredCompat();
         await withTimeout(new Promise((r) => { releaseCompat = r; }), 5000, 'release final compat');
       }
@@ -3371,7 +3371,7 @@ test('a native lead stays live when its machine lacks the required restart proto
   await hub.save(thread);
   const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: lead.name, attempt_id: 'no-runtime' });
   assert.equal(response.status, 409);
-  assert.match(response.body.error, /compatible machine/);
+  assert.match(response.body.error, /without a terminal; update it first/);
   assert.equal(machine.calls.some(call => call.body?.action === 'stop'), false);
   assert.equal((await hub.thread(thread.id)).sessions[0].live, true);
 });
@@ -3799,6 +3799,7 @@ async function restartCardFixture({ ended = false, native = false, member = fals
   if (ended) Object.assign(lead, { live: false, ready: false, status: 'ended' });
   if (native) {
     Object.assign(lead, { transport: 'native', native_runtime: { version: 1 }, session_instance: 'old-instance', pane_generation: 1 });
+    machine.status.agent_transport = 'native';
     machine.status.native_restart_protocol = 1;
     machine.status.native_restart_sessions = [{ name: lead.name, instance: lead.session_instance }];
     machine.startHandler = body => ({
@@ -3954,6 +3955,22 @@ test('a failed ordinary waiting restart reports the latest lead when a slot open
   assert.equal(latest.status, 'failed');
   assert.equal(latest._stall.detail.error, 'slot launch refused');
   assert.deepEqual(saved.cards.filter(item => item.reason === 'lead_restart' && !item.answered).map(item => item.session), [latest.name]);
+});
+
+test('live restart saves a sanitized machine refusal on its replacement', async t => {
+  for (const [code, status] of [['native_program', 422], ['native_settings', 422], ['native_model', 422], ['native_exit', 422], ['unknown', 422], ['unknown', 600]]) await t.test(`${code} ${status}`, async t => {
+    const { hub, machine } = await makeFixture();
+    t.after(() => hub.close());
+    const thread = await seedLiveThread(hub);
+    const lead = thread.sessions[0];
+    machine.sessions.set(lead.name, { ...lead, thread_id: thread.id });
+    machine.startHandler = () => { throw Object.assign(new Error('private details'), { status, code }); };
+    const response = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: lead.name, attempt_id: 'refused' });
+    assert.equal(response.body.state, 'failed');
+    const saved = await hub.thread(thread.id);
+    assert.deepEqual(saved.sessions.find(item => item.name === response.body.replacement).start_failure,
+      { code: code === 'unknown' ? null : code, status: status <= 599 ? status : null });
+  });
 });
 
 test('an unlaunched live replacement exposes one Restart lead card', async t => {
@@ -4253,7 +4270,7 @@ test('a start-problem placement refuses a live restart before stopping its lead'
   const { hub, machine } = await makeFixture();
   t.after(() => hub.close());
   const thread = await seedLiveThread(hub);
-  machine.status.native_starts = { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } };
+  machine.status.native_starts = { default: { lead: { required: true, clis: ['claude'] } } };
   machine.status.claude = { installed: false, logged_in: true, tool_observation: 'missing' };
   const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'blocked-start' });
   assert.equal(result.status, 409);
@@ -4268,7 +4285,7 @@ test('a program becoming unavailable after the stop leaves one waiting card unti
   const { hub, machine } = await makeFixture();
   t.after(() => hub.close());
   const thread = await seedLiveThread(hub);
-  machine.status.native_starts = { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } };
+  machine.status.native_starts = { default: { lead: { required: true, clis: ['claude'] } } };
   machine.status.claude = { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' };
   machine.stopHandler = name => {
     machine.sessions.delete(name);
@@ -4303,7 +4320,7 @@ test('live restart drops an inherited blocked Antigravity pool for a usable AI',
   Object.assign(thread.sessions[0], { cli: 'agy', provider: 'gemini', account: 'default-gemini', model: 'claude-sonnet-5', quota_pool: 'third-party' });
   await hub.save(thread);
   Object.assign(machine.status, {
-    native_starts: { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } },
+    native_starts: { default: { lead: { required: true, clis: ['claude'] } } },
     claude: { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' },
     agy: { installed: false, logged_in: true, tool_observation: 'missing' },
     accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],

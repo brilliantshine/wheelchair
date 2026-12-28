@@ -76,9 +76,9 @@ class MachineClient {
     // Old services ignore unknown JSON fields on /v1/sessions. A distinct
     // path keeps a pinned launch from ever reaching their terminal launcher.
     const native = method === 'POST' && suffix === '/v1/sessions'
-      && (machine.required_native_protocol !== undefined || body?.required_native_protocol !== undefined);
+      && body?.required_native_protocol !== undefined;
     if (native) {
-      if ([machine.required_native_protocol, body?.required_native_protocol].some(v => v !== undefined && v !== 1))
+      if (body.required_native_protocol !== 1)
         throw appError(409, 'unsupported native session protocol');
       body = { ...body, required_native_protocol: 1 };
       suffix = '/v1/native/sessions';

@@ -106,7 +106,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       return reply({ thread: { id: 'thread-1' }, model: params.model });
     }
     if (process.env.MODE === 'private-shell') {
-      if (process.env.WHEELCHAIR_SESSION_TOKEN || process.env.WC_FIXTURE_CODEX_SERVICE_ONLY
+      if (process.env.WC_FIXTURE_CODEX_SERVICE_ONLY) fs.writeFileSync('service-env', process.env.WC_FIXTURE_CODEX_SERVICE_ONLY);
+      if (process.env.WHEELCHAIR_SESSION_TOKEN
           || process.argv.some(arg => arg.includes('fixture-codex-token'))) process.exit(4);
       return reply({ thread: { id: 'thread-1' }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
         sandbox: { type: 'dangerFullAccess' } });
@@ -2346,7 +2347,7 @@ test('fleet drain checks live compatibility and does not trust missing counts or
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => new Promise(resolve => server.close(resolve)));
-    return { address: '127.0.0.1', port: server.address().port, secret: 'private-token', required_native_protocol: 1 };
+    return { address: '127.0.0.1', port: server.address().port, secret: 'private-token' };
   };
   const hub = await serve(false), remote = await serve(true);
   write('machine', { host: hub.address, port: hub.port });
@@ -2366,7 +2367,7 @@ test('fleet drain checks live compatibility and does not trust missing counts or
   }
   change = {};
   write('machines', { hub, remote: { ...remote, required_native_protocol: undefined } });
-  assert.equal((await fleetInventory(root)).inventoryBlocked, true);
+  assert.equal((await fleetInventory(root)).inventoryBlocked, false);
   write('machines', { hub, remote: { ...remote, secret: 'wrong', last_seen: new Date().toISOString() } });
   assert.equal((await fleetInventory(root)).machines[1].state, 'unverified');
 });
@@ -2423,8 +2424,8 @@ test('legacy unconfirmed launches need matching instance and durable refusal evi
 
 test('enrolled ordinary bypass sessions save a full or read command grant', () => {
   const cwd = makeTempSync('trusted-shell-');
-  const { commandAccess, configured } = require('../lib/native/selection');
-  const options = configured({ protocol: 1, projects: [cwd], coordinator_shell_projects: ['/ignored'] }, {});
+  const { commandAccess } = require('../lib/native/selection');
+  const options = { nativePilotProject: cwd, nativeShellProjects: [cwd] };
   const facts = { project: cwd, permission_mode: 'bypass', codex_mode: 'unrestricted', role: 'lead' };
   for (const cli of ['claude', 'pi', 'kimi', 'agy', 'codex'])
     assert.equal(commandAccess(options, { ...facts, cli }), 'full');
@@ -2492,8 +2493,8 @@ test('native command profiles register the role’s exact Wheelchair and own too
   ];
   const legacyDenied = new Set(['build-integrator', 'build-lead', 'build-lead-docs', 'build-worker', 'planning']);
   const expectedOwn = {
-    claude: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
-    agy: ['read_file', 'write_file', 'edit_file', 'search_web'],
+    claude: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Skill'],
+    agy: ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent'],
     codex: [],
     pi: ['read', 'grep', 'find', 'ls'],
   };
@@ -2504,7 +2505,7 @@ test('native command profiles register the role’s exact Wheelchair and own too
       const commandAccess = cli === 'pi' ? 'read' : 'full';
       const expected = (words + (commandAccess === 'full' ? ' shell shell_wait' : '')).split(' ')
         .filter(name => cli !== 'codex' || name !== 'read_context').map(name => 'wheelchair_' + name).sort();
-      const config = { cli, role, agentTools, commandAccess, coordinatorShell: commandAccess === 'full', cwd: '/fixture',
+      const config = { cli, role, agentTools, commandAccess, ownAccess: commandAccess, coordinatorShell: commandAccess === 'full', cwd: '/fixture',
         model: 'test', roleFile: '/role', toolFile, sandbox: 'read-only', buildRepos: ['main', 'other'],
         documentBinding: 'doc', documentPlan: '@thread', sourceSnapshot: { root: '/fixture', revision: 'a'.repeat(40) },
         ...(agentTools.startsWith('build-') ? { buildBinding: 'build' } : {}),
@@ -2583,10 +2584,13 @@ test('trusted shell runs once in the assigned checkout, bounds output, waits and
   assert.equal(aborted.signal, 'SIGTERM');
 });
 
-test('unrestricted Codex starts with a full shell grant and its short provider environment', async t => {
+test('unrestricted Codex starts with a full shell grant and the service environment without the session token', async t => {
   const { root } = prepare('private-shell');
   const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root] });
   const adapter = require('../../connectors').machine('codex');
+  const native = adapter.native;
+  let shellEnv;
+  t.mock.method(adapter, 'native', function(config) { shellEnv = config.shellEnv; return native.call(this, config); });
   service.cliStatus = () => ({ version: '0.178.0' });
   service.launchEnv = () => [['PATH', root], ['MODE', 'private-shell']];
   const prior = process.env.WC_FIXTURE_CODEX_SERVICE_ONLY;
@@ -2602,6 +2606,12 @@ test('unrestricted Codex starts with a full shell grant and its short provider e
   await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true },
     adapter, '/unreadable', 'Fixture role.', 'lead');
   const handle = service.nativeOwners.owner(identity);
+  assert.equal(shellEnv.service.WC_FIXTURE_CODEX_SERVICE_ONLY, 'fixture-service');
+  assert.equal(fs.readFileSync(path.join(root, 'service-env'), 'utf8'), 'fixture-service');
+  assert.equal(shellEnv.session.MODE, 'private-shell');
+  assert.equal(shellEnv.session.WHEELCHAIR_SESSION_TOKEN, session.token);
+  assert.equal(shellEnv.session.WHEELCHAIR_PROGRESS, '1');
+  assert.equal(Object.hasOwn(shellEnv.session, 'PATH'), false);
   assert.equal(handle.commandAccess, 'full');
   assert.match(handle.sessionInstructions, /Commands and tools in this session/);
   assert.equal((await call(handle, { op: 'inspect' })).work, 'idle');
@@ -3452,7 +3462,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   // 2. Fresh launch starts at 0, saveReport skips missingReport during recovery, comparison verifier fails at once
   {
     const { handle, owners } = await spawnAgy('wc-agy-reviewer', { role: 'reviewer', agentTools: 'reviewer',
-      commandAccess: 'full', coordinatorShell: true });
+      commandAccess: 'full', ownAccess: 'full', coordinatorShell: true });
     await call(handle, { op: 'submit', id: 'rev1', text: 'MODE:refuse' });
     await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
     const rec = await lead.receipt(owners, handle, 'rev1');
@@ -3462,7 +3472,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.equal(rec.completion.error, undefined);
     assert.equal(rec.completion.native_refusal.tool, 'run_command');
     assert.deepEqual(rec.completion.native_refusal.tools.filter(name => !name.startsWith('wheelchair_')),
-      ['read_file', 'write_file', 'edit_file', 'search_web']);
+      ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent']);
     assert.ok(rec.completion.native_refusal.tools.includes('wheelchair_shell'));
     assert.ok(!rec.completion.native_refusal.tools.includes('run_command'));
 
@@ -3576,7 +3586,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
       assert.equal(handle.coordinatorShell, true);
       assert.ok(prompt.includes(handle.sessionInstructions));
       assert.deepEqual(handle.agyTools.filter(name => !name.startsWith('wheelchair_')),
-        ['read_file', 'write_file', 'edit_file', 'search_web']);
+        ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent']);
       assert.ok(!handle.agyTools.includes('run_command'));
     }
     return prompt;
@@ -4614,7 +4624,7 @@ shell.create = (...args) => {
 
 test('Pi reviewer reads an attachment through its saved read grant and never receives the shell', async t => {
   const profile = { role: 'reviewer', agentTools: 'reviewer', coordinatorShell: false };
-  const reader = await streamReportRunner(t, 'pi', { ...profile, commandAccess: 'read' });
+  const reader = await streamReportRunner(t, 'pi', { ...profile, commandAccess: 'read', ownAccess: 'read' });
   const names = tool => tool.tools.map(spec => spec.name);
   const contextTools = ['wheelchair_read_context', 'wheelchair_ack_context'];
   assert.deepEqual(names(reader.tool), [...contextTools, 'wheelchair_read_attachment']);
@@ -5506,7 +5516,10 @@ test('machine version refusals agree with adapter admission for each native prov
           } else if (problem === 'unsupported') {
             assert.equal(error.code, 'native_program');
             assert.equal(error.message, `Wheelchair does not support ${manifest.displayName} ${version} yet. Update Wheelchair`);
-          } else assert.equal(error.message, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`);
+          } else {
+            assert.equal(error.code, 'native_settings');
+            assert.equal(error.message, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`);
+          }
         }
         assert.equal(service.nativeOwners.reserved(session.name), false);
         return true;
@@ -5906,4 +5919,247 @@ test('settle-start returns unknown promptly when a running native owner never co
   assert.ok(calls >= 2);
   assert.ok(Date.now() - before < 1000);
   assert.equal((await call(handle, { op: 'inspect' })).process, 'running');
+});
+
+function loginShellFixture(rc, { shell = '/bin/bash', timeout = 2000, session = {} } = {}) {
+  const home = makeTempSync('native-login-');
+  const servicePath = path.join(home, 'service-bin');
+  fs.mkdirSync(servicePath);
+  fs.writeFileSync(path.join(home, '.bash_profile'), 'source "$HOME/.bashrc"\n');
+  fs.writeFileSync(path.join(home, '.bashrc'), rc);
+  fs.writeFileSync(path.join(home, '.zshrc'), rc);
+  const stop = new AbortController();
+  const turns = new Map();
+  const run = require('../lib/native/shell').create({ cwd: home, loginShell: shell, loginTimeoutMs: timeout,
+    shellEnv: { service: { HOME: home, ZDOTDIR: home, PATH: `${servicePath}:/usr/bin:/bin`, WHEELCHAIR_SESSION_TOKEN: 'service-secret' },
+      session: { WHEELCHAIR_SESSION_TOKEN: 'test-session-secret', WHEELCHAIR_PROGRESS: 'session', ...session } } },
+  stop.signal, turn => {
+    if (!turns.has(turn)) turns.set(turn, new AbortController());
+    return turns.get(turn).signal;
+  });
+  return { home, servicePath, run: (command, turn = 'one') => run(turn, { command }).then(JSON.parse), turns, stop };
+}
+
+test('login shell adds interactive PATH before service entries', async () => {
+  const f = loginShellFixture('case $- in *i*) ;; *) return;; esac\nexport PATH="$HOME/login-bin"\n');
+  fs.mkdirSync(path.join(f.home, 'login-bin'));
+  fs.writeFileSync(path.join(f.home, 'login-bin', 'fixture-tool'), '#!/bin/sh\necho found\n', { mode: 0o755 });
+  const result = await f.run('fixture-tool; printf "%s" "$PATH"');
+  assert.equal(result.output, `found\n${f.home}/login-bin:${f.servicePath}:/usr/bin:/bin`);
+});
+
+test('login output outside markers is ignored with and without newlines', async () => {
+  for (const text of ['printf startup', 'echo startup']) {
+    const f = loginShellFixture(`${text}\nexport LOGIN_VALUE=loaded\n`);
+    assert.equal((await f.run('printf "%s" "$LOGIN_VALUE"')).output, 'loaded');
+  }
+});
+
+test('login read ends with the shell when a startup program keeps its output open', async () => {
+  const f = loginShellFixture('sleep 30 &\necho $! > "$HOME/child"\nexport LOGIN_VALUE=loaded\n');
+  try { assert.equal((await f.run('printf "%s" "$LOGIN_VALUE"')).output, 'loaded'); }
+  finally { process.kill(Number(fs.readFileSync(path.join(f.home, 'child'), 'utf8'))); }
+});
+
+test('failed login keeps service and session environment and warns once without retry', async () => {
+  const f = loginShellFixture('echo read >> "$HOME/reads"\nexit 7\n');
+  const first = await f.run('printf "%s:%s" "$PATH" "$WHEELCHAIR_PROGRESS"');
+  assert.equal(first.output, `Your login files did not load, so tools they set up may be missing.\n${f.servicePath}:/usr/bin:/bin:session`);
+  assert.equal((await f.run('printf second')).output, 'second');
+  assert.equal(fs.readFileSync(path.join(f.home, 'reads'), 'utf8'), 'read\n');
+});
+
+test('timed out login kills its process group and warns once', async () => {
+  const f = loginShellFixture('sleep 120 &\necho $! > "$HOME/child"\nwait\n', { timeout: 1000 });
+  const first = await f.run('printf fallback');
+  assert.match(first.output, /^Your login files did not load, so tools they set up may be missing\.\nfallback$/);
+  assert.equal((await f.run('printf second')).output, 'second');
+  const pid = Number(fs.readFileSync(path.join(f.home, 'child'), 'utf8'));
+  await until(() => {
+    try { return /Z/.test(require('node:child_process').execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })); }
+    catch { return true; }
+  });
+});
+
+test('login cannot see the session token and session values override startup files', async () => {
+  const f = loginShellFixture('printf "%s" "${WHEELCHAIR_SESSION_TOKEN-unset}" > "$HOME/seen"\nexport WHEELCHAIR_SESSION_TOKEN=wrong WHEELCHAIR_PROGRESS=wrong\n');
+  const result = await f.run('printf "%s:%s" "$WHEELCHAIR_SESSION_TOKEN" "$WHEELCHAIR_PROGRESS"');
+  assert.equal(fs.readFileSync(path.join(f.home, 'seen'), 'utf8'), 'unset');
+  assert.equal(result.output, '[redacted]:session');
+});
+
+test('concurrent first commands share one login read', async () => {
+  const f = loginShellFixture('echo read >> "$HOME/reads"\nexport LOGIN_VALUE=loaded\n');
+  const results = await Promise.all([f.run('printf "$LOGIN_VALUE"'), f.run('printf "$LOGIN_VALUE"')]);
+  assert.deepEqual(results.map(r => r.output), ['loaded', 'loaded']);
+  assert.equal(fs.readFileSync(path.join(f.home, 'reads'), 'utf8'), 'read\n');
+});
+
+test('old flat shell environment still runs commands', async () => {
+  const home = makeTempSync('native-old-shell-');
+  const stop = new AbortController();
+  const run = require('../lib/native/shell').create({ cwd: home, shellEnv: { PATH: '/usr/bin:/bin', OLD_VALUE: 'preserved', WHEELCHAIR_SESSION_TOKEN: 'fake' } }, stop.signal, () => stop.signal);
+  assert.equal(JSON.parse(await run('one', { command: 'printf "$OLD_VALUE"' })).output, 'preserved');
+});
+
+const zshPath = [...new Set(['/bin', '/usr/bin', ...(process.env.PATH || '').split(path.delimiter)])]
+  .map(dir => path.join(dir, 'zsh')).find(file => { try { fs.accessSync(file, fs.constants.X_OK); return true; } catch { return false; } });
+test('zsh login reads interactive PATH', { skip: !zshPath && process.platform !== 'darwin' ? 'zsh is not installed' : false }, async () => {
+  assert.ok(zshPath, 'zsh must be installed on macOS');
+  const f = loginShellFixture('export PATH="$HOME/zsh-bin"\n', { shell: zshPath });
+  assert.equal((await f.run('printf "%s" "$PATH"')).output, `${f.home}/zsh-bin:${f.servicePath}:/usr/bin:/bin`);
+});
+
+test('cancelled login starts no command and a later turn reads again', async () => {
+  const f = loginShellFixture('echo read >> "$HOME/reads"\nwhile [ ! -f "$HOME/release" ]; do sleep .02; done\n');
+  const first = f.run('touch command-started');
+  await until(() => fs.existsSync(path.join(f.home, 'reads')));
+  f.turns.get('one').abort();
+  await assert.rejects(first, /inactive shell/);
+  assert.equal(fs.existsSync(path.join(f.home, 'command-started')), false);
+  fs.writeFileSync(path.join(f.home, 'release'), '');
+  assert.equal((await f.run('printf retried', 'two')).output, 'retried');
+  assert.equal(fs.readFileSync(path.join(f.home, 'reads'), 'utf8'), 'read\nread\n');
+});
+
+test('bad login output uses the old environment without retry', async () => {
+  const f = loginShellFixture('');
+  const fake = path.join(f.home, 'bash');
+  fs.writeFileSync(fake, '#!/bin/sh\necho bad-output\n', { mode: 0o755 });
+  const stop = new AbortController();
+  const run = require('../lib/native/shell').create({ cwd: f.home, loginShell: fake,
+    shellEnv: { service: { PATH: '/usr/bin:/bin' }, session: { WHEELCHAIR_SESSION_TOKEN: 'fake' } } }, stop.signal, () => stop.signal);
+  assert.match(JSON.parse(await run('one', { command: 'printf first' })).output, /missing\.\nfirst$/);
+  fs.writeFileSync(fake, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(JSON.parse(await run('one', { command: 'printf second' })).output, 'second');
+});
+
+test('overlapping commands survive a login shell startup output larger than a pipe buffer', async () => {
+  const f = loginShellFixture('printf "%070000d" 1\nexport LOGIN_VALUE=ready\n');
+  const results = await Promise.all([f.run('printf "$LOGIN_VALUE"'), f.run('printf "$LOGIN_VALUE"')]);
+  assert.deepEqual(results.map(result => result.output), ['ready', 'ready']);
+});
+
+test('session Windows environment overrides the login PATH last', async () => {
+  const f = loginShellFixture('export PATH="$HOME/login-bin"\n', { session: { PATH: '/windows/bin' } });
+  assert.equal((await f.run('printf "%s" "$PATH"')).output, '/windows/bin');
+});
+
+test('fault and exit evidence in the machine session list survives a service restart', async t => {
+  const { root, config } = prepare('oversize');
+  config.account = 'default-gpt';
+  const nativeRoot = path.join(root, 'native');
+  fs.mkdirSync(nativeRoot);
+  const handle = launch(nativeRoot, config);
+  t.after(() => call(handle, { op: 'stop' }).catch(() => {}));
+  const session = { name: config.name, thread_id: config.thread, account: config.account, transport: 'native', session_instance: config.instance, pane_generation: config.generation, status: 'stopped' };
+  await until(() => fs.existsSync(path.join(handle.directory, 'events.jsonl')) && recover(handle.directory, config).process === 'stopped');
+  const machine = new MachineService({ stateDir: root });
+  machine.liveTmux = () => new Set();
+  machine.sessions[config.name] = session;
+  machine.nativeOwners.load();
+  assert.deepEqual(machine.sessionList()[0].native_end, { reason: 'oversized line', code: null, signal: 'SIGTERM' });
+  await machine.persistSessions();
+  const restarted = new MachineService({ stateDir: root });
+  restarted.liveTmux = () => new Set();
+  restarted.sessions = JSON.parse(fs.readFileSync(restarted.sessionsPath));
+  restarted.nativeOwners.load();
+  assert.deepEqual(restarted.sessionList()[0].native_end, { reason: 'oversized line', code: null, signal: 'SIGTERM' });
+});
+
+test('HTTP start returns native model and startup exit refusal codes', { timeout: 30000 }, async t => {
+  const fixture = require('./helpers/service-fixture');
+  const root = await fixture.temp();
+  const env = await fixture.service(root, { ownBin: true, installedDefault: true, realGit: true });
+  t.after(async () => {
+    for (const owner of env.instance.nativeOwners.owners.values()) await env.instance.nativeOwners.stop(owner.launch).catch(() => {});
+    await env.close();
+  });
+  env.instance.cliStatus = () => ({ version: '0.180.0' });
+  env.instance.launchEnv = () => [['PATH', env.fake.bin], ['MODE', 'changed-model']];
+  const scripted = prepare('changed-model');
+  const script = fs.readFileSync(path.join(scripted.root, 'codex'), 'utf8')
+    .replace("if (params.sandbox !== 'read-only' || params.approvalPolicy !== approvalPolicy) process.exit(1);", "if (process.env.MODE === 'exit-starting') process.exit(3);");
+  fs.writeFileSync(path.join(env.fake.bin, 'codex'), script, { mode: 0o755 });
+  const project = await fixture.project(root);
+  const body = { role: 'lead', cli: 'codex', model: 'test-model', thread_id: 'modelcase', token: 'fixture', project_dir: project, project: 'project', default_branch: 'main' };
+  const mismatch = await fixture.api(env, 'POST', '/v1/sessions', body, fixture.hubHeader);
+  assert.equal(mismatch.status, 422, JSON.stringify(mismatch.body));
+  assert.equal(mismatch.body.code, 'native_model');
+  env.instance.launchEnv = () => [['PATH', env.fake.bin], ['MODE', 'exit-starting']];
+  const exited = await fixture.api(env, 'POST', '/v1/sessions', { ...body, thread_id: 'exitcase' }, fixture.hubHeader);
+  assert.equal(exited.status, 422, JSON.stringify(exited.body));
+  assert.equal(exited.body.code, 'native_exit');
+});
+
+test('full-access descriptions name each AI helper and route skill commands through the shell', () => {
+  const { describeSession } = require('../lib/native/tools');
+  const names = { claude: 'Agent', codex: 'spawn_agent', kimi: 'Agent', agy: 'invoke_subagent', pi: null };
+  for (const [cli, helper] of Object.entries(names)) {
+    const base = { cli, role: 'lead', agentTools: 'lead', cwd: '/fixture', coordinatorShell: true };
+    const full = describeSession({ ...base, commandAccess: 'full', ownAccess: 'full' });
+    assert.ok(full.includes(helper ? `You can use your built-in helper (${helper}) as your scout. Wait for it before ending your turn.` : 'This AI has no built-in helper. Read code yourself.'));
+    assert.match(full, /A skill that needs a command runs it through wheelchair_shell\./);
+    for (const access of ['read', undefined]) {
+      const limited = describeSession({ ...base, commandAccess: access, ownAccess: access, coordinatorShell: false });
+      assert.match(limited, /Built-in helper agents are unavailable\. Follow the no-scout rules for your role\./);
+      assert.doesNotMatch(limited, /A skill that needs a command/);
+    }
+  }
+});
+
+test('Claude disables background tasks only in the AI process environment', async t => {
+  const { root } = prepare('unused');
+  fs.writeFileSync(path.join(root, 'claude'), `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync('claude-background', process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS || 'absent');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const input = JSON.parse(line);
+  if (input.type === 'control_request') console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } }));
+});
+`, { mode: 0o700 });
+  const service = projectToolService(root, 'claude', '2.1.358');
+  const original = service.nativeOwners.start.bind(service.nativeOwners);
+  let config;
+  service.nativeOwners.start = (value, ...args) => { config = value; return original(value, ...args); };
+  await startProjectTools(t, service, root, projectToolSession(root, 'claude'));
+  assert.equal(fs.readFileSync(path.join(root, 'claude-background'), 'utf8'), '1');
+  assert.equal(config.shellEnv.session.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined);
+  const stop = new AbortController();
+  const shell = require('../lib/native/shell').create({ ...config, shellEnv: { ...config.shellEnv,
+    service: { ...config.shellEnv.service, HOME: root } }, loginShell: '/bin/bash' }, stop.signal, () => stop.signal);
+  const result = JSON.parse(await shell('turn', { command: 'printf "%s" "${CLAUDE_CODE_DISABLE_BACKGROUND_TASKS-unset}"' }));
+  assert.equal(result.output, 'unset');
+});
+
+test('ACP agent death during compaction preserves the accepted receipt and reply evidence', async () => {
+  const root = makeTempSync('native-compact-death-');
+  const config = { ...identity, thread: 'example', cwd: root, cli: 'agy', env: { PATH: root },
+    versionString: '1.6.4', sandbox: 'read-only', compaction_limit: 100 };
+  fs.writeFileSync(path.join(root, 'agy'), `#!${process.execPath}
+const send = event => console.log(JSON.stringify(event));
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
+  if (method === 'session/new') return send({ id, result: { sessionId: 'fixture' } });
+  if (method !== 'session/prompt') return;
+  if (params.prompt[0].text === '/compact') return process.exit(3);
+  send({ method: 'session/update', params: { sessionId: 'fixture', update: { sessionUpdate: 'usage_update', used: 100 } } });
+  send({ method: 'session/update', params: { sessionId: 'fixture', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'original reply' } } } });
+  send({ id, result: { stopReason: 'end_turn' } });
+});
+`, { mode: 0o700 });
+  const handle = launch(root, config);
+  try {
+    await ready(handle);
+    await call(handle, { op: 'submit', id: 'original', text: 'message' });
+    const state = await until(() => {
+      const saved = recover(handle.directory, config);
+      return saved.process === 'stopped' && saved;
+    });
+    assert.equal(state.receipts.get('original').outcome, 'accepted');
+    assert.equal(state.events.filter(row => row.type === 'message').length, 1);
+    assert.equal(state.events.find(row => row.type === 'message').digest,
+      require('node:crypto').createHash('sha256').update('original reply').digest('hex'));
+  } finally { await call(handle, { op: 'stop' }).catch(() => {}); }
 });

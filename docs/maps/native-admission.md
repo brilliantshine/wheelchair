@@ -1,24 +1,22 @@
-# Map: native launch admission
+# Native launch admission
 
-Checked against: `67e9d155ef18c1473734953baa72fa16e867e0b7` (worktree HEAD before mapping; origin/main was not freshly fetched). Files covered: `machine/lib/native/selection.js`, `machine/lib/native/documents.js`, `machine/lib/native/edit.js`, `machine/lib/native/check.js`, `machine/lib/native/lead.js`, `machine/service.js`, `viewer/app/machine-client.js`.
+Checked against `a1edda905a2a4cf05b848901ad6df5d0df3fdece` (fetched `origin/main` `4384026babd846c35c8d629c48318363d6d7ff58`). Files covered: `machine/lib/native/{selection,documents,edit,integration,lead,check}.js`, `machine/service.js`, `viewer/app/{machine-client,start-problems}.js`, `connectors/codex/native.js`.
 
 ```text
-machine.json -> local native policy -> launch preflight -> checkout and parent checks
-                                                          | fail
-                                                         409
- -> role profile -> provider version / sandbox setup -> native runner
-                       | fail
-                      422 or sandbox failure
+machine configuration -> validate and enroll projects -> advertise start capabilities
+ -> hub placement -> machine preflight -> checkout and parent checks -> profile -> runner
+                         | refusal                    | no profile, required
+                        wait / error                           409
 ```
 
-When `native_runtime` is absent the policy parser returns the supplied options unchanged. A configured object turns its listed projects into required native projects, parses capability flags, and validates their dependencies at startup (`machine/lib/native/selection.js:308-335,340-395`). A required native parent retains the pin for its descendants (`selection.js:240-253`). The hub uses a dedicated native endpoint for pinned requests so an old machine returns a refusal instead of interpreting the request as an unpinned terminal launch (`viewer/app/machine-client.js:73-100`).
+The service reads `native_runtime` at initialization. An absent block leaves startup options alone; a present block requires protocol 1 and nonempty distinct absolute projects, sets `nativeRequired`, validates typed optional flags and their dependencies, and grants the configured projects shell access. The accepted legacy `coordinator_shell_projects` grants nothing; configured `members` is validated then removed (`machine/service.js:1225-1231`, `machine/lib/native/selection.js:403-490`). Enrollment compares exact normalized path strings, not realpaths; checkout validation separately uses realpath and Git common directory (`selection.js:9-14,135-143,456-468`). Multi-repo needs the primary enrolled, planning enabled and a matching ordered group and workspace (`selection.js:88-112,209-227`).
 
-`select` binds provider and role to the enrolled project, live native parent, parent instance, and checkout; group launches additionally require the one locally configured ordered member list (`machine/lib/native/selection.js:138-180`). Documents and sandbox worker edits recheck the list and workspace separately (`machine/lib/native/documents.js:27-38,218-232`, `machine/lib/native/edit.js:38-53`). Group comparisons intentionally exclude base-branch changes while binding ID, primary, alias and path (`machine/lib/native/selection.js:51-78`, `machine/lib/native/documents.js:13-24`).
+Codex has the direct pilot; other native adapters need explicit provider selection. A native child needs enabled children, a same-thread native parent and further role, checkout and instance checks. Planning, builds, writes, merges and documents have separate gates (`connectors/codex/native.js:204`, `machine/lib/native/selection.js:177-286,307-330`). Document and edit operations recheck current grants, and merges check their flags (`machine/lib/native/documents.js:200-237`, `machine/lib/native/edit.js:38-53`, `machine/lib/native/integration.js:17-18`). A required native parent and a native restart remain pinned even after its enrollment disappears, but the pin does not itself grant admission (`selection.js:289-304`).
 
-Stream/ACP comparison workers and verifiers require the Linux Bubblewrap check profile (`machine/lib/native/selection.js:81-92`, `machine/lib/native/lead.js:400-421`). Its check environment reconstructs the pinned Git tree, isolates network and user namespaces, drops capabilities and clears environment; it is not the host checkout and lacks host credentials and dependencies (`machine/lib/native/check.js:3-16,39-50,110-143`). Codex uses separate native permission profiles (`connectors/codex/native.js:7-32`).
+Discovery exposes required bits and available CLIs by project and role plus native and restart protocols and eligible session identities. With no enrollment it exposes no native fields (`selection.js:342-400`, `machine/service.js:7868`). The hub treats missing observation as unknown and also inherits a required bit from saved native leads (`viewer/app/start-problems.js:19-50`). The hub routes explicitly pinned starts to `/v1/native/sessions`; an old machine's 404 becomes a 409, and a malformed success is unconfirmed (`viewer/app/machine-client.js:73-102`). The newer machine also enforces local policy on ordinary starts (`machine/service.js:2664-2667,2831-2840`).
 
-The factory enforces provider version floors; launch currently reports an unsupported native configuration rather than the required version (`connectors/codex/native.js:9`, `connectors/native-stream.js:9`, `machine/lib/native/lead.js:341,483-490`). The plan-specific map has the current floor list and admission matrix: [terminal-free-gaps](../plans/terminal-free-gaps/MAP.md).
+The isolated comparison profile checks the configured Bubblewrap executable and creates a pinned, isolated Git tree; it is one possible grant, not a requirement for every native build (`machine/lib/native/selection.js:117-132,229-245`, `machine/lib/native/check.js:14-16,39-50,110-143`).
 
 ## Not checked
 
-The origin ref was not fetched because the mapper's `wc.js git fetch` had no session token. This focused map does not trace all hub retries, transport conversion, terminal permissions, or provider tool loading.
+Provider tool loading, platform support, Settings, and detailed terminal parity are covered by separate research. Restart, delivery and role-specific consequences are mapped in [terminal-free-everywhere](../plans/terminal-free-everywhere/MAP.md).

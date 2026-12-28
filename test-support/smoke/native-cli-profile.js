@@ -41,7 +41,10 @@ async function install({ instance, root, cli, connector, executable, home, aside
   if (cli === 'claude') {
     // The fixture keeps its own account registry. Only the installed CLI
     // and session-ID transcript lookup use the existing personal profile.
-    const profile = path.join(home, '.wheelchair/accounts/personal');
+    const account = process.env.WHEELCHAIR_SMOKE_CLAUDE_ACCOUNT || 'personal';
+    assert.match(account, /^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Invalid Claude account name');
+    const profile = path.join(home, '.wheelchair/accounts', account);
+    assert.ok((await fs.stat(profile)).isDirectory(), 'Claude account folder does not exist');
     const find = connector.findTranscript;
     connector.findTranscript = session => find(session, profile);
     const fork = aside ? '"-p --output-format") [ "$3" = json ] && [ -n "$WHEELCHAIR_ASIDE_TURN" ] || exit 1 ;; ' : '';

@@ -338,6 +338,16 @@ async function interrupt(owners, handle, input) {
 
 // The pilot is enabled only in local machine configuration for enrolled
 // projects. HTTP clients never select the transport, executable or environment.
+// Tool servers see the machine service's environment, without this AI's sign-in variables.
+// Only the removed names are logged, never their values.
+function serverEnv(adapter, session) {
+  const env = { ...process.env };
+  const removed = require('../tool-preparation').removedNames(adapter);
+  for (const name of removed) delete env[name];
+  if (removed.length) console.error(`${session.name}: project tools: removed environment names: ${removed.join(', ')}`);
+  return env;
+}
+
 async function start(service, session, input, adapter, promptPath, rolePrompt, agentTools) {
   const { name, thread_id: thread, cli, model, effort, account, worktree } = session;
   if (!input.assistant) session.native_project = input.project_dir;
@@ -352,6 +362,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   const versionString = program.version;
   const unrestrictedCodex = Boolean(adapter.native.pilotLead && session.codex_mode === 'unrestricted');
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
+    ...(Number.isInteger(session.compaction_limit) ? { compaction_limit: session.compaction_limit } : {}),
     planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
     restartProject: ['lead', 'project-lead'].includes(agentTools) ? input.project_dir : undefined,
     restartSpecial: ['assistant', 'project-lead'].includes(agentTools) ? agentTools : undefined,
@@ -361,22 +372,25 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     sandbox: unrestrictedCodex ? 'danger-full-access' : (['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only'),
     reviewCommands: Boolean(adapter.native.pilotLead && !unrestrictedCodex && input.role === 'lead'), agentTools,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
-  config.commandAccess = require('./selection').commandAccess(service.options, {
+  const accessFacts = {
     role: session.role, cli, permission_mode: session.permission_mode, codex_mode: session.codex_mode,
     assistant: session.assistant, project_lead: session.project_lead, project_lead_helper: session.project_lead_helper,
     project: session.native_project,
-  }) || undefined;
+  };
+  config.commandAccess = require('./selection').commandAccess(service.options, accessFacts) || undefined;
+  config.ownAccess = require('./selection').ownAccess(service.options, accessFacts);
   config.coordinatorShell = config.commandAccess === 'full';
   if (config.coordinatorShell) {
     config.reviewCommands = false;
-    config.shellEnv = { ...process.env, ...launchEnv, WHEELCHAIR_PROGRESS: '1' };
+    const { PATH: _path, ...sessionEnv } = launchEnv;
+    config.shellEnv = { service: { ...process.env }, session: { ...sessionEnv, WHEELCHAIR_PROGRESS: '1' } };
     if (!adapter.native.pilotLead) config.sandbox = 'read-only';
     if (session.repos) config.buildRepos = Object.keys(session.repos);
   }
-  let windowsTools = false;
+  let windowsTools = false, preparedTools, serviceEnv;
   if (config.commandAccess === 'full' && require('../project-mcp').TOOL_ROLES.has(input.role)) {
     const preparation = require('../tool-preparation');
-    const prepared = await preparation.prepare(service, { input: { ...input, cli, thread_id: session.thread_id }, session, adapter, worktree, promptPath, rolePrompt });
+    const prepared = preparedTools = await preparation.prepare(service, { input: { ...input, cli, thread_id: session.thread_id }, session, adapter, worktree, promptPath, rolePrompt });
     const removed = preparation.removedNames(adapter);
     const built = adapter.nativeServers(session, prepared.context, { version: versionString, removed });
     const recorded = preparation.record(service, prepared, { ...built, native: { version: versionString || null } });
@@ -386,14 +400,12 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     const hasProject = built.loaded.some(row => row.name !== require('../private-secret').PRIVATE_TOOLS_RESERVED);
     let baseEnv = { ...env };
     if (hasProject) {
-      const inherited = { ...process.env };
-      for (const name of removed) delete inherited[name];
-      if (removed.length) console.error(`${session.name}: project tools: removed environment names: ${removed.join(', ')}`);
-      baseEnv = { ...inherited, ...env, ...keys };
+      serviceEnv = serverEnv(adapter, session);
+      baseEnv = { ...serviceEnv, ...env, ...keys };
     }
     const ready = await preparation.ready(service, prepared, recorded.loaded, { baseEnv, timeoutMs: 30000 });
     config.env = { ...baseEnv, ...ready.env };
-    Object.assign(config.shellEnv, ready.env);
+    Object.assign(config.shellEnv.session, ready.env);
     config.projectToolLines = ready.lines;
     if (built.servers) {
       config.projectServers = built.servers;
@@ -407,6 +419,35 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       }
     }
   }
+  const personalProfile = adapter.native.personalServers;
+  if (config.ownAccess === 'full' && personalProfile) {
+    const personalTools = require('../personal-tools');
+    let personal = await personalTools.readPersonalTools({ profile: personalProfile, home: process.env.HOME || require('node:os').homedir(), accountDir: session.account_dir,
+      environment: launchEnv,
+      project: input.project_dir, worktree: session.primary_worktree || worktree });
+    if (personalProfile.acp) personal = personalTools.acpPersonalTools(personal, personalProfile);
+    const project = !personalProfile.acp ? config.projectServers || {} : Object.fromEntries((config.projectServers || []).map(server => [server.name, server]));
+    const merged = personalTools.mergePersonalTools(personal, project);
+    const names = Object.keys(merged.servers);
+    const originals = new Map((config.projectServerNames || []).map((name, i) => [name, config.projectServerOriginalNames?.[i] || name]));
+    config.projectServers = names.length ? (!personalProfile.acp ? merged.servers : Object.values(merged.servers)) : undefined;
+    config.projectServerNames = names;
+    const added = name => merged.servers[name] !== project[name];
+    config.projectServerOriginalNames = names.map(name => added(name) ? name : (originals.get(name) || name));
+    if (names.length && manifest.nativeAcp) config.startupMs = 25000;
+    config.personalServers = names.some(added);
+    for (const warning of merged.warnings) console.error(`${session.name}: project tools: ${warning.text}`);
+    if (merged.warnings.length) {
+      // Per-session problem lines are already reported by the project-tools status path.
+      service.updateProjectTools({ ...input, cli, thread_id: session.thread_id }, session, worktree, promptPath, rolePrompt,
+        { mcp: null, warnings: [], hash: null }, { warnings: [] }, false, [], [], [],
+        [...(preparedTools?.keyedLines || []), ...merged.warnings]);
+    }
+  }
+  // A personal server starts with the same service environment as a project server.
+  if (!serviceEnv && (config.personalServers || (config.ownAccess === 'full' && adapter.native.loadsOwnServers)))
+    config.env = { ...serverEnv(adapter, session), ...config.env };
+  Object.assign(config.env, adapter.native.programEnv);
   if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
   if (!adapter.native.pilotLead) {
@@ -565,7 +606,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     throw refusal(422, text, 'native_program');
   }
   try { adapter.native(config); }
-  catch { throw refusal(422, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`); }
+  catch { throw refusal(422, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`, 'native_settings'); }
   if (config.buildBinding) {
     Object.assign(session, { transport: 'native', native_runtime: { version: 1, ...policy }, comparison_launch: 'starting' });
     service.sessions[name] = session;

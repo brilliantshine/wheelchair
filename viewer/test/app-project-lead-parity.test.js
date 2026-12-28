@@ -1075,7 +1075,7 @@ test('15 (R2-6 & R2-7). real recovery press attribution: project-lead vs Collin 
   await hub.updateThread(pl, (doc) => addReadyLead(doc, 'wc-pl-rec'));
 
   // Prevent background gated timer from mutating while we inspect.
-  hub.call = async () => ({ ok: true });
+  hub.call = async () => ({ ok: true, live_restart: 1, version: hub.codeVersion });
 
   // (6) Project-lead real recovery press -> answered_by and resolved_by 'project-lead' after gate opens.
   const plPress = await projectLeadActions.dispatch(hub, {

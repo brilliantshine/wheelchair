@@ -35,6 +35,7 @@ agents own neither tmux nor the machine secret.
 | `lib/project-lead.js` | Project lead clone creation and serialized refresh from the project repository. |
 | `lib/try.js` | Folder-local Try records, checks, Git switches and metadata-only status. |
 | `test/try.test.js` | Try endpoint, record, switching and status tests against isolated repositories. |
+| `lib/personal-tools.js` | Reads and filters personal tool-server entries for native sessions. |
 | `lib/native/tool-client.js` | MCP stdio server and Pi extension client. Per-launch permissions cover the current handoff, optional history and list, and optional messaging. |
 | `native-control.js`, `native-inventory.js` | Local inspection, Linux Codex terminal takeover, explicit return and read-only checks of process drain, hub session and completion holds, unresolved delivery, saved stop evidence and live fleet compatibility. |
 | `lib/native/report.js` | Private final reports for reviewers, verifiers and researchers, verified against the launch and completed turn on replay. |

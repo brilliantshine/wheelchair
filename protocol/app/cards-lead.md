@@ -497,7 +497,7 @@ Cleanup settles admitted commands and holds preservation until their outcomes ar
 What reaches you is `[card <id>] ran: exit <n>` followed by output, `[card <id>] declined`,
 `[card <id>] expired`, `[card <id>] cancelled` followed by any output,
 `[card <id>] run failed: <reason>` followed by any output, or `[card <id>] talk about: command request`.
-Output and reason are made terminal-safe before they reach you.
+Output and reason have terminal control characters removed or escaped before they reach you.
 
 ### `reach`
 

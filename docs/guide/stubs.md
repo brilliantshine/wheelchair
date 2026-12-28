@@ -30,7 +30,7 @@ If a usage limit interrupts a typed answer before the lead classifies it, the
 replacement can receive that answer privately. It handles any later stop or correction
 first. If the app cannot confirm the original delivery, the lead asks for a new decision.
 
-Source: `protocol/app/cards-lead.md:97-120`, `protocol/app/lead.md:139-169`, `viewer/app/API.md:146-168`, `viewer/pages/thread.js:2869`, `viewer/pages/assistant-popup.js:1039`, `viewer/app/follow-through-consent.js:386`, `viewer/app/follow-through-consent.js:461-479`, `viewer/app/follow-through-consent.js:501-518`, `viewer/app/follow-through.js:301-306`
+Source: `protocol/app/cards-lead.md:97-120`, `protocol/app/lead.md:139-169`, `viewer/app/API.md:147-169`, `viewer/pages/thread.js:2869`, `viewer/pages/assistant-popup.js:1039`, `viewer/app/follow-through-consent.js:386`, `viewer/app/follow-through-consent.js:461-479`, `viewer/app/follow-through-consent.js:501-518`, `viewer/app/follow-through.js:301-306`
 
 ### How do I start a thread about something left out?
 
@@ -46,7 +46,7 @@ With Project leads on and existing board groups, **Auto** asks the project lead 
 
 Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board. Find and open them from that board.
 
-Source: `viewer/app/project-lead.js:381-439`, `viewer/app/project-lead.js:450-460`, `viewer/app/routes.js:1686-1732`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:238-240`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:354`, `viewer/pages/new.js:1012`, `viewer/pages/new.js:1016`, `viewer/app/threads.js:280`, `viewer/app/threads.js:311`, `viewer/app/threads.js:330-332`, `viewer/app/threads.js:545`, `viewer/app/threads.js:546`
+Source: `viewer/app/project-lead.js:381-439`, `viewer/app/project-lead.js:450-460`, `viewer/app/routes.js:1696-1742`, `protocol/app/project-lead.md:109`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:238-240`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:354`, `viewer/pages/new.js:1012`, `viewer/pages/new.js:1016`, `viewer/app/threads.js:280`, `viewer/app/threads.js:311`, `viewer/app/threads.js:330-332`, `viewer/app/threads.js:545`, `viewer/app/threads.js:546`
 
 ## Can I edit a saved stub before starting it?
 

@@ -292,7 +292,7 @@ function describeSession(config) {
   const { cli, role, agentTools, commandAccess, buildRepos, cwd, documentPlan } = config;
   const connectors = require('../../../connectors');
   const native = connectors.machine(cli).native;
-  const ownTools = native.ownTools?.(commandAccess) || [];
+  const ownTools = native.ownTools?.(config.ownAccess) || [];
   const names = available(agentTools, buildRepos, config.coordinatorShell, commandAccess).map(t => t.name)
     .filter(name => !isContextTool(name));
   const has = name => names.includes('wheelchair_' + name);
@@ -300,7 +300,7 @@ function describeSession(config) {
   if (ownTools.length) lines.push('Provider tools: ' + ownTools.join(', ') + '.');
   const manifest = connectors.manifest(cli);
   if (config.projectServerNames?.length) {
-    lines.push('Project servers: ' + config.projectServerNames.map((name, i) => name === config.projectServerOriginalNames?.[i] ? name : `${name} (renamed from ${config.projectServerOriginalNames?.[i]})`).join(', ') + '.');
+    lines.push((config.personalServers ? 'Project and personal servers: ' : 'Project servers: ') + config.projectServerNames.map((name, i) => name === config.projectServerOriginalNames?.[i] ? name : `${name} (renamed from ${config.projectServerOriginalNames?.[i]})`).join(', ') + '.');
     if (manifest.nativeRefusalRecovery) lines.push(`Use ${PROJECT_SERVER_TOOLS[0]}, ${PROJECT_SERVER_TOOLS[1]} and ${PROJECT_SERVER_TOOLS[2]} with the named servers.`);
   }
   if (config.longProjectScripts?.length) lines.push('Run these scripts with wc.js tool run, because a direct call is cancelled after 3 minutes: ' + config.longProjectScripts.join(', ') + '.');
@@ -317,7 +317,12 @@ function describeSession(config) {
       + 'A wait can return early when input arrives. Act on it and then resume waiting for the same job. '
       + 'Answer a user message in visible text before your next tool call, after one quick read-only status check if needed.');
   } else lines.push('This session has no command line.');
-  lines.push('Built-in helper agents are unavailable. Follow the no-scout rules for your role.');
+  if (commandAccess === 'full') {
+    const helper = native.scoutHelper;
+    lines.push(helper ? `You can use your built-in helper (${helper}) as your scout. Wait for it before ending your turn.`
+      : 'This AI has no built-in helper. Read code yourself.');
+    lines.push('A skill that needs a command runs it through wheelchair_shell.');
+  } else lines.push('Built-in helper agents are unavailable. Follow the no-scout rules for your role.');
   if (has('snapshot'))
     lines.push('Use wheelchair_snapshot for committed sources. Start at page 0.' + (buildRepos ? ' Prefix paths with the repository alias.' : ''));
   if (has('document')) {
@@ -744,7 +749,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       env = { ...config.env, WHEELCHAIR_PROGRESS: '1' };
       delete env.WHEELCHAIR_TOOL_FILE;
     }
-    shell = require('./shell').create({ ...config, env }, signal, checkSignal);
+    shell = require('./shell').create({ ...config, shellEnv: env }, signal, checkSignal);
   }
   const releaseCall = entry => {
     for (const callKey of entry.keys) calls.delete(callKey);

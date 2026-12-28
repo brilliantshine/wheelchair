@@ -182,7 +182,7 @@ test('successor skips a blocked same-provider account and reports a start-proble
     claude: { installed: true, version: '2.1.358 (Claude Code)', tool_observation: 'ready' },
     codex: { installed: true, version: 'codex-cli 0.170.0', tool_observation: 'ready' },
     accounts: [{ id: 'default-gpt', cli: 'codex', logged_in: true }, { id: 'gpt-two', cli: 'codex', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
-    native_starts: { projects: { '/project': { lead: { required: true, clis } } } },
+    native_starts: { default: { lead: { required: true, clis } } },
   });
   try {
     usage.clearCache(hub);

@@ -621,6 +621,8 @@ class MachineService {
     this.sessionsPath = path.join(this.stateDir, 'sessions.json');
     this.nativeOwners = new (require('./lib/native/owners').NativeOwners)(this);
     this.config = {};
+    this.nativeStartupOptions = Object.keys(options).some(key => key.startsWith('native'));
+    this.agentTransportLock = Promise.resolve();
     this.signInGeneration = new SignInGeneration(this.stateDir);
     this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { scope: input => this.asideScope(input), gate: { enter: id => this.archiveConfirmed.enterAdmission(id), fenced: id => this.archiveFenced(id) }, admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
     this.sessions = {};
@@ -1228,6 +1230,7 @@ class MachineService {
     const toolsDir = path.join(this.stateDir, 'project-tools');
     try { for (const name of await fsp.readdir(toolsDir)) if (name.endsWith('.tmp')) await fsp.unlink(path.join(toolsDir, name)).catch(error => this.log(error)); } catch (error) { if (error.code !== 'ENOENT') this.log(error); }
     this.config = await readJson(this.configPath, {});
+    if (Object.hasOwn(this.config, 'native_runtime')) this.log('Ignoring legacy native_runtime configuration');
     this.options = require('./lib/native/selection').configured(this.config.native_runtime, this.options);
     this.config.host = this.options.host || this.config.host || maybeTailscaleIp();
     // Port 0 (any free port, used by tests) is a real choice, not a fallback to 7374.
@@ -1814,7 +1817,7 @@ class MachineService {
     if (!await this.removePlanningCheckout(name)) return pending('cleanup');
     return { ok: true, state: 'retired' };
   }
-  async createWorktree(input, sessionName, existingOnly = false) {
+  async createWorktree(input, sessionName, existingOnly = false, nativeRestart = false) {
     if (planning.isPlanning(input)) return this.createPlanningWorktree(input, sessionName);
     if (input.project_lead_helper === true) {
       const id = threadName(input.thread_id);
@@ -1823,7 +1826,7 @@ class MachineService {
         : await this.projectLead().run(input.project_dir, id, false);
       return { worktree: borrowed.worktree, branch: null, defaultBranch: null, created_worktree: false };
     }
-    if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName, existingOnly);
+    if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName, existingOnly, nativeRestart);
     if (input.project_lead === true) return input.multi_repo ? this.projectLead().runMulti(input.multi_repo, threadName(input.thread_id), true) : this.projectLead().run(input.project_dir, threadName(input.thread_id), true);
     if (input.assistant === true) {
       const worktree = path.join(this.stateDir, 'assistant');
@@ -1980,7 +1983,7 @@ class MachineService {
     // A failed start never reaches startNamed's release, so it lets its branch name go here.
     return queued.catch((error) => { if (input.role === 'worker') this.startingBranches.delete(branch); throw error; });
   }
-  async createMultiWorktree(input, name, existingOnly = false) {
+  async createMultiWorktree(input, name, existingOnly = false, nativeRestart = false) {
     const spec = input.multi_repo;
     const validated = await multiRepo.validate(spec, commandAsync);
     if (!multiRepo.validAlias(spec.primary) || !validated.repos.some(r => r.alias === spec.primary)) die('invalid primary repository');
@@ -2016,7 +2019,7 @@ class MachineService {
           if (!detached && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
           if (pinned && (await run('-C', target, 'branch', '--show-current') || await run('-C', target, 'rev-parse', 'HEAD') !== pinned[repo.alias])) die('unexpected comparison verification checkout');
         } else {
-          if (existingOnly || (input.restart_attempt && input.required_native_protocol === 1))
+          if (existingOnly || nativeRestart)
             throw Object.assign(Error(existingOnly ? 'saved native checkout missing' : 'native restart checkout missing'), { status: 409 });
           const local = detached ? null : await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
           if (sent && local && !local.ok && input.role !== 'worker' && !input.base) await this.requireBase(repo.path, sent, repo.alias);
@@ -2545,7 +2548,6 @@ class MachineService {
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) throw refusal(400, 'invalid session name');
-    if (restartAttempt && input.required_native_protocol === 1) require('./lib/native/selection').checkRestart(this, input);
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
     if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
@@ -2657,14 +2659,28 @@ class MachineService {
       return admitted(started);
     } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
+  requireStoppedNativeLeads(input, name) {
+    if (input.role !== 'lead' || input.idle_start) return;
+    const selection = require('./lib/native/selection');
+    const pending = [...(this.startingMeta?.values() || [])].some(meta => meta.name !== name
+      && meta.role === 'lead' && meta.thread_id === input.thread_id && meta.transport_choice !== 'terminal');
+    const running = Object.values(this.sessions).some(s => s.role === 'lead' && s.thread_id === input.thread_id
+      && s.transport === 'native' && !selection.isStopped(this, s));
+    if (pending || running) throw Object.assign(new Error('The previous lead is still running. Try again in a minute.'), { status: 409 });
+  }
   async startNamed(input, name, restartAttempt = null, prepared = null) {
     if (this.nativeOwners?.reserved(name)) die('name belongs to a native session');
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
     const selection = require('./lib/native/selection');
     const options = startOptions(input);
-    selection.preflight(this, { ...input, ...options }, adapter);
-    const nativeRequired = input.required_native_protocol === 1 || selection.required(this, input);
+    const choice = selection.transport(this, input);
+    const startMeta = this.startingMeta?.get(name);
+    if (startMeta) startMeta.transport_choice = choice;
+    if (choice === 'terminal') this.requireStoppedNativeLeads(input, name);
+    selection.preflight(this, { ...input, ...options }, adapter, choice);
+    const nativeRequired = input.required_native_protocol === 1 || choice === 'native';
+    if (restartAttempt && nativeRequired && choice !== 'terminal') selection.checkRestart(this, input);
     let stoppedGroupLead = false;
     if (nativeRequired && input.role === 'lead' && input.multi_repo && input.worktree && !restartAttempt && !input.started_by
         && !input.assistant && !input.project_lead && !input.project_lead_helper) {
@@ -2715,7 +2731,7 @@ class MachineService {
         }
         const { worktree, branch, default_branch: defaultBranch, repository_default: repositoryDefault, repos, primary_worktree } = prepared;
         created = { worktree, branch, defaultBranch, repository_default: repositoryDefault, repos, primary_worktree };
-      } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor));
+      } else created = await this.createWorktree(input, name, stoppedGroupLead || Boolean(predecessor), Boolean(restartAttempt && nativeRequired && choice !== 'terminal'));
       if (created.reused) {
         const leads = Object.values(this.sessions).filter(session => session.name !== name && session.role === 'lead'
           && session.thread_id === input.thread_id && session.worktree
@@ -2738,7 +2754,7 @@ class MachineService {
         input.multi_repo = { ...input.multi_repo, repos: input.multi_repo.repos.map(member => created.repos[member.alias]?.default_branch
           ? { ...member, default_branch: created.repos[member.alias].default_branch } : member) };
       }
-      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared, stoppedGroupLead, predecessor?.name);
+      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared, stoppedGroupLead, predecessor?.name, choice);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
       if (createdWorktree && created?.worktree && !created.reused && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
@@ -2772,7 +2788,7 @@ class MachineService {
     }
     return env;
   }
-  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null, prepared = null, stoppedGroupLead = false, predecessor = null) {
+  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null, prepared = null, stoppedGroupLead = false, predecessor = null, choice = 'auto') {
     const worktree = created.worktree;
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const captureGrant = prepared ? (prepared.comparison_capture_grant ? { grant: prepared.comparison_capture_grant, sources: prepared.comparison_capture_sources } : null) : this.validateCaptureGrant(input, worktree);
@@ -2828,17 +2844,19 @@ class MachineService {
         throw Object.assign(new Error('replacement worker checkout unavailable or changed'), { status: 409 });
       session.replaced_checkout = true;
     }
-    const profile = !prepared && selection.select(this, { ...input, permission_mode: options.permission_mode, codex_mode: options.codex_mode }, adapter, session, {
+    const profile = choice !== 'terminal' && !prepared && selection.select(this, { ...input, permission_mode: options.permission_mode, codex_mode: options.codex_mode }, adapter, session, {
       guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
       stoppedRestart: input.multi_repo ? stoppedGroupLead : await selection.stoppedLeadRestart(this, input, session),
     });
     if ((input.required_native_protocol !== undefined && input.required_native_protocol !== 1)
-        || (!profile && (input.required_native_protocol === 1 || selection.required(this, input)))) {
+        || (!profile && (input.required_native_protocol === 1 || choice === 'native'))) {
       throw Object.assign(new Error('required native launch unavailable'), { status: 409 });
     }
     if (profile) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt, profile);
     }
+    this.requireStoppedNativeLeads(input, name);
+    session.transport = 'terminal';
     delete session.replaced_checkout;
     delete session.replaced_checkout_from;
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
@@ -2861,6 +2879,7 @@ class MachineService {
       await this.persistSessions();
     }
     checkCancelledOrRetired();
+    this.requireStoppedNativeLeads(input, name);
     const scopeCommand = guarded
       // The wrapper can itself fail before running tmux. An acknowledgement on its stdout
       // distinguishes that case from a tmux failure or an interrupted wrapper.
@@ -7774,7 +7793,9 @@ class MachineService {
     return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
       && (!s.comparison_launch || s.comparison_launch === 'started')).map(s => {
         const { project_tools, ...visible } = s;
+        const nativeEnd = s.transport === 'native' ? this.nativeOwners.end(s) : null;
         return { ...publicSession(visible), codex_thread_id: s.codex_thread_id || null, managed: true,
+          ...(nativeEnd ? { native_end: nativeEnd } : {}),
           ...(s.transport === 'native' ? this.nativeOwners.running(s) : { ...(this.activity?.evidence(s) || {}), ...(live ? { running: live.has(s.name) } : {}) }) };
       }), ...others];
   }
@@ -7865,7 +7886,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, thread_rounds: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, agent_transport: this.config.agent_transport === 'terminal' ? 'terminal' : 'native', ...require('./lib/native/selection').discovery(this), comparison_launch: 1, thread_rounds: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -8420,6 +8441,22 @@ class MachineService {
         }
       }
       if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { ok: true, comparison_launch: 1 });
+      if (url.pathname === '/v1/agent-transport' && ['GET', 'POST'].includes(request.method)) {
+        await this.authorize(request, 'hub');
+        if (request.method === 'GET') return send(response, 200, { transport: this.config.agent_transport === 'terminal' ? 'terminal' : 'native' });
+        const input = await bodyOf(request);
+        if (!['native', 'terminal'].includes(input?.transport)) return send(response, 400, { error: 'transport must be native or terminal' });
+        const save = this.agentTransportLock.then(async () => {
+          const config = { ...this.config };
+          if (input.transport === 'terminal') config.agent_transport = 'terminal';
+          else delete config.agent_transport;
+          await atomicWrite(this.configPath, `${json(config)}\n`);
+          this.config = config;
+        });
+        this.agentTransportLock = save.catch(() => {});
+        await save;
+        return send(response, 200, { transport: input.transport });
+      }
       if (url.pathname === '/v1/diagram-sensitivity' && ['GET', 'POST'].includes(request.method)) {
         await this.authorize(request, 'hub');
         const script = this.options.sensitivityScript || path.join(ROOT, 'machine', 'sensitivity', 'set.sh');
@@ -9284,7 +9321,7 @@ class MachineService {
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
           ...(error.agent_reason && error.status < 500 ? { agent_reason: true } : {}),
-          ...(['typing_paused', 'typing_draft', 'native_role_pending', 'native_program'].includes(error.code) ? { code: error.code } : {}),
+          ...(['typing_paused', 'typing_draft', 'native_role_pending', 'native_program', 'native_settings', 'native_model', 'native_exit'].includes(error.code) ? { code: error.code } : {}),
           ...(['base_missing', 'unreachable'].includes(error.code) ? { code: error.code, branch: error.branch, ...(error.alias ? { alias: error.alias } : {}) } : {}),
           error: error.message || String(error),
         });

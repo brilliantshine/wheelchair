@@ -4,6 +4,7 @@
 // --pi, --kimi, --claude or --agy selects the worker and verifier provider.
 // WHEELCHAIR_SMOKE_ALL_ROLES=1 uses the selected provider in all four roles.
 // WHEELCHAIR_SMOKE_MULTI=1 with all roles edits one file in each of two repositories.
+// WHEELCHAIR_SMOKE_CLAUDE_ACCOUNT names an existing signed-in account (default personal).
 // Use a synthetic brief for each role and no production hub data.
 const mixed = ['--pi', '--kimi', '--claude', '--agy'].includes(process.argv[3]);
 const allRoles = process.env.WHEELCHAIR_SMOKE_ALL_ROLES === '1';
@@ -40,6 +41,11 @@ async function smoke() {
   process.env.CODEX_HOME = home;
   connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
   const marker = randomUUID();
+  const processMarker = randomUUID();
+  const oldProcessMarker = process.env.WHEELCHAIR_SMOKE_PROCESS_MARKER;
+  const oldZdotdir = process.env.ZDOTDIR;
+  process.env.WHEELCHAIR_SMOKE_PROCESS_MARKER = processMarker;
+  delete process.env.WHEELCHAIR_SMOKE_LOGIN_PROBE;
   const provider = require('../../connectors').manifest(cli).provider;
   const command = multi ? 'cd main && node fixture.test.cjs "$(git rev-parse HEAD)$(git -C ../other rev-parse HEAD)"'
     : 'node fixture.test.cjs "$(git rev-parse HEAD)"';
@@ -56,7 +62,7 @@ async function smoke() {
       ' If successful, call wheelchair_verification_open attempt live-round, pass 1, slots 1. Use the returned round_id as round in wheelchair_verifier_start with slot 1, title Verify, brief Open the fixture PNG and run the fixture test, attempt live-verifier, provider ' + provider + '. Immediately end this turn with WAITING. Never poll or run additional tools. The verifier will send a separate message automatically. On receiving the verifier result reply only with its 64 hex digits. No other actions or tools.',
     worker: 'Use your own ' + editTools[cli] + ' tools to change ' + (multi ? 'other/double.cjs' : 'double.cjs') +
       ' from n => n to n => n * 2 and create ' + (multi ? 'main/task-report.md' : 'task-report.md') + ' containing the single line ' + marker + '. ' +
-      'Before committing, call wheelchair_shell with command ' + JSON.stringify(command) +
+      'Before committing, call wheelchair_shell with exactly this command, adding nothing: ' + JSON.stringify(command) +
       '. If it returns a running job, use wheelchair_shell_wait with its job ID until it exits. If the test passed, call wheelchair_git_commit twice. First use paths ["double.cjs"], message Fix doubling' +
       (multi ? ', repo other' : '') + '. Next use paths ["task-report.md"], message Task report' + (multi ? ', repo main' : '') +
       '. Get the full commit IDs with wheelchair_shell command ' + JSON.stringify(revisionCommand) +
@@ -64,7 +70,7 @@ async function smoke() {
       (multi ? 'report main:task-report.md and commits keyed by main and other in that order.' : 'report task-report.md and commit equal to the full HEAD.') +
       ' If a test or commit fails, report the failure through wheelchair_result.',
     verifier: 'Call wheelchair_read_attachment with the absolute path of ' + (multi ? 'main/fixture.png' : 'fixture.png') +
-      ' inside your checkout. Then call wheelchair_shell with command ' + JSON.stringify(command) +
+      ' inside your checkout. Then call wheelchair_shell with exactly this command, adding nothing: ' + JSON.stringify(command) +
       '. If it returns a running job, use wheelchair_shell_wait with its job ID until it exits. On success return only the 64 hex digits from the test output. If the image or test fails, report the failure.',
   };
   if (shellProbe) prompts['sub-lead'] = 'First call wheelchair_shell once with command "git rev-parse HEAD > .git-shell-probe". Then continue. ' + prompts['sub-lead'];
@@ -72,16 +78,14 @@ async function smoke() {
   const selected = require('../../connectors').machine(cli);
   const profile = require('./native-cli-profile');
   const executable = mixed && profile.locate(cli, userHome);
-  const machineConfig = ({ project }) => ({ native_runtime: {
-    protocol: 1, projects: [project], children: true, builds: true, worker_writes: true, build_merges: true,
-    ...(mixed && { additional_clis: [cli], documents: 'example' }),
-    ...(multi && { planning: true }),
-  } });
-  const ctx = await setupRealMachine({ machineConfig, beforeViewerStart: async ({ instance, root, state }) => {
-    const registry = path.join(state, 'machines.json');
-    const machines = JSON.parse(await fs.readFile(registry, 'utf8'));
-    machines.hub.required_native_protocol = 1;
-    await fs.writeFile(registry, JSON.stringify(machines));
+  // The fixture's disposable home supplies a unique value only through shell startup.
+  const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ instance, root }) => {
+    const temporaryHome = path.join(root, 'home');
+    process.env.ZDOTDIR = temporaryHome;
+    await fs.writeFile(path.join(temporaryHome, '.bash_profile'), 'source "$HOME/.bashrc"\n');
+    const rc = 'export WHEELCHAIR_SMOKE_LOGIN_PROBE=' + marker + '\n';
+    await fs.writeFile(path.join(temporaryHome, '.bashrc'), rc);
+    await fs.writeFile(path.join(temporaryHome, '.zshrc'), rc);
     if (mixed) {
       selected.native.roleInput = input => '[wc:role] Synthetic build. ' + prompts[input.role];
       await profile.install({ instance, root, cli, connector: selected, executable, home: userHome });
@@ -97,12 +101,12 @@ async function smoke() {
     }
     const env = instance.launchEnv.bind(instance);
     instance.launchEnv = (session, ...args) => session.cli === 'codex'
-      ? [...env(session, ...args), ['CODEX_HOME', home]] : env(session, ...args);
+      ? [...env(session, ...args), ['CODEX_HOME', home], ['WHEELCHAIR_SMOKE_PROCESS_MARKER', processMarker]]
+      : [...env(session, ...args), ['WHEELCHAIR_SMOKE_PROCESS_MARKER', processMarker]];
     const start = instance.startNamed.bind(instance);
     const roles = new Map();
     instance.startNamed = async (input, ...args) => {
       console.log('Starting', input.role, input.cli);
-      assert.equal(input.required_native_protocol, 1);
       const selectedRole = allRoles || ['worker', 'verifier'].includes(input.role) || (shellProbe && input.role === 'sub-lead');
       assert.equal(input.cli, selectedRole ? cli : 'codex');
       assert.ok(Object.hasOwn(prompts, input.role));
@@ -133,6 +137,9 @@ async function smoke() {
     res.once('finish', () => console.log(req.url.split('?')[0], res.statusCode));
   });
   try {
+    const viewerEnv = await fs.readFile('/proc/' + ctx.server.child.pid + '/environ');
+    assert.ok(viewerEnv.toString().split('\0').includes('WHEELCHAIR_SMOKE_PROCESS_MARKER=' + processMarker),
+      'Fixture viewer did not inherit the process marker');
     if (['pi', 'agy'].includes(cli)) assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
       body: { provider, slot: 'heavy', model: cli === 'agy' ? 'gemini-4-neon' : 'qwen/qwen3.5-9b', effort: 'low' } })).status, 200);
     // Only change the disposable hub when explicitly requested.
@@ -160,15 +167,19 @@ async function smoke() {
     const at = cwd => (...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
     const git = at(main);
     const dir = path.join(main, 'docs/plans/example');
-    await fs.mkdir(dir, { recursive: true });
-    for (const [file, status] of [['IDEA', 'confirmed'], ['MAP', 'mapped'], ['PLAN', 'approved']])
-      await fs.writeFile(path.join(dir, file + '.md'), '---\nslug: example\nstatus: ' + status + '\n---\n\n# Fixture\n');
+    const document = status => '---\nslug: example\nstatus: ' + status + '\n---\n\n# Fixture\n';
+    // A plan belongs to its thread only once the lead commits IDEA.md through its document tool.
+    await service.git(service.sessions[lead.name], { operation: 'commit-document', base: git('rev-parse', 'HEAD'),
+      file: 'docs/plans/example/IDEA.md', content: document('confirmed'), message: 'Confirm fixture idea' });
+    for (const [file, status] of [['MAP', 'mapped'], ['PLAN', 'approved']])
+      await fs.writeFile(path.join(dir, file + '.md'), document(status));
     // Each session saves its test proof in its own temporary folder.
     await fs.writeFile(path.join(main, 'fixture.test.cjs'), `
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 test('the worker report matches the assignment', () => {
+  assert.equal(process.env.WHEELCHAIR_SMOKE_LOGIN_PROBE, '${marker}');
   assert.equal(require('${multi ? '../other' : '.'}/double.cjs')(21), 42);
   const report = fs.readFileSync('task-report.md', 'utf8').trim();
   assert.equal(report, '${marker}');
@@ -247,7 +258,11 @@ test('the worker report matches the assignment', () => {
     });
     const sessions = Object.values(service.sessions);
     assert.equal(sessions.length, 4);
-    assert.ok(sessions.every(s => s.transport === 'native'));
+    for (const role of ['lead', 'sub-lead', 'worker', 'verifier']) {
+      const session = sessions.find(s => s.role === role);
+      assert.ok(session, 'Missing ' + role);
+      assert.equal(session.transport, 'native', role + ' transport');
+    }
     const journal = require('../../machine/lib/native/journal');
     const workerProof = createHash('sha256').update(approved + (multi ? otherBase : '') + marker).digest('hex');
     for (const [role, expected] of [['worker', workerProof], ['verifier', proof]]) {
@@ -278,11 +293,48 @@ test('the worker report matches the assignment', () => {
       assert.equal(archived.status, 200, archived.body?.error);
       return !archived.body.pending;
     });
+    for (const session of sessions) {
+      const owner = service.nativeOwners.owners.get(session.name);
+      const { events } = journal.recover(owner.directory, owner.launch);
+      assert.ok(Number.isInteger(events.find(event => event.type === 'launched')?.runner),
+        'Missing runner PID for ' + session.role);
+    }
     console.log('Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive');
   } finally {
+    const runners = [];
     try {
-      for (const owner of service.nativeOwners.owners.values()) await until('stop', () => service.nativeOwners.stop(owner.launch), 10000);
-    } finally { await ctx.close(); }
+      for (const owner of service.nativeOwners.owners.values()) {
+        const { events } = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+        const launched = events.find(event => event.type === 'launched');
+        if (launched) runners.push(launched.runner);
+        await until('stop', () => service.nativeOwners.stop(owner.launch), 10000);
+      }
+    } finally {
+      await ctx.close();
+      // The runner starts with an empty environment; its journal records its PID.
+      // CLI children, shell jobs and the viewer inherit the unique marker.
+      // Inspect Linux /proc without printing any environment contents.
+      const remaining = async () => {
+        const names = await fs.readdir('/proc');
+        const found = [];
+        for (const name of names) {
+          if (!/^\d+$/.test(name) || Number(name) === process.pid) continue;
+          try {
+            const env = await fs.readFile('/proc/' + name + '/environ');
+            if (env.toString().split('\0').includes('WHEELCHAIR_SMOKE_PROCESS_MARKER=' + processMarker)) found.push(name);
+          } catch (error) {
+            if (!['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+          }
+        }
+        return found;
+      };
+      await until('fixture processes to exit', async () => (await remaining()).length === 0
+        && runners.every(require('../process-ownership').isStopped), 10000);
+      console.log('Verified no marked fixture process remains');
+      if (oldProcessMarker === undefined) delete process.env.WHEELCHAIR_SMOKE_PROCESS_MARKER;
+      else process.env.WHEELCHAIR_SMOKE_PROCESS_MARKER = oldProcessMarker;
+      if (oldZdotdir === undefined) delete process.env.ZDOTDIR; else process.env.ZDOTDIR = oldZdotdir;
+    }
   }
 }
 smoke().catch(error => { console.error(error.stack); process.exitCode = 1; });

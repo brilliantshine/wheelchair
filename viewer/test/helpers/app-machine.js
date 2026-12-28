@@ -72,6 +72,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   let uploadsDir = initialUploadsDir;
   let preflightOk = true;
   let statusOverride = null;
+  let transportReply = null;
   let startOk = true;
   let stopOk = true;
   // Start the next sessions but hang up before answering, as a start slower than the hub waits.
@@ -148,6 +149,18 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     const write = ['POST', 'PUT'].includes(request.method);
     const input = write ? await readBody(request) : {};
     calls.push({ method: request.method, path: url.pathname, body: input });
+    if (url.pathname === '/v1/agent-transport' && ['GET', 'POST'].includes(request.method)) {
+      if (transportReply === 'drop') return response.destroy();
+      if (transportReply) return send(response, transportReply.status, transportReply.body);
+      if (!['native', 'terminal'].includes(status.agent_transport)) return send(response, 404, { error: 'not found' });
+      if (request.method === 'POST') {
+        if (!['native', 'terminal'].includes(input.transport)) return send(response, 400, { error: 'invalid agent transport' });
+        status.agent_transport = input.transport;
+        for (const kind of ['lead', 'project-lead']) if (status.native_starts?.default?.[kind]) status.native_starts.default[kind].required = input.transport === 'native';
+        if (status.native_starts?.assistant) status.native_starts.assistant.required = input.transport === 'native';
+      }
+      return send(response, 200, { transport: status.agent_transport });
+    }
     const install = url.pathname.match(/^\/v1\/harnesses\/([^/]+)\/install$/);
     if (install && ['GET', 'POST'].includes(request.method)) {
       const provider = install[1];
@@ -445,6 +458,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set startOk(value) { startOk = Boolean(value); },
     get preflightOk() { return preflightOk; },
     set preflightOk(value) { preflightOk = typeof value === 'function' ? value : Boolean(value); },
+    get transportReply() { return transportReply; },
+    set transportReply(value) { transportReply = value; },
     get statusOverride() { return statusOverride; },
     set statusOverride(value) { statusOverride = value || null; },
     get submitOk() { return submitOk; },
@@ -474,7 +489,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       }
       Object.assign(status, structuredClone(initialStatus));
       keptUploads = undefined; usageReply = { status: 200, delay: 0, reading: null };
-      refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; statusOverride = null; startOk = true;
+      refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; statusOverride = null; transportReply = null; startOk = true;
       stopOk = true; pendingRole = false; dropNextStart = 0; submitOk = true; archiveKept = [];
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
       projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true; branchAnswer = null; repositoryDefault = null; startFailure = null;
