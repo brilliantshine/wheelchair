@@ -41,6 +41,7 @@ module.exports = function native(config) {
       return Array.isArray(content) && content.some(part => part?.type === 'tool_result');
     },
     receive(event, send, emit, agentTool) {
+      if (event.parent_tool_use_id != null) return;
       const { type, response } = event;
       if (event.session_id && event.session_id !== run.conversation) throw Error('unexpected Claude session');
       if (type === 'control_response') {
