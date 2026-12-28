@@ -1890,7 +1890,33 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   });
 });
 
-test('live and gated restarts follow the real machine switch in both directions', { timeout: 45000 }, async t => {
+function terminalCodex(t, connector, machine) {
+  // The terminal process is a stand-in: supply the rollout evidence a real Codex writes.
+  t.mock.method(connector, 'leadInputEvidence', async (_session, receipt) => ({ disposition: 'accepted', turn_id: 'fixture-' + receipt.id, turn_state: 'active' }));
+  t.mock.method(connector, 'leadInputTurn', async (_session, _pane, state) => ({ turn_id: state.turn_id, turn_state: 'ended' }));
+  t.mock.method(connector, 'onTurnEnded', async () => ({}));
+  t.mock.method(connector, 'leadInputCompletion', async (_session, event) => ({ disposition: 'terminal', turn_id: event.turn_id }));
+  const tmux = machine.tmux.bind(machine);
+  machine.tmux = (args, options) => {
+    const result = tmux(args, options);
+    if (args[0] === 'capture-pane') result.stdout = result.stdout
+      .replace('bypass permissions on', 'permissions: read-only').replace('❯', '›')
+      .replace(/› *\n$/, '› Ask Codex to do anything\n');
+    return result;
+  };
+  const completed = new Set();
+  return async pane => {
+    if (!pane || pane.transport === 'native') return;
+    if (pane.status === 'starting') await machine.checkReady(pane);
+    const receipt = Object.values(pane.lead_input?.receipts || {}).find(r =>
+      r.disposition === 'accepted' && r.turn_id && !completed.has(r.turn_id));
+    if (!receipt) return;
+    completed.add(receipt.turn_id);
+    await machine.hook(pane.name, { type: 'turn-ended', source_id: receipt.turn_id, turn_id: receipt.turn_id });
+  };
+}
+
+async function switchFixture(t) {
   const connector = require('../../connectors').machine('codex');
   t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
@@ -1899,6 +1925,7 @@ if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process
 if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
 if (process.argv[2] !== 'app-server') process.exit(1);
 const send = value => console.log(JSON.stringify(value));
+let nextTurn = 0;
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
  const {id,method,params} = JSON.parse(line);
  if (method === 'initialize') send({id,result:{}});
@@ -1907,48 +1934,58 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
  if (method === 'hooks/list') send({id,result:{data:[]}});
  if (method === 'account/rateLimits/read') send({id,result:{rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+300}}}});
  if (method === 'thread/start') send({id,result:{thread:{id:'thread'},model:params.model,cwd:process.cwd(),approvalPolicy:'never',sandbox:{type:'dangerFullAccess'}}});
- if (method === 'turn/start') { const turn={id:'turn',status:'inProgress'}; send({method:'turn/started',params:{threadId:'thread',turn}}); send({id,result:{turn}}); turn.status='completed'; send({method:'turn/completed',params:{threadId:'thread',turn}}); }
+ if (method === 'turn/start') { const turn={id:'turn-' + ++nextTurn,status:'inProgress'}; send({method:'turn/started',params:{threadId:'thread',turn}}); send({id,result:{turn}}); turn.status='completed'; send({method:'turn/completed',params:{threadId:'thread',turn}}); }
 });
 `, { mode: 0o755 });
 
   } });
   await ctx.server.stop();
   const { Hub, handle } = require('../app/hub');
-  const { Readable } = require('node:stream');
+  const { createServer } = require('node:http');
+  const { once } = require('node:events');
+  const { closeHttpServer } = require('../../test-support/http-teardown');
   const hub = new Hub({ stateDir: ctx.state, root: path.resolve(__dirname, '../..') });
   await hub.state.init();
-  t.after(async () => {
-    for (const owner of ctx.instance.nativeOwners.owners.values()) await ctx.instance.nativeOwners.stop(owner.launch);
-    await hub.close();
-    await ctx.close();
-  });
-  // The terminal process is a stand-in: supply the rollout evidence a real Codex writes.
-  t.mock.method(connector, 'leadInputEvidence', async () => ({ disposition: 'accepted', turn_id: 'fixture-turn', turn_state: 'active' }));
-  t.mock.method(connector, 'leadInputTurn', async () => ({ turn_id: 'fixture-turn', turn_state: 'ended' }));
-  t.mock.method(connector, 'onTurnEnded', async () => ({}));
-  t.mock.method(connector, 'leadInputCompletion', async () => ({ disposition: 'terminal', turn_id: 'fixture-turn' }));
-  const tmux = ctx.instance.tmux.bind(ctx.instance);
-  ctx.instance.tmux = (args, options) => {
-    const result = tmux(args, options);
-    if (args[0] === 'capture-pane') result.stdout = result.stdout
-      .replace('bypass permissions on', 'permissions: read-only').replace('❯', '›')
-      .replace(/› *\n$/, '› Ask Codex to do anything\n');
-    return result;
-  };
   const eventErrors = [];
-  ctx.instance.emitEvent = async event => { setImmediate(() => hub.event(event).catch(error => eventErrors.push(error))); };
+  // Connect the machine's durable callbacks to the in-process hub under test.
+  const callbacks = createServer(async (request, response) => {
+    try {
+      await handle(hub, request, response, new URL(request.url, 'http://localhost'), await hub.authenticatesMachine(request));
+    } catch (error) {
+      if (!error.status) eventErrors.push(error);
+      response.writeHead(error.status || 500, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: error.message }));
+    }
+  });
+  callbacks.listen(0, '127.0.0.1');
+  await once(callbacks, 'listening');
+  ctx.instance.config.hub_url = `http://127.0.0.1:${callbacks.address().port}/wheelchair`;
+  t.after(async () => {
+    try {
+      for (const owner of ctx.instance.nativeOwners.owners.values()) await ctx.instance.nativeOwners.stop(owner.launch);
+      await hub.close();
+    } finally {
+      await closeHttpServer(callbacks);
+      await ctx.close();
+    }
+  });
+  const finishTerminalTurn = terminalCodex(t, connector, ctx.instance);
+  async function setSwitch(transport) {
+    const response = await fetch(ctx.instance.config.hub_url + '/api/machines/hub/agent-transport', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ transport }),
+    });
+    assert.equal(response.status, 200, await response.text());
+  }
+  return { ctx, hub, setSwitch, finishTerminalTurn, eventErrors };
+}
+
+test('live and gated restarts follow the real machine switch in both directions', { timeout: 45000 }, async t => {
+  const { ctx, hub, setSwitch, finishTerminalTurn, eventErrors } = await switchFixture(t);
   const record = require('../app/threads').emptyThread({ project: ctx.project, machine: 'hub' });
   Object.assign(record, { cli: 'codex', provider: 'gpt' });
   await hub.save(record);
   const lead = await require('../app/sessions').startSession(hub, record, { role: 'lead', cli: 'codex' });
   assert.equal(lead.transport, 'native');
-  const switchRoute = '/wheelchair/api/machines/hub/agent-transport';
-  async function setSwitch(transport) {
-    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify({ transport }))]), { method: 'POST', url: switchRoute, headers: {} });
-    let status;
-    await handle(hub, request, { setHeader() {}, writeHead(value) { status = value; }, end() {} }, new URL(`http://localhost${switchRoute}`));
-    assert.equal(status, 200);
-  }
   const save = hub.save.bind(hub);
   let switchedBeforeStop = false;
   hub.save = async (thread, ...options) => {
@@ -2019,9 +2056,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const op = thread._gated_restart;
       assert.notEqual(op?.request?.state, 'failed', op?.request?.error);
       const pane = ctx.instance.sessions[op?.name];
-      if (pane?.transport !== 'native' && pane?.status === 'starting') await ctx.instance.checkReady(pane);
-      if (op?.phase === 'initializing' && pane?.transport !== 'native' && Object.values(pane?.lead_input?.receipts || {}).some(r => r.disposition === 'accepted'))
-        await ctx.instance.hook(pane.name, { type: 'turn-ended', source_id: 'fixture-complete', turn_id: 'fixture-turn' });
+      await finishTerminalTurn(pane);
       return op?.request?.state === 'succeeded' && pane;
     }, 'gated replacement did not finish');
   }
@@ -2039,4 +2074,77 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal(gatedNative.transport, 'native');
   assert.deepEqual(eventErrors, []);
 
+});
+
+test('handover follows the real machine switch from native to terminal', { timeout: 45000 }, async t => {
+  const f = await switchFixture(t);
+  const { ctx, hub, setSwitch, finishTerminalTurn } = f;
+  const sessions = require('../app/sessions');
+  const succession = require('../app/succession');
+  const usage = require('../app/usage');
+  const requests = [];
+  const startNamed = ctx.instance.startNamed.bind(ctx.instance);
+  t.mock.method(ctx.instance, 'startNamed', (input, ...args) => {
+    if (input.idle_start) requests.push({ name: input.name, worktree: input.worktree, required: input.required_native_protocol });
+    return startNamed(input, ...args);
+  });
+
+  const id = 'fixture-codex-two';
+  const account = path.join(ctx.root, 'home', '.wheelchair', 'accounts', id);
+  await fs.mkdir(account, { recursive: true });
+  await fs.writeFile(path.join(account, 'wheelchair-account.json'), JSON.stringify({ id, cli: 'codex' }));
+  const status = await hub.call('hub', '/v1/status', 'GET');
+  assert.equal(status.accounts.find(item => item.id === id)?.logged_in, true);
+  await require('../app/settings').update(hub, config => {
+    config.accounts.push({ id, provider: 'gpt', name: 'Second Codex', plan: 'unknown', weight: 1 });
+  });
+  usage.clearCache(hub);
+
+  const record = require('../app/threads').emptyThread({ project: ctx.project, machine: 'hub' });
+  Object.assign(record, { cli: 'codex', provider: 'gpt' });
+  await hub.save(record);
+  const lead = await sessions.startSession(hub, record, { role: 'lead', cli: 'codex' });
+  assert.equal(lead.transport, 'native');
+  await hub.withCoordinatedThread(record.id, async () => {
+    const fresh = await hub.thread(record.id);
+    assert.ok(fresh.worktree);
+    fresh.active_lead = lead.name;
+    await sessions.enqueue(hub, fresh, lead.name, 'Settle the starting lead.', 'user', true, { deliver: false });
+  });
+  await until(async () => {
+    await hub.retryQueues();
+    const fresh = await hub.thread(record.id);
+    const source = fresh.sessions.find(item => item.name === lead.name);
+    return source.turn_ended && !source.queue.length;
+  }, 'native predecessor did not complete its first turn');
+
+  await setSwitch('terminal');
+  const now = Date.now();
+  await usage.record(hub, { account: lead.account, provider: lead.provider, at: new Date(now).toISOString(),
+    week: { used: 99, resets_at: new Date(now + 3600000).toISOString() } });
+  const worktree = await hub.withCoordinatedThread(record.id, async () => {
+    const fresh = await hub.thread(record.id);
+    const source = fresh.sessions.find(item => item.name === lead.name);
+    assert.ok(fresh.worktree);
+    await sessions.enqueue(hub, fresh, lead.name, 'Work for the successor.', 'user', false, { deliver: false });
+    assert.equal(await succession.tryReserve(hub, fresh, source, { queueDeliverable: true, coordinated: true }), true);
+    return fresh.worktree;
+  });
+  await until(() => requests[0], 'machine did not receive handover start');
+  assert.equal(requests[0].worktree, worktree);
+  assert.equal(requests[0].required, undefined);
+  const saved = await until(async () => {
+    const fresh = await hub.thread(record.id);
+    const op = fresh._succession;
+    assert.notEqual(op.decision, 'aborted', op.abort_reason);
+    await finishTerminalTurn(ctx.instance.sessions[op.candidate]);
+    await succession.reconcile(hub, record.id, op.attempt_id);
+    return op.predecessor_stopped_at && fresh.sessions.find(item => item.name === op.candidate)?.init_gate?.state === 'open' && fresh;
+  }, 'handover did not activate the successor and stop the predecessor');
+  const successor = saved.sessions.find(item => item.name === saved.active_lead);
+  assert.equal(successor.name, requests[0].name);
+  assert.notEqual(successor.transport, 'native');
+  assert.equal(saved.sessions.find(item => item.name === lead.name).live, false);
+  assert.equal(ctx.instance.sessions[lead.name].status, 'stopped');
+  assert.deepEqual(f.eventErrors, []);
 });
