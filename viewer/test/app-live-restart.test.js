@@ -4253,7 +4253,7 @@ test('a start-problem placement refuses a live restart before stopping its lead'
   const { hub, machine } = await makeFixture();
   t.after(() => hub.close());
   const thread = await seedLiveThread(hub);
-  machine.status.native_starts = { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } };
+  machine.status.native_starts = { default: { lead: { required: true, clis: ['claude'] } } };
   machine.status.claude = { installed: false, logged_in: true, tool_observation: 'missing' };
   const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'blocked-start' });
   assert.equal(result.status, 409);
@@ -4268,7 +4268,7 @@ test('a program becoming unavailable after the stop leaves one waiting card unti
   const { hub, machine } = await makeFixture();
   t.after(() => hub.close());
   const thread = await seedLiveThread(hub);
-  machine.status.native_starts = { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } };
+  machine.status.native_starts = { default: { lead: { required: true, clis: ['claude'] } } };
   machine.status.claude = { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' };
   machine.stopHandler = name => {
     machine.sessions.delete(name);
@@ -4303,7 +4303,7 @@ test('live restart drops an inherited blocked Antigravity pool for a usable AI',
   Object.assign(thread.sessions[0], { cli: 'agy', provider: 'gemini', account: 'default-gemini', model: 'claude-sonnet-5', quota_pool: 'third-party' });
   await hub.save(thread);
   Object.assign(machine.status, {
-    native_starts: { projects: { [thread.project]: { lead: { required: true, clis: ['claude'] } } } },
+    native_starts: { default: { lead: { required: true, clis: ['claude'] } } },
     claude: { installed: true, logged_in: true, version: '2.1.358', tool_observation: 'ready' },
     agy: { installed: false, logged_in: true, tool_observation: 'missing' },
     accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'default-claude', cli: 'claude', logged_in: true }],
