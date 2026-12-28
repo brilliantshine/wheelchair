@@ -38,9 +38,10 @@ test('replacement protocol follows the switch and the current lead', () => {
   for (const [switchValue, transport, expected] of [
     ['native', 'native', 1], ['terminal', 'native', null],
     ['native', 'terminal', null], ['terminal', 'terminal', null],
-    [undefined, 'native', null], ['native', undefined, null],
+    [undefined, 'native', 1], ['native', undefined, null],
   ]) assert.equal(replacementProtocol({ agent_transport: switchValue }, { transport }), expected);
   assert.equal(replacementProtocol(null, null), null);
+  assert.equal(replacementProtocol(null, { transport: 'native' }), 1);
 });
 
 test('start failures retain only approved codes and HTTP status', () => {

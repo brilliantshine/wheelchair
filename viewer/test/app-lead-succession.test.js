@@ -1359,8 +1359,8 @@ test('handover and gated restart save sanitized machine refusals', async t => {
 test('gated restart checks the machine version before stopping either kind of lead', async t => {
   for (const transport of ['terminal', 'native']) await t.test(transport, async t => {
     const f = await fixture(t);
-    await f.change((thread, lead) => { thread.active_lead = lead.name; lead.transport = transport; });
-    f.machine.status.version = 'another-version';
+    await f.change((thread, lead) => { thread.active_lead = lead.name; Object.assign(lead, { transport, native_runtime: { version: 1 } }); });
+    Object.assign(f.machine.status, { version: 'another-version', native_restart_protocol: 1 });
     await assert.rejects(f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
       { by: 'user', attemptId: 'version-mismatch' })), /out of date/);
     assert.equal((await f.saved()).sessions[0].live, true);

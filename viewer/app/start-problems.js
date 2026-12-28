@@ -31,7 +31,8 @@ function nativeStart(state, thread, role, input = {}) {
 }
 
 function replacementProtocol(status, lead) {
-  return status?.agent_transport === 'native' && lead?.transport === 'native' ? 1 : null;
+  // A status that does not say, or no status, keeps the checks a lead without a terminal needs.
+  return lead?.transport === 'native' && status?.agent_transport !== 'terminal' ? 1 : null;
 }
 
 function startProblem(state, start, provider) {

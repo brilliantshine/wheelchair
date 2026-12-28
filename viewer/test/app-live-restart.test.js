@@ -3368,7 +3368,6 @@ test('a native lead stays live when its machine lacks the required restart proto
   const thread = await seedLiveThread(hub);
   const lead = thread.sessions[0];
   Object.assign(lead, { transport: 'native', native_runtime: { version: 1 } });
-  machine.status.agent_transport = 'native';
   await hub.save(thread);
   const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: lead.name, attempt_id: 'no-runtime' });
   assert.equal(response.status, 409);
