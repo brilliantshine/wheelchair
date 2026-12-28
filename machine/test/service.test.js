@@ -3938,9 +3938,9 @@ test('a lead checkout on another branch or used by a live session is refused int
     assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), 'other-branch');
     git(['-C', created.worktree, 'checkout', created.branch]);
     const name = `wc-${thread}-worker`;
-    env.instance.sessions[name] = { name, worktree: created.worktree, status: 'ready', role: 'worker' };
+    env.instance.sessions[name] = { name, thread_id: thread, worktree: created.worktree, status: 'ready', role: 'worker' };
     env.instance.liveTmux = () => new Set([name]);
-    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409 });
+    await assert.rejects(env.instance.createWorktree(input, `wc-${thread}-lead-2`), { status: 409, message: /in use/ });
     assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
     assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
     delete env.instance.sessions[name];
@@ -4042,5 +4042,26 @@ test('a lead checkout owned by another thread or repository is refused intact', 
     await assert.rejects(env.instance.createWorktree({ ...input, project_dir: otherRepo }, `wc-${thread}-lead-2`), { status: 409 });
     assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
     assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+  } finally { await env.close(); }
+});
+
+test('a lead checkout is not reused while another session in its thread is starting', async () => {
+  const root = await temp();
+  const repo = await project(root);
+  const env = await service(root, { realGit: true });
+  const thread = 'aabbccddeeff';
+  const name = `wc-${thread}-lead-2`;
+  const input = { role: 'lead', cli: 'claude', thread_id: thread, project_dir: repo, project: 'project', default_branch: 'main' };
+  try {
+    const created = await env.instance.createWorktree(input, `wc-${thread}-lead`);
+    const file = path.join(created.worktree, 'uncommitted.txt');
+    await fs.writeFile(file, 'keep this work');
+    env.instance.startingMeta.set(name, { name, thread_id: thread, role: 'lead' });
+    env.instance.startingMeta.set(`wc-${thread}-worker`, { thread_id: thread, role: 'worker' });
+    await assert.rejects(env.instance.createWorktree(input, name), { status: 409, message: /starting/ });
+    assert.equal(await fs.readFile(file, 'utf8'), 'keep this work');
+    assert.equal(git(['-C', created.worktree, 'branch', '--show-current']).stdout.trim(), created.branch);
+    env.instance.startingMeta.delete(`wc-${thread}-worker`);
+    assert.equal((await env.instance.createWorktree(input, name)).reused, true, 'the current start does not block itself');
   } finally { await env.close(); }
 });

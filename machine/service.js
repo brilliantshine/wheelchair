@@ -1951,6 +1951,9 @@ class MachineService {
             refuse('The lead checkout is in use by a native session.');
           }
         }
+        if ([...this.startingMeta.entries()].some(([name, meta]) => name !== sessionName && meta.thread_id === input.thread_id)) {
+          refuse('Another session is starting in this thread. Try again.');
+        }
         return { worktree: destination, defaultBranch, repository_default: repositoryDefault, branch, created_branch: false, reused: true };
       }
       const base = input.base || `origin/${defaultBranch}`;
