@@ -1748,3 +1748,24 @@ test('project lead with a saved request checks that same request without settlin
   assert.deepEqual(posts[0].body, request);
   assert.equal((await hub.thread(thread.id)).sessions.length, 1);
 });
+
+test('terminal project restart keeps its normal placement and launch request', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedPendingThread(hub, 't-terminal-parity', { _live_restart: null });
+  thread.active_lead = thread.sessions[0].name;
+  Object.assign(thread.sessions[0], { cli: 'claude', transport: 'tmux' });
+  await hub.save(thread);
+  Object.assign(machine.status, { claude: { installed: true, logged_in: true },
+    accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }] });
+  const lead = await threads.restartLead(hub, thread.id);
+  assert.equal(lead.live, true);
+  const posts = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.deepEqual({ role: posts[0].body.role, cli: posts[0].body.cli, thread_id: posts[0].body.thread_id,
+    project_dir: posts[0].body.project_dir, worktree: posts[0].body.worktree,
+    required_native_protocol: posts[0].body.required_native_protocol, quota_pool: posts[0].body.quota_pool },
+  { role: 'lead', cli: 'claude', thread_id: thread.id, project_dir: thread.project, worktree: thread.worktree,
+    required_native_protocol: undefined, quota_pool: undefined });
+  assert.equal(machine.calls.some(call => call.route.endsWith('/settle-start')), false);
+});

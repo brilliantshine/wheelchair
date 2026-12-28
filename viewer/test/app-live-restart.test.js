@@ -4289,3 +4289,19 @@ test('live restart drops an inherited blocked Antigravity pool for a usable AI',
   assert.equal(posts[0].body.cli, 'claude');
   assert.equal(posts[0].body.quota_pool, undefined);
 });
+
+test('quota alone leaves a live restart waiting after its original lead stops', async t => {
+  const { hub, machine } = await makeFixture();
+  t.after(() => hub.close());
+  const thread = await seedLiveThread(hub);
+  const wait = { reason: 'Claude quota exhausted', until: null, provider: 'claude' };
+  t.mock.method(require('../app/balancer.js'), 'choose', async () => ({ wait }));
+  const result = await api(hub, 'POST', `/threads/${thread.id}/restart`, { expected_lead: thread.sessions[0].name, attempt_id: 'quota-only' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions[0].live, false);
+  assert.equal(saved.sessions.find(item => item.role === 'lead' && item.live).status, 'waiting');
+  assert.equal(saved.cards.some(item => item.reason === 'start_problem' && !item.answered), false);
+  assert.equal(machine.calls.filter(call => call.route.endsWith('/restart') && call.body?.action === 'stop').length, 1);
+  assert.equal(machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length, 0);
+});
