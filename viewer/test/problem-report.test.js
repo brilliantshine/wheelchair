@@ -736,3 +736,154 @@ test('stall history prints named safe fields and rejects forged values', async (
   for (const value of ['Stall', 'time: 2026-01-01T00:00:00Z', 'session: wc-abc123abc123-lead', 'reason: prompt', 'step: 1', 'outcome: cleared', 'cause: screen', 'reason: unknown', 'outcome: unknown']) assert.ok(result.includes(value), value);
   assert.doesNotMatch(result, /private message fixture|forged (session|reason|step|outcome|cause) fixture/);
 });
+
+test('native failure details allow only fixed reasons, refusal codes, providers and bounded numbers', async () => {
+  const planted = ['invented-key-value', '/private/planted/path', 'unknown planted reason'];
+  const codes = ['native_program', 'native_settings', 'native_model', 'native_exit'];
+  const sessions = codes.map((code, i) => ({ name: `wc-test-${i}`, start_failure: { code, status: 400 + i }, waiting_problems: [{ provider: 'gpt', cause: 'too_old', text: planted[0] }] }));
+  for (const [i, value] of planted.entries()) sessions.push({ name: `wc-test-bad-${i}`, start_failure: { code: value, status: value }, waiting_problems: [{ provider: value, cause: value, text: value }] });
+  sessions.push({ name: 'wc-test-bounds', start_failure: { code: 'other', status: 600 } });
+  const thread = { id: 'abc123abc123', sessions, cards: [{ kind: 'needs', reason: 'start_problem', text: planted[0], lines: [{ provider: 'claude', cause: 'missing', text: planted[1] }, ...planted.map(value => ({ provider: value, cause: value, text: value }))] }], _gated_restart: { waiting_problems: [{ provider: 'gpt', cause: 'signed_out' }] } };
+  const hub = fakeHub();
+  hub.call = async () => sessions.map((s, i) => ({ name: s.name, native_end: i === 0 ? { reason: 'oversized line', code: 255, signal: 'SIGTERM' } : i === 1 ? { reason: 'unavailable', code: 0, signal: 'SIGKILL' } : { reason: planted[(i - 2) % 3], code: i === 2 ? 256 : -1, signal: planted[(i - 2) % 3] } }));
+  const result = (await baseReport(hub, { thread }, baseOptions())).parts.details;
+  for (const value of planted) assert.ok(!result.includes(value));
+  for (const code of codes) assert.ok(result.includes(`start refused: ${code}`));
+  for (const value of ['HTTP status: 400', 'HTTP status: unknown', 'start refused: unknown', 'stopped because: oversized line', 'stopped because: unknown', 'exit code: 255', 'exit code: 0', 'exit code: unknown', 'signal: SIGTERM', 'signal: SIGKILL', 'signal: unknown', 'waiting provider: gpt', 'provider: claude', 'cause: missing', 'cause: too_old', 'cause: signed_out', 'cause: unknown']) assert.ok(result.includes(value), value);
+});
+
+test('real machine reports settings refusals and a runner fault', { timeout: 45000 }, async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { setupRealMachine } = require('./helpers/real-machine');
+  const connector = require('../../connectors').machine('codex');
+  t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+  const savedCodexHome = process.env.CODEX_HOME;
+  const savedModels = process.env.WHEELCHAIR_MODELS;
+  delete process.env.CODEX_HOME;
+  const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
+    process.env.WHEELCHAIR_MODELS = path.join(root, 'models');
+    await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
+if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (process.argv[2] !== 'app-server') process.exit(1);
+const send = value => console.log(JSON.stringify(value));
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+ const {id,method,params} = JSON.parse(line);
+ if (method === 'initialize') send({id,result:{}});
+ if (method === 'configRequirements/read') send({id,result:{requirements:null}});
+ if (method === 'config/read') send({id,result:{config:{features:{hooks:false}}}});
+ if (method === 'hooks/list') send({id,result:{data:[]}});
+ if (method === 'account/rateLimits/read') send({id,result:{rateLimits:{limitId:'codex',primary:{usedPercent:0,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+300}}}});
+ if (method === 'thread/start') send({id,result:{thread:{id:'thread'},model:params.model,cwd:process.cwd(),approvalPolicy:'never',sandbox:{type:'dangerFullAccess'}}});
+ if (method === 'turn/start') {
+   if (JSON.stringify(params.input).includes('ordinary-exit-fixture')) process.exit(0);
+   if (require('node:fs').existsSync(${JSON.stringify(path.join(root, 'fault'))})) return console.log('x'.repeat(1100000));
+   const turn = {id:'turn',status:'inProgress'}; send({method:'turn/started',params:{threadId:'thread',turn}}); send({id,result:{turn}}); turn.status='completed'; send({method:'turn/completed',params:{threadId:'thread',turn}});
+ }
+});
+`, { mode: 0o755 });
+  } });
+  await ctx.server.stop();
+  const { Hub } = require('../app/hub');
+  const threads = require('../app/threads');
+  const sessions = require('../app/sessions');
+  const hub = new Hub({ stateDir: ctx.state, root: path.resolve(__dirname, '../..') });
+  await hub.state.init();
+  t.after(async () => {
+    for (const owner of ctx.instance.nativeOwners.owners.values()) await ctx.instance.nativeOwners.stop(owner.launch).catch(() => {});
+    await hub.close(); await ctx.close();
+    if (savedCodexHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = savedCodexHome;
+    if (savedModels === undefined) delete process.env.WHEELCHAIR_MODELS; else process.env.WHEELCHAIR_MODELS = savedModels;
+  });
+  let badSettings = true;
+  const originalNative = connector.native;
+  const mockNative = Object.assign(function (...args) {
+    if (badSettings) throw new Error('fixture settings refusal');
+    return originalNative.apply(this, args);
+  }, originalNative);
+  t.mock.method(connector, 'native', mockNative);
+  const makeThread = async () => { const value = threads.emptyThread({ project: ctx.project, machine: 'hub' }); Object.assign(value, { cli: 'codex', provider: 'gpt' }); await hub.save(value); return value; };
+  const refused = await makeThread();
+  await assert.rejects(sessions.startSession(hub, refused, { role: 'lead', cli: 'codex' }), { code: 'native_settings' });
+  const failed = await hub.thread(refused.id);
+  assert.deepEqual(failed.sessions[0].start_failure, { code: 'native_settings', status: 422 });
+  const report = async thread => (await baseReport(hub, { thread }, { ...baseOptions(), hubTokens: ['fixture-token'] })).parts.details;
+  assert.match(await report(failed), /start refused: native_settings\n\s*HTTP status: 422/);
+  badSettings = false;
+  const faultThread = await makeThread();
+  const faultLead = await sessions.startSession(hub, faultThread, { role: 'lead', cli: 'codex' });
+  const ordinaryThread = await makeThread();
+  const ordinaryLead = await sessions.startSession(hub, ordinaryThread, { role: 'lead', cli: 'codex' });
+  const userThread = await makeThread();
+  const userLead = await sessions.startSession(hub, userThread, { role: 'lead', cli: 'codex' });
+  const liveThread = await makeThread();
+  const liveLead = await sessions.startSession(hub, liveThread, { role: 'lead', cli: 'codex' });
+  const gatedThread = await makeThread();
+  const gatedLead = await sessions.startSession(hub, gatedThread, { role: 'lead', cli: 'codex' });
+  badSettings = true;
+  const restart = require('../app/live-restart');
+  await restart.startOrReplay(hub, liveThread.id, { expected_lead: liveLead.name, attempt_id: 'refused-live' });
+  const waitFailure = async (threadId, drive) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      await drive();
+      const thread = await hub.thread(threadId);
+      if (thread.sessions.some(s => s.start_failure)) return thread;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const current = await hub.thread(threadId);
+    assert.fail(`replacement did not save its machine refusal: gated phase ${current._gated_restart?.phase}, sessions ${current.sessions.map(s => `${s.status}:${s.live}:${s.start_failure?.code || '-'}`).join(',')}`);
+  };
+  const liveFailed = await waitFailure(liveThread.id, () => restart.reconcileThread(hub, liveThread.id));
+  assert.match(await report(liveFailed), /start refused: native_settings\n\s*HTTP status: 422/);
+  const succession = require('../app/succession');
+  await hub.withCoordinatedThread(gatedThread.id, async () => {
+    const thread = await hub.thread(gatedThread.id);
+    thread.active_lead = gatedLead.name;
+    await hub.save(thread);
+    await succession.requestGatedRestart(hub, thread, thread.sessions.find(s => s.name === gatedLead.name), { by: 'user', attemptId: 'refused-gated' });
+  });
+  const gatedFailed = await waitFailure(gatedThread.id, () => succession.reconcileGated(hub, gatedThread.id));
+  assert.match(await report(gatedFailed), /start refused: native_settings\n\s*HTTP status: 422/);
+  badSettings = false;
+  const ordinaryOwner = ctx.instance.nativeOwners.owners.get(ordinaryLead.name);
+  await ctx.instance.nativeOwners.command(ordinaryOwner.launch, { op: 'submit', id: 'ordinary-exit', text: 'ordinary-exit-fixture' });
+  const ordinaryDeadline = Date.now() + 5000;
+  while (Date.now() < ordinaryDeadline && !ctx.instance.sessionList().find(s => s.name === ordinaryLead.name)?.native_end) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(ctx.instance.sessionList().find(s => s.name === ordinaryLead.name)?.native_end, { reason: null, code: 0, signal: null });
+  const endLines = text => text.split('\n').filter(line => /^(stopped because|exit code|signal):/.test(line));
+  assert.deepEqual(endLines(await report(await hub.thread(ordinaryThread.id))), ['stopped because: unknown', 'exit code: 0', 'signal: unknown']);
+  await ctx.instance.stop(userLead.name);
+  const userDeadline = Date.now() + 5000;
+  while (Date.now() < userDeadline && !ctx.instance.sessionList().find(s => s.name === userLead.name)?.native_end) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(ctx.instance.sessionList().find(s => s.name === userLead.name)?.native_end, { reason: null, code: null, signal: 'SIGTERM' });
+  assert.deepEqual(endLines(await report(await hub.thread(userThread.id))), ['stopped because: unknown', 'exit code: unknown', 'signal: SIGTERM']);
+  const owner = ctx.instance.nativeOwners.owners.get(faultLead.name);
+  await fs.writeFile(path.join(ctx.root, 'fault'), '');
+  await ctx.instance.nativeOwners.command(owner.launch, { op: 'submit', id: 'cause-fault', text: 'fixture' });
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && !ctx.instance.sessionList().find(s => s.name === faultLead.name)?.native_end) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(ctx.instance.sessionList().find(s => s.name === faultLead.name)?.native_end?.reason, 'unavailable');
+  assert.match(await report(await hub.thread(faultThread.id)), /stopped because: unavailable/);
+});
+
+test('an unanswered machine session list is bounded and leaves stop details out', async () => {
+  const hub = fakeHub();
+  const calls = [];
+  hub.call = (...args) => { calls.push(args); return new Promise(() => {}); };
+  const thread = { id: 'abc123abc123', machine: 'hub', sessions: [{ name: 'wc-abc123abc123-lead', status: 'stopped' }] };
+  const timeout = 100;
+  const started = performance.now();
+  let watchdog;
+  try {
+    const report = await Promise.race([
+      baseReport(hub, { thread }, { ...baseOptions(), timeout }),
+      new Promise((_, reject) => { watchdog = setTimeout(() => reject(Error('report exceeded session list limit')), 1200); }),
+    ]);
+    assert.deepEqual(calls, [['hub', '/v1/sessions', 'GET', undefined, timeout]]);
+    assert.ok(performance.now() - started < timeout + 500, 'session list exceeded its report limit');
+    assert.match(report.parts.details, /name: wc-abc123abc123-lead/);
+    assert.doesNotMatch(report.parts.details, /^(stopped because|exit code|signal):/m);
+  } finally { clearTimeout(watchdog); }
+});
