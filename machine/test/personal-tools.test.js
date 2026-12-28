@@ -1,0 +1,47 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { makeTemp } = require('../../test-support/run-dir');
+const { readPersonalTools } = require('../lib/personal-tools');
+
+async function write(file, value) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value));
+}
+
+test('reads each personal server file and Claude project and worktree entries', async () => {
+  const home = await makeTemp('personal-tools-');
+  const accountDir = path.join(home, 'account'), kimiHome = path.join(home, 'kimi');
+  const entry = { command: 'server', env: { SECRET: 'planted-secret' } };
+  const data = { mcpServers: { general: entry }, projects: { '/project': { mcpServers: { project: entry } }, '/worktree': { mcpServers: { worktree: entry } } } };
+  await write(path.join(home, '.claude.json'), data);
+  await write(path.join(accountDir, '.claude.json'), data);
+  await write(path.join(kimiHome, 'mcp.json'), data);
+  await write(path.join(home, '.gemini/config/mcp_config.json'), data);
+  for (const options of [{ cli: 'claude' }, { cli: 'claude', accountDir }, { cli: 'kimi', kimiHome }, { cli: 'agy' }]) {
+    const result = await readPersonalTools({ home, project: '/project', worktree: '/worktree', ...options });
+    assert.deepEqual(Object.keys(result.general), ['general']);
+    assert.deepEqual(Object.keys(result.project), options.cli === 'claude' ? ['project', 'worktree'] : []);
+    assert.deepEqual(result.warnings, []);
+  }
+});
+
+test('bad personal files and entries name the source without disclosing values', async () => {
+  const home = await makeTemp('personal-tools-bad-');
+  const file = path.join(home, '.claude.json');
+  await write(file, '{planted-secret');
+  let result = await readPersonalTools({ cli: 'claude', home });
+  assert.match(result.warnings[0].text, /\.claude\.json/);
+  assert.doesNotMatch(JSON.stringify(result.warnings), /planted-secret/);
+  await write(file, { mcpServers: { broken: { command: 1, env: { TOKEN: 'planted-secret' } }, good: { command: 'server' } } });
+  result = await readPersonalTools({ cli: 'claude', home });
+  assert.deepEqual(Object.keys(result.general), ['good']);
+  assert.match(result.warnings[0].text, /broken/);
+  assert.doesNotMatch(JSON.stringify(result.warnings), /planted-secret/);
+  await fs.rm(file);
+  await fs.mkdir(file);
+  result = await readPersonalTools({ cli: 'claude', home });
+  assert.match(result.warnings[0].text, /\.claude\.json/);
+});
