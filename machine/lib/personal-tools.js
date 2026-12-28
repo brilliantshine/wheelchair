@@ -7,11 +7,11 @@ const { entryReason, serverLabel } = require('./project-mcp');
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // These are the AI's own files. Read them only; in particular, never copy login state.
-async function readPersonalTools({ cli, home, accountDir, kimiHome, project, worktree }) {
-  if (!['claude', 'kimi', 'agy'].includes(cli)) return { project: {}, general: {}, warnings: [] };
-  const file = cli === 'claude' ? path.join(accountDir || home, '.claude.json') :
-    cli === 'kimi' ? path.join(kimiHome || path.join(home, '.kimi-code'), 'mcp.json') :
-      path.join(home, '.gemini', 'config', 'mcp_config.json');
+async function readPersonalTools({ profile, home, accountDir, environment = {}, project, worktree }) {
+  if (!profile) return { project: {}, general: {}, warnings: [] };
+  const dir = profile.account && accountDir ? accountDir : profile.homeEnv
+    ? environment[profile.homeEnv] || path.join(home, profile.defaultHome) : home;
+  const file = path.join(dir, profile.file);
   let text;
   try {
     const handle = await fs.open(file, constants.O_RDONLY | constants.O_NONBLOCK);
@@ -35,7 +35,7 @@ async function readPersonalTools({ cli, home, accountDir, kimiHome, project, wor
     if (!object(value)) { warnings.push({ names: [], text: `${path.basename(file)}: invalid server list` }); return result; }
     for (const [name, original] of Object.entries(value)) {
       // Kimi's file uses transport, and infers it from command or URL when absent.
-      const entry = cli === 'kimi' && object(original) ? { ...original,
+      const entry = profile.transportField && object(original) ? { ...original,
         type: original.transport ?? original.type ?? (typeof original.command === 'string' ? 'stdio' : typeof original.url === 'string' ? 'http' : undefined) } : original;
       if (entryReason(name, entry)) warnings.push({ names: [name], text: `${serverLabel(name)}: skipped: invalid server entry` });
       else Object.defineProperty(result, name, { value: entry, enumerable: true });
@@ -44,7 +44,7 @@ async function readPersonalTools({ cli, home, accountDir, kimiHome, project, wor
   }
   const general = entries(data.mcpServers);
   const personalProject = Object.create(null);
-  if (cli === 'claude' && object(data.projects)) {
+  if (profile.projects && object(data.projects)) {
     for (const key of new Set([project, worktree].filter(Boolean))) {
       const rows = entries(data.projects[key]?.mcpServers);
       for (const [name, entry] of Object.entries(rows)) Object.defineProperty(personalProject, name, { value: entry, enumerable: true, configurable: true });
@@ -67,12 +67,12 @@ function mergePersonalTools(personal, projectServers = {}) {
   }
   return { servers, warnings };
 }
-function acpPersonalTools(personal, cli) {
+function acpPersonalTools(personal, profile) {
   const warnings = [...personal.warnings];
   const convert = entries => {
     const result = Object.create(null);
     for (const [name, entry] of Object.entries(entries)) {
-      if (!/^[A-Za-z0-9_-]+$/.test(name) || (cli === 'agy' && entry.type === 'sse')) {
+      if (!/^[A-Za-z0-9_-]+$/.test(name) || (!profile.allowSse && entry.type === 'sse')) {
         warnings.push({ names: [name], text: `${serverLabel(name)}: skipped: unsupported server name or transport` });
         continue;
       }

@@ -7,3 +7,5 @@ module.exports.ownTools = access => access === 'full' ? ['Read', 'Write', 'Edit'
   access === 'read' ? ['Read', 'Glob', 'Grep', 'ReadMediaFile'] : [];
 
 module.exports.scoutHelper = 'Agent';
+
+module.exports.personalServers = { file: 'mcp.json', homeEnv: 'KIMI_CODE_HOME', defaultHome: '.kimi-code', transportField: true, acp: true, allowSse: true };

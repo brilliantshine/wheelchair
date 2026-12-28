@@ -410,17 +410,18 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       }
     }
   }
-  if (config.ownAccess === 'full' && ['claude', 'kimi', 'agy'].includes(cli)) {
+  const personalProfile = adapter.native.personalServers;
+  if (config.ownAccess === 'full' && personalProfile) {
     const personalTools = require('../personal-tools');
-    let personal = await personalTools.readPersonalTools({ cli, home: process.env.HOME || require('node:os').homedir(), accountDir: session.account_dir,
-      kimiHome: cli === 'kimi' ? adapter.loginEnv(session.account_dir).KIMI_CODE_HOME : undefined,
+    let personal = await personalTools.readPersonalTools({ profile: personalProfile, home: process.env.HOME || require('node:os').homedir(), accountDir: session.account_dir,
+      environment: launchEnv,
       project: input.project_dir, worktree: session.primary_worktree || worktree });
-    if (cli !== 'claude') personal = personalTools.acpPersonalTools(personal, cli);
-    const project = cli === 'claude' ? config.projectServers || {} : Object.fromEntries((config.projectServers || []).map(server => [server.name, server]));
+    if (personalProfile.acp) personal = personalTools.acpPersonalTools(personal, personalProfile);
+    const project = !personalProfile.acp ? config.projectServers || {} : Object.fromEntries((config.projectServers || []).map(server => [server.name, server]));
     const merged = personalTools.mergePersonalTools(personal, project);
     const names = Object.keys(merged.servers);
     const originals = new Map((config.projectServerNames || []).map((name, i) => [name, config.projectServerOriginalNames?.[i] || name]));
-    config.projectServers = names.length ? (cli === 'claude' ? merged.servers : Object.values(merged.servers)) : undefined;
+    config.projectServers = names.length ? (!personalProfile.acp ? merged.servers : Object.values(merged.servers)) : undefined;
     config.projectServerNames = names;
     config.projectServerOriginalNames = names.map(name => Object.hasOwn(personal.project, name) || !Object.hasOwn(project, name) ? name : (originals.get(name) || name));
     if (names.length && manifest.nativeAcp) config.startupMs = 25000;

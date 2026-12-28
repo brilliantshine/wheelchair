@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { readPersonalTools, mergePersonalTools } = require('../lib/personal-tools');
+const profile = cli => require('../../connectors').machine(cli).native.personalServers;
 
 async function write(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true });
@@ -21,7 +22,7 @@ test('reads each personal server file and Claude project and worktree entries', 
   await write(path.join(kimiHome, 'mcp.json'), { mcpServers: { general: { transport: 'http', url: 'https://example.test' }, sse: { transport: 'sse', url: 'https://example.test/events' }, inferred: { url: 'https://example.test' } } });
   await write(path.join(home, '.gemini/config/mcp_config.json'), data);
   for (const options of [{ cli: 'claude' }, { cli: 'claude', accountDir }, { cli: 'kimi', kimiHome }, { cli: 'agy' }]) {
-    const result = await readPersonalTools({ home, project: '/project', worktree: '/worktree', ...options });
+    const result = await readPersonalTools({ home, project: '/project', worktree: '/worktree', profile: profile(options.cli), accountDir: options.accountDir, environment: { KIMI_CODE_HOME: options.kimiHome } });
     assert.deepEqual(Object.keys(result.general), options.cli === 'kimi' ? ['general', 'sse', 'inferred'] : ['general']);
     if (options.cli === 'kimi') assert.deepEqual(Object.values(result.general).map(entry => entry.type), ['http', 'sse', 'http']);
     assert.deepEqual(Object.keys(result.project), options.cli === 'claude' ? ['project', 'worktree'] : []);
@@ -33,17 +34,17 @@ test('bad personal files and entries name the source without disclosing values',
   const home = await makeTemp('personal-tools-bad-');
   const file = path.join(home, '.claude.json');
   await write(file, '{planted-secret');
-  let result = await readPersonalTools({ cli: 'claude', home });
+  let result = await readPersonalTools({ profile: profile('claude'), home });
   assert.match(result.warnings[0].text, /\.claude\.json/);
   assert.doesNotMatch(JSON.stringify(result.warnings), /planted-secret/);
   await write(file, { mcpServers: { broken: { command: 1, env: { TOKEN: 'planted-secret' } }, good: { command: 'server' } } });
-  result = await readPersonalTools({ cli: 'claude', home });
+  result = await readPersonalTools({ profile: profile('claude'), home });
   assert.deepEqual(Object.keys(result.general), ['good']);
   assert.match(result.warnings[0].text, /broken/);
   assert.doesNotMatch(JSON.stringify(result.warnings), /planted-secret/);
   await fs.rm(file);
   await fs.mkdir(file);
-  result = await readPersonalTools({ cli: 'claude', home });
+  result = await readPersonalTools({ profile: profile('claude'), home });
   assert.match(result.warnings[0].text, /\.claude\.json/);
 });
 
@@ -64,7 +65,7 @@ test('ACP carries supported personal transports and names skipped transports wit
       local: { command: 'server', args: ['one'], env: { TOKEN: 'fixture-secret' } },
       remote: { type: 'http', url: 'https://example.test', headers: { Authorization: 'fixture-secret' } },
       old: { type: 'sse', url: 'https://example.test/fixture-secret' },
-    }, warnings: [] }, cli);
+    }, warnings: [] }, profile(cli));
     assert.deepEqual(result.general.local.env, [{ name: 'TOKEN', value: 'fixture-secret' }]);
     assert.deepEqual(result.general.remote.headers, [{ name: 'Authorization', value: 'fixture-secret' }]);
     if (cli === 'kimi') {
