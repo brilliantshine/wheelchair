@@ -575,6 +575,8 @@ test('enrolled projects stay separate across native starts, descendants and rest
     if (project_dir !== '/one') assert.throws(() => preflight(service, restart, adapter), /project changed/);
   }
   assert.deepEqual(discovery(service).native_restart_sessions, [{ name: 'p', instance: 'i' }]);
+  service.config = { agent_transport: 'terminal' };
+  assert.deepEqual(discovery(service).native_restart_sessions, [{ name: 'p', instance: 'i' }]);
   options.nativePilotProject = ['/two projects'];
   assert.deepEqual(discovery(service).native_restart_sessions, []);
   assert.equal(required(service, { ...input, started_by: 'p', role: 'mapper' }), true);
@@ -1712,6 +1714,11 @@ test('installed transport follows the switch for leads and the recorded starter 
     }
     assert.equal(status.assistant.required, setting === 'native');
   }
+  service.nativeStartupOptions = true;
+  service.config.agent_transport = 'terminal';
+  assert.equal(transport(service, { ...lead, project_dir: '/project' }), 'native');
+  service.options.nativeRequired = false;
+  assert.equal(transport(service, { ...lead, project_dir: '/project' }), 'auto');
 });
 
 test('transport route authenticates and saves before changing the active setting', async () => {
@@ -1725,6 +1732,10 @@ test('transport route authenticates and saves before changing the active setting
     assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'other' }, hubHeader)).status, 400);
     assert.equal(env.instance.config.agent_transport, undefined);
     assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'terminal' }, hubHeader)).status, 200);
+    await env.instance.persistSessions();
+    const inventory = await api(env, 'GET', '/v1/native/inventory', undefined, hubHeader);
+    assert.equal(inventory.status, 200);
+    assert.equal(inventory.body.enrolled, false);
     const configPath = env.instance.configPath;
     env.instance.configPath = root;
     assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'native' }, hubHeader)).status, 500);
@@ -1735,6 +1746,7 @@ test('transport route authenticates and saves before changing the active setting
     assert.equal(saved.agent_transport, undefined);
     assert.equal(saved.unknown_setting, 'kept');
     assert.deepEqual(saved.native_runtime, { invalid: true });
+    assert.equal((await api(env, 'GET', '/v1/native/inventory', undefined, hubHeader)).body.enrolled, true);
   } finally { await env.close(); }
 });
 
@@ -1797,5 +1809,65 @@ test('real starts keep their chosen transport across a switch and fence older na
     const terminal = await api(env, 'POST', '/v1/sessions', replacement, hubHeader);
     assert.equal(terminal.status, 201, JSON.stringify(terminal.body));
     assert.equal(env.instance.sessions[replacement.name].transport, 'terminal');
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'native' }, hubHeader)).status, 200);
+    const terminalHelper = await api(env, 'POST', '/v1/sessions', { ...replacement, name: 'wc-aa11bb22cc33-researcher-2', role: 'researcher', started_by: replacement.name }, hubHeader);
+    assert.equal(terminalHelper.status, 201, JSON.stringify(terminalHelper.body));
+    assert.equal(env.instance.sessions[terminalHelper.body.name].transport, 'terminal');
+    const noStarter = await api(env, 'POST', '/v1/sessions', { ...replacement, name: 'wc-aa11bb22cc33-mapper', role: 'mapper' }, hubHeader);
+    assert.equal(noStarter.status, 201, JSON.stringify(noStarter.body));
+    assert.equal(env.instance.sessions[noStarter.body.name].transport, 'terminal');
   } finally { await env.close(); }
+});
+
+test('a machine with no legacy block starts a lead without a terminal', async t => {
+  const { temp, project, service, api, hubHeader, waitFor } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root);
+  const env = await service(root, { installedDefault: true, realGit: true, ownBin: true });
+  require('../../test-support/native-planning')(t, env.fake.bin);
+  t.mock.method(env.instance, 'versionGate', async () => ({ installed: true, version: '0.178.0' }));
+  t.mock.method(env.instance, 'cliStatus', () => ({ installed: true, logged_in: true, version: '0.178.0' }));
+  const thread = 'bb11cc22dd33';
+  try {
+    const result = await api(env, 'POST', '/v1/sessions', { name: `wc-${thread}-lead`, role: 'lead', cli: 'codex', model: 'fixture', thread_id: thread, token: 'fixture', project_dir: repo, permission_mode: 'bypass', codex_mode: 'unrestricted' }, hubHeader);
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    assert.equal(result.body.transport, 'native');
+    assert.equal(env.instance.config.native_runtime, undefined);
+    assert.doesNotMatch(await require('node:fs/promises').readFile(env.fake.log, 'utf8'), /tmux new-session/);
+  } finally {
+    assert.equal(await waitFor(() => env.instance.nativeOwners.stopThread(thread)), true);
+    await env.close();
+  }
+});
+
+test('a terminal lead waits for an earlier native start and a retry joins it', async t => {
+  const { temp, project, service, api, hubHeader, waitFor } = require('./helpers/service-fixture');
+  const root = await temp(), repo = await project(root);
+  const env = await service(root, { installedDefault: true, realGit: true });
+  let release, entered = false, launches = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  t.mock.method(require('../lib/native/lead'), 'start', async (machine, session, input) => {
+    launches++; entered = true; await gate;
+    Object.assign(session, { transport: 'native', native_project: input.project_dir, native_runtime: { version: 1 }, status: 'ready' });
+    machine.sessions[session.name] = session;
+    await machine.persistSessions();
+    return session;
+  });
+  t.mock.method(env.instance, 'versionGate', async () => '0.180.0');
+  const input = { name: 'wc-aa11bb22cc55-lead', role: 'lead', cli: 'codex', thread_id: 'aa11bb22cc55', token: 'fixture', project_dir: repo, permission_mode: 'bypass', codex_mode: 'unrestricted' };
+  let first, retry;
+  try {
+    first = api(env, 'POST', '/v1/sessions', input, hubHeader);
+    assert.equal(await waitFor(() => entered), true);
+    assert.equal((await api(env, 'POST', '/v1/agent-transport', { transport: 'terminal' }, hubHeader)).status, 200);
+    retry = api(env, 'POST', '/v1/sessions', input, hubHeader);
+    const replacement = await api(env, 'POST', '/v1/sessions', { ...input, name: 'wc-aa11bb22cc55-lead-2' }, hubHeader);
+    assert.equal(replacement.status, 409);
+    assert.equal(replacement.body.error, 'The previous lead is still running. Try again in a minute.');
+    release();
+    const [original, joined] = await Promise.all([first, retry]);
+    assert.equal(original.status, 201);
+    assert.equal(joined.status, 201);
+    assert.equal(joined.body.session_instance, original.body.session_instance);
+    assert.equal(launches, 1);
+  } finally { release(); await Promise.allSettled([first, retry]); await env.close(); }
 });

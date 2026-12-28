@@ -2660,6 +2660,15 @@ class MachineService {
       return admitted(started);
     } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
+  requireStoppedNativeLeads(input, name) {
+    if (input.role !== 'lead' || input.idle_start) return;
+    const selection = require('./lib/native/selection');
+    const pending = [...(this.startingMeta?.values() || [])].some(meta => meta.name !== name
+      && meta.role === 'lead' && meta.thread_id === input.thread_id && meta.transport_choice !== 'terminal');
+    const running = Object.values(this.sessions).some(s => s.role === 'lead' && s.thread_id === input.thread_id
+      && s.transport === 'native' && !selection.isStopped(this, s));
+    if (pending || running) throw Object.assign(new Error('The previous lead is still running. Try again in a minute.'), { status: 409 });
+  }
   async startNamed(input, name, restartAttempt = null, prepared = null) {
     if (this.nativeOwners?.reserved(name)) die('name belongs to a native session');
     const adapter = adapters[input.cli];
@@ -2667,6 +2676,9 @@ class MachineService {
     const selection = require('./lib/native/selection');
     const options = startOptions(input);
     const choice = selection.transport(this, input);
+    const startMeta = this.startingMeta?.get(name);
+    if (startMeta) startMeta.transport_choice = choice;
+    if (choice === 'terminal') this.requireStoppedNativeLeads(input, name);
     selection.preflight(this, { ...input, ...options }, adapter, choice);
     const nativeRequired = input.required_native_protocol === 1 || choice === 'native';
     let stoppedGroupLead = false;
@@ -2843,9 +2855,7 @@ class MachineService {
     if (profile) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt, profile);
     }
-    if (input.role === 'lead' && !input.idle_start && Object.values(this.sessions).some(s =>
-      s.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native' && !selection.isStopped(this, s)))
-      throw Object.assign(new Error('The previous lead is still running. Try again in a minute.'), { status: 409 });
+    this.requireStoppedNativeLeads(input, name);
     session.transport = 'terminal';
     delete session.replaced_checkout;
     delete session.replaced_checkout_from;
@@ -2869,6 +2879,7 @@ class MachineService {
       await this.persistSessions();
     }
     checkCancelledOrRetired();
+    this.requireStoppedNativeLeads(input, name);
     const scopeCommand = guarded
       // The wrapper can itself fail before running tmux. An acknowledgement on its stdout
       // distinguishes that case from a tmux failure or an interrupted wrapper.

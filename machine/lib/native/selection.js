@@ -157,14 +157,13 @@ async function matchesCheckout(project, cwd, expectedBranch, { detached = false 
 }
 
 function isStopped(service, s) {
-    if (s.status === 'stopped') return true;
-    if (s.transport !== 'native' || !service.nativeOwners) return false;
-    const owner = service.nativeOwners.owners.get(s.name);
-    if (!service.nativeOwners.matches(owner, s)) return false;
-    if (owner.stopped) return true;
-    try { return service.nativeOwners.saved(owner).process === 'stopped'; } catch { return false; }
+  if (s.status === 'stopped') return true;
+  if (s.transport !== 'native' || !service.nativeOwners) return false;
+  const owner = service.nativeOwners.owners.get(s.name);
+  if (!service.nativeOwners.matches(owner, s)) return false;
+  if (owner.stopped) return true;
+  try { return service.nativeOwners.saved(owner).process === 'stopped'; } catch { return false; }
 }
-
 
 // A dead lead restarts through the ordinary session API. There is no live
 // runner to fence and no succession attempt. Require the saved checkout.
