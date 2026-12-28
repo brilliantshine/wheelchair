@@ -361,11 +361,13 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     sandbox: unrestrictedCodex ? 'danger-full-access' : (['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only'),
     reviewCommands: Boolean(adapter.native.pilotLead && !unrestrictedCodex && input.role === 'lead'), agentTools,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
-  config.commandAccess = require('./selection').commandAccess(service.options, {
+  const accessFacts = {
     role: session.role, cli, permission_mode: session.permission_mode, codex_mode: session.codex_mode,
     assistant: session.assistant, project_lead: session.project_lead, project_lead_helper: session.project_lead_helper,
     project: session.native_project,
-  }) || undefined;
+  };
+  config.commandAccess = require('./selection').commandAccess(service.options, accessFacts) || undefined;
+  config.ownAccess = require('./selection').ownAccess(service.options, accessFacts);
   config.coordinatorShell = config.commandAccess === 'full';
   if (config.coordinatorShell) {
     config.reviewCommands = false;
@@ -408,6 +410,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       }
     }
   }
+  Object.assign(config.env, adapter.native.programEnv);
   if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
   if (!adapter.native.pilotLead) {

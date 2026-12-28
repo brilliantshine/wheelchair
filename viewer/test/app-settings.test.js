@@ -423,6 +423,11 @@ test('scout preferences and session layers follow the selected provider', async 
     const layers = context.machine.sessions.get(sub.body.session.name).role_layers;
     assert.match(layers, /Agent tool with model "haiku"/);
     assert.match(layers, /Scout for bigger worker changes \(200 to 800 lines\): sonnet\./);
+    for (const role of ['lead', 'sub-lead']) {
+      const pi = settings.roleLayers(settings.defaults(), role, '', { light: 'model', heavy: 'model' }, 'openrouter').text;
+      assert.match(pi, /This AI has no built-in helper\. Read code yourself\./);
+      assert.doesNotMatch(pi, /Scout model|Scout for bigger/);
+    }
     const gpt = await thread(context, { cli: 'codex', project: '/tmp/scout-gpt' });
     assert.match(context.machine.sessions.get(gpt.sessions[0].name).role_layers, /Scout model for code reading: gpt-6-luna\./);
     assert.doesNotMatch(context.machine.sessions.get(gpt.sessions[0].name).role_layers, /Claude Code/);

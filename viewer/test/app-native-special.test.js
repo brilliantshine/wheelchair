@@ -293,6 +293,40 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   await until(async () => { const s = await projectSession(); return s.turn_ended && !s.queue.length; }, 'resumed normal chat');
 });
 
+
+test('a project lead starts a Claude researcher with web access and no shell', { timeout: 60000 }, async t => {
+  const ctx = await setupRealMachine({ installedDefault: true, beforeViewerStart: async ({ root }) => {
+    const script = claudeFixture(root)
+      .replace("value('--tools') !== ''", 'false')
+      .replace('log(JSON.stringify(names));', "log(JSON.stringify({ names, own: value('--tools') }));");
+    await fs.writeFile(path.join(root, 'bin', 'claude'), script, { mode: 0o755 });
+  } });
+  const { instance } = ctx;
+  t.after(async () => {
+    try {
+      for (const owner of instance.nativeOwners.owners.values()) await until(() => instance.nativeOwners.stop(owner.launch), 'stop');
+    } finally { await ctx.close(); }
+  });
+  instance.config.hub_url = ctx.server.url;
+  await thread(ctx, { project: ctx.project, cli: 'claude' });
+  assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on', provider_orders: { 'project-lead': ['claude'], researcher: ['claude'] } } })).status, 200);
+  const made = await api(ctx, '/project-leads', { method: 'POST', body: { machine: 'hub', path: ctx.project } });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const route = '/threads/' + made.body.thread;
+  const lead = async () => (await api(ctx, route + '/chat')).body.thread.sessions[0];
+  const send = async text => assert.equal((await api(ctx, route + '/messages', { method: 'POST', body: { text, client_id: text } })).status, 202);
+  await send('initialize');
+  await until(async () => { const s = await lead(); return s?.ready && s.turn_ended; }, 'project lead ready');
+  await send('helper-fixture');
+  await until(async () => fs.readFile(path.join(ctx.root, 'helper.log'), 'utf8').catch(() => ''), 'researcher launched');
+  const row = JSON.parse((await fs.readFile(path.join(ctx.root, 'helper.log'), 'utf8')).split('\n')[0]);
+  assert.deepEqual(row.own.split(','), ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']);
+  assert.ok(!row.names.includes('wheelchair_shell'));
+  const helper = await until(() => Object.values(instance.sessions).find(s => s.project_lead_helper), 'researcher registered');
+  assert.equal(helper.role, 'researcher');
+  assert.equal(helper.cli, 'claude');
+});
+
 for (const native of [true, false]) {
   test(`assistant live restart uses the ${native ? 'native-only' : 'tmux'} request and adopts its receipt`, async t => {
     const { createServer } = require('node:http');

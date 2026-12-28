@@ -1327,16 +1327,16 @@ test('Pi terminal reviewer arguments remain unchanged without native runtime', (
 });
 
 const ownToolLists = {
-  claude: { full: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'], read: ['Read', 'Glob', 'Grep'] },
+  claude: { full: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Skill'], helper: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], read: ['Read', 'Glob', 'Grep'] },
   pi: { full: ['read', 'edit', 'write', 'grep', 'find', 'ls'], read: ['read', 'grep', 'find', 'ls'] },
-  kimi: { full: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'ReadMediaFile', 'WebSearch', 'FetchURL'], read: ['Read', 'Glob', 'Grep', 'ReadMediaFile'] },
-  agy: { full: ['read_file', 'write_file', 'edit_file', 'search_web'], read: ['read_file'] },
+  kimi: { full: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'ReadMediaFile', 'WebSearch', 'FetchURL', 'Agent', 'Skill'], read: ['Read', 'Glob', 'Grep', 'ReadMediaFile'] },
+  agy: { full: ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent'], read: ['read_file'] },
 };
 
 test('native adapters own exactly the granted file and web tools', () => {
   for (const [cli, expected] of Object.entries(ownToolLists)) {
     const ownTools = connectors.machine(cli).native.ownTools;
-    for (const access of ['full', 'read']) assert.deepEqual(ownTools(access), expected[access], cli + ' ' + access);
+    for (const access of ['full', 'read', 'helper']) assert.deepEqual(ownTools(access), expected[access] || [], cli + ' ' + access);
     for (const access of [undefined, null, '', 'other']) assert.deepEqual(ownTools(access), [], cli);
   }
 });
@@ -1351,12 +1351,15 @@ test('Claude and Pi launch with exactly their granted tools and preserve ungrant
         '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config', '--resume', 'conversation']
       : ['pi', '--mode', 'rpc', '--provider', 'provider', '--model', 'model', '--no-tools', '--no-extensions', '--no-skills', '--session-id', 'conversation'];
     assert.deepEqual(factory(config).argv, base);
-    for (const access of cli === 'pi' ? ['full', 'read'] : ['full']) {
+    for (const access of cli === 'pi' ? ['full', 'read', 'helper'] : ['full', 'read', 'helper']) {
       const expected = [...base];
       if (cli === 'claude') {
-        expected[expected.indexOf('--tools') + 1] = ownToolLists[cli][access].join(',');
-        expected.splice(expected.indexOf('--strict-mcp-config') + 1, 0, '--allowedTools', ownToolLists[cli][access].join(','));
-      } else expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
+        expected[expected.indexOf('--tools') + 1] = (ownToolLists[cli][access] || []).join(',');
+        if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--strict-mcp-config') + 1, 0, '--allowedTools', ownToolLists[cli][access].join(','));
+      } else {
+        if (ownToolLists[cli][access]?.length) expected.splice(expected.indexOf('--no-tools'), 1, '--tools', ownToolLists[cli][access].join(','));
+        if (access === 'full') expected.splice(expected.indexOf('--no-skills'), 1);
+      }
       const argv = factory({ ...config, commandAccess: access }).argv;
       assert.deepEqual(argv, expected);
       assert.ok(!argv.some(arg => /(^|,)(Bash|bash)(,|$)/.test(arg)));
@@ -1407,7 +1410,7 @@ for (const cli of ['kimi', 'agy']) {
     const own = f.tool('own', name);
     f.update({ ...own, sessionUpdate: 'tool_call' });
     assert.deepEqual(f.ask(1, own).result.outcome, { outcome: 'selected', optionId: 'approve_once' });
-    for (const [index, bad] of (cli === 'kimi' ? ['Bash', 'WriteExtra', 'Agent'] : ['run_command', 'write_file_extra', 'swarm']).entries()) {
+    for (const [index, bad] of (cli === 'kimi' ? ['Bash', 'WriteExtra', 'AgentExtra'] : ['run_command', 'write_file_extra', 'swarm']).entries()) {
       const call = f.tool('bad' + index, bad);
       f.update({ ...call, sessionUpdate: 'tool_call' });
       assert.equal(f.ask(2 + index, call).result.outcome.outcome, 'cancelled');
@@ -1916,4 +1919,101 @@ test('explicit native startup options override the switch and retain optional te
     assert.equal(fallback.status, 201, JSON.stringify(fallback.body));
     assert.equal(env.instance.sessions[fallback.body.name].transport, 'terminal');
   } finally { await env.close(); }
+});
+
+test('Claude helper frames count as activity but never alter the lead turn', () => {
+  const { adapter, events, receive } = fixture('claude', '2.1.348');
+  receive({ type: 'control_response', response: { request_id: 'init', subtype: 'success' } });
+  const session_id = events.shift().conversation;
+  const input = adapter.encode({ op: 'submit', id: 'one', text: 'work' });
+  const helper = { session_id, parent_tool_use_id: 'helper' };
+  const helperStart = { ...helper, type: 'stream_event', event: { type: 'message_start' } };
+  assert.equal(adapter.isProviderEvent(helperStart), true);
+  receive(helperStart);
+  assert.equal(events.length, 0);
+  receive(input);
+  const turn = events.find(e => e.type === 'started').turn;
+  const text = [];
+  const send = () => {}, emit = e => events.push(e);
+  adapter.receive({ ...helper, type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text: 'helper words' }] } }, send, emit, { text: (...args) => text.push(args) });
+  adapter.receive({ session_id, type: 'assistant', message: { content: [{ type: 'text', text: 'lead words' }] } }, send, emit, { text: (...args) => text.push(args) });
+  receive({ ...helper, type: 'result', subtype: 'error', is_error: true, result: 'helper failure' });
+  receive({ type: 'result', session_id, subtype: 'success', result: 'lead answer' });
+  assert.deepEqual(text, [[turn, 'lead words']]);
+  assert.equal(events.filter(e => e.type === 'settled').length, 1);
+  assert.equal(events.at(-1).status, 'completed');
+  assert.equal(events.filter(e => e.type === 'message').length, 1);
+});
+
+test('Kimi binds a renamed helper to its first title and original arguments', () => {
+  const f = ownAcpFixture('kimi', 'full');
+  f.start();
+  const good = { ...f.tool('good', 'Agent'), rawInput: { task: 'read' } };
+  f.update({ ...good, sessionUpdate: 'tool_call' });
+  f.update({ sessionUpdate: 'tool_call_update', toolCallId: 'good', title: 'Launching researcher' });
+  assert.equal(f.ask(1, { ...good, title: 'Launching researcher' }).result.outcome.outcome, 'selected');
+  const wrong = { ...f.tool('wrong', 'Other'), rawInput: { task: 'read' } };
+  f.update({ ...wrong, sessionUpdate: 'tool_call' });
+  assert.equal(f.ask(2, { ...wrong, title: 'Agent' }).result.outcome.outcome, 'cancelled');
+  const changed = { ...f.tool('changed', 'Agent'), rawInput: { task: 'read' } };
+  f.update({ ...changed, sessionUpdate: 'tool_call' });
+  assert.equal(f.ask(3, { ...changed, title: 'Launching', rawInput: { task: 'write' } }).result.outcome.outcome, 'cancelled');
+});
+
+test('Antigravity approves only its exact helper name', () => {
+  const f = ownAcpFixture('agy', 'full');
+  f.start();
+  for (const [id, name, outcome] of [[1, 'invoke_subagent', 'selected'], [2, 'invoke_subagent_extra', 'cancelled']]) {
+    const call = f.tool('call' + id, name);
+    f.update({ ...call, sessionUpdate: 'tool_call' });
+    assert.equal(f.ask(id, call).result.outcome.outcome, outcome);
+  }
+});
+
+for (const ending of ['interrupt', 'completed']) test('Codex stops active and late helpers when the lead ' + ending + 's', () => {
+  const adapter = connectors.machine('codex').native({ versionString: '0.178.0', model: 'model', cwd: '/fixture', sandbox: 'read-only' });
+  const packets = [], events = [], text = [];
+  const send = packet => packets.push(packet), emit = event => events.push(event);
+  const receive = frame => adapter.receive(frame, send, emit, { text: (...args) => text.push(args) });
+  adapter.start(send);
+  receive({ id: packets[0].id, result: {} });
+  receive({ id: packets.at(-1).id, result: { thread: { id: 'lead' }, model: 'model' } });
+  const start = adapter.encode({ op: 'submit', id: 'submit', text: 'work' });
+  receive({ method: 'turn/started', params: { threadId: 'lead', turn: { id: 'lead-turn' } } });
+  receive({ id: start.id, result: { turn: { id: 'lead-turn' } } });
+  const helper = (method, threadId, id) => receive({ method, params: { threadId, turn: { id, status: 'completed' } } });
+  helper('turn/started', 'active', 'a');
+  helper('turn/started', 'finished', 'f');
+  helper('turn/completed', 'finished', 'f');
+  receive({ method: 'item/completed', params: { threadId: 'active', turnId: 'a', item: { type: 'agentMessage', text: 'private' } } });
+  if (ending === 'interrupt') {
+    const interrupt = adapter.encode({ op: 'interrupt', id: 'stop', turn: 'lead-turn' });
+    receive({ id: interrupt.id, result: {} });
+    assert.equal(events.find(e => e.submit === 'stop').outcome, 'accepted');
+  } else helper('turn/completed', 'lead', 'lead-turn');
+  let stops = packets.filter(p => p.method === 'turn/interrupt');
+  assert.deepEqual(stops.map(p => p.params), [{ threadId: 'active', turnId: 'a' }]);
+  receive({ id: stops[0].id, error: { message: 'refused' } });
+  helper('turn/started', 'late', 'l');
+  stops = packets.filter(p => p.method === 'turn/interrupt');
+  assert.deepEqual(stops.map(p => p.params), [{ threadId: 'active', turnId: 'a' }, { threadId: 'late', turnId: 'l' }]);
+  if (ending === 'interrupt') receive({ method: 'turn/completed', params: { threadId: 'lead', turn: { id: 'lead-turn', status: 'interrupted' } } });
+  assert.equal(events.filter(e => e.type === 'receipt').length, ending === 'interrupt' ? 2 : 1);
+  assert.equal(events.findLast(e => e.type === 'settled').status, ending === 'interrupt' ? 'interrupted' : 'completed');
+  assert.deepEqual(text, []);
+});
+
+test('Pi reviewer and assistant keep their existing tool profiles', () => {
+  const factory = connectors.machine('pi').native;
+  const base = { cli: 'pi', versionString: '1.10.0', sandbox: 'read-only', cwd: '/fixture', provider: 'openrouter', model: 'model', toolFile: '/private/tools.json' };
+  for (const [role, commandAccess, expected] of [
+    ['reviewer', 'read', ['wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_read_attachment', 'read', 'grep', 'find', 'ls']],
+    ['assistant', undefined, require('../lib/native/tools').available('assistant').map(tool => tool.name)],
+  ]) {
+    const argv = factory({ ...base, role: role === 'assistant' ? 'lead' : role, agentTools: role, commandAccess,
+      ...(role === 'assistant' ? { specialRole: role, roleFile: '/role' } : {}) }).argv;
+    assert.deepEqual(argv[argv.indexOf('--tools') + 1].split(','), expected);
+    assert.ok(argv.includes('--no-skills'));
+    assert.ok(argv.includes('--no-extensions'));
+  }
 });

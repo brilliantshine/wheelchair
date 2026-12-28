@@ -90,7 +90,7 @@ module.exports = function acp(config, cli, manifest, ownTools) {
       if (method) {
         if (id != null) {
           const tool = params?.toolCall;
-          const name = scopedTool(tool);
+          const name = cli === 'kimi' ? calls.get(tool?.toolCallId)?.name : scopedTool(tool);
           const options = Array.isArray(params?.options) ? params.options : [];
           const option = options.find(o => o?.kind === 'allow_once');
           if (method === 'session/request_permission' && (run.server || (cli === 'agy' && config.projectServerNames?.length)) && run.turn && params.sessionId === sid

@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 
 module.exports = function native(config) {
   const run = require('../native-stream')(config, require('./manifest'));
-  const ownTools = module.exports.ownTools(config.commandAccess);
+  const ownTools = module.exports.ownTools(config.ownAccess === undefined ? config.commandAccess : config.ownAccess);
   const names = config.projectServerNames || [];
   const resources = names.length ? ['ListMcpResourcesTool', 'ReadMcpResourceTool'] : [];
   const serverFile = config.projectServers ? JSON.stringify({ mcpServers: config.projectServers }) : undefined;
@@ -41,6 +41,7 @@ module.exports = function native(config) {
       return Array.isArray(content) && content.some(part => part?.type === 'tool_result');
     },
     receive(event, send, emit, agentTool) {
+      if (event.parent_tool_use_id != null) return;
       const { type, response } = event;
       if (event.session_id && event.session_id !== run.conversation) throw Error('unexpected Claude session');
       if (type === 'control_response') {
@@ -85,5 +86,9 @@ module.exports = function native(config) {
   };
 };
 
-module.exports.ownTools = access => access === 'full' ? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch'] :
+module.exports.ownTools = access => access === 'full' ? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Skill'] :
+  access === 'helper' ? ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'] :
   access === 'read' ? ['Read', 'Glob', 'Grep'] : [];
+
+module.exports.scoutHelper = 'Agent';
+module.exports.programEnv = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' };

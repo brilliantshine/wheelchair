@@ -11,9 +11,11 @@ module.exports = config => {
     if (suffix && suffix !== effort) throw Error('conflicting Antigravity effort');
     config = { ...config, model: suffix ? model : model + '-' + effort, effort: undefined };
   }
-  return require('../native-acp')(config, 'agy', require('./manifest'), module.exports.ownTools(config.commandAccess));
+  return require('../native-acp')(config, 'agy', require('./manifest'), module.exports.ownTools(config.ownAccess === undefined ? config.commandAccess : config.ownAccess));
 };
 module.exports.roleInput = require('../native-acp').roleInput;
 
-module.exports.ownTools = access => access === 'full' ? ['read_file', 'write_file', 'edit_file', 'search_web'] :
+module.exports.ownTools = access => access === 'full' ? ['read_file', 'write_file', 'edit_file', 'search_web', 'invoke_subagent'] :
   access === 'read' ? ['read_file'] : [];
+
+module.exports.scoutHelper = 'invoke_subagent';
