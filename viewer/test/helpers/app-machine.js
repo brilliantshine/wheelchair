@@ -261,6 +261,14 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       if (!sessionsAvailable) return send(response, 503, { error: 'machine unavailable' });
       return send(response, 200, [...Array.from(sessions.values(), rosterProjection), UNMANAGED]);
     }
+    const settleName = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/settle-start$/)?.[1];
+    if (request.method === 'POST' && settleName) {
+      const session = sessions.get(decodeURIComponent(settleName));
+      if (!session) return send(response, 200, { state: 'absent' });
+      if (!stopOk || session.thread_id !== input.thread_id || session.role !== 'lead') return send(response, 200, { state: 'unknown' });
+      Object.assign(session, { running: false, status: 'stopped' });
+      return send(response, 200, { state: 'stopped' });
+    }
     const restartName = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/restart$/)?.[1];
     if (request.method === 'POST' && restartName && status.live_restart === 1) {
       const name = decodeURIComponent(restartName);
