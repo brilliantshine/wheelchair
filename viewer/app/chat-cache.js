@@ -87,6 +87,7 @@ function decorateChatResult(result, thread, sample) {
   const currentLead = require('./lead-recipient.js').currentLiveLead(thread) || liveRestart.heldQueueTarget(thread);
   result.thread.restart_pending = liveRestart.isPending(thread);
   result.thread.restart_can_queue = sample.restartCanQueue;
+  result.thread.first_start_waiting = Boolean(require('./threads.js').firstStartQueueTarget(thread));
   result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead);
   result.thread.restart = liveRestart.latestOutcome(thread);
   delete result.thread._live_restart;

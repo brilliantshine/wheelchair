@@ -1110,3 +1110,24 @@ test('messages remain accepted after two failed lead attempts', async () => {
     assert.deepEqual(messages, ['first', 'later']);
   });
 });
+
+
+test('chat exposes whether the first lead can hold input in live and cached responses', async t => {
+  const { Hub } = require('../app/hub.js');
+  const { ChatResponseCache, conditionalChat, decorateChatResult } = require('../app/chat-cache.js');
+  const { emptyThread } = require('../app/threads.js');
+  const hub = new Hub({ stateDir: await require('./helpers/server.js').makeDir('first-chat-') });
+  await hub.state.init();
+  t.after(() => hub.close());
+  const thread = { ...emptyThread({ project: '/srv/proj', machine: 'hub' }), sessions: [{ name: 'first', role: 'lead', live: false, status: 'failed', launch_confirmed: false, queue: [] }] };
+  await hub.save(thread);
+  const cache = new ChatResponseCache();
+  const check = async expected => {
+    assert.equal((await hub.chat(thread.id)).thread.first_start_waiting, expected);
+    const result = await conditionalChat(hub, thread.id, { cache, decorate: decorateChatResult });
+    assert.equal(JSON.parse(result.bodyBytes.toString()).thread.first_start_waiting, expected);
+  };
+  await check(true);
+  await hub.updateThread(thread.id, item => { item.sessions[0].launch_confirmed = true; });
+  await check(false);
+});

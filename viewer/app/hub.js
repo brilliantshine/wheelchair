@@ -859,6 +859,7 @@ class Hub {
       const currentLead = currentLiveLead(thread) || liveRestart.heldQueueTarget(thread);
       result.thread.restart_pending = liveRestart.isPending(thread);
       result.thread.restart_can_queue = await liveRestart.canAcceptHeldInput(this, thread);
+      result.thread.first_start_waiting = Boolean(require('./threads.js').firstStartQueueTarget(thread));
       result.thread.restart_send_now_blocked = liveRestart.isSendNowBlocked(thread, currentLead)
         || Boolean(currentLead && require('./succession.js').blocksDelivery(thread, currentLead));
       result.thread.restart = liveRestart.latestOutcome(thread);
