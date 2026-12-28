@@ -1476,7 +1476,10 @@ async function reserveGatedLaunch(hub, thread, op) {
 }
 
 async function performGatedStop(hub, thread, op, target, phase) {
-  if (phase === 'stopping' && target.live && !op.cancel_for) {
+  const matches = saved => saved?.phase === phase && saved.from === op.from && saved.launch_id === op.launch_id
+    && saved.request?.attempt_id === op.request?.attempt_id;
+  // Once the stop is sent, a lead still closing no longer counts as restartable. Only the first try checks.
+  if (phase === 'stopping' && target.live && !op.cancel_for && !op.stop_dispatched) {
     const restart = require('./live-restart.js');
     try {
       const status = await restart.checkMachineCompatibility(hub, thread.machine, target);
@@ -1486,8 +1489,7 @@ async function performGatedStop(hub, thread, op, target, phase) {
       await hub.withCoordinatedThread(thread.id, async () => {
         const current = await hub.thread(thread.id);
         const saved = current._gated_restart;
-        if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id
-            || saved.request?.attempt_id !== op.request?.attempt_id || saved.cancel_for) return;
+        if (!matches(saved) || saved.cancel_for) return;
         const lead = current.sessions.find(item => item.name === target.name && item.restart_attempt === target.restart_attempt);
         if (!lead) return;
         saved.phase = 'cancelled';
@@ -1498,6 +1500,13 @@ async function performGatedStop(hub, thread, op, target, phase) {
       });
       return;
     }
+    const recorded = await hub.withCoordinatedThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      if (!matches(current._gated_restart) || current._gated_restart.cancel_for) return false;
+      current._gated_restart.stop_dispatched = true;
+      return Boolean(await hub.save(current));
+    });
+    if (!recorded) return;
   }
   const result = await retirement(hub, thread, target, { op, phase }).catch(() => null);
   if (!result || !(target.init_gate && target.restart_attempt ? result.state === 'retired' : ['stopped', 'absent'].includes(result.state))) return;
@@ -1507,8 +1516,7 @@ async function performGatedStop(hub, thread, op, target, phase) {
     return archive.whileOpen(hub, thread.id, async () => {
       const current = await hub.thread(thread.id);
       const saved = current._gated_restart;
-      if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id
-          || saved.request?.attempt_id !== op.request?.attempt_id) return;
+      if (!matches(saved)) return;
       const lead = current.sessions.find(item => item.name === target.name && item.restart_attempt === target.restart_attempt);
       if (!lead) return;
       markGatedStopped(current, lead);

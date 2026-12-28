@@ -1446,6 +1446,37 @@ test('gated pre-stop refusal releases the live lead while an unanswered check re
   });
 });
 
+test('a gated stop that is still closing the lead is not refused by a second check', async t => {
+  const f = await fixture(t);
+  const call = f.hub.client.call;
+  let stops = 0;
+  f.hub.client.call = async (host, route, method, body, ...args) => {
+    if (route.endsWith('/restart') && body.action === 'stop' && ++stops === 1) {
+      // The machine is closing the lead, so it no longer lists it, but this reply is lost.
+      f.machine.status.native_restart_sessions = [];
+      throw new Error('stop reply lost');
+    }
+    return call(host, route, method, body, ...args);
+  };
+  Object.assign(f.machine.status, { agent_transport: 'native', native_restart_protocol: 1,
+    native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });
+  await f.change((thread, lead) => {
+    thread.active_lead = lead.name;
+    Object.assign(lead, { transport: 'native', native_runtime: { version: 1 } });
+    return succession.requestGatedRestart(f.hub, thread, lead, { by: 'user', attemptId: 'slow-stop' });
+  });
+  await until(() => stops === 1);
+  const waiting = await f.saved();
+  assert.equal(waiting._gated_restart.phase, 'stopping');
+  assert.equal(waiting._gated_restart.request.state, 'pending');
+  await until(async () => { await succession.reconcileGated(f.hub, 't1'); return f.stopped.includes(leadName); });
+  await f.waitStart();
+  const saved = await f.saved();
+  assert.notEqual(saved._gated_restart.phase, 'cancelled');
+  assert.equal(saved._gated_restart.request.error, undefined);
+  assert.equal(f.starts.length, 1);
+});
+
 test('unanswered status before dispatch preserves gated and handover reservations for retry', async t => {
   for (const mode of ['gated', 'handover']) await t.test(mode, async t => {
     const f = await fixture(t);
