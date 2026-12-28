@@ -300,6 +300,9 @@ test('start reports the saved thread and URL when lead launch fails', async () =
     assert.equal(result.ok, false); assert.match(result.error, /start refused/);
     assert.ok(result.thread); assert.equal(result.url, `/wheelchair/app/thread?id=${result.thread}`);
     assert.equal((await api(c, `/threads/${result.thread}/chat`)).body.thread.title, 'Saved before failure');
+    const saved = JSON.parse(await fs.readFile(path.join(c.state, 'threads', `${result.thread}.json`), 'utf8'));
+    assert.equal(saved.sessions.length, 1);
+    assert.deepEqual(saved.sessions[0].queue.map(item => item.text), ['[wc:assistant] Saved before failure']);
   } finally { await close(c); }
 });
 

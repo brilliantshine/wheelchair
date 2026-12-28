@@ -2379,3 +2379,18 @@ test('finished round does not satisfy the new round delegation target', () => {
   assert.equal(projectDelegation.isFinishSatisfied(source, null, 'pr_built'), false);
   assert.equal(projectDelegation.isFinishSatisfied(source, null, 'merged_done'), false);
 });
+
+test('opening an idea for the project lead reports failure and keeps its context', async t => {
+  const { hub, src, call } = await scheduleRunFixture(t);
+  await hub.updateThread(src.id, doc => { doc.stub = true; doc.context = 'Project idea'; doc.sessions = []; });
+  const original = hub.call.bind(hub);
+  hub.call = async (machine, route, method, body, ...rest) => {
+    if (route === '/v1/sessions' && method === 'POST') throw Object.assign(new Error('machine refused idea'), { status: 422 });
+    return original(machine, route, method, body, ...rest);
+  };
+  await assert.rejects(call('open-stub', { thread: src.id }), /machine refused idea/);
+  const saved = await hub.thread(src.id);
+  assert.equal(saved.sessions.length, 1);
+  assert.equal(saved.sessions[0].status, 'failed');
+  assert.equal(saved.sessions[0].queue.filter(item => item.text.includes('Project idea')).length, 1);
+});

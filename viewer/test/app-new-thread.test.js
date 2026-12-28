@@ -441,6 +441,9 @@ test('a browser start on a missing branch keeps the thread and message, and anot
     assert.equal(made.status, 201);
     const problem = { code: 'base_missing', message: 'gone no longer exists on GitHub. Pick another branch or create it again.', branch: 'gone' };
     assert.deepEqual(made.body.base_problem, problem);
+    const baseSaved = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.body.id}.json`), 'utf8'));
+    assert.equal(baseSaved.sessions.length, 1);
+    assert.deepEqual(baseSaved._base_held.map(item => item.text), ['first words']);
     assert.equal(Object.hasOwn(made.body, '_base_held'), false);
     const row = await listed(context, made.body.id);
     assert.deepEqual(row.base_problem, problem);
@@ -934,5 +937,16 @@ test('an attachment sent after a failed first start is delivered with the kept m
     assert.equal(restarted.status, 201);
     const messages = (await delivered(context, id, restarted.body.name)).filter(value => !value.startsWith('[wc:context restart]'));
     assert.deepEqual(messages, ['first with file', text]);
+  });
+});
+
+
+test('the browser cannot request an agent-style start error', async () => {
+  await withContext(async context => {
+    context.machine.startFailure = () => ({ status: 422, body: { error: 'start refused' } });
+    const made = await api(context, '/threads', { method: 'POST', body: { project: '/tmp/project', message: 'browser first', _throw_start_error: true } });
+    assert.equal(made.status, 201);
+    assert.equal(made.body.sessions[0].status, 'failed');
+    assert.deepEqual(made.body.sessions[0].queue.map(item => item.text), ['browser first']);
   });
 });
