@@ -1,6 +1,6 @@
 ---
 slug: terminal-free-starts
-status: implementing
+status: verifying
 created: 2026-12-27
 ---
 
@@ -536,7 +536,7 @@ Filled by Stage 3. One row per worker brief.
 | T5b | tricky: first message; end-to-end refusal check with the real hub and machine | `createThread`, `openStub`, `holdFailedStart`, `keepFailedFirst`, `firstStartQueueTarget` and the queue move of `restartLead` in `threads.js`; messages and upload routes in `routes.js`; `project-lead-actions.js` (only one internal underscore option at the `hub.openStub` call), `assistant-actions.js` (only if needed, the same at the `createThread` call), `viewer/test/app-hub-delivery.test.js` (only the two first-lead failure cases), `sessions.js` (only an internal `enqueue` option for a ready-made entry, used at both `_first_message` places, and `launch_confirmed: false` on new ordinary lead attempts), `machine/lib/native/tools.js` (only `relay`), `packages.js` (only the `open` action), and approved expectation changes in `viewer/test/{app-packages,app-live-restart,project-board}.test.js`; viewer and machine tests; starts after T5 | standard / gpt-6.1-terra, effort xhigh | wc-c2933bae8877-worker-57 | Spec Validation lines 4-5; Spec tests 11-13 | done |
 | T6 | Pages: card, note, waiting text, kept message, Settings row, agent details | `viewer/pages/{thread,agents,new,settings,assistant-popup}.js`; `viewer/app/{hub,chat-cache}.js` (only the public chat fields `first_start_waiting` and `restart_start_wait`); `viewer/app/succession.js` (only the read-only `gatedStartWait`); `viewer/app/agents.js` (only `helpers()` and `restart_start_wait` on the lead row) and `viewer/test/app-thread-helpers.test.js`; `viewer/test/helpers/app-machine.js` (only the harness install route); browser specs | standard / gpt-6.1-terra | wc-c2933bae8877-worker-58 | Spec Validation line 6 | done |
 | T7 | Documents and the guide `Source:` remap | documents named in the Spec | standard / picked by the hub | wc-c2933bae8877-worker-64 | picker, `Source:` check | done |
-| T8 | Real checks, C1 and C2 | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-62 | Spec Real checks, C1, C2 | in_progress |
+| T8 | Real checks, C1 and C2 | report only | standard / gpt-6.1-terra | wc-c2933bae8877-worker-62 | Spec Real checks, C1, C2 | done |
 | T9 | A true reason when Codex's sign-in check fails | `/v1/preflight` in `machine/service.js`; the preflight block of `startSession` in `sessions.js`; preflight route in `viewer/test/helpers/app-machine.js`; machine and viewer tests | standard / gpt-6.1-terra | wc-c2933bae8877-worker-60 | the commands in the brief; T8 repeats "Codex only, signed out" | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -695,3 +695,7 @@ anything a future session needs that fits nowhere above.
 - 2026-12-28 — Choice: T7, `docs/guide/threads.md` and `docs/guide/agents-and-models.md`: one new question on each page, both in the index.
 - 2026-12-28 — Choice: T7, `docs/guide/threads.md`: the old sentence about Kimi reports was corrected.
 - 2026-12-28 — Choice: T7, guide citations: unchanged text keeps its span at the new line numbers; changed spans were re-picked in their existing `Source:` lines.
+- 2026-12-28 — T8 accepted (band: scout; report only, the sub-lead read it): worker-62, c9760ffd5. C1 passes twice in one real Kimi 2.11.0 session: report 1 was steered into the open turn after the role handoff was confirmed, and report 2, sent as that turn ended, was turned away as a stale turn and arrived by the ordinary route. Each reached Kimi once and the queue was empty. C2 passes for all five AIs under the rules in this Log. No screens, so no screenshots.
+- 2026-12-28 — Choice: T8: a scratch proxy in front of the installed Kimi recorded only the steering outcome and how often each report marker appeared; the machine's turn-ended event was held for a moment to place report 2 at the end of the turn. No product code changed.
+- 2026-12-28 — Choice: T8: a stale sign-in was made by changing only the captured signed-in values in a scratch machine's status, never a login file.
+- 2026-12-28 — All tasks done; verification attempt 1 starts.

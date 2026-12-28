@@ -85,8 +85,8 @@ The picker's commands for the whole change are the verifier's. The full run foll
 
 | Row | Owner | Result |
 |---|---|---|
-| C1 | T8 | Pass. A real Kimi 2.11.0 took report 2 during its open turn, accepted in 6 ms, once. Report 1 came before the role handoff was confirmed and arrived once by the ordinary route. A report sent exactly as a turn ends (`noRunningTurn`) is proven only by T3's fixtures. |
-| C2 | T8 | C2RESULT |
+| C1 | T8 | Pass, twice (`reports/T8.md`, "C1: handoff-confirmed same-session repeat" and "C1: additional confirmed-handoff repeat"). In one real Kimi 2.11.0 session, report 1 was accepted on the open turn (`injected`). Report 2, sent as that turn ended, was turned away as a stale turn and accepted once by the ordinary route. Each reached Kimi once; the queue ended empty. |
+| C2 | T8 | Pass for all five AIs. Signed out and seen: the AI is skipped with a note, or the start waits with a card. Kimi's default account has no certain signed-out reading, so it is left out by ordinary placement without a note. Signed out but status stale: Codex is refused before the launch with the sign-in instruction; Claude, Pi, Kimi and Antigravity make one launch, start no other AI, and give a reason. Pi's and Kimi's reasons do not mention sign-in. |
 
 ### Full run and later checks
 
@@ -95,7 +95,8 @@ Not run yet.
 ## Known gaps / residual risks
 
 - The two rows in PLAN.md Accepted Risks.
-- `noRunningTurn` was not seen on the real Kimi; see C1.
+- On the real Kimi, the machine itself turned away the report sent at the end of a turn, so Kimi's own `noRunningTurn` answer is covered only by T3's fixtures.
+- A stale Kimi sign-in gives a general reason ("Kimi Code stopped while starting on …").
 
 ## Remediation rounds
 
