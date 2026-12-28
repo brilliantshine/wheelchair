@@ -344,6 +344,7 @@ T1, T2 and T4 run in parallel, then T5, then T3. T5's report tests need the code
 | A project registered again under another spelling of its path mid-thread is refused as changed | Two unusual things together, and a new thread works | planning |
 | A hub update lands between saving a gated restart and stopping the lead, on a machine left on another version: the lead stops and its replacement waits for that machine's update | Seconds-wide window plus a version mismatch; updating the machine finishes it | review-round-3 |
 | A machine on another version fails its status check, then answers the start a moment later: it starts the agent by its own older rules | Two unlikely things together, and true today | review-round-3 |
+| A later Antigravity version answers the automatic `/compact`: the command and its reply show in the chat (`connectors/agy/hub.js:58` hides it only when there is no reply) | Neither live trial got a reply, and terminal agents rely on the same rule. Cosmetic: no message is lost or sent twice, so no private marker is needed | T13 |
 
 ## Check Once Built
 
