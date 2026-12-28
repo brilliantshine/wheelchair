@@ -744,6 +744,7 @@ function create(config, journal, signal, context, checkSignal, reportsText = fal
       env = { ...config.env, WHEELCHAIR_PROGRESS: '1' };
       delete env.WHEELCHAIR_TOOL_FILE;
     }
+    if (env.service && env.session) env = { ...env.service, ...env.session };
     shell = require('./shell').create({ ...config, env }, signal, checkSignal);
   }
   const releaseCall = entry => {

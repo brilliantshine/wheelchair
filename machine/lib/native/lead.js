@@ -369,7 +369,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   config.coordinatorShell = config.commandAccess === 'full';
   if (config.coordinatorShell) {
     config.reviewCommands = false;
-    config.shellEnv = { ...process.env, ...launchEnv, WHEELCHAIR_PROGRESS: '1' };
+    const { PATH: _path, ...sessionEnv } = launchEnv;
+    config.shellEnv = { service: { ...process.env }, session: { ...sessionEnv, WHEELCHAIR_PROGRESS: '1' } };
     if (!adapter.native.pilotLead) config.sandbox = 'read-only';
     if (session.repos) config.buildRepos = Object.keys(session.repos);
   }
@@ -393,7 +394,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     }
     const ready = await preparation.ready(service, prepared, recorded.loaded, { baseEnv, timeoutMs: 30000 });
     config.env = { ...baseEnv, ...ready.env };
-    Object.assign(config.shellEnv, ready.env);
+    Object.assign(config.shellEnv.session, ready.env);
     config.projectToolLines = ready.lines;
     if (built.servers) {
       config.projectServers = built.servers;
