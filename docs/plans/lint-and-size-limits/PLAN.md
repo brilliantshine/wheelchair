@@ -184,8 +184,8 @@ findings.
 - Remove unused names in app code when the value has no side effect; when the right-hand side does
   something, keep the call and drop only the name. If a name looks like a forgotten use, that is
   a possible bug: report it in the task report instead of guessing.
-- `viewer/app/wc.js:500` has `ok: false` twice. The second one wins over `...failure`; keep that
-  outcome and remove the first.
+- `viewer/app/wc.js:500` has `ok: false` twice. The second one wins over `...failure`. Keep that
+  outcome and the key order, without a repeated key.
 - `viewer/test/app-chat.test.js:952` uses `currentBoard`, which does not exist. Give the stub a
   value the test means, and keep its assertions.
 - `no-unsafe-finally`: check each. Keep intentional behaviour with a one-line disable that says
@@ -413,3 +413,5 @@ None.
 - 2026-12-28: T7 accepted (band: scout): the four test-support files and the protocol rules rerun by the sub-lead, 199 tests pass.
 - 2026-12-28: Choice: T7, code-size.js: an approvals file without its `files` or `functions` section is invalid; an invalid file counts as empty for the comparison and fails the check.
 - 2026-12-28: Choice: T7, pick-tests.js: the larger read buffer applies to every git call in the picker.
+- 2026-12-28: Lead amended S7: `viewer/app/wc.js:500` keeps its key order too, because `wc-cli.test.js` checks the printed JSON.
+- 2026-12-28: Lead read T3's three possible bugs and approved removing them as dead code: `machine/lib/win-sync.js:323` (unused commit object), `viewer/app/project-follow.js:452` (use removed on purpose in dab874337), `draftFilesLoaded` in `viewer/pages/thread.js` (replaced by the `draftReady` check in b36c8bc37).
