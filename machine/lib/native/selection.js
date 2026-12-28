@@ -92,8 +92,12 @@ function checkRestart(service, input) {
     && owner.role === 'lead' && owner.restartWorkspace);
   if (!leads.length && !input.multi_repo) return;
   const key = workspace(input);
-  if (!key || !leads.some(owner => owner.restartWorkspace === key && owner.restartProject === input.project_dir
-      && owners.matches(owner, service.sessions[owner.launch.name]))) {
+  const terminal = Object.values(service.sessions || {}).some(session => session.role === 'lead'
+    && session.thread_id === input.thread_id && session.transport !== 'native'
+    && !session.assistant && !session.project_lead && workspace(session) === key
+    && session.multi_repo?.repos?.some(repo => repo.alias === session.multi_repo.primary && repo.path === input.project_dir));
+  if (!key || !(terminal || leads.some(owner => owner.restartWorkspace === key && owner.restartProject === input.project_dir
+      && owners.matches(owner, service.sessions[owner.launch.name])))) {
     throw Object.assign(Error('native restart workspace changed'), { status: 409 });
   }
 }
@@ -233,7 +237,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
       && typeof session.worktree === 'string' && Array.isArray(repos) && Object.keys(session.repos || {}).length === repos.length
       && require('./documents').workspace(options, session, session);
     if ((!direct && !streamLead && !coordinator && !isolated && !grant && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning
-        || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
+        || (restartAttempt && !workspace(input)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !groupBinding(options, { ...session, multi_repo: input.multi_repo }, child ? parent : undefined)
         || (session.multi_repo && !groupBinding(options, session, { ...session, multi_repo: input.multi_repo }))

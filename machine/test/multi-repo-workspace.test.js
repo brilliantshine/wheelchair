@@ -1018,3 +1018,42 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   assert.equal(servers.project_secondary, undefined);
   assert.match(JSON.stringify(servers.project_primary), new RegExp(f.a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
+
+test('terminal group lead restarts natively only in its saved workspace', async t => {
+  const f = await fixture();
+  try {
+    const lead = await started(f.start('lead', 'wc-group-terminal'));
+    enableNative(f);
+    const restart = (label, extra = {}) => f.start('lead', `wc-group-${label}`, {
+      cli: 'codex', model: 'gpt-5', worktree: lead.worktree, branch: lead.branch,
+      restart_attempt: label, ...extra,
+    });
+    for (const [label, extra] of [
+      ['group', { multi_repo: { ...f.multi, id: 'other' } }],
+      ['folder', { worktree: path.join(f.root, 'other') }],
+      ['branch', { branch: 'other' }],
+    ]) await t.test(`refuses changed ${label}`, async () => {
+      const result = await restart(label, extra);
+      assert.equal(result.status, 409, JSON.stringify(result.body));
+      assert.match(result.body.error, /workspace changed/);
+    });
+    await t.test('refuses a missing member without creating it', async () => {
+      git(f.b, 'worktree', 'remove', lead.repos.b.worktree);
+      const result = await restart('missing');
+      assert.equal(result.status, 409, JSON.stringify(result.body));
+      assert.match(result.body.error, /native restart checkout missing/);
+      assert.equal(fs.existsSync(lead.repos.b.worktree), false);
+      git(f.b, 'worktree', 'add', lead.repos.b.worktree, lead.branch);
+    });
+    await t.test('accepts an unpinned handover candidate', async () => {
+      const next = await started(restart('handover', { idle_start: true }));
+      assert.equal(next.transport, 'native');
+      assert.equal(next.worktree, lead.worktree);
+    });
+    await t.test('accepts a pinned live restart', async () => {
+      const next = await started(restart('live', { required_native_protocol: 1 }));
+      assert.equal(next.transport, 'native');
+      assert.equal(next.worktree, lead.worktree);
+    });
+  } finally { await f.close(); }
+});
