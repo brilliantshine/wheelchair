@@ -2587,6 +2587,9 @@ test('unrestricted Codex starts with a full shell grant and its short provider e
   const { root } = prepare('private-shell');
   const service = new MachineService({ stateDir: root, nativePilotProject: root, nativeShellProjects: [root] });
   const adapter = require('../../connectors').machine('codex');
+  const native = adapter.native;
+  let shellEnv;
+  t.mock.method(adapter, 'native', function(config) { shellEnv = config.shellEnv; return native.call(this, config); });
   service.cliStatus = () => ({ version: '0.178.0' });
   service.launchEnv = () => [['PATH', root], ['MODE', 'private-shell']];
   const prior = process.env.WC_FIXTURE_CODEX_SERVICE_ONLY;
@@ -2602,6 +2605,11 @@ test('unrestricted Codex starts with a full shell grant and its short provider e
   await require('../lib/native/lead').start(service, session, { role: 'lead', project_dir: root, idle_start: true },
     adapter, '/unreadable', 'Fixture role.', 'lead');
   const handle = service.nativeOwners.owner(identity);
+  assert.equal(shellEnv.service.WC_FIXTURE_CODEX_SERVICE_ONLY, 'fixture-service');
+  assert.equal(shellEnv.session.MODE, 'private-shell');
+  assert.equal(shellEnv.session.WHEELCHAIR_SESSION_TOKEN, session.token);
+  assert.equal(shellEnv.session.WHEELCHAIR_PROGRESS, '1');
+  assert.equal(Object.hasOwn(shellEnv.session, 'PATH'), false);
   assert.equal(handle.commandAccess, 'full');
   assert.match(handle.sessionInstructions, /Commands and tools in this session/);
   assert.equal((await call(handle, { op: 'inspect' })).work, 'idle');
@@ -5506,7 +5514,10 @@ test('machine version refusals agree with adapter admission for each native prov
           } else if (problem === 'unsupported') {
             assert.equal(error.code, 'native_program');
             assert.equal(error.message, `Wheelchair does not support ${manifest.displayName} ${version} yet. Update Wheelchair`);
-          } else assert.equal(error.message, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`);
+          } else {
+            assert.equal(error.code, 'native_settings');
+            assert.equal(error.message, `${manifest.displayName} could not use these settings. Check the model for this role in Settings.`);
+          }
         }
         assert.equal(service.nativeOwners.reserved(session.name), false);
         return true;
@@ -5906,4 +5917,124 @@ test('settle-start returns unknown promptly when a running native owner never co
   assert.ok(calls >= 2);
   assert.ok(Date.now() - before < 1000);
   assert.equal((await call(handle, { op: 'inspect' })).process, 'running');
+});
+
+function loginShellFixture(rc, { shell = '/bin/bash', timeout = 2000, session = {} } = {}) {
+  const home = makeTempSync('native-login-');
+  const servicePath = path.join(home, 'service-bin');
+  fs.mkdirSync(servicePath);
+  fs.writeFileSync(path.join(home, '.bash_profile'), 'source "$HOME/.bashrc"\n');
+  fs.writeFileSync(path.join(home, '.bashrc'), rc);
+  fs.writeFileSync(path.join(home, '.zshrc'), rc);
+  const stop = new AbortController();
+  const turns = new Map();
+  const run = require('../lib/native/shell').create({ cwd: home, loginShell: shell, loginTimeoutMs: timeout,
+    shellEnv: { service: { HOME: home, ZDOTDIR: home, PATH: `${servicePath}:/usr/bin:/bin`, WHEELCHAIR_SESSION_TOKEN: 'service-secret' },
+      session: { WHEELCHAIR_SESSION_TOKEN: 'test-session-secret', WHEELCHAIR_PROGRESS: 'session', ...session } } },
+  stop.signal, turn => {
+    if (!turns.has(turn)) turns.set(turn, new AbortController());
+    return turns.get(turn).signal;
+  });
+  return { home, servicePath, run: (command, turn = 'one') => run(turn, { command }).then(JSON.parse), turns, stop };
+}
+
+test('login shell adds interactive PATH before service entries', async () => {
+  const f = loginShellFixture('case $- in *i*) ;; *) return;; esac\nexport PATH="$HOME/login-bin"\n');
+  fs.mkdirSync(path.join(f.home, 'login-bin'));
+  fs.writeFileSync(path.join(f.home, 'login-bin', 'fixture-tool'), '#!/bin/sh\necho found\n', { mode: 0o755 });
+  const result = await f.run('fixture-tool; printf "%s" "$PATH"');
+  assert.equal(result.output, `found\n${f.home}/login-bin:${f.servicePath}:/usr/bin:/bin`);
+});
+
+test('login output outside markers is ignored with and without newlines', async () => {
+  for (const text of ['printf startup', 'echo startup']) {
+    const f = loginShellFixture(`${text}\nexport LOGIN_VALUE=loaded\n`);
+    assert.equal((await f.run('printf "%s" "$LOGIN_VALUE"')).output, 'loaded');
+  }
+});
+
+test('failed login keeps service and session environment and warns once without retry', async () => {
+  const f = loginShellFixture('echo read >> "$HOME/reads"\nexit 7\n');
+  const first = await f.run('printf "%s:%s" "$PATH" "$WHEELCHAIR_PROGRESS"');
+  assert.equal(first.output, `Your login files did not load, so tools they set up may be missing.\n${f.servicePath}:/usr/bin:/bin:session`);
+  assert.equal((await f.run('printf second')).output, 'second');
+  assert.equal(fs.readFileSync(path.join(f.home, 'reads'), 'utf8'), 'read\n');
+});
+
+test('timed out login kills its process group and warns once', async () => {
+  const f = loginShellFixture('sleep 120 &\necho $! > "$HOME/child"\nwait\n', { timeout: 1000 });
+  const first = await f.run('printf fallback');
+  assert.match(first.output, /^Your login files did not load, so tools they set up may be missing\.\nfallback$/);
+  assert.equal((await f.run('printf second')).output, 'second');
+  const pid = Number(fs.readFileSync(path.join(f.home, 'child'), 'utf8'));
+  await until(() => {
+    try { return /Z/.test(require('node:child_process').execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })); }
+    catch { return true; }
+  });
+});
+
+test('login cannot see the session token and session values override startup files', async () => {
+  const f = loginShellFixture('printf "%s" "${WHEELCHAIR_SESSION_TOKEN-unset}" > "$HOME/seen"\nexport WHEELCHAIR_SESSION_TOKEN=wrong WHEELCHAIR_PROGRESS=wrong\n');
+  const result = await f.run('printf "%s:%s" "$WHEELCHAIR_SESSION_TOKEN" "$WHEELCHAIR_PROGRESS"');
+  assert.equal(fs.readFileSync(path.join(f.home, 'seen'), 'utf8'), 'unset');
+  assert.equal(result.output, '[redacted]:session');
+});
+
+test('concurrent first commands share one login read', async () => {
+  const f = loginShellFixture('echo read >> "$HOME/reads"\nexport LOGIN_VALUE=loaded\n');
+  const results = await Promise.all([f.run('printf "$LOGIN_VALUE"'), f.run('printf "$LOGIN_VALUE"')]);
+  assert.deepEqual(results.map(r => r.output), ['loaded', 'loaded']);
+  assert.equal(fs.readFileSync(path.join(f.home, 'reads'), 'utf8'), 'read\n');
+});
+
+test('old flat shell environment still runs commands', async () => {
+  const home = makeTempSync('native-old-shell-');
+  const stop = new AbortController();
+  const run = require('../lib/native/shell').create({ cwd: home, shellEnv: { PATH: '/usr/bin:/bin', OLD_VALUE: 'preserved', WHEELCHAIR_SESSION_TOKEN: 'fake' } }, stop.signal, () => stop.signal);
+  assert.equal(JSON.parse(await run('one', { command: 'printf "$OLD_VALUE"' })).output, 'preserved');
+});
+
+const zshPath = [...new Set(['/bin', '/usr/bin', ...(process.env.PATH || '').split(path.delimiter)])]
+  .map(dir => path.join(dir, 'zsh')).find(file => { try { fs.accessSync(file, fs.constants.X_OK); return true; } catch { return false; } });
+test('zsh login reads interactive PATH', { skip: !zshPath && process.platform !== 'darwin' ? 'zsh is not installed' : false }, async () => {
+  assert.ok(zshPath, 'zsh must be installed on macOS');
+  const f = loginShellFixture('export PATH="$HOME/zsh-bin"\n', { shell: zshPath });
+  assert.equal((await f.run('printf "%s" "$PATH"')).output, `${f.home}/zsh-bin:${f.servicePath}:/usr/bin:/bin`);
+});
+
+test('cancelled login starts no command and a later turn reads again', async () => {
+  const f = loginShellFixture('echo read >> "$HOME/reads"\nwhile [ ! -f "$HOME/release" ]; do sleep .02; done\n');
+  const first = f.run('touch command-started');
+  await until(() => fs.existsSync(path.join(f.home, 'reads')));
+  f.turns.get('one').abort();
+  await assert.rejects(first, /inactive shell/);
+  assert.equal(fs.existsSync(path.join(f.home, 'command-started')), false);
+  fs.writeFileSync(path.join(f.home, 'release'), '');
+  assert.equal((await f.run('printf retried', 'two')).output, 'retried');
+  assert.equal(fs.readFileSync(path.join(f.home, 'reads'), 'utf8'), 'read\nread\n');
+});
+
+
+test('bad login output uses the old environment without retry', async () => {
+  const f = loginShellFixture('');
+  const fake = path.join(f.home, 'bash');
+  fs.writeFileSync(fake, '#!/bin/sh\necho bad-output\n', { mode: 0o755 });
+  const stop = new AbortController();
+  const run = require('../lib/native/shell').create({ cwd: f.home, loginShell: fake,
+    shellEnv: { service: { PATH: '/usr/bin:/bin' }, session: { WHEELCHAIR_SESSION_TOKEN: 'fake' } } }, stop.signal, () => stop.signal);
+  assert.match(JSON.parse(await run('one', { command: 'printf first' })).output, /missing\.\nfirst$/);
+  fs.writeFileSync(fake, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(JSON.parse(await run('one', { command: 'printf second' })).output, 'second');
+});
+
+test('overlapping commands survive a login shell startup output larger than a pipe buffer', async () => {
+  const f = loginShellFixture('printf "%070000d" 1\nexport LOGIN_VALUE=ready\n');
+  const results = await Promise.all([f.run('printf "$LOGIN_VALUE"'), f.run('printf "$LOGIN_VALUE"')]);
+  assert.deepEqual(results.map(result => result.output), ['ready', 'ready']);
+});
+
+
+test('session Windows environment overrides the login PATH last', async () => {
+  const f = loginShellFixture('export PATH="$HOME/login-bin"\n', { session: { PATH: '/windows/bin' } });
+  assert.equal((await f.run('printf "%s" "$PATH"')).output, '/windows/bin');
 });
