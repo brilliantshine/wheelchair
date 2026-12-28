@@ -99,7 +99,7 @@ else
 fi
 export WHEELCHAIR_NODE_CONCURRENCY="$node_concurrency"
 
-names=(viewer-browser viewer-node machine test-support sensitivity codex install sudo-helper secret-helper)
+names=(viewer-browser viewer-node machine test-support sensitivity codex install sudo-helper secret-helper code-checks)
 # Optional progress for a Wheelchair shell. The runner only sees counts.
 report_suite_progress() {
   if [[ ${WHEELCHAIR_PROGRESS:-} == 1 ]]; then
@@ -175,6 +175,7 @@ run_cached_or 5 codex 600000 bash codex/test/run.sh
 run_cached_or 6 install 600000 bash install/test/run.sh
 run_cached_or 7 sudo-helper 600000 bash -c "$(helper_cmd sudo-helper)"
 run_cached_or 8 secret-helper 600000 bash -c "$(helper_cmd secret-helper)"
+run_suite 9 code-checks 300000 node "$script_dir/code-checks.js"
 wait "$browser_pid"
 browser_pid=
 read -r browser_result browser_seconds < "$log_dir/.browser-result.$$" 2>/dev/null
