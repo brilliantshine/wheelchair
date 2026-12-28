@@ -312,7 +312,11 @@ T1, T2, T4 and T5 run in parallel. T1 and T3 both need `native-providers.test.js
 
 ## Review Rounds
 
-None yet.
+### Round 1 — 2026-12-28
+**Input:** 9bff528f5493fe078a1fde63b8b9d4eda6f740b0
+**State:** reserved
+**Changed since:** nothing, first review of the whole Spec
+**Lanes:** intent, mechanics
 
 ## Implementation Tasks
 
