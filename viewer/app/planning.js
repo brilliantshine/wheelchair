@@ -424,6 +424,7 @@ async function applyPlacement(hub, thread, session, placement) {
     const { wait } = placement.selection;
     Object.assign(session, { status: 'waiting', waiting_until: wait.until, waiting_reason: wait.reason, waiting_provider: wait.provider });
     require('./sessions.js').setWaitDetail(session, wait);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
     return null;
   }
@@ -456,6 +457,7 @@ async function applyPlacement(hub, thread, session, placement) {
   session.planning.launch = 'sent';
   session.first_message = firstMessage;
   if (firstMessage) { session.turn_started_at = now(); sessions.beginTurn(session, session.turn_started_at); }
+  await require('./start-problems.js').syncCard(hub, thread);
   await hub.save(thread);
   return body;
 }
@@ -510,11 +512,13 @@ async function launch(hub, threadId, name) {
     if (!cancelWanted(hub, thread, session)) return false;
     if (dispatched(session)) { session.planning.stop_requested = true; retiring = true; }
     else settle(thread, session);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
     return true;
   };
   const failed = async (thread, session, reason) => {
     const recipient = fail(hub, thread, session, reason);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
     if (recipient) delivery.push(recipient);
   };
@@ -523,6 +527,7 @@ async function launch(hub, threadId, name) {
     confirmLaunch(thread, session, started);
     if (await cancelled(thread, session)) return;
     delivery.push(session.name);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
   };
   // Keeps the old identity to reconcile later, with the reason it is still open.
@@ -534,6 +539,7 @@ async function launch(hub, threadId, name) {
       Object.assign(session, { status: 'waiting', waiting_until: wait.until || new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, ...(wait.provider ? { waiting_provider: wait.provider } : {}) });
     }
     require('./sessions.js').setWaitDetail(session, wait);
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
   });
   // Sends one saved body. True when a split-quota start was refused at first admission.
@@ -609,6 +615,7 @@ async function launch(hub, threadId, name) {
           require('./sessions.js').clearWait(session);
           session.planning.launch = 'reserved';
           if (await cancelled(thread, session)) return false;
+          await require('./start-problems.js').syncCard(hub, thread);
           await hub.save(thread);
           return true;
         });
@@ -663,6 +670,7 @@ async function retire(hub, threadId, name) {
         if (exited.end_reason) session.end_reason = exited.end_reason;
         await require('./sessions.js').notifyEnded(hub, thread, session);
       }
+      await require('./start-problems.js').syncCard(hub, thread);
       await hub.save(thread);
     });
   } finally { hub.planningLaunches.delete(slot); }
@@ -693,12 +701,13 @@ async function stop(hub, thread, session, { legacy = false } = {}) {
     session.planning.stop_requested = true;
     if (!remote) { settle(thread, session); noticeStalledStop(thread, session); }
     // Saved first, so a retirement the machine cannot confirm yet is retried.
+    await require('./start-problems.js').syncCard(hub, thread);
     await hub.save(thread);
   });
   if (!requested) return { pending: true };
   if (!remote) return { ok: true };
   if (!await requestRetirement(hub, dispatchMachine(thread, session), thread.id, session.name, dispatchAttempt(session), { legacy })) return { pending: true };
-  return await update(async () => { settle(thread, session); noticeStalledStop(thread, session); await hub.save(thread); }) ? { ok: true } : { pending: true };
+  return await update(async () => { settle(thread, session); noticeStalledStop(thread, session); await require('./start-problems.js').syncCard(hub, thread); await hub.save(thread); }) ? { ok: true } : { pending: true };
 }
 
 // Archive must not leave a drafting checkout behind.

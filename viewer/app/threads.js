@@ -1360,6 +1360,16 @@ async function press(hub, id, cardId, input, by) {
   const attribution = by === 'assistant' ? (input?.attribution === 'project-lead' ? 'project-lead' : 'assistant') : null;
   const attribute = () => { if (attribution) card.answered_by = attribution; else delete card.answered_by; };
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
+  if (card.reason === 'start_problem') {
+    if (thread.archived) throw require('./state.js').refusal(409, 'thread is archived');
+    if (card.retracted_at) throw require('./state.js').refusal(422, 'this card was withdrawn');
+    if (card.answered) throw require('./state.js').refusal(422, 'card is already answered');
+    const action = require('./start-problems.js').press(card, input);
+    attribute();
+    thread.user_at = new Date().toISOString();
+    await hub.save(thread);
+    return { ok: true, _postStartProblem: action };
+  }
   if (input.action === 'stop-and-restart') {
     if (by === 'assistant' && attribution !== 'project-lead') throw appError(403, 'Restart needs you');
     if (card.reason === 'lead_restart') {

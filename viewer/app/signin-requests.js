@@ -119,6 +119,7 @@ function cleanupTerminal(thread) {
 }
 
 module.exports = {
+  closeRequest,
   reconcileLocal,
   reconcileSelection,
   cleanupTerminal,

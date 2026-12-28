@@ -77,4 +77,61 @@ function problemWait(problems, entries, machine, state, until, reset) {
   return { kind: 'start_problem', problems: rows, provider: row.provider, until, reason: `Waiting: ${label} on ${machine} ${why}.${reset ? ` ${PROVIDERS[reset.provider].label} has room again ${date}.` : ''}` };
 }
 
-module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait };
+// Cards hold their own problem signature so a dismissal remains effective until it changes.
+async function syncCard(hub, thread) {
+  const { addCard, resolveCard } = require('./cards');
+  const waiting = (thread.sessions || []).filter(s => s.live && s.status === 'waiting' && s.waiting_kind === 'start_problem');
+  const gated = require('./succession.js').gatedPending(thread) ? thread._gated_restart.waiting_problems || [] : [];
+  const rows = [...waiting.flatMap(s => s.waiting_problems || []), ...gated];
+  const unique = [...new Map(rows.map(row => [`${row.provider}\0${row.machine}`, row])).values()];
+  const cards = (thread.cards || []).filter(c => c.reason === 'start_problem' && !c.replaced && !c.retracted_at);
+  const open = cards.filter(c => !c.answered);
+  if (!unique.length || thread.archived) {
+    for (const card of open) resolveCard(card, 'app', 'Wait ended');
+    if (cards.at(-1)?.resolved_note === 'Dismissed') cards.at(-1).problem_signature = null;
+    return;
+  }
+  for (const session of thread.sessions || []) if (session.waiting_kind === 'start_problem' && session.sign_in_request) require('./signin-requests').closeRequest(thread, session);
+  const signature = JSON.stringify([...new Set(rows.map(r => JSON.stringify([r.provider, r.machine, r.cause])))].sort());
+  if (!open.length && cards.at(-1)?.resolved_note === 'Dismissed' && cards.at(-1).problem_signature === signature) return;
+  const updates = await require('./harness-update').describe(hub);
+  const lines = unique.map(row => {
+    const update = updates[`${row.machine}/${row.provider}`];
+    if (update?.unmanaged) row = { ...row, managed: false };
+    const name = DISPLAY_NAMES[row.provider] || row.provider;
+    const prefix = `${name} on ${row.machine}`;
+    const text = {
+      too_old: `${prefix} is ${row.version}. Agents need ${row.minimum} or newer.${row.managed === true ? '' : ` Update ${name} on ${row.machine} yourself, then press Try again.`}`,
+      missing: `${prefix} is not installed. Install it in Settings → AI providers.`,
+      signed_out: `${prefix} is signed out. Sign in under Settings → AI providers → Accounts.`,
+      unsupported: `Wheelchair does not support ${name} ${row.version} yet. Update Wheelchair.`,
+      not_enabled: `${name} is not turned on for agents without a terminal on ${row.machine}. Choose another AI in Settings → Models.`,
+    }[row.cause];
+    const state = update?.request ? (update.waiting ? 'waiting' : 'updating') : update?.request_result && update?.status === 'failed' ? 'failed' : null;
+    return { id: Buffer.from(JSON.stringify([row.machine, row.provider])).toString('base64url'), provider: row.provider, machine: row.machine, text, action: row.cause === 'too_old' && row.managed === true ? 'update' : null, state, detail: state === 'waiting' ? 'Waiting for its agents to finish' : state === 'updating' ? 'Updating…' : state === 'failed' ? update.error : null };
+  });
+  const roles = [...waiting.map(s => s.role), ...(gated.length ? ['lead'] : [])];
+  const title = roles.length === 1 && roles[0] === 'lead' ? 'No AI can start the lead' : roles.length === 1 && roles[0] === 'worker' ? 'No AI can start a worker' : 'No AI can start agents';
+  const fields = { title, body: lines.map(line => [line.text, line.detail].filter(Boolean).join(' ')).join('\n'), lines, problem_signature: signature };
+  const card = open.shift() || addCard(thread, { kind: 'needs', reason: 'start_problem', ...fields }, { system: true });
+  Object.assign(card, fields);
+  for (const duplicate of open) resolveCard(duplicate, 'app', 'Replaced');
+}
+
+function press(card, input) {
+  const { refusal } = require('./state');
+  if (input.action === 'try-again' && (input.value === undefined || input.value === null)) return { action: 'try-again' };
+  if (input.action === 'update') {
+    const line = card.lines?.find(item => item.id === input.value && item.action === 'update');
+    if (!line) throw refusal(422, 'That update is no longer available.');
+    return { action: 'update', machine: line.machine, provider: line.provider };
+  }
+  throw refusal(400, 'This card takes Try again or Update.');
+}
+
+function closeForArchive(thread) {
+  const { resolveCard } = require('./cards');
+  for (const card of thread.cards || []) if (card.reason === 'start_problem' && !card.answered && !card.retracted_at && !card.replaced) resolveCard(card, 'app', 'Thread archived');
+}
+
+module.exports = { loginState, nativeStart, startProblem, skipNote, problemWait, syncCard, closeForArchive, press };
