@@ -124,7 +124,7 @@ Create a template with `new`, edit it, run `check` and `run` with representative
 
 ## AI limits
 
-Claude, Codex and Antigravity receive folder tools through MCP in roles that receive project tools. Kimi and Pi run script tools from the shell with `wc.js tool run`; set the shell call timeout above the tool's `timeout_seconds`. They run keyed script tools through the machine as above, and they have no server tools, stdio or HTTP.
+Claude, Codex and Antigravity receive folder tools through MCP in roles that receive project tools. Kimi and Pi run script tools from the shell with `wc.js tool run`; set the shell call timeout above the tool's `timeout_seconds`. They run keyed script tools through the machine as above. Project server tools are not passed to Kimi; Pi can load its own servers for eligible roles.
 
 Sandboxed Codex runs folder scripts and stdio servers inside Codex's sandbox, keyed or not. A tool there can write only to the thread's worktree and `/tmp`. It cannot write elsewhere under `$HOME`, so put its caches and state in those two places. Keys are read, and output is checked for them, outside the sandbox. HTTP server tools connect as they do elsewhere. On WSL, script and stdio tools that run Windows programs are skipped in sandboxed Codex with a warning, because its Linux sandbox cannot confine them; set Codex to unrestricted in Settings to use them.
 

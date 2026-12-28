@@ -84,6 +84,11 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Agents and models
 
+- [Do agents need terminals?](agents-and-models.md#do-agents-need-terminals) Covers the per-machine switch and running threads.
+- [Can agents use the AI's own helpers and skills?](agents-and-models.md#can-agents-use-the-ais-own-helpers-and-skills)
+- [Can agents use my personal tool servers?](agents-and-models.md#can-agents-use-my-personal-tool-servers)
+- [What environment do an agent's commands use?](agents-and-models.md#what-environment-do-an-agents-commands-use)
+
 - [What if an AI cannot start an agent?](agents-and-models.md#what-if-an-ai-cannot-start-an-agent)
 
 - [How do I use a new model?](agents-and-models.md#how-do-i-use-a-new-model) Covers program updates, including Codex from its own installer, and provider model choices.
