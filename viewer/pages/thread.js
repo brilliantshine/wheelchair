@@ -2779,7 +2779,8 @@
     if (liveLead()) startError = '';
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
-    const shownError = leads().filter(s => !s.live && s.status === 'failed').at(-1)?.error || (t.lead_start_error && t.lead_start_error.message) || startError || '';
+    const lastLead = leads().at(-1);
+    const shownError = (!lastLead?.live && lastLead?.status === 'failed' && lastLead.error) || (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
     const dead = !t.archived && !frozen() && !t.restart_pending && !followRecovery && !t.base_problem && !baseRetrying
       && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
